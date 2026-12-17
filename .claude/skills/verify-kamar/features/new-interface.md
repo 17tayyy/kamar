@@ -32,6 +32,10 @@ Preconditions:
   count, and `expect='[data-computer=verify-worker]::idle'` a computer.
 - **By project.** `click='[aria-label="How to list the chats"]' click='text=By project' wait='[data-project]'
   shot=by-project goto=/next/ wait='[data-view=project]'`: the choice outlives a reload.
+- **The project.** The seed has one, which has no menu: copy `$RUN/src/demo` to `$RUN/src/shop`, point its `origin` at
+  another name and add it as a `source` under `repos:` in `$RUN/server/home/.config/kamar/kamar.yaml`, which the server
+  reads again by itself. Then `click='role=button[name="Project"]' click='role=menuitemradio[name=/shop/]'` leaves its
+  chats and counts alone, and `goto=/next/` keeps it.
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
   wait='html[data-theme=dark]'`.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
@@ -41,5 +45,6 @@ Preconditions:
 ## Gotchas
 
 - `launch --no-web` serves what `internal/web/next` holds: after changing `ui/`, launch without it.
+- A conversation on `verify-worker` takes its one slot: close it before a task is to run there.
 - The classes are Tailwind's and say nothing: use `data-section`, `data-chat`, `data-project`, `data-computer`,
   `data-state` and `data-view`, roles and text.
