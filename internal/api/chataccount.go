@@ -88,19 +88,26 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 }
 
 // spendsForTasks says whether the account of the tasks on the computer called machine, kamar's server when empty, is the
-// one kamar's tasks spend: the one where the last task started, or the same on another computer. Before any task,
-// any is.
+// one kamar's tasks spend: that of the computer where the last task started, there or as the same account on another,
+// which only a computer whose conversations have an account of their own tells. Before any task, any is.
 func (s *Server) spendsForTasks(machine string) (bool, error) {
 	last, err := s.Store.LastRanOn()
 	if err != nil || last == "" || last == store.MachineKey(machine) {
 		return err == nil, err
 	}
-	a, err := s.Store.ChatAccountOf(machine)
+	if last == store.ServerMachine {
+		last = ""
+	}
+	there, err := s.Store.ChatAccountOf(last)
 	if err != nil {
 		return false, err
 	}
-	whose, err := s.Store.UsageAccount()
-	return whose != "" && whose == a.State.Tasks.Email, err
+	here, err := s.Store.ChatAccountOf(machine)
+	if err != nil {
+		return false, err
+	}
+	whose := there.State.Tasks.Email
+	return whose != "" && whose == here.State.Tasks.Email, nil
 }
 
 func (s *Server) setLogin(machine string, l *account.Login) {

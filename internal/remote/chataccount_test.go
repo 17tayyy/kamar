@@ -285,10 +285,15 @@ func TestOnlyTheAccountThatRunsTheTasksSetsTheirPlan(t *testing.T) {
 	if who, used := plan(); who != "desk@example.com" || used != 30 {
 		t.Errorf("before any task the plan is %q at %v", who, used)
 	}
-	// Once kamar's server runs them, with an account the computer does not have, the computer's says nothing of it.
+	// Once kamar's server runs them, with an account kamar does not know by name, the computer's says nothing of it,
+	// also while the reading kamar has is still the computer's, as when the server's tasks told none.
 	task, _ := st.Add(store.Task{Source: t.TempDir(), Text: "On the server"})
 	if got, ok, err := st.Claim(); err != nil || !ok || got.ID != task.ID {
 		t.Fatalf("claim = %v %v", ok, err)
+	}
+	tell("desk@example.com", 0.95)
+	if who, used := plan(); who != "desk@example.com" || used != 30 {
+		t.Errorf("a computer that runs no task set the plan to %q at %v", who, used)
 	}
 	if err := st.SetUsageAt(*at(0.6), time.Now()); err != nil {
 		t.Fatal(err)
@@ -299,6 +304,14 @@ func TestOnlyTheAccountThatRunsTheTasksSetsTheirPlan(t *testing.T) {
 	}
 	if u, _, _ := st.Usage(); u.FiveHour.Utilization != 0.6 {
 		t.Errorf("the plan that holds the queue is at %v", u.FiveHour.Utilization)
+	}
+	// The same account on kamar's server, as it says once its conversations have one of their own, is the computer's.
+	if err := s.KeepAccount("", account.Report{State: &account.State{Folder: "~/.claude-chats", Tasks: account.Identity{SignedIn: true, Email: "desk@example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	tell("desk@example.com", 0.5)
+	if who, used := plan(); who != "desk@example.com" || used != 50 {
+		t.Errorf("the same account on another computer is %q at %v", who, used)
 	}
 	// A task of the computer's makes its account the one the tasks spend.
 	if err := s.KeepAccount("desk", account.Report{State: &account.State{Folder: "~/.claude-chats", Tasks: account.Identity{SignedIn: true, Email: "desk@example.com"}}}); err != nil {
