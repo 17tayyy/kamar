@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 )
 
@@ -50,10 +51,13 @@ var (
 type Host struct {
 	Binary string
 	// Data is kamar's data folder here, where the clones of its repositories are.
-	Data   string
-	Env    []string
-	OnLine func(id string, line []byte)
-	OnEnd  func(id, why string, err error)
+	Data string
+	Env  []string
+	// Account, when set, is the folder of the Claude Code configuration and login the conversations run with; empty for
+	// those kamar runs with.
+	Account func() (string, error)
+	OnLine  func(id string, line []byte)
+	OnEnd   func(id, why string, err error)
 
 	mu    sync.Mutex
 	convs map[string]*running
@@ -107,10 +111,21 @@ func (h *Host) Start(id string, spec Spec) error {
 	if err := os.MkdirAll(files, 0o700); err != nil {
 		return err
 	}
+	config := ""
+	if h.Account != nil {
+		if config, err = h.Account(); err != nil {
+			return err
+		}
+	}
+	if spec.Resume != "" {
+		if err := account.CarrySession(config, spec.Resume); err != nil {
+			return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
+		}
+	}
 	r := &running{idle: spec.Idle, gone: make(chan struct{})}
 	ready := make(chan struct{})
 	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
-		AddDirs: []string{files}},
+		AddDirs: []string{files}, ConfigDir: config},
 		func(line []byte) {
 			<-ready
 			h.saw(id, r, line)

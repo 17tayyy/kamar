@@ -24,7 +24,7 @@ func TestTurningRemoteControlOnTrustsTheFolderAndKeepsTheRest(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"theme":"dark","projects":{"/x":{"allowedTools":["Bash"]}}}`), 0o600)
-	if err := trustFolder(home); err != nil {
+	if err := trustFolder(home, ""); err != nil {
 		t.Fatal(err)
 	}
 	var conf map[string]any
@@ -60,7 +60,7 @@ func TestClaudeConfigInWorkerYamlIsTheClaudeCodeKamarStartsAndTrustsFoldersIn(t 
 	if err != nil || dir != agents || os.Getenv("CLAUDE_CONFIG_DIR") != agents {
 		t.Fatalf("useClaudeConfig = %q, %v; CLAUDE_CONFIG_DIR = %q", dir, err, os.Getenv("CLAUDE_CONFIG_DIR"))
 	}
-	if err := trustFolder(home); err != nil {
+	if err := trustFolder(home, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude.json")); err == nil {

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
@@ -1368,6 +1369,8 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		Wait    int      `json:"wait"`
 		// Takes says what the computer's kamar worker takes besides what every one does, such as say.
 		Takes []string `json:"takes"`
+		// AccountFolder is the folder of the Claude account of its conversations it last heard Settings name.
+		AccountFolder *string `json:"account_folder"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -1428,8 +1431,18 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		}
 		cmds = append(strays, cmds...)
 		s.lendGitHub(r.Context(), cmds)
-		if len(cmds) > 0 || !time.Now().Before(deadline) {
-			reply(w, http.StatusOK, map[string]any{"commands": cmds})
+		folder, err := s.chatFolderFor(d.ID)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		var orders []account.Order
+		moved := false
+		if slices.Contains(in.Takes, "account") {
+			orders, moved = s.takeOrders(d.ID), !sameFolder(folder, in.AccountFolder)
+		}
+		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
+			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders})
 			return
 		}
 		select {

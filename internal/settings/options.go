@@ -130,6 +130,12 @@ var Options = []Option{
 		En: Text{Label: "Dictation", Desc: "A microphone in the message box, only where the browser turns speech into text on the device itself: no audio leaves it."},
 		Es: Text{Label: "Dictado", Desc: "Un micrófono en la caja del mensaje, solo donde el navegador pasa la voz a texto en el propio dispositivo: el audio no sale de él."}},
 
+	{Key: "chat.claude_config", Page: PageComputers,
+		En: Text{Label: "Claude account of the server's chats", Default: "the one of its tasks",
+			Desc: "The folder of the Claude Code configuration and login the conversations on kamar's server run with, such as ~/.claude-chats, so that they spend another plan than its tasks; empty for the account of its tasks."},
+		Es: Text{Label: "Cuenta de Claude de los chats del servidor", Default: "la de sus tareas",
+			Desc: "La carpeta con la configuración y el login de Claude Code que usan las conversaciones del servidor de kamar, por ejemplo ~/.claude-chats, para que gasten otro plan que sus tareas; vacía, usan la cuenta de sus tareas."}},
+
 	// What it knows: the brain.
 	{Key: "learn", Page: PageBrain,
 		En: Text{Label: "Learn from each task",

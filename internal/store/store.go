@@ -590,7 +590,15 @@ CREATE TABLE chat_queue (
 	now        INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL
 );
-CREATE INDEX chat_queue_chat ON chat_queue(chat, id);`}
+CREATE INDEX chat_queue_chat ON chat_queue(chat, id);`, `
+CREATE TABLE chat_accounts (
+	machine  TEXT PRIMARY KEY,
+	named    INTEGER NOT NULL DEFAULT 0,
+	folder   TEXT NOT NULL DEFAULT '',
+	state    TEXT NOT NULL DEFAULT '',
+	usage    TEXT NOT NULL DEFAULT '',
+	usage_at TEXT NOT NULL DEFAULT ''
+);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

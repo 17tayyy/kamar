@@ -4,26 +4,44 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// ChatPoll asks the server what this computer is to do with its conversations, saying which run here, and waits up to
-// wait for something.
-func (c Client) ChatPoll(ctx context.Context, running []string, wait time.Duration) ([]store.ChatCommand, error) {
+// ChatOrders are what this computer is to do with its conversations, the folder kamar's Settings name for the Claude
+// account they run with, nil when they name none, and what to do about signing in to it.
+type ChatOrders struct {
+	Commands []store.ChatCommand `json:"commands"`
+	Folder   *string             `json:"account_folder"`
+	Account  []account.Order     `json:"account_orders"`
+}
+
+// ChatPoll asks the server what this computer is to do with its conversations, saying which run here and the folder it
+// last heard Settings name for their account, and waits up to wait for something.
+func (c Client) ChatPoll(ctx context.Context, running []string, folder *string, wait time.Duration) (ChatOrders, error) {
 	if running == nil {
 		running = []string{}
 	}
-	var out struct {
-		Commands []store.ChatCommand `json:"commands"`
+	var out ChatOrders
+	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()),
+		"takes": []string{"say", "worktree", "account"}, "account_folder": folder}, &out)
+	return out, err
+}
+
+// TellAccount tells the server of the accounts of this computer; a server from before them takes nothing.
+func (c Client) TellAccount(ctx context.Context, r account.Report) error {
+	status, err := c.postStatus(ctx, "/api/worker/account", r, nil)
+	if status == http.StatusNotFound {
+		return nil
 	}
-	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()), "takes": []string{"say", "worktree"}}, &out)
-	return out.Commands, err
+	return err
 }
 
 // ChatLines sends the server what a conversation's Claude Code wrote here, in order.
@@ -42,6 +60,8 @@ type Chats struct {
 	Client Client
 	Host   *chat.Host
 	Say    func(string)
+	// Account, when set, keeps the conversations here to the Claude account kamar's Settings give them.
+	Account *account.Keeper
 	// Wait is how long each request for what to do waits for something; 25 seconds when zero.
 	Wait time.Duration
 	// Every is how often what the conversations say is sent; 100 milliseconds when zero.
@@ -72,8 +92,9 @@ func (c *Chats) Run(ctx context.Context) error {
 		wait = 25 * time.Second
 	}
 	backoff, failing := time.Second, false
+	var folder *string
 	for ctx.Err() == nil {
-		cmds, err := c.Client.ChatPoll(ctx, c.Host.Running(), wait)
+		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, wait)
 		if ctx.Err() != nil {
 			break
 		}
@@ -90,7 +111,13 @@ func (c *Chats) Run(ctx context.Context) error {
 			continue
 		}
 		failing, backoff = false, time.Second
-		for _, cmd := range cmds {
+		if folder = got.Folder; c.Account != nil {
+			c.Account.Settle(got.Folder)
+			for _, o := range got.Account {
+				c.Account.Do(ctx, o)
+			}
+		}
+		for _, cmd := range got.Commands {
 			c.do(cmd)
 		}
 	}

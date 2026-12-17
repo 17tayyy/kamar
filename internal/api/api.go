@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/chat"
@@ -66,6 +67,8 @@ type Server struct {
 	Update func() upgrade.Status
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
+	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
+	Accounts *account.Keeper
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
@@ -129,8 +132,13 @@ type Server struct {
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
 	// chatTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
-	// with its files, and worktree, a conversation in a worktree of a folder of the user's or from a base of its own.
+	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own, and
+	// account, the Claude account of its conversations.
 	chatTakes map[string][]string
+	// orders are what each paired device is to do about signing in to the account of its conversations, until it takes
+	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
+	orders map[string][]account.Order
+	logins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
 	chatTurns map[string]*sync.Mutex
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
@@ -285,6 +293,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/machines/settings", s.setMachine)
 	paired("POST /api/machines/settings/forget", s.forgetMachine)
 	paired("GET /api/machines/server", s.serverMemory)
+	paired("POST /api/machines/chats", s.setChatAccount)
+	paired("POST /api/machines/chats/login", s.loginChatAccount)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)
@@ -298,6 +308,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
+	paired("POST /api/worker/account", s.workAccount)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/report", s.workReport)
 	paired("POST /api/worker/tasks/{id}/live", s.workLive)

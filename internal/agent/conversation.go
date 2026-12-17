@@ -26,6 +26,8 @@ type Chat struct {
 	Env        []string
 	// AddDirs are folders besides Dir that Claude Code may read and work in, such as the one of the files attached.
 	AddDirs []string
+	// ConfigDir is the folder of the Claude Code configuration and login it runs with; empty for those kamar runs with.
+	ConfigDir string
 }
 
 // Args are the arguments of claude for the conversation.
@@ -69,7 +71,7 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	}
 	cmd := proc.Command(bin, c.Args()...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(chatEnv(), proc.WithoutClaudeAccount(c.Env)...)
+	cmd.Env = append(chatEnv(c.ConfigDir), proc.WithoutClaudeAccount(c.Env)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -111,10 +113,10 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	return v, nil
 }
 
-// chatEnv is what a conversation gets of kamar's environment: what ClaudeEnv keeps, and what the user's tools may need
+// chatEnv is what a conversation gets of kamar's environment: what ClaudeEnvIn keeps, and what the user's tools may need
 // besides, such as the shell and the SSH agent; never the variables of a Claude Code session that started kamar.
-func chatEnv() []string {
-	env := proc.ClaudeEnv()
+func chatEnv(configDir string) []string {
+	env := proc.ClaudeEnvIn(configDir)
 	for _, k := range []string{"SHELL", "TERM", "TZ", "LC_ALL", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
