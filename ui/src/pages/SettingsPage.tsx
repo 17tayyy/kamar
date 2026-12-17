@@ -1,6 +1,5 @@
 import {
   AppWindow,
-  ArrowUpRight,
   Bell,
   BookOpen,
   Bot,
@@ -8,7 +7,7 @@ import {
   CalendarClock,
   ChevronRight,
   CircleDot,
-  Factory,
+  Factory as FactoryIcon,
   FileQuestion,
   FolderGit2,
   FolderKanban,
@@ -41,9 +40,16 @@ import { link, navigate, useAddress, useHash } from "~/router";
 import { anchor, search, textOf } from "~/work/options";
 import { usePhone } from "~/work/phone";
 import { Message } from "./Message";
+import { Agents } from "./settings/Agents";
+import { Brain } from "./settings/Brain";
 import { Computers } from "./settings/Computers";
+import { GitHub, Linear, Trackers } from "./settings/Connections";
 import { Devices } from "./settings/Devices";
+import { AutoMerge, Factory } from "./settings/Factory";
+import { Notifications } from "./settings/Notifications";
 import { FileProblem, lang, useOptions } from "./settings/Opt";
+import { ChatRuns, Diffs, InboxReview, Language, Projects, ServerVersion, WindowsApp } from "./settings/Others";
+import { Performance } from "./settings/Performance";
 import { RepoPage } from "./settings/RepoPage";
 import { Repos } from "./settings/Repos";
 import { Secrets } from "./settings/Secrets";
@@ -53,7 +59,7 @@ interface Page {
   id: string;
   label: Key | "Linear" | "GitHub";
   icon: LucideIcon;
-  // show is the page here; one without it opens in the web at / until it is made.
+  // show is the page here.
   show?: (s: Settings) => ReactNode;
   // to is the section of the app that has it, for one that is not a page of the settings.
   to?: string;
@@ -66,49 +72,49 @@ const groups: { group: Key; pages: Page[] }[] = [
     pages: [
       { id: "repos", label: "settings.repos", icon: FolderGit2, show: (s) => <Repos s={s} /> },
       { id: "secrets", label: "secrets.title", icon: LockKeyhole, show: (s) => <Secrets s={s} /> },
-      { id: "projects", label: "settings.projects", icon: FolderKanban },
+      { id: "projects", label: "settings.projects", icon: FolderKanban, show: (s) => <Projects s={s} /> },
     ],
   },
   {
     group: "settings.groupWhere",
     pages: [
       { id: "computers", label: "where.computers", icon: Monitor, show: (s) => <Computers s={s} /> },
-      { id: "server", label: "server.title", icon: Server },
-      { id: "chat", label: "nav.chat", icon: MessageCircle },
+      { id: "server", label: "server.title", icon: Server, show: (s) => <ServerVersion s={s} /> },
+      { id: "chat", label: "nav.chat", icon: MessageCircle, show: (s) => <ChatRuns s={s} /> },
     ],
   },
   {
     group: "settings.groupFactory",
     pages: [
-      { id: "factory", label: "settings.pageAlone", icon: Factory },
+      { id: "factory", label: "settings.pageAlone", icon: FactoryIcon, show: (s) => <Factory s={s} /> },
       { id: "schedules", label: "nav.schedules", icon: CalendarClock, to: "/schedules" },
       { id: "guards", label: "nav.guards", icon: ShieldCheck, to: "/guards" },
-      { id: "automerge", label: "settings.pageAutomerge", icon: GitMerge },
-      { id: "agents", label: "nav.agents", icon: Bot },
-      { id: "performance", label: "settings.pagePerformance", icon: Gauge },
+      { id: "automerge", label: "settings.pageAutomerge", icon: GitMerge, show: (s) => <AutoMerge s={s} /> },
+      { id: "agents", label: "nav.agents", icon: Bot, show: (s) => <Agents s={s} /> },
+      { id: "performance", label: "settings.pagePerformance", icon: Gauge, show: (s) => <Performance s={s} /> },
     ],
   },
   {
     group: "settings.groupKnows",
-    pages: [{ id: "brain", label: "nav.memory", icon: BookOpen }],
+    pages: [{ id: "brain", label: "nav.memory", icon: BookOpen, show: (s) => <Brain s={s} /> }],
   },
   {
     group: "settings.groupConnections",
     pages: [
-      { id: "github", label: "GitHub", icon: KeyRound },
-      { id: "linear", label: "Linear", icon: CircleDot },
-      { id: "errors", label: "trackers.title", icon: Bug },
+      { id: "github", label: "GitHub", icon: KeyRound, show: (s) => <GitHub s={s} /> },
+      { id: "linear", label: "Linear", icon: CircleDot, show: (s) => <Linear s={s} /> },
+      { id: "errors", label: "trackers.title", icon: Bug, show: (s) => <Trackers s={s} /> },
     ],
   },
   {
     group: "settings.groupYou",
     pages: [
       { id: "devices", label: "settings.devices", icon: Smartphone, show: () => <Devices /> },
-      { id: "appearance", label: "theme.title", icon: SunMoon, show: () => <Appearance /> },
-      { id: "notifications", label: "notify.title", icon: Bell },
-      { id: "language", label: "settings.pageLanguage", icon: Globe },
-      { id: "inbox", label: "inboxReview.settings", icon: ListChecks },
-      { id: "app", label: "app.title", icon: AppWindow },
+      { id: "appearance", label: "theme.title", icon: SunMoon, show: (s) => <Appearance s={s} /> },
+      { id: "notifications", label: "notify.title", icon: Bell, show: (s) => <Notifications s={s} /> },
+      { id: "language", label: "settings.pageLanguage", icon: Globe, show: (s) => <Language s={s} /> },
+      { id: "inbox", label: "inboxReview.settings", icon: ListChecks, show: (s) => <InboxReview s={s} /> },
+      { id: "app", label: "app.title", icon: AppWindow, show: () => <WindowsApp /> },
     ],
   },
 ];
@@ -116,15 +122,18 @@ const groups: { group: Key; pages: Page[] }[] = [
 const pages = groups.flatMap((g) => g.pages);
 const labelOf = (p: Page) => (p.label === "Linear" || p.label === "GitHub" ? p.label : t(p.label));
 
-function Appearance() {
+function Appearance({ s }: { s: Settings }) {
   return (
-    <Section title={t("theme.title")}>
-      <Box>
-        <Field desc={t("settings.themeDesc")} label={t("theme.title")}>
-          <ThemeChoice />
-        </Field>
-      </Box>
-    </Section>
+    <>
+      <Section title={t("theme.title")}>
+        <Box>
+          <Field desc={t("settings.themeDesc")} label={t("theme.title")}>
+            <ThemeChoice />
+          </Field>
+        </Box>
+      </Section>
+      <Diffs s={s} />
+    </>
   );
 }
 
@@ -145,14 +154,13 @@ function reveal(id: string, tries = 40) {
 const item =
   "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:font-medium max-md:h-11 max-md:gap-3 max-md:px-3 [&>svg:first-child]:size-4 [&>svg:first-child]:shrink-0 [&>svg:first-child]:text-muted-foreground";
 
-// PageLink opens a page of the settings, and says when that leaves for the web at /.
+// PageLink opens a page of the settings.
 function PageLink({ p, current }: { p: Page; current?: boolean }) {
-  const here = p.show || p.to;
   return (
-    <a aria-current={current ? "page" : undefined} className={item} {...link(p.to || "/settings/" + p.id)} title={here ? undefined : t("soon.today")}>
+    <a aria-current={current ? "page" : undefined} className={item} {...link(p.to || "/settings/" + p.id)}>
       <p.icon />
       <span className="min-w-0 flex-1 truncate">{labelOf(p)}</span>
-      {here ? <ChevronRight className="size-3.5 text-muted-foreground md:hidden" /> : <ArrowUpRight aria-label={t("soon.today")} className="size-3.5 text-muted-foreground" />}
+      <ChevronRight className="size-3.5 text-muted-foreground md:hidden" />
     </a>
   );
 }
@@ -180,10 +188,7 @@ function Found({ q, onPick }: { q: string; onPick: () => void }) {
             key={o.key}
             {...link(`/settings/${o.page}#${anchor(o.key)}`)}
           >
-            <span className="flex items-center gap-2 text-sm">
-              <span className="min-w-0 flex-1 truncate">{textOf(o, lang).label}</span>
-              {!p?.show && <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />}
-            </span>
+            <span className="block truncate text-sm">{textOf(o, lang).label}</span>
             <span className="block truncate text-muted-foreground text-xs">
               {p ? labelOf(p) : o.page} · {textOf(o, lang).desc}
             </span>
@@ -236,9 +241,9 @@ export function SettingsPage({ page, repo, tab }: { page?: string; repo?: string
   useEffect(() => {
     if (s && hash.startsWith("#opt-")) reveal(hash.slice(1));
   }, [!!s, hash, page]);
-  // A page that is not here yet, as one with an address of the web at /.
+  // Scheduled tasks and guards are in the list, and have a section of their own.
   useEffect(() => {
-    if (page && !shown.show) navigate(shown.to || "/settings/" + shown.id);
+    if (page && shown.to) navigate(shown.to, true);
   }, [page]);
 
   const r = repo && s?.repos.find((x) => x.name === repo || x.source === repo);

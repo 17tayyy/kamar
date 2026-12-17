@@ -13,12 +13,12 @@ export const useOptions = () => useData<SettingOption[]>("/settings/options", se
 
 // Opt is the field of one of kamar's own settings: its name, what touching it changes and its default, from kamar, in
 // the language of the app.
-export function Opt({ k, children }: { k: string; children: ReactNode }) {
+export function Opt({ k, children, wide }: { k: string; children: ReactNode; wide?: boolean }) {
   const o = useOptions()?.find((x) => x.key === k);
   const text = o && textOf(o, lang);
   const words = { on: t("opt.on"), off: t("opt.off"), none: t("opt.none") };
   return (
-    <Field desc={text?.desc} id={anchor(k)} label={text?.label || k} note={o && t("opt.default", { value: defaultOf(o, lang, words) })}>
+    <Field desc={text?.desc} id={anchor(k)} label={text?.label || k} note={o && t("opt.default", { value: defaultOf(o, lang, words) })} wide={wide}>
       {children}
     </Field>
   );
