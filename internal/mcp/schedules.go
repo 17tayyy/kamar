@@ -125,13 +125,15 @@ type scheduleView struct {
 
 // runView is one run of a scheduled task: the task it made and where that stands, or why it made none.
 type runView struct {
-	At      time.Time `json:"at"`
-	By      string    `json:"by"`
-	Task    string    `json:"task,omitempty"`
-	State   string    `json:"state,omitempty"`
-	PR      string    `json:"pr,omitempty"`
-	PRState string    `json:"pr_state,omitempty"`
-	Skipped string    `json:"skipped,omitempty"`
+	At    time.Time `json:"at"`
+	By    string    `json:"by"`
+	Task  string    `json:"task,omitempty"`
+	State string    `json:"state,omitempty"`
+	// Start is how its task starts, while it is in the backlog: ask when it waits for the user's OK.
+	Start   string `json:"start,omitempty"`
+	PR      string `json:"pr,omitempty"`
+	PRState string `json:"pr_state,omitempty"`
+	Skipped string `json:"skipped,omitempty"`
 }
 
 func (s *Server) runView(r store.ScheduleRun) runView {
@@ -139,6 +141,9 @@ func (s *Server) runView(r store.ScheduleRun) runView {
 	if r.Task != "" {
 		if t, err := s.Store.Get(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
+			if t.State == store.Backlog {
+				v.Start = string(t.Start)
+			}
 		} else {
 			v.State = "removed"
 		}

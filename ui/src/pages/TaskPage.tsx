@@ -65,6 +65,7 @@ import { toast } from "~/components/Toast";
 import { act, deleteTasks, duplicateTask, onTasks, startTask } from "~/data/act";
 import { stopTask } from "~/components/work/StopTask";
 import { openStart, StartChips } from "~/components/work/StartPanel";
+import { Origin } from "~/components/work/Origin";
 import { Topbar } from "~/components/work/Topbar";
 import { Undo } from "~/components/work/Undo";
 import { WorkDone } from "~/components/work/WorkDone";
@@ -370,6 +371,7 @@ function Meta({ task, pull }: { task: TaskView; pull?: Pull }) {
       <span className="inline-flex items-center gap-[5px] min-w-0">
         <Where task={task} />
       </span>
+      <Origin task={task} />
       {pull && (
         <span className="inline-flex items-center gap-[5px] min-w-0">
           <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground inline-flex items-center gap-1" {...link(pull.path)}>
@@ -1404,6 +1406,15 @@ function Where({ task }: { task: TaskView }) {
   );
 }
 
+// nextOf is what a task of the backlog waits for: its turn, the user's OK to what a scheduled task or a guard made, or
+// the user.
+function nextOf(task: TaskView): string {
+  if (task.start === "auto") return t("task.next.backlogAuto");
+  if (task.start !== "ask") return t("task.next.backlog");
+  const from = (task.scheduled || task.guard)?.name;
+  return from ? t("task.next.backlogAsk.from", { name: from }) : t("task.next.backlogAsk");
+}
+
 // StartTask is the next step of a task in the backlog: start it, on kamar's server or on one of the user's computers,
 // or drop it.
 function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
@@ -1415,7 +1426,7 @@ function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
   return (
     <Band
       icon={Circle}
-      title={task.start === "auto" ? t("task.next.backlogAuto") : t("task.next.backlog")}
+      title={nextOf(task)}
       what={
         <div className="flex flex-wrap gap-[5px] m-0">
           <StartChips task={task} />

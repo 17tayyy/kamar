@@ -71,6 +71,8 @@ export interface TaskLine {
   scheduled?: { id: string; name?: string };
   // guard is the guard that made it, when one did.
   guard?: { id: string; name?: string };
+  // chat is the conversation whose agent made it, if one did.
+  chat?: string;
 }
 
 // StartMode is how a task of the backlog starts; ask is one a scheduled task made that waits for the user's OK.
@@ -91,6 +93,8 @@ export interface ScheduleRun {
   by: "time" | "hand";
   task?: string;
   state?: TaskState | "removed";
+  // start is how its task starts, while it is in the backlog.
+  start?: StartMode;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
   skipped?: string;
@@ -116,6 +120,19 @@ export interface Schedule {
   created: string;
 }
 
+// AnyRun is a run of a scheduled task or of a guard, with which one it was; kind and cap are the guard's.
+export interface AnyRun {
+  cursor: string;
+  at: string;
+  id: string;
+  name: string;
+  zone: string;
+  schedule?: ScheduleRun;
+  guard?: GuardRun;
+  kind?: GuardKind;
+  cap?: number;
+}
+
 // GuardKind is what sets a guard off: the CI of main going red, a new error in an error tracker, or someone else's pull
 // request sitting idle.
 export type GuardKind = "ci" | "errors" | "stale_pulls";
@@ -132,6 +149,8 @@ export interface GuardRun {
   url?: string;
   task?: string;
   state?: TaskState | "removed";
+  // start is how its task starts, while it is in the backlog.
+  start?: StartMode;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
   // incident, for an errors guard, is the key of the first run of its incident: the runs that share it are the errors one
@@ -179,6 +198,8 @@ export interface Alert {
   ref?: string;
   name?: string;
   repo?: string;
+  // source is the repository a guard works on, when it is only one.
+  source?: string;
   machine?: string;
   fix: AlertFix;
   why: string;
@@ -705,6 +726,7 @@ export interface RepoSetting {
   automerge: "" | "off" | "safe";
   automerge_protected?: string[] | null;
   automerge_lines: number;
+  mcp_servers?: import("~/work/mcp").McpServer[] | null;
   // last is how each of its checks went, by name, the last time a task of the repository ran it.
   last?: Record<string, { ok: boolean; flaky?: boolean; at: string; task: string }>;
 }
@@ -974,4 +996,14 @@ export const drafted = (a?: PullAnswer) => !!a?.draft && !a.posted && !a.dropped
 // retryAlert has kamar try again what it stopped.
 export function retryAlert(key: string): Promise<unknown> {
   return api("/alerts/retry", { key });
+}
+
+// Device is a browser or a phone paired with kamar; notified says it takes kamar's notices.
+export interface Device {
+  id: string;
+  name: string;
+  paired: string;
+  seen: string;
+  this: boolean;
+  notified: boolean;
 }

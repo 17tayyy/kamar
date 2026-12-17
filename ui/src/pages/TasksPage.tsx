@@ -1,4 +1,5 @@
 import { NotUpdated } from "~/components/work/NotUpdated";
+import { Origin } from "~/components/work/Origin";
 import { useWork } from "~/data/tasks";
 import { openNewTask } from "~/components/work/NewTask";
 import { ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
@@ -72,7 +73,7 @@ const tabs: { key: Tab; label: () => string }[] = [
 const linearRef = (ref?: string) => !!ref && !ref.includes("#");
 
 function inTab(tab: Tab, x: TaskLine): boolean {
-  if (tab === "mine") return !x.issue;
+  if (tab === "mine") return !x.issue && !x.scheduled && !x.guard;
   if (tab === "linear") return linearRef(x.issue);
   if (tab === "stopped") return stopped(x);
   return true;
@@ -271,6 +272,7 @@ function Card({ task, outlook, drag }: { task: TaskLine; outlook?: Outlook; drag
         <span className="ml-auto whitespace-nowrap">{short(task.ended || task.started || task.created)}</span>
       </div>
       <div className="[display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical] overflow-hidden font-medium leading-[1.42]">{task.task}</div>
+      <Origin className="mt-1.5" task={task} />
       {task.state === "running" && <Phase task={task} />}
       <Labels task={task} outlook={outlook} />
     </a>
@@ -511,6 +513,7 @@ export function TasksPage() {
       )}
       {error && (tasks ? <NotUpdated why={error} /> : <p className="m-4 text-destructive-foreground text-sm">{t("common.error", { why: error })}</p>)}
       {!tasks && !error && <Skeleton />}
+      {tasks && tab === "stopped" && <p className="border-b px-5 py-2 text-muted-foreground text-xs max-md:px-4">{t("tasks.stoppedHint")}</p>}
       {problems.map((k) => (
         <div
           key={k}
@@ -540,6 +543,7 @@ export function TasksPage() {
                   className="flex flex-col items-center gap-2.5 flex-none w-9.5 min-h-57 px-0 py-3 border-0 rounded-lg bg-accent/60 text-foreground text-sm font-medium cursor-pointer hover:bg-accent [&>span]:[writing-mode:vertical-rl] [&>span]:whitespace-nowrap max-md:[scroll-snap-align:start]"
                   onClick={() => setUnfolded(true)}
                   aria-label={t("tasks.col.stopped")}
+                  title={t("tasks.stoppedHint")}
                 >
                   <StatusIcon state="not_done" />
                   <span>

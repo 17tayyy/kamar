@@ -60,8 +60,10 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
       to: "/settings/computers",
     };
   }
-  const guard = "/tasks?tab=schedules&guard=" + (a.ref || "");
-  const to = { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/repos", token: "/settings/repos", github: "/settings/github" }[a.fix as string] || guard;
+  const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
+  // Without its repository the list of them is the page, as the secrets of another would take the token.
+  const secrets = a.source ? "/settings/secrets?repo=" + encodeURIComponent(a.source) : "/settings/repos";
+  const to = { tracker: "/settings/errors", search: "/settings/errors", secret: secrets, token: secrets, github: "/settings/github" }[a.fix as string] || guard;
   return {
     title: t("alert.guard.title", { name: a.name || "" }),
     what: t("alert.guard.what", { n: a.times, since: clockAt(a.since), why: a.why }),
