@@ -12,7 +12,6 @@ import { SelectionBar, useSelection } from "~/components/work/Selection";
 import { act, deleteTasks, moved, onTasks } from "~/data/act";
 import { scoped, useProject } from "~/work/project";
 import { Empty } from "~/components/work/Empty";
-import { Keys } from "~/components/work/Keys";
 import { Skeleton } from "~/components/work/Skeleton";
 import { StatusIcon } from "~/components/work/Status";
 import { Chip } from "~/components/work/Chip";
@@ -439,7 +438,7 @@ export function TasksPage() {
 
   const tabBar = (
     <div
-      className="flex items-center gap-0.5 overflow-x-auto [&_button]:flex [&_button]:h-7 [&_button]:shrink-0 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2.5 [&_button]:text-sm [&_button]:text-muted-foreground [&_button:hover]:bg-accent [&_button[aria-selected=true]]:bg-accent [&_button[aria-selected=true]]:font-medium [&_button[aria-selected=true]]:text-foreground"
+      className="flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&_button]:flex [&_button]:h-7 [&_button]:shrink-0 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2.5 [&_button]:text-sm [&_button]:text-muted-foreground [&_button:hover]:bg-accent [&_button[aria-selected=true]]:bg-accent [&_button[aria-selected=true]]:font-medium [&_button[aria-selected=true]]:text-foreground"
       role="tablist"
     >
       {tabs.map((x) => (
@@ -480,10 +479,7 @@ export function TasksPage() {
           </button>
         </div>
         <Button onClick={openNewTask} aria-label={t("task.new")}>
-          <Plus size={14} className="md:hidden" /> <span className="max-md:hidden">{t("task.new")}</span>{" "}
-          <span className="max-md:hidden">
-            <Keys k={["C"]} />
-          </span>
+          <Plus size={14} className="md:hidden" /> <span className="max-md:hidden">{t("task.new")}</span>
         </Button>
       </Topbar>
       {(filtering || filtered) && (
@@ -523,7 +519,7 @@ export function TasksPage() {
       {tasks && all.length === 0 && allIssues.length === 0 && (
         <Empty kind="tasks" title={t("tasks.none")} desc={t("tasks.noneHint")}>
           <Button onClick={openNewTask}>
-            <Plus size={14} /> {t("task.new")} <Keys k={["C"]} />
+            <Plus size={14} /> {t("task.new")}
           </Button>
         </Empty>
       )}
@@ -558,7 +554,7 @@ export function TasksPage() {
                 if (in_.length === 0 && waiting.length === 0) return null;
                 return (
                   <div key={g.key}>
-                    <div className="sticky top-0 z-[2] flex items-center gap-2 py-0 bg-muted shadow-[0_0_0_4px_var(--card)] font-medium max-md:ml-1 max-md:mr-1 h-9 m-0 px-5 rounded-none border text-sm first:mt-0">
+                    <div className="sticky top-0 z-[2] flex items-center gap-2 py-0 bg-muted shadow-[0_0_0_4px_var(--card)] font-medium max-md:ml-1 max-md:mr-1 h-9 m-0 px-5 rounded-none border-b text-sm first:mt-0">
                       <GroupIcon icon={g.icon} />
                       {g.title()} <span className="text-muted-foreground tabular-nums font-medium">{in_.length + waiting.length}</span>
                     </div>

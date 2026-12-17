@@ -121,3 +121,22 @@ test("a task's page shows its texts whole, and the round under way as under way"
   expect(says).not.toContain("finished round 2");
   history.replaceState(null, "", "/");
 });
+
+test("a tab of a task's page opens as it is pressed, with nothing new from kamar", async () => {
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? { ...task("t1", "done", { ended: "2026-01-01T11:00:00Z" }), asked: "Task t1", rounds: [{ number: 1, turns: 9, ended: "2026-01-01T10:02:00Z" }] }
+      : work(path);
+  history.replaceState(null, "", "/tasks/t1");
+  await show(<pages.TaskPage id="t1" />);
+  const tabs = () => [...document.querySelectorAll<HTMLElement>("[role=tab]")];
+  for (const name of ["Rounds", "Reviewer", "Summary"]) {
+    await act(async () =>
+      tabs()
+        .find((x) => x.textContent!.startsWith(name))!
+        .click(),
+    );
+    expect(tabs().find((x) => x.ariaSelected === "true" || x.getAttribute("aria-selected") === "true")!.textContent).toContain(name);
+  }
+  history.replaceState(null, "", "/");
+});

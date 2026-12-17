@@ -160,7 +160,11 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
       </Pick>
       <span className="flex-none text-muted-foreground text-xs tabular-nums max-md:hidden min-w-13 w-10 hidden">{task.id}</span>
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-medium text-sm">{task.task}</div>
+        <div className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-medium text-sm max-md:line-clamp-2 max-md:whitespace-normal">{task.task}</div>
+        <div className="truncate text-muted-foreground text-xs md:hidden">
+          {shortRepo(task.repo)}
+          {task.machine && " · " + task.machine}
+        </div>
         {second && (
           <div
             className="flex items-center w-[calc(100%_+_16px)] h-7.5 mx-[-8px] mb-3 px-2 py-0 border-0 rounded-md bg-transparent text-muted-foreground text-xs font-medium text-left hover:bg-accent/60 hover:[transition-duration:0s] [&_svg]:flex-none [&_svg]:text-muted-foreground no-underline gap-1.5 min-w-0 mt-0.5"
@@ -201,12 +205,14 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
           </span>
         )}
         {task.issue && <Tag>{task.issue}</Tag>}
-        <Tag>{shortRepo(task.repo)}</Tag>
-        {task.machine && (
-          <Tag title={t("prop.machine") + ": " + task.machine}>
-            <Monitor size={11} /> {task.machine}
-          </Tag>
-        )}
+        <span className="flex gap-3 max-md:hidden">
+          <Tag>{shortRepo(task.repo)}</Tag>
+          {task.machine && (
+            <Tag title={t("prop.machine") + ": " + task.machine}>
+              <Monitor size={11} /> {task.machine}
+            </Tag>
+          )}
+        </span>
         {task.pr && <PullIcon state={task.pr_state || "open"} size={14} />}
         {running && live ? (
           <span className="relative inline-flex items-center gap-1.5 h-5 pr-2 pl-1.5 py-0 rounded-lg border text-muted-foreground text-xs font-medium tabular-nums overflow-hidden after:content-[''] after:absolute after:inset-0 after:bg-[linear-gradient(100deg,_transparent_30%,_color-mix(in_oklch,_var(--warning-foreground)_22%,_transparent)_50%,_transparent_70%)]">

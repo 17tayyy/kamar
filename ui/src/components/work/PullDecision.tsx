@@ -117,10 +117,9 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
             <button
               key={n}
               className={cn(
-                buttonVariants({ variant: "outline" }) +
-                  (rec
-                    ? " bg-foreground border text-card [&_svg]:text-inherit [&_kbd]:border-card/35 [&_kbd]:bg-card/16 [&_kbd]:shadow-none [&_kbd]:text-card/80 hover:enabled:bg-[color-mix(in_oklch,_var(--foreground)_86%,_var(--card))] max-md:[order:-1]"
-                    : "") +
+                buttonVariants({ variant: rec ? "default" : "outline" }) +
+                  " h-auto min-h-9 w-full flex-col items-stretch gap-0.5 px-3 py-2 text-left whitespace-normal" +
+                  (rec ? " [&_kbd]:border-primary-foreground/35 [&_kbd]:bg-primary-foreground/16 [&_kbd]:text-primary-foreground/80 max-md:[order:-1]" : "") +
                   (chosen === n ? " disabled:opacity-100 disabled:shadow-[0_0_0_1.5px_var(--foreground)] bg-accent text-foreground" : ""),
               )}
               disabled={!!chosen}

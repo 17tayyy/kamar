@@ -767,7 +767,7 @@ export function NowPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2 max-md:px-3">
           <div
-            className="flex items-center gap-0.5 overflow-x-auto [&_button]:flex [&_button]:h-7 [&_button]:shrink-0 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2.5 [&_button]:text-sm [&_button]:text-muted-foreground [&_button:hover]:bg-accent [&_button[aria-selected=true]]:bg-accent [&_button[aria-selected=true]]:font-medium [&_button[aria-selected=true]]:text-foreground"
+            className="flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&_button]:flex [&_button]:h-7 [&_button]:shrink-0 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2.5 [&_button]:text-sm [&_button]:text-muted-foreground [&_button:hover]:bg-accent [&_button[aria-selected=true]]:bg-accent [&_button[aria-selected=true]]:font-medium [&_button[aria-selected=true]]:text-foreground"
             role="tablist"
             aria-label={t("nav.now")}
           >
@@ -1958,15 +1958,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
         <Undo path={here} revertedBy={line.reverted_by} wide />
       </div>
       <div className="flex items-center gap-2 flex-none px-4.5 py-3 border-t">
-        <button
-          className={cn(
-            buttonVariants({ variant: "outline" }) +
-              (seen
-                ? ""
-                : " bg-foreground border text-card [&_svg]:text-inherit [&_kbd]:border-card/35 [&_kbd]:bg-card/16 [&_kbd]:shadow-none [&_kbd]:text-card/80 hover:enabled:bg-[color-mix(in_oklch,_var(--foreground)_86%,_var(--card))]"),
-          )}
-          onClick={onSee}
-        >
+        <button className={buttonVariants({ variant: seen ? "outline" : "default" })} onClick={onSee}>
           {seen ? t("inbox.unsee") : t("inbox.seen")}
         </button>
         <span className="flex-1" />

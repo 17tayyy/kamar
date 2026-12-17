@@ -71,7 +71,7 @@ import { WorkDone } from "~/components/work/WorkDone";
 import { at, clock, lasted, shortRepo, stopText, usd, whyText } from "~/work/format";
 import { proofCount, proven } from "~/work/fold";
 import { t, tn } from "~/i18n";
-import { link, navigate, query } from "~/router";
+import { link, navigate, query, useAddress } from "~/router";
 import { tabOf, taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -106,6 +106,7 @@ export function TaskPage({ id }: { id: string }) {
   const { data: pr } = useData<PullView>(pull ? pull.path : null);
   const { data: activity, error: activityError } = useData<Activity>(pull ? pull.path + "/activity" : null);
   const [editing, setEditing] = useState<string>();
+  useAddress();
   const tab = tabOf(query("tab"), query("part"));
   const running = task?.state === "running" || task?.state === "stopping";
   useTick(!!running);
@@ -452,7 +453,7 @@ function Tabs({ task, tab, proved, tried, open }: { task: TaskView; tab: TaskTab
   ];
   return (
     <div
-      className="flex gap-1 overflow-x-auto overflow-y-hidden [overscroll-behavior-x:contain] border-b max-md:mx-[-16px] max-md:mt-4.5 max-md:mb-0 max-md:px-3 max-md:py-0 mt-0"
+      className="flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [overscroll-behavior-x:contain] border-b max-md:mx-[-16px] max-md:mt-4.5 max-md:mb-0 max-md:px-3 max-md:py-0 mt-0"
       role="tablist"
       aria-label={t("task.tab.label")}
     >
