@@ -1,4 +1,5 @@
 import { Clock, CircleCheck, CircleX, Plus, X } from "lucide-react";
+import { useEscape } from "~/lib/escape";
 import { useState, useSyncExternalStore } from "react";
 import { api, changed, useData } from "~/data/api";
 import type { AutostartLook, Outlook, StartMode, TaskLine } from "~/data/work";
@@ -123,17 +124,18 @@ function Panel({ id }: { id: string }) {
     }
   }
 
+  useEscape(close);
+
   return (
     <div
       className="dialog-backdrop fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-4"
       onMouseDown={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.key === "Escape" && close()}
     >
       <div className="dialog-glass flex max-w-xl flex-col rounded-xl border text-sm w-[min(400px,_100%)] px-4 pt-3.5 pb-3" role="dialog" aria-label={t("start.title")}>
         <div className="flex items-center gap-2 mb-3">
           <span className="font-medium">{t("start.title")}</span>
           <span className="text-muted-foreground font-mono text-xs">{id}</span>
-          <Button variant="ghost-muted" size="icon-sm" onClick={close} aria-label={t("common.close")}>
+          <Button variant="ghost-muted" size="icon-sm" className="ms-auto" onClick={close} aria-label={t("common.close")}>
             <X size={15} />
           </Button>
         </div>

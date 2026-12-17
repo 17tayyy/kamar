@@ -140,3 +140,24 @@ test("a tab of a task's page opens as it is pressed, with nothing new from kamar
   }
   history.replaceState(null, "", "/");
 });
+
+test("Stop in a row asks about its task and stays on the list, and Escape closes what it asks", async () => {
+  const { StopTask } = await import("~/components/work/StopTask");
+  localStorage.setItem("kamar.tasks.view", "list");
+  answers = (path) => (path.includes("state=active") ? [task("r1", "running", { started: "2026-01-01T10:00:00Z" })] : work(path));
+  history.replaceState(null, "", "/tasks");
+  await show(
+    <>
+      <pages.TasksPage />
+      <StopTask />
+    </>,
+  );
+  const stop = [...document.querySelectorAll<HTMLElement>("a button")].find((b) => b.textContent?.includes("Stop"))!;
+  await act(async () => stop.click());
+  expect(location.pathname).toBe("/tasks");
+  expect(document.querySelector("[role=dialog]")).not.toBeNull();
+  (document.activeElement as HTMLElement).blur();
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  history.replaceState(null, "", "/");
+});

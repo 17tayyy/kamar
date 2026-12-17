@@ -1,4 +1,5 @@
 import { Square, X } from "lucide-react";
+import { useEscape } from "~/lib/escape";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { act, onTasks } from "~/data/act";
 import { api } from "~/data/api";
@@ -69,16 +70,17 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
     });
   }
 
+  useEscape(close);
+
   return (
     <div
       className="dialog-backdrop fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-4"
       onMouseDown={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.key === "Escape" && close()}
     >
-      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border w-[min(480px,_100%)]" role="dialog" aria-label={title}>
+      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border text-sm w-[min(480px,_100%)]" role="dialog" aria-label={title}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-1 text-sm">
           <span className="text-foreground">{title}</span>
-          <Button variant="ghost-muted" size="icon-sm" onClick={close} aria-label={t("common.close")}>
+          <Button variant="ghost-muted" size="icon-sm" className="ms-auto" onClick={close} aria-label={t("common.close")}>
             <X size={15} />
           </Button>
         </div>

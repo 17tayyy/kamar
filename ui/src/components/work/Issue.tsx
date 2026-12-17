@@ -127,7 +127,7 @@ export function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => vo
   const who = whoOf(issue);
   const sub = [issue.kind === "linear" ? issue.state : "", issue.project || "", (issue.labels || []).join(", "), who].filter(Boolean).join(" · ");
   return (
-    <button className="relative flex py-0 text-foreground max-md:min-h-12 max-md:mx-1 max-md:my-0 min-h-10 m-0 px-5 rounded-none gap-3 items-start pt-2.5 pb-2.5" onClick={onOpen}>
+    <button className="relative m-0 flex min-h-10 w-full cursor-pointer items-start gap-3 px-5 py-2.5 text-left text-foreground max-md:min-h-12" onClick={onOpen}>
       <IssueIcon issue={issue} />
       <span className="flex-none text-muted-foreground text-xs tabular-nums max-md:hidden min-w-13 w-10">{shortRef(issue)}</span>
       <div className="flex-1 min-w-0 flex flex-col">
@@ -208,7 +208,7 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
           <span>{issue.where}</span>
           <span className="text-muted-foreground">›</span>
           <span style={{ color: "var(--foreground)" }}>{shortRef(issue)}</span>
-          <Button variant="ghost-muted" size="icon-sm" onClick={onClose} aria-label={t("common.close")}>
+          <Button variant="ghost-muted" size="icon-sm" className="ms-auto" onClick={onClose} aria-label={t("common.close")}>
             <X size={15} />
           </Button>
         </div>

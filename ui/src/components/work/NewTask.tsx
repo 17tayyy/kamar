@@ -9,6 +9,7 @@ import { navigate } from "~/router";
 import { Keys } from "~/components/work/Keys";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
+import { useEscape } from "~/lib/escape";
 import { cn } from "~/lib/utils";
 
 let shown = false;
@@ -79,18 +80,19 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
     }
   }
 
+  useEscape(onClose);
+
   return (
     <div
       className="dialog-backdrop fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
       <div className="dialog-glass flex w-full max-w-xl flex-col rounded-xl border text-sm" role="dialog" aria-label={t("task.new")}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-1 text-sm">
           <span>Kamar</span>
           <span className="text-muted-foreground">›</span>
           <span className="font-medium">{t("task.new")}</span>
-          <Button variant="ghost-muted" size="icon-sm" onClick={onClose} aria-label={t("common.close")}>
+          <Button variant="ghost-muted" size="icon-sm" className="ms-auto" onClick={onClose} aria-label={t("common.close")}>
             <X size={15} />
           </Button>
         </div>

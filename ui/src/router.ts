@@ -52,7 +52,8 @@ export function link(to: string) {
   return {
     href: base + to,
     onClick: (e: MouseEvent) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      // A button inside the link that took the press for itself.
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
       e.preventDefault();
       navigate(to);
     },
