@@ -11,8 +11,9 @@ import (
 )
 
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
-// and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops, and
-// CRASH ends with an error. Anything else gets "Hello" in two fragments. It keeps its arguments, input and pid next
+// and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
+// BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
+// what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
 const script = `#!/bin/sh
 dir="$(dirname "$0")"
@@ -22,10 +23,25 @@ pwd > "$dir/pwd"
 session=s-new
 prev=
 for a in "$@"; do [ "$prev" = "--resume" ] && session="$a"; prev="$a"; done
-started=
 emit() { printf '%s\n' "$1"; }
 delta() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'; }
 text() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
+init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"claude-fake-1"}'; }
+slow() {
+  delta "Working"
+  IFS= read -r next
+  printf '%s\n' "$next" >> "$dir/stdin"
+  case "$next" in
+  *'"interrupt"'*)
+    id=$(printf '%s' "$next" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+    emit '{"type":"control_response","response":{"subtype":"success","request_id":"'$id'","response":{}}}'
+    emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}'
+    result error_during_execution ;;
+  *)
+    text "Done slowly."
+    result ;;
+  esac
+}
 result() { emit '{"type":"result","subtype":"'"${1:-success}"'","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.25,"usage":{"input_tokens":3,"output_tokens":7}}'; }
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$dir/stdin"
@@ -33,10 +49,7 @@ while IFS= read -r line; do
   *'"type":"user"'*) ;;
   *) continue ;;
   esac
-  if [ -z "$started" ]; then
-    emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"claude-fake-1"}'
-    started=1
-  fi
+  init
   case "$line" in
   *LIST*)
     emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"thinking","thinking":"I will list them."}]}}'
@@ -76,19 +89,13 @@ while IFS= read -r line; do
     esac
     result ;;
   *SLOW*)
-    delta "Working"
-    IFS= read -r next
-    printf '%s\n' "$next" >> "$dir/stdin"
-    case "$next" in
-    *'"interrupt"'*)
-      id=$(printf '%s' "$next" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
-      emit '{"type":"control_response","response":{"subtype":"success","request_id":"'$id'","response":{}}}'
-      emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}'
-      result error_during_execution ;;
-    *)
-      text "Done slowly."
-      result ;;
-    esac ;;
+    slow ;;
+  *BACKGROUND*)
+    text "Left it running."
+    result
+    while [ ! -e "$dir/wake" ]; do sleep 0.01; done
+    init
+    slow ;;
   *CRASH*)
     echo "it broke" >&2
     exit 3 ;;
@@ -110,6 +117,20 @@ func Claude(t testing.TB) (bin, dir string) {
 		t.Fatal(err)
 	}
 	return bin, dir
+}
+
+// SlowToEnd has the claude in dir, once its input ends, keep a file called ending there and wait for one called end
+// before it ends, as Claude Code takes its time to.
+func SlowToEnd(t testing.TB, dir string) {
+	t.Helper()
+	bin := filepath.Join(dir, "claude")
+	data, err := os.ReadFile(bin)
+	if err == nil {
+		err = os.WriteFile(bin, append(data, "touch \"$dir/ending\"\nwhile [ ! -e \"$dir/end\" ]; do sleep 0.01; done\n"...), 0o755)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Read is what the claude in dir kept in its file name: args, stdin, pwd or pids.

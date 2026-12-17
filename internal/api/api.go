@@ -128,9 +128,14 @@ type Server struct {
 	chats        *chat.Host
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
-	// chatFiles are the paired devices whose kamar worker says it takes the files of a message, with the message.
-	chatFiles map[string]bool
-	drafts    drafts
+	// chatTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
+	// with its files, and worktree, a conversation in a worktree of a folder of the user's or from a base of its own.
+	chatTakes map[string][]string
+	// chatTurns are the locks of lockChat, by conversation.
+	chatTurns map[string]*sync.Mutex
+	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
+	tidies map[string]tidies
+	drafts drafts
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.
@@ -313,6 +318,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/chats/{id}/files/{file}", s.chatFile)
 	paired("POST /api/chats/{id}/messages", s.sayChat)
 	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
+	paired("POST /api/chats/{id}/queue/{item}/send", s.sendQueuedNow)
+	paired("POST /api/chats/{id}/queue/{item}/remove", s.unqueueChat)
 	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)
 	paired("POST /api/chats/{id}/close", s.closeChat)
 	paired("POST /api/chats/{id}/continue", s.continueChat)
