@@ -245,6 +245,34 @@ test("a notice kamar did not mark comes back alone, without those marked after i
   history.replaceState(null, "", "/");
 });
 
+test("the decisions left of a pull request stay picked as one of them is settled", async () => {
+  const ask = { options: [{ label: "Leave it", do: "keep" }], recommended: 1 };
+  const decisions = (ids: string[]) => [
+    {
+      pull: "acme/api#8",
+      repo: "acme/api",
+      number: 8,
+      title: "Greet",
+      author: "ana",
+      updated: "2026-01-01T10:00:00Z",
+      questions: ids.map((id) => ({ id, decision: { what: "What " + id }, ask })),
+    },
+  ];
+  let left = ["q1", "q2"];
+  answers = (path) => {
+    if (path === "/decisions") return decisions(left);
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), waiting_for_user: [task("t1", "waiting", { question: "Which?" })] } : work(path);
+  };
+  history.replaceState(null, "", "/");
+  await show(<pages.NowPage />);
+  await act(async () => document.querySelector<HTMLElement>('[data-ib^="decisions:"]')!.click());
+  expect(document.querySelector("aside")!.textContent).toContain("What q1");
+  left = ["q2"];
+  await again();
+  expect(document.querySelector("aside")!.textContent).toContain("What q2");
+});
+
 test("a secret kamar has takes its form away at once, and one it did not take stays in its box", async () => {
   let took = false;
   answers = (path) => {

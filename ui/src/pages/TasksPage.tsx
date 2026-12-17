@@ -555,7 +555,7 @@ export function TasksPage() {
                 if (in_.length === 0 && waiting.length === 0) return null;
                 return (
                   <div key={g.key}>
-                    <div className="sticky top-0 z-[2] flex items-center gap-2 py-0 bg-muted shadow-[0_0_0_4px_var(--card)] font-medium max-md:ml-1 max-md:mr-1 h-9 m-0 px-5 rounded-none border-b text-sm first:mt-0">
+                    <div className="sticky top-0 z-[2] flex items-center gap-2 py-0 bg-background [background-image:linear-gradient(var(--muted),var(--muted))] shadow-[0_0_0_4px_var(--card)] font-medium max-md:ml-1 max-md:mr-1 h-9 m-0 px-5 rounded-none border-b text-sm first:mt-0">
                       <GroupIcon icon={g.icon} />
                       {g.title()} <span className="text-muted-foreground tabular-nums font-medium">{in_.length + waiting.length}</span>
                     </div>

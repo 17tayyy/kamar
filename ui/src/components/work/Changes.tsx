@@ -535,7 +535,7 @@ const FileDiff = memo(function FileDiff({
   const onToggle = () => setOpen(f.path, !open);
   return (
     <section className={cn("mb-3 rounded-[9px] bg-popover border [overflow:clip]")} id={anchor(f.path)}>
-      <header className="sticky top-12 z-[1] flex items-center gap-2 min-h-9.5 pr-2 pl-1 py-1 border-b text-xs bg-muted">
+      <header className="sticky top-12 z-[1] flex items-center gap-2 min-h-9.5 pr-2 pl-1 py-1 border-b text-xs bg-background [background-image:linear-gradient(var(--muted),var(--muted))]">
         <button
           className="inline-flex items-center justify-center w-6 h-6 border-0 rounded-md bg-transparent text-muted-foreground hover:bg-accent/60"
           onClick={onToggle}

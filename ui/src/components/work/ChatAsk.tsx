@@ -315,7 +315,7 @@ function QuestionCard({ chat, ask, keys, lead: focus, onAnswered }: { chat: stri
       </div>
       {q ? (
         <div className="flex flex-col gap-2.5 min-w-0">
-          <div className="text-foreground text-sm font-medium leading-[1.4] wrap-anywhere flex-[1_1_16em] min-w-0">{q.question}</div>
+          <div className="text-foreground text-sm font-medium leading-[1.4] wrap-anywhere">{q.question}</div>
           {q.multi && <div className="mt-[-4px] text-muted-foreground text-sm leading-normal wrap-anywhere">{t("chat.ask.many")}</div>}
           <div className="flex flex-col gap-1.5" role="group" aria-label={q.question}>
             {q.options.map((o, i) => {

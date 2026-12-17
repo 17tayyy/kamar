@@ -87,7 +87,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
             <CircleCheck size={13} />
             <span>{a.choice === "keep" ? t("pd.kept") : t("pd.changed", { instead: q.decision.instead || "" })}</span>
             {a.proposal && (
-              <span className="text-muted-foreground">
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
                 <Sparkle size={12} /> {t("pd.proposal")}
               </span>
             )}
@@ -179,7 +179,7 @@ function Draft({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: stri
   if (a.posted) {
     return (
       <div className="flex flex-col gap-2 p-3 rounded-lg bg-muted">
-        <div className="text-foreground text-sm font-medium">
+        <div className="flex items-center gap-1.5 text-foreground text-sm font-medium">
           <ExternalLink size={13} /> {t("pd.published")}
         </div>
         <div className="text-muted-foreground text-sm leading-normal whitespace-pre-wrap wrap-anywhere">{a.draft}</div>

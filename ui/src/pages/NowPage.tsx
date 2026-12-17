@@ -643,7 +643,9 @@ export function NowPage() {
       }
   if (place.view === "alone") for (const p of alone) items.push({ key: aloneKey(p), pull: p });
 
-  const current = items.find((i) => i.key === picked) || items[0];
+  // The key of a pull request's decisions changes as one of them is settled: the rest stay picked.
+  const decisions = picked?.startsWith("decisions:") ? picked.slice(0, picked.lastIndexOf(":") + 1) : undefined;
+  const current = items.find((i) => i.key === picked) || (decisions && items.find((i) => i.key.startsWith(decisions))) || items[0];
   const unreadKeys = (i?: Item) => (!i ? [] : "notice" in i ? (i.notice.stays ? [] : [i.notice.key]) : "bundle" in i ? i.bundle.map((n) => n.key) : []).filter((k) => !read.has(k));
 
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
@@ -859,7 +861,7 @@ export function NowPage() {
               )}
               {groupsOf(listed, noCI).map((g) => (
                 <section key={g.type}>
-                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-muted border-b text-sm">
+                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-background [background-image:linear-gradient(var(--muted),var(--muted))] border-b text-sm">
                     {t(typeKeys[g.type])} <span className="text-muted-foreground font-medium tabular-nums">{g.waits.length}</span>
                     {g.common && <span className="text-muted-foreground">· {g.common}</span>}
                   </div>
@@ -885,7 +887,9 @@ export function NowPage() {
               )}
               {days.map((d) => (
                 <section key={d.label}>
-                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-muted border-b text-sm">{d.label}</div>
+                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-background [background-image:linear-gradient(var(--muted),var(--muted))] border-b text-sm">
+                    {d.label}
+                  </div>
                   {d.rows.map((row) => {
                     if (row.length === 1)
                       return <NoticeRow key={row[0].key} x={row[0]} unread={!read.has(row[0].key)} on={current?.key === row[0].key} onPick={() => pick(row[0].key)} />;
@@ -1483,7 +1487,7 @@ function Quick({
           <QuickHead icon={Scale} crumb={shortRepo(w.decisions.repo) + " #" + w.decisions.number} strong={t("pd.title")} to={pullPath(w.decisions.pull)} onClose={onClose} />
           <div className="flex-1 min-h-0 overflow-auto px-5.5 pt-5 pb-6 [&_h2]:mx-0 [&_h2]:mt-0 [&_h2]:mb-2.5 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:leading-[1.3] [&_h3]:mx-0 [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xs [&_h3]:font-medium [&_p]:m-0">
             <h2>{w.decisions.title}</h2>
-            <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs [&_a]:hover:underline">
+            <div className="mb-3 flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs [&_a]:hover:underline">
               <span>{w.decisions.author}</span>
             </div>
             <PullDecisions pq={w.decisions} keys />
@@ -2012,7 +2016,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
       />
       <div className="flex-1 min-h-0 overflow-auto px-5.5 pt-5 pb-6 [&_h2]:mx-0 [&_h2]:mt-0 [&_h2]:mb-2.5 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:leading-[1.3] [&_h3]:mx-0 [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xs [&_h3]:font-medium [&_p]:m-0">
         <h2>{firstLine(task.task)}</h2>
-        <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs [&_a]:hover:underline">
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs [&_a]:hover:underline">
           <span>{asks ? t("inbox.why.ask") : stopText(task) || whyText(task.why) || t("inbox.why.task")}</span>
         </div>
         {asks && task.secret ? (
@@ -2062,7 +2066,7 @@ function ChatQuick({ chat, onClose, onAnswer }: { chat: Extract<Wait, { kind: "c
       />
       <div className="flex-1 min-h-0 overflow-auto px-5.5 pt-5 pb-6 [&_h2]:mx-0 [&_h2]:mt-0 [&_h2]:mb-2.5 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:leading-[1.3] [&_h3]:mx-0 [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xs [&_h3]:font-medium [&_p]:m-0">
         <h2>{chat.title || t("chat.untitled")}</h2>
-        <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs [&_a]:hover:underline">
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs [&_a]:hover:underline">
           <span>{t("inbox.why.chat")}</span>
           <span>{chat.machine || t("chat.server")}</span>
         </div>
