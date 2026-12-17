@@ -485,7 +485,9 @@ the account in that folder and its tasks with the other, so that each spends its
 `worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its button signs in to
 the account there: it opens Claude's page and takes the code the page gives, with no terminal.
 kamar reads the plan's usage of both accounts every 15 minutes, and the new interface shows each by
-its name; only that of the tasks holds the queue. With no folder, everything runs with the one account.
+its name; only that of the tasks holds the queue. A conversation open when the account changes goes
+over to the new one, in its session, once its turn ends. With no folder, everything runs with the one
+account.
 
 While a task runs, wherever it runs, its Changes tab shows what its worktree changes over its
 base, new files included, and updates itself: the computer looks every `live_changes.every`

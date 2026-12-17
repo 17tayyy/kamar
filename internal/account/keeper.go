@@ -26,7 +26,10 @@ type Keeper struct {
 	Tell func(ctx context.Context, r Report) error
 	// SignedIn, when set, readies the folder of an account the user just signed in to.
 	SignedIn func(ctx context.Context, dir string)
-	Say      func(string)
+	// Moved, when set, hears that the account of the conversations may be another now, for what runs with the one before
+	// to leave it; dir, when not empty, is a folder the user just signed in to, perhaps with another account than it had.
+	Moved func(dir string)
+	Say   func(string)
 	// Every is how often the plan's usage is read; ReadEvery when zero. Look is how often it looks for a change of the
 	// folder nobody told it of; 5 seconds when zero.
 	Every, Look time.Duration
@@ -38,6 +41,8 @@ type Keeper struct {
 	turn  int
 	wake  chan struct{}
 	heard chan struct{}
+	// silent are the folders whose plan Claude Code said nothing kamar can read of, the last time; only Run uses it.
+	silent map[string]bool
 }
 
 // Heard closes once kamar's Settings said which account the conversations here use, or that they name none.
@@ -70,8 +75,9 @@ func (k *Keeper) Settle(set *string) {
 	}
 }
 
-// Wake has Run read the accounts again now.
+// Wake has Run read the accounts again now, and what runs leave an account that is no longer its own.
 func (k *Keeper) Wake() {
+	k.moved("")
 	select {
 	case k.waker() <- struct{}{}:
 	default:
@@ -132,6 +138,7 @@ func (k *Keeper) Run(ctx context.Context) {
 	// One failure alone is not worth a word: a computer may tell before its first claim for work.
 	for failed := 0; ctx.Err() == nil; {
 		folder := k.Folder()
+		k.moved("")
 		r := k.read(ctx, folder)
 		read, retry, told := time.Now(), look, false
 		var next time.Time
@@ -186,13 +193,26 @@ func (k *Keeper) usage(ctx context.Context, dir string) *agent.Usage {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	u, _, err := agent.Runner{Binary: k.bin(), ConfigDir: dir}.AskUsage(ctx, filepath.Join(k.Data, "usage"))
-	if err != nil {
-		if ctx.Err() == nil && !errors.Is(err, agent.ErrNoUsage) {
-			k.say("reading the plan's usage: " + err.Error())
+	switch {
+	case err == nil:
+		delete(k.silent, dir)
+		return &u
+	case ctx.Err() != nil:
+	case !errors.Is(err, agent.ErrNoUsage):
+		k.say("reading the plan's usage: " + err.Error())
+	case !k.silent[dir]:
+		// It is said once, not at every reading, until one goes well again.
+		if k.silent == nil {
+			k.silent = map[string]bool{}
 		}
-		return nil
+		k.silent[dir] = true
+		whose := "the tasks"
+		if dir != "" {
+			whose = "the conversations, in " + dir
+		}
+		k.say("Claude Code's /usage says nothing kamar can read of the plan of " + whose + ": kamar shows no new data of it")
 	}
-	return &u
+	return nil
 }
 
 // Do does what the user asks about signing in, telling kamar's server how it goes.
@@ -265,6 +285,7 @@ func (k *Keeper) start(ctx context.Context, folder string, before *signIn) {
 		}
 		k.tell(ctx, l)
 		if l.Stage == Done {
+			k.moved(dir)
 			k.Wake()
 		}
 	})
@@ -285,6 +306,12 @@ func (k *Keeper) tell(ctx context.Context, l Login) {
 	defer cancel()
 	if err := k.Tell(tctx, Report{Login: &l}); err != nil {
 		k.say("telling kamar's server how signing in to Claude goes: " + err.Error())
+	}
+}
+
+func (k *Keeper) moved(dir string) {
+	if k.Moved != nil {
+		k.Moved(dir)
 	}
 }
 

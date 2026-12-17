@@ -28,6 +28,7 @@ case "$1 $2" in
 *)
 	read -r prompt
 	echo "$prompt" >> "$dir/asked"
+	[ ! -f "$dir/odd" ] || { echo '{"type":"result","subtype":"success","result":"Your plan is fine."}'; exit 0; }
 	printf '{"type":"result","subtype":"success","result":"Current session: %s%% used\\nCurrent week (all models): 9%% used"}\n' "$(cat "$dir/used")" ;;
 esac
 `
@@ -191,10 +192,11 @@ func TestSigningInGoesByClaudesPageAndItsCode(t *testing.T) {
 
 func TestASessionGoesToTheFolderTheConversationNowRunsWith(t *testing.T) {
 	home, _ := setup(t)
+	data := t.TempDir()
 	old := filepath.Join(home, ".claude-tasks", "projects", "-repo", "s-1.jsonl")
 	write(t, old, "old")
 	chats := filepath.Join(home, ".claude-chats")
-	if err := account.CarrySession(chats, "s-1"); err != nil {
+	if err := account.CarrySession(data, chats, "s-1"); err != nil {
 		t.Fatal(err)
 	}
 	moved := filepath.Join(chats, "projects", "-repo", "s-1.jsonl")
@@ -207,13 +209,80 @@ func TestASessionGoesToTheFolderTheConversationNowRunsWith(t *testing.T) {
 	if err := os.Chtimes(moved, later, later); err != nil {
 		t.Fatal(err)
 	}
-	if err := account.CarrySession("", "s-1"); err != nil {
+	if err := account.CarrySession(data, "", "s-1"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(old); string(got) != "new" {
 		t.Errorf("back with the tasks' account the session says %q", got)
 	}
-	if err := account.CarrySession(chats, "unknown"); err != nil {
+	if err := account.CarrySession(data, chats, "unknown"); err != nil {
 		t.Errorf("a session no folder has: %v", err)
+	}
+}
+
+// The conversations may have run with any folder the user named, not only those kamar knows by name.
+func TestASessionIsFoundInEveryFolderTheConversationsRanWith(t *testing.T) {
+	home, _ := setup(t)
+	data := t.TempDir()
+	in := func(folder, session string) string {
+		return filepath.Join(home, folder, "projects", "-repo", session+".jsonl")
+	}
+	carry := func(folder, session string) {
+		t.Helper()
+		dir := ""
+		if folder != "" {
+			dir = filepath.Join(home, folder)
+		}
+		if err := account.CarrySession(data, dir, session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One starts with the account of the tasks and goes on in another folder; a second one is born there.
+	carry("", "")
+	write(t, in(".claude-tasks", "s-1"), "first turns")
+	carry(".claude-work", "s-1")
+	later := time.Now().Add(time.Minute)
+	for session, text := range map[string]string{"s-1": "first turns, and the last", "s-2": "born there"} {
+		write(t, in(".claude-work", session), text)
+		if err := os.Chtimes(in(".claude-work", session), later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, folder := range []string{".claude-other", ""} {
+		carry(folder, "s-1")
+		carry(folder, "s-2")
+		if folder == "" {
+			folder = ".claude-tasks"
+		}
+		for session, want := range map[string]string{"s-1": "first turns, and the last", "s-2": "born there"} {
+			if got, _ := os.ReadFile(in(folder, session)); string(got) != want {
+				t.Errorf("in %s %s says %q, not %q", folder, session, got, want)
+			}
+		}
+	}
+}
+
+func TestAPlanClaudeCodeSaysNothingOfIsSaidOnce(t *testing.T) {
+	home, bin := setup(t)
+	write(t, filepath.Join(home, ".claude", "who"), "me@example.com")
+	write(t, filepath.Join(home, ".claude", "odd"), "")
+	var said reports
+	var mu sync.Mutex
+	var lines []string
+	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Own: func() string { return "~/.claude" }, Tell: said.tell, Every: time.Millisecond, Look: time.Millisecond,
+		Say: func(line string) { mu.Lock(); defer mu.Unlock(); lines = append(lines, line) }}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	for range 3 {
+		r := said.wait(t, "the account", func(r account.Report) bool { return r.State != nil })
+		if r.State.Chats.Email != "me@example.com" || r.ChatsUsage != nil || r.TasksUsage == nil {
+			t.Errorf("said %+v", r)
+		}
+	}
+	stop()
+	<-done
+	if len(lines) != 1 || !strings.Contains(lines[0], "/usage") || !strings.Contains(lines[0], filepath.Join(home, ".claude")) {
+		t.Errorf("its log says %q", lines)
 	}
 }

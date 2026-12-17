@@ -38,6 +38,8 @@ type remoteControl struct {
 	exited  chan struct{}
 	warned  bool
 	stopped bool
+	// again says the account in the folder it runs with is another now, so that it starts again with it.
+	again bool
 }
 
 // run follows the setting until ctx ends, then stops Remote Control.
@@ -68,7 +70,8 @@ func (rc *remoteControl) run(ctx context.Context) {
 		}
 		problem = said
 		rc.mu.Lock()
-		running, dir, with, paused := rc.cmd != nil, rc.dir, rc.config, rc.stopped
+		running, dir, with, paused, again := rc.cmd != nil, rc.dir, rc.config, rc.stopped, rc.again
+		rc.again = false
 		rc.mu.Unlock()
 		switch {
 		case paused:
@@ -77,7 +80,7 @@ func (rc *remoteControl) run(ctx context.Context) {
 			if problem == "" {
 				rc.say("Remote Control stopped: it is off in worker.yaml")
 			}
-		case want != "" && (!running || dir != want || with != config):
+		case want != "" && (!running || dir != want || with != config || again):
 			rc.stop()
 			rc.start(want, config)
 		}
@@ -209,6 +212,15 @@ func stopLeftover() {
 
 // pause stops Remote Control and keeps it stopped, as before kamar worker replaces itself with a new version, which
 // starts it again; resume undoes it when the update fails.
+// moved has it start again when it runs with the account in dir, where the user just signed in.
+func (rc *remoteControl) moved(dir string) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if dir != "" && rc.cmd != nil && rc.config == dir {
+		rc.again = true
+	}
+}
+
 func (rc *remoteControl) pause() {
 	rc.mu.Lock()
 	rc.stopped = true

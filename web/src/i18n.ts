@@ -615,7 +615,8 @@ const en = {
   "acct.folder": "Folder",
   "acct.folderLabel": "Claude configuration of its chats",
   "acct.folderNone": "That of its tasks",
-  "acct.folderNote": "Such as ~/.claude, Claude Code's own. Its conversations and Remote Control take it at once, over its worker.yaml; empty, they use the account of its tasks.",
+  "acct.folderNote":
+    "Such as ~/.claude, Claude Code's own. Its new conversations take it at once, those open once their turn ends, and Remote Control within a minute, over its worker.yaml; empty, they use the account of its tasks.",
   "acct.off": "{who} is off",
   "acct.old": "{who} has to update kamar first",
   "acct.opening": "Asking Claude for its page…",
@@ -3467,7 +3468,7 @@ const es: Record<Key, string> = {
   "acct.folderLabel": "Configuración de Claude de sus chats",
   "acct.folderNone": "La de sus tareas",
   "acct.folderNote":
-    "Por ejemplo ~/.claude, la propia de Claude Code. Sus conversaciones y Remote Control la usan al momento, por encima de su worker.yaml; vacía, usan la cuenta de sus tareas.",
+    "Por ejemplo ~/.claude, la propia de Claude Code. Sus conversaciones nuevas la usan al momento, las abiertas al acabar su turno y Remote Control en menos de un minuto, por encima de su worker.yaml; vacía, usan la cuenta de sus tareas.",
   "acct.off": "{who} está apagado",
   "acct.old": "{who} tiene que actualizar kamar antes",
   "acct.opening": "Pidiendo a Claude su página…",

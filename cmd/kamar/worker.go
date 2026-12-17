@@ -323,6 +323,10 @@ func newWorkerCmd() *cobra.Command {
 			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
 			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data, Account: accounts.Dir}, Say: say, Account: accounts}
+			accounts.Moved = func(dir string) {
+				talks.Host.Moved(dir)
+				rc.moved(dir)
+			}
 			go accounts.Run(ctx)
 			talked := make(chan struct{})
 			go func() {

@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -93,17 +95,49 @@ func Identify(ctx context.Context, bin, dir string) (Identity, error) {
 	return Identity{SignedIn: said.LoggedIn, Email: said.Email, Plan: said.Plan}, nil
 }
 
-// CarrySession has the session a conversation goes on in be in the folder it now runs with, dir, empty for the one
-// kamar runs with: Claude Code keeps sessions in that folder, so one from before the account changed is copied over
-// from the folder that has the latest of it.
-func CarrySession(dir, session string) error {
-	if session == "" || strings.ContainsAny(session, `/\*?[`) {
-		return nil
+// usedFile, in kamar's data folder, has the folders the conversations of this computer ever ran with, one a line: the
+// session of one may be in any of them.
+const usedFile = "chat-accounts"
+
+var usedMu sync.Mutex
+
+// remember keeps that a conversation runs here with dir, and returns every folder they ever ran with.
+func remember(data, dir string) ([]string, error) {
+	usedMu.Lock()
+	defer usedMu.Unlock()
+	path := filepath.Join(data, usedFile)
+	raw, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
+	used := strings.FieldsFunc(string(raw), func(r rune) bool { return r == '\n' })
+	if slices.Contains(used, dir) {
+		return used, nil
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = fmt.Fprintln(f, dir)
+	return append(used, dir), errors.Join(err, f.Close())
+}
+
+// CarrySession has the session a conversation goes on in, empty for a new one, be in the folder it now runs with, dir,
+// empty for the one kamar runs with: Claude Code keeps sessions in that folder, so one from before the account changed
+// is copied over from the folder that has the latest of it, of all those the conversations ran with here, which it
+// keeps in data, kamar's data folder.
+func CarrySession(data, dir, session string) error {
 	if dir == "" {
 		dir = tasksDir()
 	}
-	from := []string{dir, tasksDir()}
+	used, err := remember(data, dir)
+	if err != nil {
+		return err
+	}
+	if session == "" || strings.ContainsAny(session, `/\*?[`) {
+		return nil
+	}
+	from := append([]string{dir, tasksDir()}, used...)
 	for _, f := range []string{"~/.claude", DefaultFolder} {
 		if d, err := Dir(f); err == nil {
 			from = append(from, d)

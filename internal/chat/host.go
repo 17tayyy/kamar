@@ -81,9 +81,17 @@ func (h *Host) holdFolder(id string) func() {
 	return f.Unlock
 }
 
+// leaveAfter is how long a conversation whose account is no longer its own waits for the user before it stops: enough
+// for the next message of its queue to come.
+const leaveAfter = 2 * time.Second
+
 type running struct {
-	c      *agent.Conversation
-	idle   time.Duration
+	c    *agent.Conversation
+	idle time.Duration
+	// config is the folder of the account it runs with, as Account gave it, and moved says the conversations have
+	// another now: it stops as soon as it waits for the user, and goes on in its session with that one.
+	config string
+	moved  bool
 	timer  *time.Timer
 	busy   bool
 	asking bool
@@ -117,12 +125,10 @@ func (h *Host) Start(id string, spec Spec) error {
 			return err
 		}
 	}
-	if spec.Resume != "" {
-		if err := account.CarrySession(config, spec.Resume); err != nil {
-			return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
-		}
+	if err := account.CarrySession(h.Data, config, spec.Resume); err != nil {
+		return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
 	}
-	r := &running{idle: spec.Idle, gone: make(chan struct{})}
+	r := &running{idle: spec.Idle, config: config, gone: make(chan struct{})}
 	ready := make(chan struct{})
 	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
 		AddDirs: []string{files}, ConfigDir: config},
@@ -145,6 +151,8 @@ func (h *Host) Start(id string, spec Spec) error {
 	h.arm(id, r)
 	h.mu.Unlock()
 	close(ready)
+	// The account may have changed since it was asked for.
+	h.Moved("")
 	go func() {
 		<-c.Done()
 		h.mu.Lock()
@@ -204,10 +212,14 @@ func (h *Host) arm(id string, r *running) {
 		r.timer.Stop()
 		r.timer = nil
 	}
-	if r.idle <= 0 || r.busy || r.asking {
+	idle := r.idle
+	if r.moved && (idle <= 0 || idle > leaveAfter) {
+		idle = leaveAfter
+	}
+	if idle <= 0 || r.busy || r.asking {
 		return
 	}
-	r.timer = time.AfterFunc(r.idle, func() {
+	r.timer = time.AfterFunc(idle, func() {
 		h.mu.Lock()
 		if h.convs[id] != r || r.busy || r.asking {
 			h.mu.Unlock()
@@ -217,6 +229,24 @@ func (h *Host) arm(id string, r *running) {
 		h.mu.Unlock()
 		r.c.Close()
 	})
+}
+
+// Moved has the conversations that run with another account than the one they have now stop once they wait for the
+// user, so that the next message goes on with it. Those that run with dir, when not empty, do too: the user signed in
+// there again.
+func (h *Host) Moved(dir string) {
+	if h.Account == nil {
+		return
+	}
+	now, err := h.Account()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, r := range h.convs {
+		if !r.moved && (err != nil || r.config != now || dir != "" && r.config == dir) {
+			r.moved = true
+			h.arm(id, r)
+		}
+	}
 }
 
 // Write sends line to the conversation's Claude Code.

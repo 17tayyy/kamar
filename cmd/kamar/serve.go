@@ -244,6 +244,7 @@ func newServeCmd() *cobra.Command {
 				func(_ context.Context, r account.Report) error { return apps.KeepAccount("", r) }, say)
 			apps.Accounts = accounts
 			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir}
+			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()

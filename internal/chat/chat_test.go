@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -314,6 +315,40 @@ func TestAConversationThatWaitsForTheUserStopsAfterAWhile(t *testing.T) {
 	if h.Len() != 0 {
 		t.Errorf("still running: %v", h.Running())
 	}
+}
+
+func TestAConversationLeavesAnAccountThatIsNoLongerItsOwn(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	for _, id := range []string{"waits", "asks"} {
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = h.Write("asks", agent.UserLine("ASK"))
+	chattest.Eventually(t, "the permission asked", func() bool { return hd.count("asks", "can_use_tool") == 1 })
+	h.Moved("")
+	now.Store(other)
+	h.Moved("")
+	if err := h.Start("new", Spec{Idle: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	chattest.Eventually(t, "the one that waits for the user to stop", func() bool { why, ok := hd.end("waits"); return ok && why == EndIdle })
+	if got := h.Running(); !slices.Equal(got, []string{"asks", "new"}) {
+		t.Fatalf("running: %v, not the one in a turn and the one with the new account", got)
+	}
+	hd.mu.Lock()
+	p, _ := agent.AskedPermission([]byte(hd.lines["asks"][len(hd.lines["asks"])-1]))
+	hd.mu.Unlock()
+	_ = h.Write("asks", agent.PermissionLine(p, agent.Allow, ""))
+	chattest.Eventually(t, "the one in a turn to stop once it ends", func() bool { why, ok := hd.end("asks"); return ok && why == EndIdle })
+	// Signing in again in its own folder is another account too.
+	h.Moved(old)
+	h.Moved(other)
+	chattest.Eventually(t, "the one whose folder has another account", func() bool { why, ok := hd.end("new"); return ok && why == EndIdle })
 }
 
 func TestAConversationThatFailsSaysWhy(t *testing.T) {
