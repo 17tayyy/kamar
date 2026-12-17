@@ -125,6 +125,37 @@ export function updateWaits(n: number) {
   toast(n < 0 ? t("app.updateWaitsSome") : tn("app.updateWaits", n), { sub: t("app.updateWaitsSub"), kind: "info", ms: 8000 });
 }
 
+// updateFailed is the desktop app saying it could not take the update it was handed, and why.
+export function updateFailed(why: string) {
+  window.clearTimeout(stuck);
+  toast(t("app.updateFailed"), { sub: why, kind: "error" });
+}
+
+// Tray is what the desktop app's tray menu asks of the page its window shows.
+export interface Tray {
+  newTask: () => void;
+  togglePause: () => void;
+}
+
+// startTray leaves the hooks the desktop app calls on the page, from its tray menu and about its update.
+export function startTray(tray: Tray) {
+  const w = window as unknown as { kamar?: object };
+  w.kamar = { ...tray, updateFailed, updateWaits };
+  return () => {
+    delete w.kamar;
+  };
+}
+
+// trayAsked is the tray action the desktop app opened its window for, as ?tray= says, taken out of the address.
+export function trayAsked(): string {
+  const q = new URLSearchParams(location.search);
+  const action = q.get("tray") || "";
+  if (!action) return "";
+  q.delete("tray");
+  history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : "") + location.hash);
+  return action;
+}
+
 function base64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));

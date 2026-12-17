@@ -6,17 +6,19 @@ import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { ContextMenuHost } from "./components/work/ContextMenu";
-import { NewTask } from "./components/work/NewTask";
+import { NewTask, openNewTask } from "./components/work/NewTask";
+import { setPaused } from "./components/work/Queue";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
-import { api, ApiError, startLive, useConnected, useEvents } from "./data/api";
+import { api, ApiError, often, startLive, useConnected, useEvents, useLive } from "./data/api";
 import type { Loaded } from "./data/live";
 import type { Chat } from "./data/types";
+import type { Status } from "./data/work";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
 import { useEscape } from "~/lib/escape";
-import { startDesktop } from "./lib/desktop";
+import { startDesktop, startTray, trayAsked } from "./lib/desktop";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { ChatPage } from "./pages/ChatPage";
@@ -64,6 +66,12 @@ function Shell() {
   useEvents((e) => (e.type === "notify" ? notice(e.data as Notice, path) : takeAgentEvent(e as AgentEvent)));
   useEffect(startNotices, []);
   useEffect(startDesktop, []);
+  // The desktop app's tray reaches the page through these, and opens its window with ?tray= when it had none.
+  const paused = !!useLive<Status>("/status", often).data?.queue_paused_since;
+  useEffect(() => startTray({ newTask: openNewTask, togglePause: () => void setPaused(!paused) }), [paused]);
+  useEffect(() => {
+    if (trayAsked() === "newTask") openNewTask();
+  }, []);
   // A page opened by its address in the web at /, as that of a notification or an old link.
   useEffect(() => {
     if (moved(address) !== address) navigate(address, true);
