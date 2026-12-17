@@ -116,11 +116,15 @@ function Editor({ schedule }: { schedule?: Schedule }) {
   const { data: status } = useData<Status>(scoped("/status", project));
   const { data: machines } = useData<Machine[]>("/machines");
   const [draft, setDraft] = useState<Draft>(() => draftOf(schedule));
+  // kept is what kamar has of it: as it opened, and then as kamar wrote what was saved.
+  const [kept, setKept] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   // Its switch may change from the list while it is open here.
   useEffect(() => {
-    if (schedule) setDraft((d) => ({ ...d, on: schedule.on }));
+    if (!schedule) return;
+    setDraft((d) => ({ ...d, on: schedule.on }));
+    setKept((d) => ({ ...d, on: schedule.on }));
   }, [schedule?.on]);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const names = (status?.repos || []).map((r) => r.repo);
@@ -128,8 +132,7 @@ function Editor({ schedule }: { schedule?: Schedule }) {
   const repos = repo && !names.includes(repo) ? [repo, ...names] : names;
   const takers = (machines || []).filter((m) => m.slots > 0 || m.updating || m.name === draft.machine);
   // Escape leaves what is written and not saved where it is.
-  const saved = draftOf(schedule);
-  const written = JSON.stringify(bodyOf(draft, repo)) !== JSON.stringify(bodyOf(saved, saved.repo || names[0] || ""));
+  const written = JSON.stringify(bodyOf(draft, repo)) !== JSON.stringify(bodyOf(kept, kept.repo || names[0] || ""));
   useEscape(() => written || open());
   const ready = draft.name.trim() && draft.task.trim() && repo && (draft.kind !== "week" || draft.days.length > 0);
 
@@ -141,7 +144,11 @@ function Editor({ schedule }: { schedule?: Schedule }) {
       const out = await api<Schedule>(schedule ? `/schedules/${schedule.id}/edit` : "/schedules", bodyOf(draft, repo));
       changed();
       toast(schedule ? t("sched.saved") : t("sched.made", { name: out.name }));
-      if (!schedule) open(out.id);
+      if (!schedule) return open(out.id);
+      const now = draftOf(out);
+      setKept(now);
+      // What was written while it was being saved stays.
+      setDraft((d) => (d === draft ? now : d));
     } catch (e) {
       setFailed((e as Error).message);
     } finally {

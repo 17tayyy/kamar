@@ -36,6 +36,19 @@ let tasks: object[];
 // ran is how kamar gives the runs of one of them: none at all when it never ran.
 const ran = (list: object[]) => (list.length ? { runs: list } : {});
 
+// edit keeps what was sent as kamar does: with no spaces around it, the days from Sunday on and the repositories sorted.
+function edit(of: string, id: string, { when, days, day, at, every, ...body }: any) {
+  const week = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const told = { ...body, name: body.name.trim() };
+  if (of === "guards") {
+    guards = guards.map((g) => (g.id === id ? { ...g, ...told, repos: [...body.repos].sort() } : g));
+    return guards.find((g) => g.id === id);
+  }
+  const kept = { kind: when, day, at, every, days: days && [...days].sort((a, b) => week.indexOf(a) - week.indexOf(b)) };
+  schedules = schedules.map((s) => (s.id === id ? { ...s, ...told, task: body.task.trim(), when: kept } : s));
+  return schedules.find((s) => s.id === id);
+}
+
 function answer(path: string, body?: any): unknown {
   const [page, search] = path.split("?");
   if (body && !takes) return 502;
@@ -46,6 +59,8 @@ function answer(path: string, body?: any): unknown {
   const switched = /^\/(schedules|guards)\/(\w+)\/switch$/.exec(page);
   if (switched?.[1] === "schedules") return (schedules = schedules.map((s) => (s.id === switched[2] ? { ...s, on: body.on } : s)))[0];
   if (switched) return (guards = guards.map((g) => (g.id === switched[2] ? { ...g, on: body.on } : g)))[0];
+  const edited = /^\/(schedules|guards)\/(\w+)\/edit$/.exec(page);
+  if (edited) return edit(edited[1], edited[2], body);
   if (/^\/schedules\/\w+/.test(page)) return { ...schedules.find((s) => page.includes(s.id)), ...ran(runs.flatMap((r) => r.schedule || [])) };
   if (/^\/guards\/\w+/.test(page)) return { ...guards.find((g) => page.includes(g.id)), ...ran(runs.flatMap((r) => r.guard || [])) };
   if (page === "/runs") return runs.slice(0, Number(new URLSearchParams(search).get("limit")));
@@ -194,6 +209,55 @@ test("Escape closes the editor, but not over what is written and not saved", asy
   await show("/schedules?open=new", <pages.SchedulesPage />);
   await escape();
   expect(location.search).toBe("");
+});
+
+test("Escape closes the editor once saved, though kamar writes it in its own way", async () => {
+  const escape = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  const task = () => document.getElementById("sched-task") as HTMLTextAreaElement;
+  const writeTask = (text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(task(), text);
+      task().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await show("/schedules?open=s1", <pages.SchedulesPage />);
+  await writeTask("Review production\nand staging\n");
+  await press("Sun");
+  await escape();
+  expect(task()).not.toBeNull();
+  await press("Save");
+  expect(sent.at(-1)![1]).toMatchObject({ task: "Review production\nand staging\n", days: ["mon", "sun"] });
+  expect(task().value).toBe("Review production\nand staging");
+  await writeTask("Something else");
+  await escape();
+  expect(task().value).toBe("Something else");
+  await press("Save");
+  await escape();
+  expect(task()).toBeNull();
+
+  await show("/guards?open=g1", <pages.GuardsPage />);
+  await write("guard-name", "Red main ");
+  await press("web");
+  await press("api");
+  await press("Save");
+  expect(sent.at(-1)![1]).toMatchObject({ name: "Red main ", repos: ["acme/web", "acme/api"] });
+  await escape();
+  expect(document.getElementById("guard-name")).toBeNull();
+});
+
+test("what is written while it is being saved stays", async () => {
+  await show("/schedules?open=s1", <pages.SchedulesPage />);
+  const name = () => document.getElementById("sched-name") as HTMLInputElement;
+  await write("sched-name", "Daily review");
+  await act(async () => {
+    button("Save").click();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name(), "Daily review of all");
+    name().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await wait(100);
+  expect(sent.at(-1)![1].name).toBe("Daily review");
+  expect(name().value).toBe("Daily review of all");
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(name().value).toBe("Daily review of all");
 });
 
 test("Escape reaches the editor in the whole app, with the focus in no field", async () => {

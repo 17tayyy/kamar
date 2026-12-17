@@ -124,12 +124,16 @@ function Editor({ guard, zone }: { guard?: Guard; zone?: string }) {
   const { data: machines } = useData<Machine[]>("/machines");
   const { data: settings } = useData<Settings>("/settings");
   const [draft, setDraft] = useState<Draft>(() => draftOf(guard));
+  // kept is what kamar has of it: as it opened, and then as kamar wrote what was saved.
+  const [kept, setKept] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   // Escape leaves what is written and not saved where it is.
-  useEscape(() => JSON.stringify(draft) !== JSON.stringify(draftOf(guard)) || open());
+  useEscape(() => JSON.stringify(draft) !== JSON.stringify(kept) || open());
   useEffect(() => {
-    if (guard) setDraft((d) => ({ ...d, on: guard.on }));
+    if (!guard) return;
+    setDraft((d) => ({ ...d, on: guard.on }));
+    setKept((d) => ({ ...d, on: guard.on }));
   }, [guard?.on]);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const repos = [...new Set([...(status?.repos || []).map((r) => r.repo), ...draft.repos])];
@@ -167,7 +171,11 @@ function Editor({ guard, zone }: { guard?: Guard; zone?: string }) {
       const out = await api<Guard>(guard ? `/guards/${guard.id}/edit` : "/guards", body);
       changed();
       toast(guard ? t("sched.saved") : t("guard.made", { name: out.name }));
-      if (!guard) open(out.id);
+      if (!guard) return open(out.id);
+      const now = draftOf(out);
+      setKept(now);
+      // What was written while it was being saved stays.
+      setDraft((d) => (d === draft ? now : d));
     } catch (e) {
       setFailed((e as Error).message);
     } finally {
