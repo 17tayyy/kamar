@@ -112,9 +112,9 @@ export function LatestRuns() {
     );
   if (!data?.length) return null;
   return (
-    <section aria-label={t("runs.title")} className="border-b pt-3 pb-2.5">
+    <section aria-label={t("runs.latest")} className="border-b pt-3 pb-2.5">
       <h2 className="px-5 pb-1 font-medium text-sm max-md:px-4">
-        {t("runs.title")} <span className="font-normal text-muted-foreground text-xs">· {t("runs.hint")}</span>
+        {t("runs.latest")} <span className="font-normal text-muted-foreground text-xs">· {t("runs.hint")}</span>
       </h2>
       {all ? (
         <AllRuns onFewer={() => setAll(false)} />
