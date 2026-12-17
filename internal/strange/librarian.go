@@ -772,8 +772,13 @@ func (s *Strange) drawMap(ctx context.Context, ls *librarianState, shelf string,
 func (s *Strange) fixShelf(ctx context.Context, shelf string, agents *stint) []store.Item {
 	var items []store.Item
 	for agents.on(ctx) {
-		fixed, looked := s.fixSome(ctx, shelf)
+		fixed, looked, err := s.fixSome(ctx, shelf)
 		items = append(items, fixed...)
+		if err != nil {
+			// The next few would read the same check again and fix the same notes.
+			log.Printf("the librarian, keeping what it fixed: %v", err)
+			break
+		}
 		if looked < fixBatch {
 			break
 		}
@@ -781,21 +786,18 @@ func (s *Strange) fixShelf(ctx context.Context, shelf string, agents *stint) []s
 	return items
 }
 
-func (s *Strange) fixSome(ctx context.Context, shelf string) ([]store.Item, int) {
+func (s *Strange) fixSome(ctx context.Context, shelf string) ([]store.Item, int, error) {
 	s.brainMu.Lock()
 	defer s.brainMu.Unlock()
 	bc := s.BrainChecked()
 	if bc.At.IsZero() {
-		return nil, 0
+		return nil, 0, nil
 	}
 	items, looked := s.fixNotes(ctx, &bc, fixBatch, func(p string, _ []check.Finding) bool {
 		on, _ := memory.ShelfOf(p)
 		return on == shelf
 	}, true)
-	if err := s.saveBrainCheck(bc); err != nil {
-		log.Printf("the librarian, keeping what it fixed: %v", err)
-	}
-	return items, looked
+	return items, looked, s.saveBrainCheck(bc)
 }
 
 const mergeSchema = `{"type":"object","properties":{"verdict":{"type":"string","enum":["merge","distinct"]},"keep":{"type":"string"},` +
