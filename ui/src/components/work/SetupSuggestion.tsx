@@ -1,5 +1,6 @@
 import { Check, ScanSearch, Settings2, X } from "lucide-react";
 import { useState } from "react";
+import { act } from "~/data/act";
 import { api, changed } from "~/data/api";
 import { whyText } from "~/work/format";
 import { t } from "~/i18n";
@@ -25,17 +26,12 @@ export interface SuggestionLine extends Suggestion {
   repo: string;
 }
 
-// decide accepts or dismisses what an agent proposed for a repository.
-export async function decideSuggestion(source: string, action: "accept" | "dismiss", change: { setup?: string; gates?: string[] } = {}) {
-  try {
-    await api("/settings/repos/suggestion", { source, action, ...change });
-    changed();
-    toast(action === "accept" ? t("suggest.accepted") : t("suggest.dismissed"));
-    return true;
-  } catch (e) {
-    toast((e as Error).message, { kind: "error" });
-    return false;
-  }
+// decide accepts or dismisses what an agent proposed for a repository, which leaves the list as the user presses.
+export function decideSuggestion(source: string, action: "accept" | "dismiss", change: { setup?: string; gates?: string[] } = {}) {
+  return act(() => api("/settings/repos/suggestion", { source, action, ...change }), {
+    change: (path, data) => (path === "/suggestions" && Array.isArray(data) ? data.filter((s: SuggestionLine) => s.source !== source) : data),
+    says: action === "accept" ? t("suggest.accepted") : t("suggest.dismissed"),
+  });
 }
 
 // SetupSuggestion is what an agent proposed for how to ready a repository's worktrees and what its changes must
@@ -128,21 +124,14 @@ export function SetupSuggestion({ s, onAdjust }: { s: SuggestionLine; onAdjust?:
         {!s.setup && !(s.gates || []).length && !s.verify && <p className="text-muted-foreground">{t("suggest.nothing")}</p>}
       </div>
       <div className="flex items-center gap-1.5 px-3 py-2.5 border-t bg-muted/60">
-        <Button variant="ghost-muted" disabled={busy} onClick={() => decideSuggestion(s.source, "dismiss")}>
+        <Button variant="ghost-muted" onClick={() => decideSuggestion(s.source, "dismiss")}>
           <X size={13} /> {t("suggest.dismiss")}
         </Button>
         <span className="flex-1 max-md:basis-full max-md:h-0" />
         <Button variant="outline" onClick={onAdjust || (() => navigate("/settings/repos?open=" + encodeURIComponent(s.source)))}>
           <Settings2 size={13} /> {t("suggest.adjust")}
         </Button>
-        <Button
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await decideSuggestion(s.source, "accept");
-            setBusy(false);
-          }}
-        >
+        <Button onClick={() => decideSuggestion(s.source, "accept")}>
           <Check size={13} /> {t("suggest.accept")}
         </Button>
       </div>
