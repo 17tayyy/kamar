@@ -46,6 +46,8 @@
 //
 // A conversation with a worktree of its own says which files each turn changed there, committed or not, from how the
 // worktree was when the turn started to how it is when it ends, however it ends; a turn that changed none says nothing.
+// Up to 300 files are said, with how many more there are in more, and unread says the worktree could not be read, or took
+// too long, so that what changed is not known.
 // files_changed carries each file's path, status and lines, and the API their diffs, by the event's seq, as well as what
 // the whole conversation changes over its base branch by its latest turn. A turn the agent starts by itself counts
 // what changed since the one before ended, which is what its background work did, and so does one the user starts while a

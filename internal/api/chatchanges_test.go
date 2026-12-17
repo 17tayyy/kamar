@@ -154,6 +154,41 @@ func TestWhatAConversationChangesOnAComputerComesWithItsLines(t *testing.T) {
 	}
 }
 
+func TestAConversationSaysWhatItsWorktreeCouldNotTell(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 1)
+	c := k.newChat(`{"text":"hi"}`)
+	w.poll()
+	unread := `{"files":[],"additions":0,"deletions":0,"unread":true}`
+	end := `{"type":"result","subtype":"success"}`
+	w.lines(c.ID, `{"type":"kamar_changes","turn":`+unread+`,"chat":`+unread+`},`+end)
+	evs := k.waitChat(c.ID, "the turn", turns(1))
+	if evs[1].Kind != chat.FilesChanged || !evs[1].Changes.Unread {
+		t.Errorf("its thread says %+v", evs)
+	}
+	if v := k.changesAt(c.ID + "/changes"); !v.Unread || v.At == nil || len(v.Files) != 0 {
+		t.Errorf("the conversation changed %+v", v)
+	}
+	some := `{"files":[{"path":"a.go","status":"added","additions":1,"deletions":0,"patch":"@@ -0,0 +1 @@"}],"additions":1,"deletions":0,"more":7}`
+	k.say(c.ID, "more")
+	w.lines(c.ID, `{"type":"kamar_changes","turn":`+some+`,"chat":`+some+`},`+end)
+	evs = k.waitChat(c.ID, "the second turn", turns(2))
+	if said := evs[len(evs)-3].Changes; said == nil || said.More != 7 || said.Unread {
+		t.Errorf("its thread says %+v", said)
+	}
+	known := k.changesAt(c.ID + "/changes")
+	if known.More != 7 || known.Unread {
+		t.Errorf("the conversation changed %+v", known)
+	}
+	k.say(c.ID, "and more")
+	w.lines(c.ID, `{"type":"kamar_changes","turn":`+unread+`,"chat":`+unread+`},`+end)
+	k.waitChat(c.ID, "the third turn", turns(3))
+	if v := k.changesAt(c.ID + "/changes"); !v.Unread || filesOf(v.Changes) != "a.go added with its diff" || !v.At.Equal(*known.At) {
+		t.Errorf("what was known of it is gone: %+v", v)
+	}
+}
+
 func TestAConversationListsTheTasksItMade(t *testing.T) {
 	k := setup(t)
 	k.pair()

@@ -206,6 +206,66 @@ func TestAConversationWithNoWorktreeOfItsOwnSaysNothingOfWhatItChanges(t *testin
 	}
 }
 
+// A turn that installs the dependencies of a repository that does not ignore them changes more than its thread can hold.
+func TestATurnThatChangesTooMuchSaysHowMuchMore(t *testing.T) {
+	h, hd, _ := newHost(t)
+	if err := h.Start("a", Spec{Repo: folderWithOrigin(t), Worktree: true}); err != nil {
+		t.Fatal(err)
+	}
+	dir := worktreeDir(h.Data, "a")
+	_ = h.Write("a", agent.UserLine("SLOW"))
+	chattest.Eventually(t, "the turn", func() bool { return hd.count("a", "Working") == 1 })
+	if err := os.Mkdir(filepath.Join(dir, "deps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for n := range 2*filesSaid + 1 {
+		write(t, filepath.Join(dir, "deps", strconv.Itoa(n)+".js"), strings.Repeat("a line of some length\n", 500))
+	}
+	_ = h.Write("a", agent.UserLine("go on"))
+	chattest.Eventually(t, "its end", func() bool { return hd.count("a", `"type":"result"`) == 1 })
+	all, _ := hd.changed(t, "a")
+	for _, c := range []*Changes{all[0].Turn, all[0].Chat} {
+		if c.Unread || len(c.Files) != filesSaid || c.More != filesSaid+1 || c.Additions != 500*filesSaid {
+			t.Errorf("it said %d files and %d more, with %d lines, unread %v", len(c.Files), c.More, c.Additions, c.Unread)
+		}
+	}
+	for _, l := range hd.lines["a"] {
+		if len(l) > 3*diffBytes {
+			t.Errorf("a line of its takes %d bytes", len(l))
+		}
+	}
+}
+
+func TestATurnWhoseWorktreeCannotBeReadSaysSo(t *testing.T) {
+	h, hd, _ := newHost(t)
+	if err := h.Start("a", Spec{Repo: folderWithOrigin(t), Worktree: true}); err != nil {
+		t.Fatal(err)
+	}
+	git := filepath.Join(worktreeDir(h.Data, "a"), ".git")
+	link, err := os.ReadFile(git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := func(n int, text string) TurnChanges {
+		t.Helper()
+		_ = h.Write("a", agent.UserLine(text))
+		chattest.Eventually(t, text, func() bool { return hd.count("a", `"type":"result"`) == n && !h.InTurn("a") })
+		all, _ := hd.changed(t, "a")
+		if len(all) != n {
+			t.Fatalf("after %d turns it said what changed %d times", n, len(all))
+		}
+		return all[n-1]
+	}
+	write(t, git, "gitdir: nowhere\n")
+	if c := turn(1, "hello"); !c.Turn.Unread || !c.Chat.Unread {
+		t.Errorf("with its worktree out of reach it said %+v and %+v", c.Turn, c.Chat)
+	}
+	write(t, git, string(link))
+	if c := turn(2, "DELEGATE it"); c.Turn.Unread || c.Chat.Unread || len(c.Turn.Files) != 2 {
+		t.Errorf("with its worktree back it said %+v and %+v", c.Turn, c.Chat)
+	}
+}
+
 func TestChangesWithoutDiffsKeepTheirLines(t *testing.T) {
 	c := changesOf([]repo.Change{{Path: "a", Status: "added", Additions: 2, Patch: "@@"}})
 	if got := c.WithoutDiffs(); got.Files[0].Patch != "" || got.Files[0].Additions != 2 || got.Additions != 2 || c.Files[0].Patch != "@@" {

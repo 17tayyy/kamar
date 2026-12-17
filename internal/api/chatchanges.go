@@ -15,13 +15,22 @@ import (
 // What a conversation changes in its worktree is read where it runs, as each turn ends, and comes among its lines: the
 // server cannot look at a worktree that is on one of the user's computers, and an archived conversation has none.
 
-// chatChanges takes what a turn of the conversation id changed, which its thread says when it changed something, and what
-// the whole conversation changes over its base by then.
+// chatChanges takes what a turn of the conversation id changed, which its thread says when it changed something or could
+// not be read, and what the whole conversation changes over its base by then: what is known of it stays when this one
+// could not be read.
 func (s *Server) chatChanges(id string, c chat.TurnChanges) {
 	if c.Chat != nil {
-		s.keepChanges(id, 0, *c.Chat, time.Now())
+		whole, at := *c.Chat, time.Now()
+		if whole.Unread {
+			var known chat.Changes
+			if data, when, err := s.Store.ChatChanges(id, 0); err == nil && json.Unmarshal(data, &known) == nil {
+				known.Unread = true
+				whole, at = known, when
+			}
+		}
+		s.keepChanges(id, 0, whole, at)
 	}
-	if c.Turn != nil && len(c.Turn.Files) > 0 {
+	if c.Turn != nil && (len(c.Turn.Files) > 0 || c.Turn.Unread) {
 		s.addChatEvent(id, chat.Event{Kind: chat.FilesChanged, Changes: c.Turn})
 	}
 }
@@ -44,7 +53,8 @@ type changesView struct {
 	Generated []string   `json:"generated"`
 }
 
-// getChatChanges is what the whole conversation changes over its base branch, as its latest turn left it: with no at
+// getChatChanges is what the whole conversation changes over its base branch, as its latest turn left it, or as the one
+// that at says did when unread says the latest could not be read: with no at
 // while kamar knows nothing of it, as with one that has no worktree of its own.
 func (s *Server) getChatChanges(w http.ResponseWriter, r *http.Request) { s.replyChanges(w, r, 0) }
 

@@ -16,6 +16,10 @@ type Changes struct {
 	Additions int           `json:"additions"`
 	Deletions int           `json:"deletions"`
 	Base      string        `json:"base,omitempty"`
+	// More is how many files changed besides Files, which holds up to filesSaid; Additions and Deletions are of those.
+	More int `json:"more,omitempty"`
+	// Unread says the worktree could not be read, or not in time, so that what changed is not known.
+	Unread bool `json:"unread,omitempty"`
 }
 
 func changesOf(files []repo.Change) Changes {
@@ -41,8 +45,7 @@ func (c Changes) WithoutDiffs() Changes {
 	return c
 }
 
-// TurnChanges are what a turn changed and what the conversation changes over its base once it ended; nil when the Host
-// could not tell.
+// TurnChanges are what a turn changed and what the conversation changes over its base once it ended.
 type TurnChanges struct {
 	Turn *Changes `json:"turn,omitempty"`
 	Chat *Changes `json:"chat,omitempty"`
@@ -50,6 +53,9 @@ type TurnChanges struct {
 
 // changesLine is the type of the line of kamar's own that says what a turn changed, right before the turn's end.
 const changesLine = "kamar_changes"
+
+// filesSaid is how many files are said of what a turn, or the whole conversation, changed.
+const filesSaid = 300
 
 // diffBytes is about the most of the diffs of a turn, and of the whole conversation, that is kept.
 const diffBytes = 512 << 10
@@ -87,7 +93,7 @@ func (t *turnWatch) starts(goesOn bool) {
 	t.from, _ = t.w.Snapshot(ctx)
 }
 
-// ends is the line that says what the turn changed; nil when the worktree cannot be read.
+// ends is the line that says what the turn changed, or that it could not be read.
 func (t *turnWatch) ends() []byte {
 	if t == nil {
 		return nil
@@ -97,26 +103,12 @@ func (t *turnWatch) ends() []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), lookTime)
 	defer cancel()
 	from := t.from
-	t.from, t.last = "", ""
-	now, err := t.w.Snapshot(ctx)
-	if err != nil {
-		return nil
-	}
-	t.last = now
-	var c TurnChanges
-	if from != "" {
-		if files, err := t.w.ChangesBetween(ctx, from, now, diffBytes); err == nil {
-			turn := changesOf(files)
-			c.Turn = &turn
-		}
-	}
-	if base, start, err := t.fork(ctx); err == nil {
-		if files, err := t.w.ChangesBetween(ctx, start, now, diffBytes); err == nil {
-			whole := changesOf(files)
-			whole.Base = base
-			c.Chat = &whole
-		}
-	}
+	// What fails to be read is empty, and so unread.
+	now, _ := t.w.Snapshot(ctx)
+	t.from, t.last = "", now
+	base, start, _ := t.fork(ctx)
+	c := TurnChanges{Turn: t.between(ctx, from, now), Chat: t.between(ctx, start, now)}
+	c.Chat.Base = base
 	line, err := json.Marshal(struct {
 		Type string `json:"type"`
 		TurnChanges
@@ -125,6 +117,19 @@ func (t *turnWatch) ends() []byte {
 		return nil
 	}
 	return line
+}
+
+func (t *turnWatch) between(ctx context.Context, from, to string) *Changes {
+	var files []repo.Change
+	more, read := 0, false
+	if from != "" && to != "" {
+		var err error
+		files, more, err = t.w.ChangesUpTo(ctx, from, to, filesSaid, diffBytes)
+		read = err == nil
+	}
+	c := changesOf(files)
+	c.More, c.Unread = more, !read
+	return &c
 }
 
 // fork is the branch the conversation's worktree starts from and the latest commit it has in common with it, here or in
