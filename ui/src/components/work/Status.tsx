@@ -1,4 +1,4 @@
-import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
+import { FileClock, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Hand, History, TriangleAlert } from "lucide-react";
 import type { PullLine, TaskState } from "~/data/work";
 import { t } from "~/i18n";
 import { toneText } from "~/components/work/Chip";
@@ -137,6 +137,24 @@ export function OverlapGlyph({ with: others }: { with: number[] }) {
         <rect x="4.5" y="4.5" width="7.5" height="7.5" rx="2" fill="color-mix(in oklch, currentColor 22%, transparent)" stroke="currentColor" strokeWidth="1.3" />
       </svg>
       <span>{others.length}</span>
+    </span>
+  );
+}
+
+const briefIcons = {
+  failed: [TriangleAlert, "text-destructive-foreground"],
+  stale: [History, "text-warning-foreground"],
+  ask: [Hand, "text-muted-foreground"],
+  none: [FileClock, "text-muted-foreground"],
+} as const;
+
+// BriefGlyph says what is the matter with a pull request's brief; an up-to-date one shows nothing.
+export function BriefGlyph({ status }: { status: PullLine["brief_status"] }) {
+  if (status === "fresh") return null;
+  const [Icon, color] = briefIcons[status];
+  return (
+    <span className="inline-flex flex-none" title={t(`pulls.brief.${status}`)}>
+      <Icon className={color} size={13} />
     </span>
   );
 }
