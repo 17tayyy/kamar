@@ -27,7 +27,11 @@
   --color-info: var(--info);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive: var(--destructive);
+  --color-merged-foreground: var(--merged-foreground);
+  --color-merged: var(--merged);
   --color-ring: var(--ring);
+  --animate-toast-in: toast-in 160ms ease-out;
+  --animate-toast-out: toast-out 140ms ease-in forwards;
   --color-input: var(--input);
   --color-border: var(--border);
   --color-accent-foreground: var(--accent-foreground);
@@ -67,6 +71,18 @@
     }
     100% {
       opacity: 1;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(8px);
     }
   }
   @keyframes status-pulse {
@@ -145,6 +161,8 @@
   --info-foreground: var(--color-blue-700);
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
+  --merged: var(--color-violet-500);
+  --merged-foreground: var(--color-violet-700);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --sidebar: var(--color-zinc-50);
@@ -179,6 +197,7 @@
     --ring: var(--color-neutral-500);
     --info-foreground: var(--color-blue-400);
     --success-foreground: var(--color-emerald-400);
+    --merged-foreground: var(--color-violet-400);
     --warning-foreground: var(--color-amber-400);
     --sidebar: var(--card);
     --sidebar-foreground: #f1f3f7;

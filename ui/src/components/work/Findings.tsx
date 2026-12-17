@@ -1,0 +1,101 @@
+import { Check, Send, X } from "lucide-react";
+import { useState } from "react";
+import { api, changed } from "~/data/api";
+import type { Finding } from "~/data/work";
+import { t } from "~/i18n";
+import { Tag } from "~/components/work/Status";
+import { toast } from "~/components/Toast";
+import { Button, buttonVariants } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
+
+const severity: Record<string, "red" | "orange" | undefined> = { blocker: "red", major: "orange" };
+
+type Mark = "fix" | "skip";
+
+function readMarks(key: string): Record<number, Mark> {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+const where = (f: Finding) => f.file + (f.line ? ":" + f.line : "");
+
+// Findings are what a task's reviewer found. On its last round the user marks each to fix or as not real, and sends
+// them to the agent, which goes on with them: it fixes the ones marked and leaves the others.
+export function Findings({ findings, task, round, actionable, running }: { findings: Finding[]; task: string; round: number; actionable: boolean; running: boolean }) {
+  const key = `kamar:findings:${task}:${round}`;
+  const [marks, setMarks] = useState<Record<number, Mark>>(() => readMarks(key));
+  const [busy, setBusy] = useState(false);
+  const save = (next: Record<number, Mark>) => {
+    setMarks(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* the marks stay for this visit only */
+    }
+  };
+  const toggle = (i: number, m: Mark) => {
+    const next = { ...marks };
+    if (next[i] === m) delete next[i];
+    else next[i] = m;
+    save(next);
+  };
+  const fix = findings.filter((_, i) => marks[i] === "fix");
+  const skip = findings.filter((_, i) => marks[i] === "skip");
+  async function send() {
+    const lines = [t("findings.intro"), ...fix.map((f) => `- ${where(f)}: ${f.problem}${f.fix ? " (" + t("findings.hint") + ": " + f.fix + ")" : ""}`)];
+    if (skip.length) lines.push("", t("findings.skipped"), ...skip.map((f) => `- ${where(f)}: ${f.problem}`));
+    const text = lines.join("\n");
+    setBusy(true);
+    try {
+      await (running ? api(`/tasks/${task}/say`, { text }) : api(`/tasks/${task}/answer`, { answer: text }));
+      changed();
+      save({});
+      toast(t("review.sent"));
+    } catch (e) {
+      toast((e as Error).message, { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {findings.map((f, i) => (
+        <div className={cn("flex items-start gap-2 mt-2 max-md:flex-wrap flex-wrap" + (marks[i] ? " " + marks[i] : ""))} key={i}>
+          <Tag color={severity[f.severity]}>{t(("severity." + f.severity) as never)}</Tag>
+          <div className="flex-1 min-w-0 wrap-anywhere">
+            <span className="font-mono text-[0.92em] text-muted-foreground">{where(f)}</span> {f.problem}
+            {f.fix && <div className="text-muted-foreground mt-0.5 text-xs">{f.fix}</div>}
+          </div>
+          {actionable && (
+            <div className="flex flex-none gap-0.5 max-md:basis-full max-md:justify-end max-md:opacity-100 opacity-100 justify-end w-full">
+              <button
+                className={cn(buttonVariants({ variant: "ghost-muted", size: "sm" }) + (marks[i] === "fix" ? " bg-accent text-foreground" : ""))}
+                onClick={() => toggle(i, "fix")}
+                aria-pressed={marks[i] === "fix"}
+              >
+                <Check size={12} /> {t("findings.fix")}
+              </button>
+              <button
+                className={cn(buttonVariants({ variant: "ghost-muted", size: "sm" }) + (marks[i] === "skip" ? " bg-accent text-foreground" : ""))}
+                onClick={() => toggle(i, "skip")}
+                aria-pressed={marks[i] === "skip"}
+              >
+                <X size={12} /> {t("findings.notReal")}
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      {actionable && fix.length > 0 && (
+        <div className="flex justify-end mt-2">
+          <Button className="h-6 px-2 py-0 text-xs" disabled={busy} onClick={send}>
+            <Send size={12} /> {t("findings.send", { n: fix.length })}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
