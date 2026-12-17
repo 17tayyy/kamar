@@ -149,7 +149,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
     <a
       className={cn(
         "relative flex scroll-mt-9 -outline-offset-2 items-center gap-2.5 min-h-9.5 mx-1.5 my-0 px-3 py-0 rounded-md text-foreground max-md:min-h-12 max-md:mx-1 max-md:my-0 min-h-10 m-0 px-5 rounded-none gap-3" +
-          (tall ? " items-start pt-[9px] pb-[9px] pt-2.5 pb-2.5" : "") +
+          (tall ? " items-start pt-[9px] pb-[9px] pt-2.5 pb-2.5" : " max-md:py-2") +
           (sel?.has(task.id) ? " bg-warning/14" : ""),
       )}
       {...listRow}
