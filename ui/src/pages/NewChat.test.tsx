@@ -33,8 +33,10 @@ beforeEach(() => {
   root = createRoot(box);
 });
 
-afterEach(() => {
+afterEach(async () => {
   act(() => root.unmount());
+  // The editor still looks at its page a moment after it closes, which has to be there.
+  await new Promise((done) => setTimeout(done, 50));
   box.remove();
   vi.unstubAllGlobals();
 });

@@ -65,8 +65,10 @@ beforeEach(() => {
   root = createRoot(box);
 });
 
-afterEach(() => {
+afterEach(async () => {
   act(() => root.unmount());
+  // The editor still looks at its page a moment after it closes, which has to be there.
+  await new Promise((done) => setTimeout(done, 50));
   box.remove();
   vi.unstubAllGlobals();
 });
@@ -192,6 +194,11 @@ test("what was not sent stays in the box", async () => {
   await click(t("chat.send"));
   expect(told).toEqual([{ url: "/api/chats/listed/messages", body: { text: "Fix it", files: [] } }]);
   expect(written()).toBe("");
+  // An empty box says what it is for, also one that opens so.
+  const says = () => box.querySelector(".tiptap [data-placeholder]")?.getAttribute("data-placeholder");
+  expect(says()).toBe(t("chat.placeholder"));
+  await show("bare", list);
+  expect(says()).toBe(t("chat.placeholder"));
 });
 
 test("a closed conversation, and one whose computer went off, can be read and has no box to write in", async () => {

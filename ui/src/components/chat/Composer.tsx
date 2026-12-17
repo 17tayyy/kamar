@@ -1,5 +1,5 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import { ArrowUp, BookText, CircleCheckBig, FileText, GitPullRequest, Paperclip, Slash, Square, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "~/components/ui/button";
@@ -85,7 +85,7 @@ export function Composer({
 
   const editor = useEditor({
     extensions: extensions(() => hint.current),
-    content: { type: "doc", content: writtenIn(draft) },
+    content: docOf(writtenIn(draft)),
     autofocus: window.matchMedia?.("(pointer: fine)").matches ? "end" : false,
     editorProps: {
       attributes: {
@@ -157,7 +157,7 @@ export function Composer({
   // The message that did not go is back in the box.
   const was = useRef(going);
   useEffect(() => {
-    if (was.current && !going && failed) editor.commands.setContent({ type: "doc", content: writtenIn(draft) }, { emitUpdate: true });
+    if (was.current && !going && failed) editor.commands.setContent(docOf(writtenIn(draft)), { emitUpdate: true });
     was.current = going;
   }, [going, failed, editor, draft]);
 
@@ -279,6 +279,9 @@ export function Composer({
     </div>
   );
 }
+
+// docOf is a document with these paragraphs, or an empty one, which has one of its own.
+const docOf = (content: JSONContent[]) => (content.length ? { type: "doc", content } : "");
 
 // ComposerMenu is what the trigger offers, over the box. The keyboard stays in the box.
 function ComposerMenu({ options, chosen, onPick }: { options: Option[]; chosen: number; onPick: (o: Option) => void }) {

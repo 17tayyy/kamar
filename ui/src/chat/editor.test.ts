@@ -1,11 +1,13 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import { Editor } from "@tiptap/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { extensions, menuAt, paragraphs, written } from "./editor";
 
 let editor: Editor;
 const box = (text = "") => (editor = new Editor({ element: document.createElement("div"), extensions: extensions(() => ""), content: paragraphs(text) }));
 afterEach(() => editor.destroy());
+// An editor still looks at its page a moment after it closes, which has to be there.
+afterAll(() => new Promise<void>((done) => setTimeout(done, 50)));
 
 const mention = { kind: "task", id: "ab12cd34", title: "Fix the cart total" } as const;
 

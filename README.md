@@ -506,7 +506,7 @@ options, in the chat and in the Inbox, with a notification unless `notify.off` l
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
 waiting for you, to go on in the same session with your next message. You choose its `model` and
 `effort` when it starts, and change them later (`POST /api/chats/{id}/model`), from Claude's next
-answer on; `GET /api/chats/commands` lists the commands and skills it takes with a slash. If the computer it runs
+answer on, with an empty one for Claude Code's own; the conversation keeps those Claude Code says it goes on with; `GET /api/chats/commands` lists the commands and skills it takes with a slash. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
 out the kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G`
