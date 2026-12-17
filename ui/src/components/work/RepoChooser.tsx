@@ -20,7 +20,7 @@ export function GitHubMark() {
 
 // RepoChooser finds the git checkouts on the machine kamar runs on and the repositories on GitHub its token reaches,
 // and adds the ones the user picks, or any folder or GitHub repository they type.
-export function RepoChooser({ onAdded, compact }: { onAdded?: (s: Settings) => void; compact?: boolean }) {
+export function RepoChooser({ onAdded }: { onAdded?: (s: Settings) => void }) {
   const [found, setFound] = useState<Found>();
   const [error, setError] = useState<string>();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -68,7 +68,7 @@ export function RepoChooser({ onAdded, compact }: { onAdded?: (s: Settings) => v
   }
 
   return (
-    <div className={cn("flex flex-col" + (compact ? " " : ""))}>
+    <div className={cn("flex flex-col")}>
       <div className="flex items-center gap-2 px-4 pt-2 pr-3 pl-4.5 pb-1">
         <label className="flex-1 flex items-center gap-2 text-muted-foreground [&_input]:flex-1 [&_input]:min-w-0 [&_input]:h-7.5 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground">
           <Search size={14} />

@@ -21,7 +21,6 @@ import {
   Plus,
   Rocket,
   Scale,
-  Search,
   Settings2,
   ShieldAlert,
   ShieldCheck,
@@ -45,7 +44,7 @@ import { DoneWhen } from "~/components/work/DoneWhen";
 import { Reply } from "~/components/work/GoOn";
 import { Kbd } from "~/components/work/Kbd";
 import { Markdown } from "~/components/work/Markdown";
-import { PlanWeek, planRead } from "~/components/work/Plan";
+import { planRead } from "~/components/work/Plan";
 import { Select } from "~/components/work/Select";
 import { openStart } from "~/components/work/StartPanel";
 import { ProposalCard } from "~/components/work/Proposal";
@@ -764,7 +763,7 @@ export function NowPage() {
   const go = (p: Partial<Place>) => navigate(pathOf(p), true);
 
   return (
-    <div className={cn("flex min-h-0 flex-1" + (sheet ? " " : ""))} data-sheet={!!sheet}>
+    <div className={cn("flex min-h-0 flex-1")} data-sheet={!!sheet}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2 max-md:px-3">
           <div
@@ -775,7 +774,7 @@ export function NowPage() {
             {views.map((v) => {
               const n = v === "waits" ? waits.length : v === "notices" ? unread.length : unseen.size;
               return (
-                <button key={v} role="tab" aria-selected={place.view === v} className={cn(place.view === v ? "" : "")} onClick={() => go({ view: v })}>
+                <button key={v} role="tab" aria-selected={place.view === v} onClick={() => go({ view: v })}>
                   {t(("inbox." + v) as Key)}
                   {n > 0 && <span className="text-muted-foreground text-xs tabular-nums">{n}</span>}
                 </button>
@@ -824,40 +823,6 @@ export function NowPage() {
             )}
           </span>
         </div>
-        <div className="hidden">
-          <div>
-            <h1>{t("nav.now")}</h1>
-            <PlanWeek plan={s?.plan} />
-          </div>
-          <span className="max-md:flex max-md:gap-2">
-            <a
-              className="max-md:grid max-md:[place-items:center] max-md:w-11 max-md:h-11 max-md:rounded-full max-md:bg-popover max-md:border max-md:text-foreground"
-              {...link(reviewPath)}
-              aria-label={t("inboxReview.openTitle")}
-              title={t("inboxReview.openTitle")}
-            >
-              <ListChecks size={18} />
-            </a>
-            <button
-              className="max-md:grid max-md:[place-items:center] max-md:w-11 max-md:h-11 max-md:rounded-full max-md:bg-popover max-md:border max-md:text-foreground"
-              onClick={() => undefined}
-              aria-label={t("common.search")}
-            >
-              <Search size={18} />
-            </button>
-          </span>
-        </div>
-        <div className="hidden" role="tablist">
-          {views.map((v) => {
-            const n = v === "waits" ? waits.length : v === "notices" ? unread.length : unseen.size;
-            return (
-              <button key={v} role="tab" aria-selected={place.view === v} className={cn(place.view === v ? "" : "")} onClick={() => go({ view: v })}>
-                {t(("inbox." + v) as Key)} <span className={cn(n ? "max-md:text-warning-foreground" : "")}>{n}</span>
-              </button>
-            );
-          })}
-        </div>
-        <PhoneFilters inbox={inbox} place={place} go={go} />
         <div className="min-h-0 flex-1 overflow-y-auto pb-7 max-md:px-2 max-md:pt-0 max-md:pb-6 px-0 pt-0">
           {s && s.repos.length === 0 && (
             <div className="rounded-xl bg-card border overflow-hidden mx-2 mt-2 mb-5">
@@ -868,7 +833,7 @@ export function NowPage() {
                   <p>{t("welcome.lead")}</p>
                 </div>
               </div>
-              <RepoChooser compact />
+              <RepoChooser />
             </div>
           )}
           {error && (
@@ -886,7 +851,7 @@ export function NowPage() {
               )}
               {groupsOf(listed, noCI).map((g) => (
                 <section key={g.type}>
-                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-muted border text-sm">
+                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-muted border-b text-sm">
                     {t(typeKeys[g.type])} <span className="text-muted-foreground font-medium tabular-nums">{g.waits.length}</span>
                     {g.common && <span className="text-muted-foreground">· {g.common}</span>}
                   </div>
@@ -912,7 +877,7 @@ export function NowPage() {
               )}
               {days.map((d) => (
                 <section key={d.label}>
-                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-muted border text-sm">{d.label}</div>
+                  <div className="flex gap-1.5 font-medium sticky top-0 z-[2] items-center h-9 px-5 py-0 bg-muted border-b text-sm">{d.label}</div>
                   {d.rows.map((row) => {
                     if (row.length === 1)
                       return <NoticeRow key={row[0].key} x={row[0]} unread={!read.has(row[0].key)} on={current?.key === row[0].key} onPick={() => pick(row[0].key)} />;
@@ -1010,40 +975,6 @@ export function NowPage() {
       </aside>
     </div>
   );
-}
-
-// PhoneFilters are the sidebar's filters, on a phone, under the views' tabs.
-function PhoneFilters({ inbox, place, go }: { inbox: InboxData; place: Place; go: (p: Partial<Place>) => void }) {
-  const { waits, notices, read } = inbox;
-  if (place.view === "waits")
-    return (
-      <div className="hidden max-md:flex max-md:gap-1.5 max-md:flex-none max-md:overflow-x-auto max-md:px-4 max-md:pt-0 max-md:pb-2.5">
-        {waitTypes.map((type) => {
-          const n = waitsIn(waits, type, place.repo).length;
-          return (
-            <button key={type} className={cn(place.type === type ? "" : "")} onClick={() => go({ view: "waits", type: place.type === type ? "" : type, repo: place.repo })}>
-              {t(typeKeys[type])} <span>{n}</span>
-            </button>
-          );
-        })}
-        {(inbox.status?.repos || []).map((r) => (
-          <button key={r.repo} className={cn(place.repo === r.repo ? "" : "")} onClick={() => go({ view: "waits", type: place.type, repo: place.repo === r.repo ? "" : r.repo })}>
-            {shortRepo(r.repo)} <span>{waitsIn(waits, place.type, r.repo).length}</span>
-          </button>
-        ))}
-      </div>
-    );
-  if (place.view === "notices")
-    return (
-      <div className="hidden max-md:flex max-md:gap-1.5 max-md:flex-none max-md:overflow-x-auto max-md:px-4 max-md:pt-0 max-md:pb-2.5">
-        {(["all", "unread", "asks", ...noticeKinds] as NoticeFilter[]).map((f) => (
-          <button key={f} className={cn(place.filter === f ? "" : "")} onClick={() => go({ view: "notices", filter: f })}>
-            {t((noticeKinds.includes(f as NoticeKind) ? kindKeys[f as NoticeKind] : "inbox.show." + f) as Key)} <span>{noticesIn(notices, f, read).length}</span>
-          </button>
-        ))}
-      </div>
-    );
-  return null;
 }
 
 // groupsOf puts the waits by their type, in the order of the sidebar, each with what all of them share, if anything.
@@ -1172,7 +1103,7 @@ function Row({
     <div
       className={cn(
         "grid [grid-template-columns:auto_minmax(0,_1fr)_auto] gap-3 px-3 pt-[7px] pb-2 rounded-lg cursor-default hover:bg-accent/60 hover:[transition-duration:0s] max-md:px-2.5 max-md:pt-2.5 max-md:pb-[11px] px-5 py-2.5 rounded-none" +
-          (on ? " bg-popover border max-md:bg-transparent max-md:shadow-none bg-accent shadow-none" : ""),
+          (on ? " bg-accent" : ""),
       )}
       data-ib={id}
       role="button"
@@ -1364,8 +1295,7 @@ function NoticeRow({ x, unread, on, inner, onPick }: { x: Notice; unread: boolea
     <div
       className={cn(
         "flex items-center gap-2.5 min-h-9 pr-3 pl-1.5 py-0 rounded-lg cursor-default hover:bg-accent/60 hover:[transition-duration:0s] max-md:min-h-11 min-h-10 pr-5 pl-3.5 rounded-none" +
-          (on ? " bg-popover border max-md:bg-transparent max-md:shadow-none bg-accent shadow-none max-md:bg-destructive/7" : "") +
-          (x.asks ? " " : "") +
+          (on ? " bg-accent" : "") +
           (inner ? " pl-7.5 pl-9.5" : ""),
       )}
       data-ib={x.key}
@@ -1393,7 +1323,7 @@ function BundleRow({ id, rows, unread, on, open, onPick }: { id: string; rows: N
     <div
       className={cn(
         "flex items-center gap-2.5 min-h-9 pr-3 pl-1.5 py-0 rounded-lg cursor-default hover:bg-accent/60 hover:[transition-duration:0s] max-md:min-h-11 min-h-10 pr-5 pl-3.5 rounded-none" +
-          (on ? " bg-popover border max-md:bg-transparent max-md:shadow-none bg-accent shadow-none" : ""),
+          (on ? " bg-accent" : ""),
       )}
       data-ib={id}
       data-n={rows.length}
@@ -1628,7 +1558,7 @@ function Alone({ v }: { v: AutoMerge }) {
         {conditions.map((code) => {
           const miss = missed(v, code);
           return (
-            <li key={code} className={cn(miss ? "" : "")}>
+            <li key={code}>
               {miss ? <CircleAlert size={15} className="text-warning-foreground fill-warning/18" /> : <CircleCheck size={15} className="text-success-foreground fill-success/18" />}
               {condition(miss || { code }, !miss)}
             </li>

@@ -104,7 +104,7 @@ export function Decide({
 
   return (
     <div className="flex flex-col gap-2.5 min-w-0">
-      <div className="text-foreground text-sm font-medium leading-[1.4] wrap-anywhere flex-[1_1_16em] min-w-0">{d.question}</div>
+      <div className="text-foreground text-sm font-medium leading-[1.4] wrap-anywhere">{d.question}</div>
       {d.context && <div className="mt-[-4px] text-muted-foreground text-sm leading-normal wrap-anywhere">{d.context}</div>}
       <div className="flex flex-col gap-1.5" role="group" aria-label={d.question}>
         {d.options.map((o) => {
@@ -115,6 +115,7 @@ export function Decide({
               key={o.option}
               className={cn(
                 buttonVariants({ variant: "outline" }) +
+                  " h-auto min-h-9 w-full flex-col items-stretch gap-0.5 px-3 py-2 text-left whitespace-normal sm:h-auto" +
                   (rec
                     ? " bg-foreground border text-card [&_svg]:text-inherit [&_kbd]:border-card/35 [&_kbd]:bg-card/16 [&_kbd]:shadow-none [&_kbd]:text-card/80 hover:enabled:bg-[color-mix(in_oklch,_var(--foreground)_86%,_var(--card))] max-md:[order:-1]"
                     : "") +

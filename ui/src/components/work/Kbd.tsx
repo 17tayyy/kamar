@@ -6,7 +6,9 @@ export function Kbd({ k, label }: { k: string | string[]; label?: string }) {
   return (
     <span className="inline-flex items-center gap-[3px] max-[1100px]:hidden flex-none max-md:hidden ml-0.5">
       {keys.map((key) => (
-        <kbd key={key}>{key === "Mod" ? (mac ? "⌘" : "Ctrl") : key}</kbd>
+        <kbd key={key} className="rounded border bg-muted px-1 font-sans text-2xs text-muted-foreground leading-4">
+          {key === "Mod" ? (mac ? "⌘" : "Ctrl") : key}
+        </kbd>
       ))}
       {label && <span className="ml-1 text-muted-foreground text-xs">{label}</span>}
     </span>

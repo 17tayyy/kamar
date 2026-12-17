@@ -535,7 +535,7 @@ function Summary({
   const empty = !did && !said && !proved && !tried && !task.report_only;
   return (
     <div className="grid [grid-template-columns:minmax(0,_1fr)_340px] items-start gap-10 max-[1080px]:[grid-template-columns:minmax(0,_1fr)_300px] max-[1080px]:gap-7 max-md:[grid-template-columns:minmax(0,_1fr)] max-md:gap-7">
-      <div>
+      <div className="flex min-w-0 flex-col gap-6">
         {task.report_only && <Written task={task} />}
         {did && (
           <section>

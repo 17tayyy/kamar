@@ -85,7 +85,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
-      <div className="dialog-glass flex w-full max-w-xl flex-col rounded-xl border" role="dialog" aria-label={t("task.new")}>
+      <div className="dialog-glass flex w-full max-w-xl flex-col rounded-xl border text-sm" role="dialog" aria-label={t("task.new")}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-1 text-sm">
           <span>Kamar</span>
           <span className="text-muted-foreground">›</span>
@@ -126,8 +126,8 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
               {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
               <button
                 className={cn(
-                  "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0" +
-                    (wantsPR ? " " : ""),
+                  "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0",
+                  wantsPR && "text-foreground",
                 )}
                 disabled={noGitHub}
                 onClick={() => setPR(!pr)}
@@ -138,8 +138,8 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
               </button>
               <button
                 className={cn(
-                  "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0" +
-                    (auto ? " " : ""),
+                  "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0",
+                  auto && "text-foreground",
                 )}
                 onClick={() => setAuto(!auto)}
                 title={t("start.autoHint")}
@@ -150,8 +150,8 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
               {before.length > 0 && (
                 <Select
                   className={cn(
-                    "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0" +
-                      (after ? " " : ""),
+                    "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0",
+                    after && "text-foreground",
                   )}
                   icon={<ListOrdered size={13} />}
                   value={after}

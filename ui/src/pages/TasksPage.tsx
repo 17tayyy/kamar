@@ -91,7 +91,7 @@ function Phase({ task }: { task: TaskLine }) {
     <div className="mt-2.5">
       <div className="grid [grid-template-columns:repeat(5,_1fr)] gap-1 [&_span]:h-1 [&_span]:rounded-[2px] [&_span]:bg-accent" aria-hidden="true">
         {phases.map((p, i) => (
-          <span key={p} className={cn(i < now ? "" : i === now ? "" : "")} />
+          <span key={p} style={i <= now ? { background: "var(--warning)", opacity: i < now ? 0.55 : 1 } : undefined} />
         ))}
       </div>
       <div className="mt-[7px] text-muted-foreground text-xs">
@@ -447,7 +447,6 @@ export function TasksPage() {
           key={x.key}
           role="tab"
           aria-selected={tab === x.key}
-          className={cn(tab === x.key ? "" : "")}
           onClick={() => {
             setTab(x.key);
           }}
@@ -472,11 +471,11 @@ export function TasksPage() {
         >
           <ListFilter size={15} />
         </button>
-        <div className="items-center rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:size-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:text-muted-foreground inline-flex gap-1">
-          <button className={cn(view === "list" ? "" : "")} onClick={() => choose("list")} aria-label={t("tasks.list")} title={t("tasks.list")}>
+        <div className="items-center rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:h-7 [&_button]:min-w-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2 [&_button]:text-muted-foreground [&_button]:text-xs [&_button]:whitespace-nowrap [&_button[aria-pressed=true]]:bg-popover [&_button[aria-pressed=true]]:text-foreground [&_button[aria-pressed=true]]:shadow-xs inline-flex gap-1">
+          <button aria-pressed={view === "list"} onClick={() => choose("list")} aria-label={t("tasks.list")} title={t("tasks.list")}>
             <List size={14} />
           </button>
-          <button className={cn(view === "board" ? "" : "")} onClick={() => choose("board")} aria-label={t("tasks.board")} title={t("tasks.board")}>
+          <button aria-pressed={view === "board"} onClick={() => choose("board")} aria-label={t("tasks.board")} title={t("tasks.board")}>
             <SquareKanban size={14} />
           </button>
         </div>

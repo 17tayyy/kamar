@@ -149,7 +149,7 @@ export function IssueRow({ issue, onOpen }: { issue: IssueLine; onOpen: () => vo
 export function IssueCard({ issue, onOpen }: { issue: IssueLine; onOpen: () => void }) {
   return (
     <button
-      className="block flex-none px-3 pt-[11px] pb-3 rounded-lg bg-card border hover:border hover:[transition-duration:0s,_90ms] active:[transform:scale(0.99)]"
+      className="block flex-none px-3 pt-[11px] pb-3 rounded-lg text-left bg-card border hover:border hover:[transition-duration:0s,_90ms] active:[transform:scale(0.99)]"
       onClick={onOpen}
     >
       <div className="flex items-center gap-[7px] mb-2 text-muted-foreground text-xs tabular-nums [&_svg]:w-3 [&_svg]:h-3">
@@ -202,7 +202,7 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
       className="dialog-backdrop fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border w-[min(680px,_calc(100vw_-_32px))]" role="dialog" aria-label={issue.title}>
+      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border text-sm w-[min(680px,_calc(100vw_-_32px))]" role="dialog" aria-label={issue.title}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-1 text-sm">
           <SourceMark kind={issue.kind} />
           <span>{issue.where}</span>
@@ -235,8 +235,8 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
         <div className="flex flex-wrap gap-1.5 px-4 pt-0 pb-3">
           <Select
             className={cn(
-              "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0" +
-                (repo ? " " : ""),
+              "disabled:cursor-default disabled:opacity-60 inline-flex items-center gap-1.5 h-6.5 px-[9px] py-0 border-0 rounded-md bg-accent/60 text-muted-foreground text-xs font-medium hover:bg-accent hover:text-foreground hover:[transition-duration:0s] [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs [&_input]:w-37.5 max-md:min-w-0",
+              repo && "text-foreground",
             )}
             icon={<Box size={13} />}
             value={repo}

@@ -82,7 +82,7 @@ function Shell() {
         path={path}
         sidebar={sidebar}
       />
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto text-sm">
         <div className="flex h-12 shrink-0 items-center px-3 md:hidden">
           <Button aria-controls="sidebar" aria-expanded={shown} aria-label={t("nav.open")} onClick={() => setShown(true)} size="icon-sm" variant="ghost-muted">
             <PanelLeft />

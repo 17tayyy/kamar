@@ -325,7 +325,7 @@ function Lazy({ estimate, table, cols, children }: { estimate: number; table: st
     return near.watch(el, () => startTransition(() => setDrawn(true)));
   }, [near, drawn]);
   return (
-    <div className={cn("" + (drawn ? " " : ""))} ref={ref} style={drawn ? { containIntrinsicSize: `auto ${Math.round(estimate)}px` } : { height: estimate }}>
+    <div className={drawn ? "[content-visibility:auto]" : undefined} ref={ref} style={drawn ? { containIntrinsicSize: `auto ${Math.round(estimate)}px` } : { height: estimate }}>
       {drawn && (
         <table className={table}>
           {cols}
@@ -341,7 +341,7 @@ const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; 
   return ls.map((l, i) => {
     if (l.op === "hunk")
       return (
-        <tr key={i}>
+        <tr key={i} className="hunk">
           <td colSpan={3}>{l.text}</td>
         </tr>
       );
@@ -349,11 +349,11 @@ const UnifiedRows = memo(function UnifiedRows({ ls, path, lang }: { ls: Line[]; 
     return (
       <Fragment key={i}>
         <tr className={l.op}>
-          <td className="tabular-nums">{l.left ?? ""}</td>
-          <td className="tabular-nums">{l.right ?? ""}</td>
-          <td>
+          <td className="num">{l.left ?? ""}</td>
+          <td className="num">{l.right ?? ""}</td>
+          <td className="code">
             <AddButton path={path} l={l} />
-            <span>{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
+            <span className="sign">{l.op === "added" ? "+" : l.op === "removed" ? "−" : " "}</span>
             {code[i]}
           </td>
         </tr>
@@ -374,7 +374,7 @@ function UnifiedBlock({ ls, path, lang, cols }: { ls: Line[]; path: string; lang
     [ls, wrap],
   );
   return (
-    <Lazy estimate={estimate} table="cd-table unified" cols={cols}>
+    <Lazy estimate={estimate} table="cd-table" cols={cols}>
       {() => <UnifiedRows ls={ls} path={path} lang={lang} />}
     </Lazy>
   );
@@ -408,7 +408,7 @@ const SplitRows = memo(function SplitRows({ rows, path, lang }: { rows: Row[]; p
   return rows.map((r, i) => {
     if (r.hunk)
       return (
-        <tr key={i}>
+        <tr key={i} className="hunk">
           <td colSpan={4}>{r.hunk}</td>
         </tr>
       );
@@ -416,13 +416,13 @@ const SplitRows = memo(function SplitRows({ rows, path, lang }: { rows: Row[]; p
     return (
       <Fragment key={i}>
         <tr>
-          <td className={cn("tabular-nums " + (r.left?.op || ""))}>{r.left?.left ?? ""}</td>
-          <td className={cn(" " + (r.left ? r.left.op : ""))}>
+          <td className={cn("num " + (r.left?.op || "blank"))}>{r.left?.left ?? ""}</td>
+          <td className={cn("code", r.left ? r.left.op : "blank")}>
             {left && <AddButton path={path} l={left} />}
             {code[i][0]}
           </td>
-          <td className={cn("tabular-nums " + (r.right?.op || ""))}>{r.right?.right ?? ""}</td>
-          <td className={cn(" " + (r.right ? r.right.op : ""))}>
+          <td className={cn("num " + (r.right?.op || "blank"))}>{r.right?.right ?? ""}</td>
+          <td className={cn("code", r.right ? r.right.op : "blank")}>
             {r.right && <AddButton path={path} l={r.right} />}
             {code[i][1]}
           </td>
@@ -436,10 +436,10 @@ const SplitRows = memo(function SplitRows({ rows, path, lang }: { rows: Row[]; p
 
 const splitCols = (
   <colgroup>
-    <col />
-    <col />
-    <col />
-    <col />
+    <col style={{ width: 48 }} />
+    <col style={{ width: "calc(50% - 48px)" }} />
+    <col style={{ width: 48 }} />
+    <col style={{ width: "calc(50% - 48px)" }} />
   </colgroup>
 );
 
@@ -454,7 +454,7 @@ function SplitBlock({ rows, path, lang }: { rows: Row[]; path: string; lang: Ret
     [rows, wrap],
   );
   return (
-    <Lazy estimate={estimate} table="cd-table split" cols={splitCols}>
+    <Lazy estimate={estimate} table="cd-table" cols={splitCols}>
       {() => <SplitRows rows={rows} path={path} lang={lang} />}
     </Lazy>
   );
@@ -534,7 +534,7 @@ const FileDiff = memo(function FileDiff({
   const big = fold > 0 && ls.length > fold && !unfolded;
   const onToggle = () => setOpen(f.path, !open);
   return (
-    <section className={cn("mb-3 rounded-[9px] bg-popover border [overflow:clip]" + (viewed ? " " : ""))} id={anchor(f.path)}>
+    <section className={cn("mb-3 rounded-[9px] bg-popover border [overflow:clip]")} id={anchor(f.path)}>
       <header className="sticky top-12 z-[1] flex items-center gap-2 min-h-9.5 pr-2 pl-1 py-1 border-b text-xs bg-muted">
         <button
           className="inline-flex items-center justify-center w-6 h-6 border-0 rounded-md bg-transparent text-muted-foreground hover:bg-accent/60"
@@ -543,7 +543,15 @@ const FileDiff = memo(function FileDiff({
         >
           <ChevronRight size={13} className={cn("" + (open ? " [transform:rotate(90deg)]" : ""))} />
         </button>
-        <span className={cn("flex-none w-4 font-mono text-2xs font-medium text-center text-warning-foreground" + f.status)}>{statusLetter[f.status] || "M"}</span>
+        <span
+          className={cn(
+            "flex-none w-4 font-mono text-2xs font-medium text-center text-warning-foreground",
+            f.status === "added" && "text-success-foreground",
+            f.status === "removed" && "text-destructive-foreground",
+          )}
+        >
+          {statusLetter[f.status] || "M"}
+        </span>
         <span className="flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xs cursor-pointer" onClick={onToggle}>
           {f.previous && f.previous !== f.path && <span className="text-muted-foreground">{f.previous} → </span>}
           {f.path}
@@ -769,7 +777,7 @@ export function ChangesView({
     <ReviewContext.Provider value={reviewState}>
       <NearContext.Provider value={near}>
         <WrapContext.Provider value={wrap}>
-          <div className={cn("grid [grid-template-columns:280px_minmax(0,_1fr)] flex-1 min-h-0 max-md:[grid-template-columns:minmax(0,_1fr)] max-md:h-full" + (review ? " " : ""))}>
+          <div className={cn("grid [grid-template-columns:280px_minmax(0,_1fr)] flex-1 min-h-0 max-md:[grid-template-columns:minmax(0,_1fr)] max-md:h-full")}>
             <aside className="flex flex-col min-h-0 overflow-y-auto px-2 pt-2.5 pb-6 border-r [&_ul]:m-0 [&_ul]:p-0 [&_ul]:list-none max-md:hidden">
               <label className="flex items-center gap-[7px] h-7.5 mx-0.5 mt-0 mb-2 px-2.5 py-0 rounded-md border [&_input]:flex-1 [&_input]:min-w-0 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-foreground [&_input]:text-xs">
                 <Search size={13} className="text-muted-foreground" />
@@ -786,7 +794,11 @@ export function ChangesView({
                   const i = f.path.lastIndexOf("/");
                   return (
                     <li key={f.path}>
-                      <button onClick={() => go(f.path)} className={cn(viewed[f.path] ? "" : "")} title={changedSince(f) ? t("changes.changedSince") : f.path}>
+                      <button
+                        onClick={() => go(f.path)}
+                        className={cn("flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-xs hover:bg-accent/60", viewed[f.path] && "opacity-60")}
+                        title={changedSince(f) ? t("changes.changedSince") : f.path}
+                      >
                         {viewed[f.path] ? (
                           <Check size={12} className="text-success-foreground" />
                         ) : changedSince(f) ? (
@@ -800,7 +812,15 @@ export function ChangesView({
                             {f.path.slice(0, i)}
                           </span>
                         )}
-                        <span className={cn("flex-none w-4 font-mono text-2xs font-medium text-center text-warning-foreground" + f.status)}>{statusLetter[f.status] || "M"}</span>
+                        <span
+                          className={cn(
+                            "flex-none w-4 font-mono text-2xs font-medium text-center text-warning-foreground",
+                            f.status === "added" && "text-success-foreground",
+                            f.status === "removed" && "text-destructive-foreground",
+                          )}
+                        >
+                          {statusLetter[f.status] || "M"}
+                        </span>
                       </button>
                     </li>
                   );
@@ -831,17 +851,17 @@ export function ChangesView({
               )}
             </aside>
             <div className="min-w-0 overflow-y-auto px-4.5 pt-0 pb-15 max-md:px-2.5 max-md:pt-0 max-md:pb-10" ref={main}>
-              <div className="sticky top-0 z-[2] flex items-center gap-1.5 px-0 py-2.5 bg-card">
+              <div className="sticky top-0 z-[2] flex items-center gap-1.5 px-0 py-2.5 bg-background">
                 {bar}
                 <div
-                  className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:size-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:text-muted-foreground max-md:hidden"
+                  className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:h-7 [&_button]:min-w-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2 [&_button]:text-muted-foreground [&_button]:text-xs [&_button]:whitespace-nowrap [&_button[aria-pressed=true]]:bg-popover [&_button[aria-pressed=true]]:text-foreground [&_button[aria-pressed=true]]:shadow-xs max-md:hidden"
                   role="group"
                   aria-label={t("changes.view")}
                 >
-                  <button className={cn(mode === "unified" ? "" : "")} onClick={() => setMode("unified")}>
+                  <button aria-pressed={mode === "unified"} onClick={() => setMode("unified")}>
                     <Rows2 size={13} /> {t("changes.unified")}
                   </button>
-                  <button className={cn(mode === "split" ? "" : "")} onClick={() => setMode("split")}>
+                  <button aria-pressed={mode === "split"} onClick={() => setMode("split")}>
                     <Columns2 size={13} /> {t("changes.split")}
                   </button>
                 </div>
@@ -918,7 +938,7 @@ function LiveTag({ seen, now, every }: { seen: string; now: string; every: numbe
   const stale = s > Math.max(3 * every, 30);
   const when = new Date(at + skew).toISOString();
   return (
-    <span className={cn("inline-flex items-center gap-[7px] text-muted-foreground text-xs tabular-nums" + (stale ? " " : ""))} title={new Date(at + skew).toLocaleString()}>
+    <span className={cn("inline-flex items-center gap-[7px] text-muted-foreground text-xs tabular-nums")} title={new Date(at + skew).toLocaleString()}>
       <span className={cn("w-[7px] h-[7px] rounded-full bg-success-foreground flex-none bg-muted-foreground/60" + (stale ? "" : " animate-status-pulse"))} aria-hidden="true" />
       {stale ? t("changes.stale", { ago: ago(when) }) : s < 60 ? t("changes.live", { s }) : t("changes.liveAgo", { ago: ago(when) })}
     </span>
@@ -981,15 +1001,15 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
   ) : (
     rounds.length > 1 && (
       <div
-        className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:size-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:text-muted-foreground"
+        className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:h-7 [&_button]:min-w-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2 [&_button]:text-muted-foreground [&_button]:text-xs [&_button]:whitespace-nowrap [&_button[aria-pressed=true]]:bg-popover [&_button[aria-pressed=true]]:text-foreground [&_button[aria-pressed=true]]:shadow-xs"
         role="group"
         aria-label={t("changes.round", { n: "" })}
       >
-        <button className={cn(round === 0 ? "" : "")} onClick={() => setRound(0)}>
+        <button aria-pressed={round === 0} onClick={() => setRound(0)}>
           {t("changes.allRounds")}
         </button>
         {[...rounds].reverse().map((r) => (
-          <button key={r.number} className={cn(round === r.number ? "" : "")} onClick={() => setRound(r.number)}>
+          <button key={r.number} aria-pressed={round === r.number} onClick={() => setRound(r.number)}>
             {t("changes.round", { n: r.number })}
           </button>
         ))}

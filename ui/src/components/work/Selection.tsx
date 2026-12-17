@@ -59,7 +59,7 @@ export function Pick({ id, sel, children }: { id: string; sel?: Selection; child
   const on = sel.has(id);
   return (
     <span
-      className={cn("mt-0.5 relative inline-grid [place-items:center] w-4 h-4 cursor-pointer" + (on ? " " : "") + (sel.ids.length > 0 ? " " : ""))}
+      className="group/pick relative mt-0.5 inline-grid size-4 cursor-pointer place-items-center"
       role="checkbox"
       aria-checked={on}
       onClick={(e) => {
@@ -68,10 +68,10 @@ export function Pick({ id, sel, children }: { id: string; sel?: Selection; child
         sel.toggle(id, e.shiftKey);
       }}
     >
-      <span className="opacity-0">{children}</span>
+      <span className={cn("group-hover/pick:opacity-0", sel.ids.length > 0 && "opacity-0")}>{children}</span>
       <input
         type="checkbox"
-        className="inline-grid [place-content:center] w-[15px] h-[15px] flex-none m-0 border border-input rounded-sm bg-card cursor-pointer pointer-events-none opacity-100"
+        className={cn("pointer-events-none absolute inset-0 m-0 size-4 accent-foreground opacity-0 group-hover/pick:opacity-100", sel.ids.length > 0 && "opacity-100")}
         checked={on}
         readOnly
         tabIndex={-1}

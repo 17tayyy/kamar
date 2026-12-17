@@ -8,7 +8,6 @@ import { Chip } from "~/components/work/Chip";
 import { Select } from "~/components/work/Select";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
-import { cn } from "~/lib/utils";
 
 type Asked = Pick<TaskLine, "id" | "task" | "state">;
 
@@ -130,7 +129,7 @@ function Panel({ id }: { id: string }) {
       onMouseDown={(e) => e.target === e.currentTarget && close()}
       onKeyDown={(e) => e.key === "Escape" && close()}
     >
-      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border w-[min(400px,_100%)] px-4 pt-3.5 pb-3" role="dialog" aria-label={t("start.title")}>
+      <div className="dialog-glass flex max-w-xl flex-col rounded-xl border text-sm w-[min(400px,_100%)] px-4 pt-3.5 pb-3" role="dialog" aria-label={t("start.title")}>
         <div className="flex items-center gap-2 mb-3">
           <span className="font-medium">{t("start.title")}</span>
           <span className="text-muted-foreground font-mono text-xs">{id}</span>
@@ -140,19 +139,12 @@ function Panel({ id }: { id: string }) {
         </div>
         {task && !backlog && <div className="mb-2.5 text-muted-foreground text-xs">{t("start.notBacklog")}</div>}
         <div
-          className="items-center gap-0.5 rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:size-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:text-muted-foreground grid [grid-template-columns:1fr_1fr] w-full mb-3.5"
+          className="items-center gap-0.5 rounded-lg bg-muted p-0.5 [&_button]:flex [&_button]:h-7 [&_button]:min-w-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-2 [&_button]:text-muted-foreground [&_button]:text-xs [&_button]:whitespace-nowrap [&_button[aria-checked=true]]:bg-popover [&_button[aria-checked=true]]:text-foreground [&_button[aria-checked=true]]:shadow-xs grid [grid-template-columns:1fr_1fr] w-full mb-3.5"
           role="radiogroup"
           aria-label={t("start.mode")}
         >
           {(["manual", "auto"] as const).map((m) => (
-            <button
-              key={m}
-              role="radio"
-              aria-checked={start === m}
-              className={cn(start === m ? "" : "")}
-              disabled={!backlog || busy}
-              onClick={() => start !== m && put({ start_mode: m })}
-            >
+            <button key={m} role="radio" aria-checked={start === m} disabled={!backlog || busy} onClick={() => start !== m && put({ start_mode: m })}>
               {t(m === "auto" ? "start.auto" : "start.manual")}
             </button>
           ))}

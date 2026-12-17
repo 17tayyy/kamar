@@ -221,3 +221,55 @@
     @apply bg-background font-sans text-foreground antialiased;
   }
 }
+
+/* The table of a diff. Its rows are many: they take these rules and not a list of utilities each. */
+@layer components {
+  .cd-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .cd-table td {
+    padding: 0 8px;
+    vertical-align: top;
+  }
+  .cd-table .num {
+    color: var(--muted-foreground);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .cd-table .code {
+    position: relative;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+  }
+  .cd-table .sign {
+    display: inline-block;
+    width: 14px;
+    color: var(--muted-foreground);
+    user-select: none;
+  }
+  .cd-table .added {
+    background: color-mix(in srgb, var(--success) 12%, transparent);
+  }
+  .cd-table .removed {
+    background: color-mix(in srgb, var(--destructive) 11%, transparent);
+  }
+  .cd-table .blank {
+    background: var(--muted);
+  }
+  .cd-table .hunk td {
+    padding: 3px 10px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .cd-table .code:hover > button {
+    opacity: 1;
+  }
+}

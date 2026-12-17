@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils";
 export function Thumb({ file, src, className, onOpen }: { file: Media; src: string; className: string; onOpen: () => void }) {
   const video = file.kind === "video";
   return (
-    <button className={cn(className + (video ? " " : ""))} title={file.name} aria-label={video ? t("viewer.play", { name: file.name }) : file.name} onClick={onOpen}>
+    <button className={cn(className)} title={file.name} aria-label={video ? t("viewer.play", { name: file.name }) : file.name} onClick={onOpen}>
       {video ? <video src={src + "#t=0.1"} preload="metadata" muted playsInline tabIndex={-1} aria-hidden /> : <img src={src} alt={file.name} loading="lazy" />}
       {video && (
         <span
@@ -268,7 +268,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
       </div>
       <div
         ref={stage}
-        className={cn("relative min-h-0 flex-1 mx-16 mt-0 mb-6 overflow-hidden [cursor:zoom-out] max-md:mx-0 max-md:mt-0 max-md:mb-3" + (live ? " " : "") + (zoomed ? " " : ""))}
+        className={cn("relative min-h-0 flex-1 mx-16 mt-0 mb-6 overflow-hidden [cursor:zoom-out] max-md:mx-0 max-md:mt-0 max-md:mb-3", live && "[&_*]:transition-none")}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}

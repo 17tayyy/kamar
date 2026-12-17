@@ -64,13 +64,13 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
   const asks = task.state === "waiting";
   if (asks && task.secret)
     return (
-      <div className="border p-0 rounded-none bg-transparent shadow-none">
+      <div className="">
         <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
       </div>
     );
   if (task.decision && (asks || task.state === "needs_human"))
     return (
-      <div className="border p-0 rounded-none bg-transparent shadow-none">
+      <div className="">
         <div className="text-xs text-muted-foreground flex-1">{closesError(task.decision) ? t("ask.kamar") : asks ? t("ask.question") : t("pull.next")}</div>
         {why && <div className="mx-0 mt-0.5 mb-2 text-muted-foreground">{why}</div>}
         <Decide task={task} decision={task.decision} canGoOn={canGoOn} />
@@ -79,7 +79,7 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
   // A done task goes on with what the user wants changed after reading it, until its pull request is merged.
   const done = task.state === "done";
   return (
-    <div className={cn("px-3.5 py-3 rounded-lg bg-popover border p-0 rounded-none bg-transparent shadow-none" + (done ? " " : ""))}>
+    <div className={cn("px-3.5 py-3 rounded-lg bg-popover ")}>
       <div className="text-xs text-muted-foreground flex-1">{asks ? t("ask.question") : done ? t("goOn.doneLabel") : t("pull.next")}</div>
       {why && <div className="mx-0 mt-0.5 mb-2 text-muted-foreground">{why}</div>}
       {asks ? (
