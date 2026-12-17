@@ -533,7 +533,6 @@ function Summary({
   const did = pr?.brief?.summary || reviewed?.review?.summary;
   const lastRound = rounds[rounds.length - 1];
   const said = lastRound?.agent_said && withoutQuestion(lastRound.verified ? withoutVerified(lastRound.agent_said) : lastRound.agent_said);
-  const waiting = (task.notes || []).filter((n) => n.outcome === "waiting");
   const learned = (task.notes || []).filter((n) => n.outcome !== "waiting");
   const empty = !did && !said && !proved && !tried && !task.report_only;
   return (
@@ -601,7 +600,7 @@ function Summary({
         )}
         {task.resume && <Resume task={task} />}
       </div>
-      <aside className={cn("px-4 py-3.5 rounded-xl bg-muted max-md:[order:-1]" + (!open && !waiting.length ? " max-md:hidden" : ""))}>
+      <aside className={cn("px-4 py-3.5 rounded-xl bg-muted max-md:[order:-1]" + (!open ? " max-md:hidden" : ""))}>
         <h2 className="flex items-baseline gap-2 mx-0 mt-0 mb-2.5 text-foreground text-sm font-medium">{t("task.sum.pending")}</h2>
         {open && (
           <div>
@@ -611,18 +610,7 @@ function Summary({
             </div>
           </div>
         )}
-        {waiting.length > 0 && (
-          <div>
-            <div className="flex items-baseline gap-2 text-muted-foreground text-xs font-medium">
-              {tn("task.sum.notesWaitN", waiting.length)}
-              <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground ml-auto text-xs" {...link("/memory/waiting")}>
-                {t("task.sum.notesReview")}
-              </a>
-            </div>
-            <LearnedNotes notes={waiting} />
-          </div>
-        )}
-        {!open && !waiting.length && <p className="text-muted-foreground m-0">{t("task.sum.nothing")}</p>}
+        {!open && <p className="text-muted-foreground m-0">{t("task.sum.nothing")}</p>}
       </aside>
     </div>
   );

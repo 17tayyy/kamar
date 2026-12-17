@@ -82,7 +82,7 @@ export function Kept({
   ...props
 }: { value: string; onKeep: (v: string) => void; multiline?: boolean; ok?: (v: string) => boolean } & Pick<
   ComponentProps<"input">,
-  "className" | "placeholder" | "type" | "min" | "max" | "step" | "list" | "aria-label" | "id"
+  "className" | "placeholder" | "type" | "min" | "max" | "step" | "list" | "disabled" | "aria-label" | "id"
 > & { rows?: number }) {
   const [typed, setTyped] = useState<string>();
   const dropped = useRef(false);

@@ -1,3 +1,6 @@
+import { en as brainEn, es as brainEs } from "./strings/brain";
+import { en as connectionsEn, es as connectionsEs } from "./strings/connections";
+import { en as performanceEn, es as performanceEs } from "./strings/performance";
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
@@ -5,6 +8,9 @@ import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
   ...workEn,
+  ...brainEn,
+  ...connectionsEn,
+  ...performanceEn,
   ...pullsEn,
   ...schedulesEn,
   ...settingsEn,
@@ -23,7 +29,6 @@ const en = {
   "count.pulls": "{n} waiting for a merge",
   "count.schedules": "{n} on",
   "count.guards": "{n} on",
-  "count.memory": "{n} waiting for your OK",
   "project.all": "All projects",
   "project.choose": "Project",
   "chats.title": "Chats",
@@ -73,7 +78,6 @@ const en = {
   "theme.use.system": "Use the system's theme",
   "theme.use.light": "Use the light theme",
   "theme.use.dark": "Use the dark theme",
-  "soon.memory": "The notes kamar keeps for its agents will be here, with the changes that wait for your OK.",
   "soon.newChat": "You will write to Claude here, with your projects, your tasks and your pull requests at hand.",
   "soon.chat": "The thread of this conversation will be here, with the box to go on with it.",
   "soon.today": "Open in the current web",
@@ -90,6 +94,9 @@ type Key = keyof typeof en;
 
 const es: Record<Key, string> = {
   ...workEs,
+  ...brainEs,
+  ...connectionsEs,
+  ...performanceEs,
   ...pullsEs,
   ...schedulesEs,
   ...settingsEs,
@@ -108,7 +115,6 @@ const es: Record<Key, string> = {
   "count.pulls": "{n} esperan merge",
   "count.schedules": "{n} activas",
   "count.guards": "{n} activas",
-  "count.memory": "{n} esperan tu visto bueno",
   "project.all": "Todos los proyectos",
   "project.choose": "Proyecto",
   "chats.title": "Chats",
@@ -158,7 +164,6 @@ const es: Record<Key, string> = {
   "theme.use.system": "Usar el tema del sistema",
   "theme.use.light": "Usar el tema claro",
   "theme.use.dark": "Usar el tema oscuro",
-  "soon.memory": "Aquí estarán las notas que kamar guarda para sus agentes, con los cambios que esperan tu visto bueno.",
   "soon.newChat": "Aquí escribirás a Claude, con tus proyectos, tus tareas y tus PRs a mano.",
   "soon.chat": "Aquí estará el hilo de esta conversación, con la caja para seguirla.",
   "soon.today": "Abrir en la web actual",
