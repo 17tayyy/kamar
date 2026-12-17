@@ -700,6 +700,7 @@ export interface RepoSetting {
   automerge: "" | "off" | "safe";
   automerge_protected?: string[] | null;
   automerge_lines: number;
+  mcp_servers?: import("~/work/mcp").McpServer[] | null;
   // last is how each of its checks went, by name, the last time a task of the repository ran it.
   last?: Record<string, { ok: boolean; flaky?: boolean; at: string; task: string }>;
 }
@@ -969,4 +970,14 @@ export const drafted = (a?: PullAnswer) => !!a?.draft && !a.posted && !a.dropped
 // retryAlert has kamar try again what it stopped.
 export function retryAlert(key: string): Promise<unknown> {
   return api("/alerts/retry", { key });
+}
+
+// Device is a browser or a phone paired with kamar; notified says it takes kamar's notices.
+export interface Device {
+  id: string;
+  name: string;
+  paired: string;
+  seen: string;
+  this: boolean;
+  notified: boolean;
 }

@@ -61,7 +61,8 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
     };
   }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
-  const to = { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/repos", token: "/settings/repos", github: "/settings/github" }[a.fix as string] || guard;
+  const to =
+    { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/secrets", token: "/settings/secrets", github: "/settings/github" }[a.fix as string] || guard;
   return {
     title: t("alert.guard.title", { name: a.name || "" }),
     what: t("alert.guard.what", { n: a.times, since: clockAt(a.since), why: a.why }),

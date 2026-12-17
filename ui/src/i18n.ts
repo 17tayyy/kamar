@@ -1,11 +1,13 @@
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
+import { en as settingsEn, es as settingsEs } from "./strings/settings";
 import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
   ...workEn,
   ...pullsEn,
   ...schedulesEn,
+  ...settingsEn,
   "nav.now": "Now",
   "nav.tasks": "Work",
   "nav.pulls": "Pull requests",
@@ -72,7 +74,6 @@ const en = {
   "theme.use.light": "Use the light theme",
   "theme.use.dark": "Use the dark theme",
   "soon.memory": "The notes kamar keeps for its agents will be here, with the changes that wait for your OK.",
-  "soon.settings": "The rest of the settings will be here. For now, this one is yours to choose.",
   "soon.newChat": "You will write to Claude here, with your projects, your tasks and your pull requests at hand.",
   "soon.chat": "The thread of this conversation will be here, with the box to go on with it.",
   "soon.today": "Open in the current web",
@@ -80,9 +81,6 @@ const en = {
   "page.notFoundText": "The address may be old, or have a typo.",
   "page.home": "Go to Now",
   "live.off": "No connection with kamar: what you see may be old.",
-  "gate.unpairedTitle": "This device is not paired",
-  "gate.unpaired": "Pair it with kamar first, and then come back here.",
-  "gate.pair": "Pair this device",
   "gate.unreachableTitle": "kamar does not answer",
   "gate.unreachable": "Check that kamar serve is running, and try again.",
   "gate.retry": "Try again",
@@ -94,6 +92,7 @@ const es: Record<Key, string> = {
   ...workEs,
   ...pullsEs,
   ...schedulesEs,
+  ...settingsEs,
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",
   "nav.pulls": "PRs",
@@ -160,7 +159,6 @@ const es: Record<Key, string> = {
   "theme.use.light": "Usar el tema claro",
   "theme.use.dark": "Usar el tema oscuro",
   "soon.memory": "Aquí estarán las notas que kamar guarda para sus agentes, con los cambios que esperan tu visto bueno.",
-  "soon.settings": "Aquí estarán los demás ajustes. De momento puedes elegir este.",
   "soon.newChat": "Aquí escribirás a Claude, con tus proyectos, tus tareas y tus PRs a mano.",
   "soon.chat": "Aquí estará el hilo de esta conversación, con la caja para seguirla.",
   "soon.today": "Abrir en la web actual",
@@ -168,9 +166,6 @@ const es: Record<Key, string> = {
   "page.notFoundText": "Puede que la dirección sea antigua o tenga una errata.",
   "page.home": "Ir a Ahora",
   "live.off": "Sin conexión con kamar: lo que ves puede ser antiguo.",
-  "gate.unpairedTitle": "Este dispositivo no está emparejado",
-  "gate.unpaired": "Empareja el dispositivo con kamar y vuelve aquí.",
-  "gate.pair": "Emparejar este dispositivo",
   "gate.unreachableTitle": "kamar no responde",
   "gate.unreachable": "Comprueba que kamar serve está en marcha y vuelve a intentarlo.",
   "gate.retry": "Reintentar",
