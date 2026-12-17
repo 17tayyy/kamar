@@ -69,3 +69,5 @@ labeled bullets pairing each action with its exact command and what proves it) a
   permission, is stopped in the middle and goes on after kamar worker restarts; and the server's slots, through the API.
 - [MCP servers of a repository](./mcp-servers.md): a repository's MCP servers set in its settings, a task that waits
   for the secret one names, and its agent calling a tool of a local test server, on the server and on the worker.
+- [The new interface](./new-interface.md): the interface at `/next/` that will replace the web, for now its sidebar:
+  the counts of its sections, the two views of the conversations, its keys and its themes.

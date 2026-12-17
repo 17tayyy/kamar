@@ -47,14 +47,22 @@ export function StateDot({ state, className }: { state: ChatState; className?: s
   );
 }
 
-function ChatRow({ chat, path, now, pin }: { chat: Chat; path: string; now: number; pin?: boolean }) {
+// Shown is what every row needs of the list: the page open, the time, and whether kamar tells how the chats stand, for
+// the names to line up.
+interface Shown {
+  path: string;
+  now: number;
+  states: boolean;
+}
+
+function ChatRow({ chat, path, now, states, pin }: { chat: Chat; pin?: boolean } & Shown) {
   const state = stateOf(chat);
   const to = "/chat/" + encodeURIComponent(chat.id);
   const title = chat.title || t("chats.untitled");
   const says = stateText(chat);
   return (
     <a aria-current={path === to ? "page" : undefined} className={sidebarRow({ tone: "chat" })} data-chat={chat.id} title={[title, says].filter(Boolean).join(" · ")} {...link(to)}>
-      {state && <StateDot className="mx-1" state={state} />}
+      {states && <span className="flex w-4 shrink-0 justify-center">{state && <StateDot state={state} />}</span>}
       <span className="min-w-0 flex-1 truncate">{title}</span>
       {says && <span className="sr-only">{says}</span>}
       {pin && chat.pinned && <Pin aria-label={t("chats.pinned")} className="size-3 text-sidebar-muted-foreground" />}
@@ -70,7 +78,7 @@ function ChatRow({ chat, path, now, pin }: { chat: Chat; path: string; now: numb
 }
 
 // ProjectChats is a project's chats under a heading that folds them, and remembers it.
-function ProjectChats({ project, chats, path, now }: { project: string; chats: Chat[]; path: string; now: number }) {
+function ProjectChats({ project, chats, ...shown }: { project: string; chats: Chat[] } & Shown) {
   const folded = names(useStored(chatsFoldedKey));
   const open = !folded.includes(project);
   const waits = chats.filter((c) => stateOf(c) === "waits").length;
@@ -89,7 +97,7 @@ function ProjectChats({ project, chats, path, now }: { project: string; chats: C
       <CollapsiblePanel>
         <div className="flex flex-col gap-px pb-2">
           {chats.map((c) => (
-            <ChatRow chat={c} key={c.id} now={now} path={path} pin />
+            <ChatRow chat={c} key={c.id} pin {...shown} />
           ))}
         </div>
       </CollapsiblePanel>
@@ -97,12 +105,12 @@ function ProjectChats({ project, chats, path, now }: { project: string; chats: C
   );
 }
 
-function Group({ label, chats, path, now }: { label: string; chats: Chat[]; path: string; now: number }) {
+function Group({ label, chats, ...shown }: { label: string; chats: Chat[] } & Shown) {
   return (
     <section aria-label={label} className="flex flex-col gap-px pb-2">
       <SidebarLabel>{label}</SidebarLabel>
       {chats.map((c) => (
-        <ChatRow chat={c} key={c.id} now={now} path={path} />
+        <ChatRow chat={c} key={c.id} {...shown} />
       ))}
     </section>
   );
@@ -113,7 +121,8 @@ function Group({ label, chats, path, now }: { label: string; chats: Chat[]; path
 export function ChatList({ chats, repos, project, path }: { chats: Loaded<Chat[]>; repos: Repo[]; project: string; path: string }) {
   const grouped = useStored(chatsViewKey) === "project";
   const now = useNow();
-  const shown = (chats.data || []).filter((c) => !project || projectOf(repos, c.repo) === project);
+  const listed = (chats.data || []).filter((c) => !project || projectOf(repos, c.repo) === project);
+  const shown: Shown = { path, now, states: listed.some(stateOf) };
 
   let list;
   if (!chats.data)
@@ -126,15 +135,15 @@ export function ChatList({ chats, repos, project, path }: { chats: Loaded<Chat[]
         ))}
       </div>
     );
-  else if (!shown.length) list = <p className="px-2.5 py-1 text-sidebar-muted-foreground text-xs">{project ? t("chats.noneIn", { project }) : t("chats.none")}</p>;
-  else if (grouped) list = byProject(shown, repos).map((g) => <ProjectChats key={g.project} now={now} path={path} {...g} />);
+  else if (!listed.length) list = <p className="px-2.5 py-1 text-sidebar-muted-foreground text-xs">{project ? t("chats.noneIn", { project }) : t("chats.none")}</p>;
+  else if (grouped) list = byProject(listed, repos).map((g) => <ProjectChats key={g.project} {...g} {...shown} />);
   else {
-    const { pinned, days } = pinnedAndRecent(shown, new Date(now));
+    const { pinned, days } = pinnedAndRecent(listed, new Date(now));
     list = (
       <>
-        {pinned.length > 0 && <Group chats={pinned} label={t("chats.pinned")} now={now} path={path} />}
+        {pinned.length > 0 && <Group chats={pinned} label={t("chats.pinned")} {...shown} />}
         {days.map((d) => (
-          <Group chats={d.chats} key={d.day} label={t(`chats.${d.day}`)} now={now} path={path} />
+          <Group chats={d.chats} key={d.day} label={t(`chats.${d.day}`)} {...shown} />
         ))}
       </>
     );

@@ -68,7 +68,6 @@ function Shell() {
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
   const [shown, setShown] = useState(false);
-  useEffect(() => setShown(false), [path]);
 
   useShortcuts([
     { keys: "mod+k", run: () => setSearching((s) => !s), everywhere: true },
@@ -90,6 +89,7 @@ function Shell() {
       {shown && <div aria-hidden="true" className="dialog-backdrop fixed inset-0 z-30 md:hidden" onClick={() => setShown(false)} />}
       <AppSidebar
         className={cn("max-md:fixed max-md:inset-y-0 max-md:start-0 max-md:z-40 max-md:shadow-xl", !shown && "max-md:hidden")}
+        onFollow={() => setShown(false)}
         onSearch={() => {
           setShown(false);
           setSearching(true);

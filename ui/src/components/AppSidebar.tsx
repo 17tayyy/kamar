@@ -27,10 +27,16 @@ function Keys({ keys }: { keys: string }): ReactNode {
 }
 
 // AppSidebar is the whole of kamar on one side: the project, search and a new conversation on top, the sections with
-// what each has for the user, the conversations, and at its foot the computers, the plan and the settings.
-export function AppSidebar({ sidebar, path, onSearch, className }: { sidebar: Sidebar; path: string; onSearch: () => void; className?: string }) {
+// what each has for the user, the conversations, and at its foot the computers, the plan and the settings. onFollow is
+// told of every link followed, also one to the page already open.
+export function AppSidebar({ sidebar, path, onSearch, onFollow, className }: { sidebar: Sidebar; path: string; onSearch: () => void; onFollow: () => void; className?: string }) {
   return (
-    <nav aria-label="Kamar" className={cn("flex h-full w-66 shrink-0 flex-col border-sidebar-border border-e bg-sidebar text-sidebar-foreground", className)} id="sidebar">
+    <nav
+      aria-label="Kamar"
+      className={cn("flex h-full w-66 shrink-0 flex-col border-sidebar-border border-e bg-sidebar text-sidebar-foreground", className)}
+      id="sidebar"
+      onClick={(e) => (e.target as Element).closest("a") && onFollow()}
+    >
       <div className="flex shrink-0 flex-col gap-px px-2 pt-2 pb-3">
         <ProjectSwitcher />
         <button className={cn(sidebarRow(), "mt-1")} onClick={onSearch} type="button">

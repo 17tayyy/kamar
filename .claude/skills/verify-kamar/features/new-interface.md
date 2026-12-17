@@ -1,0 +1,45 @@
+# The new interface
+
+The interface that will replace the web at `/`, built from `ui/` and served at `/next/`: one sidebar with the project,
+search, the sections and what each has for the user, the conversations, the computers, the plan's usage and the
+settings. Each section and each conversation has its address, which says for now what will be there.
+
+## Sub-features
+
+- `next-counts`: the sections' counts, from the same API as the web's: Now, Work, Pull requests, Scheduled, Guards and
+  Brain. Now leaves out the pull requests, which have their own.
+- `next-chats`: the conversations as "Pinned and recent" or "By project", a choice the device remembers, with how each
+  stands: running, waits for the user, or quiet.
+- `next-keys`: G and a letter to each section, C for a new conversation, Ctrl K or / to search, Ctrl , for the settings.
+- `next-theme`: the system's theme, light or dark, under the same key the web keeps it.
+- `next-live`: an open page follows what changes, with each list asked for at most once every 2 or 20 seconds.
+
+## How to get to it (user POV)
+
+- `/next/`, `/next/tasks`, `/next/pulls`, `/next/schedules`, `/next/guards`, `/next/memory`, `/next/chat`,
+  `/next/chat/<id>`, `/next/settings`. `/` is still the web.
+
+## Driving it with verify-kamar
+
+Preconditions:
+
+- A fresh launch with `$V doctor` all `ok`, then `$V worker`. The seed has no conversations: make two with
+  `$V api POST /chats '{"repo":"demo","text":"LIST the files"}'` and `'{"repo":"demo","text":"ASK"}'`, and pin the first
+  with `$V api POST /chats/<id>/pin '{"pinned":true}'`.
+
+- **The sidebar.** `$V browse next goto=/next/ wait='[data-chat]' sleep=400 shot=recent`: the pinned conversation is
+  under "Pinned" and the other under "Today", with "Waits". `expect='[data-section=tasks]::1'` and the like read a
+  count, and `expect='[data-computer=verify-worker]::idle'` a computer.
+- **By project.** `click='[aria-label="How to list the chats"]' click='text=By project' wait='[data-project]'
+  shot=by-project goto=/next/ wait='[data-view=project]'`: the choice outlives a reload.
+- **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
+  wait='html[data-theme=dark]'`.
+- **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
+  press=Enter url=/next/guards`.
+- **Live.** With a page open in a journey that waits, `$V api POST /chats …` adds its row within about two seconds.
+
+## Gotchas
+
+- `launch --no-web` serves what `internal/web/next` holds: after changing `ui/`, launch without it.
+- The classes are Tailwind's and say nothing: use `data-section`, `data-chat`, `data-project`, `data-computer`,
+  `data-state` and `data-view`, roles and text.
