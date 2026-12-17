@@ -1,4 +1,4 @@
-import { act, onStatus, onTasks } from "~/data/act";
+import { act, answered, onStatus, onTasks } from "~/data/act";
 import { openNewTask } from "~/components/work/NewTask";
 import {
   ArrowUpRight,
@@ -2008,7 +2008,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
           <span>{asks ? t("inbox.why.ask") : stopText(task) || whyText(task.why) || t("inbox.why.task")}</span>
         </div>
         {asks && task.secret ? (
-          <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
+          <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} stored={answered(task.id)} />
         ) : task.decision ? (
           <>
             <h3>{asks ? t("ask.question") : t("pull.next")}</h3>

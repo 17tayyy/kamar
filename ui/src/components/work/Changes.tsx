@@ -235,7 +235,7 @@ function AddButton({ path, l }: { path: string; l: Line }) {
   if (!review || !side) return null;
   return (
     <button
-      className="absolute top-[1px] left-[-10px] grid [place-items:center] w-4.5 h-4.5 p-0 border-0 rounded-md bg-warning-foreground text-primary-foreground opacity-0 cursor-pointer focus-visible:opacity-100 pointer-coarse:opacity-55"
+      className="absolute top-[1px] left-[-10px] pointer-coarse:left-0 grid [place-items:center] w-4.5 h-4.5 p-0 border-0 rounded-md bg-warning-foreground text-primary-foreground opacity-0 cursor-pointer focus-visible:opacity-100 pointer-coarse:opacity-55"
       onClick={() => review.edit(lineKey(path, side[0], side[1]))}
       title={t("review.add")}
       aria-label={t("review.add")}

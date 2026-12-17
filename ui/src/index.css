@@ -272,4 +272,10 @@
   .cd-table .code:hover > button {
     opacity: 1;
   }
+  /* With no pointer to pass over a line, its button always shows: it has its own room. */
+  @media (pointer: coarse) {
+    .cd-table .code {
+      padding-left: 22px;
+    }
+  }
 }

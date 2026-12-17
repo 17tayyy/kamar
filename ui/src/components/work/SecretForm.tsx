@@ -1,15 +1,17 @@
 import { KeyRound, Lock } from "lucide-react";
 import { useState } from "react";
 import { act } from "~/data/act";
-import { api } from "~/data/api";
+import { api, apply } from "~/data/api";
+import type { Change } from "~/data/live";
 import { whyText } from "~/work/format";
 import { HiddenSecret } from "~/components/work/HiddenSecret";
 import { t } from "~/i18n";
 import { Button } from "~/components/ui/button";
 
 // SecretForm is where the user gives an agent the secret it asked for: the value goes to kamar's vault, sealed, and
-// reaches the agent in its environment, never in what it reads; kamar hides it in every log.
-export function SecretForm({ name, why, path, onDone }: { name: string; why?: string; path: string; onDone?: () => void }) {
+// reaches the agent in its environment, never in what it reads; kamar hides it in every log. stored is what having it
+// changes on screen.
+export function SecretForm({ name, why, path, stored, onDone }: { name: string; why?: string; path: string; stored?: Change; onDone?: () => void }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -18,6 +20,7 @@ export function SecretForm({ name, why, path, onDone }: { name: string; why?: st
     // The value stays in its box until kamar has it: one it did not take is not to be pasted again.
     if (await act(() => api(path, { name, value }), { says: t("secret.saved", { name }) })) {
       setValue("");
+      if (stored) apply(stored).done();
       onDone?.();
     }
     setBusy(false);

@@ -65,7 +65,7 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
   if (asks && task.secret)
     return (
       <div className="">
-        <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} />
+        <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} stored={answered(task.id)} />
       </div>
     );
   if (task.decision && (asks || task.state === "needs_human"))

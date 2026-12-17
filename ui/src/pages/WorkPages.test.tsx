@@ -161,3 +161,27 @@ test("Stop in a row asks about its task and stays on the list, and Escape closes
   expect(document.querySelector("[role=dialog]")).toBeNull();
   history.replaceState(null, "", "/");
 });
+
+test("a secret kamar has takes its form away at once, and one it did not take stays in its box", async () => {
+  let took = false;
+  answers = (path) => {
+    if (path === "/tasks/t1/secret") return took ? {} : 502;
+    return path === "/tasks/t1" ? { ...task("t1", "waiting", { secret: "A_KEY", question: "A_KEY" }), asked: "Task t1", can_go_on: true } : work(path);
+  };
+  history.replaceState(null, "", "/tasks/t1");
+  await show(<pages.TaskPage id="t1" />);
+  const box = () => document.querySelector<HTMLInputElement>("input[type=password]");
+  const store = async () => {
+    await act(async () => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Store and go on"))!.click());
+  };
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box()!, "made-up");
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await store();
+  expect(box()!.value).toBe("made-up");
+  took = true;
+  await store();
+  expect(box()).toBeNull();
+  history.replaceState(null, "", "/");
+});
