@@ -133,7 +133,13 @@ func TestATaskThatSaidNothingGoesOnOnlyOnceMoved(t *testing.T) {
 			CanGoOn bool `json:"can_go_on"`
 		}
 		callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, task.ID), &out)
-		return out.CanGoOn
+		full := out.CanGoOn
+		out.CanGoOn = false
+		callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q,"short":true}`, task.ID), &out)
+		if out.CanGoOn != full {
+			t.Errorf("get_task says it can go on: %v, and with short: %v", full, out.CanGoOn)
+		}
+		return full
 	}
 	if canGoOn() {
 		t.Error("with its computer off and nothing said, get_task says it can go on")

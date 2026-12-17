@@ -660,7 +660,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if t.Prior == nil {
 		// One that ran before and never said how it went starts as a new one would, without what it left here.
 		again, t.Reply = strings.TrimSpace(t.Reply), ""
-		if _, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID)); serr == nil || again != "" {
+		// It may have worked in a worktree of its own or in one that was ready.
+		_, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID))
+		if serr == nil || again != "" || len(takenBy(f.Data, r.ID)) > 0 {
 			if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
 				return r, err
 			}
@@ -698,12 +700,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		t.Prior, t.Reply = nil, ""
 	} else if startsHere {
-		var published bool
-		if r, published, err = f.startHere(ctx, t, r.ID); err != nil {
+		var has kept
+		if r, has, err = f.startHere(ctx, t, r.ID); err != nil {
 			return r, err
 		}
 		before = len(r.Rounds)
-		movedNote = movedPrompt(*t.Prior, r.Worktree, t.Reply, published)
+		movedNote = movedPrompt(*t.Prior, r.Worktree, t.Reply, has)
 		progress()
 	} else if p, ok := unblocked(t.Prior); ok && !hasSession(p.Rounds) {
 		// Claude Code could not run, missing or signed out, before its agent did anything to go on from: once the user

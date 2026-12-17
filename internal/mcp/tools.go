@@ -1352,9 +1352,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
 	r, ok := report(t)
+	v.CanGoOn = goesOn(t, r, ok, s.prState(t))
 	if !ok {
-		// One whose computer went off before it said anything goes on where the user moved it.
-		v.CanGoOn = t.Next != "" && canGoOn(t, r, s.prState(t)) == nil
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
@@ -1367,7 +1366,6 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	v.Resume, v.ResumeOn = resumeOf(t, r)
-	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
 	if r.Setup != nil {
 		v.Setup = &gateView{Name: "setup", Passed: r.Setup.OK, TimedOut: r.Setup.TimedOut}
 		if !r.Setup.OK {
@@ -1901,6 +1899,12 @@ func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say s
 	}
 	return map[string]any{"id": t.ID, "state": store.Queued, "machine": t.Machine,
 		"note": how + where + "; get_task " + t.ID + " says how it goes"}, nil
+}
+
+// goesOn says whether a task can go on with what the user says. One with no report, ok false, as when its computer went
+// off before it said anything, does where the user moved it.
+func goesOn(t store.Task, r factory.Report, ok bool, prState string) bool {
+	return (ok || t.Next != "") && canGoOn(t, r, prState) == nil
 }
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended

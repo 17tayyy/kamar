@@ -117,6 +117,23 @@ func (c Clone) AddPublished(ctx context.Context, dir, branch, base string) (Work
 	return Worktree{Dir: dir, Branch: branch, Base: base}, true, err
 }
 
+// AddLocal makes a worktree at dir on a local branch the clone still has, as that of a worktree whose folder is gone,
+// with every commit on it, pushed or not, and reports whether the clone has the branch: none is made when not. Base is
+// the one the branch was made from, such as origin/main.
+func (c Clone) AddLocal(ctx context.Context, dir, branch, base string) (Worktree, bool, error) {
+	if _, err := c.Resolve(ctx, "refs/heads/"+branch); err != nil {
+		return Worktree{}, false, nil
+	}
+	// Git keeps a branch for the worktree whose folder is gone until it is told to forget it.
+	if err := c.PruneWorktrees(ctx); err != nil {
+		return Worktree{}, true, err
+	}
+	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", dir, branch); err != nil {
+		return Worktree{}, true, err
+	}
+	return Worktree{Dir: dir, Branch: branch, Base: base}, true, nil
+}
+
 // Tag is a tag of the clone: its name, the commit it names, and when it was made.
 type Tag struct {
 	Name string

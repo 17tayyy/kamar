@@ -114,7 +114,7 @@ func TestATaskMovedBeforeItsAgentLeftASessionStartsAnewWhereItWas(t *testing.T) 
 	}
 }
 
-func TestATaskThatLostItsWorktreeStartsAnewEvenOnTheSameComputer(t *testing.T) {
+func TestATaskThatLostItsWorktreeGoesOnFromItsBranchOnTheSameComputer(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
 	f := fk.factory(t, false)
@@ -139,6 +139,36 @@ func TestATaskThatLostItsWorktreeStartsAnewEvenOnTheSameComputer(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r2.Worktree.Dir, "work.txt")); err != nil {
 		t.Errorf("its new worktree has no work: %v", err)
+	}
+	// Its first commit was never published, and only its branch in the clone here has it.
+	if len(r2.Commits) != 2 || r2.Worktree.Branch != r.Worktree.Branch || r2.Worktree.Base != r.Worktree.Base {
+		t.Errorf("it goes on in %+v with %v, without what it had committed", r2.Worktree, r2.Commits)
+	}
+	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, "published or not") || !strings.Contains(prompt, "One more line.") {
+		t.Errorf("the new agent is not told that its branch has every commit:\n%s", prompt)
+	}
+}
+
+func TestATaskThatLostItsWorktreeAndItsBranchStartsAnew(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.Lost = "its worktree is gone"
+	task.Prior, task.Reply = &r, "One more line."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || r2.Lost != "" || len(r2.Commits) != 1 {
+		t.Fatalf("without its branch: %+v, %v", r2, err)
+	}
+	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, "start the work anew") {
+		t.Errorf("the new agent is not told it starts anew:\n%s", prompt)
 	}
 }
 
