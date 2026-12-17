@@ -549,6 +549,9 @@ func TestABranchThatGoesOnOnAnotherComputerIsPushedOverWhatTheFirstPushed(t *tes
 	if got := run(t, second.Dir, "git", "rev-parse", "HEAD"); got != pushed {
 		t.Fatalf("it goes on from %s, not from the pushed %s", got, pushed)
 	}
+	if got := run(t, second.Dir, "git", "rev-parse", pushedRef("kamar/t1")); got != pushed {
+		t.Errorf("its next push leases on %s, not on the pushed %s", got, pushed)
+	}
 	// The agent there rewrites the branch, as a rebase does: it no longer has the commit the first computer pushed.
 	run(t, second.Dir, "git", "commit", "--quiet", "--amend", "-m", "add desk.txt, reworded")
 	commit(second.Dir, "laptop.txt")
