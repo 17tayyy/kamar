@@ -22,6 +22,7 @@ import { answerText, askTool, changesOf, folded, questionsOf, subjectOf, toolNam
 import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { link } from "~/router";
 import { CopyButton, Markdown } from "./Markdown";
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
@@ -260,9 +261,9 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
             <a
               className="max-w-64 truncate rounded-md bg-info/12 px-1.5 py-0.5 font-medium text-info-foreground text-xs"
               data-mention={m.kind}
-              href={mentionRef(m).link}
               key={m.kind + m.id}
               title={m.title}
+              {...link(mentionRef(m).link)}
             >
               @{mentionName(m)}
             </a>
@@ -273,8 +274,8 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
   );
 }
 
-// ThreadRow is a message of the user's or a turn of Claude's. Only the last turn changes: the others are not drawn
-// again.
+// ThreadRow is a message of the user's or a turn of Claude's. A turn that ended is drawn again only when a call it made,
+// as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
   function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
     return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn row={row} waits={waits} />;
@@ -285,5 +286,10 @@ export const ThreadRow = memo(
 function same(a: Row, b: Row): boolean {
   if (a.key !== b.key) return false;
   if (a.type === "user" || b.type === "user") return a.type === b.type;
-  return !a.running && !b.running && a.stop === b.stop && a.cost === b.cost && a.items.length === b.items.length;
+  return !a.running && !b.running && a.stop === b.stop && a.cost === b.cost && a.items.length === b.items.length && a.items.every((item, i) => sameEnd(item, b.items[i]));
+}
+
+function sameEnd(a: Item, b: Item): boolean {
+  if (a.type !== "tool" || b.type !== "tool") return a.type === b.type;
+  return a.result === b.result && a.detail === b.detail && a.answered?.decision === b.answered?.decision;
 }

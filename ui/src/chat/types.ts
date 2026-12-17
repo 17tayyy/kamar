@@ -43,6 +43,8 @@ export interface ChatEvent {
   tool?: string;
   tool_kind?: string;
   tool_id?: string;
+  // parent is the call that launched the subagent this is of.
+  parent?: string;
   input?: unknown;
   is_error?: boolean;
   permission?: { id: string; input?: unknown; description?: string; blocked_path?: string; suggestions?: unknown };

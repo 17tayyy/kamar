@@ -18,7 +18,8 @@ const own = [/^\/$/, /^\/(tasks|pulls|review|schedules|guards|memory|settings|ch
 
 function inApp(to: string): boolean {
   const [page, search] = to.split("?");
-  return own.some((o) => o.test(page)) && !(page === "/tasks" && new URLSearchParams(search).has("tab"));
+  const asks = new URLSearchParams(search);
+  return own.some((o) => o.test(page)) && !(page === "/tasks" && asks.has("tab")) && !(page === "/memory" && asks.has("note"));
 }
 
 // navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.

@@ -35,6 +35,21 @@ describe("threadOf", () => {
     expect(items[1]).not.toHaveProperty("open");
   });
 
+  test("a call that ends after its turn, as of a subagent in the background, has its result", () => {
+    const made = [
+      event(0, { kind: "user", text: "Go" }),
+      event(1, { kind: "tool_use", tool: "Bash", tool_kind: "execute", tool_id: "b1", parent: "a1", input: { command: "make" } }),
+      event(2, { kind: "turn_end", stop: "end_turn" }),
+    ];
+    const call = (events: ChatEvent[]) => turns(threadOf(events).rows)[0].items[0];
+    expect(call(made)).not.toHaveProperty("result");
+    expect(call(made)).not.toHaveProperty("open");
+    const ended = event(9, { kind: "tool_result", tool_id: "b1", parent: "a1", text: "made" });
+    expect(call([...made, ended])).toMatchObject({ result: "made", failed: false, seconds: 8 });
+    expect(call([...made, event(5, { kind: "user", text: "And?" }), ended])).toMatchObject({ result: "made" });
+    expect(threadOf([...made, ended]).rows).toHaveLength(2);
+  });
+
   test("a permission waits only while the turn runs", () => {
     const events = asked();
     expect(threadOf(events, null, true).asks).toMatchObject([{ request: "p1", tool: "Bash", always: true, input: { command: "touch made" } }]);

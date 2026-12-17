@@ -87,7 +87,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
       here.current = false;
     };
   }, []);
-  const { data: commands } = useLive<Command[]>("/chats/commands?repo=" + encodeURIComponent(chat.repo || ""), seldom);
+  const { data: commands } = useLive<Command[]>("/chats/commands?chat=" + encodeURIComponent(id), seldom);
   const history = useMemo(
     () =>
       historyOf(

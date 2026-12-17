@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Loaded } from "~/data/live";
+import { withMentions, type Mention } from "~/chat/mention";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
 import { ChatPage } from "./ChatPage";
@@ -147,6 +148,37 @@ test("the thread shows what the user said and what Claude thought, did and wrote
     state({ state: "idle" }),
   );
   expect(box.querySelector('[data-slot="cost"]')?.textContent).toBe("$0.25 · " + t("chat.tokens", { n: "2k" }));
+});
+
+test("what a subagent in the background did shows its result after its turn", async () => {
+  await show("listed", list);
+  await say(
+    state({}),
+    event({ kind: "user", text: "Go" }),
+    event({ kind: "tool_use", tool: "Bash", tool_kind: "execute", tool_id: "b1", parent: "a1", input: { command: "make" } }),
+    event({ kind: "turn_end", stop: "end_turn" }),
+    state({ state: "idle" }),
+  );
+  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] button')!.click());
+  expect(box.querySelector('[data-slot="tool-result"]')).toBeNull();
+  await say(event({ kind: "tool_result", tool_id: "b1", parent: "a1", text: "made" }));
+  expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("made");
+});
+
+test("a mention opens its page in this app, or in the web while this one has none", async () => {
+  const page = location.pathname;
+  await show("listed", list);
+  const mentions: Mention[] = [
+    { kind: "task", id: "ab12cd34", title: "Fix the cart" },
+    { kind: "note", id: "me/a.md", title: "A" },
+  ];
+  await say(state({}), event({ kind: "user", text: withMentions("Look", mentions) }));
+  const chip = (kind: string) => box.querySelector<HTMLAnchorElement>(`[data-mention="${kind}"]`)!;
+  expect(chip("note").getAttribute("href")).toBe("/memory?note=me%2Fa.md");
+  await act(async () => chip("task").click());
+  expect(location.pathname).toBe(chip("task").getAttribute("href"));
+  expect(location.pathname).toMatch(/\/tasks\/ab12cd34$/);
+  history.replaceState(null, "", page);
 });
 
 test("a permission and a question are answered from the thread", async () => {

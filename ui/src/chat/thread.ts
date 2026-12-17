@@ -72,7 +72,8 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
   let began = "";
   let before = "";
   let spent = 0;
-  let tools = new Map<string, { item: ToolItem; at: string }>();
+  // The calls of every turn: one of a subagent in the background may end after the turn it was made in.
+  const tools = new Map<string, { item: ToolItem; at: string }>();
   let asks: (Ask & { call: string })[] = [];
 
   const open = (e: ChatEvent): Turn => {
@@ -88,7 +89,6 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
     turn = null;
     began = "";
     asks = [];
-    tools = new Map();
   };
 
   for (const e of events) {
