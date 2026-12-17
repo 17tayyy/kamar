@@ -8943,6 +8943,12 @@ tr.ctx-on > td {
   font-variant-numeric: tabular-nums;
 }
 
+.machine-row .icon-btn:disabled {
+  color: var(--text-4);
+  background: transparent;
+  cursor: default;
+}
+
 .places-icon {
   display: inline-flex;
   margin-right: 7px;
