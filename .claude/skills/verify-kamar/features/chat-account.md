@@ -37,6 +37,9 @@ Preconditions:
 - **Each with its own.** Another conversation and another task on the worker: the last `$RUN/agent/config-<n>` of the
   conversation (its `args-<n>` has `--permission-prompts`) says `.claude-chats`, and those of the task `.claude-tasks`.
   While a conversation is open, `tr '\0' '\n' < /proc/<pid>/environ | grep CLAUDE_CONFIG_DIR` says it of the process.
+- **An open one goes over.** Open a conversation on the worker before connecting the account: within seconds of it,
+  `running` in `$V api GET /chats/<id>` is false, and its next message (`$V api POST /chats/<id>/messages '{"text":"LIST"}'`)
+  runs with `.claude-chats` and `--resume`. `$RUN/worker/data/chat-accounts` has every folder they ran with.
 - **Both plans.** `$V browse two goto=/next/ wait='[data-plan=Chats]' expect='[data-plan=Tasks]::34 %'
   expect='[data-plan=Chats]::12 %' shot=foot`; `$V api GET /status` has `plan.account` and `chat_plans`.
 - **The chats' plan holds nothing.** `echo 100 > $RUN/worker/home/.claude-chats/double-used`, `$V worker restart`, and
