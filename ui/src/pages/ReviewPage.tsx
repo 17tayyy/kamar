@@ -7,6 +7,7 @@ import { Kbd } from "~/components/work/Kbd";
 import { Skeleton } from "~/components/work/Skeleton";
 import { undoable } from "~/data/act";
 import { api, changed, useEvents } from "~/data/api";
+import { draftOf, setDraft } from "~/data/drafts";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
@@ -56,6 +57,8 @@ interface Kept {
 
 const idOf = (d: ReviewDecision) => d.items.join("|") + (d.part ? "|" + d.part : "");
 
+const draftKey = (d: ReviewDecision, o: ReviewOption) => `review:${o.does}:${idOf(d)}`;
+
 const nothing: Kept = { outcomes: {}, split: [] };
 
 // The reviews opened since the page loaded, for a device that keeps nothing.
@@ -99,9 +102,9 @@ function effect(o: ReviewOption): string {
   return o.effect || t(("inboxReview.effect." + o.does) as Key);
 }
 
-// draftOf is the review comment that waits on someone else's pull request of a decision, to ask for changes, as the
+// commentOf is the review comment that waits on someone else's pull request of a decision, to ask for changes, as the
 // inbox has it now: what «Ask for changes» starts from.
-function draftOf(d: ReviewDecision, waits: Map<string, Wait>, now: Wait[]): string | undefined {
+function commentOf(d: ReviewDecision, waits: Map<string, Wait>, now: Wait[]): string | undefined {
   const pull = waitsOf(d, waits).flatMap((w) => (w.kind === "pull" ? [w.pull.pull] : []))[0];
   if (!pull) return undefined;
   return now
@@ -237,10 +240,9 @@ export function ReviewPage() {
   };
 
   // What the user wrote and kamar did not take, or they undid, is in its box when they choose it again.
-  const wrote = useRef(new Map<string, string>());
   const choose = (o: ReviewOption) => {
     if (!current || decided(current)) return;
-    if (needsText(o)) setWriting({ option: o, text: wrote.current.get(o.does + idOf(current)) || (o.does === "changes" && draftOf(current, waits, inbox.waits)) || o.draft || "" });
+    if (needsText(o)) setWriting({ option: o, text: draftOf(draftKey(current, o)) || (o.does === "changes" && commentOf(current, waits, inbox.waits)) || o.draft || "" });
     else take(current, o, "");
   };
 
@@ -265,7 +267,7 @@ export function ReviewPage() {
       return;
     }
     const here = at;
-    if (text) wrote.current.set(o.does + idOf(d), text);
+    if (text) setDraft(draftKey(d, o), text);
     decide(d, { does: o.does, label: label(o), draft: o.does === "changes" && targets.some(draftOnly) });
     setWriting(undefined);
     setAt(nextPending(here));
@@ -276,7 +278,7 @@ export function ReviewPage() {
       async () => {
         try {
           await run(steps, api);
-          wrote.current.delete(o.does + idOf(d));
+          setDraft(draftKey(d, o), "");
         } catch (e) {
           failed = true;
           if (!(e instanceof StepFailed)) throw e;
@@ -304,7 +306,7 @@ export function ReviewPage() {
   const lastG = useRef(0);
   keys.current = (e) => {
     const el = e.target as HTMLElement;
-    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
     if (e.key === "Escape") {
       e.preventDefault();
@@ -328,9 +330,10 @@ export function ReviewPage() {
     }
   };
   useEffect(() => {
+    // Before anything else hears the key: a dialog Escape closes is still there to leave it to.
     const onKey = (e: KeyboardEvent) => keys.current(e);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   const open = (i: number) => {

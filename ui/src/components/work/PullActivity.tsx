@@ -194,7 +194,7 @@ export function PullActions({ path, a, base, stacked }: { path: string; a?: Acti
         </Button>
       )}
       {st.state === "open" && !st.draft && (
-        <div className={cn("flex gap-1.5", stacked && "[&>button:first-child]:flex-1")}>
+        <div className={cn("flex gap-1.5", stacked && "flex-wrap [&>button]:max-w-none [&>button]:grow [&>button]:gap-1.5 [&>button]:px-2")}>
           <Button disabled={busy || st.mergeable_state === "dirty"} onClick={() => run("merge", { method, sha: st.head_sha }, t("pull.done.merge"))}>
             <GitMerge size={13} /> {sure === "merge" ? t("pull.sureMerge") : t(("pull.merge." + method) as never)}
           </Button>
@@ -257,7 +257,7 @@ export function Reviews({ reviews }: { reviews: ReviewItem[] }) {
   return (
     <div className="flex flex-col gap-1 text-xs">
       {[...latest.values()].map((r) => (
-        <span key={r.author} className="inline-flex items-center gap-1">
+        <span key={r.author} className="flex flex-wrap items-center gap-x-1">
           <Avatar name={r.author} />
           <span className="font-medium text-foreground">{r.author}</span>
           <span className={reviewTone[r.state] || "text-muted-foreground"}>{t(("pull.review." + r.state) as never)}</span>
@@ -327,7 +327,7 @@ export function Conversation({ path, a, url }: { path: string; a?: Activity; url
       ))}
       <div className="[&_textarea]:resize-y [&_textarea]:text-sm">
         <textarea
-          className="h-8 w-full min-w-0 rounded-lg border border-input bg-popover px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-64 dark:bg-input/32"
+          className="min-h-24 w-full min-w-0 rounded-lg border border-input bg-popover px-3 py-2 leading-normal outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-64 dark:bg-input/32"
           rows={4}
           placeholder={t("pull.commentHint")}
           value={text}

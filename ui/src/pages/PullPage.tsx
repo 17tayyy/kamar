@@ -414,7 +414,7 @@ export function PullPage({ repo, number }: { repo: string; number: string }) {
     <>
       {bar}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="grid min-h-full grid-cols-[minmax(0,1fr)_296px] max-lg:flex max-lg:flex-col">
+        <div className="grid min-h-full grid-cols-[minmax(0,1fr)_336px] max-lg:flex max-lg:flex-col">
           <div className="min-w-0 px-12 pt-8.5 pb-18 max-lg:px-8 max-lg:pb-8 max-md:px-4 max-md:pt-5.5">
             <div className="mx-auto max-w-190">
               <h1 className="mb-4 font-medium text-xl leading-[1.3] wrap-anywhere">{p.title}</h1>

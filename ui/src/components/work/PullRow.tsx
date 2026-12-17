@@ -10,6 +10,7 @@ import { BriefGlyph, OverlapGlyph, PullIcon, RiskGlyph } from "~/components/work
 import type { PullLine } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { link, navigate } from "~/router";
+import { plain } from "~/work/fold";
 import { hoursSince } from "~/work/format";
 import { pullPath } from "~/work/review";
 
@@ -73,7 +74,7 @@ export function PullRow({ p }: { p: PullLine }) {
         <div className="truncate font-medium max-md:line-clamp-2 max-md:whitespace-normal">{p.title}</div>
         <div className="mt-px truncate text-muted-foreground text-xs">
           <span className="tabular-nums md:hidden">#{p.pull.split("#")[1]} · </span>
-          {p.brief?.summary || (p.brief_status === "none" ? t("pulls.brief.none") : p.pull)}
+          {(p.brief?.summary && plain(p.brief.summary)) || (p.brief_status === "none" ? t("pulls.brief.none") : p.pull)}
         </div>
       </div>
       <div className="mt-0.5 flex flex-none items-center gap-2.5">
