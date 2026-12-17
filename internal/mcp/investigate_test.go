@@ -150,6 +150,21 @@ func TestFixingAnInvestigatedErrorMakesItsTaskInTheBacklog(t *testing.T) {
 	}
 }
 
+func TestTheTaskThatFixesAnErrorGoesWhereItsRepositoryIsTaken(t *testing.T) {
+	s, _, _ := investigating(t, config.TrackerOther)
+	id := investigation(t, s, closing, config.TrackerOther)
+	d, _, _ := s.Store.AddDevice("laptop")
+	s.Store.SetMachine(d.ID, "laptop", 1)
+	if err := s.Store.SetMachineRepos("laptop", []string{"/elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	var out struct{ Task string }
+	callOK(t, s, "answer_task", `{"id":"`+id+`","option":1}`, &out)
+	if fix, err := s.Store.Get(out.Task); err != nil || fix.Machine != store.AnyMachine {
+		t.Errorf("the task that fixes it is on %q, %v", fix.Machine, err)
+	}
+}
+
 func TestCommentingAnInvestigatedErrorLeavesTheReportOnItAndOnItsLinearIssue(t *testing.T) {
 	for _, kind := range []string{config.TrackerOther, config.TrackerSentry} {
 		s, tr, linear := investigating(t, kind)

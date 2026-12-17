@@ -246,7 +246,7 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	}
 	ask := map[string]any{"machine": a.Machine, "version": a.Version, "platform": a.Platform,
 		"slots": a.Slots, "capacity": a.Capacity, "draining": a.Draining, "updates": a.Updates, "running": a.Running,
-		"checks": a.Checks, "wait": int(a.Wait.Seconds()), "ready": a.Ready}
+		"checks": a.Checks, "moves": true, "wait": int(a.Wait.Seconds()), "ready": a.Ready}
 	if a.Memory != nil {
 		ask["memory"] = a.Memory
 	}

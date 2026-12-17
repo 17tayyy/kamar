@@ -507,7 +507,12 @@ func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *co
 			continue
 		}
 		if !factory.Busy() {
-			f.KeepReady(ctx, apps.ReadyRepos(ctx, false), say)
+			repos, err := apps.ReadyRepos(ctx, store.ServerMachine, false)
+			if err != nil {
+				say("keeping worktrees ready: " + err.Error())
+				continue
+			}
+			f.KeepReady(ctx, repos, say)
 		}
 	}
 }

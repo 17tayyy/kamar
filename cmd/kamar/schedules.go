@@ -166,7 +166,7 @@ func (f *scheduleFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.every, "every", "", "every so many hours or days, as 6h or 2d")
 	cmd.Flags().BoolVar(&f.ask, "ask", false, "leave each task it makes waiting for your OK in the Inbox")
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "have each task it makes start on its own, as an automatic task of the backlog does")
-	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", or one of your computers; empty for the one of the settings`)
+	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", one of your computers, or "any" of them; empty for the one of the settings`)
 	cmd.Flags().BoolVar(&f.report, "report", false, "have each task it makes end with its agent's report, without gates nor a pull request; "+
 		"the issues of Linear it proposes wait for your OK in the Inbox (--report=false undoes it)")
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")

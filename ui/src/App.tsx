@@ -1,4 +1,4 @@
-import { PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lucide-react";
+import { BookOpen, PanelLeft, PlugZap, SquarePen, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
@@ -8,24 +8,29 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { ContextMenuHost } from "./components/work/ContextMenu";
 import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
+import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
 import { api, ApiError, startLive, useConnected, useEvents } from "./data/api";
 import type { Loaded } from "./data/live";
 import type { Chat } from "./data/types";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
+import { useEscape } from "~/lib/escape";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { ChatPage } from "./pages/ChatPage";
+import { GuardsPage } from "./pages/GuardsPage";
 import { NowPage } from "./pages/NowPage";
+import { PairPage } from "./pages/PairPage";
 import { PullPage } from "./pages/PullPage";
 import { PullsPage } from "./pages/PullsPage";
 import { ReviewPage } from "./pages/ReviewPage";
+import { SchedulesPage } from "./pages/SchedulesPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { TaskPage } from "./pages/TaskPage";
 import { TasksPage } from "./pages/TasksPage";
 import { Message, NotFound } from "./pages/Message";
 import { Soon } from "./pages/Soon";
-import { ThemeChoice } from "./pages/ThemeChoice";
 import { navigate, usePath } from "./router";
 import { takeAgentEvent, type AgentEvent } from "./work/agents";
 import { reviewPath } from "./work/review";
@@ -40,15 +45,12 @@ function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
   if (path === reviewPath) return <ReviewPage />;
   if (path === "/pulls") return <PullsPage />;
   if (path === "/tasks") return <TasksPage />;
-  const section = sections.find((s) => s.to === path);
-  if (section) return <Soon icon={section.icon} text={t(`soon.${section.name}`)} title={t(`nav.${section.name}`)} today={section.today} />;
+  if (path === "/schedules") return <SchedulesPage />;
+  if (path === "/guards") return <GuardsPage />;
+  if (path === "/memory") return <Soon icon={BookOpen} text={t("soon.memory")} title={t("nav.memory")} today="/memory" />;
   if (path === "/chat") return <Soon icon={SquarePen} text={t("soon.newChat")} title={t("nav.newChat")} today="/chat" />;
-  if (path === "/settings")
-    return (
-      <Soon icon={Settings} text={t("soon.settings")} title={t("nav.settings")} today="/settings">
-        <ThemeChoice />
-      </Soon>
-    );
+  const settings = /^\/settings(?:\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?)?$/.exec(path);
+  if (settings) return <SettingsPage page={settings[1]} repo={settings[2] && decodeURIComponent(settings[2])} tab={settings[3]} />;
   const chat = /^\/chat\/([^/]+)$/.exec(path)?.[1];
   return chat ? <ChatPage chats={chats} id={chat} /> : <NotFound />;
 }
@@ -68,9 +70,11 @@ function Shell() {
     { keys: "c", run: () => navigate("/chat") },
     { keys: "g c", run: () => navigate("/chat") },
     { keys: "mod+,", run: () => navigate("/settings"), everywhere: true },
-    { keys: "escape", run: () => setShown(false) },
     ...sections.map((s) => ({ keys: "g " + s.jump, run: () => navigate(s.to) })),
   ]);
+
+  // Not a shortcut, which would keep the key from what the page has open.
+  useEscape(() => setShown(false));
 
   const waiting = sidebar.counts.now || 0;
   useEffect(() => {
@@ -106,6 +110,7 @@ function Shell() {
       </main>
       <NewTask repos={sidebar.repos.map((r) => r.repo)} />
       <StopTask />
+      <MoveTask />
       <StartPanel />
       <ContextMenuHost />
       <Toaster />
@@ -127,12 +132,7 @@ export function App() {
   useEffect(check, [check]);
 
   if (state === "checking") return null;
-  if (state === "unpaired")
-    return (
-      <Message icon={Smartphone} text={t("gate.unpaired")} title={t("gate.unpairedTitle")}>
-        <Button render={<a href="/" />}>{t("gate.pair")}</Button>
-      </Message>
-    );
+  if (state === "unpaired") return <PairPage onPaired={check} />;
   if (state === "unreachable")
     return (
       <Message icon={PlugZap} text={t("gate.unreachable")} title={t("gate.unreachableTitle")}>

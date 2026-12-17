@@ -2853,6 +2853,24 @@ button.wb-card {
   white-space: nowrap;
 }
 
+.move-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(380px, 46vh);
+  margin: 0 -10px;
+  overflow-y: auto;
+}
+
+.move-effect {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--sunk);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
 .dialog-body .big.stop-dialog-why {
   min-height: 72px;
 }
@@ -8071,6 +8089,12 @@ select.input,
   background: var(--hover);
 }
 
+.mp-opt:disabled {
+  background: transparent;
+  color: var(--text-3);
+  cursor: default;
+}
+
 .mp-icon {
   display: flex;
   align-items: center;
@@ -8905,6 +8929,47 @@ tr.ctx-on > td {
   flex-direction: column;
   gap: 4px;
   font-size: 11px;
+}
+
+.places-desc {
+  margin: -4px 0 10px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.places-n {
+  min-width: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-row .icon-btn:disabled {
+  color: var(--text-4);
+  background: transparent;
+  cursor: default;
+}
+
+.places-icon {
+  display: inline-flex;
+  margin-right: 7px;
+  color: var(--text-3);
+  vertical-align: -2px;
+}
+
+.places-repos {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.places-repo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--text-2);
+  font-size: 13px;
 }
 
 .mem-problem {
@@ -11228,6 +11293,16 @@ button.ib-proof:hover {
   align-items: center;
   gap: 5px;
   min-width: 0;
+}
+
+.tk-place {
+  flex-wrap: wrap;
+}
+
+.btn.tk-move {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 12px;
 }
 
 .tk-where-item.strong {

@@ -8,7 +8,7 @@ import { navigate } from "../router";
 import { Keys } from "./Keys";
 import { Markdown } from "./Markdown";
 import { GitHubMark } from "./RepoChooser";
-import { MachinePicker } from "./MachinePicker";
+import { MachinePicker, useHome } from "./MachinePicker";
 import { Select } from "./Select";
 import { toast } from "./Toast";
 
@@ -152,9 +152,9 @@ export function IssueCard({ issue, onOpen }: { issue: IssueLine; onOpen: () => v
 export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos: string[]; onClose: () => void }) {
   const [repo, setRepo] = useState(issue.repo || (repos.length === 1 ? repos[0] : ""));
   const { data: machines } = useData<Machine[]>("/machines");
-  const { data: me } = useData<{ machine?: string }>("/me");
   const [where, setWhere] = useState<string>();
-  const machine = where ?? me?.machine ?? "";
+  const home = useHome(repo);
+  const machine = where ?? home;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -220,7 +220,7 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
             onChange={setRepo}
             options={repos.map((r) => ({ value: r, label: r }))}
           />
-          {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
+          {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} repo={repo} />}
         </div>
         {error && (
           <div style={{ padding: "0 16px 12px" }}>

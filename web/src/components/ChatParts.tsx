@@ -205,6 +205,7 @@ function toolLabel(name: string): string {
 const kamarVerbs: Record<string, Key> = {
   add_task: "chat.kamar.add_task",
   start_task: "chat.kamar.start_task",
+  set_machine: "chat.kamar.set_machine",
   cancel_task: "chat.kamar.cancel_task",
   answer_task: "chat.kamar.answer_task",
   publish_task: "chat.kamar.publish_task",

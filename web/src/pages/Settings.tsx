@@ -63,6 +63,7 @@ import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
 import { ChatAccount } from "../components/ChatAccount";
 import { MachinePicker } from "../components/MachinePicker";
+import { Places } from "../components/Places";
 import { contextMenu } from "../components/ContextMenu";
 import { Field, Section } from "../components/SetField";
 import { serverWork } from "../components/Queue";
@@ -1796,6 +1797,7 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         ))}
         <ConnectOther />
       </div>
+      <Places repos={s.repos} />
       <Advanced n={2}>
         <NumberOpt k="ready_every" now={s.ready_every} lo={1} hi={1440} set={(n) => save("/settings", { ready_every: n }, t("settings.saved"))} />
         <NumberOpt k="oom_score_adj" now={s.oom_score_adj} lo={0} hi={1000} step={50} set={(n) => save("/settings", { oom_score_adj: n }, t("settings.saved"))} />

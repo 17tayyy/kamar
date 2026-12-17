@@ -26,7 +26,7 @@ var guardProps = map[string]any{
 		"unless it only tells. A stale_pulls guard only tells.", "auto", "ask", "notify"),
 	"cap": integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, a ci guard tells with no task, and an errors "+
 		"guard keeps what comes for when the cap allows. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
-	"machine": str("Where its tasks run: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+	"machine": str("Where its tasks run: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first of them that can take each; empty for the one kamar's settings give."),
 	"source":  str("With errors, the name of the error tracker of kamar.yaml it reads."),
 	"days":    integer(fmt.Sprintf("With stale_pulls, how many days without activity a pull request sits before it tells, from 1 to %d; default %d.", store.MaxStaleDays, store.DefaultStaleDays)),
 	"on":      boolean("Whether it acts. Default true."),
@@ -143,8 +143,10 @@ type guardRunView struct {
 	URL     string    `json:"url,omitempty"`
 	Task    string    `json:"task,omitempty"`
 	State   string    `json:"state,omitempty"`
-	PR      string    `json:"pr,omitempty"`
-	PRState string    `json:"pr_state,omitempty"`
+	// Start is how its task starts, while it is in the backlog: ask when it waits for the user's OK.
+	Start   string `json:"start,omitempty"`
+	PR      string `json:"pr,omitempty"`
+	PRState string `json:"pr_state,omitempty"`
 	// Incident, for an errors guard, is the key of the first run of the incident the run is part of: the runs that share
 	// it are the errors one investigation looks into. Cause is what set it off (new, regression or burst), and Tasked
 	// when the task of a run that waited for the cap was made.
@@ -162,6 +164,9 @@ func (s *Server) guardRunView(r store.GuardRun) guardRunView {
 	if r.Task != "" {
 		if t, err := s.Store.Get(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
+			if t.State == store.Backlog {
+				v.Start = string(t.Start)
+			}
 		} else {
 			v.State = "removed"
 		}

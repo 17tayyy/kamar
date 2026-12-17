@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -196,8 +197,9 @@ var tools = []tool{
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not."},
-			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers, which " +
-				"runs it when it is on. Default the one kamar's settings give."),
+			"machine": str("Where it runs: \"server\" for kamar's server, the name of one of the user's computers, which " +
+				"runs it when it is on, or \"any\" for the first of them, in the user's order, that is on, has a free slot and " +
+				"takes the repository. Default the one kamar's settings give. set_machine changes it later."),
 			"start": map[string]any{"type": "boolean", "description": "Start it at once. Default false: it goes to the backlog, " +
 				"and the user starts it when they want, from the app or with start_task."},
 			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
@@ -237,12 +239,29 @@ var tools = []tool{
 		run:         following,
 	},
 	{
+		Name:  "set_machine",
+		Title: "Change the computer of a task",
+		Description: "Change where a task runs, at any moment before its work is in. One in the backlog or the queue just waits " +
+			"there. One that runs is stopped and goes back to the queue on the new computer; with \"any\" it is not stopped, and " +
+			"its next round may run on another. One that waits for the user, or ended, has its next round there. On a new " +
+			"computer the task goes on with a new agent from its published branch, or, when nothing was published, from what it did there before or anew: " +
+			"what it left unpublished stays on the computer before. Only when the user asks.",
+		InputSchema: object([]string{"id", "machine"}, map[string]any{
+			"id":      str(taskArg),
+			"machine": str(machineArg),
+			"stop": boolean("False to change nothing when that would stop the task's agent, as when it started since you last " +
+				"looked. Default true."),
+		}),
+		Annotations: writes,
+		run:         setMachine,
+	},
+	{
 		Name:        "start_task",
 		Title:       "Start a task of the backlog",
 		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. Only when the user asked to start it.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":      str(taskArg),
-			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers. Default the one kamar's settings give."),
+			"machine": str(machineArg + " Default the one the task has."),
 		}),
 		Annotations: writes,
 		run:         startTask,
@@ -484,8 +503,16 @@ type taskLine struct {
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
 	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
 	Stopped *store.Stop `json:"stopped,omitempty"`
-	// Machine is the user's computer it runs on; empty for kamar's server.
+	// Machine is the user's computer it runs on; empty for kamar's server, and "any" while any of them may take it.
 	Machine string `json:"machine,omitempty"`
+	// Placed says someone or kamar's settings chose its computer, so an empty one is kamar's server.
+	Placed bool `json:"placed,omitempty"`
+	// NextMachine is where its next round runs once the user moved it there, "server" for kamar's server; Moving says
+	// it is being stopped for that.
+	NextMachine string `json:"next_machine,omitempty"`
+	// WorkedOn is the computer that has what it did so far, "server" for kamar's server; empty while it did nothing.
+	WorkedOn string `json:"worked_on,omitempty"`
+	Moving   bool   `json:"moving,omitempty"`
 	// Chat is the user's conversation in kamar whose agent made it, if one did.
 	Chat string `json:"chat,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
@@ -575,6 +602,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
+		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
@@ -598,9 +626,11 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if t.State == store.Done {
 		l.Why = t.Error
-	} else if t.State == store.Queued && t.Reply == store.ComputerBack {
+	} else if t.State == store.Queued && t.Reply == store.ComputerBack && !t.Moved() {
 		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
 		l.BackInQueue = true
+	} else if v := s.staysWorker(t); v != "" {
+		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
@@ -1304,7 +1334,9 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 }
 
 type roundView struct {
-	Number           int         `json:"number"`
+	Number int `json:"number"`
+	// Machine is the computer that ran it, "server" for kamar's server.
+	Machine          string      `json:"machine,omitempty"`
 	AgentSaid        string      `json:"agent_said,omitempty"`
 	AgentStopped     string      `json:"agent_stopped,omitempty"`
 	Turns            int         `json:"turns"`
@@ -1392,21 +1424,13 @@ type reviewView struct {
 }
 
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
-// the computer that ran it or on kamar's server.
+// the computer that has both, which one the user moved, and has not run elsewhere yet, left behind.
 func resumeOf(t store.Task, r factory.Report) (command, on string) {
-	session := ""
-	for _, rd := range r.Rounds {
-		if rd.Agent.SessionID != "" {
-			session = rd.Agent.SessionID
-		}
-	}
+	session := r.LeftSession()
 	if session == "" || r.Worktree.Dir == "" {
 		return "", ""
 	}
-	on = t.Machine
-	if on == "" {
-		on = "server"
-	}
+	on = cmp.Or(t.RanOn, store.MachineKey(t.Machine))
 	return "cd '" + strings.ReplaceAll(r.Worktree.Dir, "'", `'\''`) + "' && claude --resume " + session, on
 }
 
@@ -1430,6 +1454,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
 	r, ok := report(t)
+	v.CanGoOn = goesOn(t, r, ok, s.prState(t))
 	if !ok {
 		return v, nil
 	}
@@ -1443,7 +1468,6 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	v.Resume, v.ResumeOn = resumeOf(t, r)
-	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
 	if r.Setup != nil {
 		v.Setup = &gateView{Name: "setup", Passed: r.Setup.OK, TimedOut: r.Setup.TimedOut}
 		if !r.Setup.OK {
@@ -1451,7 +1475,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	for _, rd := range r.Rounds {
-		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
+		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
@@ -1508,13 +1532,15 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
-		var err error
 		if machine, err = s.Machine(*a.Machine); err != nil {
 			return nil, err
 		}
 	}
 	r, err := s.configured(ctx, a.Repo)
 	if err != nil {
+		return nil, err
+	}
+	if machine, err = s.Store.PlaceFor(machine, a.Machine != nil, r.Source); err != nil {
 		return nil, err
 	}
 	base := a.Base
@@ -1526,7 +1552,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		wantsPR = false
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
+		WantsPR: wantsPR, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
@@ -1552,8 +1578,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
 			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
 	}
+	runs := "kamar serve runs it when an agent is free"
+	if t.Machine == store.AnyMachine {
+		runs = "the first computer that can take it runs it"
+	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
+		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1571,11 +1601,17 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if !s.inScope(ctx, t.Source, "") {
 		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
 	}
-	machine := s.Config.Get().Machine
+	machine := t.Machine
+	if !t.Placed {
+		machine = s.Config.Get().Machine
+	}
 	if a.Machine != nil {
 		if machine, err = s.Machine(*a.Machine); err != nil {
 			return nil, err
 		}
+	}
+	if machine, err = s.Store.PlaceFor(machine, a.Machine != nil || t.Placed, t.Source); err != nil {
+		return nil, err
 	}
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
@@ -1678,6 +1714,16 @@ func (s *Server) updating(machine string) string {
 	return ""
 }
 
+// staysWorker is the version of kamar on the computer a queued task moved to, when it is of before tasks changed
+// computer, so that the task waits for it to be updated.
+func (s *Server) staysWorker(t store.Task) string {
+	if t.State != store.Queued || !t.Moved() || t.Machine == "" || t.Machine == store.AnyMachine {
+		return ""
+	}
+	v, _, _ := s.Store.Flag(store.StaysWorker(t.Machine))
+	return v
+}
+
 func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		ID   string `json:"id"`
@@ -1706,12 +1752,109 @@ func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	return s.taskLine(ctx, t), nil
 }
 
-// Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's
-// computers that kamar knows.
+// machineArg is how the tools take where a task runs.
+const machineArg = "Where it runs: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first " +
+	"of them, in the user's order, that is on, has a free slot and takes the task's repository."
+
+// setMachine changes where a task runs, whatever it is doing.
+func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID      string `json:"id"`
+		Machine string `json:"machine"`
+		Stop    *bool  `json:"stop"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.Machine) == "" {
+		return nil, errors.New("say where it runs in machine: \"server\", one of the user's computers, or \"any\"")
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	machine, err := s.Machine(a.Machine)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Store.CheckTakes(machine, t.Source); err != nil {
+		return nil, err
+	}
+	if state := s.prState(t); t.State == store.Done && (state == "merged" || state == "closed") {
+		return nil, fmt.Errorf("task %s is done and its pull request is %s: it runs no more", t.ID, state)
+	}
+	stopping := false
+	if a.Stop != nil && !*a.Stop {
+		err = s.Store.ChangeMachineOfIdle(t.ID, machine)
+	} else {
+		stopping, err = s.Store.ChangeMachine(t.ID, machine)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	where := machine
+	switch machine {
+	case "":
+		where = "kamar's server"
+	case store.AnyMachine:
+		where = "the first computer that can take it"
+	}
+	note := "it runs on " + where
+	switch {
+	case stopping:
+		note = "it is being stopped, and goes back to the queue to run on " + where
+	case t.State == store.Running && t.Next != "":
+		note = "it goes on where it is, and its next round runs on " + where
+	case t.State != store.Backlog && t.State != store.Queued && t.State != store.Running:
+		note = "its next round runs on " + where
+	}
+	note += startsAnew(t, machine)
+	return map[string]any{"id": t.ID, "state": s.taskLine(ctx, t).State, "machine": store.MachineKey(machine), "note": note + s.updating(machine)}, nil
+}
+
+// workedOn is the computer that has what a task did so far, as store.MachineKey names it, or nothing while it did none.
+func workedOn(t store.Task) string {
+	if r, ok := report(t); t.State == store.Running || ok && len(r.Rounds) > 0 {
+		// Where it was moved has nothing of it until an agent starts there.
+		return cmp.Or(r.LeftOn(), t.RanOn)
+	}
+	return ""
+}
+
+// startsAnew says, for a task that worked on another computer than machine, where it is to run now, and published
+// nothing, that it starts from the beginning there, or from what it did there before.
+func startsAnew(t store.Task, machine string) string {
+	had := workedOn(t)
+	if t.PRURL != "" || had == "" || had == store.MachineKey(machine) {
+		return ""
+	}
+	if had == store.ServerMachine {
+		had = "kamar's server"
+	}
+	if machine == store.AnyMachine {
+		return ", from the start if that is not " + had + ", as nothing of it is published"
+	}
+	if r, ok := report(t); ok && slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Machine == store.MachineKey(machine) }) {
+		return ", from what it did there before, as nothing of it is published: what it did since stays on " + had
+	}
+	return ", from the start, as nothing of it is published: what it did so far stays on " + had
+}
+
+// Machine reads where a task is to run: "" or "server" for kamar's server, "any" for any computer, or the name of one
+// of the user's computers that kamar knows.
 func (s *Server) Machine(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.EqualFold(name, "server") {
 		return "", nil
+	}
+	if strings.EqualFold(name, store.AnyMachine) {
+		return store.AnyMachine, nil
 	}
 	ms, err := s.Store.Machines()
 	if err != nil {
@@ -1862,12 +2005,28 @@ func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say s
 	if err := s.Store.Answer(t.ID, say); err != nil {
 		return nil, err
 	}
-	where := "kamar's server"
-	if t.Machine != "" {
+	t, err := s.Store.Get(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	how, where := "its agent goes on where it was, on ", "kamar's server"
+	switch {
+	case t.Machine == store.AnyMachine:
+		how, where = "it goes on on ", "the first computer that can take it"
+	case t.Machine != "":
 		where = t.Machine + ", when it is on"
 	}
+	if had := cmp.Or(r.LeftOn(), t.RanOn); t.Machine != store.AnyMachine && had != "" && had != store.MachineKey(t.Machine) {
+		how = "it goes on with a new agent on "
+	}
 	return map[string]any{"id": t.ID, "state": store.Queued, "machine": t.Machine,
-		"note": "its agent goes on where it was, on " + where + "; get_task " + t.ID + " says how it goes"}, nil
+		"note": how + where + "; get_task " + t.ID + " says how it goes"}, nil
+}
+
+// goesOn says whether a task can go on with what the user says. One with no report, ok false, as when its computer went
+// off before it said anything, does where the user moved it.
+func goesOn(t store.Task, r factory.Report, ok bool, prState string) bool {
+	return (ok || t.Next != "") && canGoOn(t, r, prState) == nil
 }
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
@@ -1885,6 +2044,9 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 	}
 	switch {
+	case t.Next != "" && t.RanOn != "":
+		// The user moved it: a new agent goes on there, from what it published.
+		return nil
 	case r.Lost != "":
 		return fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost)
 	case t.Plan && len(r.Rounds) == 0 && !r.Plan.Ready():
@@ -1896,7 +2058,10 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
 		// worktree, or goes on in the session a round before left.
 		return nil
-	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):
+	case r.NewAgent != nil:
+		// Its new agent goes on in its session, or starts again when it left none.
+		return nil
+	case r.Session() == "":
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}
 	return nil
