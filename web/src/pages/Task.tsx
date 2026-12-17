@@ -33,6 +33,7 @@ import {
   Wrench,
   Zap,
   type LucideIcon,
+  MonitorUp,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, changed, useData, type Finding, type Machine, type Place, type PullView, type Risk, type Round, type TaskView } from "../api";
@@ -958,6 +959,9 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
   );
 }
 
+// movedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
+const movedOn = "Kamar: the user moved this task to another computer";
+
 // Feed is who did what on a task and when: kamar, its agents, its reviewers and the user. The question the agent
 // waits on is in Next, so here it says only that it asked.
 function Feed({ task }: { task: TaskView }) {
@@ -995,7 +999,12 @@ function Feed({ task }: { task: TaskView }) {
         const waiting = task.state === "waiting" && r.number === last;
         return (
           <div key={r.number}>
-            {r.user_said && (
+            {r.user_said?.startsWith(movedOn) && (
+              <Line icon={MonitorUp} who="kamar" when={r.started}>
+                {t("act.moved")}
+              </Line>
+            )}
+            {r.user_said && !r.user_said.startsWith(movedOn) && (
               <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="tk-quote">{r.user_said}</div>}>
                 {t("act.said")}
               </Line>

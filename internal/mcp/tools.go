@@ -619,7 +619,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if t.State == store.Done {
 		l.Why = t.Error
-	} else if t.State == store.Queued && t.Reply == store.ComputerBack {
+	} else if t.State == store.Queued && t.Reply == store.ComputerBack && !t.Moved() {
 		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
 		l.BackInQueue = true
 	} else {
