@@ -72,8 +72,10 @@ export function Decide({
       async () => {
         await api(`/tasks/${task.id}/answer`, say ? { option: n, note: say } : { option: n });
         setNote("");
-        // Looking at it oneself leaves the task waiting as it is, with its decision.
+        // Looking at it oneself leaves the task waiting as it is, with its decision. Any other option answers it: what
+        // was written to answer in words is not for the next question.
         if (o.does === "look") undo();
+        else setDraft(task.id, "");
       },
       { sub: task.task, undone: undo },
     );

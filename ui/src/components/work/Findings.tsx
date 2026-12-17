@@ -61,9 +61,9 @@ export function Findings({ findings, task, round, actionable, running }: { findi
   return (
     <>
       {findings.map((f, i) => (
-        <div className={cn("flex items-start gap-2 mt-2 max-md:flex-wrap flex-wrap" + (marks[i] ? " " + marks[i] : ""))} key={i}>
+        <div className="flex flex-wrap items-start gap-2 mt-2" key={i}>
           <Tag color={severity[f.severity]}>{t(("severity." + f.severity) as never)}</Tag>
-          <div className="flex-1 min-w-0 wrap-anywhere">
+          <div className={cn("flex-1 min-w-0 wrap-anywhere", marks[i] === "skip" && "text-muted-foreground line-through")}>
             <span className="font-mono text-[0.92em] text-muted-foreground">{where(f)}</span> {f.problem}
             {f.fix && <div className="text-muted-foreground mt-0.5 text-xs">{f.fix}</div>}
           </div>

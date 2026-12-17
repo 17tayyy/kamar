@@ -203,6 +203,38 @@ for (const decision of [undefined, { question: "Which?", options: [{ option: 1, 
     }
   });
 
+test("what was written to answer in words goes once an option answers, and stays while kamar does not take it", async () => {
+  let state = "waiting";
+  let question = "First?";
+  let took = false;
+  answers = (path) => {
+    if (path === "/tasks/t1/answer") return took ? {} : 502;
+    const decision = { question, options: [{ option: 1, label: "One", does: "go" }] };
+    return path === "/tasks/t1" ? { ...task("t1", state, { started: "2026-01-01T10:00:00Z", question, decision }), asked: "Task t1", can_go_on: true } : work(path);
+  };
+  const box = () => document.querySelector("textarea");
+  const pickOne = () =>
+    act(async () => {
+      document.querySelector<HTMLElement>("[role=group][aria-label='First?'] button")!.click();
+      await vi.advanceTimersByTimeAsync(5500);
+    });
+  await show(<pages.TaskPage id="t1" />);
+  await press("Another answer");
+  await type(box()!, "For the first one");
+  await pickOne();
+  expect(box()!.value).toBe("For the first one");
+  took = true;
+  await pickOne();
+  state = "running";
+  await again();
+  [state, question] = ["waiting", "Second?"];
+  await again();
+  expect(document.body.textContent).toContain("Second?");
+  expect(box()).toBeNull();
+  await press("Another answer");
+  expect(box()!.value).toBe("");
+});
+
 test("the box to ask for changes is closed once they are made, and open again when kamar does not take them", async () => {
   let took = false;
   answers = (path) => {
