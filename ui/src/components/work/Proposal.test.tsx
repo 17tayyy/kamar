@@ -43,6 +43,7 @@ test("a proposal leaves its buttons as it is approved, and has them back when ka
   status = 409;
   await press("Create 1 task");
   expect(button("Create 1 task")).toBeUndefined();
+  expect(document.body.textContent).not.toContain("Dropped");
   await wait(1500);
   expect(button("Create 1 task")).toBeDefined();
   expect(document.body.textContent).toContain("kamar is busy");

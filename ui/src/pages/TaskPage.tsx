@@ -222,7 +222,7 @@ export function TaskPage({ id }: { id: string }) {
         {bar}
         <Fill>
           <div className="flex-none overflow-hidden">
-            <div className="w-full max-w-280 mx-auto my-0 px-10 pt-7 max-md:px-4 max-md:pt-4.5 max-md:pb-10 flex-none pb-0">{top}</div>
+            <div className="w-full max-w-280 mx-auto my-0 px-10 pt-7 pb-0 max-md:px-4 max-md:pt-4.5 flex-none">{top}</div>
           </div>
           {tab === "changes" ? (
             <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />

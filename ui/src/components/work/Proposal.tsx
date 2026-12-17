@@ -93,7 +93,7 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
   const hasTasks = p.items.some((it, i) => it.kind === "task" && keep.includes(i + 1));
 
   async function approve(start: boolean) {
-    setDecided({ ...proposal, state: "approved" });
+    setDecided({ ...proposal, state: "approved", items: proposal.items.map((it, i) => ({ ...it, kept: keep.includes(i + 1) })) });
     const took = await act(async () => setDecided(await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep, start })), {
       says: allTasks ? tn(start ? "toast.queued" : "toast.backlog", keep.length) : t("toast.approved"),
       sub: p.why,
