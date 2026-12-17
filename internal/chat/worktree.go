@@ -15,7 +15,8 @@ import (
 )
 
 // Left is what the worktree of a conversation holds that is only there: Files changed and not committed, and Commits
-// of its Branch that no other branch has, here or in origin. Error is why kamar could not tell, or take it away.
+// that no other branch has, here or in origin, of the conversation's own branch or of where the worktree is now, which
+// is the Branch Claude moved it to, or none. Error is why kamar could not tell, or take it away.
 type Left struct {
 	Dir     string `json:"dir,omitempty"`
 	Branch  string `json:"branch,omitempty"`
@@ -45,7 +46,11 @@ func (l Left) String() string {
 			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.all))
 		}
 	}
-	return fmt.Sprintf("Its worktree stays in %s, on the branch %s: it holds %s that nothing else has.", l.Dir, l.Branch, strings.Join(parts, " and "))
+	on := "on no branch"
+	if l.Branch != "" {
+		on = "on the branch " + l.Branch
+	}
+	return fmt.Sprintf("Its worktree stays in %s, %s: it holds %s that nothing else has.", l.Dir, on, strings.Join(parts, " and "))
 }
 
 // worktreeLine is the type of the line of kamar's own among those of a conversation that says what its worktree holds.
@@ -129,8 +134,8 @@ func Dir(data, id string, spec Spec) (string, error) {
 }
 
 // startOf is the commit a conversation's worktree starts from: the tip of base, or of the default branch, in origin.
-// In a folder of the user's, what their own branch has and origin lacks comes too, and a fetch that fails, as with no
-// network, leaves what the folder knows of origin.
+// In a folder of the user's, what they committed to their own branch and origin never had comes too, and a fetch that
+// fails, as with no network, leaves what the folder knows of origin.
 func startOf(ctx context.Context, c repo.Clone, base string, folder bool) (string, error) {
 	if base == "" {
 		if folder {
@@ -147,7 +152,7 @@ func startOf(ctx context.Context, c repo.Clone, base string, folder bool) (strin
 		fetch(ctx, c.Dir, base)
 	}
 	switch hasOrigin, hasLocal := c.Has(ctx, origin), folder && c.Has(ctx, local); {
-	case hasOrigin && (!hasLocal || git(ctx, c.Dir, "merge-base", "--is-ancestor", local, origin) == nil):
+	case hasOrigin && (!hasLocal || wasOrigins(ctx, c.Dir, local, origin)):
 		return origin, nil
 	case hasLocal:
 		return local, nil
@@ -155,10 +160,25 @@ func startOf(ctx context.Context, c repo.Clone, base string, folder bool) (strin
 	return "", fmt.Errorf("%w: %s has no branch called %s", ErrNoBranch, repo.Name(c.Source), base)
 }
 
+// wasOrigins says the branch local has nothing of its own: origin has all of it, or had it before somebody rewrote the
+// branch there, as the log of what dir knew of origin tells.
+func wasOrigins(ctx context.Context, dir, local, origin string) bool {
+	if git(ctx, dir, "merge-base", "--is-ancestor", local, origin) == nil {
+		return true
+	}
+	left, err := gitOut(ctx, dir, "merge-base", "--fork-point", origin, local)
+	if err != nil {
+		return false
+	}
+	tip, err := gitOut(ctx, dir, "rev-parse", local)
+	return err == nil && left == tip
+}
+
+// fetch brings branch from origin, also when it was rewritten there.
 func fetch(ctx context.Context, dir, branch string) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "origin", "refs/heads/"+branch+":refs/remotes/origin/"+branch)
+	cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	_ = cmd.Run()
@@ -181,13 +201,32 @@ func held(ctx context.Context, data, id, source string) (l Left, from string, ok
 	if out != "" {
 		l.Files = strings.Count(out, "\n") + 1
 	}
-	l.Commits, err = ahead(ctx, from, l.Branch)
+	if l.Branch, err = gitOut(ctx, l.Dir, "branch", "--show-current"); err != nil {
+		return l, from, true, err
+	}
+	own := []string{Branch(id)}
+	if l.Branch != "" && l.Branch != own[0] {
+		own = append(own, l.Branch)
+	}
+	l.Commits, err = ahead(ctx, l.Dir, true, own...)
 	return l, from, true, err
 }
 
-// ahead is how many commits branch has that no other branch has, in the repository at dir or in origin.
-func ahead(ctx context.Context, dir, branch string) (int, error) {
-	out, err := gitOut(ctx, dir, "rev-list", "--count", branch, "--not", "--exclude="+branch, "--branches", "--remotes")
+// ahead is how many commits the branches given have, those that are there, that no other branch has, in the repository
+// at dir or in origin; with head, those of where dir is now too, which may be on no branch.
+func ahead(ctx context.Context, dir string, head bool, branches ...string) (int, error) {
+	args := []string{"rev-list", "--count"}
+	if head {
+		args = append(args, "HEAD")
+	}
+	var others []string
+	for _, b := range branches {
+		if (repo.Clone{Dir: dir}).Has(ctx, "refs/heads/"+b) {
+			args = append(args, "refs/heads/"+b)
+		}
+		others = append(others, "--exclude="+b)
+	}
+	out, err := gitOut(ctx, dir, append(append(append(args, "--not"), others...), "--branches", "--remotes")...)
 	if err != nil {
 		return 0, err
 	}
@@ -198,7 +237,8 @@ func ahead(ctx context.Context, dir, branch string) (int, error) {
 
 // Tidy takes away the worktree of the conversation id, which was archived, and its branch, when they hold nothing that
 // is only there, ending its Claude Code first; otherwise both stay, and so does its Claude Code. What they hold is said
-// on OnLine, as a line of the conversation's. One in a turn, or with no worktree here, it leaves as it is.
+// on OnLine, as a line of the conversation's. One in a turn, also one that starts while it looks, or with no worktree
+// here, it leaves as it is.
 func (h *Host) Tidy(id, source string) {
 	defer h.holdFolder(id)()
 	if h.InTurn(id) {
@@ -211,7 +251,9 @@ func (h *Host) Tidy(id, source string) {
 		return
 	}
 	if err == nil && !l.Any() {
-		h.Close(id)
+		if !h.closeQuiet(id) {
+			return
+		}
 		if l, _, _, err = held(ctx, h.Data, id, source); err == nil && !l.Any() {
 			err = removeWorktree(h.Data, id, source)
 		}
@@ -225,8 +267,8 @@ func (h *Host) Tidy(id, source string) {
 }
 
 // Remove takes away the worktree Dir made for the conversation id on the repository at source, and its branch, once
-// the conversation is closed: the worktree only when it holds no change left uncommitted, and the branch only when it
-// holds no commit another lacks, so that nothing of the user's goes. A repository that is a folder here, and the home
+// the conversation is closed: the worktree only when it holds no change left uncommitted, nor commits on no branch, and
+// the branch only when it holds no commit another lacks, so that nothing of the user's goes. A repository that is a folder here, and the home
 // folder, it leaves as they are. The files the user attached go always.
 func Remove(data, id, source string) error {
 	if err := os.RemoveAll(FilesDir(data, id)); err != nil {
@@ -256,6 +298,10 @@ func removeWorktree(data, id, source string) error {
 			if out, err = gitOut(ctx, dir, "status", "--porcelain"); err != nil || out != "" {
 				return
 			}
+			var loose int
+			if loose, err = ahead(ctx, dir, true); err != nil || loose > 0 {
+				return
+			}
 			if err = (repo.Clone{Dir: from}).RemoveWorktree(ctx, repo.Worktree{Dir: dir}); err != nil {
 				return
 			}
@@ -267,7 +313,7 @@ func removeWorktree(data, id, source string) error {
 			return
 		}
 		var n int
-		if n, err = ahead(ctx, from, Branch(id)); err != nil || n > 0 {
+		if n, err = ahead(ctx, from, false, Branch(id)); err != nil || n > 0 {
 			return
 		}
 		err = c.DeleteBranch(ctx, Branch(id))

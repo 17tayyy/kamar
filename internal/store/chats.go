@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -373,14 +374,22 @@ func (s *Store) QueueChatCommand(chat, device, kind string, data json.RawMessage
 
 // TakeChatCommands hands the paired device what it is to do with its conversations, in order, once: as many as fit in
 // max bytes of data, and always the first, so that a message with large files goes alone and the rest wait for the
-// next time it asks.
-func (s *Store) TakeChatCommands(device string, max int) ([]ChatCommand, error) {
+// next time it asks. Those of the kinds in not wait, for a computer that does not take them yet.
+func (s *Store) TakeChatCommands(device string, max int, not ...string) ([]ChatCommand, error) {
+	others := ""
+	args := []any{device}
+	if len(not) > 0 {
+		others = ` AND kind NOT IN (?` + strings.Repeat(", ?", len(not)-1) + `)`
+		for _, k := range not {
+			args = append(args, k)
+		}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT seq, chat, kind, data FROM chat_commands WHERE device = ? AND delivered = '' ORDER BY seq`, device)
+	rows, err := tx.Query(`SELECT seq, chat, kind, data FROM chat_commands WHERE device = ? AND delivered = ''`+others+` ORDER BY seq`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +418,8 @@ func (s *Store) TakeChatCommands(device string, max int) ([]ChatCommand, error) 
 		return out, nil
 	}
 	now := nano(time.Now())
-	if _, err := tx.Exec(`UPDATE chat_commands SET delivered = ? WHERE device = ? AND delivered = '' AND seq <= ?`, now, device, out[len(out)-1].Seq); err != nil {
+	if _, err := tx.Exec(`UPDATE chat_commands SET delivered = ? WHERE device = ? AND delivered = '' AND seq <= ?`+others,
+		slices.Concat([]any{now, device, out[len(out)-1].Seq}, args[1:])...); err != nil {
 		return nil, err
 	}
 	// What was handed a day ago or more is of no more use.
@@ -433,6 +443,12 @@ func (s *Store) UntakenChatStart(chat string) (time.Time, bool, error) {
 // DropChatCommands drops what the conversation's computer has yet to take.
 func (s *Store) DropChatCommands(chat string) error {
 	_, err := s.db.Exec(`DELETE FROM chat_commands WHERE chat = ? AND delivered = ''`, chat)
+	return err
+}
+
+// DropChatCommandsOf drops what the conversation's computer has yet to take of a kind.
+func (s *Store) DropChatCommandsOf(chat, kind string) error {
+	_, err := s.db.Exec(`DELETE FROM chat_commands WHERE chat = ? AND kind = ? AND delivered = ''`, chat, kind)
 	return err
 }
 

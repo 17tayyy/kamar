@@ -267,7 +267,7 @@ func (s *Server) sendQueuedNow(w http.ResponseWriter, r *http.Request) {
 }
 
 // tidyChat has the worktree of an archived conversation go from where it runs when it holds nothing of the user's, and
-// otherwise say what it holds. One in a turn waits for it to end.
+// otherwise say what it holds. One in a turn waits for it to end, and one on a computer, for the computer to take it.
 func (s *Server) tidyChat(c store.ClaudeChat) {
 	if !c.Worktree || !c.Archived || c.State.InTurn() {
 		return
@@ -278,6 +278,7 @@ func (s *Server) tidyChat(c store.ClaudeChat) {
 		}
 		return
 	}
+	_ = s.Store.DropChatCommandsOf(c.ID, "tidy")
 	data, _ := json.Marshal(map[string]string{"repo": c.Repo})
 	if err := s.Store.QueueChatCommand(c.ID, c.Device, "tidy", data); err == nil {
 		s.wakeWorker(c.Device)

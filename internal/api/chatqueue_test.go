@@ -393,8 +393,29 @@ func TestAWorktreeNeedsAKamarWorkerThatTakesIt(t *testing.T) {
 		t.Fatalf("the computer got %+v", cmds)
 	}
 	k.do("POST", "/api/chats/"+c.ID+"/archive", `{"archived":true}`)
-	if cmds = w.poll(c.ID); len(cmds) != 1 || cmds[0].Kind != "tidy" || !strings.Contains(string(cmds[0].Data), "/code/api") {
-		t.Errorf("archiving it, the computer got %+v", cmds)
+	if cmds = w.poll(c.ID); len(cmds) != 0 {
+		t.Errorf("archiving it, an older kamar worker, which would drop it, got %+v", cmds)
+	}
+	updated := func() []store.ChatCommand {
+		t.Helper()
+		code, out := w.do("POST", "/api/worker/chats/poll", fmt.Sprintf(`{"running":[%q],"takes":["say","worktree"]}`, c.ID))
+		var got struct{ Commands []store.ChatCommand }
+		if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("poll = %d %s", code, out)
+		}
+		return got.Commands
+	}
+	k.do("POST", "/api/chats/"+c.ID+"/archive", `{"archived":false}`)
+	if cmds = updated(); len(cmds) != 0 {
+		t.Errorf("back in the list before the computer took it, it got %+v", cmds)
+	}
+	k.do("POST", "/api/chats/"+c.ID+"/archive", `{"archived":true}`)
+	w.poll(c.ID)
+	if cmds = updated(); len(cmds) != 1 || cmds[0].Kind != "tidy" || !strings.Contains(string(cmds[0].Data), "/code/api") {
+		t.Errorf("once it updated kamar, the computer got %+v", cmds)
+	}
+	if cmds = updated(); len(cmds) != 0 {
+		t.Errorf("it got it twice: %+v", cmds)
 	}
 	w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"kamar_worktree","worktree":{"dir":"/w","branch":"b","commits":2}}]}`)
 	if got := k.chatState(c.ID); !strings.Contains(string(got.WorktreeLeft), `"commits":2`) {

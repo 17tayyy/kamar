@@ -2,7 +2,9 @@ package chat
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,6 +82,8 @@ func TestTheWorktreeOfAnArchivedConversationGoesOnlyWhenItHoldsNothing(t *testin
 		}
 		return nil
 	}
+	// Each commit says whose it is: two alike made in the same second would be one, and another branch would have it.
+	mine := func(d string) { gitMust(t, d, "commit", "-q", "--allow-empty", "-m", "mine "+filepath.Base(d)) }
 	for _, tc := range []struct {
 		id   string
 		work func(dir string)
@@ -89,8 +93,27 @@ func TestTheWorktreeOfAnArchivedConversationGoesOnlyWhenItHoldsNothing(t *testin
 		{"files", func(d string) {
 			os.WriteFile(filepath.Join(d, "a.txt"), []byte("a"), 0o644)
 			os.WriteFile(filepath.Join(d, "b.txt"), []byte("b"), 0o644)
-		}, Left{Files: 2}},
-		{"commits", func(d string) { gitMust(t, d, "commit", "-q", "--allow-empty", "-m", "mine") }, Left{Commits: 1}},
+		}, Left{Branch: Branch("files"), Files: 2}},
+		{"commits", func(d string) { mine(d) }, Left{Branch: Branch("commits"), Commits: 1}},
+		{"elsewhere", func(d string) {
+			gitMust(t, d, "switch", "-q", "-c", "fix/login")
+			mine(d)
+		}, Left{Branch: "fix/login", Commits: 1}},
+		{"detached", func(d string) {
+			gitMust(t, d, "switch", "-q", "--detach")
+			mine(d)
+			mine(d)
+		}, Left{Commits: 2}},
+		{"renamed", func(d string) {
+			gitMust(t, d, "branch", "-m", "fix/logout")
+			mine(d)
+		}, Left{Branch: "fix/logout", Commits: 1}},
+		{"pushed", func(d string) {
+			gitMust(t, d, "switch", "-q", "-c", "fix/pushed")
+			mine(d)
+			gitMust(t, d, "push", "-q", "origin", "fix/pushed")
+		}, Left{}},
+		{"looking", func(d string) { gitMust(t, d, "switch", "-q", "--detach", "origin/next") }, Left{}},
 	} {
 		spec := Spec{Repo: folder, Worktree: true}
 		if err := h.Start(tc.id, spec); err != nil {
@@ -113,11 +136,24 @@ func TestTheWorktreeOfAnArchivedConversationGoesOnlyWhenItHoldsNothing(t *testin
 		}
 		stays := tc.want.Any()
 		branch := gitMust(t, folder, "branch", "--list", Branch(tc.id))
-		if isWorktree(at) != stays || (branch != "") != stays || h.InTurn(tc.id) || (len(h.Running()) > 0) != stays {
+		if stays && got.Branch != tc.want.Branch {
+			t.Errorf("%s: its worktree is said to be on %q, want %q", tc.id, got.Branch, tc.want.Branch)
+		}
+		if isWorktree(at) != stays || (branch != "") != (stays && tc.id != "renamed") || h.InTurn(tc.id) || (len(h.Running()) > 0) != stays {
 			t.Errorf("%s: worktree there %v, branch %q, running %v", tc.id, isWorktree(at), branch, h.Running())
 		}
 		h.Close(tc.id)
 		if stays {
+			// Nothing of it goes when the conversation is closed either, unless a branch of the repository keeps it.
+			if err := Remove(h.Data, tc.id, folder); err != nil {
+				t.Errorf("%s: closing it: %v", tc.id, err)
+			}
+			if tc.want.Files == 0 && !strings.Contains(gitMust(t, folder, "log", "--branches", "--format=%s"), "mine "+tc.id) && !isWorktree(at) {
+				t.Errorf("%s: closing it lost what it committed", tc.id)
+			}
+			if tc.id == "detached" && !isWorktree(at) {
+				t.Error("closing it took away the only worktree with commits on no branch")
+			}
 			continue
 		}
 		if err := h.Start(tc.id, spec); err != nil || !isWorktree(at) {
@@ -135,5 +171,71 @@ func TestTheWorktreeOfAnArchivedConversationGoesOnlyWhenItHoldsNothing(t *testin
 	h.Tidy("plain", folder)
 	if last("plain") != nil || len(h.Running()) != 1 {
 		t.Errorf("with no worktree: %+v, running %v", last("plain"), h.Running())
+	}
+}
+
+func TestAConversationsWorktreeStartsFromABaseRewrittenInOrigin(t *testing.T) {
+	folder, data := folderWithOrigin(t), t.TempDir()
+	origin := gitMust(t, folder, "remote", "get-url", "origin")
+	gitMust(t, folder, "pull", "-q", "--ff-only")
+	gitMust(t, origin, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten")
+	start := func(id string) string {
+		t.Helper()
+		dir, err := Dir(data, id, Spec{Repo: folder, Worktree: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gitMust(t, dir, "log", "-1", "--format=%s")
+	}
+	if got := start("a"); got != "rewritten" {
+		t.Errorf("with main rewritten in origin, its worktree starts at %q", got)
+	}
+	if got := start("b"); got != "rewritten" {
+		t.Errorf("once the folder knows main was rewritten, its worktree starts at %q", got)
+	}
+	gitMust(t, folder, "commit", "-q", "--allow-empty", "-m", "mine")
+	if got := start("c"); got != "mine" {
+		t.Errorf("with a commit of the user's on main, its worktree starts at %q", got)
+	}
+}
+
+// A turn that starts while Tidy looks at the worktree: git stops at rev-list, the last thing it looks at before it ends
+// Claude Code, until the message is written.
+func TestATurnThatStartsWhileItsWorktreeIsLookedAtIsNotCut(t *testing.T) {
+	h, hd, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	spec := Spec{Repo: folder, Worktree: true}
+	if err := h.Start("a", spec); err != nil {
+		t.Fatal(err)
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in rev-list) : > %[1]s/looking; while [ ! -e %[1]s/go ]; do sleep 0.01; done ;; esac\nexec %[2]s \"$@\"\n", gate, real)
+	if err := os.WriteFile(filepath.Join(gate, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", gate+string(os.PathListSeparator)+os.Getenv("PATH"))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.Tidy("a", folder)
+	}()
+	chattest.Eventually(t, "git to look at the worktree", func() bool { _, err := os.Stat(filepath.Join(gate, "looking")); return err == nil })
+	if err := h.Write("a", agent.UserLine("SLOW")); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(gate, "go"), nil, 0o644)
+	<-done
+	if !isWorktree(worktreeDir(h.Data, "a")) || !h.InTurn("a") || hd.count("a", worktreeLine) != 0 {
+		t.Fatalf("the turn was cut: worktree %v, in a turn %v", isWorktree(worktreeDir(h.Data, "a")), h.InTurn("a"))
+	}
+	_ = h.Write("a", agent.UserLine("go on"))
+	chattest.Eventually(t, "its answer", func() bool { return hd.count("a", "Done slowly.") == 1 })
+	h.Tidy("a", folder)
+	if isWorktree(worktreeDir(h.Data, "a")) || len(h.Running()) != 0 {
+		t.Error("between turns, its worktree stays")
 	}
 }

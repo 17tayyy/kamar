@@ -1124,6 +1124,9 @@ func (s *Server) archiveChat(w http.ResponseWriter, r *http.Request) {
 		if err := s.Store.SetChatArchived(id, in.Archived); err != nil || in.Archived {
 			return err
 		}
+		if err := s.Store.DropChatCommandsOf(id, "tidy"); err != nil {
+			return err
+		}
 		return s.Store.SetChatWorktreeLeft(id, nil)
 	})
 	if c, err := s.Store.GetChat(r.PathValue("id")); err == nil {
@@ -1371,10 +1374,15 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		}
 		strays = append(strays, store.ChatCommand{Chat: id, Kind: "close", Data: data})
 	}
+	// A kamar worker from before worktrees would drop the order to tidy one: it waits for the computer to update kamar.
+	var later []string
+	if !slices.Contains(in.Takes, "worktree") {
+		later = append(later, "tidy")
+	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
 		woken := s.workerWoken(d.ID)
-		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes)
+		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes, later...)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return

@@ -84,6 +84,8 @@ type running struct {
 	busy   bool
 	asking bool
 	why    string
+	// leaving says closeQuiet ends it, so that nothing more is written to it.
+	leaving bool
 	// gone closes once the conversation is no longer here and OnEnd heard it ended.
 	gone chan struct{}
 }
@@ -202,7 +204,7 @@ func (h *Host) arm(id string, r *running) {
 func (h *Host) Write(id string, line []byte) error {
 	h.mu.Lock()
 	r, ok := h.convs[id]
-	if ok {
+	if ok = ok && !r.leaving; ok {
 		var head struct {
 			Type string `json:"type"`
 		}
@@ -250,6 +252,23 @@ func (h *Host) Close(id string) {
 		r.c.Close()
 		<-r.gone
 	}
+}
+
+// closeQuiet ends the conversation's Claude Code as Close does, unless it is in a turn or asks the user something, which
+// it says with false. Write starts a turn under the same lock, so that none starts once this decided to end it.
+func (h *Host) closeQuiet(id string) bool {
+	h.mu.Lock()
+	r, ok := h.convs[id]
+	if ok && (r.busy || r.asking) {
+		h.mu.Unlock()
+		return false
+	}
+	if ok {
+		r.leaving = true
+	}
+	h.mu.Unlock()
+	h.Close(id)
+	return true
 }
 
 // End closes the conversation id and then takes away its worktree, as Remove does.
