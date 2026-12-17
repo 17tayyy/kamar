@@ -8943,6 +8943,13 @@ tr.ctx-on > td {
   font-variant-numeric: tabular-nums;
 }
 
+.places-icon {
+  display: inline-flex;
+  margin-right: 7px;
+  color: var(--text-3);
+  vertical-align: -2px;
+}
+
 .places-repos {
   display: flex;
   flex-direction: column;

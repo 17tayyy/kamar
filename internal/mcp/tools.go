@@ -1222,7 +1222,9 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 }
 
 type roundView struct {
-	Number           int         `json:"number"`
+	Number int `json:"number"`
+	// Machine is the computer that ran it, "server" for kamar's server.
+	Machine          string      `json:"machine,omitempty"`
 	AgentSaid        string      `json:"agent_said,omitempty"`
 	AgentStopped     string      `json:"agent_stopped,omitempty"`
 	Turns            int         `json:"turns"`
@@ -1369,7 +1371,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	for _, rd := range r.Rounds {
-		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
+		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
@@ -1472,8 +1474,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
 			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
 	}
+	runs := "kamar serve runs it when an agent is free"
+	if t.Machine == store.AnyMachine {
+		runs = "the first computer that can take it runs it"
+	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
+		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

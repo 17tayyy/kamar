@@ -129,7 +129,7 @@ function PlaceRow({
       <span className="lead faint places-n">{n}</span>
       <span className="lines">
         <span className="title">
-          <span className="faint inline">
+          <span className="places-icon">
             <PlaceIcon machine={server ? "" : p.name} size={14} />
           </span>
           {name}

@@ -230,7 +230,9 @@ const untrustedSettings = `{"autoMemoryEnabled":false,"disableAllHooks":true,"at
 // Round is one pass of the work: the agent's run, the commit kamar made with what it left, the gates and the review.
 // Told is what the user said that started it, when the user did, and Asked the question its agent ended with.
 type Round struct {
-	Number      int
+	Number int
+	// Machine is the computer that ran it, as store.MachineKey names it; empty in the reports of before kamar kept it.
+	Machine     string `json:",omitempty"`
 	Agent       agent.Result
 	Log         string
 	CommittedBy bool
@@ -770,7 +772,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
 		}
-		round := Round{Number: before + n + extra, Minors: minors, Started: time.Now().UTC()}
+		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
 		var prompt string
 		var perr error
 		switch {

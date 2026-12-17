@@ -45,6 +45,9 @@ func TestATaskMovedToAnotherComputerGoesOnFromItsPublishedBranch(t *testing.T) {
 	if strings.Contains(args, "--resume") {
 		t.Errorf("it resumes a session the new computer does not have: %s", args)
 	}
+	if r2.Rounds[0].Machine != "desk" || r2.Rounds[1].Machine != "laptop" {
+		t.Errorf("the rounds ran on %q and %q, not on desk and laptop", r2.Rounds[0].Machine, r2.Rounds[1].Machine)
+	}
 	if r2.Rounds[1].Told != "Many lines." {
 		t.Errorf("the round says it was told %q", r2.Rounds[1].Told)
 	}

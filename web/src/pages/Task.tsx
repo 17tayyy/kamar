@@ -968,6 +968,7 @@ function Feed({ task }: { task: TaskView }) {
   const rounds = task.rounds || [];
   const last = rounds[rounds.length - 1]?.number;
   const agent = t("activity.agent");
+  const startedOn = (machine: string) => (machine && machine !== "server" ? t("act.startedOn", { name: machine }) : t("act.startedServer"));
   return (
     <div className="feed tk-feed">
       <Line icon={Plus} who="kamar" when={task.created}>
@@ -976,7 +977,7 @@ function Feed({ task }: { task: TaskView }) {
       {task.started && (
         // task.started is its last start: a task gone on with started again, which its round says with its own time.
         <Line icon={Play} who="kamar" when={rounds[0]?.started || task.started}>
-          {task.machine ? t("act.startedOn", { name: task.machine }) : t("act.startedServer")}
+          {startedOn(rounds[0]?.machine || task.machine || "")}
         </Line>
       )}
       {task.setup && (
@@ -984,7 +985,8 @@ function Feed({ task }: { task: TaskView }) {
           {task.setup.passed ? t("act.setupOK") : t("act.setupFailed")}
         </Line>
       )}
-      {rounds.map((r) => {
+      {rounds.map((r, i) => {
+        const before = rounds[i - 1]?.machine;
         const failed = r.gates?.filter((g) => !g.passed && !g.flaky) || [];
         const flaky = r.gates?.filter((g) => g.flaky) || [];
         const gates = !r.gates?.length
@@ -1007,6 +1009,11 @@ function Feed({ task }: { task: TaskView }) {
             {r.user_said && !r.user_said.startsWith(movedOn) && (
               <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="tk-quote">{r.user_said}</div>}>
                 {t("act.said")}
+              </Line>
+            )}
+            {before && r.machine && r.machine !== before && (
+              <Line icon={Play} who="kamar" when={r.started}>
+                {startedOn(r.machine)}
               </Line>
             )}
             <Line

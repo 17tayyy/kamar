@@ -322,6 +322,8 @@ export interface WorkPoint {
 
 export interface Round {
   number: number;
+  // machine is the computer that ran it, "server" for kamar's server; none in the rounds of before kamar kept it.
+  machine?: string;
   agent_said?: string;
   agent_stopped?: string;
   turns: number;
