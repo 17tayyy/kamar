@@ -37,13 +37,15 @@ export function ChatAccount({ name, who, a, online = true }: { name: string; who
     if (await sign("code")) setCode("");
   }
 
-  const where = a.folder ? " · " + a.folder : "";
-  const now = !a.folder ? t("acct.same") : a.signed_in ? t("acct.as", { who: a.email || t("acct.someone") }) + where : a.problem ? t("acct.broken") : t("acct.nobody") + where;
+  const now = !a.folder ? t("acct.same") : a.signed_in ? t("acct.as", { who: a.email || t("acct.someone") }) : a.problem ? t("acct.broken") : t("acct.nobody");
   return (
     <span className="chat-account" data-chat-account={name || "server"}>
       <span className="chat-account-line">
         <MessageCircle size={14} className="faint" />
-        <span className="chat-account-now">{now}</span>
+        <span className="chat-account-now">
+          {now}
+          {a.folder && <span className="faint mono">{a.folder}</span>}
+        </span>
         {!login && folder === undefined && (
           <>
             {name && a.takes && (
