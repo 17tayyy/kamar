@@ -217,6 +217,18 @@ test("a closed conversation, and one whose computer went off, can be read and ha
   expect(told).toEqual([{ url: "/api/chats/listed/continue", body: {} }]);
 });
 
+test("what was being written when the computer went off is in the box of the conversation that goes on", async () => {
+  localStorage.setItem("kamar.draft.listed", JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "And then" }] }] }));
+  vi.stubGlobal("fetch", async () => Response.json(chat("next", "Fix the cart")));
+  await show("listed", list);
+  await say(state({ state: "closed", lost: true }));
+  await click(t("chat.goOnHere"));
+  expect(location.pathname).toMatch(/\/chat\/next$/);
+  await show("next", { data: [...list.data, chat("next", "Fix the cart")] });
+  expect(box.querySelector(".tiptap")?.textContent).toBe("And then");
+  expect(localStorage.getItem("kamar.draft.listed")).toBeNull();
+});
+
 test("the stream closes with the page, and opens again from the latest event after it fails", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {

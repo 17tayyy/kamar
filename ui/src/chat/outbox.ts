@@ -58,6 +58,14 @@ export function write(draft: string, content: JSONContent[]) {
   store(keyOf(draft), all.length ? JSON.stringify({ type: "doc", content: all }) : "");
 }
 
+// move gives what the box of a draft holds to the box of another, such as that of the conversation that goes on with it.
+export function move(from: string, to: string) {
+  write(to, writtenIn(from));
+  change(to, { files: boxOf(from).files });
+  write(from, []);
+  change(from, { files: [] });
+}
+
 // send has deliver take a message out of the box of a draft. One that does not go is back in the box, with its files and
 // before what was written since, also when the page of the box closed in the meantime.
 export async function send(draft: string, going: Going, deliver: () => Promise<void>) {

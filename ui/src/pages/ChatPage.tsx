@@ -4,6 +4,7 @@ import type { Command } from "~/chat/commands";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
+import { move } from "~/chat/outbox";
 import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
@@ -108,7 +109,10 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   };
   const goOnHere = () =>
     api<Chat>(`/chats/${id}/continue`, {}).then(
-      (next) => navigate("/chat/" + encodeURIComponent(next.id)),
+      (next) => {
+        move(chat.id, next.id);
+        navigate("/chat/" + encodeURIComponent(next.id));
+      },
       (e: Error) => setFailed(t("chat.notDone", { why: e.message })),
     );
 
