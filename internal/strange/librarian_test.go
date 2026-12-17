@@ -26,6 +26,7 @@ const librarianDouble = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
+[ -d brain ] && (cd brain && find . -type f | sort) > "$S/files-$n"
 kind=none
 grep -q "each with what to give it" "$S/prompt-$n" && kind=heads
 grep -q "Draw the map of one shelf" "$S/prompt-$n" && kind=map

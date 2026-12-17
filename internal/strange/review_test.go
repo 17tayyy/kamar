@@ -2,6 +2,7 @@ package strange
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -446,6 +447,54 @@ func TestAPreferenceOnTheSubjectOfANoteGoesIntoIt(t *testing.T) {
 	}
 	if n := parsed(t, s.Store, "me/brief-answers.md"); !strings.Contains(n.Body, "Short answers.") || !strings.Contains(n.Body, "no tables") {
 		t.Errorf("the note = %+v", n)
+	}
+	// The reviewer judged the note as it would be written, not the new one alone.
+	if prompt, _ := promptOf(t, state, "review"); !strings.Contains(prompt, "The note at me/brief-answers.md written again") ||
+		!strings.Contains(prompt, "Short answers.\n\nShort answers, and no tables.") {
+		t.Errorf("the reviewer was not shown the note it approves:\n%s", prompt)
+	}
+}
+
+func TestAPreferenceOnTheSubjectOfANoteTheReviewerDropsLeavesThatNote(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "contradicts", "why": "it says the opposite"}}})
+	brief := strings.ReplaceAll(likeNote, "short-answers", "brief-answers")
+	putNote(t, s.Store, "me/brief-answers.md", brief)
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+		Note: strings.Replace(likeNote, "Short answers.", "Short answers, and no tables.", 1), Task: "short-answers: short"}}})
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if f, _ := s.Store.BrainFile("me/brief-answers.md"); string(f.Content) != brief {
+		t.Errorf("the note the reviewer did not approve changed:\n%s", f.Content)
+	}
+	ps, _ := s.Store.Proposals("", false, 10)
+	if len(ps) != 1 || len(ps[0].Items) != 1 || !strings.HasPrefix(ps[0].Items[0].Outcome, "dropped by the reviewer of the notes: ") || !strings.Contains(ps[0].Items[0].Outcome, "it says the opposite") {
+		t.Errorf("what came of it: %+v", ps)
+	}
+}
+
+func TestTheReviewerOfTheUsersNotesReadsOnlyTheirPreferencesAndNothingStays(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	putNote(t, s.Store, "me/brief-answers.md", strings.ReplaceAll(likeNote, "short-answers", "brief-answers"))
+	putNote(t, s.Store, "me/queue-limits.md", reviewNote)
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+		Note: strings.ReplaceAll(strings.ReplaceAll(likeNote, "short-answers", "prose-only"), "short answers", "prose and no tables"), Task: "prose-only: prose"}}})
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	n := "0"
+	for i, k := range strings.Fields(kinds(t, state)) {
+		if k == "review" {
+			n = strconv.Itoa(i + 1)
+		}
+	}
+	if files := readFile(t, state, "files-"+n); !strings.Contains(files, "me/brief-answers.md") || strings.Contains(files, "queue-limits") {
+		t.Errorf("the reviewer of the user's notes read:\n%s", files)
+	}
+	if _, err := os.Stat(filepath.Join(s.Data, "notes-review", "brain")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the copy of the brain stayed after the run: %v", err)
 	}
 }
 

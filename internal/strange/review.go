@@ -227,9 +227,11 @@ const reviewBatch = 10
 // notes go in runs of their own, which read no repository.
 func (s *Strange) judge(ctx context.Context, changes [][]store.Item) ([]judged, error) {
 	out := make([]judged, len(changes))
+	changes = slices.Clone(changes)
 	var rest, own []int
 	for i, c := range changes {
 		out[i].items = c
+		changes[i] = s.ontoSimilar(c)
 		if onMe(c) {
 			own = append(own, i)
 		} else {
@@ -306,30 +308,37 @@ func (s *Strange) settle(ctx context.Context, items []store.Item) (left []store.
 	return left, done
 }
 
+// ontoSimilar has a new note on the subject of one the brain has proposed as what it adds to that note, as a task's
+// learning does, so that the reviewer of the notes judges the note as it would be written.
+func (s *Strange) ontoSimilar(c []store.Item) []store.Item {
+	head := c[0]
+	if head.Kind != store.ItemNote || head.Path != "" || head.Archive {
+		return c
+	}
+	_, similar, err := (memory.Brain{Store: s.Store}).Vet(head.Shelf, []byte(head.Note))
+	if !errors.Is(err, memory.ErrSimilar) || len(similar) == 0 {
+		return c
+	}
+	f, err := s.Store.BrainFile(similar[0])
+	if err != nil {
+		return c
+	}
+	folded, err := memory.Fold(f.Content, []byte(head.Note))
+	if err != nil {
+		return c
+	}
+	out := slices.Clone(c)
+	out[0].Path, out[0].Sha, out[0].Note = f.Path, f.Sha, string(folded)
+	return out
+}
+
 // keepChange writes a change the reviewer of the notes approved, as operations of the brain's history that undo it, and
-// returns its items with what came of each, and the operations. A new note on the subject of one the brain has goes into
-// that one.
+// returns its items with what came of each, and the operations.
 func (s *Strange) keepChange(c []store.Item) ([]store.Item, []string, error) {
 	b := memory.Brain{Store: s.Store}
 	out := slices.Clone(c)
 	head := c[0]
 	if head.Path == "" {
-		if _, similar, err := b.Vet(head.Shelf, []byte(head.Note)); errors.Is(err, memory.ErrSimilar) && len(similar) > 0 {
-			f, err := s.Store.BrainFile(similar[0])
-			if err != nil {
-				return out, nil, err
-			}
-			folded, err := memory.Fold(f.Content, []byte(head.Note))
-			if err != nil {
-				return out, nil, err
-			}
-			op, err := b.RewriteNotes(reviewerMachine, OpReviewed, []memory.Rewrite{{Path: f.Path, Base: f.Sha, Content: folded}})
-			if err != nil {
-				return out, nil, err
-			}
-			out[0].Path, out[0].Kept, out[0].Outcome = f.Path, true, "rewrote the note "+f.Path+", on the same subject, with what this adds"
-			return out, []string{op}, nil
-		}
 		p, err := b.Create(head.Shelf, []byte(head.Note), reviewerMachine)
 		if err != nil {
 			return out, nil, err
@@ -468,6 +477,8 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 	if err := os.RemoveAll(brain); err != nil {
 		return nil, err
 	}
+	// The copy is for this run alone: none of the brain stays on disk after it.
+	defer os.RemoveAll(brain)
 	files, err := s.Store.BrainFiles()
 	if err != nil {
 		return nil, err
@@ -475,6 +486,12 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 	for _, f := range files {
 		if shelf, archived := memory.ShelfOf(f.Path); !memory.IsNote(f.Path) || archived || (shelf == "me") != own || !filepath.IsLocal(f.Path) {
 			continue
+		}
+		// Of the user's own notes, the run reads only their preferences, which a change to me/ is judged against.
+		if own {
+			if n, err := note.Parse(f.Content); err != nil || kindOf(n) != note.Preference {
+				continue
+			}
 		}
 		p := filepath.Join(brain, filepath.FromSlash(f.Path))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
