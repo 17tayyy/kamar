@@ -18,7 +18,7 @@ export function Factory({ s }: { s: Settings }) {
   const a = s.autostart;
   const { data: machines } = useData<Machine[]>("/machines", seldom);
   const { data: status } = useData<Status>("/status");
-  const put = (next: Partial<typeof a>) => keep({ autostart: next });
+  const put = (next: Partial<typeof a>) => keep({ autostart: { ...a, ...next } });
   const others = (machines || []).filter((m) => m.slots > 0 || m.updating);
   const decide = s.pull_decisions;
   const plan = status?.plan;

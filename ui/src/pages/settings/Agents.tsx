@@ -262,7 +262,11 @@ function verdict(id: Role, v: string): { icon: LucideIcon; tone: Tone; label: st
 }
 
 function Mark({ v }: { v: { icon: LucideIcon; tone: Tone } }) {
-  return <v.icon className={cn("size-4 shrink-0", toneText[v.tone].replace("text-muted-foreground", "opacity-70"))} />;
+  return (
+    <span className={cn("flex shrink-0", toneText[v.tone])}>
+      <v.icon className="size-4" />
+    </span>
+  );
 }
 
 function Latest({ role, a }: { role: Role; a?: AgentWeek }) {
@@ -278,7 +282,15 @@ function Latest({ role, a }: { role: Role; a?: AgentWeek }) {
           <a className={rowLink} key={o.id + i} {...link("/tasks/" + o.id)}>
             <Row
               end={<span className="text-muted-foreground text-xs">{at(o.at)}</span>}
-              icon={role === "task" ? <StatusIcon state={o.verdict as never} /> : <Mark v={v} />}
+              icon={
+                role === "task" ? (
+                  <span className="flex shrink-0">
+                    <StatusIcon state={o.verdict as never} />
+                  </span>
+                ) : (
+                  <Mark v={v} />
+                )
+              }
               sub={[head, role === "reviewer" && o.round ? t("changes.round", { n: o.round }) : "", o.text].filter(Boolean).join(" · ")}
               title={<span className="truncate">{o.task}</span>}
             />
