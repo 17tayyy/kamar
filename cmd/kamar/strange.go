@@ -110,13 +110,15 @@ func outcomes(out io.Writer, p store.Proposal) {
 		fmt.Fprintf(out, "rejected %s: nothing of it runs\n", p.ID)
 		return
 	}
-	if p.State == store.Superseded {
+	if p.State == store.Superseded && p.ReplacedBy != "" {
 		fmt.Fprintf(out, "replaced by %s, which carries its items\n", p.ReplacedBy)
 		return
 	}
+	// One the reviewer of the notes settled is superseded by nothing: its items say what came of each, and why
+	// the reviewer dropped one.
 	for i, it := range p.Items {
 		what := "dropped"
-		if it.Kept {
+		if it.Kept || it.Outcome != "" {
 			what = it.Outcome
 		}
 		fmt.Fprintf(out, "  %d. %s\n", i+1, what)
