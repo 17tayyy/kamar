@@ -318,6 +318,19 @@ test("a notice kamar did not mark comes back alone, without those marked after i
   history.replaceState(null, "", "/");
 });
 
+test("the notice of a guard that made no task opens the guard, in this app", async () => {
+  const told = { seq: 4, guard: "g1", name: "Red main", kind: "ci", repo: "acme/api", outcome: "flaky", subject: "test", at: new Date().toISOString() };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), guard_notices: [told] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect(document.querySelector('[data-ib="notice:guard:4"]')).not.toBeNull();
+  expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/guards?open=g1");
+  history.replaceState(null, "", "/");
+});
+
 test("the decisions left of a pull request stay picked as one of them is settled", async () => {
   const ask = { options: [{ label: "Leave it", do: "keep" }], recommended: 1 };
   const decisions = (ids: string[]) => [

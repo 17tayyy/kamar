@@ -168,6 +168,7 @@ test("a page that is not here yet opens in the web of today, also from the searc
   await show(<pages.SettingsPage page="computers" />);
   const to = (text: string) => [...document.querySelectorAll("nav a")].find((a) => a.textContent!.includes(text))!.getAttribute("href");
   expect(to("Linear")).toBe("/settings/linear");
+  expect([to("Scheduled"), to("Guards")]).toEqual(["/schedules", "/guards"]);
   await write(field("Search settings"), "memory");
   expect(to("Memory of the server's tasks")).toBe("/settings/computers#opt-memory");
 });

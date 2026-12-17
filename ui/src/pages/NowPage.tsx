@@ -334,7 +334,7 @@ function noticesOf(
       detail: said.detail,
       place: [n.repo && shortRepo(n.repo), n.name].filter(Boolean).join(" · "),
       at: n.at,
-      to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/tasks?tab=schedules&guard=" + n.guard,
+      to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/guards?open=" + n.guard,
     });
   }
   // What kamar stopped trying on its own, as it failed again and again, waits for the user until they see to it.

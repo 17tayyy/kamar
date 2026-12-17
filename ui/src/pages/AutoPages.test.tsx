@@ -8,6 +8,7 @@ let schedules: Schedule[];
 let guards: Guard[];
 let runs: AnyRun[];
 let sent: [string, any][];
+let read: string[];
 let takes: boolean;
 let root: Root;
 let pages: typeof import("./SchedulesPage") & typeof import("./GuardsPage") & typeof import("./TasksPage");
@@ -71,11 +72,13 @@ beforeEach(async () => {
   runs = [];
   tasks = [];
   sent = [];
+  read = [];
   takes = true;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const path = url.replace("/api", "");
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
     if (body) sent.push([path, body]);
+    else read.push(path);
     const said = answer(path, body);
     return new Response(JSON.stringify(said === 502 ? { error: "bad gateway" } : (said ?? [])), { status: said === 502 ? 502 : 200 });
   });
@@ -191,6 +194,25 @@ test("only a few runs show until all are asked for", async () => {
   expect(count()).toBe(8);
   await press("Show fewer");
   expect(count()).toBe(5);
+});
+
+test("the latest runs are those of the project chosen, also all of them", async () => {
+  runs = Array.from({ length: 8 }, (_, i) => run("schedule:" + i, { schedule: { at: "2030-03-04T09:00:00Z", by: "time", skipped: "why " + i } }));
+  localStorage.setItem("kamar.project", "Acme & co");
+  await show("/guards", <pages.GuardsPage />);
+  await press("Show all");
+  await wait(200);
+  const asked = read.filter((path) => path.startsWith("/runs"));
+  expect(new Set(asked.map((path) => new URLSearchParams(path.split("?")[1]).get("project")))).toEqual(new Set(["Acme & co"]));
+  expect(asked.some((path) => path.includes("limit=60"))).toBe(true);
+});
+
+test("a task an agent made from a conversation says so, and opens it", async () => {
+  tasks = [line("t1", { chat: "c1" }), line("t2")];
+  await show("/tasks", <pages.TasksPage />);
+  expect(says().match(/From a conversation/g)!.length).toBe(document.querySelectorAll('a[href="/tasks/t1"] button[title="From a conversation"]').length);
+  await press("From a conversation");
+  expect(location.pathname).toBe("/chat/c1");
 });
 
 test("a guard of errors asks for a tracker, and one of idle pull requests sends no cap", async () => {

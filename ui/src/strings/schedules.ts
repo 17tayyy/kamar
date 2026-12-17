@@ -140,6 +140,7 @@ export const en = {
   "sched.run.closed": "its pull request closed without merging",
   "origin.schedule": "Scheduled: {name}",
   "origin.guard": "Guard: {name}",
+  "origin.chat": "From a conversation",
 };
 
 export const es: Record<keyof typeof en, string> = {
@@ -281,4 +282,5 @@ export const es: Record<keyof typeof en, string> = {
   "sched.run.closed": "su PR se cerró sin mergear",
   "origin.schedule": "Programada: {name}",
   "origin.guard": "Guardia: {name}",
+  "origin.chat": "Desde una conversación",
 };

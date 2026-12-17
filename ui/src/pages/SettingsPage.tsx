@@ -22,6 +22,7 @@ import {
   Monitor,
   Search,
   Server,
+  ShieldCheck,
   Smartphone,
   SunMoon,
   type LucideIcon,
@@ -54,6 +55,8 @@ interface Page {
   icon: LucideIcon;
   // show is the page here; one without it opens in the web at / until it is made.
   show?: (s: Settings) => ReactNode;
+  // to is the section of the app that has it, for one that is not a page of the settings.
+  to?: string;
 }
 
 // The pages of the settings, by what the user wants to do.
@@ -78,7 +81,8 @@ const groups: { group: Key; pages: Page[] }[] = [
     group: "settings.groupFactory",
     pages: [
       { id: "factory", label: "settings.pageAlone", icon: Factory },
-      { id: "routines", label: "settings.pageRoutines", icon: CalendarClock },
+      { id: "schedules", label: "nav.schedules", icon: CalendarClock, to: "/schedules" },
+      { id: "guards", label: "nav.guards", icon: ShieldCheck, to: "/guards" },
       { id: "automerge", label: "settings.pageAutomerge", icon: GitMerge },
       { id: "agents", label: "nav.agents", icon: Bot },
       { id: "performance", label: "settings.pagePerformance", icon: Gauge },
@@ -143,11 +147,12 @@ const item =
 
 // PageLink opens a page of the settings, and says when that leaves for the web at /.
 function PageLink({ p, current }: { p: Page; current?: boolean }) {
+  const here = p.show || p.to;
   return (
-    <a aria-current={current ? "page" : undefined} className={item} {...link("/settings/" + p.id)} title={p.show ? undefined : t("soon.today")}>
+    <a aria-current={current ? "page" : undefined} className={item} {...link(p.to || "/settings/" + p.id)} title={here ? undefined : t("soon.today")}>
       <p.icon />
       <span className="min-w-0 flex-1 truncate">{labelOf(p)}</span>
-      {p.show ? <ChevronRight className="size-3.5 text-muted-foreground md:hidden" /> : <ArrowUpRight aria-label={t("soon.today")} className="size-3.5 text-muted-foreground" />}
+      {here ? <ChevronRight className="size-3.5 text-muted-foreground md:hidden" /> : <ArrowUpRight aria-label={t("soon.today")} className="size-3.5 text-muted-foreground" />}
     </a>
   );
 }
@@ -233,7 +238,7 @@ export function SettingsPage({ page, repo, tab }: { page?: string; repo?: string
   }, [!!s, hash, page]);
   // A page that is not here yet, as one with an address of the web at /.
   useEffect(() => {
-    if (page && !shown.show) navigate("/settings/" + shown.id);
+    if (page && !shown.show) navigate(shown.to || "/settings/" + shown.id);
   }, [page]);
 
   const r = repo && s?.repos.find((x) => x.name === repo || x.source === repo);
