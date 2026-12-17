@@ -78,5 +78,8 @@ Preconditions:
   `ServiceWorker.deliverPushMessage` of CDP, its `data` as `internal/api/notify.go` writes it, and dispatch a
   `notificationclick` in that service worker from playwright, standing in for `WindowClient.prototype.focus`, which needs
   a real press. The web at `/` has its own worker, `/sw.js`: take the one whose address ends in `/next/sw.js`.
+- The run's Chromium has no push service. To have kamar serve send for real, give the page a subscription to an https
+  server of this computer by standing in for `PushManager.prototype.subscribe` and `getSubscription`, and start kamar
+  serve again with `SSL_CERT_FILE` at its certificate. kamar sends nothing while a page is looked at: hide it first.
 - The classes are Tailwind's and say nothing: use `data-section`, `data-chat`, `data-project`, `data-computer`,
   `data-state` and `data-view`, roles and text.
