@@ -219,3 +219,31 @@ func TestThePlanOfTheChatsNeverHoldsTheTasks(t *testing.T) {
 		t.Errorf("the plan of the chats: %+v, %v", as, err)
 	}
 }
+
+func TestAPlanOfTheChatsNobodyCouldReadShowsItsAccountWithNoData(t *testing.T) {
+	s, st, url, token := server(t)
+	s.Config = config.Fixed(config.Config{})
+	s.Tools = &mcp.Server{Store: st, Config: s.Config}
+	d, _ := st.DeviceByToken(token)
+	st.SetMachine(d.ID, "desk", 2)
+	tell := func(chats account.Identity) string {
+		t.Helper()
+		if err := s.KeepAccount("desk", account.Report{State: &account.State{Folder: "~/.claude-chats", Chats: chats}}); err != nil {
+			t.Fatal(err)
+		}
+		_, body := call(t, url, token, "GET", "/api/status", "")
+		var v struct {
+			ChatPlans json.RawMessage `json:"chat_plans"`
+		}
+		if err := json.Unmarshal([]byte(body), &v); err != nil {
+			t.Fatal(err)
+		}
+		return string(v.ChatPlans)
+	}
+	if got := tell(account.Identity{SignedIn: true, Email: "chats@example.com"}); !strings.Contains(got, "chats@example.com") || !strings.Contains(got, `"no_data":true`) {
+		t.Errorf("signed in with no usage read, chat_plans = %s", got)
+	}
+	if got := tell(account.Identity{}); got != "" {
+		t.Errorf("with nobody signed in, chat_plans = %s", got)
+	}
+}

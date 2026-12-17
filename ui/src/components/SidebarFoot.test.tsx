@@ -35,3 +35,16 @@ test("with one account the foot names none", () => {
   expect(meters()).toEqual(["Plan usage: 5 hours 20", "Plan usage: Week 88"]);
   expect(box.textContent).not.toContain("Tasks");
 });
+
+test("an account of the chats whose plan kamar could not read says so by its name", () => {
+  const tasks = { account: "factory@example.com", five_hour_used_percent: 20, week_used_percent: 88 };
+  const chats = { account: "me@example.com", five_hour_used_percent: 0, week_used_percent: 0 };
+  for (const [plan, says] of [
+    [{ ...chats, no_data: true }, "No data"],
+    [{ ...chats, stale: true }, "No recent data"],
+  ] as const) {
+    act(() => root.render(<SidebarFoot chatPlans={[plan]} computers={[]} path="/" plan={tasks} />));
+    expect(box.querySelector('[data-plan="Chats"]')?.textContent).toBe(`Chatsme@example.com${says}`);
+    expect(meters()).toHaveLength(2);
+  }
+});

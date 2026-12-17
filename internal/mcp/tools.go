@@ -801,7 +801,9 @@ type heldLine struct {
 
 type planView struct {
 	// Account is whose plan it is, when the conversations have an account of their own.
-	Account        string     `json:"account,omitempty"`
+	Account string `json:"account,omitempty"`
+	// NoData says kamar could not read how much of it is used, so that its percents say nothing.
+	NoData         bool       `json:"no_data,omitempty"`
 	FiveHour       int        `json:"five_hour_used_percent"`
 	FiveHourResets *time.Time `json:"five_hour_resets,omitempty"`
 	Week           int        `json:"week_used_percent"`
@@ -877,11 +879,15 @@ func (s *Server) chatPlans() ([]*planView, string) {
 			tasks = a.State.Tasks.Email
 		}
 		who := a.State.Chats.Email
-		if a.Usage.Status == "" || seen[who] {
+		read := a.Usage.Status != ""
+		if !read && !a.State.Chats.SignedIn || seen[who] {
 			continue
 		}
 		seen[who] = true
-		v := s.usageView(a.Usage, a.Read)
+		v := &planView{NoData: true}
+		if read {
+			v = s.usageView(a.Usage, a.Read)
+		}
 		v.Account = who
 		out = append(out, v)
 	}

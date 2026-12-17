@@ -28,8 +28,9 @@ function Meter({ label, percent, pause, of }: { label: string; percent: number; 
   );
 }
 
-// PlanOf is how much of one account's plan is used, under what spends it and whose it is once there is more than one.
-function PlanOf({ plan, name }: { plan: Plan; name?: string }) {
+// PlanOf is how much of one account's plan is used, under what spends it and whose it is once there is more than one;
+// missing is what it says in place of the meters when kamar has nothing to fill them with.
+function PlanOf({ plan, name, missing }: { plan: Plan; name?: string; missing?: string }) {
   const of = [name, plan.account].filter(Boolean).join(" · ");
   return (
     <div aria-label={[t("plan.title"), name && of].filter(Boolean).join(": ")} className="flex flex-col gap-1 px-2.5" data-plan={name} role="group">
@@ -39,8 +40,14 @@ function PlanOf({ plan, name }: { plan: Plan; name?: string }) {
           {plan.account && <span className="min-w-0 flex-1 truncate text-end text-sidebar-muted-foreground">{plan.account}</span>}
         </div>
       )}
-      <Meter label={t("plan.fiveHours")} of={name} pause={plan.five_hour_pause_percent} percent={plan.five_hour_used_percent} />
-      <Meter label={t("plan.week")} of={name} pause={plan.week_pause_percent} percent={plan.week_used_percent} />
+      {missing ? (
+        <span className="text-sidebar-muted-foreground text-xs">{missing}</span>
+      ) : (
+        <>
+          <Meter label={t("plan.fiveHours")} of={name} pause={plan.five_hour_pause_percent} percent={plan.five_hour_used_percent} />
+          <Meter label={t("plan.week")} of={name} pause={plan.week_pause_percent} percent={plan.week_used_percent} />
+        </>
+      )}
     </div>
   );
 }
@@ -67,7 +74,7 @@ export function SidebarFoot({ computers, plan, chatPlans = [], path }: { compute
       )}
       {plan && <PlanOf name={chatPlans.length ? t("plan.tasks") : undefined} plan={plan} />}
       {chatPlans.map((p) => (
-        <PlanOf key={p.account || ""} name={t("plan.chats")} plan={p} />
+        <PlanOf key={p.account || ""} missing={p.no_data ? t("plan.noData") : p.stale ? t("plan.old") : undefined} name={t("plan.chats")} plan={p} />
       ))}
       <a aria-current={path === "/settings" ? "page" : undefined} className={sidebarRow()} {...link("/settings")}>
         <Settings />

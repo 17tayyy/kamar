@@ -19,6 +19,8 @@ export interface Plan {
   five_hour_pause_percent?: number;
   week_pause_percent?: number;
   stale?: boolean;
+  // no_data says kamar could not read how much of it is used, so that its percents say nothing.
+  no_data?: boolean;
 }
 
 export interface Repo {
