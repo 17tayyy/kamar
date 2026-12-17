@@ -14,6 +14,7 @@ import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { ago } from "~/work/format";
 import { Advanced, Opt } from "./Opt";
+import { Places } from "./Places";
 import { onSettings } from "./save";
 
 // memoryOK says whether v is an amount of memory kamar takes, such as 10G or 512M: at least 512M.
@@ -237,7 +238,8 @@ function Connect() {
 }
 
 // Computers are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is always
-// on, or one of them, which runs them while it is on.
+// on, or one of them, which runs them while it is on. The card the desktop app has to run tasks on the computer it is on
+// is still in the web at /, which is the one that app opens.
 export function Computers({ s }: { s: Settings }) {
   const { data, error } = useData<Machine[]>("/machines");
   const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
@@ -277,6 +279,7 @@ export function Computers({ s }: { s: Settings }) {
         ))}
         <Connect />
       </Box>
+      <Places repos={s.repos} />
       <Advanced n={2}>
         <Opt k="ready_every">
           <Kept className="w-24" max={1440} min={1} onKeep={whole(1, 1440, (ready_every) => save({ ready_every }))} type="number" value={String(s.ready_every)} />
