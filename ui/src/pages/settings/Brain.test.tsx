@@ -177,6 +177,14 @@ test("the health says nothing of how sound the notes are before the check ever r
   expect(text()).toContain("–of its notes were checked");
 });
 
+test("the health says nothing of how sound the notes are when the brain has none, also once checked", async () => {
+  library = [{ ...another("archived-long-ago"), archived: true }];
+  await open("?view=health");
+  await wait(300);
+  expect(text()).toContain("–of its notes were checked");
+  expect(text()).not.toContain("NaN");
+});
+
 test("no page of the brain asks the user to review or approve anything", async () => {
   for (const view of ["", "?view=history", "?view=health", "?view=notes", "?view=notes&note=" + encodeURIComponent(path)]) {
     await open(view);

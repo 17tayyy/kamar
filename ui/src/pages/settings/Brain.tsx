@@ -375,7 +375,7 @@ function Health({ s }: { s: Settings }) {
         {error && !lib && <Failure>{t("common.error", { why: error })}</Failure>}
         {lib && (
           <div className="grid grid-cols-3 divide-x rounded-xl border bg-card max-sm:grid-cols-1 max-sm:divide-x-0 max-sm:divide-y">
-            <Figure n={checked ? Math.floor((sound / notes.length) * 100) + " %" : "–"}>{t("brain.sound")}</Figure>
+            <Figure n={checked && notes.length ? Math.floor((sound / notes.length) * 100) + " %" : "–"}>{t("brain.sound")}</Figure>
             <Figure n={notes.length}>{t("brain.notes")}</Figure>
             <Figure n={week?.fixed?.length ?? "…"}>{t("brain.fixedWeek")}</Figure>
           </div>
