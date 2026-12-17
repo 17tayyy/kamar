@@ -1,23 +1,24 @@
-import { FileQuestion, MessageCircle, PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lucide-react";
+import { PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
-import { stateText } from "./components/ChatList";
 import { CommandPalette } from "./components/CommandPalette";
 import { Button } from "./components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./components/ui/empty";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { api, ApiError, startLive, useConnected } from "./data/api";
+import type { Loaded } from "./data/live";
 import type { Chat } from "./data/types";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
+import { ChatPage } from "./pages/ChatPage";
+import { Message, NotFound } from "./pages/Message";
 import { Soon } from "./pages/Soon";
 import { ThemeChoice } from "./pages/ThemeChoice";
-import { link, navigate, usePath } from "./router";
+import { navigate, usePath } from "./router";
 import { sections } from "./sections";
 
-function Page({ path, chats }: { path: string; chats: Chat[] }) {
+function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
   const section = sections.find((s) => s.to === path);
   if (section) return <Soon icon={section.icon} text={t(`soon.${section.name}`)} title={t(`nav.${section.name}`)} today={section.today} />;
   if (path === "/chat") return <Soon icon={SquarePen} text={t("soon.newChat")} title={t("nav.newChat")} today="/chat" />;
@@ -27,38 +28,8 @@ function Page({ path, chats }: { path: string; chats: Chat[] }) {
         <ThemeChoice />
       </Soon>
     );
-  const id = /^\/chat\/([^/]+)$/.exec(path)?.[1];
-  if (id) {
-    const chat = chats.find((c) => encodeURIComponent(c.id) === id);
-    const says = chat && stateText(chat);
-    return (
-      <Soon icon={MessageCircle} text={t("soon.chat")} title={chat?.title || t("chats.untitled")} today={"/chat/" + id}>
-        {says && <span className="text-muted-foreground text-xs">{says}</span>}
-      </Soon>
-    );
-  }
-  return (
-    <Message icon={FileQuestion} text={t("page.notFoundText")} title={t("page.notFound")}>
-      <Button render={<a {...link("/")} />} variant="outline">
-        {t("page.home")}
-      </Button>
-    </Message>
-  );
-}
-
-function Message({ icon: Icon, title, text, children }: { icon: typeof Settings; title: string; text: string; children: React.ReactNode }) {
-  return (
-    <Empty className="h-full">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Icon />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{text}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>{children}</EmptyContent>
-    </Empty>
-  );
+  const chat = /^\/chat\/([^/]+)$/.exec(path)?.[1];
+  return chat ? <ChatPage chats={chats} id={chat} /> : <NotFound />;
 }
 
 function Shell() {
@@ -109,7 +80,7 @@ function Shell() {
             {t("live.off")}
           </p>
         )}
-        <Page chats={sidebar.chats.data || []} path={path} />
+        <Page chats={sidebar.chats} path={path} />
       </main>
       <CommandPalette chats={sidebar.chats.data || []} onOpenChange={setSearching} open={searching} />
     </div>

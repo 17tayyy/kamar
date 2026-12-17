@@ -6,6 +6,8 @@
 export interface Loaded<T = unknown> {
   data?: T;
   error?: string;
+  // status is the HTTP status of the error, when kamar answered one.
+  status?: number;
 }
 
 export interface LiveEvent {
@@ -102,7 +104,7 @@ export class Live {
       }
     } catch (e) {
       list.stale = true;
-      this.set(list, { data: list.state.data, error: (e as Error).message });
+      this.set(list, { data: list.state.data, error: (e as Error).message, status: (e as { status?: number }).status });
     }
     list.loading = false;
     if (list.stale) this.plan(path, list);
