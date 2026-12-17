@@ -347,9 +347,9 @@ function Health({ s }: { s: Settings }) {
   const { data: week } = useData<BrainWeek>("/wong/week", seldom);
   const [checking, setChecking] = useState(false);
   const notes = lib?.notes?.filter((n) => !n.archived) || [];
-  // Sound are the notes the check went through and found nothing in; with none checked yet there is nothing to say.
-  const sound = notes.filter((n) => n.status === "verified").length;
-  const checked = notes.some((n) => n.status);
+  // Sound are the notes the check found nothing in; before it ever ran there is nothing to say.
+  const sound = notes.filter((n) => !n.status || n.status === "verified").length;
+  const checked = !!up?.at;
   async function check() {
     setChecking(true);
     try {
