@@ -80,7 +80,7 @@ export function AppSidebar({ sidebar, path, onSearch, onFollow, className }: { s
           <ChatList chats={sidebar.chats} path={path} project={sidebar.project} repos={sidebar.repos} />
         </div>
       </ScrollArea>
-      <SidebarFoot computers={sidebar.computers} path={path} plan={sidebar.plan} />
+      <SidebarFoot chatPlans={sidebar.chatPlans} computers={sidebar.computers} path={path} plan={sidebar.plan} />
     </nav>
   );
 }

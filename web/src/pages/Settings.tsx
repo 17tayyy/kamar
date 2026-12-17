@@ -39,6 +39,7 @@ import { createContext, Fragment, useContext, useEffect, useState, type ReactNod
 import {
   api,
   useData,
+  type ChatAccount as ChatAccountData,
   type ChatSettings,
   type Device,
   type Guard,
@@ -60,6 +61,7 @@ import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
+import { ChatAccount } from "../components/ChatAccount";
 import { MachinePicker } from "../components/MachinePicker";
 import { contextMenu } from "../components/ContextMenu";
 import { Field, Section } from "../components/SetField";
@@ -1766,7 +1768,7 @@ function AutoMergeSection({ s }: { s: SettingsData }) {
 
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
-  const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
+  const { data: server } = useData<{ memory: MemoryState; chats?: ChatAccountData }>("/machines/server");
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 10 }}>
@@ -1775,6 +1777,16 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         </Opt>
         <TextOpt k="memory" now={s.memory || ""} placeholder="4G" mono ok={(v) => v === "" || memoryOK(v)} set={(v) => save("/settings", { memory: v }, t("settings.saved"))} />
         {server?.memory.problem && <MemoryProblem m={server.memory} who={t("mem.theServer")} />}
+        <TextOpt
+          k="chat.claude_config"
+          now={s.chat.claude_config || ""}
+          placeholder="~/.claude-chats"
+          mono
+          full
+          ok={(v) => v === "" || /^[~/]/.test(v)}
+          set={(v) => save("/settings", { chat: { ...s.chat, claude_config: v } }, t("settings.saved"))}
+        />
+        {server?.chats?.takes && <ChatAccount name="" who={t("mem.theServer")} a={server.chats} />}
       </div>
       {desktop && <ThisComputer machines={data} />}
       <div className="boxed">
@@ -1889,6 +1901,7 @@ function MachineRow({ m }: { m: Machine }) {
           {m.memory && " · " + (limit ? t("mem.limit", { limit }) : t("mem.none"))}
         </span>
         {m.memory?.problem && <MemoryProblem m={m.memory} who={m.name} />}
+        {runs && m.chats && <ChatAccount name={m.name} who={m.name} a={m.chats} online={m.online} />}
         {open && (
           <span className="machine-form">
             <label className="machine-field">

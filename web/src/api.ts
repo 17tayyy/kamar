@@ -268,6 +268,22 @@ export interface Machine {
   memory?: MemoryState;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
   settings?: { slots: number; memory: string };
+  // chats is the Claude account its conversations run with; an older kamar does not say.
+  chats?: ChatAccount;
+}
+
+// ChatAccount is the Claude account the conversations and Remote Control of a computer, or of kamar's server, run with:
+// named is the folder Settings name, and folder the one in use, none while it is that of the tasks. takes says kamar
+// there can be told to use or sign in to another.
+export interface ChatAccount {
+  named?: string;
+  folder?: string;
+  signed_in: boolean;
+  email?: string;
+  plan?: string;
+  problem?: string;
+  takes: boolean;
+  login?: { stage: "opening" | "code" | "checking" | "failed"; url?: string; error?: string };
 }
 
 // MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
@@ -857,6 +873,7 @@ export interface ChatSettings {
   idle: string;
   attach_mb: number;
   dictation: boolean;
+  claude_config: string;
   modes: string[];
 }
 

@@ -12,6 +12,8 @@ export interface Task {
 }
 
 export interface Plan {
+  // account is whose plan it is, told only while the chats have an account of their own.
+  account?: string;
   five_hour_used_percent: number;
   week_used_percent: number;
   five_hour_pause_percent?: number;
@@ -33,6 +35,8 @@ export interface Status {
   ended_last_day: Task[];
   proposals_waiting?: { id: string; items: { kind: string }[] }[];
   plan?: Plan;
+  // chat_plans are the plans of the accounts the chats run with, when they are not that of the tasks.
+  chat_plans?: Plan[];
   repos: Repo[];
 }
 

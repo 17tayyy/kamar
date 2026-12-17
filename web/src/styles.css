@@ -5037,7 +5037,7 @@ a.row.selected:hover {
 }
 
 .this-form {
-  padding: 0 14px 12px;
+  padding: 0 16px 12px;
 }
 
 .this-foot {
@@ -8936,6 +8936,42 @@ tr.ctx-on > td {
 
 .mem-problem .connect-command {
   margin-top: 4px;
+}
+
+.chat-account {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  white-space: normal;
+}
+
+.set-fields > .chat-account {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+
+.chat-account-line,
+.chat-account-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-account-now {
+  flex: 1;
+  min-width: 160px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.chat-account-steps {
+  margin-top: 4px;
+}
+
+.chat-account-steps .input {
+  flex: 1;
+  min-width: 160px;
 }
 
 .mem-detail {
