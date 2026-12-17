@@ -426,7 +426,8 @@ kamar up; restart the ones open now.
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
 (`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
 pull requests with their briefs, and what reached production. Build kamar with
-it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
+it inside with `make` (it needs Node and pnpm for `web/` and `ui/`). The interface that will
+replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
@@ -495,10 +496,19 @@ the files written last first; past that, and for binary files, only the name and
 
 You can also talk with Claude Code itself through kamar's API (`/api/chats`): your own Claude
 Code, with your settings, plugins and MCP servers, in your home folder or in one of kamar's
-repositories: its folder when it is one on that computer, or else a worktree of its own of
-kamar's clone, on the branch `kamar/chat-<id>` from the tip of the default branch. A conversation runs on one of your computers when one has a
-free slot, where it takes that slot, or else on the server, in up to `chat.server_slots` at once
-(2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
+repositories: its folder when it is one on that computer, or a worktree of its own when you ask
+for one (`worktree`, and `base` for a branch other than the default one), on the branch
+`kamar/chat-<id>`; a repository that is no folder there always gets one, of kamar's clone.
+Archiving the conversation takes its worktree away when it holds nothing that is only there, and
+otherwise leaves it and says what it holds. Each conversation says whether it is in a turn
+(`answering`), waits for you to answer a permission or a question (`waiting`), or neither (`idle`,
+or `closed`). What you say in the middle of a turn waits in its queue and goes when the turn ends,
+unless you take it out or send it at once, which stops the turn; when a turn fails or you stop it,
+the queue waits until you say something more. What you say while an archived conversation's
+worktree is taken away waits there too, for the moment that takes.
+
+A conversation runs on one of your computers when one has a free slot, where it takes that slot,
+or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
 options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
@@ -607,6 +617,7 @@ which is, one by one:
 go vet ./...
 go test ./...
 cd web && pnpm install --frozen-lockfile && pnpm run check
+cd ui && pnpm install --frozen-lockfile && pnpm check
 go run ./scripts/pluginversion origin/main
 ```
 
@@ -621,6 +632,13 @@ uncommitted and new files too. `make plugin-version` runs it alone, against `ori
 
 ```yaml
 - plugin= make plugin-version
+```
+
+`pnpm check` in `ui/`, the `ui` job, checks its types, its format and its tests; as a kamar gate,
+which runs only for what it covers:
+
+```yaml
+- ui[ui/**,NOTICE]=cd ui && pnpm install --frozen-lockfile && pnpm check
 ```
 
 On a push to `main`, once those pass, the `build` job runs `make server` with the version
@@ -672,4 +690,4 @@ Everything goes through an API, so the desktop app is one more client.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE).
+AGPL-3.0, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists what is adapted from others, with its license.

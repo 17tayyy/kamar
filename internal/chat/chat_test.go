@@ -40,7 +40,7 @@ func TestTheLinesOfClaudeCodeBecomeEvents(t *testing.T) {
 		{`{"type":"stream_event","event":{"type":"message_start"}}`, nil, nil},
 		{`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"Hi"},{"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"ls"}}]}}`,
 			[]string{Thinking, Text, ToolUse}, func(r Read) bool {
-				return r.Events[2].Tool == "Bash" && string(r.Events[2].Input) == `{"command":"ls"}`
+				return r.Events[2].Tool == "Bash" && r.Events[2].ToolKind == ToolExecutes && string(r.Events[2].Input) == `{"command":"ls"}`
 			}},
 		{`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-1","content":[{"type":"text","text":"a.txt"}],"is_error":true}]}}`,
 			[]string{ToolResult}, func(r Read) bool {
@@ -53,8 +53,19 @@ func TestTheLinesOfClaudeCodeBecomeEvents(t *testing.T) {
 		{`{"type":"control_response","response":{"subtype":"success","request_id":"i-1"}}`, nil, nil},
 		{`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"usage":{"input_tokens":1,"output_tokens":2}}`,
 			[]string{Cost, TurnEnd}, func(r Read) bool {
-				return r.Events[0].CostUSD == 0.5 && r.Events[0].Tokens.Output == 2 && r.Events[1].Subtype == "success"
+				return r.Events[0].CostUSD == 0.5 && r.Events[0].Tokens.Output == 2 && r.Events[1].Subtype == "success" && r.Events[1].Stop == StopEndTurn
 			}},
+		{`{"type":"result","subtype":"success","is_error":false,"stop_reason":"max_tokens"}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopMaxTokens }},
+		{`{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools"}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopCancelled }},
+		{`{"type":"result","subtype":"error_max_turns","is_error":true}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopMaxRequests }},
+		{`{"type":"result","subtype":"success","is_error":true,"result":"API error"}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopFailed && r.Events[1].Text == "API error" }},
+		{`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t-1","name":"mcp__tracker__search","input":{}}]}}`, []string{ToolUse},
+			func(r Read) bool { return r.Events[0].ToolKind == ToolOther }},
+		{`{"type":"kamar_worktree","worktree":{"dir":"/w","files":2}}`, nil, func(r Read) bool { return r.Worktree != nil && r.Worktree.Files == 2 }},
 		{`{"type":"system","subtype":"session_title","title":"Fix the login"}`, nil, func(r Read) bool { return r.Title == "Fix the login" }},
 		{`not json`, nil, nil},
 	} {
@@ -83,8 +94,11 @@ func TestWhatClaudeCodeAddsAsTheUsersIsNoNotice(t *testing.T) {
 	}
 	var notices []Event
 	var skill string
+	var stops []string
 	for _, e := range evs {
 		switch {
+		case e.Kind == TurnEnd:
+			stops = append(stops, e.Stop)
 		case e.Kind == Notice:
 			notices = append(notices, e)
 		case e.Kind == ToolUse && e.Tool == SkillTool:
@@ -96,6 +110,9 @@ func TestWhatClaudeCodeAddsAsTheUsersIsNoNotice(t *testing.T) {
 	}
 	if len(notices) != 1 || notices[0].Code != NoticeInterrupted {
 		t.Errorf("notices %+v, want only the interruption", notices)
+	}
+	if !slices.Equal(stops, []string{StopEndTurn, StopCancelled}) {
+		t.Errorf("the turns stopped by %v, want the first at its end and the second by the user", stops)
 	}
 	i := slices.IndexFunc(evs, func(e Event) bool { return e.Kind == ToolDetail })
 	if skill == "" || i < 0 || evs[i].ToolID != skill || !strings.Contains(evs[i].Text, "Base directory for this skill") ||

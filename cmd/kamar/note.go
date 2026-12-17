@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/remote"
 )
 
@@ -214,7 +215,7 @@ func newNoteWriteCmd(brainDir *string) *cobra.Command {
 			}
 			if stem, err := brain.Stem(name); err == nil && !distinct {
 				var same []string
-				for _, o := range g.Similar(graph.Note{Path: filepath.ToSlash(filepath.Join(folder, stem+".md")), Note: n}) {
+				for _, o := range memory.Similar(g, graph.Note{Path: filepath.ToSlash(filepath.Join(folder, stem+".md")), Note: n}) {
 					same = append(same, fmt.Sprintf("%s (%s)", o.Path, o.Description))
 				}
 				if len(same) > 0 {

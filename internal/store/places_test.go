@@ -289,7 +289,7 @@ func TestTasksOfBeforeKeepTheirComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, migrateTo(db, 50))
+	must(t, migrateTo(db, 51))
 	for _, q := range []string{
 		`INSERT INTO tasks (id, source, text, state, created_at, started_at, machine) VALUES ('a', '/s', 'x', 'waiting', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'desk')`,
 		`INSERT INTO tasks (id, source, text, state, created_at, machine) VALUES ('b', '/s', 'x', 'queued', '2026-01-01T00:00:00Z', 'desk')`,

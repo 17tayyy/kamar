@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Live } from "./live";
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+// kamar answers each path with what answers holds for it, and counts how many times it was asked.
+function kamar(answers: Record<string, unknown>) {
+  const asked: string[] = [];
+  const page = { hidden: false };
+  const live = new Live(
+    async (path) => {
+      asked.push(path);
+      const answer = answers[path];
+      if (answer instanceof Error) throw answer;
+      return structuredClone(answer);
+    },
+    () => page.hidden,
+  );
+  return { live, page, asked: (path: string) => asked.filter((p) => p === path).length };
+}
+
+test("a burst of changes asks for each list once per pace", async () => {
+  const { live, asked } = kamar({ "/status": { now: "1" }, "/guards": [] });
+  live.watch("/status", 2_000, () => {});
+  live.watch("/guards", 20_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect([asked("/status"), asked("/guards")]).toEqual([1, 1]);
+
+  for (let i = 0; i < 100; i++) {
+    live.take({ type: "changed" });
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(asked("/status")).toBe(6);
+  expect(asked("/guards")).toBe(1);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(asked("/guards")).toBe(2);
+  expect(asked("/status")).toBe(6);
+});
+
+test("what nothing shows is not asked for", async () => {
+  const { live, asked } = kamar({ "/chats": [] });
+  const stop = live.watch("/chats", 2_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  live.take({ type: "changed" });
+  stop();
+  live.take({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked("/chats")).toBe(1);
+  live.watch("/chats", 2_000, () => {});
+  expect(asked("/chats")).toBe(2);
+});
+
+test("a hidden page asks for nothing until it is seen again", async () => {
+  const { live, page, asked } = kamar({ "/status": {} });
+  live.watch("/status", 2_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  page.hidden = true;
+  live.take({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked("/status")).toBe(1);
+  page.hidden = false;
+  live.shown();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(asked("/status")).toBe(2);
+});
+
+test("an answer that says the same wakes nobody", async () => {
+  const answers: Record<string, unknown> = { "/status": { now: "10:00", running: [] } };
+  const { live } = kamar(answers);
+  const changed = vi.fn();
+  live.watch("/status", 2_000, changed);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(changed).toHaveBeenCalledTimes(1);
+
+  answers["/status"] = { now: "10:01", running: [] };
+  live.take({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(changed).toHaveBeenCalledTimes(1);
+
+  answers["/status"] = { now: "10:02", running: [{ id: "a" }] };
+  live.take({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(changed).toHaveBeenCalledTimes(2);
+});
+
+test("the tool a chat uses changes its row without a request", async () => {
+  const { live, asked } = kamar({
+    "/chats?limit=100": [
+      { id: "a", tool: "Read" },
+      { id: "b", tool: "" },
+    ],
+  });
+  live.watch("/chats?limit=100", 2_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  live.take({ type: "chat", data: { id: "a", tool: "Bash" } });
+  expect(live.get("/chats?limit=100").data).toEqual([
+    { id: "a", tool: "Bash" },
+    { id: "b", tool: "" },
+  ]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked("/chats?limit=100")).toBe(1);
+});
+
+test("a failure keeps what was shown, says why and tries again", async () => {
+  const answers: Record<string, unknown> = { "/status": { running: [] } };
+  const { live } = kamar(answers);
+  live.watch("/status", 2_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  answers["/status"] = new Error("down");
+  live.take({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(live.get("/status")).toEqual({ data: { running: [] }, error: "down" });
+  answers["/status"] = { running: [] };
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(live.get("/status")).toEqual({ data: { running: [] } });
+});
+
+test("after the events come back, every list is asked for at once", async () => {
+  const { live, asked } = kamar({ "/guards": [] });
+  live.watch("/guards", 20_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  live.changed(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(asked("/guards")).toBe(2);
+});

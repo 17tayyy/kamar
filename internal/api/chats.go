@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -223,23 +224,23 @@ func (s *Server) usingTool(id string, e chat.Event) {
 // chatItem is a conversation as the list shows it: with the tool it uses now, whether its last turn failed, and,
 // while it waits for the user, the first permission or question it waits on.
 type chatItem struct {
-	store.ClaudeChat
+	chatView
 	Tool   string      `json:"tool,omitempty"`
 	Failed bool        `json:"failed,omitempty"`
 	Asks   *chat.Event `json:"asks,omitempty"`
 }
 
 // failed says whether the latest end of a conversation's turn, its turn_end or a notice, says it went wrong: an error
-// of Claude Code's, or kamar cutting it; one the user stopped did not.
+// of Claude Code's, or kamar cutting it; one the user stopped did not, nor does a notice of something else.
 func failed(k store.ChatEvent) bool {
 	var e chat.Event
 	if json.Unmarshal(k.Data, &e) != nil {
 		return false
 	}
 	if e.Kind == chat.TurnEnd {
-		return e.IsError
+		return e.IsError && e.Stop != chat.StopCancelled
 	}
-	return e.Code != "" && e.Code != chat.NoticeInterrupted
+	return e.Code != "" && e.Code != chat.NoticeInterrupted && e.Code != chat.NoticeWorktreeKept
 }
 
 // addDelta shows a fragment of what a conversation's Claude Code writes, and keeps it in its draft.
@@ -267,26 +268,42 @@ func (s *Server) addDelta(id string, e chat.Event) {
 	s.feed(id).Publish(Event{Type: "event", Data: e})
 }
 
-// setChatState moves a conversation to state, and tells the apps when it was in another.
-func (s *Server) setChatState(id string, state store.ChatState) {
+// setChatState moves a conversation to state, and tells the apps when it was in another, which it says.
+func (s *Server) setChatState(id string, state store.ChatState) bool {
 	changed, err := s.Store.SetChatState(id, state)
 	if err != nil || !changed {
-		return
+		return false
 	}
 	s.chatChanged(id)
+	return true
 }
 
-// chatChanged tells the apps a conversation changed how it stands: its own stream, and /api/events as changed.
+// chatChanged tells the apps a conversation changed how it stands: its own stream, whole, and /api/events as changed,
+// with which it is and its state, for an app that shows every conversation to move that one alone.
 func (s *Server) chatChanged(id string) {
+	changed := Event{Type: "changed"}
 	if c, err := s.Store.GetChat(id); err == nil {
-		s.feed(id).Publish(Event{Type: "chat", Data: c})
+		s.feed(id).Publish(Event{Type: "chat", Data: s.viewChat(c)})
+		changed.Data = map[string]any{"chat": id, "state": c.State}
 	}
-	s.Hub.Publish(Event{Type: "changed"})
+	s.Hub.Publish(changed)
 }
 
 // chatLine takes a line of a conversation's Claude Code.
 func (s *Server) chatLine(id string, line []byte) {
 	r := s.readChatLine(id, line)
+	if r.Worktree != nil {
+		s.tidied(id, *r.Worktree)
+	}
+	if r.Tidied {
+		s.tidyEnded(id)
+	}
+	if r.Starts {
+		// One the user's message starts is answering already: this one Claude Code started by itself.
+		if by, err := s.Store.StartChatTurn(id); err == nil && by {
+			s.chatChanged(id)
+		}
+	}
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
@@ -312,9 +329,7 @@ func (s *Server) chatLine(id string, line []byte) {
 		case chat.Cost:
 			_ = s.Store.SetChatCost(id, e.CostUSD)
 		case chat.TurnEnd:
-			if c, err := s.Store.GetChat(id); err == nil && c.State != store.ChatClosed {
-				s.setChatState(id, store.ChatIdle)
-			}
+			s.turnEnded(id, e.Stop == chat.StopEndTurn)
 		}
 	}
 }
@@ -371,16 +386,18 @@ func (s *Server) chatEnded(id, why, failure string) {
 	if err != nil || c.State == store.ChatClosed {
 		return
 	}
-	if c.State == store.ChatAnswering || c.State == store.ChatWaiting || (why == chat.EndFailed && failure != "") {
+	if c.State.InTurn() || (why == chat.EndFailed && failure != "") {
 		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeEnded, Text: clip(failure, 4000)})
 	}
-	s.setChatState(id, store.ChatIdle)
+	if c.State.InTurn() {
+		s.turnEnded(id, false)
+	}
 	s.feed(id).Publish(Event{Type: "chat", Data: s.chatOrZero(id)})
 }
 
-func (s *Server) chatOrZero(id string) store.ClaudeChat {
+func (s *Server) chatOrZero(id string) chatView {
 	c, _ := s.Store.GetChat(id)
-	return c
+	return s.viewChat(c)
 }
 
 // serverRoom says why kamar's server cannot start one more conversation, if it cannot.
@@ -490,7 +507,8 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 	if c.Running {
 		return nil
 	}
-	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet()}
+	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
+		Worktree: c.Worktree, Base: c.Base}
 	if c.Machine == "" {
 		if err := s.serverRoom(); err != nil {
 			return err
@@ -548,27 +566,54 @@ func (s *Server) writeChat(c store.ClaudeChat, line []byte) error {
 var errChatClosed = errors.New("this conversation is closed")
 
 // sayToChat has a conversation's Claude Code read what the user says, with the files attached to it, starting it
-// again when it stopped.
+// again when it stopped; in the middle of a turn, once the turn ends, and while its worktree is tidied, which may end
+// its Claude Code, once that is over.
 func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.Attachment) error {
+	defer s.lockChat(id)()
 	c, err := s.Store.GetChat(id)
 	if err != nil {
 		return err
 	}
-	if c.State == store.ChatClosed {
+	m := chat.Message{Text: text, Files: files}
+	switch {
+	case c.State == store.ChatClosed:
 		return errChatClosed
+	case c.State.InTurn():
+		return s.queueChat(c, m)
+	case s.tidying(c):
+		if err := s.chatRoom(c); err != nil {
+			return err
+		}
+		return s.queueChat(c, m)
 	}
+	if c, err = s.readyChat(ctx, c); err != nil {
+		return err
+	}
+	return s.tellChat(c, m)
+}
+
+// readyChat has a conversation's Claude Code run, for a new turn, and returns the conversation as it is then.
+func (s *Server) readyChat(ctx context.Context, c store.ClaudeChat) (store.ClaudeChat, error) {
 	if err := s.startChat(ctx, c); err != nil {
-		return err
+		return c, err
 	}
-	if c, err = s.Store.GetChat(id); err != nil {
-		return err
+	c, err := s.Store.GetChat(c.ID)
+	if err != nil {
+		return c, err
 	}
 	// A new turn on the held server would grow what an update of kamar waits for; one in a turn already goes on.
 	if h := s.chatHost(); c.Machine == "" && h != nil && !h.InTurn(c.ID) {
 		if held, _, why, err := s.Store.ServerHeld(); err == nil && held {
-			return errNoRoom{"kamar's server takes no new message in its conversations now: " + why}
+			return c, errNoRoom{"kamar's server takes no new message in its conversations now: " + why}
 		}
 	}
+	return c, nil
+}
+
+// tellChat starts a turn of a conversation whose Claude Code runs with what the user says, after which the messages in
+// its queue go on. The caller holds the conversation's lock.
+func (s *Server) tellChat(c store.ClaudeChat, m chat.Message) error {
+	id, text, files := c.ID, m.Text, m.Files
 	kept, err := s.keepFiles(id, files)
 	if err != nil {
 		return err
@@ -578,12 +623,16 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 	} else if len(files) > 0 {
 		_ = s.Store.SetChatTitle(id, clip(files[0].Name, 80), false)
 	}
+	if c.QueueHeld {
+		_ = s.Store.HoldChatQueue(id, false)
+	}
 	s.addChatEvent(id, chat.Event{Kind: chat.User, Text: text, Files: kept})
-	s.setChatState(id, store.ChatAnswering)
+	if !s.setChatState(id, store.ChatAnswering) {
+		s.chatChanged(id)
+	}
 	if len(files) == 0 {
 		return s.writeChat(c, agent.UserLine(text))
 	}
-	m := chat.Message{Text: text, Files: files}
 	if c.Machine == "" {
 		h := s.chatHost()
 		if h == nil {
@@ -591,10 +640,7 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 		}
 		return h.Say(c.ID, m)
 	}
-	s.mu.Lock()
-	takes := s.chatFiles[c.Device]
-	s.mu.Unlock()
-	if !takes {
+	if !s.deviceTakes(c.Device, "say") {
 		// A kamar worker from before files were attached would drop the message: Claude gets its text, and is told
 		// what did not come.
 		var names []string
@@ -617,6 +663,13 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 	return nil
 }
 
+// deviceTakes says whether the kamar worker of the paired device said it takes what, such as say.
+func (s *Server) deviceTakes(device, what string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.chatTakes[device], what)
+}
+
 // chatFail answers a request about conversations with what went wrong.
 func chatFail(w http.ResponseWriter, err error) {
 	var room errNoRoom
@@ -625,6 +678,10 @@ func chatFail(w http.ResponseWriter, err error) {
 		reply(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "no_room"})
 	case errors.Is(err, store.ErrNoChat):
 		fail(w, http.StatusNotFound, err)
+	case errors.Is(err, chat.ErrNoBranch):
+		reply(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "no_branch"})
+	case errors.Is(err, store.ErrNotQueued):
+		reply(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "not_queued"})
 	case errors.Is(err, errChatClosed):
 		reply(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "closed"})
 	case errors.Is(err, chat.ErrNotRunning), errors.Is(err, agent.ErrChatEnded):
@@ -665,10 +722,15 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	queues, err := s.Store.ChatQueues()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	s.drafts.mu.Lock()
 	out := make([]chatItem, len(cs))
 	for i, c := range cs {
-		out[i] = chatItem{ClaudeChat: c, Tool: s.toolNow(c.ID)}
+		out[i] = chatItem{chatView: viewWith(c, queues[c.ID]), Tool: s.toolNow(c.ID)}
 		if end, ok := ends[c.ID]; ok && c.State != store.ChatAnswering && c.State != store.ChatWaiting {
 			out[i].Failed = failed(end)
 		}
@@ -704,7 +766,8 @@ func (s *Server) chatRepo(name string) (string, error) {
 
 // createChat starts a conversation with Claude Code: where the user says or wherever there is room, in one of
 // kamar's repositories or the home folder, with the model and permission mode chosen, and with the first message
-// when it comes with one.
+// when it comes with one. On a repository it works in a worktree of its own when the user asks for it, from the base
+// they say, and always when the repository is no folder of theirs but kamar's clone, which the tasks share.
 func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Where      string            `json:"where"`
@@ -713,9 +776,16 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		Permission string            `json:"permission"`
 		Text       string            `json:"text"`
 		Files      []chat.Attachment `json:"files"`
+		Provider   string            `json:"provider"`
+		Worktree   bool              `json:"worktree"`
+		Base       string            `json:"base"`
 	}
 	if err := s.readSaid(w, r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if in.Provider != "" && in.Provider != store.DefaultProvider {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s", in.Provider, store.DefaultProvider))
 		return
 	}
 	if err := s.checkFiles(in.Files); err != nil {
@@ -723,6 +793,19 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source, err := s.chatRepo(in.Repo)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	folder, base := filepath.IsAbs(source), strings.TrimSpace(in.Base)
+	switch {
+	case in.Worktree && source == "":
+		err = errors.New("a worktree is of a repository: say which in repo")
+	case base != "" && (source == "" || (folder && !in.Worktree)):
+		err = errors.New("base is the branch a worktree starts from: ask for one with worktree")
+	case strings.HasPrefix(base, "-") || strings.ContainsAny(base, " ~^:?*[\\\t\n") || strings.Contains(base, ".."):
+		err = fmt.Errorf("%q is no name of a branch", base)
+	}
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -745,14 +828,20 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if m.Device != "" && ((folder && in.Worktree) || base != "") && !s.deviceTakes(m.Device, "worktree") {
+		// A kamar worker from before would start it in the repository's own folder, or from another branch.
+		reply(w, http.StatusConflict, map[string]string{"code": "old_worker",
+			"error": fmt.Sprintf("%s cannot give a conversation a worktree like that: update kamar there", m.Name)})
+		return
+	}
 	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80),
-		Permission: mode})
+		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := s.startChat(r.Context(), c); err != nil {
-		_ = s.Store.RemoveChat(c.ID)
+		s.forgetChat(c)
 		chatFail(w, err)
 		return
 	}
@@ -763,8 +852,17 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c, _ = s.Store.GetChat(c.ID)
-	reply(w, http.StatusCreated, c)
+	reply(w, http.StatusCreated, s.chatOrZero(c.ID))
+}
+
+// forgetChat forgets a new conversation that could not start, with the worktree made for it on kamar's server.
+func (s *Server) forgetChat(c store.ClaudeChat) {
+	if h := s.chatHost(); c.Machine == "" && h != nil {
+		if err := h.End(c.ID, c.Repo); err != nil {
+			log.Printf("conversation %s: removing its worktree: %v", c.ID, err)
+		}
+	}
+	_ = s.Store.RemoveChat(c.ID)
 }
 
 // chatEvents are a conversation's events after seq, as the apps show them.
@@ -797,7 +895,7 @@ func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"chat": c, "events": events})
+	reply(w, http.StatusOK, map[string]any{"chat": s.viewChat(c), "events": events})
 }
 
 func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
@@ -824,15 +922,20 @@ func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusAccepted, s.chatOrZero(r.PathValue("id")))
 }
 
-// interruptChat has a conversation's Claude Code stop the turn it is in.
+// interruptChat has a conversation's Claude Code stop the turn it is in, and its queue wait, also the messages the user
+// had asked to send now.
 func (s *Server) interruptChat(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
 		chatFail(w, err)
 		return
 	}
-	if !c.Running || (c.State != store.ChatAnswering && c.State != store.ChatWaiting) {
+	if !c.Running || !c.State.InTurn() {
 		reply(w, http.StatusOK, map[string]any{"interrupted": false})
+		return
+	}
+	if err := s.Store.UnsetQueuedNow(c.ID); err != nil {
+		chatFail(w, err)
 		return
 	}
 	if err := s.writeChat(c, agent.InterruptLine("kamar-"+randomID())); err != nil {
@@ -975,11 +1078,13 @@ func answersTo(p agent.PermissionAsked, given map[string]string) (map[string]str
 
 // closeChat ends a conversation: its Claude Code stops, and it takes no more messages.
 func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
+	defer s.lockChat(r.PathValue("id"))()
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
 		chatFail(w, err)
 		return
 	}
+	_ = s.Store.DropChatQueue(c.ID)
 	if c.State != store.ChatClosed {
 		s.setChatState(c.ID, store.ChatClosed)
 	}
@@ -1035,7 +1140,8 @@ func (s *Server) pinChat(w http.ResponseWriter, r *http.Request) {
 }
 
 // archiveChat takes a conversation out of the list, kept whole for the list of archived ones, or puts it back. It does
-// not stop its Claude Code: closing does.
+// not stop its Claude Code, as closing does, unless its worktree goes: one that holds nothing of the user's goes, and
+// comes back with the next message, and one that does stays, and the conversation says what it holds.
 func (s *Server) archiveChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Archived bool `json:"archived"`
@@ -1044,7 +1150,27 @@ func (s *Server) archiveChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.changeChat(w, r.PathValue("id"), func(id string) error { return s.Store.SetChatArchived(id, in.Archived) })
+	s.changeChat(w, r.PathValue("id"), func(id string) error {
+		if err := s.Store.SetChatArchived(id, in.Archived); err != nil || in.Archived {
+			return err
+		}
+		if err := s.dropTidy(id); err != nil {
+			return err
+		}
+		return s.Store.SetChatWorktreeLeft(id, nil)
+	})
+	id := r.PathValue("id")
+	turn := s.chatTurn(id)
+	if turn.TryLock() {
+		defer turn.Unlock()
+		s.tidyChat(id)
+		return
+	}
+	// Somebody starts or ends a turn there, which may take long: the answer does not wait for it.
+	go func() {
+		defer s.lockChat(id)()
+		s.tidyChat(id)
+	}()
 }
 
 // changeChat makes a change to how the list shows a conversation and tells the apps.
@@ -1078,17 +1204,23 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	n, err := s.Store.AddChat(store.ClaudeChat{Title: c.Title, Repo: c.Repo, Model: c.Model, Permission: c.Permission, Follows: c.ID})
+	n, err := s.Store.AddChat(store.ClaudeChat{Title: c.Title, Repo: c.Repo, Model: c.Model, Permission: c.Permission, Follows: c.ID,
+		Provider: c.Provider, Worktree: c.Worktree, Base: c.Base})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := s.startChat(r.Context(), n); err != nil {
-		_ = s.Store.RemoveChat(n.ID)
+		s.forgetChat(n)
 		chatFail(w, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	// What waited in its queue goes on in the new one, held until Claude reads where it stands.
+	_ = s.Store.HoldChatQueue(n.ID, true)
+	if err := s.Store.MoveChatQueue(c.ID, n.ID); err == nil {
+		s.chatChanged(c.ID)
+	}
 	if err := s.sayToChat(r.Context(), n.ID, summarize(c, events), nil); err != nil {
 		chatFail(w, err)
 		return
@@ -1162,7 +1294,7 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 		return err == nil
 	}
-	if !send(Event{Type: "chat", Data: c}) {
+	if !send(Event{Type: "chat", Data: s.viewChat(c)}) {
 		return
 	}
 	last, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
@@ -1242,10 +1374,10 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	if s.chatFiles == nil {
-		s.chatFiles = map[string]bool{}
+	if s.chatTakes == nil {
+		s.chatTakes = map[string][]string{}
 	}
-	s.chatFiles[d.ID] = slices.Contains(in.Takes, "say")
+	s.chatTakes[d.ID] = in.Takes
 	s.mu.Unlock()
 	thought, err := s.Store.RunningChats(d.ID)
 	if err != nil {
@@ -1281,10 +1413,15 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		}
 		strays = append(strays, store.ChatCommand{Chat: id, Kind: "close", Data: data})
 	}
+	// A kamar worker from before worktrees would drop the order to tidy one: it waits for the computer to update kamar.
+	var later []string
+	if !slices.Contains(in.Takes, "worktree") {
+		later = append(later, "tidy")
+	}
 	deadline := time.Now().Add(time.Duration(min(max(in.Wait, 0), 25)) * time.Second)
 	for {
 		woken := s.workerWoken(d.ID)
-		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes)
+		cmds, err := s.Store.TakeChatCommands(d.ID, chatPollBytes, later...)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
@@ -1367,7 +1504,8 @@ func (s *Server) workChatEnded(w http.ResponseWriter, r *http.Request) {
 }
 
 // settleChats readies the conversations of kamar's server as it starts: none runs, since their Claude Code ended
-// with the kamar serve before, and one cut in the middle of a turn says so.
+// with the kamar serve before, and one cut in the middle of a turn says so. The worktrees of those archived that it had
+// yet to tidy it tidies now.
 func (s *Server) settleChats() {
 	cs, err := s.Store.RunningChats("")
 	if err != nil {
@@ -1375,16 +1513,18 @@ func (s *Server) settleChats() {
 	}
 	for _, c := range cs {
 		_ = s.Store.SetChatRunning(c.ID, false)
-		if c.State == store.ChatAnswering || c.State == store.ChatWaiting {
+		if c.State.InTurn() {
+			_ = s.Store.HoldChatQueue(c.ID, true)
 			s.addChatEvent(c.ID, chat.Event{Kind: chat.Notice, Code: chat.NoticeRestarted})
 			s.setChatState(c.ID, store.ChatIdle)
 		}
 	}
+	go s.tidyLeft()
 }
 
 // watchChats looks every so often at the conversations that run on the user's computers: one whose computer went
 // off is left to read only, to go on on kamar's server, and one its computer did not start in time waits for the
-// user again.
+// user again. It also sends what waits in the queues for a place to run.
 func (s *Server) watchChats(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -1395,6 +1535,7 @@ func (s *Server) watchChats(ctx context.Context, every time.Duration) {
 		case <-tick.C:
 		}
 		s.checkChats(time.Now())
+		go s.goOnWithQueues()
 	}
 }
 
@@ -1418,7 +1559,7 @@ func (s *Server) checkChats(now time.Time) {
 			_ = s.Store.DropChatCommands(c.ID)
 			_ = s.Store.SetChatRunning(c.ID, false)
 			s.addChatEvent(c.ID, chat.Event{Kind: chat.Notice, Code: chat.NoticeNotStarted, Text: c.Machine + " did not start it"})
-			s.setChatState(c.ID, store.ChatIdle)
+			s.turnEnded(c.ID, false)
 		}
 	}
 }

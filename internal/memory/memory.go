@@ -340,7 +340,7 @@ func (b Brain) vet(shelf string, content []byte) (*Snapshot, string, []byte, []s
 	if err := sn.guard(Agent, n, p, nil); err != nil {
 		var similar []string
 		if errors.Is(err, ErrSimilar) {
-			for _, o := range sn.Graph().Similar(graph.Note{Path: p, Note: n}) {
+			for _, o := range Similar(sn.Graph(), graph.Note{Path: p, Note: n}) {
 				similar = append(similar, o.Path)
 			}
 		}

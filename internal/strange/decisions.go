@@ -10,6 +10,7 @@ import (
 
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/note"
+	"github.com/17tayyy/wong/memory/search"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -110,7 +111,7 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 }
 
 // newDecision is the item that writes what the user decided as a note: over the note the question cited when it goes
-// against it, or as a new note named after what the decision is about.
+// against it, or as a new note named after what the decision is about, or over the one the shelf has of that name.
 func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.Item, error) {
 	if d.Contradicts() {
 		return s.overturnDecision(d, es)
@@ -157,6 +158,16 @@ func (s *Strange) newDecision(ctx context.Context, d Decided, es bool) (store.It
 	folder, _ := wongmemory.Folder(shelf)
 	if f, err := s.Store.BrainFile(folder + "/" + stem + ".md"); err == nil {
 		it.Path, it.Sha = f.Path, f.Sha
+		return it, nil
+	}
+	broken := brokenName(d.subject())
+	if f, err := s.Store.BrainFile(folder + "/" + broken + ".md"); err == nil {
+		// The note keeps its name until the rename, which changes it with the file's and the links to it.
+		l.Name = broken
+		if _, content, err = l.Note(shelf); err != nil {
+			return store.Item{}, err
+		}
+		it.Path, it.Sha, it.Note, it.Rename = f.Path, f.Sha, string(content), stem
 	}
 	return it, nil
 }
@@ -271,9 +282,14 @@ func (s *Strange) confirmDecision(d Decided, es bool) (store.Item, error) {
 	return store.Item{Kind: store.ItemNote, Shelf: shelf, Path: f.Path, Sha: f.Sha, Note: string(content), Task: n.Name + ": " + n.Description}, nil
 }
 
-// noteName is a note's name from what it decided: its first words, as a file name.
-func noteName(text string) string {
-	words := strings.FieldsFunc(strings.ToLower(firstLine(text)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+// noteName is a note's name from what it decided: its first words without accents, as a file name.
+func noteName(text string) string { return firstWords(search.Fold(firstLine(text))) }
+
+// brokenName is the name noteName gave when it broke words at their accents, as notes of the brain still have.
+func brokenName(text string) string { return firstWords(strings.ToLower(firstLine(text))) }
+
+func firstWords(text string) string {
+	words := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	name := ""
 	for _, w := range words {
 		next := strings.Trim(name+"-"+w, "-")
