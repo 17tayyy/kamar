@@ -426,7 +426,7 @@ kamar up; restart the ones open now.
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
 (`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
 pull requests with their briefs, and what reached production. Build kamar with
-it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
+it inside with `make` (it needs Node and pnpm for `web/` and `ui/`), and open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
@@ -599,6 +599,7 @@ which is, one by one:
 go vet ./...
 go test ./...
 cd web && pnpm install --frozen-lockfile && pnpm run check
+cd ui && pnpm install --frozen-lockfile && pnpm check
 go run ./scripts/pluginversion origin/main
 ```
 

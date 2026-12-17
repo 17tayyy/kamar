@@ -1,0 +1,54 @@
+import { useSyncExternalStore } from "react";
+
+const listeners = new Set<() => void>();
+// unsaved holds what the browser could not keep, until the page reloads.
+const unsaved = new Map<string, string>();
+
+window.addEventListener("storage", () => listeners.forEach((l) => l()));
+
+function read(key: string): string {
+  const kept = unsaved.get(key);
+  if (kept !== undefined) return kept;
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function store(key: string, value: string) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+    unsaved.delete(key);
+  } catch {
+    unsaved.set(key, value);
+  }
+  listeners.forEach((l) => l());
+}
+
+// useStored is a choice of the user's this device remembers, empty until they make it.
+export function useStored(key: string): string {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => read(key),
+  );
+}
+
+// The web at / keeps the project under the same key, so both show the same one.
+export const projectKey = "kamar.project";
+export const chatsViewKey = "kamar.chats.view";
+export const chatsFoldedKey = "kamar.chats.folded";
+
+// names reads a stored list of names.
+export function names(value: string): string[] {
+  try {
+    const list: unknown = JSON.parse(value || "[]");
+    return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}

@@ -1,0 +1,28 @@
+kamar
+Licensed under the GNU Affero General Public License v3.0; see LICENSE.
+
+This repository includes work adapted from others, listed here with its license.
+
+T3 Code
+  https://github.com/pingdotgg/t3code, at commit 9a20dd5e5
+  Copyright (c) 2026 T3 Tools Inc.
+  MIT License; see third_party/t3code/LICENSE.
+
+Each file below was adapted from T3 Code and says so on its first line. The primitives keep only the variants kamar
+uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with kamar's black and white main button.
+
+  ui/src/index.css                         the theme's tokens, and the glass surfaces of menus and dialogs
+  ui/src/lib/utils.ts                      how class names are merged
+  ui/src/lib/shortcuts.ts                  keyboard shortcuts where the last one bound wins, and their labels
+  ui/src/components/CommandPalette.tsx     the command palette
+  ui/src/components/ui/button.tsx          and the other primitives of apps/web/src/components/ui:
+  ui/src/components/ui/collapsible.tsx
+  ui/src/components/ui/command.tsx
+  ui/src/components/ui/dialog-styles.ts
+  ui/src/components/ui/empty.tsx
+  ui/src/components/ui/kbd.tsx
+  ui/src/components/ui/menu.tsx
+  ui/src/components/ui/scroll-area.tsx
+  ui/src/components/ui/sidebar.tsx
+  ui/src/components/ui/skeleton.tsx
+  ui/src/components/ui/tooltip.tsx
