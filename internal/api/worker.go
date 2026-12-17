@@ -34,6 +34,18 @@ import (
 // machineName is what a computer may call itself.
 var machineName = regexp.MustCompile(`^[\pL\pN][\pL\pN ._-]{0,39}$`)
 
+// checkMachineName says why a computer cannot be called name, if it cannot: "server" and "any" say where a task runs
+// when it is not on one of the user's computers by its name.
+func checkMachineName(name string) error {
+	if !machineName.MatchString(name) {
+		return errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40")
+	}
+	if strings.EqualFold(name, store.AnyMachine) || strings.EqualFold(name, store.ServerMachine) {
+		return fmt.Errorf("a computer cannot be called %q, which tells tasks where to run: name it otherwise", name)
+	}
+	return nil
+}
+
 // stepName is what a run of a task may be called in its logs, such as implement-1 or review-2.
 var stepName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
@@ -173,12 +185,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if !machineName.MatchString(in.Machine) {
-		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
-		return
-	}
-	if strings.EqualFold(in.Machine, store.AnyMachine) || strings.EqualFold(in.Machine, store.ServerMachine) {
-		fail(w, http.StatusBadRequest, fmt.Errorf("a computer cannot be called %q, which tells tasks where to run: name it otherwise", in.Machine))
+	if err := checkMachineName(in.Machine); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	in.Slots = min(max(in.Slots, 0), 32)
@@ -989,8 +997,8 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if !machineName.MatchString(in.Name) {
-		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
+	if err := checkMachineName(in.Name); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	worker, token, err := s.Store.AddDevice(in.Name + " (worker)")

@@ -326,7 +326,9 @@ func (s *Store) ChangeMachine(id, machine string) (stopping bool, err error) {
 	next := MachineKey(machine)
 	switch state {
 	case Backlog, Queued:
-		_, err = tx.Exec(`UPDATE tasks SET machine = ?, placed = 1, next_machine = '', moved_at = ? WHERE id = ?`, machine, at, id)
+		// One that waited for its computer to answer again no longer does.
+		_, err = tx.Exec(`UPDATE tasks SET machine = ?, placed = 1, next_machine = '', moved_at = ?,
+			reply = CASE WHEN reply = ? AND ran_on != ? THEN ? ELSE reply END WHERE id = ?`, machine, at, ComputerBack, next, MovedOn, id)
 	case Running:
 		switch {
 		case stop != "" && !moving:

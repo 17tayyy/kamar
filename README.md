@@ -467,7 +467,15 @@ server keeps everything in sync and runs the rest. On each, `kamar worker connec
 https://kamar.example.com` asks to be paired, which you approve on the server with `kamar pair`,
 and `kamar worker` runs the tasks meant for that computer. Each task says where it runs, the
 server or one of your computers, and waits for that computer while it is off; Settings says
-where new tasks go. A computer runs the setup and the checks of one task at a time, and gives
+where new tasks go. You change it at any moment, on the task's page, with a right click on it in
+Tasks or with `set_machine`: a task that runs stops and goes back to the queue there, and one that
+waits has its next round there. On another computer a new agent goes on from the task's published
+branch, or from the beginning when nothing of it is published. A task can also be for any computer:
+the first in the order of Settings, Computers that is on, has a free slot and takes its repository
+runs it, and the task is that computer's from then on. Each computer takes every repository until
+you say which there; none runs tasks of one it does not take, and a new task whose computer in
+Settings does not take its repository is for any of them. Kamar's server takes tasks for any
+computer once you choose its repositories, or when you have no other. A computer runs the setup and the checks of one task at a time, and gives
 each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
 user slice. What goes over it dies, and kamar, out of the slice, goes on. Settings, Computers
