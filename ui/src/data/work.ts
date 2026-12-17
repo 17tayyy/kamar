@@ -223,6 +223,8 @@ export interface Place {
   repos: string[] | null;
   names: string[] | null;
   any: boolean;
+  // stays says its kamar is too old to go on with a task another computer worked on.
+  stays?: boolean;
 }
 
 // Outlook is where a task of the backlog stands to start: on which computer, "" for the server, and whether it

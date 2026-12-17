@@ -13,12 +13,14 @@ import (
 
 // placeView is kamar's server, "server", or one of the user's computers as the apps show where tasks may run, in the
 // order they take those of any computer: the repositories whose tasks it takes, null for every one, by their sources
-// and by the names the apps show, and whether it takes the tasks of any computer too.
+// and by the names the apps show, whether it takes the tasks of any computer too, and whether its kamar is too old to go
+// on with one another computer worked on.
 type placeView struct {
 	Name  string   `json:"name"`
 	Repos []string `json:"repos"`
 	Names []string `json:"names"`
 	Any   bool     `json:"any"`
+	Stays bool     `json:"stays,omitempty"`
 }
 
 func (s *Server) places(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +31,7 @@ func (s *Server) places(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []placeView{}
 	for _, p := range places {
-		v := placeView{Name: p.Name, Repos: p.Repos, Any: p.AnyToo}
+		v := placeView{Name: p.Name, Repos: p.Repos, Any: p.AnyToo, Stays: p.Stays}
 		for _, source := range p.Repos {
 			v.Names = append(v.Names, repoName(r.Context(), source))
 		}

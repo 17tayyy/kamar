@@ -44,6 +44,12 @@ func TestTheAppsChangeWhatEachComputerTakesAndTheirOrder(t *testing.T) {
 		places[0].Name != "laptop" || places[1].Name != "server" {
 		t.Errorf("in another order = %d %+v", code, places)
 	}
+	if err := st.SetFlag(store.StaysWorker("laptop"), "v1.40.0"); err != nil {
+		t.Fatal(err)
+	}
+	if code := ask("GET", "/api/machines/places", "", reset(&places)); code != http.StatusOK || !places[0].Stays || places[1].Stays || places[2].Stays {
+		t.Errorf("with an old kamar on laptop = %d %+v", code, places)
+	}
 	if code := ask("POST", "/api/machines/repos", `{"name":"laptop","repos":["/code/api"]}`, reset(&places)); code != http.StatusOK ||
 		!slices.Equal(places[0].Repos, []string{"/code/api"}) || len(places[0].Names) != 1 {
 		t.Errorf("with a repository = %d %+v", code, places)

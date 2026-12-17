@@ -431,6 +431,21 @@ test("where a task runs is changed from its page, at once, and it says what that
   expect(document.body.textContent).toContain("desk · stopping, to go on on laptop");
 });
 
+test("a task another computer worked on says it waits for its new one to update kamar", async () => {
+  let line = task("w1", "queued", { asked: "Task w1", machine: "laptop", placed: true, worked_on: "desk" });
+  answers = (path) => {
+    if (path === "/tasks/w1") return line;
+    if (path === "/machines") return ["desk", "laptop"].map((name) => ({ name, slots: 1, online: true, running: 0, waiting: 0 }));
+    if (path === "/machines/places") return ["desk", "laptop"].map((name) => ({ name, repos: null, names: null, any: true, stays: name === "laptop" }));
+    return work(path);
+  };
+  await show(<pages.TaskPage id="w1" />);
+  expect(document.body.textContent).toContain("waits until kamar is updated on laptop");
+  line = task("w1", "queued", { asked: "Task w1", machine: "laptop", placed: true });
+  await again();
+  expect(document.body.textContent).not.toContain("waits until kamar is updated");
+});
+
 test("a task any computer may run is not shown as a computer's", async () => {
   localStorage.setItem("kamar.tasks.view", "list");
   answers = (path) => (path.includes("state=active") ? [task("a1", "queued", { machine: "any", placed: true })] : work(path));

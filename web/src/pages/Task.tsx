@@ -1362,7 +1362,8 @@ function Where({ task }: { task: TaskView }) {
   const { data: places } = useData<Place[]>("/machines/places");
   const machine = task.machine || "";
   const m = machines?.find((x) => x.name === machine);
-  const names = places?.find((p) => p.name === (machine || "server"))?.names;
+  const place = places?.find((p) => p.name === (machine || "server"));
+  const names = place?.names;
   const waits =
     task.state !== "queued"
       ? ""
@@ -1372,7 +1373,9 @@ function Where({ task }: { task: TaskView }) {
           ? t("where.notItsRepo", { name: placeName(machine) })
           : m && !m.online
             ? t("where.waitingFor", { name: machine })
-            : "";
+            : place?.stays && task.worked_on && task.worked_on !== machine
+              ? t("where.tooOld", { name: machine })
+              : "";
   const next = task.next_machine && t(task.moving ? "where.moving" : "where.next", { name: placeName(task.next_machine) });
   return (
     <span className="inline tk-place">

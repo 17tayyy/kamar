@@ -286,6 +286,8 @@ export interface Place {
   repos: string[] | null;
   names: string[] | null;
   any: boolean;
+  // stays says its kamar is too old to go on with a task another computer worked on.
+  stays?: boolean;
 }
 
 // MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
