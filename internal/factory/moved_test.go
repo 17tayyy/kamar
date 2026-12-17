@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -140,6 +141,94 @@ func TestATaskThatCouldNotStartWhereItMovedStartsThereOnceItCan(t *testing.T) {
 			}
 			if args := fk.get(t, "args-4"); !strings.Contains(args, "--resume") {
 				t.Errorf("it does not go on in its session: %s", args)
+			}
+		})
+	}
+}
+
+func TestATaskBackBeforeAnAgentStartedElsewhereGoesOnWhereItWas(t *testing.T) {
+	signedOut := func(r Report) Report {
+		r.Why = agent.ErrSignedOut.Error()
+		r.Rounds = append(slices.Clone(r.Rounds), Round{Number: 2, Machine: "laptop", Told: r.NewAgent.told(), Agent: agent.Result{SessionID: "nothing", Text: "Please log in."}})
+		return r
+	}
+	for _, c := range []struct {
+		name            string
+		published, gone bool
+		failed          func(Report) Report
+		shelf           bool
+	}{
+		{name: "its setup failed"},
+		{name: "its setup failed, published", published: true},
+		{name: "Claude Code was signed out", failed: signedOut},
+		{name: "its folder is gone", gone: true},
+		{name: "through a third computer", failed: signedOut, shelf: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nOne line or many?`)
+			desk := fk.factory(t, false)
+			task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+			r, err := desk.Run(context.Background(), task)
+			if err != nil || r.Question == "" {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if c.published {
+				git(t, r.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r.Worktree.Branch)
+				git(t, r.Worktree.Dir, "commit", "--quiet", "--allow-empty", "-m", "not published")
+			}
+			had := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+
+			told := []string{"Many lines."}
+			task.ID, task.Moved, task.Prior, task.Reply, task.Setup = r.ID, true, &r, told[0], "false"
+			places := []string{"laptop"}
+			if c.shelf {
+				places = append(places, "shelf")
+			}
+			for _, place := range places {
+				f := fk.factory(t, false)
+				f.Data, task.Machine = t.TempDir(), place
+				failed, err := f.Run(context.Background(), task)
+				if err != nil || !failed.NeedsHuman || failed.Machine != place || failed.LeftOn() != "desk" {
+					t.Fatalf("with a setup that fails on %s: %+v, %v", place, failed, err)
+				}
+				if c.failed != nil {
+					failed = c.failed(failed)
+				}
+				if on := failed.LeftOn(); on != "desk" {
+					t.Errorf("what it did is on %q, not on desk", on)
+				}
+				// The report goes through the store.
+				data, _ := json.Marshal(failed)
+				var kept Report
+				if err := json.Unmarshal(data, &kept); err != nil {
+					t.Fatal(err)
+				}
+				told = append(told, "Not on "+place+".")
+				task.Prior, task.Reply = &kept, told[len(told)-1]
+			}
+
+			if c.gone {
+				if err := os.RemoveAll(r.Worktree.Dir); err != nil {
+					t.Fatal(err)
+				}
+				task.Setup = ""
+			}
+			task.Machine = "desk"
+			r2, err := desk.Run(context.Background(), task)
+			if err != nil || !r2.Done() || r2.Machine != "desk" || r2.LeftOn() != "" || len(r2.Rounds) != 2 || r2.Worktree.Branch != r.Worktree.Branch {
+				t.Fatalf("back on desk: %+v, %v", r2, err)
+			}
+			git(t, r2.Worktree.Dir, "merge-base", "--is-ancestor", had, "HEAD")
+			if args := fk.get(t, "args-2"); strings.Contains(args, "--resume") == c.gone {
+				t.Errorf("with its folder gone %v, its agent goes on with %s", c.gone, args)
+			}
+			prompt := fk.get(t, "prompt-2")
+			for _, want := range told {
+				if strings.Count(prompt, want) != 1 {
+					t.Errorf("its agent is told %q %d times, not once:\n%s", want, strings.Count(prompt, want), prompt)
+				}
 			}
 		})
 	}

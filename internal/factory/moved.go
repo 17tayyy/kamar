@@ -26,6 +26,9 @@ type NewAgent struct {
 	// both, also when what starts it is tried again because the setup, or Claude Code, failed there before it did.
 	Asked string   `json:",omitempty"`
 	Told  []string `json:",omitempty"`
+	// Left is the report as the agents before it left it, without its rounds, on the computer that has their work: the
+	// task goes on from it when it comes back there before the new agent started.
+	Left *Report `json:",omitempty"`
 }
 
 // Session is the last session the task's agent left to go on in where its worktree is; empty when there is none, as
@@ -41,6 +44,33 @@ func (r Report) Session() string {
 		}
 	}
 	return ""
+}
+
+// LeftOn is the computer that has what the task's agents did so far while the new agent that was to go on with it on
+// another one, or here, has not started, as store.MachineKey names it; empty otherwise, as Machine has it then.
+func (r Report) LeftOn() string {
+	if r.NewAgent == nil || r.NewAgent.Left == nil || r.began() {
+		return ""
+	}
+	return r.NewAgent.Left.Machine
+}
+
+// back is the task as it was when the user moved it from this computer, when it comes back before an agent started on
+// any other: what its agent did, published or not, and its session are here, and it goes on in them with all it was told
+// since.
+func (t Task) back() Task {
+	if !t.Moved || t.Prior == nil || t.Prior.LeftOn() != t.Machine {
+		return t
+	}
+	p := t.Prior
+	r := *p.NewAgent.Left
+	r.Rounds = slices.Clone(p.Rounds[:min(p.NewAgent.After, len(p.Rounds))])
+	if _, err := os.Stat(r.Worktree.Dir); err != nil && r.Lost == "" {
+		r.Lost = "its worktree, " + r.Worktree.Dir + ", is gone from the computer that ran it"
+	}
+	t.Reply = t.newAgent().told()
+	t.Moved, t.Prior = false, &r
+	return t
 }
 
 // startsHere says whether a task that ran before starts on this computer with a new agent: another one has its worktree
@@ -86,7 +116,17 @@ func (t Task) newAgent() *NewAgent {
 	p := t.Prior
 	n := &NewAgent{After: len(p.Rounds), Asked: strings.TrimSpace(cmp.Or(p.Question, p.Last().Asked))}
 	if p.NewAgent != nil && !p.began() {
-		n.Asked, n.Told = cmp.Or(n.Asked, p.NewAgent.Asked), slices.Clone(p.NewAgent.Told)
+		n.Asked, n.Told, n.Left = cmp.Or(n.Asked, p.NewAgent.Asked), slices.Clone(p.NewAgent.Told), p.NewAgent.Left
+	} else if p.began() {
+		left := *p
+		left.Rounds, left.Unheard = nil, nil
+		if left.NewAgent != nil {
+			// It started, so what the agents before it left is no longer where the task goes on from.
+			was := *left.NewAgent
+			was.Left = nil
+			left.NewAgent = &was
+		}
+		n.Left = &left
 	}
 	for _, said := range append(slices.Clone(p.Unheard), strings.TrimSpace(t.Reply)) {
 		if said != "" && !slices.Contains(n.Told, said) {
@@ -108,7 +148,7 @@ const (
 // startHere is the report of a task that ran before, ready for a new agent to go on with it here, its NewAgent. Its
 // worktree is the one it has here, or one on its own branch when only its folder is gone from this computer; else one on
 // the branch as origin has it, or, when it was never published, on a new one from the task's base. Of a task another
-// computer ran since, what an earlier run left here is older than what is published, and goes.
+// computer ran since, what an earlier run left here is older than what is published, and goes; back says when none did.
 func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, err error) {
 	r = *t.Prior
 	r.Rounds = slices.Clone(t.Prior.Rounds)

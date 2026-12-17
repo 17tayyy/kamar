@@ -170,6 +170,43 @@ func TestTheSessionOfAMovedTaskIsWhereItRan(t *testing.T) {
 	}
 }
 
+func TestTheWorkOfATaskStaysWhereItWasUntilAnAgentStartsElsewhere(t *testing.T) {
+	s, _ := world(t)
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Store.SetMachine(d.ID, name, 1)
+	}
+	task, _ := s.Store.Add(store.Task{Source: src, Text: "Work", Machine: "laptop"})
+	if _, ok, err := s.Store.ClaimFor("laptop", ""); !ok || err != nil {
+		t.Fatalf("laptop took nothing: %v", err)
+	}
+	// It worked on desk, and its setup failed on laptop, where the user had moved it.
+	rep := factory.Report{Machine: "laptop", NeedsHuman: true, Why: "the setup of its worktree failed", Worktree: repo.Worktree{Dir: "/w/it", Branch: "kamar/it"},
+		Rounds:   []factory.Round{{Number: 1, Machine: "desk", Agent: agent.Result{Text: "Which?", SessionID: "s-1"}}},
+		NewAgent: &factory.NewAgent{After: 1, Left: &factory.Report{Machine: "desk"}}}
+	data, _ := json.Marshal(rep)
+	if err := s.Store.Finish(task.ID, store.NeedsHuman, data, ""); err != nil {
+		t.Fatal(err)
+	}
+	var view taskView
+	callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, task.ID), &view)
+	if view.WorkedOn != "desk" || view.Machine != "laptop" {
+		t.Errorf("on %s, its work is on %q, not on desk", view.Machine, view.WorkedOn)
+	}
+	var out struct{ Note string }
+	callOK(t, s, "set_machine", fmt.Sprintf(`{"id":%q,"machine":"desk"}`, task.ID), &out)
+	if strings.Contains(out.Note, "from the start") {
+		t.Errorf("back where its work is, it says %q", out.Note)
+	}
+	callOK(t, s, "answer_task", fmt.Sprintf(`{"id":%q,"answer":"Go on."}`, task.ID), &out)
+	if !strings.Contains(out.Note, "its agent goes on where it was, on desk") {
+		t.Errorf("told to go on there, it says %q", out.Note)
+	}
+}
+
 func TestATaskThatSaidNothingGoesOnOnlyOnceMoved(t *testing.T) {
 	s, _ := world(t)
 	d, _, err := s.Store.AddDevice("desk")

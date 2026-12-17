@@ -1696,7 +1696,8 @@ func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 // workedOn is the computer that has what a task did so far, as store.MachineKey names it, or nothing while it did none.
 func workedOn(t store.Task) string {
 	if r, ok := report(t); t.State == store.Running || ok && len(r.Rounds) > 0 {
-		return t.RanOn
+		// Where it was moved has nothing of it until an agent starts there.
+		return cmp.Or(r.LeftOn(), t.RanOn)
 	}
 	return ""
 }
@@ -1887,7 +1888,7 @@ func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say s
 	case t.Machine != "":
 		where = t.Machine + ", when it is on"
 	}
-	if t.Machine != store.AnyMachine && t.Moved() {
+	if had := cmp.Or(r.LeftOn(), t.RanOn); t.Machine != store.AnyMachine && had != "" && had != store.MachineKey(t.Machine) {
 		how = "it goes on with a new agent on "
 	}
 	return map[string]any{"id": t.ID, "state": store.Queued, "machine": t.Machine,

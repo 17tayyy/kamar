@@ -49,7 +49,7 @@ function effect(task: TaskLine, to: string): string {
       return (any ? t("move.queuedAny") : t("move.queued", { name })) + unpublished;
     case "running":
       if (any) return t("move.runningAny") + unpublished;
-      return t(task.pr ? "move.runningPublished" : "move.running", { name }) + unpublished;
+      return t(task.pr && worked !== to ? "move.runningPublished" : "move.running", { name }) + unpublished;
     case "stopping":
       return t("move.stopping", { name });
   }

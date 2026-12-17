@@ -544,6 +544,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		t.mcp = path
 		defer os.Remove(path)
 	}
+	t = t.back()
 	var session, feedback, reviewedAt, lastEvidence string
 	// lastInbox says the session's last run took its prompt as stream-json, as an agent the user may talk to does.
 	var lastInbox bool
