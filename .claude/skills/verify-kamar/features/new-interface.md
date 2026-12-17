@@ -7,7 +7,10 @@ settings. Each section and each conversation has its address, which says for now
 ## Sub-features
 
 - `next-counts`: the sections' counts, from the same API as the web's: Now, Work, Pull requests, Scheduled, Guards and
-  Brain. Now leaves out the pull requests, which have their own.
+  Brain. Now leaves out the pull requests, which have their own, and that one leaves out the drafts and the repositories
+  kamar no longer has: 5 in the seed, of the 9 `/pulls?state=open` lists.
+- `next-chat-page`: the address of any conversation, also of one the sidebar does not list, such as an archived one.
+- `next-notification`: a notification pressed with this app as the open window takes it to its page of the web at `/`.
 - `next-chats`: the conversations as "Pinned and recent" or "By project", a choice the device remembers, with how each
   stands: running, waits for the user, or quiet.
 - `next-keys`: G and a letter to each section, C for a new conversation, Ctrl K or / to search, Ctrl , for the settings.
@@ -36,6 +39,9 @@ Preconditions:
   another name and add it as a `source` under `repos:` in `$RUN/server/home/.config/kamar/kamar.yaml`, which the server
   reads again by itself. Then `click='role=button[name="Project"]' click='role=menuitemradio[name=/shop/]'` leaves its
   chats and counts alone, and `goto=/next/` keeps it.
+- **A conversation's page.** Close a conversation and archive it with `$V api POST /chats/<id>/archive
+  '{"archived":true}'`: `goto=/next/chat/<id> expect='main::<its title>'` still has it, and
+  `goto=/next/chat/00000000 expect='main::There is no such page'`.
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
   wait='html[data-theme=dark]'`.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
@@ -46,5 +52,7 @@ Preconditions:
 
 - `launch --no-web` serves what `internal/web/next` holds: after changing `ui/`, launch without it.
 - A conversation on `verify-worker` takes its one slot: close it before a task is to run there.
+- No step presses a notification: with a page at `/next/` that has registered `/sw.js`, dispatch a `notificationclick`
+  in that service worker from playwright, standing in for `WindowClient.prototype.focus`, which needs a real press.
 - The classes are Tailwind's and say nothing: use `data-section`, `data-chat`, `data-project`, `data-computer`,
   `data-state` and `data-view`, roles and text.
