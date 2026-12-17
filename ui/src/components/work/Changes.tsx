@@ -620,7 +620,7 @@ function scroller(el: HTMLElement | null): HTMLElement {
 function anchorOf(main: HTMLElement | null): { id: string; top: number } | null {
   if (!main) return null;
   const top = Math.max(scroller(main).getBoundingClientRect().top, 0);
-  for (const el of main.querySelectorAll<HTMLElement>(".cd-file")) {
+  for (const el of main.querySelectorAll<HTMLElement>("section[id]")) {
     const r = el.getBoundingClientRect();
     if (r.bottom > top) return { id: el.id, top: r.top };
   }

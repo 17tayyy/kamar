@@ -87,7 +87,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
     const before = [html.style.overflow, document.body.style.overflow];
     html.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
-    root.current?.querySelector<HTMLElement>(".vw-close")?.focus();
+    root.current?.querySelector<HTMLElement>("[data-close]")?.focus();
     return () => {
       [html.style.overflow, document.body.style.overflow] = before;
       opener?.focus?.({ preventScroll: true });
@@ -228,7 +228,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
   return createPortal(
     <div
       ref={root}
-      className="dialog-backdrop fixed inset-0 flex justify-center overflow-y-auto px-4 z-[65] flex-col items-stretch pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] bg-[rgb(8_8_10_/_calc(0.94_*_var(--vw-fade,_1)))] text-[#f4f4f5] select-none max-md:bg-[rgb(8_8_10_/_var(--vw-fade,_1))]"
+      className="fixed inset-0 flex justify-center overflow-y-auto px-4 z-[65] flex-col items-stretch pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] bg-[rgb(8_8_10_/_calc(0.94_*_var(--vw-fade,_1)))] text-[#f4f4f5] select-none max-md:bg-[rgb(8_8_10_/_var(--vw-fade,_1))]"
       role="dialog"
       aria-modal="true"
       aria-label={t("viewer.title")}
@@ -259,6 +259,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
         </a>
         <button
           className="inline-grid [place-items:center] w-9 h-9 flex-none p-0 border-0 rounded-lg bg-transparent text-[rgb(244_244_245_/_0.82)] hover:enabled:bg-[rgb(255_255_255_/_0.1)] hover:enabled:text-[#fff] focus-visible:[outline-offset:1px] max-md:w-10 max-md:h-10"
+          data-close
           aria-label={t("common.close")}
           title={t("common.close")}
           onClick={onClose}

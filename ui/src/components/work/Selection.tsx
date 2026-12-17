@@ -28,7 +28,7 @@ export function useSelection(order: string[]): Selection {
   useEffect(() => {
     if (picked.size === 0) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".overlay")) clear();
+      if (e.key === "Escape" && !document.querySelector("[role=dialog]")) clear();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
