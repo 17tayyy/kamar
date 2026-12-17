@@ -210,8 +210,6 @@ func stopLeftover() {
 	_ = os.Remove(path)
 }
 
-// pause stops Remote Control and keeps it stopped, as before kamar worker replaces itself with a new version, which
-// starts it again; resume undoes it when the update fails.
 // moved has it start again when it runs with the account in dir, where the user just signed in.
 func (rc *remoteControl) moved(dir string) {
 	rc.mu.Lock()
@@ -221,6 +219,8 @@ func (rc *remoteControl) moved(dir string) {
 	}
 }
 
+// pause stops Remote Control and keeps it stopped, as before kamar worker replaces itself with a new version, which
+// starts it again; resume undoes it when the update fails.
 func (rc *remoteControl) pause() {
 	rc.mu.Lock()
 	rc.stopped = true

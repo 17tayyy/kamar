@@ -95,7 +95,7 @@ func (s *Server) setLogin(machine string, l *account.Login) {
 }
 
 // nameChatFolder has the conversations of a computer, or of kamar's server, use the account in folder; nil leaves the
-// computer to its worker.yaml. What runs already goes on as it started.
+// computer to its worker.yaml. A conversation open now goes over to it, in its session, once its turn ends.
 func (s *Server) nameChatFolder(machine string, folder *string) error {
 	if machine == "" {
 		name := ""
