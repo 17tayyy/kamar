@@ -864,6 +864,49 @@ func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 	}
 }
 
+// Claude Code answers the first of two changes in a row after the second: it is asked what it goes on with after both.
+func TestAConversationTakesTwoChangesOfModelInARow(t *testing.T) {
+	for model, want := range map[string]struct{ model, notice string }{
+		"late":      {model: "claude-late-1"},
+		"late-nope": {model: "claude-fake-1", notice: "Model 'late-nope' not found"},
+	} {
+		t.Run(model, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			dir := k.chats()
+			c := k.newChat(`{"effort":"low","text":"Hi"}`)
+			k.waitChat(c.ID, "the first answer", func(c store.ClaudeChat, _ []chat.Event) bool {
+				return c.Model == "claude-fake-1" && c.State == store.ChatIdle
+			})
+			for _, body := range []string{`{"model":"` + model + `"}`, `{"effort":"high"}`} {
+				if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", body); code != http.StatusOK {
+					t.Fatalf("changing the model with %s = %d %s", body, code, out)
+				}
+			}
+			chattest.Eventually(t, "the effort", func() bool { return strings.Contains(chattest.Read(t, dir, "stdin"), `"effortLevel":"high"`) })
+			time.Sleep(100 * time.Millisecond)
+			if strings.Contains(chattest.Read(t, dir, "stdin"), `"get_settings"`) {
+				t.Error("Claude Code is asked what it goes on with before it answered both")
+			}
+			if err := os.WriteFile(filepath.Join(dir, "wake"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			evs := k.waitChat(c.ID, "what Claude Code goes on with", func(c store.ClaudeChat, _ []chat.Event) bool {
+				return strings.Contains(chattest.Read(t, dir, "stdin"), `"get_settings"`) && c.Model == want.model && c.Effort == "high"
+			})
+			var notice string
+			for _, e := range evs {
+				if e.Code == chat.NoticeModelKept {
+					notice += e.Text
+				}
+			}
+			if notice != want.notice {
+				t.Errorf("the conversation says %q, want %q", notice, want.notice)
+			}
+		})
+	}
+}
+
 func TestTheCommandsClaudeTakesAreKeptForTheNextConversation(t *testing.T) {
 	k := setup(t)
 	k.pair()

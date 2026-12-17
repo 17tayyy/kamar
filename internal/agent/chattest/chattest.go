@@ -14,7 +14,8 @@ import (
 // and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
 // what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It says it takes the command /review when asked for its commands,
-// takes any model but nope, and late only once there is a file called wake next to it, and any effort but xhigh, and says
+// takes any model but nope, late only once there is a file called wake next to it, which is when it refuses late-nope too,
+// and any effort but xhigh, and says
 // so as Claude Code does. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
 const script = `#!/bin/sh
@@ -69,6 +70,10 @@ while IFS= read -r line; do
     if [ "$asked" = late ]; then
       late=1
       { while [ ! -e "$dir/wake" ]; do sleep 0.01; done; answer success '"response":{"model":"claude-late-1"}'; } &
+      continue
+    fi
+    if [ "$asked" = late-nope ]; then
+      { while [ ! -e "$dir/wake" ]; do sleep 0.01; done; answer error '"error":"Model '"'late-nope'"' not found"'; } &
       continue
     fi
     model="claude-$asked-1"

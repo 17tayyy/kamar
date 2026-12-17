@@ -117,7 +117,7 @@ type drafts struct {
 	// readers read each running conversation's lines, which need some of those before them.
 	readers map[string]*chat.Reader
 	// picked is the model and the effort the user picked for a running conversation, until its Claude Code answers.
-	picked map[string]picked
+	picked map[string]*picked
 }
 
 // readChatLine reads a line of a conversation's Claude Code with the reader of that conversation.
@@ -1151,13 +1151,16 @@ func chatEffort(effort string) (string, error) {
 	return effort, nil
 }
 
-// picked is the model and the effort the user had a running conversation go on with, until its Claude Code says what it
-// took, with those it had before, the id it was asked with and how many answers are to come.
+// picked is the model and the effort the user had a running conversation go on with, in one change or several, until its
+// Claude Code says which ones it goes on with.
 type picked struct {
-	request                   string
-	model, effort             string
-	modelBefore, effortBefore string
-	left                      int
+	model, effort string
+	// modelKept and effortKept are the last ones Claude Code is known to have, which stay when it refuses others.
+	modelKept, effortKept string
+	// asked is what each request Claude Code has not answered yet asks for, by its id, and settings the id of the one
+	// that asks which model and effort it goes on with, once it answered them all.
+	asked    map[string]string
+	settings string
 }
 
 // modelChat has a conversation go on with another model or effort: one that is not given stays, and an empty one is
@@ -1207,11 +1210,10 @@ func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Running {
 		request := "kamar-" + randomID()
-		lines := agent.ModelLines(request, newModel, newEffort)
-		s.pick(id, &picked{request: request, model: model, effort: effort, modelBefore: c.Model, effortBefore: c.Effort, left: len(lines)})
-		for _, line := range lines {
+		s.pick(id, c, request, newModel, newEffort)
+		for _, line := range agent.ModelLines(request, newModel, newEffort) {
 			if err := s.writeChat(c, line); err != nil {
-				s.pick(id, nil)
+				s.unpick(id)
 				_ = s.Store.SetChatModel(id, c.Model, c.Effort)
 				chatFail(w, err)
 				return
@@ -1222,42 +1224,63 @@ func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.chatOrZero(id))
 }
 
-// pick keeps what the user picked for a running conversation, or forgets it when p is nil.
-func (s *Server) pick(id string, p *picked) {
+// pick keeps that Claude Code is asked, as request, for what the user picked for the running conversation c: nil for
+// what stays. What it has not answered of earlier changes is still to come.
+func (s *Server) pick(id string, c store.ClaudeChat, request string, model, effort *string) {
 	s.drafts.mu.Lock()
 	defer s.drafts.mu.Unlock()
+	p := s.drafts.picked[id]
 	if p == nil {
-		delete(s.drafts.picked, id)
-		return
+		p = &picked{model: c.Model, effort: c.Effort, modelKept: c.Model, effortKept: c.Effort, asked: map[string]string{}}
+		if s.drafts.picked == nil {
+			s.drafts.picked = map[string]*picked{}
+		}
+		s.drafts.picked[id] = p
 	}
-	if s.drafts.picked == nil {
-		s.drafts.picked = map[string]picked{}
+	// What it was asked to say before this change no longer holds.
+	p.settings = ""
+	if model != nil {
+		p.model, p.asked[request+agent.ModelRequest] = *model, *model
 	}
-	s.drafts.picked[id] = *p
+	if effort != nil {
+		p.effort, p.asked[request+agent.EffortRequest] = *effort, *effort
+	}
+}
+
+// unpick forgets what the user picked for a conversation.
+func (s *Server) unpick(id string) {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	delete(s.drafts.picked, id)
 }
 
 // tookModel keeps the model and the effort a conversation's Claude Code says it goes on with after the user picked
-// others, and has the conversation say which of them it did not take. An answer to what the user picked before that
-// says nothing.
+// others, and has the conversation say which of them it did not take.
 func (s *Server) tookModel(id string, a chat.Answer) {
 	s.drafts.mu.Lock()
-	p, ok := s.drafts.picked[id]
-	asked, ours := strings.CutPrefix(a.Request, p.request)
-	if !ok || !ours {
+	p := s.drafts.picked[id]
+	if p == nil {
 		s.drafts.mu.Unlock()
 		return
 	}
-	why := a.Refused
-	switch asked {
-	case agent.ModelRequest, agent.EffortRequest:
-		if a.Refused != "" && asked == agent.ModelRequest {
-			p.model = p.modelBefore
-		} else if a.Refused != "" {
-			p.effort = p.effortBefore
+	why, next := a.Refused, ""
+	if value, ok := p.asked[a.Request]; ok {
+		delete(p.asked, a.Request)
+		// One refused after the user picked another leaves that one.
+		now, kept := &p.model, &p.modelKept
+		if strings.HasSuffix(a.Request, agent.EffortRequest) {
+			now, kept = &p.effort, &p.effortKept
 		}
-		p.left--
-		s.drafts.picked[id] = p
-	case agent.SettingsRequest:
+		if a.Refused == "" {
+			*kept = value
+		} else if *now == value {
+			*now = *kept
+		}
+		if len(p.asked) == 0 {
+			next = "kamar-" + randomID()
+			p.settings = next + agent.SettingsRequest
+		}
+	} else if a.Request != "" && a.Request == p.settings {
 		delete(s.drafts.picked, id)
 		if a.Refused != "" {
 			// One that cannot say it goes on with what it was asked for.
@@ -1275,7 +1298,7 @@ func (s *Server) tookModel(id string, a chat.Answer) {
 			why = fmt.Sprintf("Claude Code goes on with the effort %s, not %s", goesOn, p.effort)
 			p.effort = a.Effort
 		}
-	default:
+	} else {
 		s.drafts.mu.Unlock()
 		return
 	}
@@ -1289,9 +1312,9 @@ func (s *Server) tookModel(id string, a chat.Answer) {
 		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeModelKept, Text: why})
 	}
 	s.chatChanged(id)
-	if asked != agent.SettingsRequest && p.left == 0 {
+	if next != "" {
 		if c, err := s.Store.GetChat(id); err == nil {
-			_ = s.writeChat(c, agent.SettingsLine(p.request))
+			_ = s.writeChat(c, agent.SettingsLine(next))
 		}
 	}
 }
