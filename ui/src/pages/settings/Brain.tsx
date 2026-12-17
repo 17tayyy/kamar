@@ -35,7 +35,7 @@ export function Brain({ s }: { s: Settings }) {
   const note = view === "notes" && query("note");
   return (
     <>
-      <nav aria-label={t("nav.memory")} className="mb-6 flex gap-4 overflow-x-auto border-b">
+      <nav aria-label={t("nav.memory")} className="mb-6 flex gap-4 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]">
         {views.map((v) => (
           <a
             aria-current={v === view ? "page" : undefined}

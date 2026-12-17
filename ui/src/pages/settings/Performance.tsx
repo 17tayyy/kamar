@@ -57,7 +57,7 @@ export function Performance({ s: settings }: { s: Settings }) {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center gap-2 border-b max-md:gap-y-0">
-        <div aria-label={t("settings.pagePerformance")} className="flex gap-4 overflow-x-auto" role="tablist">
+        <div aria-label={t("settings.pagePerformance")} className="flex gap-4 overflow-x-auto overflow-y-hidden [scrollbar-width:none]" role="tablist">
           {tabs.map((x) => (
             <button
               aria-selected={tab === x}
