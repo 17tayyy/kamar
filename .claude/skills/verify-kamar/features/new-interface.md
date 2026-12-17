@@ -48,11 +48,11 @@ Preconditions:
 - **A conversation's page.** Close a conversation and archive it with `$V api POST /chats/<id>/archive
   '{"archived":true}'`: `goto=/next/chat/<id> expect='main::<its title>'` still has it, and
   `goto=/next/chat/00000000 expect='main::There is no such page'`.
-- **A new conversation.** `goto=/next/chat click='role=button[name="Repository"]' click='role=menuitemradio[name="demo"]'
+- **A new conversation.** `goto=/next/chat click='role=button[name="Repository"]' click='role=menuitemradio[name=/demo/]'
   click='role=button[name="Own worktree"]' click='.tiptap' fill='.tiptap::ASK' press=Enter wait='[data-ask=permission]'
   click='role=button[name="Allow"]' expect='[data-slot=thread]::Made'`. The double's words for the rest are QUESTION
-  (`[data-ask=question]`), TOUR (`[data-tool=Bash] button` opens a tool) and SLOW, during which what is sent goes to
-  `[data-slot=queue]` and `click='role=button[name="Stop Claude"]'` stops it.
+  (`[data-ask=question]`), TOUR (`[data-slot=work] button` opens its steps, then `[data-tool=Bash] button` a tool) and
+  SLOW, during which what is sent goes to `[data-slot=queue]` and `click='role=button[name="Stop Claude"]'` stops it.
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
   wait='html[data-theme=dark]'`.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
