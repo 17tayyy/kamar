@@ -2143,6 +2143,12 @@ function NoticeQuick({ x, onClose, onGone }: { x: Notice; onClose: () => void; o
             </a>
           )
         )}
+        {/* What has to be seen to first is in another page, such as the secret a guard lacks. */}
+        {act && x.stays && x.to && (
+          <a className={cn(buttonVariants({ variant: "outline" }), "h-8.5 px-3.5 py-0 text-sm max-md:flex-1 max-md:h-11 max-md:text-base")} {...link(x.to)}>
+            {t("inbox.act.open")}
+          </a>
+        )}
         {!x.stays && (
           <Button variant="outline" className="h-8.5 px-3.5 py-0 text-sm max-md:flex-1 max-md:h-11 max-md:text-base" onClick={onGone}>
             {t("inbox.removeNotice")}
