@@ -85,6 +85,14 @@ func isFolder(source string) bool {
 	return err == nil && info.IsDir()
 }
 
+// sourceDir is the folder here of the repository at source: itself, when it is a folder, or kamar's clone of it.
+func sourceDir(data, source string) string {
+	if isFolder(source) {
+		return source
+	}
+	return repo.CloneDir(data, source)
+}
+
 // Dir is the folder the conversation id runs in on this computer: the home folder when spec names no repository; the
 // repository itself when it is a folder here and spec asks for no worktree; or else a worktree of its own, on the
 // branch kamar/chat-<id> from the tip of spec's base, made the first time and kept for it to go on in. The worktree
@@ -204,9 +212,7 @@ func held(ctx context.Context, data, id, source string) (l Left, from string, ok
 	if source == "" || !isWorktree(l.Dir) {
 		return l, "", false, nil
 	}
-	if from = source; !isFolder(source) {
-		from = repo.CloneDir(data, source)
-	}
+	from = sourceDir(data, source)
 	out, err := changes(ctx, l.Dir)
 	if err != nil {
 		return l, from, true, err

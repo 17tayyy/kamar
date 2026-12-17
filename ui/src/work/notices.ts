@@ -1,0 +1,82 @@
+import { retryAlert, type Alert, type GuardKind, type GuardRun } from "~/data/work";
+import { t, tn, type Key } from "~/i18n";
+import { at as clockAt, shortRepo } from "~/work/format";
+import { type Tone } from "~/components/work/Chip";
+import { act } from "~/data/act";
+import { type Words } from "~/work/librarian";
+
+// guardNoticeText is the title and detail of a time a guard went off, as the Inbox tells it.
+export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }, cap?: number): { title: string; detail?: string; tone: Tone } {
+  const repo = shortRepo(n.repo || "");
+  if (n.kind === "stale_pulls")
+    return {
+      title: t("inbox.guard.stale", { title: n.subject || "" }),
+      detail: [tn("inbox.guard.staleDetail", n.days || 3, { who: n.who || "" }), n.detail].filter(Boolean).join(" · "),
+      tone: "orange",
+    };
+  const after =
+    n.outcome === "task"
+      ? t("inbox.guard.taskDetail", { id: n.task || "" })
+      : n.outcome === "added"
+        ? t("inbox.guard.addedDetail", { id: n.task || "" })
+        : n.outcome === "waiting"
+          ? t("inbox.guard.waitingDetail")
+          : n.outcome === "capped"
+            ? t("inbox.guard.cappedDetail", { n: cap || 1 })
+            : undefined;
+  if (n.kind === "errors") {
+    const title = n.cause === "regression" ? "inbox.guard.errorBack" : n.cause === "burst" ? "inbox.guard.errorBurst" : "inbox.guard.error";
+    return { title: t(title, { source: n.who || "", title: n.subject || "" }), detail: after || n.detail, tone: "red" };
+  }
+  switch (n.outcome) {
+    case "flaky":
+      return { title: t("inbox.guard.ciFlaky", { repo }), detail: t("inbox.guard.flakyDetail", { what: n.detail || n.subject || "" }), tone: "yellow" };
+    case "billing":
+      return { title: t("inbox.guard.ciBilling", { repo }), detail: n.detail, tone: "gray" };
+    case "told":
+      return { title: t("inbox.guard.ciTold", { repo }), detail: n.detail || n.subject, tone: "red" };
+  }
+  return { title: t("inbox.guard.ciRed", { repo }), detail: [n.detail, after].filter(Boolean).join(" · "), tone: "red" };
+}
+
+// alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
+// where in the app to do it.
+export function alertSays(a: Alert): { title: string; what: string; steps: string[]; to: string } {
+  const [repo, number] = (a.name || "").split("#");
+  const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
+  if (a.kind === "merge_check") {
+    return {
+      title: t("alert.mergeCheck.title", { name: a.name || "" }),
+      what: t("alert.mergeCheck.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+      steps: [t("alert.fix.retry"), t("alert.then")],
+      to: pull,
+    };
+  }
+  if (a.kind === "no_computer") {
+    return {
+      title: t("alert.noComputer.title", { name: a.name || "" }),
+      what: t("alert.noComputer.what", { name: a.name || "", machine: a.machine || "" }),
+      steps: [t("alert.fix.computer", { machine: a.machine || "" }), t("alert.then")],
+      to: "/settings/computers",
+    };
+  }
+  const guard = "/tasks?tab=schedules&guard=" + (a.ref || "");
+  const to = { tracker: "/settings/errors", search: "/settings/errors", secret: "/settings/repos", token: "/settings/repos", github: "/settings/github" }[a.fix as string] || guard;
+  return {
+    title: t("alert.guard.title", { name: a.name || "" }),
+    what: t("alert.guard.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+    steps: [t(("alert.fix." + a.fix) as "alert.fix.retry"), t("alert.then")],
+    to,
+  };
+}
+
+// tryAgain has kamar try again what it stopped, and says so.
+export function tryAgain(a: Alert) {
+  return act(() => retryAlert(a.key), { says: t("alert.retried", { name: a.name || "" }) });
+}
+
+// librarianWords say the librarian's summary in the user's language.
+export const librarianWords: Words = {
+  t: (key, vars) => t(key as Key, vars),
+  tn: (key, n, vars) => tn(key as Key, n, vars),
+};

@@ -546,9 +546,10 @@ func baseBrokeReply(p store.Pull, touched []store.Pull, res factory.MergeChecked
 			b.WriteString("  " + strings.ReplaceAll(clipEnd(out, 1500), "\n", "\n  ") + "\n")
 		}
 	}
-	fmt.Fprintf(&b, "\nMerge %s into your branch (git fetch origin %s, then git merge origin/%s), fix what breaks keeping what both sides "+
+	fmt.Fprintf(&b, "\nMerge %s into your branch with git merge origin/%s: kamar fetched it before this round, and you may have no "+
+		"access of your own to fetch it. Then fix what breaks keeping what both sides "+
 		"meant, run your gates again, commit and stop; kamar pushes it. Do not rebase: the pull request's commits stay. "+
-		"If you cannot fix it, say why and ask the user.\n", base, base, base)
+		"If you cannot fix it, say why and ask the user.\n", base, base)
 	return b.String()
 }
 

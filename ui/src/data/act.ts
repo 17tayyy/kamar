@@ -1,0 +1,140 @@
+import { dismiss, toast } from "~/components/Toast";
+import { t as say } from "~/i18n";
+import { navigate } from "~/router";
+import { api, apply, changed } from "./api";
+import type { Change } from "./live";
+import type { AutostartLook, Status, TaskLine } from "./work";
+
+interface Said {
+  // change is what the action does to what is on screen, shown as the user presses.
+  change?: Change;
+  // says announces the action as the user presses; leave it out when the change is in sight.
+  says?: string;
+  sub?: string;
+}
+
+// act does something the user asked for: it shows at once, then goes to kamar, and goes back with the reason when
+// kamar does not take it. It tells whether kamar did.
+export async function act(run: () => Promise<unknown>, { change, says, sub }: Said = {}): Promise<boolean> {
+  const pending = change && apply(change);
+  const said = says ? toast(says, { sub }) : undefined;
+  try {
+    await run();
+    if (pending) pending.done();
+    else changed();
+    return true;
+  } catch (e) {
+    pending?.undo();
+    if (said !== undefined) dismiss(said);
+    toast((e as Error).message, { kind: "error", sub });
+    return false;
+  }
+}
+
+// undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
+// it or kamar does not take it. undone runs in both cases.
+export function undoable(says: string, run: () => Promise<unknown>, { change, sub, undone, ms = 5000 }: Said & { undone?: () => void; ms?: number } = {}) {
+  const pending = change && apply(change);
+  const back = () => {
+    pending?.undo();
+    undone?.();
+  };
+  const timer = window.setTimeout(async () => {
+    try {
+      await run();
+      if (pending) pending.done();
+      else changed();
+    } catch (e) {
+      back();
+      toast((e as Error).message, { kind: "error", sub });
+    }
+  }, ms);
+  const id = toast(says, {
+    sub,
+    kind: "info",
+    ms,
+    undo: () => {
+      window.clearTimeout(timer);
+      dismiss(id);
+      back();
+    },
+  });
+}
+
+// onTasks changes these tasks wherever they are listed, or takes them out when to gives nothing.
+export function onTasks(ids: string[], to: (t: TaskLine) => TaskLine | undefined): Change {
+  const list = (tasks: TaskLine[]) => (tasks.some((t) => ids.includes(t?.id)) ? tasks.flatMap((t) => (ids.includes(t.id) ? (to(t) ?? []) : t)) : tasks);
+  return (path, data) => {
+    const page = path.split("?")[0];
+    if (page === "/tasks" && Array.isArray(data)) return list(data as TaskLine[]);
+    if (ids.some((id) => page === "/tasks/" + id)) return to(data as TaskLine) ?? data;
+    if (page !== "/status") return data;
+    const s = data as Status;
+    const next = { ...s };
+    let same = true;
+    for (const key of ["running", "queued", "waiting_for_user", "ended_last_day", "asking_ok", "demoted"] as const) {
+      if (!s[key]) continue;
+      next[key] = list(s[key]);
+      same &&= next[key] === s[key];
+    }
+    return same ? data : next;
+  };
+}
+
+// answered is a task that goes on with what the user told it.
+export function answered(id: string): Change {
+  return onTasks([id], (t) => ({ ...t, state: "queued", question: undefined, secret: undefined, decision: undefined }));
+}
+
+// moved is the backlog with a task in another place: first, one place down, last, or just before another.
+export function moved(id: string, to: "top" | "down" | "bottom" | { before: string }): Change {
+  return (path, data) => {
+    if (path.split("?")[0] === "/autostart") {
+      const look = data as AutostartLook;
+      return look.tasks ? { ...look, tasks: placed(look.tasks, (o) => o.task, id, to) } : data;
+    }
+    if (path.split("?")[0] !== "/tasks" || !Array.isArray(data)) return data;
+    const backlog = (data as TaskLine[]).filter((t) => t.state === "backlog").sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+    const at = new Map(placed(backlog, (t) => t.id, id, to).map((t, i) => [t.id, i]));
+    return (data as TaskLine[]).map((t) => (at.has(t.id) ? { ...t, position: at.get(t.id) } : t));
+  };
+}
+
+function placed<T>(list: T[], idOf: (x: T) => string, id: string, to: "top" | "down" | "bottom" | { before: string }): T[] {
+  const from = list.findIndex((x) => idOf(x) === id);
+  if (from < 0) return list;
+  const rest = list.filter((_, i) => i !== from);
+  const before = typeof to === "object" ? rest.findIndex((x) => idOf(x) === to.before) : -1;
+  const at = to === "top" ? 0 : to === "down" ? from + 1 : before >= 0 ? before : rest.length;
+  return [...rest.slice(0, at), list[from], ...rest.slice(at)];
+}
+
+// onStatus changes kamar's status, in every project it is shown for.
+export function onStatus(to: (s: Status) => Status): Change {
+  return (path, data) => (path.split("?")[0] === "/status" ? to(data as Status) : data);
+}
+
+// duplicateTask makes another task that asks the same, and starts it or leaves it in the backlog.
+export async function duplicateTask(task: Pick<TaskLine, "id" | "task">, start: boolean) {
+  const says = start ? say("task.retried") : say("task.duplicated");
+  const said = toast(says, { sub: task.task });
+  try {
+    const { id } = await api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start });
+    changed();
+    dismiss(said, true);
+    toast(says, { sub: task.task, open: () => navigate("/tasks/" + id), ms: 4_000 });
+  } catch (e) {
+    dismiss(said);
+    toast((e as Error).message, { kind: "error", sub: task.task });
+  }
+}
+
+// startTask queues a task of the backlog.
+export function startTask(task: TaskLine, machine?: string) {
+  return act(() => api(`/tasks/${task.id}/start`, machine ? { machine } : {}), { change: onTasks([task.id], (t) => ({ ...t, state: "queued" })) });
+}
+
+// deleteTasks takes tasks out of sight at once, and deletes them once there is no undoing it.
+export function deleteTasks(ids: string[], says: string, undone?: () => void) {
+  undoable(says, () => Promise.all(ids.map((id) => api(`/tasks/${id}/delete`, {}))), { change: onTasks(ids, () => undefined), undone });
+}

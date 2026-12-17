@@ -404,6 +404,29 @@ func TestAConversationThatStopsTakesWhatTheUserSaysThen(t *testing.T) {
 	}
 }
 
+// A subagent in the background goes on until it ends, though the account of its conversation changed.
+func TestAConversationWithASubagentInTheBackgroundDoesNotLeaveItsAccountYet(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	for id, text := range map[string]string{"apart": "APART", "waits": "hi"} {
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine(text))
+		chattest.Eventually(t, "its answer", func() bool { return hd.count(id, `"type":"result"`) == 1 })
+	}
+	now.Store(other)
+	h.Moved("")
+	chattest.Eventually(t, "the one with nothing in the background to stop", func() bool { _, ok := hd.end("waits"); return ok })
+	time.Sleep(200 * time.Millisecond)
+	if why, ok := hd.end("apart"); ok {
+		t.Errorf("the one with a subagent in the background ended, %q", why)
+	}
+}
+
 // What Write takes as the conversation ends is answered, and it refuses the rest: nothing falls in between.
 func TestNothingTakenAsAConversationEndsIsLost(t *testing.T) {
 	h, hd, _ := newHost(t)

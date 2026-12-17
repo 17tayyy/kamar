@@ -20,6 +20,10 @@ const (
 	Cost             = "cost"
 	TurnEnd          = "turn_end"
 	Notice           = "notice"
+	// FilesChanged says which files the turn changed in the conversation's worktree, just before the turn ends.
+	FilesChanged = "files_changed"
+	// SubagentEnd says a subagent that went on in the background, after the call that launched it, ended.
+	SubagentEnd = "subagent_end"
 	// ToolDetail is more of a call to a tool that came apart from its result, such as the instructions of a skill.
 	ToolDetail = "tool_detail"
 	Delta      = "delta"
@@ -84,6 +88,12 @@ type Event struct {
 	ToolID   string          `json:"tool_id,omitempty"`
 	Input    json.RawMessage `json:"input,omitempty"`
 	IsError  bool            `json:"is_error,omitempty"`
+	// Parent is the call that launched the subagent the event is of, by its ToolID; empty in those of the agent itself.
+	// Subagent is the one a call launches, when it does.
+	Parent   string    `json:"parent,omitempty"`
+	Subagent *Subagent `json:"subagent,omitempty"`
+	// Background says, in a call's result, that the subagent it launched goes on until its SubagentEnd.
+	Background bool `json:"background,omitempty"`
 	// Permission is what the agent asks to do, and Decision how the user answered it, by its id in Request.
 	Permission *agent.PermissionAsked `json:"permission,omitempty"`
 	Request    string                 `json:"request,omitempty"`
@@ -98,9 +108,18 @@ type Event struct {
 	Subtype string `json:"subtype,omitempty"`
 	// Worktree is what the worktree of a conversation holds, in the notice that it stays.
 	Worktree *Left `json:"worktree,omitempty"`
+	// Changes are the files the turn changed, kept without their diffs, which the API gives by the event's Seq.
+	Changes *Changes `json:"changes,omitempty"`
 	// Code names a notice; State is a conversation's new state.
 	Code  string `json:"code,omitempty"`
 	State string `json:"state,omitempty"`
+}
+
+// Subagent is an agent the agent launches with a call to a tool, to do a part of the work: its Type, such as Explore,
+// and what it is for, in a few words.
+type Subagent struct {
+	Type  string `json:"type,omitempty"`
+	Title string `json:"title,omitempty"`
 }
 
 // Kept says the event is one kamar keeps, not only shows.
@@ -122,6 +141,8 @@ type Read struct {
 	// Config is the folder of the Claude Code configuration the conversation runs with, empty for Claude Code's own, in
 	// the line Start gives.
 	Config *string
+	// Changes are what the turn, and the whole conversation, changed in its worktree, in the line the Host gives.
+	Changes *TurnChanges
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -133,12 +154,26 @@ func ReadLine(line []byte) Read { return new(Reader).Line(line) }
 // Reader reads the lines of one Claude Code's output in order, remembering what a line needs of those before it: a
 // skill's instructions come as a message of Claude Code's right after the result of the call to Skill that loaded it.
 type Reader struct {
-	// skills are the calls to Skill whose result has not come; loaded is the one whose result was the latest message.
+	// skills are the calls to Skill whose result has not come; loaded is, by the Parent of who called it, the one whose
+	// result was the latest message there.
 	skills map[string]bool
-	loaded string
+	loaded map[string]string
+	// parents are the calls to tools of subagents whose result has not come, each with its Parent.
+	parents map[string]string
+	// background are the calls that launched a subagent that goes on without them and has not ended, each with its Parent.
+	background map[string]string
 	// stopped says Claude Code said the user interrupted the turn, whose result then comes as an error.
 	stopped bool
 }
+
+// NewReader reads on the output of a Claude Code whose earlier lines another Reader read, which left background, the
+// calls of the subagents still in the background, each with its Parent.
+func NewReader(background map[string]string) *Reader {
+	return &Reader{background: background}
+}
+
+// Background says whether a subagent goes on in the background.
+func (rd *Reader) Background() bool { return len(rd.background) > 0 }
 
 // Line reads the next line of Claude Code's output.
 func (rd *Reader) Line(line []byte) Read {
@@ -156,17 +191,29 @@ func (rd *Reader) Line(line []byte) Read {
 		Worktree json.RawMessage `json:"worktree"`
 		// Config comes in the one that says the configuration it runs with.
 		Config string `json:"claude_config"`
+		// Parent is the call to Agent whose subagent wrote the line.
+		Parent string `json:"parent_tool_use_id"`
+		// These come in what Claude Code says of a task it runs apart, by the call that started it.
+		ToolUseID    string `json:"tool_use_id"`
+		TaskType     string `json:"task_type"`
+		Backgrounded bool   `json:"is_backgrounded"`
+		Status       string `json:"status"`
+		Summary      string `json:"summary"`
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return r
 	}
-	loaded := rd.loaded
+	parent := head.Parent
+	loaded := rd.loaded[parent]
 	if head.Type == "assistant" || head.Type == "user" || head.Type == "result" {
-		rd.loaded = ""
+		delete(rd.loaded, parent)
 	}
 	now := time.Now().UTC()
 	add := func(e Event) {
 		e.At = now
+		if e.Parent == "" {
+			e.Parent = parent
+		}
 		r.Events = append(r.Events, e)
 	}
 	switch head.Type {
@@ -176,9 +223,20 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Tidied = true
 	case accountLine:
 		r.Config = &head.Config
+	case changesLine:
+		_ = json.Unmarshal(line, &r.Changes)
 	case "system":
 		if head.Subtype == "init" {
 			r.Starts, r.SessionID, r.Model = true, head.SessionID, head.Model
+		}
+		switch {
+		case head.Subtype == "task_started" && head.TaskType == "local_agent" && head.Backgrounded:
+			rd.leaves(head.ToolUseID, rd.parents[head.ToolUseID])
+		case head.Subtype == "task_notification":
+			if by, ok := rd.background[head.ToolUseID]; ok {
+				delete(rd.background, head.ToolUseID)
+				add(Event{Kind: SubagentEnd, ToolID: head.ToolUseID, Parent: by, Text: clip(head.Summary, maxOutput), IsError: head.Status != "completed"})
+			}
 		}
 		if strings.Contains(head.Subtype, "title") && strings.TrimSpace(head.Title) != "" {
 			r.Title = strings.TrimSpace(head.Title)
@@ -194,7 +252,8 @@ func (rd *Reader) Line(line []byte) Read {
 				} `json:"delta"`
 			} `json:"event"`
 		}
-		if json.Unmarshal(line, &e) != nil || e.Event.Type != "content_block_delta" {
+		// What a subagent writes comes whole: its fragments would mix with those of the agent, which wait for its result.
+		if json.Unmarshal(line, &e) != nil || e.Event.Type != "content_block_delta" || parent != "" {
 			break
 		}
 		switch d := e.Event.Delta; d.Type {
@@ -226,7 +285,7 @@ func (rd *Reader) Line(line []byte) Read {
 		if json.Unmarshal(e.Message.Content, &blocks) != nil {
 			var text string
 			if json.Unmarshal(e.Message.Content, &text) == nil && strings.TrimSpace(text) != "" && head.Type == "user" {
-				if head.Synthetic || head.Meta {
+				if head.Synthetic || head.Meta || parent != "" {
 					added(loaded, text, add)
 				} else {
 					add(Event{Kind: Notice, Text: text})
@@ -238,7 +297,8 @@ func (rd *Reader) Line(line []byte) Read {
 			switch {
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && head.Type == "assistant":
 				add(Event{Kind: Text, Text: b.Text})
-			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && (head.Synthetic || head.Meta):
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "" && (head.Synthetic || head.Meta || parent != ""):
+				// What is said to a subagent is what its call asks it, or the instructions of a skill it loaded.
 				added(loaded, b.Text, add)
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
 				if strings.HasPrefix(b.Text, "[Request interrupted") {
@@ -256,20 +316,38 @@ func (rd *Reader) Line(line []byte) Read {
 					}
 					rd.skills[b.ID] = true
 				}
-				add(Event{Kind: ToolUse, Tool: b.Name, ToolKind: toolKind(b.Name), ToolID: b.ID, Input: b.Input})
+				if parent != "" {
+					if rd.parents == nil {
+						rd.parents = map[string]string{}
+					}
+					rd.parents[b.ID] = parent
+				}
+				sub, apart := launches(b.Name, b.Input)
+				if apart {
+					rd.leaves(b.ID, parent)
+				}
+				add(Event{Kind: ToolUse, Tool: b.Name, ToolKind: toolKind(b.Name), ToolID: b.ID, Input: b.Input, Subagent: sub})
 			case b.Type == "tool_result":
+				delete(rd.parents, b.ToolUseID)
 				if rd.skills[b.ToolUseID] {
 					delete(rd.skills, b.ToolUseID)
 					if !b.IsError {
-						rd.loaded = b.ToolUseID
+						if rd.loaded == nil {
+							rd.loaded = map[string]string{}
+						}
+						rd.loaded[parent] = b.ToolUseID
 					}
 				}
-				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError})
+				if b.IsError {
+					delete(rd.background, b.ToolUseID)
+				}
+				_, goesOn := rd.background[b.ToolUseID]
+				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError, Background: goesOn})
 			}
 		}
 	case "control_request":
 		if p, ok := agent.AskedPermission(line); ok {
-			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolKind: toolKind(p.Tool), ToolID: p.ToolUseID, Permission: &p})
+			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolKind: toolKind(p.Tool), ToolID: p.ToolUseID, Parent: rd.parents[p.ToolUseID], Permission: &p})
 		}
 	case "result":
 		var e struct {
@@ -334,6 +412,29 @@ func toolKind(name string) string {
 		return k
 	}
 	return ToolOther
+}
+
+// leaves keeps that the subagent launched by the call id, of parent, goes on without it.
+func (rd *Reader) leaves(id, parent string) {
+	if rd.background == nil {
+		rd.background = map[string]string{}
+	}
+	rd.background[id] = parent
+}
+
+// launches is the subagent a call to a tool launches, if it does, and whether it goes on without the call: Claude
+// Code's Agent launches one, which was called Task before.
+func launches(tool string, input json.RawMessage) (sub *Subagent, apart bool) {
+	if tool != "Agent" && tool != "Task" {
+		return nil, false
+	}
+	var in struct {
+		Type        string `json:"subagent_type"`
+		Description string `json:"description"`
+		Background  bool   `json:"run_in_background"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return &Subagent{Type: in.Type, Title: in.Description}, in.Background
 }
 
 // SkillTool is Claude Code's tool that loads a skill.

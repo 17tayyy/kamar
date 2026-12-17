@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 // Spec is how a conversation's Claude Code starts on the computer that runs it: in the checkout of Repo, one of
@@ -106,6 +107,13 @@ type running struct {
 	session string
 	held    [][]byte
 	again   bool
+	// watch follows what each turn changes in the conversation's worktree; nil when it has none.
+	watch *turnWatch
+	// reads follows the subagents Claude Code has in the background; left says one was as the latest turn ended.
+	reads Reader
+	left  bool
+	// writing is held while a line is written, with what goes before it, so that the lines go in the order they came.
+	writing sync.Mutex
 	// gone closes once the conversation is no longer here and OnEnd heard it ended.
 	gone chan struct{}
 }
@@ -146,15 +154,20 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 		return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
 	}
 	r := &running{idle: spec.Idle, config: config, spec: spec, busy: was != nil, gone: make(chan struct{})}
+	if was != nil {
+		// The turn what was holds starts is seen from here on.
+		r.watch = was.watch
+		r.watch.starts(was.left)
+	} else if dir == worktreeDir(h.Data, id) {
+		r.watch = &turnWatch{w: repo.Worktree{Dir: dir}, base: spec.Base, repo: sourceDir(h.Data, spec.Repo)}
+	}
 	ready := make(chan struct{})
 	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
 		AddDirs: []string{files}, ConfigDir: config},
 		func(line []byte) {
 			<-ready
 			h.saw(id, r, line)
-			if h.OnLine != nil {
-				h.OnLine(id, line)
-			}
+			h.say(id, line)
 		})
 	if err != nil {
 		return err
@@ -185,8 +198,8 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 	h.convs[id] = r
 	h.arm(id, r)
 	h.mu.Unlock()
-	if line, err := json.Marshal(map[string]string{"type": accountLine, "claude_config": account.Named(config)}); err == nil && h.OnLine != nil {
-		h.OnLine(id, line)
+	if line, err := json.Marshal(map[string]string{"type": accountLine, "claude_config": account.Named(config)}); err == nil {
+		h.say(id, line)
 	}
 	close(ready)
 	// The account may have changed since it was asked for.
@@ -195,14 +208,20 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 	return nil
 }
 
-// follow waits for the conversation's Claude Code to end and says so, unless the user said something while it stopped:
-// then it starts again, in its session and with the account the conversations have now. One that does not start again is
-// no longer here from the moment that is decided, so that Write takes nothing more for it.
+// follow waits for the conversation's Claude Code to end and says so, with what the turn it cut had changed, unless the
+// user said something while it stopped: then it starts again, in its session and with the account the conversations have
+// now. One that does not start again is no longer here from the moment that is decided, so that Write takes nothing more
+// for it.
 func (h *Host) follow(id string, r *running) {
 	<-r.c.Done()
 	h.mu.Lock()
 	if r.timer != nil {
 		r.timer.Stop()
+	}
+	if r.busy && !r.again {
+		h.mu.Unlock()
+		h.say(id, r.watch.ends())
+		h.mu.Lock()
 	}
 	err := r.c.Err()
 	if r.again && r.why == EndIdle {
@@ -241,8 +260,15 @@ func (h *Host) follow(id string, r *running) {
 	close(r.gone)
 }
 
-// saw keeps whether the conversation is in a turn, also one Claude Code starts by itself, or asks the user something, for it to stop only once it waits for
-// the user with nothing asked.
+// say has OnLine hear a line of the conversation's, when there is one.
+func (h *Host) say(id string, line []byte) {
+	if h.OnLine != nil && len(line) > 0 {
+		h.OnLine(id, line)
+	}
+}
+
+// saw keeps whether the conversation is in a turn, also one Claude Code starts by itself, or asks the user something, for
+// it to stop only once it waits for the user with nothing asked. What a turn changed is said before the line that ends it.
 func (h *Host) saw(id string, r *running, line []byte) {
 	var head struct {
 		Type    string `json:"type"`
@@ -255,17 +281,29 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	if json.Unmarshal(line, &head) != nil {
 		return
 	}
+	if head.Type != "stream_event" {
+		r.reads.Line(line)
+	}
+	if head.Type == "result" {
+		h.say(id, r.watch.ends())
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch {
 	case head.Type == "system" && head.Subtype == "init":
-		r.busy = true
 		if head.Session != "" {
 			r.session = head.Session
 		}
+		if !r.busy {
+			// The lock is not held while git reads the worktree: busy keeps anybody else from taking it away.
+			r.busy = true
+			h.mu.Unlock()
+			r.watch.starts(true)
+			h.mu.Lock()
+		}
 		h.arm(id, r)
 	case head.Type == "result":
-		r.busy, r.asking = false, false
+		r.busy, r.asking, r.left = false, false, r.reads.Background()
 		h.arm(id, r)
 	case head.Type == "control_request" && head.Request.Subtype == "can_use_tool":
 		r.asking = true
@@ -279,7 +317,8 @@ func (h *Host) arm(id string, r *running) {
 		r.timer = nil
 	}
 	idle := r.idle
-	if r.moved && (idle <= 0 || idle > leaveAfter) {
+	// A subagent left in the background would go with it: once that ends Claude Code starts a turn, and this comes again.
+	if r.moved && !r.left && (idle <= 0 || idle > leaveAfter) {
 		idle = leaveAfter
 	}
 	if idle <= 0 || r.busy || r.asking {
@@ -315,17 +354,38 @@ func (h *Host) Moved(dir string) {
 	}
 }
 
-// Write sends line to the conversation's Claude Code. One that is stopping for having waited too long keeps it, and
-// starts again with it when the user says something.
+// Write sends line to the conversation's Claude Code, after those of the calls before it. One that is stopping for having
+// waited too long keeps it, and starts again with it when the user says something.
 func (h *Host) Write(id string, line []byte) error {
+	for {
+		h.mu.Lock()
+		r, ok := h.convs[id]
+		h.mu.Unlock()
+		if !ok {
+			return ErrNotRunning
+		}
+		if here, err := h.writeTo(id, r, line); here {
+			return err
+		}
+	}
+}
+
+// writeTo is Write for r, which it says is no longer the conversation's when it ended, or started again, meanwhile.
+func (h *Host) writeTo(id string, r *running, line []byte) (here bool, err error) {
+	r.writing.Lock()
+	defer r.writing.Unlock()
 	h.mu.Lock()
-	r, ok := h.convs[id]
-	if ok = ok && !r.leaving; ok {
+	if h.convs[id] != r {
+		h.mu.Unlock()
+		return false, nil
+	}
+	starts, left, ok := false, r.left, !r.leaving
+	if ok {
 		var head struct {
 			Type string `json:"type"`
 		}
 		if json.Unmarshal(line, &head) == nil && head.Type == "user" {
-			r.busy = true
+			starts, r.busy = !r.busy, true
 			r.again = r.why == EndIdle
 		}
 		if head.Type == "control_response" {
@@ -334,15 +394,18 @@ func (h *Host) Write(id string, line []byte) error {
 		if r.why == EndIdle {
 			r.held = append(r.held, line)
 			h.mu.Unlock()
-			return nil
+			return true, nil
 		}
 		h.arm(id, r)
 	}
 	h.mu.Unlock()
 	if !ok {
-		return ErrNotRunning
+		return true, ErrNotRunning
 	}
-	return r.c.Write(line)
+	if starts {
+		r.watch.starts(left)
+	}
+	return true, r.c.Write(line)
 }
 
 // Say sends Claude Code what the user says, with the files attached to it, which it writes to the conversation's

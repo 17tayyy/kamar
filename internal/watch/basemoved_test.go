@@ -203,7 +203,7 @@ func TestAMergedPullRequestThatBreaksATasksWithoutConflictHasItCatchUpAndAutomer
 		t.Fatalf("the task does not go on to bring #7 up to date: %s %q", task.State, task.Reply)
 	}
 	for _, want := range []string{"- #9 Rename IsWithinQuota to AITakesNewConversations", "- vet (exit 1)", "undefined: IsWithinQuota",
-		"git fetch origin main, then git merge origin/main", "run your gates again"} {
+		"Merge main into your branch with git merge origin/main: kamar fetched it before this round", "run your gates again"} {
 		if !strings.Contains(task.Reply, want) {
 			t.Errorf("the task is not told %q:\n%s", want, task.Reply)
 		}

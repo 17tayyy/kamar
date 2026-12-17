@@ -140,6 +140,40 @@ func (s *Store) GetChat(id string) (ClaudeChat, error) {
 	return scanChat(s.db.QueryRow(`SELECT `+chatColumns+` FROM chats WHERE id = ?`, id))
 }
 
+// ChatOfSession is the conversation that goes on in the agent's session, or empty when none does.
+func (s *Store) ChatOfSession(session string) (string, error) {
+	if session == "" {
+		return "", nil
+	}
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM chats WHERE session = ? ORDER BY created_at DESC LIMIT 1`, session).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// KeepChatChanges keeps what changed in the conversation's worktree, as data: in the turn whose event says so is seq, or
+// in the whole conversation over its base, the latest alone, when seq is 0.
+func (s *Store) KeepChatChanges(id string, seq int64, data json.RawMessage, at time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO chat_changes (chat, seq, data, at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (chat, seq) DO UPDATE SET data = excluded.data, at = excluded.at`, id, seq, string(data), nano(at))
+	return err
+}
+
+// ErrNoChanges is how ChatChanges says a conversation has none kept for what was asked.
+var ErrNoChanges = errors.New("the conversation has no changes kept there")
+
+// ChatChanges is what KeepChatChanges kept of the conversation for seq, and when.
+func (s *Store) ChatChanges(id string, seq int64) (json.RawMessage, time.Time, error) {
+	var data, at string
+	err := s.db.QueryRow(`SELECT data, at FROM chat_changes WHERE chat = ? AND seq = ?`, id, seq).Scan(&data, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, time.Time{}, ErrNoChanges
+	}
+	return json.RawMessage(data), parseNano(at), err
+}
+
 // Chats are the conversations, the latest changed first, up to limit.
 func (s *Store) Chats(limit int) ([]ClaudeChat, error) {
 	return s.chats(`SELECT `+chatColumns+` FROM chats ORDER BY updated_at DESC, id LIMIT ?`, limit)
@@ -216,7 +250,7 @@ func (s *Store) SetChatDevice(id, device string) error {
 
 // RemoveChat forgets a conversation and all of it.
 func (s *Store) RemoveChat(id string) error {
-	for _, q := range []string{`DELETE FROM chat_commands WHERE chat = ?`, `DELETE FROM chat_queue WHERE chat = ?`, `DELETE FROM chat_events WHERE chat = ?`, `DELETE FROM chats WHERE id = ?`} {
+	for _, q := range []string{`DELETE FROM chat_commands WHERE chat = ?`, `DELETE FROM chat_queue WHERE chat = ?`, `DELETE FROM chat_changes WHERE chat = ?`, `DELETE FROM chat_events WHERE chat = ?`, `DELETE FROM chats WHERE id = ?`} {
 		if _, err := s.db.Exec(q, id); err != nil {
 			return err
 		}
@@ -359,6 +393,27 @@ func (s *Store) ChatEventsOf(id string, kinds ...string) ([]ChatEvent, error) {
 		args = append(args, k)
 	}
 	return s.chatEvents(`SELECT seq, kind, data, at FROM chat_events WHERE chat = ? AND kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) ORDER BY seq`, args...)
+}
+
+// LeftSubagents are the calls of the conversation that launched a subagent that went on in the background and whose end
+// no event says, each with the call it is under, if any.
+func (s *Store) LeftSubagents(id string) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT json_extract(e.data, '$.tool_id'), COALESCE(json_extract(e.data, '$.parent'), '') FROM chat_events e
+		WHERE e.chat = ? AND e.kind = 'tool_result' AND json_extract(e.data, '$.background') AND NOT EXISTS (SELECT 1 FROM chat_events d
+		WHERE d.chat = e.chat AND d.seq > e.seq AND d.kind = 'subagent_end' AND json_extract(d.data, '$.tool_id') = json_extract(e.data, '$.tool_id'))`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	left := map[string]string{}
+	for rows.Next() {
+		var call, parent string
+		if err := rows.Scan(&call, &parent); err != nil {
+			return nil, err
+		}
+		left[call] = parent
+	}
+	return left, rows.Err()
 }
 
 func (s *Store) chatEvents(query string, args ...any) ([]ChatEvent, error) {

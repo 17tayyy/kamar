@@ -42,7 +42,12 @@ func (k *kit) newChat(body string) store.ClaudeChat {
 
 func (k *kit) chatEventsOf(id string) []chat.Event {
 	k.t.Helper()
-	_, out := k.do("GET", "/api/chats/"+id, "")
+	return k.eventsAt(id + "?subagents=1")
+}
+
+func (k *kit) eventsAt(path string) []chat.Event {
+	k.t.Helper()
+	_, out := k.do("GET", "/api/chats/"+path, "")
 	var got struct {
 		Chat   store.ClaudeChat
 		Events []chat.Event
