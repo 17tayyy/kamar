@@ -229,6 +229,25 @@ test("what was being written when the computer went off is in the box of the con
   expect(localStorage.getItem("kamar.draft.listed")).toBeNull();
 });
 
+test("going on on the server is asked for once while it starts, and takes the user there only if they wait for it", async () => {
+  const answers: ((r: Response) => void)[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((done) => answers.push(done)) : kamar(url, init)));
+  const page = location.pathname;
+  await show("listed", list);
+  await say(state({ state: "closed", lost: true }));
+  await click(t("chat.goOnHere"));
+  const starting = () => [...box.querySelectorAll("button")].find((b) => b.textContent === t("new.starting"));
+  expect(starting()?.disabled).toBe(true);
+  await act(async () => starting()!.click());
+  expect(answers).toHaveLength(1);
+  await act(async () => answers[0](Response.json({ error: "no room" }, { status: 409 })));
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe(t("chat.notDone", { why: "no room" }));
+  await click(t("chat.goOnHere"));
+  await show("archived", list);
+  await act(async () => answers[1](Response.json(chat("later", "Fix the cart"))));
+  expect(location.pathname).toBe(page);
+});
+
 test("the stream closes with the page, and opens again from the latest event after it fails", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {

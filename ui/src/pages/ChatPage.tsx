@@ -1,5 +1,5 @@
-import { ArrowDown, GitBranch, MessageCircleWarning } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Command } from "~/chat/commands";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
@@ -79,6 +79,14 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
   const [failed, setFailed] = useState("");
+  const [goingOn, setGoingOn] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const { data: commands } = useLive<Command[]>("/chats/commands?repo=" + encodeURIComponent(chat.repo || ""), seldom);
   const history = useMemo(
     () =>
@@ -107,14 +115,21 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
       throw new Error(t("chat.notSent", { why: e.message }));
     });
   };
-  const goOnHere = () =>
-    api<Chat>(`/chats/${id}/continue`, {}).then(
+  const goOnHere = () => {
+    setFailed("");
+    setGoingOn(true);
+    return api<Chat>(`/chats/${id}/continue`, {}).then(
       (next) => {
         move(chat.id, next.id);
-        navigate("/chat/" + encodeURIComponent(next.id));
+        // The user may have gone elsewhere while it started, and finds it in the sidebar.
+        if (here.current) navigate("/chat/" + encodeURIComponent(next.id));
       },
-      (e: Error) => setFailed(t("chat.notDone", { why: e.message })),
+      (e: Error) => {
+        setGoingOn(false);
+        setFailed(t("chat.notDone", { why: e.message }));
+      },
     );
+  };
 
   const state = stateOf(chat);
   const closed = chat.state === "closed";
@@ -166,8 +181,9 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
         {chat.lost && (
           <div className="mb-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-xs">
             <span className="flex-1">{t("chat.lost")}</span>
-            <Button onClick={goOnHere} size="sm" variant="outline">
-              {t("chat.goOnHere")}
+            <Button disabled={goingOn} onClick={goOnHere} size="sm" variant="outline">
+              {goingOn && <LoaderCircle className="motion-safe:animate-spin" />}
+              {t(goingOn ? "new.starting" : "chat.goOnHere")}
             </Button>
           </div>
         )}
