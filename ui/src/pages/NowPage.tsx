@@ -63,6 +63,7 @@ import { locale, t, tn, type Key } from "~/i18n";
 import { runSays } from "~/work/librarian";
 import { scoped, useProject } from "~/work/project";
 import { link, navigate, useAddress } from "~/router";
+import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -70,9 +71,6 @@ import { cn } from "~/lib/utils";
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
 // and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
 // filter go in the address, and whatever is picked opens beside the list with what it takes to decide it.
-
-// The review of all that waits stays in the web at / for now.
-const reviewPath = "/review";
 
 type View = "waits" | "notices" | "alone";
 
@@ -528,10 +526,6 @@ function quoted(text: string): string {
 
 function firstLine(text: string): string {
   return text.split("\n")[0].replace(/^#+\s*/, "");
-}
-
-function pullPath(pull: string): string {
-  return "/pulls/" + pull.replace("#", "/");
 }
 
 // pullURL is where the app shows a pull request GitHub's address names.

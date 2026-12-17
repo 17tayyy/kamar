@@ -16,6 +16,7 @@ import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { act, deleteTasks, duplicateTask, moved, startTask } from "~/data/act";
 import { Button } from "~/components/ui/button";
+import { listRow } from "~/lib/listKeys";
 import { cn } from "~/lib/utils";
 
 const ended = (s: string) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(s);
@@ -146,10 +147,11 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
   return (
     <a
       className={cn(
-        "relative flex items-center gap-2.5 min-h-9.5 mx-1.5 my-0 px-3 py-0 rounded-md text-foreground max-md:min-h-12 max-md:mx-1 max-md:my-0 min-h-10 m-0 px-5 rounded-none gap-3" +
+        "relative flex scroll-mt-9 -outline-offset-2 items-center gap-2.5 min-h-9.5 mx-1.5 my-0 px-3 py-0 rounded-md text-foreground max-md:min-h-12 max-md:mx-1 max-md:my-0 min-h-10 m-0 px-5 rounded-none gap-3" +
           (tall ? " items-start pt-[9px] pb-[9px] pt-2.5 pb-2.5" : "") +
           (sel?.has(task.id) ? " bg-warning/14" : ""),
       )}
+      {...listRow}
       {...link("/tasks/" + task.id)}
       {...contextMenu((close) => <TaskItems task={task} close={close} />)}
     >

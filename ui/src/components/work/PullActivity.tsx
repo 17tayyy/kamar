@@ -4,7 +4,9 @@ import { Select } from "~/components/work/Select";
 import { act as tell } from "~/data/act";
 import { api } from "~/data/api";
 import type { Change } from "~/data/live";
+import type { PullLine } from "~/data/work";
 import { ago } from "~/work/format";
+import { pullPath } from "~/work/review";
 import { t } from "~/i18n";
 import { Markdown } from "~/components/work/Markdown";
 import { Avatar } from "~/components/work/People";
@@ -50,15 +52,29 @@ export interface Activity {
   checks_forbidden?: boolean;
 }
 
-// shown is the pull request's activity once kamar has done the action.
+// shown is the pull request, its line in the lists and its activity once kamar has done the action.
 function shown(path: string, action: string, method = "squash"): Change | undefined {
-  const to: Record<string, (a: Activity) => Activity> = {
+  const activity: Record<string, (a: Activity) => Activity> = {
     merge: (a) => ({ ...a, state: { ...a.state, state: "merged" } }),
     ready: (a) => ({ ...a, state: { ...a.state, draft: false } }),
+    close: (a) => ({ ...a, state: { ...a.state, state: "closed" } }),
+    reopen: (a) => ({ ...a, state: { ...a.state, state: "open" } }),
     automerge: (a) => ({ ...a, automerge: method }),
     automerge_off: (a) => ({ ...a, automerge: undefined }),
   };
-  return to[action] && ((at, data) => (at === path + "/activity" && data ? to[action](data as Activity) : data));
+  const states: Record<string, PullLine["state"]> = { merge: "merged", ready: "open", close: "closed", reopen: "open" };
+  if (!activity[action]) return undefined;
+  const state = states[action];
+  const moved = (p: PullLine): PullLine => ({ ...p, state, merged: state === "merged" ? new Date().toISOString() : p.merged });
+  return (at, data) => {
+    if (!data) return data;
+    if (at === path + "/activity") return activity[action](data as Activity);
+    if (!state) return data;
+    if (at === path) return moved(data as PullLine);
+    if (at.split("?")[0] !== "/pulls" || !Array.isArray(data)) return data;
+    const is = (p: PullLine) => pullPath(p.pull) === path;
+    return (data as PullLine[]).some(is) ? (data as PullLine[]).map((p) => (is(p) ? moved(p) : p)) : data;
+  };
 }
 
 function act(path: string, action: string, extra: { method?: string; sha?: string; body?: string } = {}, done?: string) {
@@ -130,8 +146,8 @@ const mergeHints: Record<string, string> = {
   draft: "pull.state.draft",
 };
 
-// Actions are what the user can do on the pull request now, from the side panel.
-export function PullActions({ path, a, base }: { path: string; a?: Activity; base: string }) {
+// Actions are what the user can do on the pull request now, in a row, or one under the other in a narrow panel.
+export function PullActions({ path, a, base, stacked }: { path: string; a?: Activity; base: string; stacked?: boolean }) {
   const [method, setMethod] = useState(() => {
     try {
       return localStorage.getItem("kamar:merge-method") || "squash";
@@ -160,7 +176,7 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
   };
   const hint = st.state === "open" ? mergeHints[st.draft ? "draft" : st.mergeable_state] : "";
   return (
-    <div className="flex flex-row items-center gap-2.5 mt-0 max-md:flex-wrap">
+    <div className={cn("flex", stacked ? "flex-col items-stretch gap-2" : "flex-row items-center gap-2.5 max-md:flex-wrap")}>
       {hint && (
         <div
           className={cn(
@@ -178,7 +194,7 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
         </Button>
       )}
       {st.state === "open" && !st.draft && (
-        <div className="flex gap-1.5">
+        <div className={cn("flex gap-1.5", stacked && "flex-wrap [&>button]:max-w-none [&>button]:grow [&>button]:gap-1.5 [&>button]:px-2")}>
           <Button disabled={busy || st.mergeable_state === "dirty"} onClick={() => run("merge", { method, sha: st.head_sha }, t("pull.done.merge"))}>
             <GitMerge size={13} /> {sure === "merge" ? t("pull.sureMerge") : t(("pull.merge." + method) as never)}
           </Button>
@@ -241,7 +257,7 @@ export function Reviews({ reviews }: { reviews: ReviewItem[] }) {
   return (
     <div className="flex flex-col gap-1 text-xs">
       {[...latest.values()].map((r) => (
-        <span key={r.author} className="inline-flex items-center gap-1">
+        <span key={r.author} className="flex flex-wrap items-center gap-x-1">
           <Avatar name={r.author} />
           <span className="font-medium text-foreground">{r.author}</span>
           <span className={reviewTone[r.state] || "text-muted-foreground"}>{t(("pull.review." + r.state) as never)}</span>
@@ -311,7 +327,7 @@ export function Conversation({ path, a, url }: { path: string; a?: Activity; url
       ))}
       <div className="[&_textarea]:resize-y [&_textarea]:text-sm">
         <textarea
-          className="h-8 w-full min-w-0 rounded-lg border border-input bg-popover px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-64 dark:bg-input/32"
+          className="min-h-24 w-full min-w-0 rounded-lg border border-input bg-popover px-3 py-2 leading-normal outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-64 dark:bg-input/32"
           rows={4}
           placeholder={t("pull.commentHint")}
           value={text}
