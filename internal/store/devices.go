@@ -251,7 +251,7 @@ func (s *Store) SetMachine(device, name string, slots int) error {
 	if _, err := tx.Exec(`UPDATE devices SET machine = '', slots = 0, updating = 0 WHERE machine = ? AND id != ?`, name, device); err != nil {
 		return err
 	}
-	res, err := tx.Exec(`UPDATE devices SET machine = ?, slots = ?, worked_at = ? WHERE id = ?`, name, slots, stamp(time.Now()), device)
+	res, err := tx.Exec(`UPDATE devices SET machine = ?, slots = ?, worked_at = ?, asked_at = ? WHERE id = ?`, name, slots, stamp(time.Now()), stamp(time.Now()), device)
 	if err := affected(res, err, fmt.Errorf("no such device: %s", device)); err != nil {
 		return err
 	}

@@ -55,6 +55,16 @@ func (s *Store) CleanedUp(id string) error {
 	return err
 }
 
+// TakeLeftovers are the tasks done with, their pull requests merged or closed, that ran on machine, as MachineKey names
+// it, before the user moved them to another: the worktrees they left there can go, and from now on count as gone.
+func (s *Store) TakeLeftovers(machine string) ([]string, error) {
+	return many(s.db, `DELETE FROM task_leftovers WHERE machine = ? AND task IN (SELECT id FROM tasks WHERE cleanup != '') RETURNING task`,
+		func(row scanner) (string, error) {
+			var id string
+			return id, row.Scan(&id)
+		}, machine)
+}
+
 // TakeCleanups are the tasks a computer ran whose worktrees can go, which from now on count as gone.
 func (s *Store) TakeCleanups(machine string) ([]string, error) {
 	rows, err := s.db.Query(`SELECT id FROM tasks WHERE cleanup = 'wanted' AND machine = ? LIMIT 50`, machine)
@@ -76,5 +86,9 @@ func (s *Store) TakeCleanups(machine string) ([]string, error) {
 			return nil, err
 		}
 	}
-	return ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	left, err := s.TakeLeftovers(machine)
+	return append(ids, left...), err
 }
