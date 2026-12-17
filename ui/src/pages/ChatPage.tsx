@@ -122,7 +122,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
         {state && (
           <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
             <StateDot state={state} />
-            {stateText({ ...chat, tool: chat.tool || listed.tool })}
+            {closed ? t("chat.closedShort") : stateText({ ...chat, tool: chat.tool || listed.tool })}
           </span>
         )}
         {chat.branch && (
@@ -168,18 +168,24 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
           </div>
         )}
         <Queue held={!!chat.queue_held} onNow={(item) => void ask(`queue/${item}/send`)} onRemove={(item) => void ask(`queue/${item}/remove`)} queue={chat.queue || []} />
-        <Composer
-          commands={commands || []}
-          disabled={closed}
-          draft={chat.id}
-          history={history}
-          onSend={send}
-          onStop={() => void ask("interrupt")}
-          placeholder={t(closed ? "chat.placeholderClosed" : running ? "chat.placeholderRunning" : "chat.placeholder")}
-          ref={composer}
-          running={running}
-          tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
-        />
+        {closed && !chat.lost && (
+          <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
+            {t("chat.closed")}
+          </p>
+        )}
+        {!closed && !chat.lost && (
+          <Composer
+            commands={commands || []}
+            draft={chat.id}
+            history={history}
+            onSend={send}
+            onStop={() => void ask("interrupt")}
+            placeholder={t(running ? "chat.placeholderRunning" : "chat.placeholder")}
+            ref={composer}
+            running={running}
+            tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
+          />
+        )}
       </div>
     </DropArea>
   );

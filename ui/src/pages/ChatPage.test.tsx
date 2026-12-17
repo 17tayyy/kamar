@@ -182,6 +182,22 @@ test("what was not sent stays in the box", async () => {
   expect(written()).toBe("");
 });
 
+test("a closed conversation, and one whose computer went off, can be read and has no box to write in", async () => {
+  await show("listed", list);
+  await say(state({ state: "idle" }));
+  expect(box.querySelector(".tiptap")).not.toBeNull();
+  await say(event({ kind: "user", text: "Hello" }), state({ state: "closed" }));
+  expect(box.textContent).toContain("Hello");
+  expect(box.querySelector('[data-slot="chat-state"]')?.textContent).toBe(t("chat.closedShort"));
+  expect(box.querySelector('[data-slot="closed"]')?.textContent).toBe(t("chat.closed"));
+  expect(box.querySelector(".tiptap")).toBeNull();
+  await say(state({ state: "closed", lost: true }));
+  expect(box.querySelector('[data-slot="closed"]')).toBeNull();
+  expect(box.querySelector(".tiptap")).toBeNull();
+  await click(t("chat.goOnHere"));
+  expect(told).toEqual([{ url: "/api/chats/listed/continue", body: {} }]);
+});
+
 test("the stream closes with the page, and opens again from the latest event after it fails", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {

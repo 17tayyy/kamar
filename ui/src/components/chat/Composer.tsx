@@ -34,7 +34,6 @@ export function Composer({
   commands,
   history,
   running = false,
-  disabled = false,
   tools,
   onSend,
   onStop,
@@ -45,7 +44,6 @@ export function Composer({
   commands: Command[];
   history: Entry[];
   running?: boolean;
-  disabled?: boolean;
   tools?: ReactNode;
   onSend: (text: string, files: Sending[]) => Promise<boolean>;
   onStop?: () => void;
@@ -149,7 +147,7 @@ export function Composer({
 
   const send = async () => {
     const said = written(editor.state.doc);
-    if (sending || disabled || (!said.text.trim() && !files.length)) return;
+    if (sending || (!said.text.trim() && !files.length)) return;
     const was = { doc: editor.getJSON(), files };
     setSending(true);
     editor.commands.clearContent(true);
@@ -266,7 +264,7 @@ export function Composer({
           )}
           {(!running || !nothing) && (
             <Hint label={running ? t("chat.queueIt") : t("chat.send")}>
-              <Button aria-label={running ? t("chat.queueIt") : t("chat.send")} className="rounded-full" disabled={nothing || sending || disabled} onClick={send} size="icon-sm">
+              <Button aria-label={running ? t("chat.queueIt") : t("chat.send")} className="rounded-full" disabled={nothing || sending} onClick={send} size="icon-sm">
                 <ArrowUp />
               </Button>
             </Hint>
