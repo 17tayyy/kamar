@@ -755,9 +755,14 @@ func (b Brain) Changes(seq int64) ([]store.BrainChange, error) {
 	return b.Store.BrainOp(v.Op)
 }
 
-// Latest says whether every version a change wrote is still its file's latest, so that it can be undone.
+// Latest says whether every version a change wrote is still its file's latest, so that it can be undone. The index of a
+// shelf, which every change of its notes writes again, may be behind when the change wrote notes: it is made from them.
 func (b Brain) Latest(vs []store.BrainChange) bool {
+	notes := slices.ContainsFunc(vs, func(v store.BrainChange) bool { return IsNote(v.Path) })
 	for _, v := range vs {
+		if notes && path.Base(v.Path) == Index {
+			continue
+		}
 		if latest, err := b.Store.BrainLatest(v.Path); err != nil || latest != v.Seq {
 			return false
 		}
@@ -766,7 +771,8 @@ func (b Brain) Latest(vs []store.BrainChange) bool {
 }
 
 // Undo reverts a change, its whole operation when it was one, as a new operation: each file goes back to the
-// version before it, or away when the change made it. A later change to any of them stops it.
+// version before it, or away when the change made it. A later change to any of them stops it, but for a shelf's index,
+// which is made again from the notes as they are left.
 func (b Brain) Undo(seq int64, machine string) (string, error) {
 	vs, err := b.Changes(seq)
 	if err != nil {
@@ -776,7 +782,14 @@ func (b Brain) Undo(seq int64, machine string) (string, error) {
 		return "", refuse(ErrNotLatest, "A later change replaced part of this, so it was not undone. Restore the versions you want from the history.")
 	}
 	var ws []store.BrainWrite
+	var behind []string
 	for _, v := range vs {
+		if latest, err := b.Store.BrainLatest(v.Path); err != nil {
+			return "", err
+		} else if latest != v.Seq {
+			behind = append(behind, path.Dir(v.Path))
+			continue
+		}
 		prev, ok, err := b.Store.BrainPrevious(v)
 		if err != nil {
 			return "", err
@@ -786,6 +799,13 @@ func (b Brain) Undo(seq int64, machine string) (string, error) {
 			w.Content = prev.Content
 		}
 		ws = append(ws, w)
+	}
+	if len(behind) > 0 {
+		sn, err := b.Snapshot()
+		if err != nil {
+			return "", err
+		}
+		ws = sn.withIndex(ws, behind...)
 	}
 	op := store.NewOp("undo")
 	if err := b.commit(machine, op, ws); err != nil {
