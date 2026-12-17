@@ -9,7 +9,7 @@ import { extensions, menuAt, paragraphs, written, type Menu } from "~/chat/edito
 import { attach, sizeText } from "~/chat/files";
 import { step, type Entry, type Position } from "~/chat/history";
 import { withMentions, type MentionKind } from "~/chat/mention";
-import { boxOf, change, send as sendFrom, useBox, write, writtenIn } from "~/chat/outbox";
+import { boxOf, change, move, send as sendFrom, useBox, write, writtenIn } from "~/chat/outbox";
 import type { Sending } from "~/chat/types";
 import { useMentions, type Found } from "~/chat/useMentions";
 import { t } from "~/i18n";
@@ -27,7 +27,8 @@ type Option = { key: string; icon: typeof FileText; title: string; sub: string; 
 // Composer is the box to write to Claude. Enter sends and Shift+Enter starts a line; @ and # point at something of
 // kamar's, / calls a command or a skill, the arrows bring back what was said before, and files come pasted, dropped or
 // chosen. What did not get to kamar yet stays on this device under draft. onSend fails with what to tell the user when
-// the message did not go, and the box has it again.
+// the message did not go, and the box has it again. own, when given, makes another draft for each message, which says how
+// it goes there and leaves this box free for the next one.
 export function Composer({
   draft,
   placeholder,
@@ -36,6 +37,7 @@ export function Composer({
   running = false,
   tools,
   onSend,
+  own,
   onStop,
   ref,
 }: {
@@ -45,7 +47,8 @@ export function Composer({
   history: Entry[];
   running?: boolean;
   tools?: ReactNode;
-  onSend: (text: string, files: Sending[]) => Promise<void>;
+  onSend: (text: string, files: Sending[], draft: string) => Promise<void>;
+  own?: (title: string) => string;
   onStop?: () => void;
   ref?: Ref<ComposerHandle>;
 }) {
@@ -148,7 +151,9 @@ export function Composer({
     if (going || (!text && !files.length)) return;
     const content = editor.isEmpty ? [] : editor.getJSON().content || [];
     const sent = files.map(({ name, type, data }) => ({ name, type, data }));
-    void sendFrom(draft, { text, files, content }, () => onSend(withMentions(text, said.mentions), sent));
+    const to = own ? own(text.split("\n")[0].slice(0, 120) || files[0].name) : draft;
+    if (to !== draft) move(draft, to);
+    void sendFrom(to, { text, files, content }, () => onSend(withMentions(text, said.mentions), sent, to));
     editor.commands.clearContent(true);
     setLeft([]);
     setPosition(null);

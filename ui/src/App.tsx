@@ -2,8 +2,10 @@ import { PanelLeft, PlugZap, Settings, Smartphone, WifiOff } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
+import { StartsFailed } from "./components/Starts";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
+import { isStart } from "./chat/starts";
 import { api, ApiError, startLive, useConnected } from "./data/api";
 import type { Loaded } from "./data/live";
 import type { Chat, Repo } from "./data/types";
@@ -32,6 +34,7 @@ function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; rep
       </Soon>
     );
   const chat = /^\/chat\/([^/]+)$/.exec(path)?.[1];
+  if (chat && isStart(chat)) return <NewChat id={chat} key={chat} repos={repos} />;
   return chat ? <ChatPage chats={chats} id={chat} /> : <NotFound />;
 }
 
@@ -83,6 +86,7 @@ function Shell() {
             {t("live.off")}
           </p>
         )}
+        <StartsFailed path={path} />
         <Suspense>
           <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
         </Suspense>

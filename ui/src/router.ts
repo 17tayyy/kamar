@@ -13,9 +13,11 @@ export function path(): string {
   return (p === base || p.startsWith(base + "/") ? p.slice(base.length) : p) || "/";
 }
 
-export function navigate(to: string) {
+// navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.
+export function navigate(to: string, replace = false) {
   if (to === path()) return;
-  history.pushState(null, "", base + to);
+  if (replace) history.replaceState(null, "", base + to);
+  else history.pushState(null, "", base + to);
   notify();
 }
 

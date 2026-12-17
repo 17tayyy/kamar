@@ -45,6 +45,8 @@ export const chatsViewKey = "kamar.chats.view";
 export const chatsFoldedKey = "kamar.chats.folded";
 // What the user chose for their last new conversation.
 export const newChatKey = "kamar.chats.new";
+// The conversations kamar is starting, or did not start.
+export const startsKey = "kamar.chats.starts";
 
 // names reads a stored list of names.
 export function names(value: string): string[] {

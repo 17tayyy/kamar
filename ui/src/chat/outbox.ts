@@ -11,11 +11,12 @@ export interface Going {
 }
 
 // Box is what the box of a draft holds besides its text while the app is open, whatever page shows: the files attached,
-// the message on its way, and why the last one did not go.
+// the message on its way, and why the last one did not go, with whether the user saw it.
 export interface Box {
   files: Attached[];
   going?: Going;
   failed: string;
+  seen?: boolean;
 }
 
 const nothing: Box = { files: [], failed: "" };
@@ -66,10 +67,17 @@ export function move(from: string, to: string) {
   change(from, { files: [] });
 }
 
+// forget empties the box of a draft, also of why its message did not go.
+export function forget(draft: string) {
+  write(draft, []);
+  boxes.delete(draft);
+  listeners.forEach((l) => l());
+}
+
 // send has deliver take a message out of the box of a draft. One that does not go is back in the box, with its files and
 // before what was written since, also when the page of the box closed in the meantime.
 export async function send(draft: string, going: Going, deliver: () => Promise<void>) {
-  change(draft, { going, files: [], failed: "" });
+  change(draft, { going, files: [], failed: "", seen: undefined });
   write(draft, []);
   let failed = "";
   try {
