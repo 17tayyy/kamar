@@ -2,6 +2,7 @@ package strange
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -171,6 +172,35 @@ func TestADecisionTheBrainHasIsNotWrittenTwice(t *testing.T) {
 				t.Errorf("%s: the same decision, as %q = %s", language, d.Kept, got)
 			}
 		}
+	}
+}
+
+func TestADecisionRewritesTheNoteWhoseNameBrokeAtItsAccentsAndRenamesIt(t *testing.T) {
+	s, _ := setup(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}, Strange: config.Strange{Language: "es"}})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "laptop", "push")
+	const broken, whole = "un-solo-id-inv-lido-rechaza-la-petici-n-entera", "un-solo-id-invalido-rechaza-la-peticion-entera"
+	what := "Un solo id inválido rechaza la petición entera."
+	s.Store.PutBrain("projects/api/"+broken+".md", []byte("---\nname: "+broken+"\ndescription: "+what+"\nkind: decision\nscope: project:api\ntags: [decisions]\n"+
+		"sources:\n  - https://github.com/acme/api/pull/12\n---\n\nDecidido al repasar https://github.com/acme/api/pull/12 («fix: ids»).\n\nSe queda: "+what+"\nDescartado: saltarse ese id\n"), "", "laptop", "push")
+	s.Store.PutBrain("projects/api/ids.md", []byte("---\nname: ids\ndescription: Cómo son los ids\nkind: reference\nscope: project:api\n---\n\nSegún [["+broken+"]].\n"), "", "laptop", "push")
+
+	got := decide(t, s, Decided{Pull: pullOf(30, "feat(api): ids sueltos"), Subject: what, Kept: "Saltarse ese id y seguir con los demás.", Rejected: what, Changed: true})
+	if want := "rewrote the note projects/api/" + broken + ".md as projects/api/" + whole + ".md"; got != want {
+		t.Fatalf("the decision = %s, want %s", got, want)
+	}
+	if _, err := s.Store.BrainFile("projects/api/" + broken + ".md"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the note of the broken name is still there: %v", err)
+	}
+	f, err := s.Store.BrainFile("projects/api/" + whole + ".md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := note.Parse(f.Content); err != nil || n.Name != whole || !strings.Contains(n.Body, "Se queda: Saltarse ese id") || !slices.Contains(n.Sources, "https://github.com/acme/api/pull/30") {
+		t.Errorf("the note = %s %v", f.Content, err)
+	}
+	if f, _ := s.Store.BrainFile("projects/api/ids.md"); !strings.Contains(string(f.Content), "[["+whole+"]]") {
+		t.Errorf("the note that links to it = %s", f.Content)
 	}
 }
 
