@@ -12,6 +12,7 @@ import (
 
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
 // and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
+// DELEGATE writes a line of plan.txt and has a subagent of a call to Agent write sub.txt with Bash, saying what it did,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
 // what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
@@ -87,6 +88,17 @@ while IFS= read -r line; do
       emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-2","content":"denied","is_error":true}]}}'
       text "I was not let." ;;
     esac
+    result ;;
+  *DELEGATE*)
+    echo "a step" >> plan.txt
+    emit '{"type":"assistant","parent_tool_use_id":null,"session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"a-1","name":"Agent","input":{"description":"Write sub.txt","subagent_type":"general-purpose","prompt":"Write it"}}]}}'
+    emit '{"type":"user","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"user","content":[{"type":"text","text":"Write it"}]}}'
+    emit '{"type":"assistant","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"b-1","name":"Bash","input":{"command":"echo sub > sub.txt"}}]}}'
+    echo sub > sub.txt
+    emit '{"type":"user","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b-1","content":"","is_error":false}]}}'
+    emit '{"type":"assistant","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"Wrote sub.txt."}]}}'
+    emit '{"type":"user","parent_tool_use_id":null,"session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a-1","content":[{"type":"text","text":"Wrote sub.txt."}],"is_error":false}]}}'
+    text "Delegated."
     result ;;
   *SLOW*)
     slow ;;

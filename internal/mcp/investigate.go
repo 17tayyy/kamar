@@ -72,6 +72,7 @@ func investigateError(ctx context.Context, s *Server, args json.RawMessage) (any
 	if a.Start == nil || *a.Start {
 		t.State = store.Queued
 	}
+	t.Chat = s.chat(ctx)
 	added, err := s.Store.Add(t)
 	if err != nil {
 		return nil, err
@@ -96,7 +97,7 @@ func (s *Server) closeError(ctx context.Context, t store.Task, r factory.Report,
 	var did string
 	switch o.Do {
 	case factory.DoFix:
-		fix, err := s.fixTask(t, r, note)
+		fix, err := s.fixTask(ctx, t, r, note)
 		if err != nil {
 			return nil, err
 		}
@@ -144,7 +145,7 @@ func (s *Server) closeError(ctx context.Context, t store.Task, r factory.Report,
 
 // fixTask is the task that fixes the error t investigated, with its report as context, in the backlog: tied to the
 // issue of Linear linked to the error, if one is, and with a pull request as a task of the repository has.
-func (s *Server) fixTask(t store.Task, r factory.Report, note string) (store.Task, error) {
+func (s *Server) fixTask(ctx context.Context, t store.Task, r factory.Report, note string) (store.Task, error) {
 	e := t.Investigates
 	var rp config.Repo
 	for _, c := range s.Config.Get().Repos {
@@ -166,5 +167,5 @@ func (s *Server) fixTask(t store.Task, r factory.Report, note string) (store.Tas
 		issue = e.Linear
 	}
 	return s.Store.Add(store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: wantsPR,
-		Machine: t.Machine, Issue: issue, State: store.Backlog})
+		Machine: t.Machine, Issue: issue, State: store.Backlog, Chat: s.chat(ctx)})
 }

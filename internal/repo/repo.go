@@ -794,9 +794,9 @@ func parseChangedLines(out string) map[string][]Lines {
 	return changed
 }
 
-// ChangesBetween is what changed from one commit to another, file by file.
+// ChangesBetween is what changed from one commit, or Snapshot, to another, file by file.
 func (w Worktree) ChangesBetween(ctx context.Context, from, to string, limit int) ([]Change, error) {
-	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", from+".."+to)
+	out, err := git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -905,11 +905,13 @@ func parseDiff(out string, limit int) []Change {
 			case strings.HasPrefix(l, "deleted file mode"):
 				c.Status = "removed"
 			case strings.HasPrefix(l, "rename from "):
-				c.Status, c.Previous = "renamed", strings.TrimPrefix(l, "rename from ")
+				c.Status, c.Previous = "renamed", headerPath(l, "rename from ")
 			case strings.HasPrefix(l, "rename to "):
-				c.Path = strings.TrimPrefix(l, "rename to ")
-			case strings.HasPrefix(l, "+++ b/"):
-				c.Path = strings.TrimPrefix(l, "+++ b/")
+				c.Path = headerPath(l, "rename to ")
+			case strings.HasPrefix(l, "+++ ") && l != "+++ /dev/null":
+				c.Path = strings.TrimPrefix(headerPath(l, "+++ "), "b/")
+			case strings.HasPrefix(l, "--- ") && l != "--- /dev/null" && c.Path == "":
+				c.Path = strings.TrimPrefix(headerPath(l, "--- "), "a/")
 			}
 			if hunk >= 0 && i+1 > hunk {
 				switch {

@@ -152,14 +152,15 @@ type draft struct {
 }
 
 // addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
-// first, as Claude Code sends no whole block of what it was writing when it stops: its cost comes before its end.
+// first, as Claude Code sends no whole block of what it was writing when it stops: what it changed and its cost come before
+// its end.
 func (s *Server) addChatEvent(id string, e chat.Event) {
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
 	}
 	s.drafts.mu.Lock()
 	defer s.drafts.mu.Unlock()
-	if d := s.drafts.of[id]; d != nil && (e.Kind == chat.Notice || e.Kind == chat.Cost || e.Kind == chat.TurnEnd) {
+	if d := s.drafts.of[id]; d != nil && slices.Contains([]string{chat.Notice, chat.FilesChanged, chat.Cost, chat.TurnEnd}, e.Kind) {
 		for _, p := range d.Parts {
 			if strings.TrimSpace(p.Text) != "" {
 				s.keepChatEvent(id, chat.Event{Kind: p.Block, Text: p.Text, At: e.At})
@@ -171,6 +172,11 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 
 // keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu.
 func (s *Server) keepChatEvent(id string, e chat.Event) {
+	changes := e.Changes
+	if changes != nil {
+		files := changes.WithoutDiffs()
+		e.Changes = &files
+	}
 	data, err := json.Marshal(e)
 	if err != nil {
 		return
@@ -181,6 +187,9 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 		return
 	}
 	e.Seq = seq
+	if changes != nil {
+		s.keepChanges(id, seq, *changes, e.At)
+	}
 	s.usingTool(id, e)
 	if e.Kind == chat.TurnEnd {
 		delete(s.drafts.of, id)
@@ -297,6 +306,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	}
 	if r.Tidied {
 		s.tidyEnded(id)
+	}
+	if r.Changes != nil {
+		s.chatChanges(id, *r.Changes)
 	}
 	if r.Starts {
 		// One the user's message starts is answering already: this one Claude Code started by itself.
@@ -676,7 +688,7 @@ func chatFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &room):
 		reply(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "no_room"})
-	case errors.Is(err, store.ErrNoChat):
+	case errors.Is(err, store.ErrNoChat), errors.Is(err, store.ErrNoChanges):
 		fail(w, http.StatusNotFound, err)
 	case errors.Is(err, chat.ErrNoBranch):
 		reply(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "no_branch"})
@@ -1233,6 +1245,9 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 func summarize(c store.ClaudeChat, events []chat.Event) string {
 	var b strings.Builder
 	for _, e := range events {
+		if e.Parent != "" {
+			continue
+		}
 		switch e.Kind {
 		case chat.User:
 			fmt.Fprintf(&b, "\nUser: %s\n", e.Text)

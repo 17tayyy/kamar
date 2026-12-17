@@ -2,8 +2,11 @@ package repo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -47,5 +50,52 @@ func TestASnapshotChangesOnlyWhenTheWorktreeDoes(t *testing.T) {
 	}
 	if got := run(t, dir, "git", "status", "--porcelain"); got != "?? .gitignore\n?? new.txt" && got != "?? .gitignore\n?? new.txt\n" {
 		t.Errorf("the snapshot touched the worktree's index: %q", got)
+	}
+}
+
+func TestTheChangesBetweenTwoSnapshotsNameEachFileAsItIs(t *testing.T) {
+	ctx := context.Background()
+	dir := source(t)
+	w := Worktree{Dir: dir}
+	run(t, dir, "git", "config", "diff.noprefix", "true")
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("gone.txt", "a\nb\n")
+	write("old name.txt", "one\ntwo\nthree\n")
+	before, err := w.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("README.md", "hello\nthere\n")
+	write("año nuevo.txt", "new\n")
+	write("tab\tand \"quotes\".txt", "odd\n")
+	run(t, dir, "mv", "old name.txt", "new name.txt")
+	run(t, dir, "rm", "gone.txt")
+	after, err := w.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := w.ChangesBetween(ctx, before, after, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range files {
+		got = append(got, fmt.Sprintf("%s %s %q +%d-%d", f.Status, f.Path, f.Previous, f.Additions, f.Deletions))
+	}
+	slices.Sort(got)
+	want := []string{
+		`added año nuevo.txt "" +1-0`,
+		"added tab\tand \"quotes\".txt \"\" +1-0",
+		`modified README.md "" +1-0`,
+		`removed gone.txt "" +0-2`,
+		`renamed new name.txt "old name.txt" +0-0`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("changes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
