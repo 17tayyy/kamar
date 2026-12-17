@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/network"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // Clone is kamar's copy of a repository.
@@ -611,7 +612,9 @@ func remoteGit(ctx context.Context, dir string, env []string, args ...string) (s
 		cmd.Dir = dir
 		// network.FailedGit reads git's messages in English.
 		cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
-		// The process git reaches the network with outlives it when ctx ends, with the output open.
+		// When ctx ends, the process git reaches the network with ends too, and a clone takes its folder away.
+		proc.OwnGroup(cmd)
+		cmd.Cancel = func() error { proc.Terminate(cmd); return nil }
 		cmd.WaitDelay = time.Second
 		out, err = cmd.CombinedOutput()
 		return err != nil && network.FailedGit(string(out))

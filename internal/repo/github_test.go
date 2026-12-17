@@ -217,31 +217,49 @@ func TestGitThatGitHubRefusesIsNotTriedAgain(t *testing.T) {
 
 func TestGitStopsAsSoonAsItIsCancelled(t *testing.T) {
 	s := newShaky(t)
-	c, err := Sync(context.Background(), s.url, filepath.Join(t.TempDir(), "api"), "")
+	dir := filepath.Join(t.TempDir(), "api")
+	stopped := errors.New("stopped by its user")
+	// cancelled runs what reaches a GitHub that takes the request and never answers, and cancels it then.
+	cancelled := func(name string, do func(context.Context) error) {
+		t.Helper()
+		ctx, cancel := context.WithCancelCause(context.Background())
+		left := make(chan struct{})
+		s.failing("", 1000, func(_ http.ResponseWriter, r *http.Request) {
+			cancel(stopped)
+			<-r.Context().Done()
+			close(left)
+		})
+		done := make(chan error, 1)
+		go func() { done <- do(ctx) }()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), stopped.Error()) || s.asked.Load() != 1 {
+				t.Errorf("%s = %v, after %d requests", name, err, s.asked.Load())
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s goes on after it was cancelled", name)
+		}
+		select {
+		case <-left:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s left a process connected", name)
+		}
+		s.failing("", 0, nil)
+	}
+	cancelled("a clone", func(ctx context.Context) error {
+		_, err := Sync(ctx, s.url, dir, "")
+		return err
+	})
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the cancelled clone left its folder: %v", err)
+	}
+	c, err := Sync(context.Background(), s.url, dir, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("cloning after a cancelled clone: %v", err)
 	}
 	w, err := c.AddWorktree(context.Background(), filepath.Join(t.TempDir(), "t1"), "kamar/t1", "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopped := errors.New("stopped by its user")
-	ctx, cancel := context.WithCancelCause(context.Background())
-	over := make(chan struct{})
-	defer close(over)
-	// GitHub takes the request and never answers.
-	s.failing("", 1000, func(http.ResponseWriter, *http.Request) {
-		cancel(stopped)
-		<-over
-	})
-	done := make(chan error, 1)
-	go func() { done <- w.Push(ctx, s.url, "") }()
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), stopped.Error()) || s.asked.Load() != 1 {
-			t.Errorf("Push = %v, after %d requests", err, s.asked.Load())
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the push goes on after it was cancelled")
-	}
+	cancelled("a push", func(ctx context.Context) error { return w.Push(ctx, s.url, "") })
 }
