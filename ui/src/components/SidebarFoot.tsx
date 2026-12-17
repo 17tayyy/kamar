@@ -23,7 +23,7 @@ function Meter({ label, percent, pause }: { label: string; percent: number; paus
       >
         <span className={cn("block h-full rounded-full", tone)} style={{ width: Math.min(100, percent) + "%" }} />
       </span>
-      <span className="w-9 shrink-0 text-end tabular-nums">{percent} %</span>
+      <span className="w-10 shrink-0 whitespace-nowrap text-end tabular-nums">{percent} %</span>
     </div>
   );
 }
