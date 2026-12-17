@@ -95,6 +95,8 @@ type Task struct {
 	// Investigates is the issue of an error tracker the task looks into, for a task that ends with its report on it:
 	// what the user decides of the report, kamar does on that issue.
 	Investigates *TrackedError `json:",omitempty"`
+	// Chat is the conversation of the user's with kamar whose agent made it, if one did.
+	Chat string `json:",omitempty"`
 }
 
 // TrackedError is an issue of an error tracker of kamar.yaml: the tracker's name there and the kind of API it answers
@@ -590,7 +592,17 @@ CREATE TABLE chat_queue (
 	now        INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL
 );
-CREATE INDEX chat_queue_chat ON chat_queue(chat, id);`}
+CREATE INDEX chat_queue_chat ON chat_queue(chat, id);`, `
+CREATE TABLE chat_changes (
+	chat TEXT NOT NULL,
+	seq  INTEGER NOT NULL,
+	data TEXT NOT NULL,
+	at   TEXT NOT NULL,
+	PRIMARY KEY (chat, seq)
+);
+CREATE INDEX chats_session ON chats(session);
+ALTER TABLE tasks ADD COLUMN chat TEXT NOT NULL DEFAULT '';
+CREATE INDEX tasks_chat ON tasks(chat);`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {
@@ -666,10 +678,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	}
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates)).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -1128,7 +1140,19 @@ func (s *Store) ForIssue(issue string) (Task, bool, error) {
 
 // List returns the latest tasks, newest first.
 func (s *Store) List(limit int) ([]Task, error) {
-	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
+	return s.tasks(`SELECT `+columns+` FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
+}
+
+// TasksOfChat are the tasks the agent of the conversation chat made, the latest first.
+func (s *Store) TasksOfChat(chat string) ([]Task, error) {
+	if chat == "" {
+		return nil, nil
+	}
+	return s.tasks(`SELECT `+columns+` FROM tasks WHERE chat = ? ORDER BY created_at DESC, rowid DESC`, chat)
+}
+
+func (s *Store) tasks(query string, args ...any) ([]Task, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1270,7 +1294,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat`
 
 type scanner interface{ Scan(...any) error }
 
@@ -1280,7 +1304,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat); err != nil {
 		return t, err
 	}
 	if investigates != "" {

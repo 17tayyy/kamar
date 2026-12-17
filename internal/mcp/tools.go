@@ -486,6 +486,8 @@ type taskLine struct {
 	Stopped *store.Stop `json:"stopped,omitempty"`
 	// Machine is the user's computer it runs on; empty for kamar's server.
 	Machine string `json:"machine,omitempty"`
+	// Chat is the user's conversation in kamar whose agent made it, if one did.
+	Chat string `json:"chat,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
 	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
@@ -574,7 +576,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
-		ReportOnly: t.ReportOnly}
+		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
@@ -1064,6 +1066,8 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		Query    string `json:"q"`
 		After    string `json:"after"`
 		Followed bool   `json:"followed"`
+		// Chat is for kamar's app, which lists the tasks a conversation made.
+		Chat string `json:"chat"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -1075,7 +1079,13 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			return nil, err
 		}
 	}
-	tasks, err := s.Store.List(5000)
+	var tasks []store.Task
+	var err error
+	if a.Chat != "" {
+		tasks, err = s.Store.TasksOfChat(a.Chat)
+	} else {
+		tasks, err = s.Store.List(5000)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1464,7 +1474,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		wantsPR = false
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
+		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
