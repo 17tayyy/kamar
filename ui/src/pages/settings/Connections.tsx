@@ -129,7 +129,7 @@ function Connect() {
   async function connect() {
     setBusy(true);
     try {
-      const r = await api<{ url: string }>("/github/connect", { origin: location.origin });
+      const r = await api<{ url: string }>("/github/connect", { origin: location.origin, back: location.pathname });
       if (desktop) {
         openOutside(r.url);
         toast(t("gh.opened"), { sub: t("gh.openedSub") });
