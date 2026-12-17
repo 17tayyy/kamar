@@ -228,7 +228,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
   return createPortal(
     <div
       ref={root}
-      className="fixed inset-0 flex justify-center overflow-y-auto px-4 z-[65] flex-col items-stretch pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] bg-[rgb(8_8_10_/_calc(0.94_*_var(--vw-fade,_1)))] text-[#f4f4f5] select-none max-md:bg-[rgb(8_8_10_/_var(--vw-fade,_1))]"
+      className="fixed inset-0 touch-none overscroll-contain outline-none flex justify-center overflow-y-auto px-4 z-[65] flex-col items-stretch pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] bg-[rgb(8_8_10_/_calc(0.94_*_var(--vw-fade,_1)))] text-[#f4f4f5] select-none max-md:bg-[rgb(8_8_10_/_var(--vw-fade,_1))]"
       role="dialog"
       aria-modal="true"
       aria-label={t("viewer.title")}

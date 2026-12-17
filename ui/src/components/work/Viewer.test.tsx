@@ -13,6 +13,8 @@ test("the viewer takes the keys as it opens: the arrows pass the files and Escap
   const press = (key: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   await press("ArrowRight");
   expect(document.querySelector("[role=dialog]")!.textContent).toContain("2 / 2");
+  // Without it a phone's browser keeps the swipes and pinches for itself.
+  expect(document.querySelector("[role=dialog]")!.classList).toContain("touch-none");
   await press("Escape");
   expect(closed).toBe(true);
   await act(async () => root.unmount());
