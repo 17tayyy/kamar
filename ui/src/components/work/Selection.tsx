@@ -85,7 +85,7 @@ export function SelectionBar({ sel, children }: { sel: Selection; children: Reac
   if (sel.ids.length === 0) return null;
   return (
     <div
-      className="fixed left-[50%] bottom-5.5 z-40 flex items-center gap-2 pr-2 pl-3.5 py-1.5 rounded-[11px] bg-popover shadow-lg border [transform:translateX(-50%)] whitespace-nowrap max-md:bottom-[calc(68px_+_env(safe-area-inset-bottom))]"
+      className="fixed left-[50%] bottom-5.5 z-40 flex items-center gap-2 pr-2 pl-3.5 py-1.5 rounded-[11px] bg-popover shadow-lg border [transform:translateX(-50%)] whitespace-nowrap max-md:bottom-[calc(68px_+_env(safe-area-inset-bottom))] max-md:w-[calc(100%_-_16px)] max-md:flex-wrap max-md:justify-center max-md:gap-1"
       role="toolbar"
     >
       <span className="text-xs font-medium tabular-nums">{tn("select.n", sel.ids.length)}</span>
