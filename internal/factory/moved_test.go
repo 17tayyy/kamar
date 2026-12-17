@@ -1,0 +1,109 @@
+package factory
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/gates"
+)
+
+func TestATaskMovedToAnotherComputerGoesOnFromItsPublishedBranch(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nOne line or many?`)
+	desk := fk.factory(t, false)
+	task := Task{Source: src, Text: "Add work.txt", Machine: "desk", Gates: []gates.Gate{{Name: "file", Command: "test -f work.txt"}}}
+	r, err := desk.Run(context.Background(), task)
+	if err != nil || r.Question == "" || r.Machine != "desk" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	git(t, r.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r.Worktree.Branch)
+
+	laptop := fk.factory(t, false)
+	laptop.Data = t.TempDir()
+	task.ID, task.Machine, task.Moved, task.Prior, task.Reply, task.Setup = r.ID, "laptop", true, &r, "Many lines.", "touch ready"
+	r2, err := laptop.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r2.Done() || r2.Machine != "laptop" || r2.Worktree.Branch != r.Worktree.Branch || r2.Worktree.Base != r.Worktree.Base ||
+		!strings.HasPrefix(r2.Worktree.Dir, laptop.Data) || len(r2.Rounds) != 2 || r2.Rounds[1].Number != 2 || len(r2.Commits) != 2 {
+		t.Fatalf("on the new computer: %+v", r2)
+	}
+	if r2.Setup == nil || !r2.Setup.OK {
+		t.Errorf("its new worktree was not set up: %+v", r2.Setup)
+	}
+	prompt, args := fk.get(t, "prompt-2"), fk.get(t, "args-2")
+	for _, want := range []string{"Add work.txt", "another computer", "with every commit that was published", "Started on it.", "One line or many?", "Many lines."} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the new agent is not told %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(args, "--resume") {
+		t.Errorf("it resumes a session the new computer does not have: %s", args)
+	}
+	if r2.Rounds[1].Told != "Many lines." {
+		t.Errorf("the round says it was told %q", r2.Rounds[1].Told)
+	}
+
+	// Back on the first, whose own worktree is behind, it takes what the second published.
+	git(t, r2.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r.Worktree.Branch)
+	task.Machine, task.Prior, task.Reply, task.Setup = "desk", &r2, "One more.", ""
+	r3, err := desk.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r3.Done() || r3.Machine != "desk" || len(r3.Commits) != 3 {
+		t.Errorf("back on the first: %+v", r3)
+	}
+}
+
+func TestATaskMovedWithNothingPublishedStartsAnew(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nOne line or many?`)
+	desk := fk.factory(t, false)
+	task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := desk.Run(context.Background(), task)
+	if err != nil || r.Question == "" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	laptop := fk.factory(t, false)
+	laptop.Data = t.TempDir()
+	// Even one whose worktree was found gone goes on once it is moved.
+	r.Lost = "its worktree is gone"
+	task.ID, task.Machine, task.Moved, task.Prior, task.Reply = r.ID, "laptop", true, &r, "Many lines."
+	r2, err := laptop.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r2.Done() || r2.Lost != "" || len(r2.Commits) != 1 || len(r2.Rounds) != 2 {
+		t.Fatalf("on the new computer: %+v", r2)
+	}
+	if prompt := fk.get(t, "prompt-2"); !strings.Contains(prompt, "start the work anew") || !strings.Contains(prompt, "Many lines.") {
+		t.Errorf("the new agent is not told it starts anew:\n%s", prompt)
+	}
+	if _, err := os.Stat(filepath.Join(desk.Data, "worktrees", r.ID)); err != nil {
+		t.Errorf("what it did on the first computer is gone: %v", err)
+	}
+}
+
+func TestATaskMovedBeforeItsAgentLeftASessionStartsAnewWhereItWas(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Rounds = nil
+	task.Prior, task.Reply = &r, MovedOn+", which stopped you."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() {
+		t.Fatalf("moved and back: %+v, %v", r2, err)
+	}
+}
