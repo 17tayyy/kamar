@@ -8,6 +8,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { ContextMenuHost } from "./components/work/ContextMenu";
 import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
+import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
 import { api, ApiError, startLive, useConnected, useEvents } from "./data/api";
 import type { Loaded } from "./data/live";
@@ -106,6 +107,7 @@ function Shell() {
       </main>
       <NewTask repos={sidebar.repos.map((r) => r.repo)} />
       <StopTask />
+      <MoveTask />
       <StartPanel />
       <ContextMenuHost />
       <Toaster />

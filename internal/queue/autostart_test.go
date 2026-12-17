@@ -513,3 +513,48 @@ func TestAskTaskNeverStartsAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskForAnyComputerStartsWhenOneThatTakesItHasRoom(t *testing.T) {
+	set := config.Autostart{On: true}
+	s, a := autostart(t, &set)
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := s.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetMachine(d.ID, name, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetMachineRepos("laptop", []string{"/other"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(machine string) store.Task {
+		task, err := s.Add(store.Task{Source: "/src", Text: "any", State: store.Backlog, Start: store.Auto, Machine: machine})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	first, second, refused := add(store.AnyMachine), add(store.AnyMachine), add("laptop")
+	now := time.Now()
+	look := pass(t, a, now)
+	if got := stateOf(t, s, first.ID); got.State != store.Queued || got.Machine != store.AnyMachine {
+		t.Errorf("with the desk free, the first is %s on %q", got.State, got.Machine)
+	}
+	if got := look.Tasks[1]; got.Task != second.ID || got.Waits != WaitsSlot || got.Machine != store.AnyMachine {
+		t.Errorf("with the only one that takes it taken, the second waits for %q on %q", got.Waits, got.Machine)
+	}
+	if got := look.Tasks[2]; got.Task != refused.ID || got.Waits != WaitsRepo {
+		t.Errorf("one for a computer that does not take its repository waits for %q", got.Waits)
+	}
+	// Put on the server by hand, it starts there, wherever the settings send the rest.
+	a.Machine = func() string { return "laptop" }
+	if _, err := s.ChangeMachine(second.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, a, now)
+	if got := stateOf(t, s, second.ID); got.State != store.Queued || got.Machine != "" {
+		t.Errorf("put on the server by hand, it is %s on %q", got.State, got.Machine)
+	}
+}

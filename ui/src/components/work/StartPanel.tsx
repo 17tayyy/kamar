@@ -41,7 +41,7 @@ export function StartPanel() {
 
 // machineName is a computer as the user reads it, kamar's server for "".
 export function machineName(m: string): string {
-  return m ? m : t("start.server");
+  return m === "any" ? t("start.any") : m ? m : t("start.server");
 }
 
 // sentence starts with a capital a text that starts with the server's name, and leaves a computer's name as it is.
@@ -54,7 +54,7 @@ export function whereText(o: Outlook | undefined, look: AutostartLook | undefine
   if (!o) return "";
   const fb = look?.settings.fallback || "";
   const own = machineName(o.machine);
-  if (!o.machine || !fb || fb === o.machine) return own;
+  if (!o.machine || o.machine === "any" || !fb || fb === o.machine) return own;
   return t("start.whereOr", { machine: own, fallback: fb === "server" ? t("start.server") : fb });
 }
 
@@ -79,6 +79,8 @@ export function whenText(o: Outlook | undefined, start: StartMode): string {
       return t("start.when.machineOff", { machine: machineName(o.machine) });
     case "machine_updating":
       return t("start.when.machineUpdating", { machine: machineName(o.machine) });
+    case "machine_repo":
+      return t("start.when.machineRepo", { machine: machineName(o.machine) });
     case "slot":
       return t("start.when.slot", { machine: machineName(o.machine) });
     case "ok":

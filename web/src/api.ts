@@ -37,7 +37,15 @@ export interface TaskLine {
   why?: string;
   // stopped is who stopped it or left it short, when and why; a task stopped before kamar kept it has none.
   stopped?: Stopped;
+  // machine is the user's computer it runs on, none for kamar's server, and "any" while any of them may take it; placed
+  // says somebody, or the settings, chose it. next_machine is where its next round runs once the user moved it there,
+  // and moving says it is being stopped for that.
   machine?: string;
+  placed?: boolean;
+  next_machine?: string;
+  // worked_on is the computer that has what it did so far, "server" for kamar's server; none while it did nothing.
+  worked_on?: string;
+  moving?: boolean;
   // publishing says its pull request waits for the computer that ran it, which opens it once it is on.
   publishing?: boolean;
   // question is what the agent of a waiting task asks the user.
@@ -220,7 +228,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "slot" | "ok";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_repo" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -270,6 +278,18 @@ export interface Machine {
   settings?: { slots: number; memory: string };
 }
 
+// Place is kamar's server, "server", or one of the user's computers, in the order they take the tasks of any computer:
+// repos are the sources of the repositories whose tasks it takes and names what the apps call them, null for every one,
+// and any says it takes those of any computer too.
+export interface Place {
+  name: string;
+  repos: string[] | null;
+  names: string[] | null;
+  any: boolean;
+  // stays says its kamar is too old to go on with a task another computer worked on.
+  stays?: boolean;
+}
+
 // MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
 // one asked, such as 10G, none when empty, and problem, when set, why they run with no limit, all or some.
 export interface MemoryState {
@@ -306,6 +326,8 @@ export interface WorkPoint {
 
 export interface Round {
   number: number;
+  // machine is the computer that ran it, "server" for kamar's server; none in the rounds of before kamar kept it.
+  machine?: string;
   agent_said?: string;
   agent_stopped?: string;
   turns: number;

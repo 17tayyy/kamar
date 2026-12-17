@@ -61,22 +61,23 @@ func Fire(st *store.Store, cfg config.Config, id string, at time.Time, by string
 			return store.Task{}, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(sc.Source))
 		}
 		if sc.Report {
-			return store.Task{Source: r.Source, Base: r.Base, Text: sc.Text, ReportOnly: true, Machine: MachineOf(cfg, sc.Machine)}, nil
+			return store.Task{Source: r.Source, Base: r.Base, Text: sc.Text, ReportOnly: true, Machine: MachineOf(st, cfg, sc.Machine, r.Source), Placed: true}, nil
 		}
 		return store.Task{Source: r.Source, Base: r.Base, Text: sc.Text, Gates: gates.Parse(r.Gates), WantsPR: true,
-			Machine: MachineOf(cfg, sc.Machine)}, nil
+			Machine: MachineOf(st, cfg, sc.Machine, r.Source), Placed: true}, nil
 	})
 }
 
-// MachineOf is where a scheduled task's tasks run, as the store keeps it on a task: "" for kamar's server.
-func MachineOf(cfg config.Config, machine string) string {
+// MachineOf is where the tasks of a scheduled task or a guard on the repository at source run, as the store keeps it on
+// a task: "" for kamar's server, and any computer when the one they say does not take the repository.
+func MachineOf(st *store.Store, cfg config.Config, machine, source string) string {
 	switch {
 	case machine == "":
-		return cfg.Machine
-	case strings.EqualFold(machine, "server"):
-		return ""
+		machine = cfg.Machine
+	case strings.EqualFold(machine, store.ServerMachine):
+		machine = ""
 	}
-	return machine
+	return st.HomeOf(machine, source)
 }
 
 func configured(cfg config.Config, source string) (config.Repo, bool) {

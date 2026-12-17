@@ -512,6 +512,7 @@ export function GuardPanel({ id, guard, onClose, onMade, zone }: { id: string; g
                   label={t("start.where")}
                   options={[
                     { value: "", label: t("sched.machine.settings") },
+                    { value: "any", label: t("where.any") },
                     { value: "server", label: t("sched.machine.server") },
                     ...takers.map((m) => ({ value: m.name, label: m.name })),
                   ]}

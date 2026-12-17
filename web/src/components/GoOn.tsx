@@ -1,10 +1,11 @@
 import { CornerDownRight, MessageCircleQuestionMark } from "lucide-react";
 import { useState } from "react";
-import { api, changed, type TaskLine } from "../api";
+import { api, changed, type TaskLine, type TaskView } from "../api";
 import { ago, whyText } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
 import { closesError, Decide } from "./Decision";
+import { anyMachine, placeName } from "./MachinePicker";
 import { SecretForm } from "./SecretForm";
 import { toast } from "./Toast";
 
@@ -93,9 +94,20 @@ export function AskCard({ task }: { task: TaskLine }) {
   );
 }
 
+// elsewhere says how a task goes on on the computer the user moved it to, if they did: with a new agent, from its
+// published branch or from the beginning, but for one that goes back to where its agent left its work.
+function elsewhere(task: TaskLine & Pick<TaskView, "rounds" | "resume">): string | undefined {
+  const next = task.next_machine;
+  // With rounds but no session to go on in, its agent never started where the task was moved.
+  if (!next) return task.rounds?.length && !task.resume ? t("goOn.newAgent") : undefined;
+  if (next === task.worked_on) return undefined;
+  if (next === anyMachine) return t(task.pr ? "goOn.anyPublished" : "goOn.anyAnew");
+  return t(task.pr ? "goOn.movedPublished" : "goOn.movedAnew", { name: placeName(next === "server" ? "" : next) });
+}
+
 // GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on, after why
 // it stopped when there is one.
-export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: string; canGoOn?: boolean }) {
+export function GoOn({ task, why, canGoOn = true }: { task: TaskLine & Pick<TaskView, "rounds" | "resume">; why?: string; canGoOn?: boolean }) {
   const asks = task.state === "waiting";
   if (asks && task.secret)
     return (
@@ -117,7 +129,7 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
     <div className={"block next" + (done ? " go-on-done" : "")}>
       <div className="label">{asks ? t("ask.question") : done ? t("goOn.doneLabel") : t("pull.next")}</div>
       {why && <div className="go-on-why">{why}</div>}
-      {asks ? <div className="what ask-question">{whyText(task.question)}</div> : <div className="what">{done ? t("goOn.doneWhat") : t("goOn.what")}</div>}
+      {asks ? <div className="what ask-question">{whyText(task.question)}</div> : <div className="what">{elsewhere(task) || t(done ? "goOn.doneWhat" : "goOn.what")}</div>}
       <Reply
         task={task}
         placeholder={asks ? t("ask.placeholder") : done ? t("goOn.donePlaceholder") : t("goOn.placeholder")}

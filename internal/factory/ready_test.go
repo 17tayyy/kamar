@@ -307,6 +307,28 @@ func TestTouchesDeps(t *testing.T) {
 	}
 }
 
+func TestATaskThatNeverSaidHowItWentStartsAsNewWithoutTheReadyWorktreeItTook(t *testing.T) {
+	f, src := readyRepo(t)
+	setup, _ := readySetup(t)
+	prepare(t, f, ReadyRepo{Source: src, Setup: setup})
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Setup: setup}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !strings.HasPrefix(filepath.Base(r.Worktree.Dir), readyPrefix) {
+		t.Fatalf("it took no ready worktree: %+v, %v", r, err)
+	}
+	// Its computer went off before any report of it arrived, and it comes back here with nothing said to it.
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Commits) != 1 {
+		t.Fatalf("started again: %+v, %v", again, err)
+	}
+	if _, err := os.Stat(r.Worktree.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the worktree it took before is still here: %v", err)
+	}
+	if took := takenBy(f.Data, task.ID); len(took) != 0 {
+		t.Errorf("it is still noted as the one that took %v", took)
+	}
+}
+
 func TestATakenWorktreeWithItsHeadDetachedIsNotPrunedAndGoesWithItsTask(t *testing.T) {
 	f, src := readyRepo(t)
 	setup, _ := readySetup(t)

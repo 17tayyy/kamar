@@ -1,5 +1,5 @@
 import { Select } from "./Select";
-import { MachinePicker } from "./MachinePicker";
+import { MachinePicker, useHome } from "./MachinePicker";
 import { Box, GitBranch, GitPullRequest, ListOrdered, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useData, type Machine, type TaskLine } from "../api";
@@ -26,7 +26,8 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
   const [after, setAfter] = useState("");
   const { data: others } = useData<TaskLine[]>("/tasks?limit=100");
   const before = (others || []).filter((x) => !["cancelled", "failed", "not_done"].includes(x.state));
-  const machine = where ?? me?.machine ?? "";
+  const home = useHome(repo);
+  const machine = where ?? home;
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => area.current?.focus(), []);
 
@@ -88,7 +89,7 @@ export function NewTask({ repos, onClose, initial = "" }: { repos: string[]; onC
                 <GitBranch size={13} />
                 <input placeholder={t("task.baseHint")} value={base} onChange={(e) => setBase(e.target.value)} />
               </label>
-              {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} />}
+              {machines && machines.length > 0 && <MachinePicker value={machine} onChange={setWhere} repo={repo} />}
               <button className={"pill" + (wantsPR ? " on" : "")} disabled={noGitHub} onClick={() => setPR(!pr)} title={noGitHub ? t("task.prNeedsGitHub") : undefined}>
                 <GitPullRequest size={13} color={wantsPR ? "var(--green)" : undefined} />
                 {wantsPR ? t("task.wantsPR") : t("task.noPR")}

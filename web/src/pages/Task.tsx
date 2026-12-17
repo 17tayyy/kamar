@@ -6,7 +6,6 @@ import {
   CircleCheck,
   CircleMinus,
   CircleX,
-  Cloud,
   Copy,
   ExternalLink,
   FileText,
@@ -19,7 +18,6 @@ import {
   ListChecks,
   Loader,
   MessageCircleQuestionMark,
-  Monitor,
   MonitorCheck,
   MoreHorizontal,
   Pencil,
@@ -35,9 +33,10 @@ import {
   Wrench,
   Zap,
   type LucideIcon,
+  MonitorUp,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, changed, useData, type Finding, type Machine, type PullView, type Risk, type Round, type TaskView } from "../api";
+import { api, changed, useData, type Finding, type Machine, type Place, type PullView, type Risk, type Round, type TaskView } from "../api";
 import { TaskChanges } from "../components/Changes";
 import { Chip, type Tone } from "../components/Chip";
 import { DoneWhen } from "../components/DoneWhen";
@@ -46,7 +45,8 @@ import { Findings } from "../components/Findings";
 import { Clamp } from "../components/Fold";
 import { GoOn, Reply } from "../components/GoOn";
 import { LearnedNotes } from "../components/Learned";
-import { MachinePicker } from "../components/MachinePicker";
+import { anyMachine, MachinePicker, PlaceIcon, placeName, useHome } from "../components/MachinePicker";
+import { movable, moveTask } from "../components/MoveTask";
 import { Markdown } from "../components/Markdown";
 import { copyLink, Menu } from "../components/Menu";
 import { Proofs } from "../components/Proofs";
@@ -959,12 +959,16 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
   );
 }
 
+// movedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
+const movedOn = "Kamar: the user moved this task to another computer";
+
 // Feed is who did what on a task and when: kamar, its agents, its reviewers and the user. The question the agent
 // waits on is in Next, so here it says only that it asked.
 function Feed({ task }: { task: TaskView }) {
   const rounds = task.rounds || [];
   const last = rounds[rounds.length - 1]?.number;
   const agent = t("activity.agent");
+  const startedOn = (machine: string) => (machine && machine !== "server" ? t("act.startedOn", { name: machine }) : t("act.startedServer"));
   return (
     <div className="feed tk-feed">
       <Line icon={Plus} who="kamar" when={task.created}>
@@ -973,7 +977,7 @@ function Feed({ task }: { task: TaskView }) {
       {task.started && (
         // task.started is its last start: a task gone on with started again, which its round says with its own time.
         <Line icon={Play} who="kamar" when={rounds[0]?.started || task.started}>
-          {task.machine ? t("act.startedOn", { name: task.machine }) : t("act.startedServer")}
+          {startedOn(rounds[0]?.machine || task.machine || "")}
         </Line>
       )}
       {task.setup && (
@@ -981,7 +985,8 @@ function Feed({ task }: { task: TaskView }) {
           {task.setup.passed ? t("act.setupOK") : t("act.setupFailed")}
         </Line>
       )}
-      {rounds.map((r) => {
+      {rounds.map((r, i) => {
+        const before = rounds[i - 1]?.machine;
         const failed = r.gates?.filter((g) => !g.passed && !g.flaky) || [];
         const flaky = r.gates?.filter((g) => g.flaky) || [];
         const gates = !r.gates?.length
@@ -996,9 +1001,19 @@ function Feed({ task }: { task: TaskView }) {
         const waiting = task.state === "waiting" && r.number === last;
         return (
           <div key={r.number}>
-            {r.user_said && (
+            {r.user_said?.startsWith(movedOn) && (
+              <Line icon={MonitorUp} who="kamar" when={r.started}>
+                {t("act.moved")}
+              </Line>
+            )}
+            {r.user_said && !r.user_said.startsWith(movedOn) && (
               <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="tk-quote">{r.user_said}</div>}>
                 {t("act.said")}
+              </Line>
+            )}
+            {before && r.machine && r.machine !== before && (
+              <Line icon={Play} who="kamar" when={r.started}>
+                {startedOn(r.machine)}
               </Line>
             )}
             <Line
@@ -1343,18 +1358,37 @@ function Band({
 // Where says what runs a task: kamar's server, or one of the user's computers, and that a queued task waits for that
 // computer while it is off.
 function Where({ task }: { task: TaskView }) {
-  const { data: machines } = useData<Machine[]>(task.machine ? "/machines" : null);
-  if (!task.machine)
-    return (
-      <span className="inline">
-        <Cloud size={13} className="faint" /> {t("where.server")}
-      </span>
-    );
-  const m = machines?.find((x) => x.name === task.machine);
+  const { data: machines } = useData<Machine[]>("/machines");
+  const { data: places } = useData<Place[]>("/machines/places");
+  const machine = task.machine || "";
+  const m = machines?.find((x) => x.name === machine);
+  const place = places?.find((p) => p.name === (machine || "server"));
+  const names = place?.names;
+  const waits =
+    task.state !== "queued"
+      ? ""
+      : machine === anyMachine
+        ? t("where.waitingForAny")
+        : names && !names.includes(task.repo)
+          ? t("where.notItsRepo", { name: placeName(machine) })
+          : m && !m.online
+            ? t("where.waitingFor", { name: machine })
+            : place?.stays && task.worked_on && task.worked_on !== machine
+              ? t("where.tooOld", { name: machine })
+              : "";
+  const next = task.next_machine && t(task.moving ? "where.moving" : "where.next", { name: placeName(task.next_machine) });
   return (
-    <span className="inline">
-      <Monitor size={13} className="faint" /> <span className="strong">{task.machine}</span>
-      {task.state === "queued" && m && !m.online && <span className="faint"> · {t("where.waitingFor", { name: task.machine })}</span>}
+    <span className="inline tk-place">
+      <span className="faint inline">
+        <PlaceIcon machine={machine} size={13} />
+      </span>
+      <span className={machine ? "strong" : ""}>{placeName(machine)}</span>
+      {(next || waits) && <span className="faint"> · {next || waits}</span>}
+      {movable(task) && !!machines?.length && (
+        <button className="btn quiet tk-move" onClick={() => moveTask(task)}>
+          {t("move.change")}
+        </button>
+      )}
     </span>
   );
 }
@@ -1363,10 +1397,10 @@ function Where({ task }: { task: TaskView }) {
 // or drop it.
 function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
   const { data: machines } = useData<Machine[]>("/machines");
-  const { data: me } = useData<{ machine?: string }>("/me");
   const [where, setWhere] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const machine = where ?? task.machine ?? me?.machine ?? "";
+  const home = useHome(task.repo);
+  const machine = where ?? task.machine ?? (task.placed ? "" : home);
   async function start() {
     setBusy(true);
     try {
@@ -1397,7 +1431,7 @@ function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
       </button>
       {machines && machines.length > 0 && (
         <div className="start-where">
-          <MachinePicker value={machine} onChange={setWhere} />
+          <MachinePicker value={machine} onChange={setWhere} repo={task.repo} />
         </div>
       )}
       <button className="btn primary" disabled={busy} onClick={start}>

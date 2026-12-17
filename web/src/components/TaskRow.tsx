@@ -12,6 +12,8 @@ import { Pick, type Selection } from "./Selection";
 import { PullIcon, StatusIcon, Tag } from "./Status";
 import { openStart, StartChips } from "./StartPanel";
 import { stopTask } from "./StopTask";
+import { movable, moveTask } from "./MoveTask";
+import { PlaceIcon, placeName } from "./MachinePicker";
 import { later, toast } from "./Toast";
 
 const ended = (s: string) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(s);
@@ -63,6 +65,17 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
             <ArrowDown size={13} /> {t("start.down")}
           </button>
         </>
+      )}
+      {movable(task) && (
+        <button
+          role="menuitem"
+          onClick={() => {
+            close();
+            moveTask(task);
+          }}
+        >
+          <Monitor size={13} /> {t("move.open")}
+        </button>
       )}
       {(task.state === "queued" || task.state === "running") && (
         <button
@@ -197,8 +210,8 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
         {task.issue && <Tag>{task.issue}</Tag>}
         <Tag>{shortRepo(task.repo)}</Tag>
         {task.machine && (
-          <Tag title={t("prop.machine") + ": " + task.machine}>
-            <Monitor size={11} /> {task.machine}
+          <Tag title={t("prop.machine") + ": " + placeName(task.machine)}>
+            <PlaceIcon machine={task.machine} size={11} /> {placeName(task.machine)}
           </Tag>
         )}
         {task.pr && <PullIcon state={task.pr_state || "open"} size={14} />}

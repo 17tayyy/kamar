@@ -15,8 +15,27 @@ import (
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
 	dropMCP(f.Data, id)
-	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "kamar/"+id+"-*",
-		PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
+	return f.dropFolders(ctx, source, id, append(branchesOf(id), asideOf(id)+"*")...)
+}
+
+// branchesOf are the patterns of the local branches a task works on.
+func branchesOf(id string) []string {
+	return []string{"kamar/" + id, "kamar/" + id + "-*", PublicBranchOf(id, ""), publicPrefix + "*-" + branchToken(id)}
+}
+
+// asideOf starts the names of the local branches with what a task did on this computer that was never published, once it
+// goes on here from what another computer published. They stay until the task is done with.
+func asideOf(id string) string { return "kamar-aside/" + id + "/" }
+
+// dropWorktree removes a task's worktree and its local branch from this computer, if it has them.
+func (f Factory) dropWorktree(ctx context.Context, source, id string) error {
+	return f.dropFolders(ctx, source, id, branchesOf(id)...)
+}
+
+// dropFolders removes the folders a task worked in on this computer, if it has them, and the local branches that match
+// any of the patterns: without one, its branch stays.
+func (f Factory) dropFolders(ctx context.Context, source, id string, branches ...string) error {
+	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), branches...)
 	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.
 	for _, dir := range takenBy(f.Data, id) {
 		if rerr := f.removeWorktree(ctx, source, dir); rerr != nil {
@@ -56,7 +75,7 @@ func (f Factory) removeWorktree(ctx context.Context, source, dir string, branche
 				}
 			}
 		}
-		if len(dirs) == 0 {
+		if len(dirs) == 0 && len(names) == 0 {
 			return
 		}
 		for _, d := range dirs {
