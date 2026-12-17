@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -78,6 +79,18 @@ func TestTheRunsOfScheduledTasksAndGuardsComeTogether(t *testing.T) {
 		}
 		if says(paged) != want {
 			t.Errorf("by pages of %d = %s, want %s", size, says(paged), want)
+		}
+	}
+	// With a project, only what its repositories' scheduled tasks and its guards did.
+	s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: "/code/shop", Project: "shop"})
+		return nil
+	})
+	for project, want := range map[string]int{s.Config.Get().Repos[0].InProject(): 5, "shop": 3} {
+		var runs []anyRunView
+		callOK(t, s, "list_runs", fmt.Sprintf(`{"project":%q}`, project), &runs)
+		if len(runs) != want {
+			t.Errorf("the runs of %s = %s, want %d", project, says(runs), want)
 		}
 	}
 	if text, failed := call(t, s, "list_runs", `{"after":"nope"}`); !failed || !strings.Contains(text, "cursor") {

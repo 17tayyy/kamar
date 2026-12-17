@@ -11,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { at as clockAt } from "~/work/format";
 import { guardRunSays } from "~/work/guards";
+import { scoped, useProject } from "~/work/project";
 import { afterRun, dayAt, runSays, type Said } from "~/work/schedules";
 
 // RunText is what a run says, as a link to its task or to what set it off when there is one.
@@ -75,8 +76,8 @@ function Run({ r }: { r: AnyRun }) {
 }
 
 // AllRuns is every run, a page at a time.
-function AllRuns({ onFewer }: { onFewer: () => void }) {
-  const paged = usePaged<AnyRun>("/runs?", afterRun);
+function AllRuns({ project, onFewer }: { project: string; onFewer: () => void }) {
+  const paged = usePaged<AnyRun>(scoped("/runs?", project), afterRun);
   return (
     <>
       <ul>
@@ -100,10 +101,11 @@ function AllRuns({ onFewer }: { onFewer: () => void }) {
 }
 
 // LatestRuns is what the scheduled tasks and the guards did lately, together: the latest few, and all of them once the
-// user asks. The pages of both have it.
+// user asks, of the project the user has chosen. The pages of both have it.
 export function LatestRuns() {
+  const project = useProject();
   const [all, setAll] = useState(false);
-  const { data, error } = useData<AnyRun[]>(`/runs?limit=${few + 1}`);
+  const { data, error } = useData<AnyRun[]>(scoped(`/runs?limit=${few + 1}`, project));
   if (error && !data)
     return (
       <div className="px-5 pt-3 max-md:px-4">
@@ -117,7 +119,7 @@ export function LatestRuns() {
         {t("runs.latest")} <span className="font-normal text-muted-foreground text-xs">· {t("runs.hint")}</span>
       </h2>
       {all ? (
-        <AllRuns onFewer={() => setAll(false)} />
+        <AllRuns project={project} onFewer={() => setAll(false)} />
       ) : (
         <>
           <ul>

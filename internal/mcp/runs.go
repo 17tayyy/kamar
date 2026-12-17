@@ -18,10 +18,12 @@ func init() {
 		Description: "What the scheduled tasks and the guards did lately, all together and the newest first: which one it was, " +
 			"when, and the task it made and how that stands, or why it made none.",
 		InputSchema: object(nil, map[string]any{
-			"limit": integer("At most how many, 20 by default."),
-			"after": str("The cursor of the last run of the page before, for the next page."),
+			"project": str(projArg),
+			"limit":   integer("At most how many, 20 by default."),
+			"after":   str("The cursor of the last run of the page before, for the next page."),
 		}),
 		Annotations: readOnly,
+		scoped:      true,
 		run:         listRuns,
 	})
 }

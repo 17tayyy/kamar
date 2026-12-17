@@ -259,7 +259,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/schedules/{id}/switch", s.tool("switch_schedule", pathAnd("id")))
 	paired("POST /api/schedules/{id}/run", s.tool("run_schedule", pathAndMaybe("id")))
 	paired("POST /api/schedules/{id}/delete", s.tool("delete_schedule", pathAndMaybe("id")))
-	paired("GET /api/runs", s.tool("list_runs", query("limit", "after")))
+	paired("GET /api/runs", s.tool("list_runs", query("limit", "after", "project")))
 	paired("GET /api/guards", s.tool("list_guards", nil))
 	paired("POST /api/guards", s.tool("add_guard", body))
 	paired("GET /api/guards/{id}", s.tool("get_guard", path("id")))
