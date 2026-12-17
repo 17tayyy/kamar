@@ -10,20 +10,57 @@ const chat = (id: string, title: string): Chat => ({ id, title, repo: "", state:
 
 // kamar has one conversation the list leaves out, as an archived one, and fails with another.
 const asked: string[] = [];
-async function kamar(url: string): Promise<Response> {
+const told: { url: string; body: unknown }[] = [];
+async function kamar(url: string, init?: RequestInit): Promise<Response> {
+  if (init?.method === "POST") {
+    told.push({ url, body: JSON.parse(String(init.body)) });
+    return Response.json({});
+  }
+  if (url.startsWith("/api/chats/commands")) return Response.json([{ name: "compact", description: "Free up context" }]);
   asked.push(url);
   if (url.startsWith("/api/chats/archived?")) return Response.json({ chat: chat("archived", "Name the release"), events: [] });
   if (url.startsWith("/api/chats/broken?")) return Response.json({ error: "the disk is full" }, { status: 500 });
   return Response.json({ error: "there is no such conversation" }, { status: 404 });
 }
 
+// Stream is the conversation's events, for a test to say what kamar sends.
+class Stream {
+  static open: Stream[] = [];
+  onmessage?: (m: { data: string }) => void;
+  onopen?: () => void;
+  onerror?: () => void;
+  closed = false;
+  constructor(public url: string) {
+    Stream.open.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+// say has kamar send these, and waits for the page to show them.
+async function say(...sent: { type: string; data: unknown }[]) {
+  await act(async () => {
+    for (const e of sent) Stream.open.at(-1)!.onmessage!({ data: JSON.stringify(e) });
+    await new Promise((shown) => setTimeout(shown, 50));
+  });
+}
+
 let root: Root;
 let box: HTMLElement;
+
+// jsdom lays nothing out, and the box asks where its caret is to scroll to it.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   asked.length = 0;
+  told.length = 0;
+  localStorage.clear();
+  Stream.open = [];
   vi.stubGlobal("fetch", kamar);
+  vi.stubGlobal("EventSource", Stream);
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
 });
@@ -61,4 +98,105 @@ test("one that does not exist has no page, and one that fails says why", async (
   await show("broken", list);
   expect(box.textContent).toContain(t("chat.failed"));
   expect(box.textContent).toContain("the disk is full");
+});
+
+const at = "2026-12-17T12:00:00Z";
+let seq = 0;
+const event = (e: object) => ({ type: "event", data: { seq: ++seq, at, ...e } });
+const state = (more: object) => ({ type: "chat", data: { ...chat("listed", "Fix the cart"), state: "answering", ...more } });
+const button = (name: string) => [...box.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === name)!;
+const click = (name: string) => act(async () => button(name).click());
+
+test("the thread shows what the user said and what Claude thought, did and wrote, live", async () => {
+  await show("listed", list);
+  expect(Stream.open.map((s) => s.url)).toEqual(["/api/chats/listed/events?after=0"]);
+  await say(
+    state({}),
+    event({ kind: "user", text: "List them", files: [{ id: "f1", name: "a.txt", size: 12 }] }),
+    event({ kind: "thinking", text: "Which ones?" }),
+    event({ kind: "tool_use", tool: "Bash", tool_kind: "execute", tool_id: "t1", input: { command: "ls -l" } }),
+    event({ kind: "tool_result", tool_id: "t1", text: "greet.sh" }),
+    { type: "event", data: { kind: "delta", block: "text", after: seq, at, text: "There is **one**" } },
+  );
+  expect(box.querySelector('[data-file="a.txt"]')?.getAttribute("href")).toBe("/api/chats/listed/files/f1");
+  expect(box.querySelector("strong")?.textContent).toBe("one");
+  expect(box.textContent).not.toContain("Which ones?");
+  expect(box.textContent).not.toContain("greet.sh");
+  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] button')!.click());
+  expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("greet.sh");
+  await act(async () => box.querySelector<HTMLElement>('[data-slot="thinking"] button')!.click());
+  expect(box.textContent).toContain("Which ones?");
+  await say(
+    event({ kind: "text", text: "There is one." }),
+    event({ kind: "cost", cost_usd: 0.25, tokens: { input: 1000, output: 500 } }),
+    event({ kind: "turn_end", stop: "end_turn" }),
+    state({ state: "idle" }),
+  );
+  expect(box.querySelector('[data-slot="cost"]')?.textContent).toBe("$0.25 · " + t("chat.tokens", { n: "2k" }));
+});
+
+test("a permission and a question are answered from the thread", async () => {
+  await show("listed", list);
+  const input = { command: "touch made" };
+  await say(
+    state({ state: "waiting" }),
+    event({ kind: "user", text: "Make it" }),
+    event({ kind: "permission", request: "p 1", tool: "Bash", tool_kind: "execute", permission: { id: "p 1", input, suggestions: [{}] } }),
+  );
+  expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain("touch made");
+  await click(t("perm.always"));
+  expect(told).toEqual([{ url: "/api/chats/listed/permissions/p%201", body: { decision: "allow_always" } }]);
+  const questions = [{ question: "Which way?", options: [{ label: "Left (Recommended)" }, { label: "Right" }] }];
+  await say(
+    event({ kind: "permission_answer", request: "p 1", decision: "allow_always" }),
+    event({ kind: "permission", request: "q1", tool: "AskUserQuestion", permission: { id: "q1", input: { questions } } }),
+  );
+  expect(box.querySelector('[data-ask="permission"]')).toBeNull();
+  await act(async () => [...box.querySelectorAll<HTMLElement>('[data-ask="question"] button')].find((b) => b.textContent?.startsWith("Left"))!.click());
+  expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/q1", body: { decision: "answer", answers: { "Which way?": "Left (Recommended)" } } });
+});
+
+test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
+  await show("listed", list);
+  await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));
+  expect(box.querySelector('[data-queued="7"]')?.textContent).toContain("And then the docs");
+  await click(t("queue.now"));
+  await click(t("queue.remove"));
+  await click(t("chat.stop"));
+  expect(told.map((x) => x.url)).toEqual(["/api/chats/listed/queue/7/send", "/api/chats/listed/queue/7/remove", "/api/chats/listed/interrupt"]);
+});
+
+test("what was not sent stays in the box", async () => {
+  localStorage.setItem("kamar.draft.listed", JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Fix it" }] }] }));
+  await show("listed", list);
+  await say(state({ state: "idle" }));
+  const written = () => box.querySelector(".tiptap")?.textContent;
+  expect(written()).toBe("Fix it");
+  vi.stubGlobal("fetch", async () => Response.json({ error: "no room" }, { status: 409 }));
+  await click(t("chat.send"));
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe(t("chat.notSent", { why: "no room" }));
+  expect(written()).toBe("Fix it");
+  vi.stubGlobal("fetch", kamar);
+  await click(t("chat.send"));
+  expect(told).toEqual([{ url: "/api/chats/listed/messages", body: { text: "Fix it", files: [] } }]);
+  expect(written()).toBe("");
+});
+
+test("the stream closes with the page, and opens again from the latest event after it fails", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await show("listed", list);
+    const first = Stream.open[0];
+    await act(async () => {
+      first.onmessage!({ data: JSON.stringify({ type: "event", data: { seq: 41, kind: "text", at, text: "So" } }) });
+      first.onerror!();
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(first.closed).toBe(true);
+    expect(Stream.open.at(-1)!.url).toBe("/api/chats/listed/events?after=41");
+    await show("archived", list);
+    expect(Stream.open[1].closed).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

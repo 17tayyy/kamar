@@ -1,27 +1,30 @@
-import { PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { PanelLeft, PlugZap, Settings, Smartphone, WifiOff } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { api, ApiError, startLive, useConnected } from "./data/api";
 import type { Loaded } from "./data/live";
-import type { Chat } from "./data/types";
+import type { Chat, Repo } from "./data/types";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
-import { ChatPage } from "./pages/ChatPage";
 import { Message, NotFound } from "./pages/Message";
 import { Soon } from "./pages/Soon";
 import { ThemeChoice } from "./pages/ThemeChoice";
 import { navigate, usePath } from "./router";
 import { sections } from "./sections";
 
-function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
+// The editor and the markdown of a conversation come apart from the rest of the app.
+const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })));
+const NewChat = lazy(() => import("./pages/NewChat").then((m) => ({ default: m.NewChat })));
+
+function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; repos: Repo[] }) {
   const section = sections.find((s) => s.to === path);
   if (section) return <Soon icon={section.icon} text={t(`soon.${section.name}`)} title={t(`nav.${section.name}`)} today={section.today} />;
-  if (path === "/chat") return <Soon icon={SquarePen} text={t("soon.newChat")} title={t("nav.newChat")} today="/chat" />;
+  if (path === "/chat") return <NewChat repos={repos} />;
   if (path === "/settings")
     return (
       <Soon icon={Settings} text={t("soon.settings")} title={t("nav.settings")} today="/settings">
@@ -80,7 +83,9 @@ function Shell() {
             {t("live.off")}
           </p>
         )}
-        <Page chats={sidebar.chats} path={path} />
+        <Suspense>
+          <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
+        </Suspense>
       </main>
       <CommandPalette chats={sidebar.chats.data || []} onOpenChange={setSearching} open={searching} />
     </div>

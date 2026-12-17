@@ -1,18 +1,32 @@
-import { MessageCircle, MessageCircleWarning } from "lucide-react";
-import { stateText } from "~/components/ChatList";
+import { ArrowDown, GitBranch, MessageCircleWarning } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Command } from "~/chat/commands";
+import { historyOf } from "~/chat/history";
+import { useChat } from "~/chat/live";
+import { splitMentions } from "~/chat/mention";
+import type { OpenChat, Sending } from "~/chat/types";
+import { AskCard } from "~/components/chat/AskCard";
+import { Composer, type ComposerHandle } from "~/components/chat/Composer";
+import { DropArea } from "~/components/chat/DropArea";
+import { ModelPicker } from "~/components/chat/ModelPicker";
+import { Queue } from "~/components/chat/Queue";
+import { ThreadRow } from "~/components/chat/ThreadRow";
+import { StateDot, stateText } from "~/components/ChatList";
+import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
-import { seldom, useLive } from "~/data/api";
+import { api, seldom, useLive } from "~/data/api";
 import type { Loaded } from "~/data/live";
+import { stateOf } from "~/data/sidebar";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
+import { navigate } from "~/router";
 import { Message, NotFound } from "./Message";
-import { Soon } from "./Soon";
 
 // ChatPage is the page of the conversation with this id, as the address writes it. The sidebar's list has only the
 // latest ones and none that was archived, so kamar is asked for one that is not there.
 export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
   const listed = chats.data?.find((c) => encodeURIComponent(c.id) === id);
-  if (listed) return <Thread chat={listed} id={id} />;
+  if (listed) return <Conversation chat={listed} id={id} key={id} />;
   if (!chats.data && !chats.error) return <Loading />;
   return <Unlisted id={id} key={id} />;
 }
@@ -21,17 +35,153 @@ function Unlisted({ id }: { id: string }) {
   // No event of the conversation is after this one, and the page shows none yet.
   const { data, error, status } = useLive<{ chat: Chat }>(`/chats/${id}?after=${Number.MAX_SAFE_INTEGER}`, seldom);
   if (status === 404) return <NotFound />;
-  if (data) return <Thread chat={data.chat} id={id} />;
+  if (data) return <Conversation chat={data.chat} id={id} />;
   if (error) return <Message icon={MessageCircleWarning} text={error} title={t("chat.failed")} />;
   return <Loading />;
 }
 
-function Thread({ chat, id }: { chat: Chat; id: string }) {
-  const says = stateText(chat);
+// useBottom keeps a scrolled box at its end while what it holds grows, unless the user scrolled up to read.
+function useBottom() {
+  const box = useRef<HTMLDivElement>(null);
+  const inside = useRef<HTMLDivElement>(null);
+  const stuck = useRef(true);
+  const top = useRef(0);
+  const [away, setAway] = useState(false);
+  const go = () => {
+    stuck.current = true;
+    setAway(false);
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  };
+  useLayoutEffect(() => {
+    const keep = () => stuck.current && box.current && (box.current.scrollTop = box.current.scrollHeight);
+    keep();
+    if (!inside.current || typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(keep);
+    sizes.observe(inside.current);
+    if (box.current) sizes.observe(box.current);
+    return () => sizes.disconnect();
+  }, []);
+  const onScroll = () => {
+    const el = box.current!;
+    const end = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    // Only going up lets go: what grows below does not.
+    if (end) stuck.current = true;
+    else if (el.scrollTop < top.current) stuck.current = false;
+    top.current = el.scrollTop;
+    setAway(!stuck.current);
+  };
+  return { box, inside, away, go, onScroll };
+}
+
+function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
+  const { chat: live, thread, running, read, off } = useChat(id);
+  const chat: OpenChat = live || listed;
+  const composer = useRef<ComposerHandle>(null);
+  const bottom = useBottom();
+  const [failed, setFailed] = useState("");
+  const { data: commands } = useLive<Command[]>("/chats/commands?repo=" + encodeURIComponent(chat.repo || ""), seldom);
+  const history = useMemo(
+    () =>
+      historyOf(
+        thread.rows.flatMap((r) => {
+          if (r.type !== "user") return [];
+          const { text, mentions } = splitMentions(r.text);
+          return [{ id: r.key, prompt: text, mentions }];
+        }),
+      ),
+    [thread.rows],
+  );
+
+  const ask = async (path: string, body: unknown = {}, says: "chat.notDone" | "chat.notSent" = "chat.notDone"): Promise<boolean> => {
+    setFailed("");
+    try {
+      await api(`/chats/${id}/${path}`, body);
+      return true;
+    } catch (e) {
+      setFailed(t(says, { why: (e as Error).message }));
+      return false;
+    }
+  };
+  const send = (text: string, files: Sending[]) => {
+    bottom.go();
+    return ask("messages", { text, files }, "chat.notSent");
+  };
+  const goOnHere = () =>
+    api<Chat>(`/chats/${id}/continue`, {}).then(
+      (next) => navigate("/chat/" + encodeURIComponent(next.id)),
+      (e: Error) => setFailed(t("chat.notDone", { why: e.message })),
+    );
+
+  const state = stateOf(chat);
+  const closed = chat.state === "closed";
+  const waits = thread.asks.length > 0;
   return (
-    <Soon icon={MessageCircle} text={t("soon.chat")} title={chat.title || t("chats.untitled")} today={"/chat/" + id}>
-      {says && <span className="text-muted-foreground text-xs">{says}</span>}
-    </Soon>
+    <DropArea className="flex min-h-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3">
+        <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
+        {state && (
+          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
+            <StateDot state={state} />
+            {stateText({ ...chat, tool: chat.tool || listed.tool })}
+          </span>
+        )}
+        {chat.branch && (
+          <span className="ms-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs max-md:hidden" title={chat.branch}>
+            <GitBranch className="size-3.5 shrink-0" />
+            <span className="truncate font-mono text-2xs">{chat.branch}</span>
+          </span>
+        )}
+      </header>
+      <div className="relative min-h-0 flex-1">
+        <div className="h-full overflow-y-auto overscroll-contain" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
+          <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
+            {thread.rows.map((row, i) => (
+              <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+            ))}
+            {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
+            {waits && <AskCard ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+          </div>
+        </div>
+        {bottom.away && (
+          <Button aria-label={t("chat.latest")} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md" onClick={bottom.go} size="icon-sm" variant="outline">
+            <ArrowDown />
+          </Button>
+        )}
+      </div>
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 max-md:px-3">
+        {off && (
+          <p className="pb-2 text-warning-foreground text-xs" role="status">
+            {t("chat.off")}
+          </p>
+        )}
+        {failed && (
+          <p className="pb-2 text-destructive-foreground text-xs" role="alert">
+            {failed}
+          </p>
+        )}
+        {chat.lost && (
+          <div className="mb-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-xs">
+            <span className="flex-1">{t("chat.lost")}</span>
+            <Button onClick={goOnHere} size="sm" variant="outline">
+              {t("chat.goOnHere")}
+            </Button>
+          </div>
+        )}
+        <Queue held={!!chat.queue_held} onNow={(item) => void ask(`queue/${item}/send`)} onRemove={(item) => void ask(`queue/${item}/remove`)} queue={chat.queue || []} />
+        <Composer
+          commands={commands || []}
+          disabled={closed}
+          draft={chat.id}
+          history={history}
+          onSend={send}
+          onStop={() => void ask("interrupt")}
+          placeholder={t(closed ? "chat.placeholderClosed" : running ? "chat.placeholderRunning" : "chat.placeholder")}
+          ref={composer}
+          running={running}
+          tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
+        />
+      </div>
+    </DropArea>
   );
 }
 

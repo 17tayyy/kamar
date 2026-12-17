@@ -13,8 +13,17 @@ export class ApiError extends Error {
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
-export async function api<T>(path: string): Promise<T> {
-  const res = await fetch("/api" + path, { headers: zone ? { "X-Kamar-Zone": zone } : {}, credentials: "same-origin", redirect: "manual" });
+// api asks kamar for a path, or with a body, has it do something.
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = zone ? { "X-Kamar-Zone": zone } : {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch("/api" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+    redirect: "manual",
+  });
   // kamar never redirects its API: a redirect is of the login in front of it, which a reload takes the user to.
   if (res.type === "opaqueredirect") {
     location.reload();

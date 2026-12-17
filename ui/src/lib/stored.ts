@@ -42,6 +42,8 @@ export function useStored(key: string): string {
 export const projectKey = "kamar.project";
 export const chatsViewKey = "kamar.chats.view";
 export const chatsFoldedKey = "kamar.chats.folded";
+// What the user chose for their last new conversation.
+export const newChatKey = "kamar.chats.new";
 
 // names reads a stored list of names.
 export function names(value: string): string[] {

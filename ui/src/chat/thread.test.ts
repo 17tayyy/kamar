@@ -1,0 +1,142 @@
+import { describe, expect, test } from "vitest";
+import { nothing, tell } from "./live";
+import { addDelta, changesOf, folded, questionsOf, subjectOf, threadOf, toolName, type Item, type Row } from "./thread";
+import type { ChatEvent } from "./types";
+
+let seq = 0;
+const at = (second: number) => new Date(Date.UTC(2026, 11, 17, 12, 0, second)).toISOString();
+const event = (second: number, e: Omit<ChatEvent, "at" | "seq">): ChatEvent => ({ seq: ++seq, at: at(second), ...e });
+const turns = (rows: Row[]) => rows.filter((r) => r.type === "turn");
+
+const asked = () => [
+  event(0, { kind: "user", text: "Make it", files: [{ id: "1", name: "a.txt", size: 3 }] }),
+  event(4, { kind: "thinking", text: "How?" }),
+  event(5, { kind: "tool_use", tool: "Bash", tool_kind: "execute", tool_id: "t1", input: { command: "touch made" } }),
+  event(5, { kind: "permission", request: "p1", tool: "Bash", tool_kind: "execute", tool_id: "t1", permission: { id: "p1", input: { command: "touch made" }, suggestions: [{}] } }),
+];
+
+describe("threadOf", () => {
+  test("a turn has what Claude thought, did and wrote, and how long and how much it took", () => {
+    const { rows, asks } = threadOf([
+      ...asked(),
+      event(60, { kind: "permission_answer", request: "p1", decision: "allow" }),
+      event(62, { kind: "tool_result", tool_id: "t1", text: "done" }),
+      event(64, { kind: "text", text: "Made." }),
+      event(65, { kind: "cost", cost_usd: 0.5, tokens: { input: 3, output: 7 } }),
+      event(65, { kind: "turn_end", stop: "end_turn" }),
+    ]);
+    expect(asks).toEqual([]);
+    expect(rows[0]).toMatchObject({ type: "user", text: "Make it", files: [{ name: "a.txt" }] });
+    expect(rows[1]).toMatchObject({ type: "turn", running: false, cost: 0.5, tokens: 10, seconds: 65, stop: "end_turn" });
+    const items = turns(rows)[0].items;
+    expect(items.map((i) => i.type)).toEqual(["thinking", "tool", "text"]);
+    expect(items[0]).toMatchObject({ seconds: 4 });
+    expect(items[1]).toMatchObject({ result: "done", failed: false, seconds: 2, answered: { decision: "allow" } });
+    expect(items[1]).not.toHaveProperty("open");
+  });
+
+  test("a permission waits only while the turn runs", () => {
+    const events = asked();
+    expect(threadOf(events, null, true).asks).toMatchObject([{ request: "p1", tool: "Bash", always: true, input: { command: "touch made" } }]);
+    expect(threadOf(events, null, false).asks).toEqual([]);
+    expect(threadOf([...events, event(9, { kind: "turn_end", stop: "cancelled" })], null, true).asks).toEqual([]);
+  });
+
+  test("the cost of a turn is what it adds to the conversation's", () => {
+    const turn = (usd: number) => [event(1, { kind: "user", text: "go" }), event(2, { kind: "cost", cost_usd: usd }), event(2, { kind: "turn_end", stop: "end_turn" })];
+    const costs = turns(threadOf([...turn(0.5), ...turn(0.75), ...turn(0.25)]).rows).map((t) => t.cost);
+    expect(costs).toEqual([0.5, 0.25, 0.25]);
+  });
+
+  test("what Claude writes now goes at the end of its turn", () => {
+    const events = [event(0, { kind: "user", text: "Hi" })];
+    const draft = { after: 1, parts: [{ kind: "delta", block: "text", at: at(1), text: "Hel" }] };
+    expect(turns(threadOf(events, draft, true).rows)).toMatchObject([{ running: true, items: [{ type: "text", text: "Hel", live: true }] }]);
+    expect(turns(threadOf(events, null, false).rows)).toEqual([]);
+  });
+
+  test("a failed turn says why, and a notice stays in its turn", () => {
+    const { rows } = threadOf([
+      event(0, { kind: "user", text: "Hi" }),
+      event(1, { kind: "notice", code: "ended", text: "it broke" }),
+      event(1, { kind: "turn_end", stop: "failed", text: "no credit" }),
+    ]);
+    expect(rows[1]).toMatchObject({ error: "no credit", items: [{ type: "notice", code: "ended", text: "it broke" }] });
+  });
+});
+
+describe("tell", () => {
+  const told = (seq: number, text: string) => ({ type: "event" as const, data: { seq, kind: "text", at: at(seq), text } });
+
+  test("an event said twice, as after the stream opens again, is taken once", () => {
+    const s = [told(1, "a"), told(2, "b"), told(1, "a"), told(2, "b"), told(3, "c")].reduce(tell, nothing);
+    expect(s.events.map((e) => e.text)).toEqual(["a", "b", "c"]);
+  });
+
+  test("the draft goes once its event comes whole, or the turn ends", () => {
+    const delta = { type: "event" as const, data: { kind: "delta", block: "text", after: 0, at: at(1), text: "Hel" } };
+    const s = [delta, { ...delta, data: { ...delta.data, text: "lo" } }].reduce(tell, nothing);
+    expect(s.draft?.parts.map((p) => p.text)).toEqual(["Hello"]);
+    expect(tell(s, told(1, "Hello")).draft).toBeNull();
+    expect(tell(s, { type: "chat", data: { id: "c", title: "", repo: "", updated: "", state: "idle" } }).draft).toBeNull();
+  });
+
+  test("a fragment of another block starts a part of its own", () => {
+    const part = (block: string, text: string) => ({ kind: "delta", block, after: 4, at: at(1), text });
+    const d = addDelta(addDelta(null, part("thinking", "Hm")), part("text", "So"));
+    expect(d).toMatchObject({ after: 4, parts: [{ text: "Hm" }, { text: "So" }] });
+    expect(addDelta(d, { ...part("text", "Next"), after: 5 }).parts).toHaveLength(1);
+  });
+});
+
+test("the questions come without the mark of the recommended option, which goes back to Claude as it was", () => {
+  const input = {
+    questions: [
+      { question: "Which way?", header: "Way", multiSelect: true, options: [{ label: "Left (Recommended)", description: "Short" }, { label: "Right" }] },
+      { question: " " },
+    ],
+  };
+  expect(questionsOf(input)).toEqual([
+    {
+      question: "Which way?",
+      header: "Way",
+      multi: true,
+      options: [
+        { label: "Left (Recommended)", name: "Left", description: "Short", recommended: true },
+        { label: "Right", name: "Right", description: "", recommended: false },
+      ],
+    },
+  ]);
+  expect(questionsOf({})).toEqual([]);
+});
+
+test("a call to a tool is named by its tool and what it is about", () => {
+  expect(toolName("mcp__plugin_kamar_kamar__get_task")).toBe("kamar · get task");
+  expect(toolName("Bash")).toBe("Bash");
+  expect(subjectOf({ description: "List", command: "ls\npwd" })).toBe("ls");
+  expect(changesOf({ old_string: "a", new_string: "b\nc" })).toEqual([
+    { sign: "-", text: "a" },
+    { sign: "+", text: "b" },
+    { sign: "+", text: "c" },
+  ]);
+});
+
+test("a long run of tools folds once the turn ends, but not what Claude wrote or asked", () => {
+  const tool = (key: string, name = "Read"): Item => ({ type: "tool", key, id: key, tool: name, kind: "read", input: {} });
+  const items: Item[] = [
+    tool("1"),
+    { type: "thinking", key: "2", text: "Hm", seconds: 1 },
+    tool("3"),
+    tool("4"),
+    { type: "text", key: "5", text: "So" },
+    tool("6"),
+    tool("7", "AskUserQuestion"),
+  ];
+  expect(folded(items, true)).toEqual(items);
+  expect(folded(items, false).map((i) => [i.type, i.key])).toEqual([
+    ["work", "w1"],
+    ["text", "5"],
+    ["tool", "6"],
+    ["tool", "7"],
+  ]);
+});
