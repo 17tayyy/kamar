@@ -133,7 +133,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
         )}
       </header>
       <div className="relative min-h-0 flex-1">
-        <div className="h-full overflow-y-auto overscroll-contain" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
+        <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
           <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
             {thread.rows.map((row, i) => (
               <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
