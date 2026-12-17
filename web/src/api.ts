@@ -715,11 +715,17 @@ export interface Plan {
   held_until?: string;
   held_why?: string;
   next_read?: string;
+  // account is whose plan it is, when the conversations have an account of their own; no_data says kamar could not read
+  // how much of it is used.
+  account?: string;
+  no_data?: boolean;
 }
 
 export interface Status {
   now: string;
   running: TaskLine[];
+  // chat_plans are the plans of the accounts the conversations run with, where they are not that of the tasks.
+  chat_plans?: Plan[];
   queued: TaskLine[];
   waiting_for_user: TaskLine[];
   backlog: number;

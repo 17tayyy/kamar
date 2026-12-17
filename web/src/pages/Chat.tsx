@@ -2,7 +2,7 @@ import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime, typ
 import { Archive, ChevronLeft, Ellipsis, Folder, Paperclip, Pin, Search, Server, SquarePen, SquareTerminal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
-import { api, ApiError, changed, useData, useLive, type Machine, type Status } from "../api";
+import { api, ApiError, changed, useData, useLive, type ChatAccount, type Machine, type Status } from "../api";
 import {
   addDelta,
   askTool,
@@ -26,7 +26,7 @@ import { ChatFiles, page, ThreadAsk, ThreadChat, ThreadView, useSteady } from ".
 import { contextMenu } from "../components/ContextMenu";
 import { byPlace, resumeCommand, toolsOf } from "../chatmenu";
 import { withMentions } from "../mention";
-import { hasRoom, roomMachines, roomState, serverName, type RoomMachine } from "../room";
+import { chatPlan, hasRoom, roomMachines, roomState, serverName, type RoomMachine } from "../room";
 import { usePhone } from "./Settings";
 import { Keys } from "../components/Keys";
 import { Orbit } from "../components/Orbit";
@@ -630,6 +630,11 @@ function NewChat({ waiting }: { waiting: number }) {
   const room = useRoom(chats);
   const settings = useChatSettings();
   const [where, setWhere] = useState("");
+  const apart = !!status?.chat_plans?.length;
+  const { data: machines } = useData<Machine[]>(apart ? "/machines" : null);
+  const { data: server } = useData<{ chats?: ChatAccount }>(apart && where === "server" ? "/machines/server" : null);
+  // The plan this conversation spends: that of the account of the chats where it runs, when they have one there.
+  const plan = status && chatPlan(status, where === "server" ? server?.chats : machines?.find((m) => m.name === where)?.chats);
   const [repo, setRepo] = useState("");
   const [model, setModel] = useState("");
   const [mode, setMode] = useState("");
@@ -692,7 +697,7 @@ function NewChat({ waiting }: { waiting: number }) {
   const sub = [
     waiting > 0 ? tn("chat.hello.waits", waiting) : "",
     status?.running.length ? tn("chat.hello.running", status.running.length) : "",
-    status?.plan ? t("chat.hello.plan", { n: Math.round(status.plan.week_used_percent) }) : "",
+    plan ? t("chat.hello.plan", { n: Math.round(plan.week_used_percent) }) : "",
   ].filter(Boolean);
 
   return (

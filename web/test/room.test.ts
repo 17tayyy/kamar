@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasRoom, roomMachines, roomState, serverName } from "../src/room.ts";
+import { chatPlan, hasRoom, roomMachines, roomState, serverName } from "../src/room.ts";
 
 const words = { off: "off", updating: (n: number) => `updating, ${n} running`, used: (n: number, of: number) => `${n} of ${of} slots` };
 
@@ -52,4 +52,16 @@ test("kamar's server goes by another name when a computer is called as it is", (
   assert.equal(serverName([{ name: "desk" }], "Server", "kamar's server"), "Server");
   assert.equal(serverName([{ name: "server " }], "Server", "kamar's server"), "kamar's server");
   assert.equal(serverName([{ name: "Servidor" }], "Servidor", "Servidor de kamar"), "Servidor de kamar");
+});
+
+test("a new conversation shows the plan of the account it spends", () => {
+  type Plan = { account: string; week_used_percent: number; no_data?: boolean };
+  const tasks: Plan = { account: "tasks@example.com", week_used_percent: 80 };
+  const chats: Plan = { account: "chats@example.com", week_used_percent: 10 };
+  assert.equal(chatPlan({ plan: tasks }, undefined), tasks, "with no account of their own anywhere, the tasks' plan as before");
+  const both = { plan: tasks, chat_plans: [chats] };
+  assert.equal(chatPlan(both, { folder: "~/.claude-chats", email: "chats@example.com" }), chats);
+  assert.equal(chatPlan(both, { email: "tasks@example.com" }), tasks, "where the chats use the tasks' account");
+  assert.equal(chatPlan(both, undefined), undefined, "before kamar knows where it runs");
+  assert.equal(chatPlan({ plan: tasks, chat_plans: [{ ...chats, no_data: true }] }, { folder: "~/.claude-chats", email: "chats@example.com" }), undefined);
 });
