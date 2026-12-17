@@ -9,6 +9,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 func TestAFreeComputerGetsTheRepositoriesToKeepAWorktreeReadyFor(t *testing.T) {
@@ -63,6 +64,51 @@ func TestAFreeComputerGetsTheRepositoriesToKeepAWorktreeReadyFor(t *testing.T) {
 	k.do("POST", "/api/settings/repos/update", `{"source":"/code/web","setup":"npm ci"}`)
 	if r := k.s.Config.Get().Repos[1]; !slices.Equal(r.Deps, []string{"package-lock.json"}) || !r.KeepsReady() {
 		t.Errorf("an update without them changed them: %+v", r)
+	}
+}
+
+func TestNoComputerKeepsAWorktreeReadyForARepositoryItDoesNotTake(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: "/code/web", Setup: "npm ci"})
+		c.Repos[0].Setup = "uv sync"
+		return nil
+	})
+	claim := func() (sources []string, raw string) {
+		t.Helper()
+		code, out := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"ready":true}`)
+		var c struct {
+			Ready []factory.ReadyRepo `json:"ready"`
+		}
+		if err := json.Unmarshal([]byte(out), &c); code != 200 || err != nil {
+			t.Fatalf("claim: %d %s", code, out)
+		}
+		for _, rr := range c.Ready {
+			sources = append(sources, rr.Source)
+		}
+		return sources, out
+	}
+	if got, _ := claim(); !slices.Equal(got, []string{"/code/api", "/code/web"}) {
+		t.Fatalf("a computer that takes every repository readies %v", got)
+	}
+	if err := k.s.Store.SetMachineRepos("desk", []string{"/code/web"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := claim(); !slices.Equal(got, []string{"/code/web"}) {
+		t.Errorf("one that takes only /code/web readies %v", got)
+	}
+	// With none left it is told so, rather than nothing, for it to remove what it kept ready.
+	k.s.Store.SetMachineRepos("desk", []string{})
+	if got, raw := claim(); len(got) != 0 || !strings.Contains(raw, `"ready":[]`) {
+		t.Errorf("one that takes none readies %v: %s", got, raw)
+	}
+	if got, err := k.s.ReadyRepos(t.Context(), store.ServerMachine, false); err != nil || len(got) != 2 {
+		t.Errorf("kamar's server readies %+v, %v", got, err)
+	}
+	k.s.Store.SetMachineRepos(store.ServerMachine, []string{"/code/api"})
+	if got, err := k.s.ReadyRepos(t.Context(), store.ServerMachine, false); err != nil || len(got) != 1 || got[0].Source != "/code/api" {
+		t.Errorf("kamar's server, which takes only /code/api, readies %+v, %v", got, err)
 	}
 }
 

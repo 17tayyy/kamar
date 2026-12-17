@@ -27,7 +27,7 @@ func init() {
 			"repo": str("The repository whose code it investigates, as owner/name; empty for the one the errors guards of that tracker " +
 				"make their tasks in."),
 			"start":   boolean("Whether it starts at once, or waits in the backlog for the user to start it. Default true."),
-			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+			"machine": str(machineArg + " Empty for the one kamar's settings give."),
 		}),
 		Annotations: writes,
 		run:         investigateError,
@@ -65,6 +65,9 @@ func investigateError(ctx context.Context, s *Server, args json.RawMessage) (any
 	}
 	if a.Machine != nil {
 		if t.Machine, err = s.Machine(*a.Machine); err != nil {
+			return nil, err
+		}
+		if err := s.Store.CheckTakes(t.Machine, t.Source); err != nil {
 			return nil, err
 		}
 	}
@@ -167,5 +170,5 @@ func (s *Server) fixTask(ctx context.Context, t store.Task, r factory.Report, no
 		issue = e.Linear
 	}
 	return s.Store.Add(store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: wantsPR,
-		Machine: t.Machine, Issue: issue, State: store.Backlog, Chat: s.chat(ctx)})
+		Machine: s.Store.HomeOf(t.NextMachine(), rp.Source), Placed: t.Placed, Issue: issue, State: store.Backlog, Chat: s.chat(ctx)})
 }

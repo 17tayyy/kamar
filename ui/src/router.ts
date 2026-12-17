@@ -14,10 +14,17 @@ export function path(): string {
 }
 
 // own are the addresses this app has a page for; the others open in the web at / until their page is made.
-const own = [/^\/$/, /^\/(tasks|pulls|review|schedules|guards|memory|settings|chat)$/, /^\/(tasks|chat)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/];
+const own = [
+  /^\/$/,
+  /^\/(tasks|pulls|review|schedules|guards|memory|settings|chat)$/,
+  /^\/(tasks|chat)\/[^/]+$/,
+  /^\/pulls\/[^/]+\/[^/]+\/\d+$/,
+  /^\/settings\/(repos|secrets|computers|devices|appearance)$/,
+  /^\/settings\/repos\/[^/]+(\/(general|agents|quality|secrets|deploy))?$/,
+];
 
 function inApp(to: string): boolean {
-  const [page, search] = to.split("?");
+  const [page, search] = to.split("#")[0].split("?");
   const asks = new URLSearchParams(search);
   return own.some((o) => o.test(page)) && !(page === "/tasks" && asks.has("tab")) && !(page === "/memory" && asks.has("note"));
 }
@@ -25,7 +32,7 @@ function inApp(to: string): boolean {
 // navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.
 export function navigate(to: string, replace = false) {
   if (!inApp(to)) return location.assign(to);
-  if (to === path() + location.search) return;
+  if (to === path() + location.search + location.hash) return;
   if (replace) history.replaceState(null, "", base + to);
   else history.pushState(null, "", base + to);
   notify();
@@ -47,6 +54,11 @@ export function usePath(): string {
 // useAddress is the path with what follows it, such as the tab that is open.
 export function useAddress(): string {
   return useSyncExternalStore(watch, () => path() + location.search);
+}
+
+// useHash is what the address points at within its page.
+export function useHash(): string {
+  return useSyncExternalStore(watch, () => location.hash);
 }
 
 // link makes an anchor navigate inside the app, and still open in a new tab with a modifier key.

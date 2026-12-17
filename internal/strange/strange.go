@@ -140,7 +140,7 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			state = store.Queued
 		}
 		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
-			Machine: s.Config.Get().Machine, State: state})
+			Machine: s.Store.HomeOf(s.Config.Get().Machine, r.Source), Placed: true, State: state})
 		if err != nil {
 			return "not made: " + err.Error(), ""
 		}

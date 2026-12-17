@@ -99,7 +99,7 @@ func TestAGuardThatKeepsFailingRaisesAnAlertAndStopsTrying(t *testing.T) {
 	if err != nil || a == nil {
 		t.Fatalf("no alert after three failures over an hour: %v", err)
 	}
-	if a.Kind != store.AlertGuard || a.Ref != g.ID || a.Name != "New error" || a.Fix != FixToken || a.Times != 3 ||
+	if a.Kind != store.AlertGuard || a.Ref != g.ID || a.Name != "New error" || a.Source != "/src/r" || a.Fix != FixToken || a.Times != 3 ||
 		!strings.Contains(a.Why, "does not take the token in ERRORS_TOKEN") || a.Since.After(a.At) || a.At.Sub(a.Since) != time.Hour {
 		t.Fatalf("alert = %+v", a)
 	}

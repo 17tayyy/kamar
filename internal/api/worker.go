@@ -34,6 +34,18 @@ import (
 // machineName is what a computer may call itself.
 var machineName = regexp.MustCompile(`^[\pL\pN][\pL\pN ._-]{0,39}$`)
 
+// checkMachineName says why a computer cannot be called name, if it cannot: "server" and "any" say where a task runs
+// when it is not on one of the user's computers by its name.
+func checkMachineName(name string) error {
+	if !machineName.MatchString(name) {
+		return errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40")
+	}
+	if strings.EqualFold(name, store.AnyMachine) || strings.EqualFold(name, store.ServerMachine) {
+		return fmt.Errorf("a computer cannot be called %q, which tells tasks where to run: name it otherwise", name)
+	}
+	return nil
+}
+
 // stepName is what a run of a task may be called in its logs, such as implement-1 or review-2.
 var stepName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
@@ -164,8 +176,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Running  []string `json:"running"`
 		// Checks are the checks of pull requests it runs; nil from a kamar of before them, which runs none.
 		Checks []int64 `json:"checks"`
-		Wait   int     `json:"wait"`
-		Ready  bool    `json:"ready"`
+		// Moves says it can go on with a task another computer worked on; an older kamar does not say.
+		Moves bool `json:"moves"`
+		Wait  int  `json:"wait"`
+		Ready bool `json:"ready"`
 		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
 		Memory *MemoryState `json:"memory"`
 	}
@@ -173,8 +187,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if !machineName.MatchString(in.Machine) {
-		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
+	if err := checkMachineName(in.Machine); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	in.Slots = min(max(in.Slots, 0), 32)
@@ -215,18 +229,20 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update.
-	old := ""
-	if in.Checks == nil {
-		old = strings.TrimSpace(in.Version)
-		if old == "" {
-			old = "of before"
+	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update. One of
+	// before tasks changed computer is handed none that another computer worked on.
+	for flag, old := range map[string]bool{store.OldWorker(in.Machine): in.Checks == nil, store.StaysWorker(in.Machine): !in.Moves} {
+		version := ""
+		if old {
+			if version = strings.TrimSpace(in.Version); version == "" {
+				version = "of before"
+			}
 		}
-	}
-	if was, _, _ := s.Store.Flag(store.OldWorker(in.Machine)); was != old {
-		if err := s.Store.SetFlag(store.OldWorker(in.Machine), old); err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+		if was, _, _ := s.Store.Flag(flag); was != version {
+			if err := s.Store.SetFlag(flag, version); err != nil {
+				fail(w, http.StatusInternalServerError, err)
+				return
+			}
 		}
 	}
 	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, StopChecks: stopChecks, Version: s.Version, Platform: platform, Platforms: s.platforms()}
@@ -243,7 +259,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		out.Settings = &ms
 	}
 	if in.Ready && len(in.Running) == 0 {
-		out.Ready = s.ReadyRepos(r.Context(), true)
+		if out.Ready, err = s.ReadyRepos(r.Context(), in.Machine, true); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
@@ -424,16 +443,20 @@ func (s *Server) workChecked(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
-// ReadyRepos are the repositories kamar's computers keep a worktree ready for, those with a setup that do not turn it
-// off, with what readying one takes: their secrets and, with token, as a computer of the user's needs, the GitHub
-// token to fetch each with.
-func (s *Server) ReadyRepos(ctx context.Context, token bool) []factory.ReadyRepo {
+// ReadyRepos are the repositories the computer called machine, or kamar's server as store.ServerMachine, keeps a
+// worktree ready for: those whose tasks it takes, with a setup, that do not turn it off. Each comes with what readying
+// one takes: its secrets and, with token, as a computer of the user's needs, the GitHub token to fetch it with.
+func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]factory.ReadyRepo, error) {
 	out := []factory.ReadyRepo{}
 	if s.Config == nil {
-		return out
+		return out, nil
+	}
+	takes, err := s.Store.TakenBy(machine)
+	if err != nil {
+		return nil, err
 	}
 	for _, rp := range s.Config.Get().Repos {
-		if !rp.KeepsReady() {
+		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
 		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
@@ -442,7 +465,7 @@ func (s *Server) ReadyRepos(ctx context.Context, token bool) []factory.ReadyRepo
 		}
 		out = append(out, rr)
 	}
-	return out
+	return out, nil
 }
 
 // claimed is a task as a computer gets it, with what pushing its branch and opening its pull request take: the GitHub
@@ -630,6 +653,11 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
+		// It was stopped for the user to move it: it has not ended.
+		reply(w, http.StatusOK, map[string]any{})
+		return
+	}
 	if first && s.OnFinish != nil {
 		s.turns.Add(1)
 		go func() {
@@ -980,8 +1008,8 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if !machineName.MatchString(in.Name) {
-		fail(w, http.StatusBadRequest, errors.New("name the computer with letters, digits, spaces, dots, dashes or underscores, up to 40"))
+	if err := checkMachineName(in.Name); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	worker, token, err := s.Store.AddDevice(in.Name + " (worker)")

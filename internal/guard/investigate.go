@@ -67,7 +67,7 @@ func (r *Runner) reportTask(source, machine string, t config.ErrorTracker, is Is
 		if rp.Source == source {
 			e := tracked(t, is)
 			return &store.Task{Source: rp.Source, Base: rp.Base, Text: r.errorText(t, is), ReportOnly: true,
-				Machine: queue.MachineOf(cfg, machine), Investigates: &e}, nil
+				Machine: queue.MachineOf(r.Store, cfg, machine, rp.Source), Placed: true, Investigates: &e}, nil
 		}
 	}
 	return nil, fix(FixGuard, fmt.Errorf("%s is no longer one of kamar's repositories", repo.Name(source)))

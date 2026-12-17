@@ -225,16 +225,19 @@ func (s *Store) FireSchedule(id string, at time.Time, by string, task func(Sched
 	return run, err
 }
 
+const scheduleRunColumns = `seq, schedule, at, by, task, skipped`
+
+func scanScheduleRun(row scanner) (ScheduleRun, error) {
+	var r ScheduleRun
+	var at string
+	err := row.Scan(&r.Seq, &r.Schedule, &at, &r.By, &r.Task, &r.Skipped)
+	r.At = parse(at)
+	return r, err
+}
+
 // ScheduleRuns returns the latest runs of a scheduled task, newest first.
 func (s *Store) ScheduleRuns(id string, limit int) ([]ScheduleRun, error) {
-	return many(s.db, `SELECT seq, schedule, at, by, task, skipped FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`,
-		func(row scanner) (ScheduleRun, error) {
-			var r ScheduleRun
-			var at string
-			err := row.Scan(&r.Seq, &r.Schedule, &at, &r.By, &r.Task, &r.Skipped)
-			r.At = parse(at)
-			return r, err
-		}, id, limit)
+	return many(s.db, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`, scanScheduleRun, id, limit)
 }
 
 // Asking returns the tasks of the backlog that wait for the user's OK to start, the oldest first.

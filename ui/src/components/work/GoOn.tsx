@@ -2,7 +2,8 @@ import { CornerDownRight } from "lucide-react";
 import { act, answered } from "~/data/act";
 import { api } from "~/data/api";
 import { giveBack, setDraft, useDraft } from "~/data/drafts";
-import type { TaskLine } from "~/data/work";
+import type { TaskLine, TaskView } from "~/data/work";
+import { anyMachine, placeName } from "~/components/work/MachinePicker";
 import { whyText } from "~/work/format";
 import { t } from "~/i18n";
 import { closesError, Decide } from "~/components/work/Decision";
@@ -76,9 +77,20 @@ export function Reply({
   );
 }
 
+// elsewhere says how a task goes on on the computer the user moved it to, if they did: with a new agent, from its
+// published branch or from the beginning, but for one that goes back to where its agent left its work.
+function elsewhere(task: TaskLine & Pick<TaskView, "rounds" | "resume">): string | undefined {
+  const next = task.next_machine;
+  // With rounds but no session to go on in, its agent never started where the task was moved.
+  if (!next) return task.rounds?.length && !task.resume ? t("goOn.newAgent") : undefined;
+  if (next === task.worked_on) return undefined;
+  if (next === anyMachine) return t(task.pr ? "goOn.anyPublished" : "goOn.anyAnew");
+  return t(task.pr ? "goOn.movedPublished" : "goOn.movedAnew", { name: placeName(next === "server" ? "" : next) });
+}
+
 // GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on, after why
 // it stopped when there is one.
-export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: string; canGoOn?: boolean }) {
+export function GoOn({ task, why, canGoOn = true }: { task: TaskLine & Pick<TaskView, "rounds" | "resume">; why?: string; canGoOn?: boolean }) {
   const asks = task.state === "waiting";
   if (asks && task.secret)
     return (
@@ -105,7 +117,9 @@ export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: stri
           {whyText(task.question)}
         </div>
       ) : (
-        <div className="mx-0 mt-0.5 mb-2.5 flex flex-wrap items-center gap-[7px] text-muted-foreground font-normal text-xs">{done ? t("goOn.doneWhat") : t("goOn.what")}</div>
+        <div className="mx-0 mt-0.5 mb-2.5 flex flex-wrap items-center gap-[7px] text-muted-foreground font-normal text-xs">
+          {elsewhere(task) || t(done ? "goOn.doneWhat" : "goOn.what")}
+        </div>
       )}
       <Reply
         task={task}

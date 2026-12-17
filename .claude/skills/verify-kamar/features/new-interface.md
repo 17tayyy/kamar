@@ -27,6 +27,9 @@ which says for now what will be there.
 
 - `/next/`, `/next/tasks`, `/next/pulls`, `/next/schedules`, `/next/guards`, `/next/memory`, `/next/chat`,
   `/next/chat/<id>`, `/next/settings`. `/` is still the web.
+- `/next/schedules?open=<id|new>` and `/next/guards?open=<id|new>` open the editor beside the list, and
+  `/next/settings/repos`, `/secrets`, `/computers`, `/devices` and `/appearance` the settings that are here. The others
+  are in the menu with an arrow, and open in the web at `/`.
 
 ## Driving it with verify-kamar
 
@@ -53,8 +56,18 @@ Preconditions:
   click='role=button[name="Allow"]' expect='[data-slot=thread]::Made'`. The double's words for the rest are QUESTION
   (`[data-ask=question]`), TOUR (`[data-slot=work] button` opens its steps, then `[data-tool=Bash] button` a tool) and
   SLOW, during which what is sent goes to `[data-slot=queue]` and `click='role=button[name="Stop Claude"]'` stops it.
-- **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
-  wait='html[data-theme=dark]'`.
+- **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings/appearance
+  click='role=button[name="Dark"]' wait='html[data-theme=dark]'`.
+- **Scheduled tasks and guards.** `goto=/next/schedules?open=new fill='#sched-name::Review'
+  fill='#sched-task::LIST the files' click='role=radio[name="Asks for your OK"]' click='role=button[name="Create"]'
+  click='role=button[name="Run now"]'`: "Latest runs" has the run, waiting for the user's OK, on both pages. A guard is
+  the same with `/next/guards?open=new` and `#guard-name`.
+- **The order of the computers.** After `$V worker`, `goto=/next/settings/computers click='role=button[name="Move Server
+  up"]' wait='[aria-label="Move verify-worker up"]:not([disabled])'`, and `$V api GET /machines/places` has the server
+  first. With one computer only there is no order to show.
+- **A secret.** `goto=/next/settings/secrets fill='[aria-label="NAME"]::DEPLOY_KEY' fill='[aria-label="Value"]::x'
+  click='role=button[name="Add a secret"]' wait='code:text-is("DEPLOY_KEY")'`: the list shows its
+  name only. `text=DEPLOY_KEY` would pass on the notice alone.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
   press=Enter url=/next/guards`.
 - **Live.** With a page open in a journey that waits, `$V api POST /chats …` adds its row within about two seconds.

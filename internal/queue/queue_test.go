@@ -298,6 +298,41 @@ func TestARunningTaskStopsWhenAsked(t *testing.T) {
 	}
 }
 
+func TestATaskWhoseComputerWentOffBeforeItsFirstReportGoesOnOnTheServer(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	d, _, err := s.AddDevice("attic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMachine(d.ID, "attic", 1); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", Machine: "attic"})
+	if _, ok, err := s.ClaimFor("attic", d.ID); !ok || err != nil {
+		t.Fatalf("the attic took nothing: %v", err)
+	}
+	if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
+		t.Fatalf("Lapse = %d, %v", n, err)
+	}
+	if _, err := s.ChangeMachine(task.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(task.ID, "Go on there."); err != nil {
+		t.Fatal(err)
+	}
+	claimed, ok, err := s.Claim()
+	if !ok || err != nil {
+		t.Fatalf("the server took nothing: %v", err)
+	}
+	r, err := Exec{Store: s, Factory: f}.Run(context.Background(), claimed, nil)
+	if err != nil || len(r.Rounds) != 1 || r.Rounds[0].Told != "Go on there." {
+		t.Fatalf("on the server: %+v, %v", r, err)
+	}
+	if got, _ := s.Get(task.ID); got.State != store.Done || got.Machine != "" || got.RanOn != store.ServerMachine {
+		t.Errorf("it is %s on %q, with its worktree on %q: %s", got.State, got.Machine, got.RanOn, got.Error)
+	}
+}
+
 func TestTheWorkerKeepsToItsAgents(t *testing.T) {
 	marks := t.TempDir()
 	// Each agent marks its start, waits until another runs with it or every task started, waits a little more for any
