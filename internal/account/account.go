@@ -73,6 +73,18 @@ func tasksDir() string {
 	return dir
 }
 
+// Named is the folder to name in CLAUDE_CONFIG_DIR for a Claude Code to run with the configuration in dir, empty for
+// the one kamar runs with: none when it is Claude Code's own, which goes without the variable.
+func Named(dir string) string {
+	if dir == "" {
+		dir = tasksDir()
+	}
+	if proc.OwnClaudeConfig(dir) {
+		return ""
+	}
+	return dir
+}
+
 // Identify asks Claude Code at bin whose account dir is signed in to; dir empty is the one kamar runs with.
 func Identify(ctx context.Context, bin, dir string) (Identity, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

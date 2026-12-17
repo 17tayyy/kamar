@@ -119,6 +119,9 @@ type Read struct {
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
 	Tidied   bool
+	// Config is the folder of the Claude Code configuration the conversation runs with, empty for Claude Code's own, in
+	// the line Start gives.
+	Config *string
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -151,6 +154,8 @@ func (rd *Reader) Line(line []byte) Read {
 		Meta      bool `json:"isMeta"`
 		// Worktree comes in the line of kamar's own that says what the conversation's worktree holds.
 		Worktree json.RawMessage `json:"worktree"`
+		// Config comes in the one that says the configuration it runs with.
+		Config string `json:"claude_config"`
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return r
@@ -169,6 +174,8 @@ func (rd *Reader) Line(line []byte) Read {
 		_ = json.Unmarshal(head.Worktree, &r.Worktree)
 	case tidiedLine:
 		r.Tidied = true
+	case accountLine:
+		r.Config = &head.Config
 	case "system":
 		if head.Subtype == "init" {
 			r.Starts, r.SessionID, r.Model = true, head.SessionID, head.Model

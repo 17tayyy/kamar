@@ -299,6 +299,12 @@ func (s *Server) chatLine(id string, line []byte) {
 	if r.Tidied {
 		s.tidyEnded(id)
 	}
+	if r.Config != nil {
+		if c, err := s.Store.GetChat(id); err == nil && c.ClaudeConfig != *r.Config {
+			_ = s.Store.SetChatConfig(id, *r.Config)
+			s.chatChanged(id)
+		}
+	}
 	if r.Starts {
 		// One the user's message starts is answering already: this one Claude Code started by itself.
 		if by, err := s.Store.StartChatTurn(id); err == nil && by {

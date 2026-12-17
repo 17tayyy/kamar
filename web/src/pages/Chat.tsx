@@ -24,7 +24,7 @@ import { asSent, BoxProvider, boxStateKeys, Composer, useBox, useDrop, type Box 
 import { ConvItems } from "../components/ChatMenu";
 import { ChatFiles, page, ThreadAsk, ThreadChat, ThreadView, useSteady } from "../components/ChatThread";
 import { contextMenu } from "../components/ContextMenu";
-import { byPlace, toolsOf } from "../chatmenu";
+import { byPlace, resumeCommand, toolsOf } from "../chatmenu";
 import { withMentions } from "../mention";
 import { hasRoom, roomMachines, roomState, serverName, type RoomMachine } from "../room";
 import { usePhone } from "./Settings";
@@ -501,7 +501,7 @@ function Head({ chat: c, ask, seconds }: { chat?: ClaudeChat; ask?: Ask; seconds
         </a>
       </header>
     );
-  const resume = c.session ? `claude --resume ${c.session}` : "";
+  const resume = resumeCommand(c);
   const copy = () =>
     navigator.clipboard?.writeText(resume).then(
       () => toast(t("chat.copied"), { sub: t("chat.copiedSub", { where: c.machine || t("chat.server") }) }),

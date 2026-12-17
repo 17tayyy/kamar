@@ -385,6 +385,9 @@ func TestAConversationThatStopsTakesWhatTheUserSaysThen(t *testing.T) {
 	h.mu.Lock()
 	is := h.convs["x"]
 	h.mu.Unlock()
+	if n := hd.count("x", `"claude_config":"`+old+`"`) + hd.count("x", `"claude_config":"`+other+`"`); n != 2 {
+		t.Errorf("it said %d times which account it runs with, not once in each", n)
+	}
 	if is == was || is.config != other || is.spec.Resume == "" || is.spec.Resume != was.session {
 		t.Errorf("it runs with %q in the session %q, not with %q in %q", is.config, is.spec.Resume, other, was.session)
 	}

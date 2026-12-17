@@ -61,6 +61,9 @@ type ClaudeChat struct {
 	Base         string          `json:"base,omitempty"`
 	WorktreeLeft json.RawMessage `json:"worktree_left,omitempty"`
 	QueueHeld    bool            `json:"queue_held,omitempty"`
+	// ClaudeConfig is the folder of the Claude Code configuration it last ran with, where its session is, on the computer
+	// that runs it; empty for Claude Code's own.
+	ClaudeConfig string `json:"claude_config,omitempty"`
 }
 
 // DefaultProvider is the agent of a conversation that names none.
@@ -87,14 +90,14 @@ type ChatCommand struct {
 var ErrNoChat = errors.New("no such conversation")
 
 const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at, pinned, archived,
-	provider, worktree, base, worktree_left, queue_held`
+	provider, worktree, base, worktree_left, queue_held, claude_config`
 
 func scanChat(row interface{ Scan(...any) error }) (ClaudeChat, error) {
 	var c ClaudeChat
 	var created, updated, left string
 	err := row.Scan(&c.ID, &c.Title, &c.Machine, &c.Device, &c.Repo, &c.Model, &c.Permission, &c.Session, &c.State, &c.Running,
 		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated, &c.Pinned, &c.Archived,
-		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld)
+		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld, &c.ClaudeConfig)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNoChat
 	}
@@ -122,9 +125,9 @@ func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 21)+`)`,
+		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 22)+`)`,
 			c.ID, c.Title, c.Machine, c.Device, c.Repo, c.Model, c.Permission, c.Session, c.State, c.Running, c.Lost, c.Follows, c.CostUSD,
-			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld)
+			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld, c.ClaudeConfig)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -232,6 +235,11 @@ func (s *Store) SetChatSession(id, session, model string) error {
 		return s.updateChat(id, `session = ?`, session)
 	}
 	return s.updateChat(id, `session = ?, model = ?`, session, model)
+}
+
+// SetChatConfig keeps the folder of the Claude Code configuration the conversation runs with.
+func (s *Store) SetChatConfig(id, folder string) error {
+	return s.updateChat(id, `claude_config = ?`, folder)
 }
 
 // SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none;

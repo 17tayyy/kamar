@@ -598,7 +598,8 @@ CREATE TABLE chat_accounts (
 	state    TEXT NOT NULL DEFAULT '',
 	usage    TEXT NOT NULL DEFAULT '',
 	usage_at TEXT NOT NULL DEFAULT ''
-);`}
+);`, `
+ALTER TABLE chats ADD COLUMN claude_config TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

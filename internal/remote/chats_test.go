@@ -122,10 +122,16 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	if runs := chattest.Runs(t, dir); len(runs) != 1 {
 		t.Fatalf("claude ran %d times before the restart", len(runs))
 	}
+	if got := state().ClaudeConfig; got != "" {
+		t.Errorf("with Claude Code's own configuration, the conversation names %q", got)
+	}
 	account = t.TempDir()
 	stop = run()
 	call(t, url, token, "POST", "/api/chats/"+c.ID+"/messages", `{"text":"hi again"}`)
 	chattest.Eventually(t, "the turn after the restart", ended(4))
+	if got := state().ClaudeConfig; got != account {
+		t.Errorf("the conversation names the configuration %q, not the %q it runs with now", got, account)
+	}
 	runs := chattest.Runs(t, dir)
 	if len(runs) != 2 || !slices.Contains(runs[1], "--resume") || runs[1][slices.Index(runs[1], "--resume")+1] != "s-new" {
 		t.Errorf("after the restart claude ran with %v", runs)

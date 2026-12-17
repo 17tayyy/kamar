@@ -185,6 +185,9 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 	h.convs[id] = r
 	h.arm(id, r)
 	h.mu.Unlock()
+	if line, err := json.Marshal(map[string]string{"type": accountLine, "claude_config": account.Named(config)}); err == nil && h.OnLine != nil {
+		h.OnLine(id, line)
+	}
 	close(ready)
 	// The account may have changed since it was asked for.
 	h.Moved("")
