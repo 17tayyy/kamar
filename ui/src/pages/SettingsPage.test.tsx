@@ -52,8 +52,11 @@ function answer(path: string, body?: any): unknown {
     const words = { label: "Memory of the server's tasks", desc: "The most they take together" };
     return [{ key: "memory", page: "computers", en: words, es: words, default: "" }];
   }
-  if (page === "/secrets" && body?.delete) return (secrets = secrets.filter((s) => s.name !== body.name));
-  if (page === "/secrets" && body) return (secrets = [...secrets, { name: body.name, updated: "2030-03-04T09:00:00Z" }]);
+  if (page === "/secrets" && body) {
+    secrets = secrets.filter((s) => s.name !== body.name);
+    if (!body.delete) secrets.push({ name: body.name, updated: "2030-03-04T09:00:00Z" });
+    return { name: body.name };
+  }
   if (page === "/secrets") return secrets;
   if (page === "/machines") return [{ name: "desk", slots: 2, online: true, worker: true, running: 1, waiting: 0 }];
   if (page === "/machines/server") return { memory: {} };
@@ -116,12 +119,16 @@ test("a secret goes to its repository, and its value stays in its box until kama
   await write(field("NAME"), "deploy-key");
   await write(field("Value"), "s3cret");
   expect(field("NAME").value).toBe("DEPLOY_KEY");
+  const listed = () => [...document.querySelectorAll("code")].map((c) => c.textContent);
   refuses = () => true;
   await press("Add a secret");
   expect(field("Value").value).toBe("s3cret");
+  expect(listed()).not.toContain("DEPLOY_KEY");
   refuses = () => false;
   await press("Add a secret");
+  expect(listed()).toContain("DEPLOY_KEY");
   await wait(500);
+  expect(listed().filter((name) => name === "DEPLOY_KEY")).toHaveLength(1);
   expect(sent.at(-1)).toEqual(["/secrets", { repo: "/src/api", name: "DEPLOY_KEY", value: "s3cret" }]);
   expect(field("Value").value).toBe("");
   expect(says()).toContain("DEPLOY_KEY");

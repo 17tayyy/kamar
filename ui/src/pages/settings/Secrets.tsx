@@ -33,7 +33,10 @@ export function RepoSecrets({ source }: { source: string }) {
     if (!name.trim() || !value.trim() || busy) return;
     setBusy(true);
     // The value stays in its box until kamar has it: one it did not take is not to be pasted again.
-    if (await act(() => api("/secrets", { repo: source, name: name.trim(), value }), { says: t("secrets.saved", { name: name.trim() }) })) {
+    const kept = { name: name.trim(), updated: new Date().toISOString() };
+    const run = () => api("/secrets", { repo: source, name: kept.name, value });
+    const change = (at: string, list: unknown) => (at === path ? [...(list as Secret[]).filter((x) => x.name !== kept.name), kept] : list);
+    if (await act(run, { says: t("secrets.saved", { name: kept.name }), change })) {
       setName("");
       setValue("");
     }

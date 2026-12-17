@@ -272,7 +272,7 @@ function Editor({ schedule }: { schedule?: Schedule }) {
       {schedule && (
         <section className="flex flex-col gap-1.5 border-t pt-4">
           <h3 className="font-medium text-xs">{t("sched.runs")}</h3>
-          {whole?.runs?.length === 0 && <Hint>{t("sched.never")}</Hint>}
+          {whole && !whole.runs?.length && <Hint>{t("sched.never")}</Hint>}
           <ul className="flex flex-col gap-1">
             {whole?.runs?.map((r, i) => (
               <RunLine at={r.at} key={r.at + i} note={r.by === "hand" ? t("sched.byHand") : undefined} said={runSays(r)} zone={schedule.zone} />

@@ -32,6 +32,9 @@ const run = (cursor: string, more: Partial<AnyRun>): AnyRun => ({ cursor, at: "2
 const line = (id: string, more = {}) => ({ id, state: "backlog", repo: "acme/api", task: "Task " + id, start: "manual", created: "2030-03-04T09:00:00Z", ...more });
 let tasks: object[];
 
+// ran is how kamar gives the runs of one of them: none at all when it never ran.
+const ran = (list: object[]) => (list.length ? { runs: list } : {});
+
 function answer(path: string, body?: any): unknown {
   const [page, search] = path.split("?");
   if (body && !takes) return 502;
@@ -42,8 +45,8 @@ function answer(path: string, body?: any): unknown {
   const switched = /^\/(schedules|guards)\/(\w+)\/switch$/.exec(page);
   if (switched?.[1] === "schedules") return (schedules = schedules.map((s) => (s.id === switched[2] ? { ...s, on: body.on } : s)))[0];
   if (switched) return (guards = guards.map((g) => (g.id === switched[2] ? { ...g, on: body.on } : g)))[0];
-  if (/^\/schedules\/\w+/.test(page)) return { ...schedules.find((s) => page.includes(s.id)), runs: runs.flatMap((r) => r.schedule || []) };
-  if (/^\/guards\/\w+/.test(page)) return { ...guards.find((g) => page.includes(g.id)), runs: runs.flatMap((r) => r.guard || []) };
+  if (/^\/schedules\/\w+/.test(page)) return { ...schedules.find((s) => page.includes(s.id)), ...ran(runs.flatMap((r) => r.schedule || [])) };
+  if (/^\/guards\/\w+/.test(page)) return { ...guards.find((g) => page.includes(g.id)), ...ran(runs.flatMap((r) => r.guard || [])) };
   if (page === "/runs") return runs.slice(0, Number(new URLSearchParams(search).get("limit")));
   if (page === "/status") return { repos: [{ repo: "acme/api" }, { repo: "acme/web" }] };
   if (page === "/settings") return { strange: { zone: "UTC" }, error_trackers: [] };
@@ -169,6 +172,13 @@ test("the latest runs of both come together, each with its task or why it made n
     expect(lines[2].textContent).toContain("abc123, waits for your OK");
     expect(lines[2].querySelector('a[href="/tasks/abc123"]')).not.toBeNull();
   }
+});
+
+test("one that never ran says so where its runs go", async () => {
+  await show("/schedules?open=s1", <pages.SchedulesPage />);
+  expect(document.querySelector("aside section")!.textContent).toContain("Never ran");
+  await show("/guards?open=g1", <pages.GuardsPage />);
+  expect(document.querySelector("aside section")!.textContent).toContain("Never went off");
 });
 
 test("only a few runs show until all are asked for", async () => {

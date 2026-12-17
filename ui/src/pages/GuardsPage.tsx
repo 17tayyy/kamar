@@ -307,7 +307,7 @@ function Editor({ guard, zone }: { guard?: Guard; zone?: string }) {
       {guard && (
         <section className="flex flex-col gap-1.5 border-t pt-4">
           <h3 className="font-medium text-xs">{t("sched.runs")}</h3>
-          {whole?.runs?.length === 0 && <Hint>{t("guard.never")}</Hint>}
+          {whole && !whole.runs?.length && <Hint>{t("guard.never")}</Hint>}
           <ul className="flex flex-col gap-1">
             {byIncident(whole?.runs || []).map((runs) => {
               const lines = runs.map((r) => <RunLine at={r.at} key={r.seq} said={guardRunSays(guard.kind, r, guard.cap)} zone={zone} />);
