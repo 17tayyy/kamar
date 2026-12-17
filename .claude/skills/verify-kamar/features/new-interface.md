@@ -52,7 +52,8 @@ Preconditions:
   click='role=button[name="Run now"]'`: "Latest runs" has the run, waiting for the user's OK, on both pages. A guard is
   the same with `/next/guards?open=new` and `#guard-name`.
 - **A secret.** `goto=/next/settings/secrets fill='[aria-label="NAME"]::DEPLOY_KEY' fill='[aria-label="Value"]::x'
-  click='role=button[name="Add a secret"]' wait='text=DEPLOY_KEY'`: the page shows its name only.
+  click='role=button[name="Add a secret"]' wait='code:text-is("DEPLOY_KEY")'`: the list shows its
+  name only. `text=DEPLOY_KEY` would pass on the notice alone.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
   press=Enter url=/next/guards`.
 - **Live.** With a page open in a journey that waits, `$V api POST /chats …` adds its row within about two seconds.
