@@ -996,6 +996,10 @@ func TestTheCommandsAreThoseOfTheComputerAConversationRunsOn(t *testing.T) {
 	desk := k.worker("desk", 1)
 	onDesk := says(desk, "of-desk")
 	laptop := k.worker("laptop", 1)
+	// A new one would go to the laptop, which has said none: those of the desk may not be there.
+	if code, out := k.do("GET", "/api/chats/commands?repo=", ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
+		t.Errorf("the commands of a computer that has said none = %d %s", code, out)
+	}
 	onLaptop := says(laptop, "of-laptop")
 	if onDesk.Machine != "desk" || onLaptop.Machine != "laptop" {
 		t.Fatalf("they run on %s and %s", onDesk.Machine, onLaptop.Machine)

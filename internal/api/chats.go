@@ -1416,7 +1416,8 @@ func (s *Server) keepCommands(id string, commands []chat.Command) {
 }
 
 // chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or
-// else where a new one on the repository repo names would: those of no repository while it has said none in that one.
+// else where a new one on the repository repo names would: those of no repository while it has said none in that one, and
+// none rather than another computer's, whose skills it may not have.
 func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 	var source string
 	var machines []string
@@ -1446,17 +1447,17 @@ func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, []chat.Command{})
 }
 
-// chatPlaces are the names of the computers a conversation may run on, none for kamar's server: first the one a new
-// conversation would go to now, when there is room for it.
+// chatPlaces are the names of the computers a new conversation may start on, none for kamar's server: the one it would
+// go to now, or any of them while none has room for it.
 func (s *Server) chatPlaces() []string {
-	var names []string
 	if m, err := s.placeChat(""); err == nil {
-		names = append(names, m.Name)
+		return []string{m.Name}
 	}
 	ms, err := s.Store.Machines()
 	if err != nil {
 		log.Printf("reading the computers: %v", err)
 	}
+	var names []string
 	for _, m := range ms {
 		names = append(names, m.Name)
 	}
