@@ -18,7 +18,7 @@ import { memo, useState, type ReactNode } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { sizeText } from "~/chat/files";
 import { mentionName, mentionRef, splitMentions } from "~/chat/mention";
-import { askTool, changesOf, folded, questionsOf, subjectOf, toolName, type Item, type Row, type Work } from "~/chat/thread";
+import { answerText, askTool, changesOf, folded, questionsOf, subjectOf, toolName, type Item, type Row, type Work } from "~/chat/thread";
 import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -124,7 +124,7 @@ function Questions({ item }: { item: Extract<Item, { type: "tool" }> }) {
             <MessageCircleQuestionMark className="mt-px size-3.5 shrink-0" />
             {q.question}
           </p>
-          <p className="ms-5.5 font-medium">{item.answered?.answers?.[q.question] || t("chat.unanswered")}</p>
+          <p className="ms-5.5 font-medium">{answerText(item.answered?.answers?.[q.question] || "") || t("chat.unanswered")}</p>
         </div>
       ))}
       {item.answered.text && <p className="ms-5.5">{item.answered.text}</p>}
@@ -248,7 +248,12 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
           ))}
         </div>
       )}
-      {text && <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-sm leading-6">{text}</div>}
+      {text && (
+        <div className="flex max-w-[85%] items-end gap-1">
+          <CopyButton className="mb-2 opacity-0 focus-visible:opacity-100 group-hover/said:opacity-100 pointer-coarse:opacity-100" text={text} />
+          <div className="min-w-0 whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-sm leading-6">{text}</div>
+        </div>
+      )}
       {mentions.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1.5">
           {mentions.map((m) => (
@@ -264,7 +269,6 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
           ))}
         </div>
       )}
-      {text && <CopyButton className="opacity-0 focus-visible:opacity-100 group-hover/said:opacity-100 pointer-coarse:opacity-100" text={text} />}
     </article>
   );
 }

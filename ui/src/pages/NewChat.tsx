@@ -74,7 +74,7 @@ export function NewChat({ repos }: { repos: Repo[] }) {
           draft="new"
           history={[]}
           onSend={start}
-          placeholder={t("chat.placeholderNew")}
+          placeholder={t("chat.placeholder")}
           ref={composer}
           tools={
             <>

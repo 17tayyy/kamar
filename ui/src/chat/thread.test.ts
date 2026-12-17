@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { nothing, tell } from "./live";
-import { addDelta, changesOf, folded, questionsOf, subjectOf, threadOf, toolName, type Item, type Row } from "./thread";
+import { addDelta, answerText, changesOf, folded, questionsOf, subjectOf, threadOf, toolName, type Item, type Row } from "./thread";
 import type { ChatEvent } from "./types";
 
 let seq = 0;
@@ -108,6 +108,7 @@ test("the questions come without the mark of the recommended option, which goes 
     },
   ]);
   expect(questionsOf({})).toEqual([]);
+  expect(answerText("Left (Recommended)")).toBe("Left");
 });
 
 test("a call to a tool is named by its tool and what it is about", () => {

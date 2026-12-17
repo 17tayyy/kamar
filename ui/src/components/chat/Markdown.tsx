@@ -106,7 +106,7 @@ export const Markdown = memo(function Markdown({ text, live = false, className }
   return (
     <div
       className={cn(
-        "min-w-0 break-words text-sm leading-6 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_blockquote]:my-3 [&_blockquote]:rounded-lg [&_blockquote]:bg-muted [&_blockquote]:px-3.5 [&_blockquote]:py-2 [&_blockquote]:text-muted-foreground [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-semibold [&_h2]:text-base [&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:font-semibold [&_hr]:my-5 [&_li]:my-1 [&_ol]:my-2.5 [&_ol]:list-decimal [&_ol]:ps-6 [&_p]:my-2.5 [&_ul]:my-2.5 [&_ul]:list-disc [&_ul]:ps-5 [&_li.task-list-item]:list-none [&_.contains-task-list]:ps-0 [&_input]:me-2 [&_input]:align-middle",
+        "min-w-0 break-words text-sm leading-6 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_blockquote]:my-3 [&_blockquote]:rounded-lg [&_blockquote]:bg-muted [&_blockquote]:px-3.5 [&_blockquote]:py-2 [&_blockquote]:text-muted-foreground [&_blockquote>:first-child]:mt-0 [&_blockquote>:last-child]:mb-0 [&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-semibold [&_h1]:text-lg [&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-semibold [&_h2]:text-base [&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:font-semibold [&_hr]:my-5 [&_li]:my-1 [&_ol]:my-2.5 [&_ol]:list-decimal [&_ol]:ps-6 [&_p]:my-2.5 [&_ul]:my-2.5 [&_ul]:list-disc [&_ul]:ps-5 [&_li.task-list-item]:list-none [&_.contains-task-list]:ps-0 [&_input]:me-2 [&_input]:align-middle",
         className,
       )}
     >

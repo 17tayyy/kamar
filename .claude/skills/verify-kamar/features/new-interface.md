@@ -2,7 +2,8 @@
 
 The interface that will replace the web at `/`, built from `ui/` and served at `/next/`: one sidebar with the project,
 search, the sections and what each has for the user, the conversations, the computers, the plan's usage and the
-settings. Each section and each conversation has its address, which says for now what will be there.
+settings. A conversation has its page, with its thread and the box to write to Claude. Each section has its address,
+which says for now what will be there.
 
 ## Sub-features
 
@@ -10,6 +11,11 @@ settings. Each section and each conversation has its address, which says for now
   Brain. Now leaves out the pull requests, which have their own, and that one leaves out the drafts and the repositories
   kamar no longer has: 5 in the seed, of the 9 `/pulls?state=open` lists.
 - `next-chat-page`: the address of any conversation, also of one the sidebar does not list, such as an archived one.
+- `next-thread`: a conversation live: messages, thinking and tools folded, permissions, questions, files, what each turn
+  cost, and notices.
+- `next-box`: the box to write: `@`, `#` and `/`, files, the arrows for what was said before, the queue, stopping, and the
+  model and the effort.
+- `next-new-chat`: a new conversation, with its repository, its worktree and its model.
 - `next-notification`: a notification pressed with this app as the open window takes it to its page of the web at `/`.
 - `next-chats`: the conversations as "Pinned and recent" or "By project", a choice the device remembers, with how each
   stands: running, waits for the user, or quiet.
@@ -42,6 +48,11 @@ Preconditions:
 - **A conversation's page.** Close a conversation and archive it with `$V api POST /chats/<id>/archive
   '{"archived":true}'`: `goto=/next/chat/<id> expect='main::<its title>'` still has it, and
   `goto=/next/chat/00000000 expect='main::There is no such page'`.
+- **A new conversation.** `goto=/next/chat click='role=button[name="Repository"]' click='role=menuitemradio[name="demo"]'
+  click='role=button[name="Own worktree"]' click='.tiptap' fill='.tiptap::ASK' press=Enter wait='[data-ask=permission]'
+  click='role=button[name="Allow"]' expect='[data-slot=thread]::Made'`. The double's words for the rest are QUESTION
+  (`[data-ask=question]`), TOUR (`[data-tool=Bash] button` opens a tool) and SLOW, during which what is sent goes to
+  `[data-slot=queue]` and `click='role=button[name="Stop Claude"]'` stops it.
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings click='role=button[name="Dark"]'
   wait='html[data-theme=dark]'`.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
@@ -55,4 +66,6 @@ Preconditions:
 - No step presses a notification: with a page at `/next/` that has registered `/sw.js`, dispatch a `notificationclick`
   in that service worker from playwright, standing in for `WindowClient.prototype.focus`, which needs a real press.
 - The classes are Tailwind's and say nothing: use `data-section`, `data-chat`, `data-project`, `data-computer`,
-  `data-state` and `data-view`, roles and text.
+  `data-state` and `data-view`, and in a conversation `data-slot`, `data-tool`, `data-ask`, `data-queued`, `data-file`
+  and `data-turn`, roles and text.
+- The double does not say which commands it takes: `/` offers them only after the real Claude Code ran once.

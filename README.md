@@ -427,7 +427,7 @@ kamar up; restart the ones open now.
 (`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
 pull requests with their briefs, and what reached production. Build kamar with
 it inside with `make` (it needs Node and pnpm for `web/` and `ui/`). The interface that will
-replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar. Open it from:
+replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar and your conversations with Claude. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.

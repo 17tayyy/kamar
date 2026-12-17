@@ -214,6 +214,9 @@ export interface Question {
 
 const recommended = /\s*[([]\s*(recommended|recomendad[ao])\s*[)\]]\s*$/i;
 
+// answerText is an answer without the mark that Claude recommended it.
+export const answerText = (answer: string) => answer.replace(recommended, "");
+
 export function questionsOf(input: Record<string, unknown>): Question[] {
   const said = Array.isArray(input.questions) ? input.questions.map(record) : [];
   const text = (v: unknown) => (typeof v === "string" ? v : "");

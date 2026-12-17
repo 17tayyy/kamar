@@ -288,7 +288,10 @@ function readDraft(kept: string) {
 // ComposerMenu is what the trigger offers, over the box. The keyboard stays in the box.
 function ComposerMenu({ options, chosen, onPick }: { options: Option[]; chosen: number; onPick: (o: Option) => void }) {
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => list.current?.children[chosen]?.scrollIntoView?.({ block: "nearest" }), [chosen]);
+  useEffect(() => {
+    // A newer browser gives a promise back, which is nothing for the effect to return.
+    void list.current?.children[chosen]?.scrollIntoView?.({ block: "nearest" });
+  }, [chosen]);
   return (
     <div className="dropdown-glass absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-xl shadow-lg">
       <div aria-label={t("chat.menu")} className="max-h-72 overflow-y-auto p-1" ref={list} role="listbox">
