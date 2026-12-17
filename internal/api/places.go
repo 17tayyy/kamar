@@ -29,7 +29,7 @@ func (s *Server) places(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []placeView{}
 	for _, p := range places {
-		v := placeView{Name: p.Name, Repos: p.Repos, Any: p.Name != store.ServerMachine || p.Repos != nil || len(places) == 1}
+		v := placeView{Name: p.Name, Repos: p.Repos, Any: p.AnyToo}
 		for _, source := range p.Repos {
 			v.Names = append(v.Names, repoName(r.Context(), source))
 		}
@@ -39,11 +39,12 @@ func (s *Server) places(w http.ResponseWriter, r *http.Request) {
 }
 
 // setMachineRepos keeps which repositories' tasks one of the user's computers, or kamar's server, takes: null for every
-// one.
+// one, which for kamar's server leaves out those of any computer unless any says it takes them too.
 func (s *Server) setMachineRepos(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string   `json:"name"`
 		Repos []string `json:"repos"`
+		Any   bool     `json:"any"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -59,7 +60,11 @@ func (s *Server) setMachineRepos(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.Store.SetMachineRepos(in.Name, in.Repos); err != nil {
+	save := func() error { return s.Store.SetMachineRepos(in.Name, in.Repos) }
+	if in.Name == store.ServerMachine && in.Repos == nil && in.Any {
+		save = s.Store.SetServerTakesAny
+	}
+	if err := save(); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

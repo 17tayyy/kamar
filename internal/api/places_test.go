@@ -51,6 +51,11 @@ func TestTheAppsChangeWhatEachComputerTakesAndTheirOrder(t *testing.T) {
 	if code := ask("POST", "/api/machines/repos", `{"name":"laptop","repos":null}`, reset(&places)); code != http.StatusOK || places[0].Repos != nil {
 		t.Errorf("with every one again = %d %+v", code, places)
 	}
+	for body, want := range map[string]bool{`{"name":"server","repos":null,"any":true}`: true, `{"name":"server","repos":null}`: false} {
+		if code := ask("POST", "/api/machines/repos", body, reset(&places)); code != http.StatusOK || places[1].Repos != nil || places[1].Any != want {
+			t.Errorf("the server with %s = %d %+v", body, code, places)
+		}
+	}
 	for path, body := range map[string]string{
 		"/api/machines/order": `{"names":["desk","desk"]}`,
 		"/api/machines/repos": `{"name":"desk","repos":["/src/unknown"]}`,

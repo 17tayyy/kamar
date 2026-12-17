@@ -71,9 +71,9 @@ function PlaceRow({
   const shown = p.repos?.map((s) => repos.find((r) => r.source === s)?.name || s.split("/").pop() || s);
   const takes = shown ? (shown.length ? shown.join(", ") : t("places.none")) : server && !p.any ? t("places.serverIdle") : t("places.all");
 
-  async function put(next: string[] | null) {
+  async function put(next: string[] | null, any?: boolean) {
     try {
-      await api("/machines/repos", { name: p.name, repos: next });
+      await api("/machines/repos", { name: p.name, repos: next, any });
       saved();
       toast(t("places.savedRepos", { name }));
     } catch (e) {
@@ -137,9 +137,15 @@ function PlaceRow({
         <span className="sub wrap">{takes}</span>
         {open && (
           <span className="places-repos">
+            {server && (
+              <label className="places-repo">
+                <input type="checkbox" className="check" checked={!p.repos && !p.any} onChange={() => (!p.repos && !p.any ? put(null, true) : put(null))} />
+                <span>{t("places.ownServer")}</span>
+              </label>
+            )}
             <label className="places-repo">
-              <input type="checkbox" className="check" checked={!p.repos} onChange={() => put(p.repos ? null : server && !p.any ? sources : [])} />
-              <span>{server ? t("places.everyServer") : t("places.every")}</span>
+              <input type="checkbox" className="check" checked={!p.repos && p.any} onChange={() => (!p.repos && p.any ? put([]) : put(null, true))} />
+              <span>{t("places.every")}</span>
             </label>
             {repos.map((r) => (
               <label key={r.source} className="places-repo">

@@ -159,6 +159,22 @@ func TestTheServerTakesTheTasksOfAnyComputerOnlyWhenToldOrAlone(t *testing.T) {
 	if got, _, _ := s.Claim(); got.ID != waits.ID {
 		t.Errorf("told to take the repository, the server claimed %q", got.ID)
 	}
+	must(t, s.Finish(waits.ID, Done, nil, ""))
+	// Told to take every one, it takes those of a repository the user adds later, until it is as it came again.
+	later, _ := s.Add(Task{Source: "/src/later", Text: "five", Machine: AnyMachine})
+	if got, ok, _ := s.Claim(); ok {
+		t.Errorf("the server took %s of a repository it does not take", got.ID)
+	}
+	must(t, s.SetServerTakesAny())
+	if got, _, _ := s.Claim(); got.ID != later.ID {
+		t.Errorf("told to take every repository, the server claimed %q", got.ID)
+	}
+	must(t, s.Finish(later.ID, Done, nil, ""))
+	must(t, s.SetMachineRepos(ServerMachine, nil))
+	s.Add(Task{Source: "/src/later", Text: "six", Machine: AnyMachine})
+	if got, ok, _ := s.Claim(); ok {
+		t.Errorf("as it comes, the server took %s of any computer", got.ID)
+	}
 	if got, _ := s.Get(busy.ID); got.State != Running {
 		t.Errorf("the desk's task is %s", got.State)
 	}

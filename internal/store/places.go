@@ -38,17 +38,17 @@ type Place struct {
 	On      bool
 	Slots   int
 	Running int
-	// anyToo says it runs the tasks of any computer too.
-	anyToo bool
+	// AnyToo says it runs the tasks of any computer too.
+	AnyToo bool
 }
 
 // Takes says whether it runs tasks of the repository at source.
 func (p Place) Takes(source string) bool { return p.Repos == nil || slices.Contains(p.Repos, source) }
 
 // TakesAny says whether it runs a task of the repository at source that any computer may run. Kamar's server does when
-// Settings give it the repository, or when there is no other computer: the agents and the checks of a task can use up
+// Settings give it the repository, or every one, or when there is no other computer: the agents and the checks of a task can use up
 // the memory of the machine that serves kamar, so the user chooses that it runs them, and until then such a task waits.
-func (p Place) TakesAny(source string) bool { return p.anyToo && p.Takes(source) }
+func (p Place) TakesAny(source string) bool { return p.AnyToo && p.Takes(source) }
 
 // Free says whether it can start a task now.
 func (p Place) Free() bool { return p.On && p.Running < p.Slots }
@@ -115,7 +115,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	}
 	var out []Place
 	for _, m := range machines {
-		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Slots: m.Slots, Running: running[m.Name], anyToo: true}
+		p := Place{Name: m.Name, On: m.Online(now) && !m.Updating, Slots: m.Slots, Running: running[m.Name], AnyToo: true}
 		chats, err := s.RunningChats(m.Device)
 		if err != nil {
 			return nil, err
@@ -136,12 +136,13 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	}
 	out = append(out, server)
 	for i := range out {
-		if x, ok := set[out[i].Name]; ok && x.repos != "" {
+		every := set[out[i].Name].repos == everyRepo
+		if x, ok := set[out[i].Name]; ok && x.repos != "" && !every {
 			out[i].Repos = []string{}
 			_ = json.Unmarshal([]byte(x.repos), &out[i].Repos)
 		}
 		if out[i].Name == ServerMachine {
-			out[i].anyToo = out[i].Repos != nil || len(machines) == 0
+			out[i].AnyToo = every || out[i].Repos != nil || len(machines) == 0
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Place) int {
@@ -171,6 +172,16 @@ func (s *Store) SetMachineRepos(name string, sources []string) error {
 		data = string(b)
 	}
 	_, err := s.db.Exec(`INSERT INTO machine_places (name, repos) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET repos = excluded.repos`, name, data)
+	return err
+}
+
+// everyRepo is what machine_places keeps for kamar's server to take the tasks of any computer of every repository, also
+// of those the user adds later; with nothing there, it takes its own of every one and none of any computer.
+const everyRepo = "*"
+
+// SetServerTakesAny has kamar's server take the tasks of any computer, as well as its own, of every repository.
+func (s *Store) SetServerTakesAny() error {
+	_, err := s.db.Exec(`INSERT INTO machine_places (name, repos) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET repos = excluded.repos`, ServerMachine, everyRepo)
 	return err
 }
 

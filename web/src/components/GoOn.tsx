@@ -1,6 +1,6 @@
 import { CornerDownRight, MessageCircleQuestionMark } from "lucide-react";
 import { useState } from "react";
-import { api, changed, type TaskLine } from "../api";
+import { api, changed, type TaskLine, type TaskView } from "../api";
 import { ago, whyText } from "../format";
 import { t } from "../i18n";
 import { link } from "../router";
@@ -96,16 +96,17 @@ export function AskCard({ task }: { task: TaskLine }) {
 
 // elsewhere says how a task goes on on the computer the user moved it to, if they did: with a new agent, from its
 // published branch or from the beginning.
-function elsewhere(task: TaskLine): string | undefined {
+function elsewhere(task: TaskLine & Pick<TaskView, "rounds" | "resume">): string | undefined {
   const next = task.next_machine;
-  if (!next) return undefined;
+  // With rounds but no session to go on in, its agent never started where the task was moved.
+  if (!next) return task.rounds?.length && !task.resume ? t("goOn.newAgent") : undefined;
   if (next === anyMachine) return t(task.pr ? "goOn.anyPublished" : "goOn.anyAnew");
   return t(task.pr ? "goOn.movedPublished" : "goOn.movedAnew", { name: placeName(next === "server" ? "" : next) });
 }
 
 // GoOn is the next step of a task that ended short: answer its agent's question, or tell it how to go on, after why
 // it stopped when there is one.
-export function GoOn({ task, why, canGoOn = true }: { task: TaskLine; why?: string; canGoOn?: boolean }) {
+export function GoOn({ task, why, canGoOn = true }: { task: TaskLine & Pick<TaskView, "rounds" | "resume">; why?: string; canGoOn?: boolean }) {
   const asks = task.state === "waiting";
   if (asks && task.secret)
     return (

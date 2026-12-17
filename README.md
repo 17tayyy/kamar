@@ -476,7 +476,7 @@ the first in the order of Settings, Computers that is on, has a free slot and ta
 runs it, and the task is that computer's from then on. Each computer takes every repository until
 you say which there; none runs tasks of one it does not take, and a new task whose computer in
 Settings does not take its repository is for any of them. Kamar's server takes tasks for any
-computer once you choose its repositories, or when you have no other. A computer runs the setup and the checks of one task at a time, and gives
+computer once you choose its repositories, or every one, or when you have no other. A computer runs the setup and the checks of one task at a time, and gives
 each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
 user slice. What goes over it dies, and kamar, out of the slice, goes on. Settings, Computers
