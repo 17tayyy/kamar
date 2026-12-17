@@ -299,7 +299,7 @@ export function Viewer({ items, start, url, onClose }: { items: Media[]; start: 
             <ChevronLeft size={22} />
           </button>
           <button
-            className="inline-grid [place-items:center] flex-none p-0 text-[rgb(244_244_245_/_0.82)] hover:enabled:bg-[rgb(255_255_255_/_0.1)] hover:enabled:text-[#fff] focus-visible:[outline-offset:1px] absolute top-[50%] w-11 h-11 rounded-full [transform:translateY(-50%)] disabled:opacity-0 disabled:pointer-events-none max-md:w-9 max-md:h-9 max-md:bg-[rgb(0_0_0_/_0.4)] px-3.5 py-3 bg-popover border right-[max(12px,_env(safe-area-inset-right))] max-md:right-[max(6px,_env(safe-area-inset-right))]"
+            className="inline-grid [place-items:center] flex-none p-0 text-[rgb(244_244_245_/_0.82)] hover:enabled:bg-[rgb(255_255_255_/_0.1)] hover:enabled:text-[#fff] focus-visible:[outline-offset:1px] absolute top-[50%] w-11 h-11 rounded-full [transform:translateY(-50%)] disabled:opacity-0 disabled:pointer-events-none max-md:w-9 max-md:h-9 max-md:bg-[rgb(0_0_0_/_0.4)] border-0 bg-[rgb(255_255_255_/_0.08)] right-[max(12px,_env(safe-area-inset-right))] max-md:right-[max(6px,_env(safe-area-inset-right))]"
             aria-label={t("viewer.next")}
             title={t("viewer.next")}
             disabled={i === n - 1}

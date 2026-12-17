@@ -1328,7 +1328,7 @@ function Band({
           >
             <Icon size={16} /> <span>{title}</span>
           </div>
-          {what && <div className="mr-0 ml-6 mt-[3px] mb-0 text-muted-foreground leading-normal">{what}</div>}
+          {what && <div className="mr-0 ml-6 mt-[3px] mb-0 text-muted-foreground leading-normal wrap-anywhere">{what}</div>}
           {facts}
         </div>
         {children && <div className="flex flex-none flex-wrap items-center justify-end gap-2 max-w-[60%] max-md:justify-start max-md:max-w-none">{children}</div>}
