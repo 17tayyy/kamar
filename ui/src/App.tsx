@@ -9,7 +9,7 @@ import { ContextMenuHost } from "./components/work/ContextMenu";
 import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
 import { StopTask } from "./components/work/StopTask";
-import { api, ApiError, startLive, useConnected } from "./data/api";
+import { api, ApiError, startLive, useConnected, useEvents } from "./data/api";
 import type { Loaded } from "./data/live";
 import type { Chat } from "./data/types";
 import { useSidebar } from "./data/useSidebar";
@@ -24,6 +24,7 @@ import { Message, NotFound } from "./pages/Message";
 import { Soon } from "./pages/Soon";
 import { ThemeChoice } from "./pages/ThemeChoice";
 import { navigate, usePath } from "./router";
+import { takeAgentEvent, type AgentEvent } from "./work/agents";
 import { sections } from "./sections";
 
 function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
@@ -48,6 +49,7 @@ function Shell() {
   const path = usePath();
   const sidebar = useSidebar();
   const connected = useConnected();
+  useEvents((e) => takeAgentEvent(e as AgentEvent));
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
   const [shown, setShown] = useState(false);

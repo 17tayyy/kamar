@@ -1,4 +1,4 @@
-import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Hand, History, TriangleAlert, FileClock } from "lucide-react";
+import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import type { PullLine, TaskState } from "~/data/work";
 import { t } from "~/i18n";
 import { toneText } from "~/components/work/Chip";
@@ -140,4 +140,3 @@ export function OverlapGlyph({ with: others }: { with: number[] }) {
     </span>
   );
 }
-
