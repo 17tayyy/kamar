@@ -271,23 +271,23 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Ref = strings.TrimSpace(in.Ref)
-	machine := s.Config.Get().Machine
+	machine, chosen := s.Config.Get().Machine, false
 	if in.Machine != nil && s.Tools != nil {
 		m, err := s.Tools.Machine(*in.Machine)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
-		machine = m
+		machine, chosen = m, true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	var t store.Task
 	var err error
 	if name, num, ok := strings.Cut(in.Ref, "#"); ok {
-		t, err = s.takeGitHubIssue(ctx, name, num, in.Repo, in.Start, machine)
+		t, err = s.takeGitHubIssue(ctx, name, num, in.Repo, in.Start, machine, chosen)
 	} else if linearIdentifier.MatchString(in.Ref) {
-		t, err = s.takeLinearIssue(ctx, in.Ref, in.Repo, in.Start, machine)
+		t, err = s.takeLinearIssue(ctx, in.Ref, in.Repo, in.Start, machine, chosen)
 	} else {
 		err = errors.New("say which issue: owner/name#123 on GitHub, or ENG-123 in Linear")
 	}
@@ -309,7 +309,7 @@ func (s *Server) configuredRepo(ctx context.Context, name, source string) (confi
 	return config.Repo{}, false
 }
 
-func (s *Server) takeGitHubIssue(ctx context.Context, name, num, to string, start bool, machine string) (store.Task, error) {
+func (s *Server) takeGitHubIssue(ctx context.Context, name, num, to string, start bool, machine string, chosen bool) (store.Task, error) {
 	n, err := strconv.Atoi(num)
 	g, ok := s.Sources["issue"].(*GitHubIssues)
 	if err != nil || !ok {
@@ -343,11 +343,14 @@ func (s *Server) takeGitHubIssue(ctx context.Context, name, num, to string, star
 	if b := strings.TrimSpace(i.Body); b != "" {
 		text += "\n\n" + b
 	}
+	if machine, err = s.Store.PlaceFor(machine, chosen, target.Source); err != nil {
+		return store.Task{}, err
+	}
 	return s.Store.Add(store.Task{Issue: ref, Source: target.Source, Base: target.Base, Text: text, Gates: gates.Parse(target.Gates), WantsPR: true,
-		Machine: machine, State: map[bool]store.State{true: store.Queued, false: store.Backlog}[start]})
+		Machine: machine, Placed: true, State: map[bool]store.State{true: store.Queued, false: store.Backlog}[start]})
 }
 
-func (s *Server) takeLinearIssue(ctx context.Context, ref, to string, start bool, machine string) (store.Task, error) {
+func (s *Server) takeLinearIssue(ctx context.Context, ref, to string, start bool, machine string, chosen bool) (store.Task, error) {
 	l, ok := s.Sources["linear"].(LinearIssues)
 	if !ok || !l.Ready() {
 		return store.Task{}, errors.New("connect Linear in kamar's settings first")
@@ -374,6 +377,9 @@ func (s *Server) takeLinearIssue(ctx context.Context, ref, to string, start bool
 		target = *taker.RepoFor(i)
 	default:
 		return store.Task{}, errors.New("say which repository the task goes to")
+	}
+	if machine, err = s.Store.PlaceFor(machine, chosen, target.Source); err != nil {
+		return store.Task{}, err
 	}
 	t, err := taker.TakeOn(ctx, i, target, start, machine)
 	s.stale(linearKey(s.Config.Get()))

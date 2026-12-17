@@ -26,7 +26,7 @@ var guardProps = map[string]any{
 		"unless it only tells. A stale_pulls guard only tells.", "auto", "ask", "notify"),
 	"cap": integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, a ci guard tells with no task, and an errors "+
 		"guard keeps what comes for when the cap allows. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
-	"machine": str("Where its tasks run: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+	"machine": str("Where its tasks run: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first of them that can take each; empty for the one kamar's settings give."),
 	"source":  str("With errors, the name of the error tracker of kamar.yaml it reads."),
 	"days":    integer(fmt.Sprintf("With stale_pulls, how many days without activity a pull request sits before it tells, from 1 to %d; default %d.", store.MaxStaleDays, store.DefaultStaleDays)),
 	"on":      boolean("Whether it acts. Default true."),

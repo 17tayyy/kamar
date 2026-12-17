@@ -369,3 +369,107 @@ test("a secret kamar has takes its form away at once, and one it did not take st
   expect(box()).toBeNull();
   history.replaceState(null, "", "/");
 });
+
+test("where a task runs is changed from its page, at once, and it says what that does", async () => {
+  const { MoveTask } = await import("~/components/work/MoveTask");
+  const sent: unknown[] = [];
+  let line = task("w1", "waiting", { asked: "Task w1", machine: "desk", placed: true, worked_on: "desk", question: "Which?", can_go_on: true });
+  const computer = (name: string) => ({ name, slots: 1, online: true, running: 0, waiting: 0 });
+  answers = (path, body) => {
+    if (path === "/tasks/w1/machine") return void sent.push(body);
+    if (path === "/tasks/w1") return line;
+    if (path === "/machines") return [computer("desk"), computer("laptop"), computer("shelf")];
+    if (path === "/machines/places")
+      return ["desk", "laptop", "shelf", "server"].map((name) => ({ name, repos: null, names: name === "shelf" ? ["acme/web"] : null, any: name !== "server" }));
+    return work(path);
+  };
+  const button = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  const option = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent!.startsWith(text))!;
+  const press = (b: HTMLElement) =>
+    act(async () => {
+      b.click();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  const page = (
+    <>
+      <pages.TaskPage id="w1" />
+      <MoveTask />
+    </>
+  );
+  await show(page);
+  await press(button("Change"));
+  expect(option("shelf").disabled).toBe(true);
+  await press(option("laptop"));
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  expect(dialog().textContent).toContain("Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: desk.");
+  const whole = line;
+  line = { ...line, rounds: [{ number: 1, machine: "laptop" }] } as typeof line;
+  await again();
+  expect(dialog().textContent).toContain("on laptop it goes on from what it did there before; what it did since stays on: desk.");
+  line = whole;
+  await again();
+  await press(option("Any computer"));
+  await press(button("Change", dialog()));
+  expect(sent).toEqual([{ machine: "any", stop: false }]);
+  expect(dialog()).toBeNull();
+  expect(document.body.textContent).toContain("desk · its next round, on Any computer");
+
+  // One that runs stops first, and the dialog asks for that, also when it starts with the dialog open.
+  line = task("w1", "queued", { asked: "Task w1", machine: "desk", placed: true });
+  await again();
+  await press(button("Change"));
+  await press(option("laptop"));
+  expect(button("Change", dialog())).toBeTruthy();
+  line = task("w1", "running", { asked: "Task w1", machine: "desk", placed: true, worked_on: "desk", started: "2026-01-01T10:00:00Z" });
+  await again();
+  expect(button("Change", dialog())).toBeUndefined();
+  await press(button("Stop and change", dialog()));
+  expect(sent).toEqual([
+    { machine: "any", stop: false },
+    { machine: "laptop", stop: true },
+  ]);
+  expect(document.body.textContent).toContain("desk · stopping, to go on on laptop");
+});
+
+test("a task another computer worked on says it waits for its new one to update kamar", async () => {
+  let line = task("w1", "queued", { asked: "Task w1", machine: "laptop", placed: true, worked_on: "desk" });
+  answers = (path) => {
+    if (path === "/tasks/w1") return line;
+    if (path === "/machines") return ["desk", "laptop"].map((name) => ({ name, slots: 1, online: true, running: 0, waiting: 0 }));
+    if (path === "/machines/places") return ["desk", "laptop"].map((name) => ({ name, repos: null, names: null, any: true, stays: name === "laptop" }));
+    return work(path);
+  };
+  await show(<pages.TaskPage id="w1" />);
+  expect(document.body.textContent).toContain("waits until kamar is updated on laptop");
+  line = task("w1", "queued", { asked: "Task w1", machine: "laptop", placed: true });
+  await again();
+  expect(document.body.textContent).not.toContain("waits until kamar is updated");
+});
+
+test("a task any computer may run is not shown as a computer's", async () => {
+  localStorage.setItem("kamar.tasks.view", "list");
+  answers = (path) => (path.includes("state=active") ? [task("a1", "queued", { machine: "any", placed: true })] : work(path));
+  await show(<pages.TasksPage />);
+  expect(document.querySelector('[title="Runs on: Any computer"]')).not.toBeNull();
+});
+
+test("the list of where a new task runs is drawn out of the dialog, whose blur would misplace it, and picks", async () => {
+  const { MachinePicker } = await import("~/components/work/MachinePicker");
+  answers = (path) => (path === "/machines" ? [{ name: "desk", slots: 1, online: true, running: 0, waiting: 0 }] : []);
+  const picked: string[] = [];
+  await show(
+    <div role="dialog">
+      <MachinePicker value="" onChange={(m) => picked.push(m)} />
+    </div>,
+  );
+  const button = document.querySelector<HTMLElement>('[aria-haspopup="listbox"]')!;
+  await act(async () => button.click());
+  const any = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent!.startsWith("Any computer"))!;
+  expect(any.closest('[role="dialog"]')).toBeNull();
+  await act(async () => {
+    any.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    any.click();
+  });
+  expect(picked).toEqual(["any"]);
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+});

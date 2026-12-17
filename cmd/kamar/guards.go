@@ -156,7 +156,7 @@ func (f *guardFlags) add(cmd *cobra.Command, adding bool) {
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "make tasks that start on its own")
 	cmd.Flags().BoolVar(&f.ask, "ask", false, "make tasks that wait for your OK in the Inbox")
 	cmd.Flags().BoolVar(&f.notify, "notify", false, "only tell you, in the Inbox and by push")
-	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", or one of your computers; empty for the one of the settings`)
+	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", one of your computers, or "any" of them; empty for the one of the settings`)
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")
 	cmd.MarkFlagsMutuallyExclusive("auto", "ask", "notify")
 }
@@ -314,7 +314,7 @@ tasks in, unless --repo says.`,
 	}
 	investigate.Flags().StringVar(&into, "repo", "", "the repository whose code it investigates, as owner/name")
 	investigate.Flags().BoolVar(&backlog, "backlog", false, "leave it in the backlog instead of starting it")
-	investigate.Flags().StringVar(&machine, "machine", "", "where it runs: server, or the name of one of your computers")
+	investigate.Flags().StringVar(&machine, "machine", "", "where it runs: server, the name of one of your computers, or any")
 	cmd.AddCommand(add, edit, switcher(true), switcher(false), investigate,
 		&cobra.Command{Use: "show <id or name>", Short: "Show a guard and each time it went off", Args: cobra.ExactArgs(1),
 			RunE: run("get_guard", byID, one)},

@@ -8,7 +8,9 @@ import { t } from "~/i18n";
 import { link, navigate } from "~/router";
 import { Ago } from "~/components/work/Ago";
 import { contextMenu } from "~/components/work/ContextMenu";
+import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { copyLink } from "~/components/work/Menu";
+import { movable, moveTask } from "~/components/work/MoveTask";
 import { Pick, type Selection } from "~/components/work/Selection";
 import { PullIcon, StatusIcon, Tag } from "~/components/work/Status";
 import { openStart, StartChips } from "~/components/work/StartPanel";
@@ -64,6 +66,11 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
             <ArrowDown size={13} /> {t("start.down")}
           </button>
         </>
+      )}
+      {movable(task) && (
+        <button role="menuitem" onClick={run(() => moveTask(task))}>
+          <Monitor size={13} /> {t("move.open")}
+        </button>
       )}
       {(task.state === "queued" || task.state === "running") && (
         <button
@@ -164,7 +171,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
         <div className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-medium text-sm max-md:line-clamp-2 max-md:whitespace-normal">{task.task}</div>
         <div className="truncate text-muted-foreground text-xs md:hidden">
           {shortRepo(task.repo)}
-          {task.machine && " · " + task.machine}
+          {task.machine && " · " + placeName(task.machine)}
         </div>
         {second && (
           <div
@@ -208,8 +215,8 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
         <span className="flex gap-3 max-md:hidden">
           <Tag>{shortRepo(task.repo)}</Tag>
           {task.machine && (
-            <Tag title={t("prop.machine") + ": " + task.machine}>
-              <Monitor size={11} /> {task.machine}
+            <Tag title={t("prop.machine") + ": " + placeName(task.machine)}>
+              <PlaceIcon machine={task.machine} size={11} /> {placeName(task.machine)}
             </Tag>
           )}
         </span>

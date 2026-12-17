@@ -168,8 +168,10 @@ func TestAComputerWithAKamarOfBeforeChecksIsHandedNone(t *testing.T) {
 	if len(got.Checks) != 0 {
 		t.Errorf("an old kamar was handed checks: %+v", got.Checks)
 	}
-	if v, _, _ := st.Flag(store.OldWorker("desk")); v != "v1.40.0" {
-		t.Errorf("the server does not keep that the desk runs no checks: %q", v)
+	for _, flag := range []string{store.OldWorker("desk"), store.StaysWorker("desk")} {
+		if v, _, _ := st.Flag(flag); v != "v1.40.0" {
+			t.Errorf("the server does not keep %s: %q", flag, v)
+		}
 	}
 	if left, _, _ := st.MergeCheckOf(c.Task); left.Worker != "" {
 		t.Errorf("the check was given to the old kamar: %+v", left)
@@ -178,8 +180,10 @@ func TestAComputerWithAKamarOfBeforeChecksIsHandedNone(t *testing.T) {
 	if err != nil || len(got.Checks) != 1 {
 		t.Fatalf("the updated desk got %+v, %v", got.Checks, err)
 	}
-	if v, _, _ := st.Flag(store.OldWorker("desk")); v != "" {
-		t.Errorf("the server still keeps that the desk runs no checks: %q", v)
+	for _, flag := range []string{store.OldWorker("desk"), store.StaysWorker("desk")} {
+		if v, _, _ := st.Flag(flag); v != "" {
+			t.Errorf("the server still keeps %s: %q", flag, v)
+		}
 	}
 }
 

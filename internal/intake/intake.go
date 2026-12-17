@@ -130,7 +130,7 @@ func (l *Linear) TakeOn(ctx context.Context, i linear.Issue, r config.Repo, star
 		read = text
 	}
 	t, err := l.Store.Add(store.Task{Issue: i.Identifier, Source: r.Source, Base: r.Base, Text: text, Gates: gates.Parse(r.Gates), WantsPR: true,
-		Machine: machine, State: state, Plan: plans, IssueRead: read, Start: mode})
+		Machine: l.Store.HomeOf(machine, r.Source), Placed: true, State: state, Plan: plans, IssueRead: read, Start: mode})
 	if err != nil {
 		return t, err
 	}
