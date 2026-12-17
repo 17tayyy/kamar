@@ -383,6 +383,24 @@ func (c Clone) LocalBranches(ctx context.Context, patterns ...string) ([]string,
 	return strings.Split(out, "\n"), nil
 }
 
+// Unpublished are the commits of a local branch that no branch of origin has, as of the last sync, newest first.
+func (c Clone) Unpublished(ctx context.Context, branch string) ([]string, error) {
+	out, err := git(ctx, c.Dir, "rev-list", "refs/heads/"+branch, "--not", "--remotes=origin")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// RenameBranch gives a local branch no worktree is on another name, and forgets the head kamar kept of its last push.
+func (c Clone) RenameBranch(ctx context.Context, branch, to string) error {
+	if _, err := git(ctx, c.Dir, "branch", "-m", branch, to); err != nil {
+		return err
+	}
+	_, err := git(ctx, c.Dir, "update-ref", "-d", pushedRef(branch))
+	return err
+}
+
 // DeleteBranch removes a local branch of the clone, merged or not, and the head kamar kept of its last push.
 func (c Clone) DeleteBranch(ctx context.Context, branch string) error {
 	if _, err := git(ctx, c.Dir, "branch", "-D", branch); err != nil {

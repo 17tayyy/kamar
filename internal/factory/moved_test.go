@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func TestATaskMovedToAnotherComputerGoesOnFromItsPublishedBranch(t *testing.T) {
@@ -229,6 +230,97 @@ func TestATaskBackBeforeAnAgentStartedElsewhereGoesOnWhereItWas(t *testing.T) {
 				if strings.Count(prompt, want) != 1 {
 					t.Errorf("its agent is told %q %d times, not once:\n%s", want, strings.Count(prompt, want), prompt)
 				}
+			}
+		})
+	}
+}
+
+func TestATaskBackAfterAnAgentWorkedElsewhereKeepsWhatItLeft(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		published, gone bool
+	}{
+		{name: "nothing published"},
+		{name: "nothing published, its folder gone", gone: true},
+		{name: "the other one published", published: true},
+		{name: "the other one published, its folder gone", published: true, gone: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			desk := fk.factory(t, false)
+			task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+			r, err := desk.Run(context.Background(), task)
+			if err != nil || len(r.Commits) != 1 {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			had := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+			if !c.gone {
+				if err := os.WriteFile(filepath.Join(r.Worktree.Dir, "half.txt"), []byte("half\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			laptop := fk.factory(t, false)
+			laptop.Data = t.TempDir()
+			task.ID, task.Machine, task.Moved, task.Prior, task.Reply = r.ID, "laptop", true, &r, "Not on desk."
+			r2, err := laptop.Run(context.Background(), task)
+			if err != nil || !r2.Done() || r2.Session() == "" || r2.LeftOn() != "" {
+				t.Fatalf("on laptop: %+v, %v", r2, err)
+			}
+			if c.published {
+				git(t, r2.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r2.Worktree.Branch)
+			}
+			if c.gone {
+				if err := os.RemoveAll(r.Worktree.Dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// While the repository cannot be read, nothing here goes.
+			task.Machine, task.Prior, task.Reply = "desk", &r2, "Back on desk."
+			if err := os.Rename(src, src+"-off"); err != nil {
+				t.Fatal(err)
+			}
+			if off, err := desk.Run(context.Background(), task); err == nil {
+				t.Fatalf("with no repository to read: %+v", off)
+			}
+			if err := os.Rename(src+"-off", src); err != nil {
+				t.Fatal(err)
+			}
+			clone := repo.CloneDir(desk.Data, src)
+			if got := git(t, clone, "rev-parse", "refs/heads/"+r.Worktree.Branch); got != had {
+				t.Fatalf("its branch is at %s, not at %s", got, had)
+			}
+
+			r3, err := desk.Run(context.Background(), task)
+			if err != nil || !r3.Done() || r3.Machine != "desk" {
+				t.Fatalf("back on desk: %+v, %v", r3, err)
+			}
+			prompt := fk.get(t, "prompt-5")
+			if !c.published {
+				git(t, r3.Worktree.Dir, "merge-base", "--is-ancestor", had, "HEAD")
+				if !strings.Contains(prompt, "has what an agent did on this computer before that") || strings.Contains(prompt, "start the work anew") {
+					t.Errorf("the new agent is not told what its branch has:\n%s", prompt)
+				}
+				if _, err := os.Stat(filepath.Join(r3.Worktree.Dir, "half.txt")); (err == nil) == c.gone {
+					t.Errorf("with its folder gone %v, what was not committed: %v", c.gone, err)
+				}
+				return
+			}
+			aside := r3.NewAgent.Aside
+			if aside == "" || !strings.Contains(prompt, aside) || !strings.Contains(prompt, "every commit that was published") {
+				t.Fatalf("the new agent is not told of %q:\n%s", aside, prompt)
+			}
+			git(t, clone, "merge-base", "--is-ancestor", had, aside)
+			if files := git(t, clone, "ls-tree", "--name-only", aside); strings.Contains(files, "half.txt") == c.gone {
+				t.Errorf("with its folder gone %v, it set aside %s", c.gone, files)
+			}
+			if err := desk.Cleanup(context.Background(), src, r.ID); err != nil {
+				t.Fatal(err)
+			}
+			if left := git(t, clone, "branch", "--list", "kamar*"); left != "" {
+				t.Errorf("once it is done with, its branches stay: %s", left)
 			}
 		})
 	}

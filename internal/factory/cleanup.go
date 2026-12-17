@@ -15,12 +15,21 @@ import (
 func (f Factory) Cleanup(ctx context.Context, source, id string) error {
 	_ = os.RemoveAll(TaskBrainDir(f.Data, id))
 	dropMCP(f.Data, id)
-	return f.dropWorktree(ctx, source, id)
+	return f.dropFolders(ctx, source, id, append(branchesOf(id), asideOf(id)+"*")...)
 }
+
+// branchesOf are the patterns of the local branches a task works on.
+func branchesOf(id string) []string {
+	return []string{"kamar/" + id, "kamar/" + id + "-*", PublicBranchOf(id, ""), publicPrefix + "*-" + branchToken(id)}
+}
+
+// asideOf starts the names of the local branches with what a task did on this computer that was never published, once it
+// goes on here from what another computer published. They stay until the task is done with.
+func asideOf(id string) string { return "kamar-aside/" + id + "/" }
 
 // dropWorktree removes a task's worktree and its local branch from this computer, if it has them.
 func (f Factory) dropWorktree(ctx context.Context, source, id string) error {
-	return f.dropFolders(ctx, source, id, "kamar/"+id, "kamar/"+id+"-*", PublicBranchOf(id, ""), publicPrefix+"*-"+branchToken(id))
+	return f.dropFolders(ctx, source, id, branchesOf(id)...)
 }
 
 // dropFolders removes the folders a task worked in on this computer, if it has them, and the local branches that match

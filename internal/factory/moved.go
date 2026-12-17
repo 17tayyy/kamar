@@ -29,6 +29,8 @@ type NewAgent struct {
 	// Left is the report as the agents before it left it, without its rounds, on the computer that has their work: the
 	// task goes on from it when it comes back there before the new agent started.
 	Left *Report `json:",omitempty"`
+	// Aside is the local branch with what was done here and never published, when another computer published since.
+	Aside string `json:",omitempty"`
 }
 
 // Session is the last session the task's agent left to go on in where its worktree is; empty when there is none, as
@@ -117,6 +119,9 @@ func (t Task) newAgent() *NewAgent {
 	n := &NewAgent{After: len(p.Rounds), Asked: strings.TrimSpace(cmp.Or(p.Question, p.Last().Asked))}
 	if p.NewAgent != nil && !p.began() {
 		n.Asked, n.Told, n.Left = cmp.Or(n.Asked, p.NewAgent.Asked), slices.Clone(p.NewAgent.Told), p.NewAgent.Left
+		if !t.Moved {
+			n.Aside = p.NewAgent.Aside
+		}
 	} else if p.began() {
 		left := *p
 		left.Rounds, left.Unheard = nil, nil
@@ -143,12 +148,14 @@ const (
 	keptNothing   kept = iota
 	keptPublished      // the commits that were published
 	keptCommits        // every commit, published or not
+	keptHere           // what was done here before another computer went on with it, which published nothing
 )
 
 // startHere is the report of a task that ran before, ready for a new agent to go on with it here, its NewAgent. Its
 // worktree is the one it has here, or one on its own branch when only its folder is gone from this computer; else one on
-// the branch as origin has it, or, when it was never published, on a new one from the task's base. Of a task another
-// computer ran since, what an earlier run left here is older than what is published, and goes; back says when none did.
+// the branch as origin has it, or, when it was never published, the one an earlier run left here before another computer
+// ran it, or a new one from the task's base. What such a run left here and never published is never lost: what origin has
+// goes first, and that stays in a branch of its own. back says when no other computer got to run it.
 func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, err error) {
 	r = *t.Prior
 	r.Rounds = slices.Clone(t.Prior.Rounds)
@@ -172,18 +179,43 @@ func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, er
 			return r, nil
 		}
 	}
+	// Before anything goes, so that what is here stays when the repository cannot be read.
+	dir := repo.CloneDir(f.Data, t.Source)
+	var clone repo.Clone
+	repo.Locked(dir, func() { clone, err = repo.Sync(ctx, t.Source, dir, f.token(t.Source)) })
+	if err != nil {
+		return *t.Prior, err
+	}
+	mine, has, err := f.leftHere(ctx, clone, t, id)
+	if err != nil {
+		return *t.Prior, err
+	}
+	published := false
+	if w.Branch != "" && w.Base != "" {
+		_, rerr := clone.Resolve(ctx, "refs/remotes/origin/"+w.Branch)
+		published = rerr == nil
+	}
+	if has && !published && mine.Base != "" {
+		if made, found, err := f.onBranch(ctx, t, id, mine); err != nil {
+			return *t.Prior, err
+		} else if found {
+			r.Worktree, r.Machine, r.Setup, r.NewAgent.Has = made, t.Machine, nil, keptHere
+			r.anew()
+			return r, nil
+		}
+	}
+	if has {
+		if r.NewAgent.Aside, err = f.setAside(ctx, clone, t, id, mine); err != nil {
+			return *t.Prior, err
+		}
+	}
 	if err := f.dropWorktree(ctx, t.Source, id); err != nil {
 		return *t.Prior, err
 	}
-	if w.Branch != "" && w.Base != "" {
-		dir := repo.CloneDir(f.Data, t.Source)
+	if published {
 		var made repo.Worktree
-		var published bool
 		repo.Locked(dir, func() {
-			var clone repo.Clone
-			if clone, err = repo.Sync(ctx, t.Source, dir, f.token(t.Source)); err == nil {
-				made, published, err = clone.AddPublished(ctx, filepath.Join(f.Data, "worktrees", id), w.Branch, w.Base)
-			}
+			made, published, err = clone.AddPublished(ctx, filepath.Join(f.Data, "worktrees", id), w.Branch, w.Base)
 		})
 		if err != nil {
 			return *t.Prior, err
@@ -198,9 +230,85 @@ func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, er
 		return *t.Prior, err
 	}
 	r.Worktree, r.Public, r.Setup, r.Machine = made, public, setup, t.Machine
+	r.anew()
+	return r, nil
+}
+
+// anew drops from the report what it says of commits the worktree of its new agent does not have.
+func (r *Report) anew() {
 	r.Commits, r.DiffStat, r.Log, r.Changes, r.Unpushed = nil, "", nil, nil, nil
 	r.Title, r.Description, r.Describe, r.PRText = "", "", nil, ""
-	return r, nil
+}
+
+// leftHere is the worktree, without a folder when that is gone, of the branch a run of the task before another computer
+// took it left here with something nobody else has: commits origin has in no branch, or changes not committed.
+func (f Factory) leftHere(ctx context.Context, clone repo.Clone, t Task, id string) (repo.Worktree, bool, error) {
+	names, err := clone.LocalBranches(ctx, branchesOf(id)...)
+	if err != nil {
+		return repo.Worktree{}, false, err
+	}
+	all, err := clone.Worktrees(ctx)
+	if err != nil {
+		return repo.Worktree{}, false, err
+	}
+	// The branch it goes on with first, when it has more than one.
+	if i := slices.Index(names, t.Prior.Worktree.Branch); i > 0 {
+		names[0], names[i] = names[i], names[0]
+	}
+	// What is not committed may be of a setup that failed, unless an agent worked here.
+	worked := slices.ContainsFunc(t.Prior.Rounds, func(rd Round) bool { return rd.Machine == t.Machine })
+	for _, name := range names {
+		w := repo.Worktree{Branch: name, Base: t.Prior.Worktree.Base}
+		dirty := false
+		if i := slices.IndexFunc(all, func(x repo.Worktree) bool { return x.Branch == name }); i >= 0 {
+			if _, err := os.Stat(all[i].Dir); err == nil {
+				w.Dir = all[i].Dir
+				if err := stopCutRound(ctx, w.Dir); err != nil {
+					return w, false, err
+				}
+				if dirty, err = w.Dirty(ctx); err != nil {
+					return w, false, err
+				}
+				dirty = dirty && worked
+			}
+		}
+		commits, err := clone.Unpublished(ctx, name)
+		if err != nil {
+			return w, false, err
+		}
+		if dirty || len(commits) > 0 {
+			return w, true, nil
+		}
+	}
+	return repo.Worktree{}, false, nil
+}
+
+// setAside moves what a run of the task left here on w to a branch of its own, what it had not committed with it, and
+// says which.
+func (f Factory) setAside(ctx context.Context, clone repo.Clone, t Task, id string, w repo.Worktree) (string, error) {
+	if w.Dir != "" {
+		t.public = t.Prior.Public
+		if _, err := f.commitLeftovers(ctx, w, t); err != nil {
+			return "", err
+		}
+	}
+	if err := f.dropFolders(ctx, t.Source, id); err != nil {
+		return "", err
+	}
+	var to string
+	var err error
+	repo.Locked(clone.Dir, func() {
+		// Git keeps a folder that is gone for the branch until it is told to forget it, and the task needs it again.
+		if err = clone.PruneWorktrees(ctx); err != nil {
+			return
+		}
+		var head string
+		if head, err = clone.Resolve(ctx, "refs/heads/"+w.Branch); err == nil {
+			to = asideOf(id) + head[:min(len(head), 12)]
+			err = clone.RenameBranch(ctx, w.Branch, to)
+		}
+	})
+	return to, err
 }
 
 // stillHere is the worktree of a task this computer ran last: the one it has, as when its setup failed, or, when only
@@ -208,10 +316,17 @@ func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, er
 // branch either.
 func (f Factory) stillHere(ctx context.Context, t Task, id string) (w repo.Worktree, found bool, err error) {
 	w = t.Prior.Worktree
-	if _, err := os.Stat(w.Dir); w.Dir != "" && err == nil {
-		if t.Prior.Last().Cut {
-			return w, true, stopCutRound(ctx, w.Dir)
+	if _, err := os.Stat(w.Dir); w.Dir != "" && err == nil && t.Prior.Last().Cut {
+		if err := stopCutRound(ctx, w.Dir); err != nil {
+			return w, true, err
 		}
+	}
+	return f.onBranch(ctx, t, id, w)
+}
+
+// onBranch is w while its folder is there, and else a new worktree on its branch, when the clone still has it.
+func (f Factory) onBranch(ctx context.Context, t Task, id string, w repo.Worktree) (_ repo.Worktree, found bool, err error) {
+	if _, err := os.Stat(w.Dir); w.Dir != "" && err == nil {
 		return w, true, nil
 	}
 	if err := f.dropFolders(ctx, t.Source, id); err != nil {
@@ -240,7 +355,10 @@ func movedPrompt(prior, r Report) string {
 	default:
 		b.WriteString("\n\nThis task ran before on another computer, with another agent, and goes on here with you. ")
 	}
-	if n.Has != keptNothing {
+	if n.Has == keptHere {
+		b.WriteString("Nothing it did there was published, so you do not have it. Your branch, " + w.Branch + ", has what an agent did on this " +
+			"computer before that: read it with git log " + w.Base + "..HEAD, git diff " + w.Base + "...HEAD and git status, and go on from there.")
+	} else if n.Has != keptNothing {
 		commits := "every commit that was published"
 		if n.Has == keptCommits {
 			commits = "every commit it has, published or not, but nothing of what was left uncommitted"
@@ -249,6 +367,10 @@ func movedPrompt(prior, r Report) string {
 			w.Base + "..HEAD and git diff " + w.Base + "...HEAD, and go on from there without redoing it.")
 	} else {
 		b.WriteString("Nothing it did was published, so this worktree has none of it: start the work anew.")
+	}
+	if n.Aside != "" {
+		b.WriteString("\n\nWhat an agent did on this computer before that and never published is in the local branch " + n.Aside +
+			": look at it with git log and git diff, take from it what the task still needs, and do not push it.")
 	}
 	for i := len(r.Rounds) - 1; i >= 0; i-- {
 		if said := strings.TrimSpace(r.Rounds[i].Agent.Text); said != "" {
