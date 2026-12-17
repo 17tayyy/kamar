@@ -57,16 +57,19 @@ export function useConnected(): boolean {
   );
 }
 
-// startLive listens to kamar's events, for the whole page and until it closes.
+// startLive listens to kamar's events, for the whole page and while the user is on it. A page the browser keeps for
+// Back would keep its stream too, and a few of them take all the connections a browser opens to kamar.
 export function startLive() {
   let greeted = false;
+  let source: EventSource;
+  let again: number | undefined;
   document.addEventListener("visibilitychange", () => live.shown());
   const open = () => {
-    const source = new EventSource("/api/events?lang=" + encodeURIComponent(locale));
+    source = new EventSource("/api/events?lang=" + encodeURIComponent(locale));
     source.onopen = () => setConnected(true);
     source.onerror = () => {
       setConnected(false);
-      if (source.readyState === EventSource.CLOSED) window.setTimeout(open, 5_000);
+      if (source.readyState === EventSource.CLOSED) again = window.setTimeout(open, 5_000);
     };
     source.onmessage = (m) => {
       let e: LiveEvent;
@@ -83,4 +86,11 @@ export function startLive() {
     };
   };
   open();
+  window.addEventListener("pagehide", () => {
+    window.clearTimeout(again);
+    source.close();
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) open();
+  });
 }
