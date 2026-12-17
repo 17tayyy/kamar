@@ -781,7 +781,7 @@ func (s *Strange) mergeShelf(ctx context.Context, ls *librarianState, notes []li
 			continue
 		}
 		group := []librarianNote{byPath[n.Path]}
-		for _, o := range g.Similar(n) {
+		for _, o := range memory.Similar(g, n) {
 			if l, ok := byPath[o.Path]; ok && !grouped[o.Path] && path.Dir(o.Path) == path.Dir(n.Path) && l.kind() == byPath[n.Path].kind() {
 				group = append(group, l)
 			}
