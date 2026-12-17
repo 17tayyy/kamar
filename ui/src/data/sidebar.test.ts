@@ -94,7 +94,11 @@ test("what waits for the user leaves out what they took off and the repositories
     waiting_for_user: [task("asks", { question: "Which?" }), task("removed", { repo: "me/removed" })],
     asking_ok: [task("ok")],
     ended_last_day: [task("person", { state: "needs_human", ended: "x" }), task("done", { state: "done" })],
-    proposals_waiting: [{ id: "p", items: [{ kind: "note" }] }],
+    // One with notes alone is for kamar to decide.
+    proposals_waiting: [
+      { id: "p", items: [{ kind: "task" }, { kind: "note" }] },
+      { id: "q", items: [{ kind: "note" }] },
+    ],
     repos,
   };
   const from = {

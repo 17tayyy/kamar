@@ -2,7 +2,7 @@ import { projectKey, useStored } from "~/lib/stored";
 import type { SectionName } from "~/sections";
 import { often, seldom, useLive } from "./api";
 import type { Loaded } from "./live";
-import { computersOf, mergesWaiting, notesWaiting, projectOf, waitingFor, type Computer } from "./sidebar";
+import { computersOf, mergesWaiting, projectOf, waitingFor, type Computer } from "./sidebar";
 import type { Chat, Machine, Marks, Plan, Pull, PullQuestions, Repo, Status, Suggestion, Switched } from "./types";
 
 export interface Sidebar {
@@ -43,7 +43,6 @@ export function useSidebar(): Sidebar {
           pulls: pulls && mergesWaiting(pulls, repos),
           schedules: schedules?.filter((s) => s.on && inProject([s.repo])).length,
           guards: guards?.filter((g) => g.on && inProject(g.repos)).length,
-          memory: notesWaiting(status),
         }
       : {},
     chats,

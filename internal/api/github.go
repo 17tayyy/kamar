@@ -30,12 +30,13 @@ type flows struct {
 
 type flow struct {
 	origin  string
+	back    string
 	started time.Time
 }
 
 const flowLife = time.Hour
 
-func (f *flows) start(origin string) string {
+func (f *flows) start(origin, back string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.open == nil {
@@ -49,8 +50,29 @@ func (f *flows) start(origin string) string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	state := hex.EncodeToString(b)
-	f.open[state] = flow{origin: origin, started: time.Now()}
+	f.open[state] = flow{origin: origin, back: back, started: time.Now()}
 	return state
+}
+
+// back is the page of kamar's the latest connection under way started from, for GitHub's last step, which carries no
+// state; the page of the web at / when none says.
+func (f *flows) back() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	to, at := "/settings/keys", time.Time{}
+	for _, fl := range f.open {
+		if fl.back != "" && fl.started.After(at) && time.Since(fl.started) <= flowLife {
+			to, at = fl.back, fl.started
+		}
+	}
+	return to
+}
+
+// ownPage says whether a path names a page of kamar's own, and nothing at another site.
+func ownPage(p string) bool {
+	u, err := url.Parse(p)
+	return err == nil && len(p) <= 200 && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.ContainsAny(p, "\\\r\n") &&
+		u.Scheme == "" && u.Host == "" && u.RawQuery == "" && u.Fragment == ""
 }
 
 func (f *flows) get(state string) (flow, bool) {
@@ -81,6 +103,8 @@ func origin(r *http.Request, given string) (string, error) {
 func (s *Server) connectGitHub(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Origin string `json:"origin"`
+		// Back is the page it was asked from, which GitHub's last step comes back to.
+		Back string `json:"back"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -91,7 +115,11 @@ func (s *Server) connectGitHub(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"url": o + "/api/github/start?state=" + s.github.start(o)})
+	if in.Back != "" && !ownPage(in.Back) {
+		fail(w, http.StatusBadRequest, errors.New("say the page to come back to as a path of kamar's"))
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"url": o + "/api/github/start?state=" + s.github.start(o, in.Back)})
 }
 
 // startGitHub sends the browser on to GitHub: to register kamar's app, with the form GitHub asks to be posted, or to
@@ -160,7 +188,7 @@ func (s *Server) callbackGitHub(w http.ResponseWriter, r *http.Request) {
 	}
 	github.Forget()
 	s.Hub.Publish(Event{Type: "changed"})
-	http.Redirect(w, r, "/settings/keys?github=connected", http.StatusSeeOther)
+	http.Redirect(w, r, s.github.back()+"?github=connected", http.StatusSeeOther)
 }
 
 // gitHubState is what the settings show of GitHub: whether kamar's app is registered and connected, as whom, and on

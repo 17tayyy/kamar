@@ -239,6 +239,26 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 		t.Fatalf("once the user installed it: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 
+	// Installing it on another account from another page comes back to that page, and only to one of kamar's.
+	k.pair()
+	for _, back := range []string{"//evil.example/x", "https://evil.example/x", "/x?y=1"} {
+		if code, _ := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`","back":"`+back+`"}`); code != 400 {
+			t.Errorf("coming back to %s: %d", back, code)
+		}
+	}
+	if code, body := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`","back":"/next/settings/github"}`); code != 200 {
+		t.Fatalf("connecting from the new app: %d %s", code, body)
+	}
+	k.token = ""
+	req, _ = http.NewRequest("GET", k.url+"/api/github/callback?installation_id=9&setup_action=install", nil)
+	if res, err = k.client.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/next/settings/github?github=connected" {
+		t.Fatalf("once installed from the new app: %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+
 	k.pair()
 	if _, body := k.do("GET", "/api/github", ""); !strings.Contains(body, `"connected":true`) || !strings.Contains(body, `"login":"me"`) ||
 		!strings.Contains(body, `"accounts":["me","Acme"]`) {

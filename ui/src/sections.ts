@@ -1,6 +1,6 @@
-import { BookOpen, CalendarClock, GitPullRequest, Inbox, ShieldCheck, SquareKanban, type LucideIcon } from "lucide-react";
+import { CalendarClock, GitPullRequest, Inbox, ShieldCheck, SquareKanban, type LucideIcon } from "lucide-react";
 
-export type SectionName = "now" | "tasks" | "pulls" | "schedules" | "guards" | "memory";
+export type SectionName = "now" | "tasks" | "pulls" | "schedules" | "guards";
 
 export interface Section {
   name: SectionName;
@@ -17,5 +17,4 @@ export const sections: Section[] = [
   { name: "pulls", to: "/pulls", icon: GitPullRequest, jump: "p" },
   { name: "schedules", to: "/schedules", icon: CalendarClock, jump: "s" },
   { name: "guards", to: "/guards", icon: ShieldCheck, jump: "g" },
-  { name: "memory", to: "/memory", icon: BookOpen, jump: "m" },
 ];
