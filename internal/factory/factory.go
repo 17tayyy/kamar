@@ -314,6 +314,9 @@ type Report struct {
 	NoteReview   *agent.Result        `json:",omitempty"`
 	// Lost says why the task can no longer go on where it ran, as when its worktree is gone from that computer.
 	Lost string `json:",omitempty"`
+	// Unheard is what the user told the task to go on with that no agent got, as its worktree was gone when it was to: the
+	// agent that goes on with it, once the user moves it, starts with it.
+	Unheard []string `json:",omitempty"`
 	// Machine is the computer that has its worktree, as store.MachineKey names it.
 	Machine string `json:",omitempty"`
 	// NewAgent is the agent that goes on with the task where its worktree is, when those before it ran elsewhere.
@@ -672,7 +675,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	}
 	startsHere := t.startsHere()
 	if p, ok := unblocked(t.Prior); ok && startsHere {
-		// Without the round Claude Code could not run, as below.
+		// Without the round Claude Code could not run, as below, but with what it was told, which no agent heard; a new
+		// agent that did not start has it in its NewAgent.
+		if len(p.Rounds) < len(t.Prior.Rounds) && (t.Prior.NewAgent == nil || t.Prior.began()) {
+			p = p.unheard(t.Prior.Last().Told)
+		}
 		t.Prior = &p
 	}
 	if startsHere && replans(t) {
@@ -680,8 +687,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
 			return *t.Prior, err
 		}
-		prior := *t.Prior
-		prior.Worktree, prior.Setup, prior.Lost = repo.Worktree{}, nil, ""
+		prior := t.Prior.unheard(t.Reply)
+		t.Reply = strings.Join(prior.Unheard, "\n\n")
+		prior.Worktree, prior.Setup, prior.Lost, prior.Unheard = repo.Worktree{}, nil, "", nil
 		if prior.Plan != nil {
 			// The planner's session is where it ran: it reads the issue again, with what the user answered.
 			plan := *prior.Plan
@@ -700,7 +708,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			r.Machine = t.Machine
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
-			r.Lost = "its worktree, " + r.Worktree.Dir + ", is gone from the computer that ran it"
+			r = r.lost("its worktree, "+r.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
 			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
 		}
 		prior := t.Prior.Plan
@@ -723,11 +731,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// fixed it, the task starts again in its worktree, as a new one would.
 		r = p
 		if p.Worktree.Dir == "" {
-			r.Lost = "it has no worktree on the computer that ran it"
+			r = r.lost("it has no worktree on the computer that ran it", t.Reply)
 			return r, errors.New("the task has no worktree to start again in, so a new task is the way")
 		}
 		if _, serr := os.Stat(p.Worktree.Dir); serr != nil {
-			r.Lost = "its worktree, " + p.Worktree.Dir + ", is gone from the computer that ran it"
+			r = r.lost("its worktree, "+p.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
 			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
 		}
 		again = strings.TrimSpace(t.Reply)
@@ -1379,7 +1387,7 @@ func goOn(prior Report, reply string) (Report, string, error) {
 		return prior, "", errors.New("the task has no worktree to go on in")
 	}
 	if _, err := os.Stat(prior.Worktree.Dir); err != nil {
-		prior.Lost = "its worktree, " + prior.Worktree.Dir + ", is gone from the computer that ran it"
+		prior = prior.lost("its worktree, "+prior.Worktree.Dir+", is gone from the computer that ran it", reply)
 		return prior, "", fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", err)
 	}
 	r := prior

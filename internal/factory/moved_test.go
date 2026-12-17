@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -248,6 +249,62 @@ func TestATaskThatLostItsWorktreeGoesOnFromItsBranchOnTheSameComputer(t *testing
 	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, "published or not") || !strings.Contains(prompt, "One more line.") {
 		t.Errorf("the new agent is not told that its branch has every commit:\n%s", prompt)
 	}
+}
+
+func TestANewAgentIsToldEverythingTheUserSaid(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nRed or blue?`)
+	fk.set(t, "says-2", `Painted it.\nQUESTION FOR THE USER\nOne coat or two?`)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || r.Question != "Red or blue?" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	told := func(n string, want ...string) {
+		t.Helper()
+		prompt := fk.get(t, "prompt-"+n)
+		for _, w := range want {
+			if strings.Count(prompt, w) != 1 {
+				t.Errorf("the new agent is told %q %d times, not once:\n%s", w, strings.Count(prompt, w), prompt)
+			}
+		}
+	}
+	// Claude Code was signed out where it ran as it went on with the answer, which no agent heard.
+	out := r
+	out.NeedsHuman, out.Why, out.Question = true, agent.ErrSignedOut.Error(), ""
+	out.Rounds = append(slices.Clone(r.Rounds), Round{Number: 2, Machine: "desk", Told: "Red, please.", Agent: agent.Result{SessionID: "nothing", Text: "Please log in."}})
+
+	task.Prior, task.Reply = &r, "Red, please."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || r2.Question != "One coat or two?" {
+		t.Fatalf("report = %+v, %v", r2, err)
+	}
+	// Its folder was gone when it was to go on with the second answer, so no agent heard that one.
+	if err := os.RemoveAll(r2.Worktree.Dir); err != nil {
+		t.Fatal(err)
+	}
+	task.Prior, task.Reply = &r2, "Two coats."
+	lost, err := f.Run(context.Background(), task)
+	if err == nil || lost.Lost == "" {
+		t.Fatalf("without its worktree: %+v, %v", lost, err)
+	}
+	laptop := fk.factory(t, false)
+	laptop.Data = t.TempDir()
+	task.Machine, task.Moved, task.Prior, task.Reply = "laptop", true, &lost, "Go on there."
+	r3, err := laptop.Run(context.Background(), task)
+	if err != nil || !r3.Done() || r3.Unheard != nil || r3.Last().Told != "Two coats.\n\nGo on there." {
+		t.Fatalf("once it is moved: %+v, %v", r3, err)
+	}
+	told("3", "Asked: Red or blue?", "The user said: Red, please.", "One coat or two?", "Two coats.", "Go on there.")
+
+	laptop.Data = t.TempDir()
+	task.Prior = &out
+	if r4, err := laptop.Run(context.Background(), task); err != nil || !r4.Done() {
+		t.Fatalf("moved from where it was signed out: %+v, %v", r4, err)
+	}
+	told("5", "Red or blue?", "Red, please.", "Go on there.")
 }
 
 func TestATaskThatLostItsWorktreeAndItsBranchStartsAnew(t *testing.T) {

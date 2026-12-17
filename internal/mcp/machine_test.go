@@ -158,6 +158,16 @@ func TestTheSessionOfAMovedTaskIsWhereItRan(t *testing.T) {
 	if v := get(); v.Resume != "" || !v.CanGoOn {
 		t.Errorf("once its setup failed on laptop, it resumes %q on %q, and can go on: %v", v.Resume, v.ResumeOn, v.CanGoOn)
 	}
+	// Nor once Claude Code is signed out there: what it left is a session with nothing in it.
+	rep.Why = agent.ErrSignedOut.Error()
+	rep.Rounds = append(rep.Rounds, factory.Round{Number: 2, Machine: "laptop", Agent: agent.Result{Text: "Please log in.", SessionID: "nothing"}})
+	data, _ = json.Marshal(rep)
+	if ok, err := s.Store.Leave(task.ID, store.NeedsHuman, data, rep.Why); !ok || err != nil {
+		t.Fatal(err)
+	}
+	if v := get(); v.Resume != "" || !v.CanGoOn {
+		t.Errorf("once Claude Code was signed out on laptop, it resumes %q on %q, and can go on: %v", v.Resume, v.ResumeOn, v.CanGoOn)
+	}
 }
 
 func TestATaskThatSaidNothingGoesOnOnlyOnceMoved(t *testing.T) {

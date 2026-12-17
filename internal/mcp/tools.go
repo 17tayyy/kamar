@@ -1317,7 +1317,7 @@ type reviewView struct {
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
 // the computer that has both, which one the user moved, and has not run elsewhere yet, left behind.
 func resumeOf(t store.Task, r factory.Report) (command, on string) {
-	session := r.Session()
+	session := r.LeftSession()
 	if session == "" || r.Worktree.Dir == "" {
 		return "", ""
 	}

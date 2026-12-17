@@ -54,25 +54,44 @@ func (t Task) startsHere() bool {
 	return (p.NewAgent != nil || strings.HasPrefix(t.Reply, MovedOn)) && !p.began()
 }
 
-// began says the agent the task goes on with left a session: not one of a round Claude Code could not run, which has
-// nothing in it.
-func (r Report) began() bool {
+// LeftSession is Session, but for one of a round Claude Code could not run, which has nothing in it to go on from.
+func (r Report) LeftSession() string {
 	if u, ok := unblocked(&r); ok {
 		r = u
 	}
-	return r.Session() != ""
+	return r.Session()
+}
+
+// began says the agent the task goes on with left a session.
+func (r Report) began() bool { return r.LeftSession() != "" }
+
+// lost is the report of a task that cannot go on where it ran, why saying so, which keeps what the user told it to go on
+// with for the agent that does once the user moves it.
+func (r Report) lost(why, reply string) Report {
+	r.Lost = why
+	return r.unheard(reply)
+}
+
+// unheard is the report with something the user said that no agent got.
+func (r Report) unheard(said string) Report {
+	if said = strings.TrimSpace(said); said != "" && !slices.Contains(r.Unheard, said) {
+		r.Unheard = append(slices.Clone(r.Unheard), said)
+	}
+	return r
 }
 
 // newAgent is what the agent that starts on the task here starts with, with what the one before it was to start with
 // when it never did.
 func (t Task) newAgent() *NewAgent {
 	p := t.Prior
-	n := &NewAgent{After: len(p.Rounds), Asked: strings.TrimSpace(p.Question)}
+	n := &NewAgent{After: len(p.Rounds), Asked: strings.TrimSpace(cmp.Or(p.Question, p.Last().Asked))}
 	if p.NewAgent != nil && !p.began() {
 		n.Asked, n.Told = cmp.Or(n.Asked, p.NewAgent.Asked), slices.Clone(p.NewAgent.Told)
 	}
-	if reply := strings.TrimSpace(t.Reply); reply != "" && !slices.Contains(n.Told, reply) {
-		n.Told = append(n.Told, reply)
+	for _, said := range append(slices.Clone(p.Unheard), strings.TrimSpace(t.Reply)) {
+		if said != "" && !slices.Contains(n.Told, said) {
+			n.Told = append(n.Told, said)
+		}
 	}
 	return n
 }
@@ -94,7 +113,7 @@ func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, er
 	r = *t.Prior
 	r.Rounds = slices.Clone(t.Prior.Rounds)
 	r.NeedsHuman, r.Why, r.Question, r.Decision, r.Secret, r.Lost = false, "", "", nil, "", ""
-	r.NewAgent = t.newAgent()
+	r.NewAgent, r.Unheard = t.newAgent(), nil
 	w := t.Prior.Worktree
 	if !t.Moved && t.Prior.Machine == t.Machine && w.Branch != "" && w.Base != "" {
 		made, found, err := f.stillHere(ctx, t, id)
@@ -197,6 +216,9 @@ func movedPrompt(prior, r Report) string {
 			break
 		}
 	}
+	if told := toldBefore(r.Rounds[:min(n.After, len(r.Rounds))]); len(told) > 0 {
+		b.WriteString("\n\nWhat the user told it as it went, the oldest first, which still holds:\n\n" + strings.Join(told, "\n\n"))
+	}
 	if n.Asked != "" {
 		b.WriteString("\n\nWhat it asked the user:\n\n" + n.Asked)
 	}
@@ -204,6 +226,23 @@ func movedPrompt(prior, r Report) string {
 		b.WriteString("\n\nWhat it is to go on with now, which comes after the task and wins over it where they differ:\n\n" + n.told())
 	}
 	return b.String() + "\n"
+}
+
+// toldBefore is what the user told the agent of those rounds to go on with, each with the question it answers.
+func toldBefore(rounds []Round) []string {
+	var all []string
+	for i, rd := range rounds {
+		told := strings.TrimSpace(rd.Told)
+		if told == "" || strings.HasPrefix(told, "Kamar: ") {
+			// Kamar's own words, of where that run stopped, say nothing to this one.
+			continue
+		}
+		if i > 0 && rounds[i-1].Asked != "" {
+			told = "Asked: " + strings.TrimSpace(rounds[i-1].Asked) + "\n\nThe user said: " + told
+		}
+		all = append(all, told)
+	}
+	return all
 }
 
 // told is what the user, or kamar, said for the agent to start with.
