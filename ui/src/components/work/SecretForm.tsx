@@ -1,10 +1,10 @@
 import { KeyRound, Lock } from "lucide-react";
 import { useState } from "react";
-import { api, changed } from "~/data/api";
+import { act } from "~/data/act";
+import { api } from "~/data/api";
 import { whyText } from "~/work/format";
 import { HiddenSecret } from "~/components/work/HiddenSecret";
 import { t } from "~/i18n";
-import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
 
 // SecretForm is where the user gives an agent the secret it asked for: the value goes to kamar's vault, sealed, and
@@ -15,17 +15,12 @@ export function SecretForm({ name, why, path, onDone }: { name: string; why?: st
   async function save() {
     if (!value.trim() || busy) return;
     setBusy(true);
-    try {
-      await api(path, { name, value });
+    // The value stays in its box until kamar has it: one it did not take is not to be pasted again.
+    if (await act(() => api(path, { name, value }), { says: t("secret.saved", { name }) })) {
       setValue("");
-      changed();
-      toast(t("secret.saved", { name }));
       onDone?.();
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
   return (
     <div className="flex flex-col gap-2 w-full">

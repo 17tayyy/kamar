@@ -1,12 +1,13 @@
 import { Check, CircleDot, CircleX, ExternalLink, GitMerge, Loader, MessageSquare, ThumbsUp, Timer, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Select } from "~/components/work/Select";
-import { api, changed } from "~/data/api";
+import { act as tell } from "~/data/act";
+import { api } from "~/data/api";
+import type { Change } from "~/data/live";
 import { ago } from "~/work/format";
 import { t } from "~/i18n";
 import { Markdown } from "~/components/work/Markdown";
 import { Avatar } from "~/components/work/People";
-import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
@@ -49,16 +50,19 @@ export interface Activity {
   checks_forbidden?: boolean;
 }
 
-async function act(path: string, action: string, extra: object = {}, done?: string) {
-  try {
-    await api(path + "/act", { action, ...extra });
-    changed();
-    if (done) toast(done);
-    return true;
-  } catch (e) {
-    toast((e as Error).message, { kind: "error" });
-    return false;
-  }
+// shown is the pull request's activity once kamar has done the action.
+function shown(path: string, action: string, method = "squash"): Change | undefined {
+  const to: Record<string, (a: Activity) => Activity> = {
+    merge: (a) => ({ ...a, state: { ...a.state, state: "merged" } }),
+    ready: (a) => ({ ...a, state: { ...a.state, draft: false } }),
+    automerge: (a) => ({ ...a, automerge: method }),
+    automerge_off: (a) => ({ ...a, automerge: undefined }),
+  };
+  return to[action] && ((at, data) => (at === path + "/activity" && data ? to[action](data as Activity) : data));
+}
+
+function act(path: string, action: string, extra: { method?: string; sha?: string; body?: string } = {}, done?: string) {
+  return tell(() => api(path + "/act", { action, ...extra }), { change: shown(path, action, extra.method), says: done });
 }
 
 export function checkState(c: CheckRun): "ok" | "fail" | "running" | "skip" {

@@ -1382,7 +1382,7 @@ function StartTask({ task, facts }: { task: TaskView; facts: ReactNode }) {
         <Zap size={13} /> {t("start.open")}
       </Button>
       {machines && machines.length > 0 && (
-        <div className="flex w-full mb-2">
+        <div className="min-w-44">
           <MachinePicker value={machine} onChange={setWhere} />
         </div>
       )}

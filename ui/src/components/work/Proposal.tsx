@@ -8,8 +8,7 @@ import { link } from "~/router";
 import { Markdown } from "~/components/work/Markdown";
 import { StrangeMark } from "~/components/work/Orbit";
 import { StatusIcon } from "~/components/work/Status";
-import { toast } from "~/components/Toast";
-import { undoable } from "~/data/act";
+import { act, undoable } from "~/data/act";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
@@ -83,7 +82,6 @@ function NoteText({ note, summary }: { note: string; summary: string }) {
 
 export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDecided?: () => void }) {
   const [keep, setKeep] = useState<number[]>(proposal.items.map((_, i) => i + 1));
-  const [busy, setBusy] = useState(false);
   const [decided, setDecided] = useState<Proposal>();
   const [rejecting, setRejecting] = useState(false);
   const p = decided || proposal;
@@ -95,27 +93,25 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
   const hasTasks = p.items.some((it, i) => it.kind === "task" && keep.includes(i + 1));
 
   async function approve(start: boolean) {
-    setBusy(true);
-    try {
-      const d = await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep, start });
-      setDecided(d);
-      toast(allTasks ? tn(start ? "toast.queued" : "toast.backlog", keep.length) : t("toast.approved"), { sub: p.why });
-      onDecided?.();
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
-    } finally {
-      setBusy(false);
-    }
+    setDecided({ ...proposal, state: "approved" });
+    const took = await act(async () => setDecided(await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep, start })), {
+      says: allTasks ? tn(start ? "toast.queued" : "toast.backlog", keep.length) : t("toast.approved"),
+      sub: p.why,
+    });
+    if (took) onDecided?.();
+    else setDecided(undefined);
   }
 
   function reject() {
     setRejecting(true);
-    undoable(t("toast.rejected"), async () => {
-      const d = await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep: [] });
-      setDecided(d);
-      onDecided?.();
-    });
-    window.setTimeout(() => setRejecting((r) => (decided ? r : r)), 0);
+    undoable(
+      t("toast.rejected"),
+      async () => {
+        setDecided(await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep: [] }));
+        onDecided?.();
+      },
+      { undone: () => setRejecting(false) },
+    );
   }
 
   const toggle = (n: number) => open && setKeep((k) => (k.includes(n) ? k.filter((x) => x !== n) : [...k, n].sort((a, b) => a - b)));
@@ -230,15 +226,15 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
       {open && (
         <div className="flex items-center gap-1.5 px-3 py-2.5 border-t bg-muted/60 max-md:flex-wrap">
           <span className="flex-1 max-md:basis-full max-md:h-0" />
-          <Button variant="ghost-muted" disabled={busy} onClick={reject}>
+          <Button variant="ghost-muted" onClick={reject}>
             {t("proposal.notNow")}
           </Button>
           {hasTasks && (
-            <Button variant="outline" disabled={busy || keep.length === 0} onClick={() => approve(true)}>
+            <Button variant="outline" disabled={keep.length === 0} onClick={() => approve(true)}>
               {t("proposal.start")}
             </Button>
           )}
-          <Button disabled={busy || keep.length === 0} onClick={() => approve(false)}>
+          <Button disabled={keep.length === 0} onClick={() => approve(false)}>
             <Check size={13} />
             {allTasks ? tn("proposal.queue", keep.length) : tn("proposal.approveN", keep.length)}
           </Button>

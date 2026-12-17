@@ -1,10 +1,10 @@
 import { Check, Send, X } from "lucide-react";
 import { useState } from "react";
-import { api, changed } from "~/data/api";
+import { act, answered } from "~/data/act";
+import { api } from "~/data/api";
 import type { Finding } from "~/data/work";
 import { t } from "~/i18n";
 import { Tag } from "~/components/work/Status";
-import { toast } from "~/components/Toast";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
@@ -48,17 +48,15 @@ export function Findings({ findings, task, round, actionable, running }: { findi
     const lines = [t("findings.intro"), ...fix.map((f) => `- ${where(f)}: ${f.problem}${f.fix ? " (" + t("findings.hint") + ": " + f.fix + ")" : ""}`)];
     if (skip.length) lines.push("", t("findings.skipped"), ...skip.map((f) => `- ${where(f)}: ${f.problem}`));
     const text = lines.join("\n");
+    const before = marks;
+    save({});
     setBusy(true);
-    try {
-      await (running ? api(`/tasks/${task}/say`, { text }) : api(`/tasks/${task}/answer`, { answer: text }));
-      changed();
-      save({});
-      toast(t("review.sent"));
-    } catch (e) {
-      toast((e as Error).message, { kind: "error" });
-    } finally {
-      setBusy(false);
-    }
+    const took = await act(() => (running ? api(`/tasks/${task}/say`, { text }) : api(`/tasks/${task}/answer`, { answer: text })), {
+      change: running ? undefined : answered(task),
+      says: t("review.sent"),
+    });
+    if (!took) save(before);
+    setBusy(false);
   }
   return (
     <>
