@@ -53,6 +53,10 @@ func (p Place) TakesAny(source string) bool { return p.anyToo && p.Takes(source)
 // Free says whether it can start a task now.
 func (p Place) Free() bool { return p.On && p.Running < p.Slots }
 
+// full says whether one of the user's computers has no slot left, as when a conversation took it while the computer's
+// claim, which counted its slots before, waited for a task. Kamar's server claims only with an agent free.
+func (p Place) full() bool { return p.Name != ServerMachine && p.Running >= p.Slots }
+
 // serverSlots is the flag with how many tasks kamar's server runs at once.
 const serverSlots = "server-slots"
 
@@ -263,7 +267,7 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 			continue
 		}
 		if q.machine == AnyMachine {
-			if at < 0 || !places[at].TakesAny(q.source) ||
+			if at < 0 || places[at].full() || !places[at].TakesAny(q.source) ||
 				slices.ContainsFunc(places[:at], func(p Place) bool { return p.Free() && p.TakesAny(q.source) }) {
 				continue
 			}
