@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { PullQuestions, PullView, Round } from "~/data/work";
-import { isOpen, proofCount, pullLines, pullOpens, type Words } from "./fold";
+import { isOpen, plain, proofCount, pullLines, pullOpens, type Words } from "./fold";
 
 // words says each piece in English, with the strings of the interface, so that a line reads as on the page.
 const strings: Record<string, string> = {
@@ -95,6 +95,19 @@ test("a pull request's lines say what each block holds", () => {
   assert.equal(bare.riesgos, "no risks");
   assert.equal(bare.decisiones, "");
   assert.equal(pullLines(pull({}), questions([true, true]), words).decisiones, "2 settled");
+});
+
+test("a line of markdown loses its marks, and keeps the names it says as they are", () => {
+  const lines: [string, string][] = [
+    ["The answers go in `pull_answers`, since #186.", "The answers go in pull_answers, since #186."],
+    ["Moves pull_answers and review_notes out of a -> b", "Moves pull_answers and review_notes out of a -> b"],
+    ["#186 and `*.go` with *.ts, 2 * 3 * 4", "#186 and *.go with *.ts, 2 * 3 * 4"],
+    ["**Renames** the _old_ [`page_of`](x), ***now***", "Renames the old page_of, now"],
+    ["**Keeps `pull_answers`**: _pull_answers_ and `__init__`", "Keeps pull_answers: pull_answers and __init__"],
+    ["## What it does", "What it does"],
+    ["> * quoted", "quoted"],
+  ];
+  for (const [md, text] of lines) assert.equal(plain(md), text);
 });
 
 test("a pull request opens its decisions while one waits, and its risks when one is high or new", () => {

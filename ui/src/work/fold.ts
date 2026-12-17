@@ -66,12 +66,15 @@ export function pullOpens(p: PullView, decided?: PullQuestions): Opens<PullPart>
   return { base: [], attention };
 }
 
-// plain is a line of markdown as plain text.
+// marked is code, or words between * or _; those inside a word or a name, as in pull_answers, are part of it.
+const marked = /(`+)(.+?)\1|(?<![\p{L}\p{N}*_])(\*{1,3}|_{1,3})(?=\S)((?:`[^`]+`|[^`])+?)(?<=\S)\3(?![\p{L}\p{N}*_])/gu;
+
+const unmarked = (md: string): string => md.replace(marked, (_, _ticks, code?: string, _mark?: string, words?: string) => code ?? unmarked(words!));
+
+// plain is a line of markdown as plain text: without its marks, and with what it names as it is written.
 export function plain(md: string): string {
-  return md
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`#>]/g, "")
-    .trim();
+  const lines = md.replace(/^[ \t]*(?:(?:#{1,6}|>|\*)[ \t]+)+/gm, "");
+  return unmarked(lines.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")).trim();
 }
 
 const firstLine = (md?: string) => plain((md || "").split("\n").find((l) => l.trim()) || "");
