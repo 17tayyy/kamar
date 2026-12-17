@@ -1,14 +1,101 @@
-import { Check, ChevronDown, Cloud, Monitor } from "lucide-react";
+import { Check, ChevronDown, Cloud, Monitor, Shuffle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useData } from "~/data/api";
-import type { Machine } from "~/data/work";
+import type { Machine, Place } from "~/data/work";
 import { ago } from "~/work/format";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 
-// MachinePicker chooses where something runs: kamar's server, always on, or one of the user's computers, with
-// whether it is on now and how busy it is.
-export function MachinePicker({ value, onChange, align = "left" }: { value: string; onChange: (machine: string) => void; align?: "left" | "right" }) {
+// anyMachine is the computer of a task that the first of them that can take it runs.
+export const anyMachine = "any";
+
+// placeName is where a task runs as the user reads it: kamar's server for "", or any computer.
+export function placeName(machine: string): string {
+  return machine === anyMachine ? t("where.any") : machine === "" || machine === "server" ? t("where.server") : machine;
+}
+
+// PlaceIcon is the icon of where a task runs.
+export function PlaceIcon({ machine, size }: { machine: string; size: number }) {
+  const Icon = machine === anyMachine ? Shuffle : machine ? Monitor : Cloud;
+  return <Icon size={size} />;
+}
+
+// MachineOptions lists where something may run: kamar's server, always on, the user's computers, each with whether it
+// is on now and how busy it is, and any of them. One that does not take the tasks of repo, when given, cannot be picked.
+export function MachineOptions({ value, onPick, repo }: { value: string; onPick: (machine: string) => void; repo?: string }) {
+  const { data: machines } = useData<Machine[]>("/machines");
+  const { data: places } = useData<Place[]>("/machines/places");
+  // A computer that takes no tasks, such as one connected only for Claude Code's sessions, is no place to run one.
+  const takers = (machines || []).filter((m) => m.slots > 0 || m.updating || m.name === value);
+  const options: { name: string; machine?: Machine }[] = [{ name: anyMachine }, { name: "" }, ...takers.map((m) => ({ name: m.name, machine: m }))];
+  const refuses = (name: string) => {
+    const names = places?.find((p) => p.name === (name || "server"))?.names;
+    return !!repo && name !== anyMachine && !!names && !names.includes(repo);
+  };
+  return (
+    <>
+      {options.map((o) => {
+        const m = o.machine;
+        const no = refuses(o.name);
+        const sub = no
+          ? t("mp.notItsRepo")
+          : o.name === anyMachine
+            ? t("mp.any")
+            : !m
+              ? t("mp.server")
+              : m.updating
+                ? t("mp.updating")
+                : m.online
+                  ? m.running
+                    ? tn("mp.running", m.running, { slots: m.slots })
+                    : tn("mp.free", m.slots)
+                  : m.seen
+                    ? t("mp.offSince", { when: ago(m.seen) })
+                    : t("mp.off");
+        return (
+          <button
+            type="button"
+            role="option"
+            aria-selected={o.name === value}
+            key={o.name || "server"}
+            className={cn(
+              "flex items-center gap-2.5 px-2.5 py-2 border-0 rounded-md bg-transparent text-foreground text-left hover:bg-accent/60 disabled:opacity-60 disabled:hover:bg-transparent" +
+                (o.name === value ? " bg-accent/60" : ""),
+            )}
+            disabled={no}
+            onClick={() => onPick(o.name)}
+          >
+            <span className="flex items-center justify-center flex-none w-7.5 h-7.5 rounded-lg bg-muted text-muted-foreground">
+              <PlaceIcon machine={o.name} size={15} />
+            </span>
+            <span className="flex flex-col flex-1 min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-medium">
+                {placeName(o.name)}
+                {m && <span className={cn("inline-block flex-none w-[7px] h-[7px] rounded-full bg-muted-foreground/60" + (m.online ? " bg-success-foreground" : ""))} />}
+                {m?.this && <span className="text-muted-foreground text-xs font-normal">{t("mp.this")}</span>}
+              </span>
+              <span className="text-muted-foreground text-xs">{sub}</span>
+            </span>
+            {o.name === value && <Check size={14} className="flex-none text-warning-foreground" />}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+// useHome is where a new task of repo runs when the user says nothing: the computer of the settings, or any of them when
+// that one does not take the repository.
+export function useHome(repo: string): string {
+  const { data: me } = useData<{ machine?: string }>("/me");
+  const { data: places } = useData<Place[]>("/machines/places");
+  const home = me?.machine || "";
+  const names = places?.find((p) => p.name === (home || "server"))?.names;
+  return names && repo && !names.includes(repo) ? anyMachine : home;
+}
+
+// MachinePicker chooses where something runs, of MachineOptions.
+export function MachinePicker({ value, onChange, align = "left", repo }: { value: string; onChange: (machine: string) => void; align?: "left" | "right"; repo?: string }) {
   const { data: machines } = useData<Machine[]>("/machines");
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<React.CSSProperties>({});
@@ -48,9 +135,6 @@ export function MachinePicker({ value, onChange, align = "left" }: { value: stri
     };
   }, [open]);
   const chosen = machines?.find((m) => m.name === value);
-  // A computer that takes no tasks, such as one connected only for Claude Code's sessions, is no place to run one.
-  const takers = (machines || []).filter((m) => m.slots > 0 || m.updating || m.name === value);
-  const options: { name: string; machine?: Machine }[] = [{ name: "" }, ...takers.map((m) => ({ name: m.name, machine: m }))];
   return (
     <div className="relative inline-block w-full" ref={ref}>
       <button
@@ -63,56 +147,23 @@ export function MachinePicker({ value, onChange, align = "left" }: { value: stri
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        {value ? <Monitor size={14} /> : <Cloud size={14} />}
-        <span className="flex-1 text-left">{value || t("where.server")}</span>
-        {value && <span className={cn("inline-block flex-none w-[7px] h-[7px] rounded-full bg-muted-foreground/60" + (chosen?.online ? " bg-success-foreground" : ""))} />}
+        <PlaceIcon machine={value} size={14} />
+        <span className="flex-1 text-left">{placeName(value)}</span>
+        {value && value !== anyMachine && (
+          <span className={cn("inline-block flex-none w-[7px] h-[7px] rounded-full bg-muted-foreground/60" + (chosen?.online ? " bg-success-foreground" : ""))} />
+        )}
         <ChevronDown size={13} className="text-muted-foreground" />
       </button>
       {open && (
         <div className="fixed z-[200] flex flex-col max-h-[min(420px,_70vh)] overflow-y-auto p-1 rounded-lg bg-popover shadow-lg border" role="listbox" style={at}>
-          {options.map((o) => {
-            const m = o.machine;
-            const sub = !m
-              ? t("mp.server")
-              : m.updating
-                ? t("mp.updating")
-                : m.online
-                  ? m.running
-                    ? tn("mp.running", m.running, { slots: m.slots })
-                    : tn("mp.free", m.slots)
-                  : m.seen
-                    ? t("mp.offSince", { when: ago(m.seen) })
-                    : t("mp.off");
-            return (
-              <button
-                type="button"
-                role="option"
-                aria-selected={o.name === value}
-                key={o.name || "server"}
-                className={cn(
-                  "flex items-center gap-2.5 px-2.5 py-2 border-0 rounded-md bg-transparent text-foreground text-left hover:bg-accent/60" +
-                    (o.name === value ? " bg-accent/60" : ""),
-                )}
-                onClick={() => {
-                  onChange(o.name);
-                  setOpen(false);
-                }}
-              >
-                <span className="flex items-center justify-center flex-none w-7.5 h-7.5 rounded-lg bg-muted text-muted-foreground">
-                  {m ? <Monitor size={15} /> : <Cloud size={15} />}
-                </span>
-                <span className="flex flex-col flex-1 min-w-0">
-                  <span className="flex items-center gap-1.5 text-sm font-medium">
-                    {o.name || t("where.server")}
-                    {m && <span className={cn("inline-block flex-none w-[7px] h-[7px] rounded-full bg-muted-foreground/60" + (m.online ? " bg-success-foreground" : ""))} />}
-                    {m?.this && <span className="text-muted-foreground text-xs font-normal">{t("mp.this")}</span>}
-                  </span>
-                  <span className="text-muted-foreground text-xs">{sub}</span>
-                </span>
-                {o.name === value && <Check size={14} className="flex-none text-warning-foreground" />}
-              </button>
-            );
-          })}
+          <MachineOptions
+            value={value}
+            repo={repo}
+            onPick={(name) => {
+              onChange(name);
+              setOpen(false);
+            }}
+          />
         </div>
       )}
     </div>

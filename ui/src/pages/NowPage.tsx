@@ -49,6 +49,7 @@ import { Select } from "~/components/work/Select";
 import { openStart } from "~/components/work/StartPanel";
 import { ProposalCard } from "~/components/work/Proposal";
 import { PullDecisions } from "~/components/work/PullDecision";
+import { placeName } from "~/components/work/MachinePicker";
 import type { Activity as PullActivity } from "~/components/work/PullActivity";
 import { setPaused } from "~/components/work/Queue";
 import { RepoChooser } from "~/components/work/RepoChooser";
@@ -410,7 +411,7 @@ function noticesOf(
       icon: Clock,
       title: t("inbox.notice.running", { task: quoted(task.task) }),
       detail: task.round ? tn("inbox.notice.round", task.round) : undefined,
-      place: [shortRepo(task.repo), task.machine].filter(Boolean).join(" · "),
+      place: [shortRepo(task.repo), task.machine && placeName(task.machine)].filter(Boolean).join(" · "),
       at: task.started || task.created,
       to: "/tasks/" + task.id,
       task,
