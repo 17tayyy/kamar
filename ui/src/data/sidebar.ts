@@ -21,9 +21,10 @@ export function projectsOf(repos: Repo[]): string[] {
   return [...new Set(repos.map((r) => r.project || r.repo))];
 }
 
-// projectOf is the project of a repository, or none when kamar does not have it.
+// projectOf is the project of a repository, given by its name or its source, or none when kamar does not have it.
 export function projectOf(repos: Repo[], repo: string): string {
-  const found = repo && repos.find((r) => r.repo.toLowerCase() === repo.toLowerCase());
+  const same = (name?: string) => name?.toLowerCase() === repo.toLowerCase();
+  const found = repo && repos.find((r) => same(r.repo) || same(r.source));
   return found ? found.project || found.repo : "";
 }
 

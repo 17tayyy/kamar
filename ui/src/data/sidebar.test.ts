@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { byProject, computersOf, pinnedAndRecent, stateOf, waitingFor } from "./sidebar";
+import { byProject, computersOf, pinnedAndRecent, projectOf, stateOf, waitingFor } from "./sidebar";
 import type { Chat, Status } from "./types";
 
 const repos = [{ repo: "acme/api", project: "shop" }, { repo: "acme/web", project: "shop" }, { repo: "me/blog" }];
@@ -48,6 +48,14 @@ test("by project, each group has its pinned first and the chats without a projec
     ["shop", ["web", "api"]],
     ["", ["loose", "gone"]],
   ]);
+});
+
+test("a chat names its repository by where it is, and the lists by its name", () => {
+  const demo = [
+    { repo: "acme/api", source: "/home/user/src/api", project: "shop" },
+    { repo: "me/blog", source: "https://github.com/me/blog.git" },
+  ];
+  expect(["acme/api", "/home/user/src/api", "https://github.com/me/blog.git", "/elsewhere", ""].map((r) => projectOf(demo, r))).toEqual(["shop", "shop", "me/blog", "", ""]);
 });
 
 test("a chat whose state kamar does not tell, or this app does not know, has none", () => {

@@ -21,6 +21,8 @@ export interface Plan {
 
 export interface Repo {
   repo: string;
+  // source is where it is, a path or a URL: what a chat names its repository by.
+  source?: string;
   project?: string;
 }
 
@@ -38,6 +40,7 @@ export interface Status {
 export interface Chat {
   id: string;
   title: string;
+  // repo is the source of its repository, not its name, or empty.
   repo: string;
   // state is missing from a kamar that does not tell it yet, and may be one this app does not know.
   state?: string;
