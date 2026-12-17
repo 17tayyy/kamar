@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 // The pieces of the forms of scheduled tasks, guards and the settings.
 
 export const inputClass =
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-popover px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 disabled:opacity-64 dark:bg-input/32 max-md:h-9 max-md:text-base";
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-popover px-2.5 text-foreground text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 disabled:opacity-64 dark:bg-input/32 max-md:h-9 max-md:text-base";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(inputClass, className)} {...props} />;

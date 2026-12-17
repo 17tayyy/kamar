@@ -83,7 +83,7 @@ export function RepoSecrets({ source }: { source: string }) {
           <Input
             aria-label={t("secrets.name")}
             autoComplete="off"
-            className="flex-1 font-mono"
+            className="font-mono sm:flex-1"
             onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))}
             placeholder={t("secrets.name")}
             spellCheck={false}
@@ -92,7 +92,7 @@ export function RepoSecrets({ source }: { source: string }) {
           <Input
             aria-label={t("secrets.value")}
             autoComplete="new-password"
-            className="flex-1 font-mono"
+            className="font-mono sm:flex-1"
             onChange={(e) => setValue(e.target.value)}
             placeholder={t("secrets.value")}
             type="password"
