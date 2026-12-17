@@ -189,8 +189,9 @@ export type { Key };
 const strings = spanish ? es : en;
 document.documentElement.lang = spanish ? "es" : "en";
 
+// t is the words of a key; a key made from what kamar answers may have none, and shows as it is.
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
-  return strings[key].replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
+  return (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
 }
 
 // tn is t for a number of things, with the words for one when there are any.

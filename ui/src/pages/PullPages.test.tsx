@@ -258,3 +258,16 @@ test("Escape leaves the review, though the app listens for it too, and is left t
   await key("Escape");
   expect(location.pathname).toBe("/");
 });
+
+test("the review says what each thing of it is, also a task that waits for an OK to start", async () => {
+  const task = { id: "t9", state: "queued", task: "Look at the dependencies", repo: "acme/api", created: now(), scheduled: { id: "s1", name: "Weekly look" } };
+  answers = (path) => {
+    if (path === "/inbox/review")
+      return { state: "ready", key: "k1", review: { decisions: [{ ...decision(1, options), items: ["scheduled:t9"] }, decision(2, options)], aside: [], written: now() } };
+    if (path.startsWith("/status")) return { ...(inbox(path) as object), asking_ok: [task] };
+    return path.startsWith("/pulls?state=open") ? [line(2)] : inbox(path);
+  };
+  await show(<pages.ReviewPage />);
+  await wait(500);
+  expect(document.querySelector("article")!.textContent).toContain("A task to start · api");
+});

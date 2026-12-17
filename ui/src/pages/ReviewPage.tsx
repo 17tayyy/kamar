@@ -114,7 +114,7 @@ function commentOf(d: ReviewDecision, waits: Map<string, Wait>, now: Wait[]): st
 
 function outcomeText(o: Outcome): string {
   if (o.does === "changes" && o.draft) return t("inboxReview.done.draft");
-  return t(("inboxReview.done." + o.does) as Key);
+  return t(`inboxReview.done.${o.does}`);
 }
 
 interface Input {
@@ -554,7 +554,7 @@ function subOf(d: ReviewDecision, waits: Map<string, Wait>): string {
   const w = ws[0];
   if (!w) return "";
   if (w.kind === "pull") return [w.pull.task ? "" : w.pull.author, tn("inboxReview.lines", w.pull.additions + w.pull.deletions)].filter(Boolean).join(" · ");
-  return t(("inboxReview.kind." + w.kind) as Key);
+  return t(`inboxReview.kind.${w.kind}`);
 }
 
 // kindOf is what a decision is about, in a few words.
@@ -573,7 +573,7 @@ function kindOf(ws: Wait[]): string {
     const n = w.pull.pull.split("#")[1];
     return w.pull.task ? t("inboxReview.kind.pullMine", { n }) : t("inboxReview.kind.pull", { who: w.pull.author, n });
   }
-  return t(("inboxReview.kind." + w.kind) as Key) + (w.repo ? " · " + shortRepo(w.repo) : "");
+  return t(`inboxReview.kind.${w.kind}`) + (w.repo ? " · " + shortRepo(w.repo) : "");
 }
 
 // Tags are the chips over a decision: what it is, its task and how old.
