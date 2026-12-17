@@ -1,5 +1,3 @@
-// Package chat runs the user's conversations with Claude Code on the computer it is on, and reads what they say into
-// the events kamar keeps and shows.
 package chat
 
 import (
@@ -43,6 +41,30 @@ const (
 	// NoticeNoFiles says the files of a message did not reach the computer, whose kamar worker takes none yet, with
 	// their names in Text.
 	NoticeNoFiles = "no_files"
+	// NoticeWorktreeKept says the conversation was archived and its worktree stays, with what it holds in Worktree.
+	NoticeWorktreeKept = "worktree_kept"
+)
+
+// Why a turn ended, as a turn_end's Stop says it: the stop reasons of the Agent Client Protocol, and StopFailed.
+const (
+	StopEndTurn     = "end_turn"
+	StopMaxTokens   = "max_tokens"
+	StopMaxRequests = "max_turn_requests"
+	StopRefusal     = "refusal"
+	StopCancelled   = "cancelled"
+	StopFailed      = "failed"
+)
+
+// What a tool does, whatever the provider calls it: the kinds of tools of the Agent Client Protocol.
+const (
+	ToolReads    = "read"
+	ToolEdits    = "edit"
+	ToolSearches = "search"
+	ToolExecutes = "execute"
+	ToolFetches  = "fetch"
+	ToolThinks   = "think"
+	ToolModes    = "switch_mode"
+	ToolOther    = "other"
 )
 
 // Event is something that happened in a conversation, as kamar keeps and shows it.
@@ -56,12 +78,13 @@ type Event struct {
 	// Block is what a delta adds to: text or thinking; After is the seq of the latest kept event when it came.
 	Block string `json:"block,omitempty"`
 	After int64  `json:"after,omitempty"`
-	// Tool, ToolID and Input are a call to a tool; a result names the call by ToolID.
-	Tool    string          `json:"tool,omitempty"`
-	ToolID  string          `json:"tool_id,omitempty"`
-	Input   json.RawMessage `json:"input,omitempty"`
-	IsError bool            `json:"is_error,omitempty"`
-	// Permission is what Claude Code asks to do, and Decision how the user answered it, by its id in Request.
+	// Tool, ToolID and Input are a call to a tool, and ToolKind what the tool does; a result names the call by ToolID.
+	Tool     string          `json:"tool,omitempty"`
+	ToolKind string          `json:"tool_kind,omitempty"`
+	ToolID   string          `json:"tool_id,omitempty"`
+	Input    json.RawMessage `json:"input,omitempty"`
+	IsError  bool            `json:"is_error,omitempty"`
+	// Permission is what the agent asks to do, and Decision how the user answered it, by its id in Request.
 	Permission *agent.PermissionAsked `json:"permission,omitempty"`
 	Request    string                 `json:"request,omitempty"`
 	Decision   string                 `json:"decision,omitempty"`
@@ -70,8 +93,11 @@ type Event struct {
 	// CostUSD is what the conversation cost up to the end of the turn, and Tokens what the turn used.
 	CostUSD float64       `json:"cost_usd,omitempty"`
 	Tokens  *agent.Tokens `json:"tokens,omitempty"`
-	// Subtype is how a turn ended, such as success or error_during_execution.
+	// Stop is why a turn ended, and Subtype how Claude Code says it, such as success or error_during_execution.
+	Stop    string `json:"stop,omitempty"`
 	Subtype string `json:"subtype,omitempty"`
+	// Worktree is what the worktree of a conversation holds, in the notice that it stays.
+	Worktree *Left `json:"worktree,omitempty"`
 	// Code names a notice; State is a conversation's new state.
 	Code  string `json:"code,omitempty"`
 	State string `json:"state,omitempty"`
@@ -85,8 +111,14 @@ type Read struct {
 	Events    []Event
 	SessionID string
 	Model     string
+	// Starts says a turn starts: Claude Code says so first in each, also in one it starts by itself, as when a command it
+	// left in the background ends.
+	Starts bool
 	// Title is the one Claude Code gave the conversation, when the line gives it.
 	Title string
+	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
+	Worktree *Left
+	Tidied   bool
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -101,6 +133,8 @@ type Reader struct {
 	// skills are the calls to Skill whose result has not come; loaded is the one whose result was the latest message.
 	skills map[string]bool
 	loaded string
+	// stopped says Claude Code said the user interrupted the turn, whose result then comes as an error.
+	stopped bool
 }
 
 // Line reads the next line of Claude Code's output.
@@ -115,6 +149,8 @@ func (rd *Reader) Line(line []byte) Read {
 		// Synthetic and Meta mark a message Claude Code adds as the user's, not one the user wrote.
 		Synthetic bool `json:"isSynthetic"`
 		Meta      bool `json:"isMeta"`
+		// Worktree comes in the line of kamar's own that says what the conversation's worktree holds.
+		Worktree json.RawMessage `json:"worktree"`
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return r
@@ -129,9 +165,13 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Events = append(r.Events, e)
 	}
 	switch head.Type {
+	case worktreeLine:
+		_ = json.Unmarshal(head.Worktree, &r.Worktree)
+	case tidiedLine:
+		r.Tidied = true
 	case "system":
 		if head.Subtype == "init" {
-			r.SessionID, r.Model = head.SessionID, head.Model
+			r.Starts, r.SessionID, r.Model = true, head.SessionID, head.Model
 		}
 		if strings.Contains(head.Subtype, "title") && strings.TrimSpace(head.Title) != "" {
 			r.Title = strings.TrimSpace(head.Title)
@@ -195,6 +235,7 @@ func (rd *Reader) Line(line []byte) Read {
 				added(loaded, b.Text, add)
 			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
 				if strings.HasPrefix(b.Text, "[Request interrupted") {
+					rd.stopped = true
 					add(Event{Kind: Notice, Code: NoticeInterrupted})
 				} else {
 					add(Event{Kind: Notice, Text: b.Text})
@@ -208,7 +249,7 @@ func (rd *Reader) Line(line []byte) Read {
 					}
 					rd.skills[b.ID] = true
 				}
-				add(Event{Kind: ToolUse, Tool: b.Name, ToolID: b.ID, Input: b.Input})
+				add(Event{Kind: ToolUse, Tool: b.Name, ToolKind: toolKind(b.Name), ToolID: b.ID, Input: b.Input})
 			case b.Type == "tool_result":
 				if rd.skills[b.ToolUseID] {
 					delete(rd.skills, b.ToolUseID)
@@ -221,13 +262,16 @@ func (rd *Reader) Line(line []byte) Read {
 		}
 	case "control_request":
 		if p, ok := agent.AskedPermission(line); ok {
-			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolID: p.ToolUseID, Permission: &p})
+			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolKind: toolKind(p.Tool), ToolID: p.ToolUseID, Permission: &p})
 		}
 	case "result":
 		var e struct {
-			Subtype      string  `json:"subtype"`
-			IsError      bool    `json:"is_error"`
-			Result       string  `json:"result"`
+			Subtype    string `json:"subtype"`
+			IsError    bool   `json:"is_error"`
+			Result     string `json:"result"`
+			StopReason string `json:"stop_reason"`
+			// Terminal says why Claude Code left the turn, such as completed or aborted_streaming.
+			Terminal     string  `json:"terminal_reason"`
 			TotalCostUSD float64 `json:"total_cost_usd"`
 			Usage        struct {
 				Input      int64 `json:"input_tokens"`
@@ -241,13 +285,48 @@ func (rd *Reader) Line(line []byte) Read {
 		}
 		tokens := agent.Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
 		add(Event{Kind: Cost, CostUSD: e.TotalCostUSD, Tokens: &tokens})
-		end := Event{Kind: TurnEnd, Subtype: e.Subtype, IsError: e.IsError}
+		end := Event{Kind: TurnEnd, Stop: stopOf(e.Subtype, e.StopReason, e.IsError, rd.stopped || strings.HasPrefix(e.Terminal, "aborted")), Subtype: e.Subtype, IsError: e.IsError}
+		rd.stopped = false
 		if e.IsError {
 			end.Text = clip(e.Result, 4000)
 		}
 		add(end)
 	}
 	return r
+}
+
+// stopOf is why a turn ended, from the subtype, the stop reason and the error of Claude Code's result, and whether the
+// user interrupted it.
+func stopOf(subtype, reason string, isError, stopped bool) string {
+	switch {
+	case stopped:
+		return StopCancelled
+	case subtype == "error_max_turns":
+		return StopMaxRequests
+	case isError || (subtype != "" && subtype != "success"):
+		return StopFailed
+	case reason == StopMaxTokens || reason == StopRefusal:
+		return reason
+	}
+	return StopEndTurn
+}
+
+// toolKinds are what Claude Code's own tools do; those of MCP servers and the rest are ToolOther.
+var toolKinds = map[string]string{
+	"Read": ToolReads, "NotebookRead": ToolReads,
+	"Edit": ToolEdits, "MultiEdit": ToolEdits, "Write": ToolEdits, "NotebookEdit": ToolEdits,
+	"Glob": ToolSearches, "Grep": ToolSearches, "LS": ToolSearches, "ToolSearch": ToolSearches,
+	"Bash": ToolExecutes, "BashOutput": ToolExecutes, "KillShell": ToolExecutes, "Monitor": ToolExecutes,
+	"WebFetch": ToolFetches, "WebSearch": ToolFetches,
+	"Agent": ToolThinks, "Task": ToolThinks, "TodoWrite": ToolThinks,
+	"EnterPlanMode": ToolModes, "ExitPlanMode": ToolModes,
+}
+
+func toolKind(name string) string {
+	if k, ok := toolKinds[name]; ok {
+		return k
+	}
+	return ToolOther
 }
 
 // SkillTool is Claude Code's tool that loads a skill.

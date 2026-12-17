@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/repo"
 )
 
 // Spec is how a conversation's Claude Code starts on the computer that runs it: in the checkout of Repo, one of
@@ -28,6 +26,10 @@ type Spec struct {
 	Resume     string        `json:"resume,omitempty"`
 	Idle       time.Duration `json:"idle,omitempty"`
 	GitHub     string        `json:"github,omitempty"`
+	// Worktree has it run in a worktree of its own also when Repo is a folder here, and Base is the branch its worktree
+	// starts from, the default one when empty.
+	Worktree bool   `json:"worktree,omitempty"`
+	Base     string `json:"base,omitempty"`
 }
 
 // Why a conversation's Claude Code ended, besides failing.
@@ -55,6 +57,24 @@ type Host struct {
 
 	mu    sync.Mutex
 	convs map[string]*running
+	// folders hold each conversation's folder while it starts there or its worktree goes, one at a time.
+	folders map[string]*sync.Mutex
+}
+
+// holdFolder keeps the folder of the conversation id to its caller until the function it returns is called.
+func (h *Host) holdFolder(id string) func() {
+	h.mu.Lock()
+	if h.folders == nil {
+		h.folders = map[string]*sync.Mutex{}
+	}
+	f, ok := h.folders[id]
+	if !ok {
+		f = &sync.Mutex{}
+		h.folders[id] = f
+	}
+	h.mu.Unlock()
+	f.Lock()
+	return f.Unlock
 }
 
 type running struct {
@@ -64,19 +84,22 @@ type running struct {
 	busy   bool
 	asking bool
 	why    string
+	// leaving says closeQuiet ends it, so that nothing more is written to it.
+	leaving bool
 	// gone closes once the conversation is no longer here and OnEnd heard it ended.
 	gone chan struct{}
 }
 
 // Start starts the conversation id's Claude Code as spec says.
 func (h *Host) Start(id string, spec Spec) error {
+	defer h.holdFolder(id)()
 	h.mu.Lock()
 	if _, ok := h.convs[id]; ok {
 		h.mu.Unlock()
 		return ErrRunning
 	}
 	h.mu.Unlock()
-	dir, err := Dir(h.Data, id, spec.Repo, spec.GitHub)
+	dir, err := Dir(h.Data, id, spec)
 	if err != nil {
 		return err
 	}
@@ -133,11 +156,12 @@ func (h *Host) Start(id string, spec Spec) error {
 	return nil
 }
 
-// saw keeps whether the conversation is in a turn, or asks the user something, for it to stop only once it waits for
+// saw keeps whether the conversation is in a turn, also one Claude Code starts by itself, or asks the user something, for it to stop only once it waits for
 // the user with nothing asked.
 func (h *Host) saw(id string, r *running, line []byte) {
 	var head struct {
 		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
 		Request struct {
 			Subtype string `json:"subtype"`
 		} `json:"request"`
@@ -148,6 +172,9 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch {
+	case head.Type == "system" && head.Subtype == "init":
+		r.busy = true
+		h.arm(id, r)
 	case head.Type == "result":
 		r.busy, r.asking = false, false
 		h.arm(id, r)
@@ -181,7 +208,7 @@ func (h *Host) arm(id string, r *running) {
 func (h *Host) Write(id string, line []byte) error {
 	h.mu.Lock()
 	r, ok := h.convs[id]
-	if ok {
+	if ok = ok && !r.leaving; ok {
 		var head struct {
 			Type string `json:"type"`
 		}
@@ -231,8 +258,26 @@ func (h *Host) Close(id string) {
 	}
 }
 
+// closeQuiet ends the conversation's Claude Code as Close does, unless it is in a turn or asks the user something, which
+// it says with false. Write starts a turn under the same lock, so that none starts once this decided to end it.
+func (h *Host) closeQuiet(id string) bool {
+	h.mu.Lock()
+	r, ok := h.convs[id]
+	if ok && (r.busy || r.asking) {
+		h.mu.Unlock()
+		return false
+	}
+	if ok {
+		r.leaving = true
+	}
+	h.mu.Unlock()
+	h.Close(id)
+	return true
+}
+
 // End closes the conversation id and then takes away its worktree, as Remove does.
 func (h *Host) End(id, source string) error {
+	defer h.holdFolder(id)()
 	h.Close(id)
 	return Remove(h.Data, id, source)
 }
@@ -267,107 +312,6 @@ func (h *Host) Len() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.convs)
-}
-
-// Dir is the folder the conversation id on the repository at source runs in on this computer: the repository itself
-// when source is a folder here, or else a worktree of its own of kamar's clone, on the branch kamar/chat-<id> from
-// the tip of origin's default branch, made with token the first time and kept for it to go on in; the home folder
-// when source is empty. kamar's clone itself, which the tasks share, it never works in.
-func Dir(data, id, source, token string) (string, error) {
-	if source == "" {
-		return os.UserHomeDir()
-	}
-	if filepath.IsAbs(source) {
-		if info, err := os.Stat(source); err == nil && info.IsDir() {
-			return source, nil
-		}
-	}
-	dir := filepath.Join(data, "chats", id)
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-		return dir, nil
-	}
-	clone := repo.CloneDir(data, source)
-	branch := "kamar/chat-" + id
-	var err error
-	repo.Locked(clone, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		var c repo.Clone
-		if c, err = repo.Sync(ctx, source, clone, token); err != nil {
-			return
-		}
-		if err = os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-			return
-		}
-		if branches, berr := c.LocalBranches(ctx, branch); berr == nil && len(branches) > 0 {
-			// Its worktree went, but not its branch, which may hold what it committed: it goes on from there.
-			// git still knows the worktree that went, and adds none at its folder until it forgets it.
-			if err = git(ctx, clone, "worktree", "prune"); err != nil {
-				return
-			}
-			err = git(ctx, clone, "worktree", "add", "--quiet", dir, branch)
-			return
-		}
-		var base string
-		if base, err = c.DefaultBranch(ctx); err != nil {
-			return
-		}
-		_, err = c.AddWorktree(ctx, dir, branch, base)
-	})
-	if err != nil {
-		return "", err
-	}
-	return dir, nil
-}
-
-// Remove takes away the worktree Dir made for the conversation id on the repository at source, and its branch, once
-// the conversation is closed: the worktree only when it holds no change left uncommitted, and the branch only when it
-// holds no commit origin lacks, so that nothing of the user's goes. A repository that is a folder here, and the home
-// folder, it leaves as they are. The files the user attached go always.
-func Remove(data, id, source string) error {
-	if err := os.RemoveAll(FilesDir(data, id)); err != nil {
-		return err
-	}
-	if source == "" {
-		return nil
-	}
-	if filepath.IsAbs(source) {
-		if info, err := os.Stat(source); err == nil && info.IsDir() {
-			return nil
-		}
-	}
-	dir := filepath.Join(data, "chats", id)
-	clone := repo.CloneDir(data, source)
-	if _, err := os.Stat(filepath.Join(clone, ".git")); err != nil {
-		return nil
-	}
-	branch := "kamar/chat-" + id
-	var err error
-	repo.Locked(clone, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if _, serr := os.Stat(filepath.Join(dir, ".git")); serr == nil {
-			var out string
-			if out, err = gitOut(ctx, dir, "status", "--porcelain"); err != nil || out != "" {
-				return
-			}
-			if err = (repo.Clone{Dir: clone}).RemoveWorktree(ctx, repo.Worktree{Dir: dir}); err != nil {
-				return
-			}
-		} else if err = git(ctx, clone, "worktree", "prune"); err != nil {
-			return
-		}
-		c := repo.Clone{Dir: clone}
-		if branches, berr := c.LocalBranches(ctx, branch); berr != nil || len(branches) == 0 {
-			return
-		}
-		var ahead string
-		if ahead, err = gitOut(ctx, clone, "rev-list", "--count", branch, "--not", "--remotes"); err != nil || ahead != "0" {
-			return
-		}
-		err = c.DeleteBranch(ctx, branch)
-	})
-	return err
 }
 
 func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
