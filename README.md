@@ -426,7 +426,8 @@ kamar up; restart the ones open now.
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
 (`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
 pull requests with their briefs, and what reached production. Build kamar with
-it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
+it inside with `make` (it needs Node and pnpm for `web/` and `ui/`). The interface that will
+replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
@@ -599,6 +600,7 @@ which is, one by one:
 go vet ./...
 go test ./...
 cd web && pnpm install --frozen-lockfile && pnpm run check
+cd ui && pnpm install --frozen-lockfile && pnpm check
 go run ./scripts/pluginversion origin/main
 ```
 
@@ -613,6 +615,13 @@ uncommitted and new files too. `make plugin-version` runs it alone, against `ori
 
 ```yaml
 - plugin= make plugin-version
+```
+
+`pnpm check` in `ui/`, the `ui` job, checks its types, its format and its tests; as a kamar gate,
+which runs only for what it covers:
+
+```yaml
+- ui[ui/**,NOTICE]=cd ui && pnpm install --frozen-lockfile && pnpm check
 ```
 
 On a push to `main`, once those pass, the `build` job runs `make server` with the version
@@ -664,4 +673,4 @@ Everything goes through an API, so the desktop app is one more client.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE).
+AGPL-3.0, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists what is adapted from others, with its license.

@@ -2,7 +2,9 @@
 /dist/
 
 /internal/web/dist/
+/internal/web/next/
 /web/node_modules/
+/ui/node_modules/
 /app/build/
 /internal/desktop/Kamar.exe
 /internal/desktop/version.txt
