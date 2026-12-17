@@ -1,31 +1,31 @@
 import { cn } from "~/lib/utils";
 // Orbit is Strange's mark: a core, the orchestrator, on a ring broken by two satellites, its agents. Its state moves
-// it: thinking turns the satellites, using a tool ticks the ring, waiting on the user glows.
+// it: thinking or using a tool turns the satellites, waiting on the user glows.
 export type OrbitState = "idle" | "thinking" | "tool" | "waiting" | "error";
 
 export function Orbit({ size = 18, state = "idle" }: { size?: number; state?: OrbitState }) {
   return (
-    <svg className={cn("block flex-none overflow-visible " + state)} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={"block flex-none overflow-visible"} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       <circle
-        className="[transform-box:fill-box] [transform-origin:center] fill-transparent [stroke:var(--warning-foreground)] [stroke-width:1] opacity-0"
+        className={cn("fill-transparent [stroke:var(--warning-foreground)] [stroke-width:1]", state === "waiting" ? "opacity-45 motion-safe:animate-status-pulse" : "opacity-0")}
         cx="12"
         cy="12"
         r="11"
       />
       <g transform="rotate(-32 12 12)">
         <circle
-          className="[transform-box:fill-box] [transform-origin:center] fill-transparent [stroke-width:1.6] [stroke-linecap:round] [stroke:var(--destructive-foreground)] [stroke-dasharray:2_3]"
+          className={cn("fill-transparent [stroke-width:1.6] [stroke-linecap:round]", state === "error" ? "[stroke:var(--destructive-foreground)]" : "[stroke:currentColor]")}
           cx="12"
           cy="12"
           r="8.5"
           strokeDasharray="21.7 5"
         />
-        <g className="[transform-box:fill-box] [transform-origin:center] fill-foreground">
+        <g className={cn("[transform-box:fill-box] [transform-origin:center] fill-foreground", (state === "thinking" || state === "tool") && "motion-safe:animate-spin")}>
           <circle cx="3.87" cy="14.47" r="1.75" />
           <circle cx="20.13" cy="9.53" r="1.75" />
         </g>
       </g>
-      <circle className="[transform-box:fill-box] [transform-origin:center] fill-destructive-foreground" cx="12" cy="12" r="3.4" />
+      <circle className={state === "error" ? "fill-destructive-foreground" : "fill-warning-foreground"} cx="12" cy="12" r="3.4" />
     </svg>
   );
 }

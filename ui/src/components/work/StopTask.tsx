@@ -19,8 +19,8 @@ const watchers = new Set<() => void>();
 const emit = () => watchers.forEach((w) => w());
 
 // stopTask asks why before it stops a running task or takes a queued one out of the queue; the reason may stay empty.
-export function stopTask(task: Stoppable, done?: () => void) {
-  stopTasks([task], done);
+export function stopTask(task: Stoppable) {
+  stopTasks([task]);
 }
 
 // stopTasks asks why once for several tasks, and stops each with that reason.

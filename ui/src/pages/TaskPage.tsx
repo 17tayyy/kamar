@@ -871,6 +871,7 @@ function dropList(lines: string[], heading: RegExp): string[] {
 }
 
 const level: Record<string, number> = { high: 0, medium: 1, low: 2 };
+const riskTone: Record<string, string> = { high: "text-destructive-foreground", medium: "text-warning-foreground" };
 
 // Verdict is what a round's reviewer said: approved or not, its summary and findings, and the risks of the change as
 // the brief of its pull request reads them.
@@ -912,8 +913,8 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
                 <div className="flex items-baseline gap-2.5" key={i}>
                   <span
                     className={cn(
-                      "inline-flex flex-none items-center gap-[5px] text-xs font-medium before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-current before:[transform:translateY(-1px)] " +
-                        k.level,
+                      "inline-flex flex-none items-center gap-[5px] text-xs font-medium before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-current before:[transform:translateY(-1px)]",
+                      riskTone[k.level] || "text-muted-foreground",
                     )}
                   >
                     {t(("review.risk." + k.level) as never)}

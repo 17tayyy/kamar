@@ -54,7 +54,7 @@ function inReview(x: TaskLine): boolean {
 
 function GroupIcon({ icon }: { icon: TaskState | "review" }) {
   return icon === "review" ? (
-    <GitPullRequest size={14} className="text-success-foreground" fill="color-mix(in oklch, var(--green) 18%, transparent)" />
+    <GitPullRequest size={14} className="text-success-foreground" fill="color-mix(in oklch, var(--success-foreground) 18%, transparent)" />
   ) : (
     <StatusIcon state={icon} />
   );
@@ -250,7 +250,8 @@ function Card({ task, outlook, drag }: { task: TaskLine; outlook?: Outlook; drag
   return (
     <a
       className={cn(
-        "block flex-none px-3 pt-[11px] pb-3 rounded-lg bg-card border hover:border hover:[transition-duration:0s,_90ms] active:[transform:scale(0.99)]" + (over ? " border" : ""),
+        "block flex-none px-3 pt-[11px] pb-3 rounded-lg bg-card border hover:border hover:[transition-duration:0s,_90ms] active:[transform:scale(0.99)]",
+        over && "border-warning ring-2 ring-warning/40",
       )}
       {...link("/tasks/" + task.id)}
       {...contextMenu((close) => <TaskItems task={task} close={close} />)}

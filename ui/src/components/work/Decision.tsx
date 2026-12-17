@@ -1,6 +1,7 @@
 import { MessageSquareText, PenLine } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "~/data/api";
+import { setDraft, useDraft } from "~/data/drafts";
 import type { Decision, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { Reply } from "~/components/work/GoOn";
@@ -44,9 +45,16 @@ export function Decide({
   const canGoOn = can && !d.no_agent;
   const closing = closesError(d);
   const [chosen, setChosen] = useState<number>();
-  const [writing, setWriting] = useState(false);
-  const [note, setNote] = useState("");
-  const [free, setFree] = useState(false);
+  const noteKey = "note:" + task.id;
+  const note = useDraft(noteKey);
+  const setNote = (to: string) => setDraft(noteKey, to);
+  const [writing, setWriting] = useState(!!note);
+  const answer = useDraft(task.id);
+  const [free, setFree] = useState(!!answer);
+  // An answer in words kamar did not take comes back with its box open.
+  useEffect(() => {
+    if (answer) setFree(true);
+  }, [answer]);
   const noted = writing && !!note.trim();
 
   function choose(n: number) {
@@ -63,6 +71,7 @@ export function Decide({
       t("decision.chose", { label: o.label }),
       async () => {
         await api(`/tasks/${task.id}/answer`, say ? { option: n, note: say } : { option: n });
+        setNote("");
         // Looking at it oneself leaves the task waiting as it is, with its decision.
         if (o.does === "look") undo();
       },
@@ -159,7 +168,14 @@ export function Decide({
         </div>
       )}
       {free && (
-        <Reply task={task} focus placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} onCancel={() => setFree(false)} />
+        <Reply
+          task={task}
+          focus
+          placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")}
+          label={asks ? t("ask.send") : t("goOn.send")}
+          onCancel={() => setFree(false)}
+          onLeave={onLeave}
+        />
       )}
       <div className="flex flex-wrap items-center gap-1">
         {!writing && !free && (canGoOn || closing) && (

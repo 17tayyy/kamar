@@ -91,7 +91,7 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
   const has = hasRepo(status.repos);
   const kept = (x: { repo?: string }) => !x.repo || has(x.repo);
   const keys = [
-    ...status.waiting_for_user.filter(kept).map((t) => `ask:${t.id}:${t.question || t.secret || ""}`),
+    ...status.waiting_for_user.filter((t) => t.state === "waiting" && kept(t)).map((t) => `ask:${t.id}:${t.question || t.secret || ""}`),
     ...status.ended_last_day.filter((t) => t.state === "needs_human" && kept(t)).map((t) => `task:${t.id}:${t.ended || ""}`),
     ...(status.asking_ok || []).filter(kept).map((t) => `scheduled:${t.id}`),
     ...(status.proposals_waiting || []).map((p) => `proposal:${p.id}`),

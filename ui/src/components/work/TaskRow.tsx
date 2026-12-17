@@ -137,7 +137,6 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
   const parts = useAgentParts(task.id);
   const running = task.state === "running";
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
-  const [stopping, setStopping] = useState(false);
   useTick(running && !!live);
   const stop = task.state !== "waiting" && task.state !== "done" && stopText(task);
   const why = task.state === "waiting" ? whyText(task.question) : task.state !== "done" && (stop || whyText(task.why));
@@ -190,10 +189,9 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
           <Button
             variant="destructive-ghost"
             className="opacity-100"
-            disabled={stopping}
             onClick={(e) => {
               e.preventDefault();
-              stopTask(task, () => setStopping(true));
+              stopTask(task);
             }}
           >
             <Square size={11} /> {t("task.stop")}

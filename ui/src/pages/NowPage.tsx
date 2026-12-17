@@ -165,7 +165,6 @@ export function useInbox(): InboxData {
   const [pending, setPending] = useState<{ read: Map<string, boolean>; gone: Map<string, boolean> }>({ read: new Map(), gone: new Map() });
 
   const mark = (change: { read?: string[]; unread?: string[]; gone?: string[]; back?: string[] }) => {
-    const before = pending;
     setPending((p) => {
       const read = new Map(p.read);
       const gone = new Map(p.gone);
@@ -178,7 +177,16 @@ export function useInbox(): InboxData {
     api<Marks>("/inbox/marks", change)
       .then(() => reload())
       .catch((e: Error) => {
-        setPending(before);
+        // Only these marks go back: the ones made since stay.
+        setPending((p) => {
+          const read = new Map(p.read);
+          const gone = new Map(p.gone);
+          change.read?.forEach((k) => read.get(k) === true && read.delete(k));
+          change.unread?.forEach((k) => read.get(k) === false && read.delete(k));
+          change.gone?.forEach((k) => gone.get(k) === true && gone.delete(k));
+          change.back?.forEach((k) => gone.get(k) === false && gone.delete(k));
+          return { read, gone };
+        });
         toast(e.message, { kind: "error" });
       });
   };
@@ -204,7 +212,7 @@ export function useInbox(): InboxData {
 
     const all: Wait[] = [];
     if (status) {
-      for (const task of status.waiting_for_user.filter((x) => kept(x.repo)))
+      for (const task of status.waiting_for_user.filter((x) => x.state === "waiting" && kept(x.repo)))
         all.push({ key: `ask:${task.id}:${task.question || task.secret || ""}`, type: "questions", repo: task.repo, kind: "ask", at: task.ended || task.created, task });
       for (const task of status.ended_last_day.filter((x) => x.state === "needs_human" && kept(x.repo)))
         all.push({ key: `task:${task.id}:${task.ended || ""}`, type: "questions", repo: task.repo, kind: "task", at: task.ended || task.created, task });
@@ -2008,7 +2016,13 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
           <span>{asks ? t("inbox.why.ask") : stopText(task) || whyText(task.why) || t("inbox.why.task")}</span>
         </div>
         {asks && task.secret ? (
-          <SecretForm name={task.secret} why={task.question !== task.secret ? task.question : undefined} path={`/tasks/${task.id}/secret`} stored={answered(task.id)} />
+          <SecretForm
+            name={task.secret}
+            why={task.question !== task.secret ? task.question : undefined}
+            path={`/tasks/${task.id}/secret`}
+            stored={answered(task.id)}
+            onDone={onAnswer}
+          />
         ) : task.decision ? (
           <>
             <h3>{asks ? t("ask.question") : t("pull.next")}</h3>
@@ -2024,7 +2038,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
             ) : (
               <p>{t("goOn.what")}</p>
             )}
-            <Reply task={task} focus={focus} placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} />
+            <Reply task={task} focus={focus} placeholder={asks ? t("ask.placeholder") : t("goOn.placeholder")} label={asks ? t("ask.send") : t("goOn.send")} onLeave={onAnswer} />
           </>
         )}
       </div>

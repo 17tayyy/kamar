@@ -3,10 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // What kamar answers, by address; a number is the status of a failure.
-let answers: (path: string) => unknown;
+let answers: (path: string, sent?: any) => unknown;
 let root: Root;
 let live: typeof import("~/data/api");
-let pages: { TasksPage: () => React.ReactNode; TaskPage: (p: { id: string }) => React.ReactNode };
+let pages: { NowPage: () => React.ReactNode; TasksPage: () => React.ReactNode; TaskPage: (p: { id: string }) => React.ReactNode };
 
 const task = (id: string, state: string, more = {}) => ({ id, state, repo: "acme/api", task: "Task " + id, created: "2026-01-01T10:00:00Z", ...more });
 
@@ -23,13 +23,14 @@ beforeEach(async () => {
       disconnect() {}
     },
   );
-  vi.stubGlobal("fetch", async (url: string) => {
-    const said = answers(url.replace("/api", ""));
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const said = await answers(url.replace("/api", ""), init?.body ? JSON.parse(init.body as string) : undefined);
     return new Response(JSON.stringify(typeof said === "number" ? { error: "bad gateway" } : (said ?? [])), { status: typeof said === "number" ? said : 200 });
   });
   document.body.innerHTML = '<div id="root"></div>';
   live = await import("~/data/api");
-  pages = { ...(await import("./TasksPage")), ...(await import("./TaskPage")) };
+  pages = { ...(await import("./NowPage")), ...(await import("./TasksPage")), ...(await import("./TaskPage")) };
   root = createRoot(document.getElementById("root")!);
 });
 afterEach(async () => {
@@ -159,6 +160,88 @@ test("Stop in a row asks about its task and stays on the list, and Escape closes
   (document.activeElement as HTMLElement).blur();
   await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(document.querySelector("[role=dialog]")).toBeNull();
+  history.replaceState(null, "", "/");
+});
+
+const press = (name: string) =>
+  act(async () => {
+    [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === name)!.click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+const type = (box: HTMLInputElement | HTMLTextAreaElement, text: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+// held is an answer kamar takes a while to give.
+const held = () => {
+  let give!: (said: unknown) => void;
+  return { said: new Promise((r) => (give = r)), give: (said: unknown) => act(async () => give(said)) };
+};
+
+for (const decision of [undefined, { question: "Which?", options: [{ option: 1, label: "One", does: "go" }] }])
+  test(`an answer in words leaves as it is sent, and is back in its box when kamar does not take it${decision ? ", with options to pick" : ""}`, async () => {
+    const asks = task("t1", "waiting", { question: "Which?", decision });
+    const box = () => document.querySelector("textarea");
+    for (const page of ["task", "now"]) {
+      const answer = held();
+      answers = (path) => {
+        if (path === "/tasks/t1/answer") return answer.said;
+        if (path === "/tasks/t1") return { ...asks, asked: "Task t1", can_go_on: true };
+        return path.startsWith("/status") ? { ...(work(path) as object), waiting_for_user: [asks] } : work(path);
+      };
+      await show(page === "task" ? <pages.TaskPage id="t1" /> : <pages.NowPage />);
+      if (decision) await press("Another answer");
+      await type(box()!, "Yes, on " + page);
+      await press("Answer");
+      expect(box()).toBeNull();
+      if (page === "now") expect(document.querySelector("[data-ib]")).toBeNull();
+      await answer.give(502);
+      expect(box()!.value).toBe("Yes, on " + page);
+      await type(box()!, "");
+      await show(null);
+    }
+  });
+
+test("Stop can be pressed again in a row when kamar did not stop its task", async () => {
+  const { StopTask } = await import("~/components/work/StopTask");
+  localStorage.setItem("kamar.tasks.view", "list");
+  const stopped = held();
+  answers = (path) => {
+    if (path === "/tasks/r1/cancel") return stopped.said;
+    return path.includes("state=active") ? [task("r1", "running", { started: "2026-01-01T10:00:00Z" })] : work(path);
+  };
+  await show(
+    <>
+      <pages.TasksPage />
+      <StopTask />
+    </>,
+  );
+  const stop = () => [...document.querySelectorAll<HTMLButtonElement>("a button")].find((b) => b.textContent?.includes("Stop"));
+  await act(async () => stop()!.click());
+  await act(async () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].at(-1)!.click());
+  expect(stop()).toBeUndefined();
+  await stopped.give(502);
+  expect(stop()!.disabled).toBe(false);
+});
+
+test("a notice kamar did not mark comes back alone, without those marked after it", async () => {
+  const first = held();
+  answers = (path, sent) => {
+    if (path === "/inbox/marks" && sent) return sent.gone[0].includes("f1") ? first.said : { read: [], gone: [] };
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    const ended = ["f1", "f2", "f3"].map((id) => task(id, "failed", { ended: new Date().toISOString(), why: "It broke" }));
+    return path.startsWith("/happened") ? { tasks_ended: ended, releases: [] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  const rows = () => [...document.querySelectorAll("[data-ib]")].map((r) => r.getAttribute("data-ib")!).filter((k) => /f\d/.test(k));
+  const takeOff = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true })));
+  await takeOff();
+  await takeOff();
+  expect(rows()).toEqual(["notice:end:f3"]);
+  await first.give(502);
+  expect(rows()).toEqual(["notice:end:f1", "notice:end:f3"]);
   history.replaceState(null, "", "/");
 });
 

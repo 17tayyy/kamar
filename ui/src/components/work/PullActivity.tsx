@@ -231,6 +231,8 @@ export function PullActions({ path, a, base }: { path: string; a?: Activity; bas
   );
 }
 
+const reviewTone: Record<string, string> = { APPROVED: "text-success-foreground", CHANGES_REQUESTED: "text-destructive-foreground" };
+
 // Reviews is who approved the pull request or asked for changes, each by their latest review.
 export function Reviews({ reviews }: { reviews: ReviewItem[] }) {
   const latest = new Map<string, ReviewItem>();
@@ -242,7 +244,7 @@ export function Reviews({ reviews }: { reviews: ReviewItem[] }) {
         <span key={r.author} className="inline-flex items-center gap-1">
           <Avatar name={r.author} />
           <span className="font-medium text-foreground">{r.author}</span>
-          <span className={cn("text-muted-foreground" + r.state.toLowerCase())}>{t(("pull.review." + r.state) as never)}</span>
+          <span className={reviewTone[r.state] || "text-muted-foreground"}>{t(("pull.review." + r.state) as never)}</span>
         </span>
       ))}
     </div>

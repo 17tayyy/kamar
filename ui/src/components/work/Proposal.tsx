@@ -142,10 +142,10 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
         {p.items.map((it, i) => {
           const n = i + 1;
           const on = open ? keep.includes(n) : !!it.kept;
-          const cls = open ? (on ? " on" : "") : " decided" + (it.kept ? "" : " dropped");
+          const cls = open ? (on ? "border-solid border-warning/50 bg-warning/5" : "") : cn("cursor-default border-solid border-border", !it.kept && "opacity-50");
           return (
             <div
-              className={cn("flex gap-2.5 px-3 py-2.5 border border-dashed border-input rounded-[9px] cursor-pointer" + cls)}
+              className={cn("flex gap-2.5 px-3 py-2.5 border border-dashed border-input rounded-[9px] cursor-pointer", cls)}
               key={i}
               onClick={() => toggle(n)}
               role={open ? "checkbox" : undefined}

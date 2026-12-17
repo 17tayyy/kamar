@@ -1,7 +1,7 @@
 import { CornerDownRight } from "lucide-react";
-import { useState } from "react";
 import { act, answered } from "~/data/act";
 import { api } from "~/data/api";
+import { giveBack, setDraft, useDraft } from "~/data/drafts";
 import type { TaskLine } from "~/data/work";
 import { whyText } from "~/work/format";
 import { t } from "~/i18n";
@@ -11,26 +11,44 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 // useGoOn sends what the user tells a task's agent: the answer to its question, or how to go on. The same agent goes
-// on where it was.
-function useGoOn(task: TaskLine) {
-  const [text, setText] = useState("");
+// on where it was. onLeave runs as it goes, and gives back what puts things back when kamar does not take it.
+function useGoOn(task: TaskLine, onLeave?: () => () => void) {
+  const text = useDraft(task.id);
+  const setText = (to: string) => setDraft(task.id, to);
   async function send() {
     const answer = text.trim();
     if (!answer) return;
     setText("");
+    const back = onLeave?.();
     const took = await act(() => api(`/tasks/${task.id}/answer`, { answer }), {
       change: answered(task.id),
       says: task.state === "waiting" ? t("ask.sent") : t("goOn.sent"),
       sub: task.task,
     });
-    if (!took) setText(answer);
+    if (took) return;
+    giveBack(task.id, answer);
+    back?.();
   }
   return { text, setText, send };
 }
 
 // Reply is a box to answer a task's agent, or tell it how to go on, with its button.
-export function Reply({ task, placeholder, label, focus, onCancel }: { task: TaskLine; placeholder: string; label: string; focus?: boolean; onCancel?: () => void }) {
-  const { text, setText, send } = useGoOn(task);
+export function Reply({
+  task,
+  placeholder,
+  label,
+  focus,
+  onCancel,
+  onLeave,
+}: {
+  task: TaskLine;
+  placeholder: string;
+  label: string;
+  focus?: boolean;
+  onCancel?: () => void;
+  onLeave?: () => () => void;
+}) {
+  const { text, setText, send } = useGoOn(task, onLeave);
   return (
     <div className="flex flex-1 flex-col gap-2 min-w-0">
       <textarea

@@ -4,11 +4,18 @@ import { t, tn, type Key } from "~/i18n";
 import { tokensText, tokensTitle } from "~/components/work/Cost";
 import { cn } from "~/lib/utils";
 
-const tones: Partial<Record<CostPart, string>> = { plan: "purple", task: "yellow", trial: "blue", reviewer: "green", notes: "gray", learn: "faint" };
+const tones: Partial<Record<CostPart, string>> = {
+  plan: "bg-merged",
+  task: "bg-warning",
+  trial: "bg-info",
+  reviewer: "bg-success",
+  notes: "bg-muted-foreground",
+  learn: "bg-muted-foreground/40",
+};
 
-// tone is the color of a part of the cost: the agent's rounds after the first are orange, as more work it was given.
+// tone is the color of a part of the cost: the agent's rounds after the first are a paler shade of its first, as more of the same work.
 function tone(part: CostPart): string {
-  return tones[part] || "orange";
+  return tones[part] || "bg-warning/50";
 }
 
 // Runs is what a task's runs cost, the tokens they used and how long the agents took, with a bar of each part's share
