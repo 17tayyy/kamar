@@ -61,7 +61,8 @@ Preconditions:
   to `touch chat-made.txt` (denied with words, it says them back), `QUESTION` asks with AskUserQuestion which file to
   start with (`README.md` recommended), writes the answer to `chat-chosen.txt` and says it back, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
   Edit and kamar's `get_task` and answers in markdown, `DELEGATE` has a subagent write `delegated.txt` and then adds a
-  line to `greet.sh` itself, and `STREAM` writes an answer over about twenty seconds. A
+  line to `greet.sh` itself, `APART` leaves one in the background that adds a line to `apart.txt` every two seconds, and
+  `STREAM` writes an answer over about twenty seconds. A
   message with files or mentions has it `Read` each file at the path kamar gave and call `get_task` for each task
   mentioned, and answer `I was shown N image(s), read <file> (<bytes> bytes), read task <id> with get_task.`
 
@@ -105,6 +106,15 @@ Preconditions:
   modified, without diffs. Without `subagents=1` the subagent's text is not there, nor in the thread of the web. `GET /chats/D/changes/<seq>` has their diffs. Say `DELEGATE` again: its turn has both modified, by a line, and
   `GET /chats/D/changes` two lines in each over `"base":"main"`. After `LIST`, no new `files_changed`. Without
   `worktree`, there is none, and `/changes` has no `at`. The same with `"where":"verify-worker"` goes through the worker.
+- **A subagent in the background.** In a conversation with a worktree, `APART` ends its turn and its subagent goes on:
+  `GET /chats/D?subagents=1` gets a `text` of `t-apart` every two seconds. Open `/chat/D` and say `STREAM`, and then
+  `SLOW`, stopped after some seconds: the answer never goes back, what `SLOW` wrote stays, and nothing of the subagent
+  shows. The `files_changed` of each turn has the lines of `apart.txt` since the turn before. `touch $RUN/agent/apart-ends`:
+  a `subagent_end` comes, and a turn Claude Code starts by itself; take the file away before another `APART`. Closing the
+  conversation, or `$V worker restart` for one there, ends the subagent instead with a `subagent_end` with `is_error`.
+- **Changes past the limits.** During `SLOW`, add 700 files to the worktree and interrupt: `files_changed` has 300 and
+  `"more":400`. With the worktree's `.git` moved away, the turn of `LIST` has `"unread":true`, and `/changes` keeps what it
+  had, with `unread` too, until a turn after it is back.
 - **Its tasks.** With the `session` of `GET /chats/D`, `$V mcp --session <session> chat-task add_task
   '{"repo":"demo","task":"Greet in French"}'`, also with `--worker`: `GET /chats/D/tasks` lists them, the latest first,
   each with `"chat":"D"`, and none made with another `--session`.
