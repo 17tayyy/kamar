@@ -143,7 +143,7 @@ func TestTheAnswersToAChangeOfModelAreRead(t *testing.T) {
 		`{"type":"control_response","response":{"subtype":"success","request_id":"k-settings","response":{"applied":{"model":"claude-haiku-5-5","effort":"max","advisor":null}}}}`: {Request: "k-settings", Model: "claude-haiku-5-5", Effort: "max"},
 		`{"type":"control_response","response":{"subtype":"success","request_id":"k-settings","response":{"applied":{"model":"claude-haiku-5-5","effort":null}}}}`:                 {Request: "k-settings", Model: "claude-haiku-5-5"},
 		`{"type":"control_response","response":{"subtype":"error","request_id":"k-model","error":"Model 'nope' not found"}}`:                                                       {Request: "k-model", Refused: "Model 'nope' not found"},
-		`{"type":"control_response","response":{"subtype":"success","request_id":"k-model","response":{"model":"claude-haiku-5-5"}}}`:                                              nil,
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-model","response":{"model":"claude-haiku-5-5"}}}`:                                              {Request: "k-model"},
 	} {
 		if got := rd.Line([]byte(line)).Answer; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s\n= %+v, want %+v", line, got, want)

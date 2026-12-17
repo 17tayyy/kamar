@@ -190,15 +190,15 @@ func CommandsLine(id string) []byte {
 	return line
 }
 
-// What ModelLines asks, after its id: Claude Code answers each with the id it came with.
+// What ModelLines and SettingsLine ask, after their id: Claude Code answers each with the id it came with.
 const (
 	ModelRequest    = "-model"
 	EffortRequest   = "-effort"
 	SettingsRequest = "-settings"
 )
 
-// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id, and say then which ones
-// it goes on with: it answers well also to an effort it does not take. An empty one is its own, and nil stays.
+// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id. An empty one is its own,
+// and nil stays.
 func ModelLines(id string, model, effort *string) [][]byte {
 	var out [][]byte
 	add := func(id string, request map[string]any) {
@@ -219,10 +219,14 @@ func ModelLines(id string, model, effort *string) [][]byte {
 		}
 		add(id+EffortRequest, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
 	}
-	if len(out) > 0 {
-		add(id+SettingsRequest, map[string]any{"subtype": "get_settings"})
-	}
 	return out
+}
+
+// SettingsLine asks Claude Code, as id, which model and effort it goes on with: it answers well also to an effort it does
+// not take. It does several requests at once, so this one goes once it answered those of ModelLines.
+func SettingsLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id + SettingsRequest, "request": map[string]string{"subtype": "get_settings"}})
+	return line
 }
 
 // PermissionAsked is a permission Claude Code asks for: a use of a tool, with what it would change for good to let it

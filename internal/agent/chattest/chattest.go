@@ -14,7 +14,8 @@ import (
 // and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
 // what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It says it takes the command /review when asked for its commands,
-// takes any model but nope and any effort but xhigh, and says so as Claude Code does. It keeps its arguments, input and pid next
+// takes any model but nope, and late only once there is a file called wake next to it, and any effort but xhigh, and says
+// so as Claude Code does. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
 const script = `#!/bin/sh
 dir="$(dirname "$0")"
@@ -25,6 +26,7 @@ session=s-new
 prev=
 model=claude-fake-1
 effort=medium
+late=
 for a in "$@"; do
   [ "$prev" = "--resume" ] && session="$a"
   [ "$prev" = "--effort" ] && effort="$a"
@@ -64,6 +66,11 @@ while IFS= read -r line; do
       answer error '"error":"Model '"'nope'"' not found"'
       continue
     fi
+    if [ "$asked" = late ]; then
+      late=1
+      { while [ ! -e "$dir/wake" ]; do sleep 0.01; done; answer success '"response":{"model":"claude-late-1"}'; } &
+      continue
+    fi
     model="claude-$asked-1"
     emit '{"type":"user","session_id":"'$session'","isReplay":true,"message":{"role":"user","content":"<local-command-stdout>Set model to \u0060'$asked' ('$model')\u0060</local-command-stdout>"},"local_command_run":{"command":"model","args":"'$asked'"}}'
     answer success '"response":{"model":"'$model'"}'
@@ -77,6 +84,7 @@ while IFS= read -r line; do
     answer success '"response":{}'
     continue ;;
   *'"get_settings"'*)
+    if [ -n "$late" ] && [ -e "$dir/wake" ]; then model=claude-late-1 late=; fi
     answer success '"response":{"applied":{"model":"'$model'","effort":"'$effort'","advisor":null}}'
     continue ;;
   *) continue ;;

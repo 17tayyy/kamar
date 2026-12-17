@@ -120,7 +120,7 @@ type Read struct {
 	Title string
 	// Commands are what the user can call with a slash, in the line that answers agent.CommandsLine.
 	Commands []Command
-	// Answer is what Claude Code says to one of agent.ModelLines.
+	// Answer is what Claude Code says to one of agent.ModelLines, or to agent.SettingsLine.
 	Answer *Answer
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
@@ -135,8 +135,8 @@ type Command struct {
 	Hint        string `json:"argumentHint,omitempty"`
 }
 
-// Answer is Claude Code's to the request of agent.ModelLines with this id: the model and the effort it goes on with, for
-// the one that asks for them, or why it did not do it.
+// Answer is Claude Code's to a request with this id: the model and the effort it goes on with, for the one that asks for
+// them, or why it did not do it.
 type Answer struct {
 	Request string
 	Model   string
@@ -313,11 +313,14 @@ func (rd *Reader) Line(line []byte) Read {
 		for i, c := range r.Commands {
 			r.Commands[i].Description = clip(c.Description, 300)
 		}
-		switch applied := e.Response.Response.Applied; {
-		case applied != nil:
-			r.Answer = &Answer{Request: e.Response.RequestID, Model: applied.Model, Effort: applied.Effort}
-		case e.Response.Subtype == "error":
-			r.Answer = &Answer{Request: e.Response.RequestID, Refused: clip(e.Response.Error, 400)}
+		r.Answer = &Answer{Request: e.Response.RequestID}
+		if applied := e.Response.Response.Applied; applied != nil {
+			r.Answer.Model, r.Answer.Effort = applied.Model, applied.Effort
+		}
+		if e.Response.Subtype == "error" {
+			if r.Answer.Refused = clip(e.Response.Error, 400); r.Answer.Refused == "" {
+				r.Answer.Refused = "error"
+			}
 		}
 	case "control_request":
 		if p, ok := agent.AskedPermission(line); ok {

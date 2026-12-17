@@ -849,6 +849,14 @@ func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 		t.Errorf("a model it did not take counts as a turn that failed: %s", list)
 	}
 
+	// Claude Code does what it is asked at once: one that says what it goes on with before the model changed says the old.
+	change(`{"model":"late"}`)
+	time.Sleep(100 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "wake"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	goesOn("claude-late-1", "low")
+
 	change(`{"model":"","effort":""}`)
 	goesOn("claude-default-1", "")
 	if in := chattest.Read(t, dir, "stdin"); !strings.Contains(in, `"model":"default","subtype":"set_model"`) || !strings.Contains(in, `"effortLevel":null`) {

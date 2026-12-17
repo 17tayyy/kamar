@@ -1152,8 +1152,13 @@ func chatEffort(effort string) (string, error) {
 }
 
 // picked is the model and the effort the user had a running conversation go on with, until its Claude Code says what it
-// took, with the model it had before and the id it was asked with.
-type picked struct{ request, model, effort, before string }
+// took, with those it had before, the id it was asked with and how many answers are to come.
+type picked struct {
+	request                   string
+	model, effort             string
+	modelBefore, effortBefore string
+	left                      int
+}
 
 // modelChat has a conversation go on with another model or effort: one that is not given stays, and an empty one is
 // Claude Code's own. Its Claude Code takes them from its next answer on when it runs, and else as it starts for the next
@@ -1202,8 +1207,9 @@ func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Running {
 		request := "kamar-" + randomID()
-		s.pick(id, &picked{request: request, model: model, effort: effort, before: c.Model})
-		for _, line := range agent.ModelLines(request, newModel, newEffort) {
+		lines := agent.ModelLines(request, newModel, newEffort)
+		s.pick(id, &picked{request: request, model: model, effort: effort, modelBefore: c.Model, effortBefore: c.Effort, left: len(lines)})
+		for _, line := range lines {
 			if err := s.writeChat(c, line); err != nil {
 				s.pick(id, nil)
 				_ = s.Store.SetChatModel(id, c.Model, c.Effort)
@@ -1241,13 +1247,23 @@ func (s *Server) tookModel(id string, a chat.Answer) {
 		s.drafts.mu.Unlock()
 		return
 	}
-	var why string
-	switch {
-	case a.Refused != "" && asked == agent.ModelRequest:
-		p.model, why = p.before, a.Refused
+	why := a.Refused
+	switch asked {
+	case agent.ModelRequest, agent.EffortRequest:
+		if a.Refused != "" && asked == agent.ModelRequest {
+			p.model = p.modelBefore
+		} else if a.Refused != "" {
+			p.effort = p.effortBefore
+		}
+		p.left--
 		s.drafts.picked[id] = p
-	case a.Refused == "" && asked == agent.SettingsRequest:
+	case agent.SettingsRequest:
 		delete(s.drafts.picked, id)
+		if a.Refused != "" {
+			// One that cannot say it goes on with what it was asked for.
+			s.drafts.mu.Unlock()
+			return
+		}
 		if a.Model != "" {
 			p.model = a.Model
 		}
@@ -1273,6 +1289,11 @@ func (s *Server) tookModel(id string, a chat.Answer) {
 		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeModelKept, Text: why})
 	}
 	s.chatChanged(id)
+	if asked != agent.SettingsRequest && p.left == 0 {
+		if c, err := s.Store.GetChat(id); err == nil {
+			_ = s.writeChat(c, agent.SettingsLine(p.request))
+		}
+	}
 }
 
 // commandsFlag names the flag with the commands Claude Code last said it takes in a repository.
