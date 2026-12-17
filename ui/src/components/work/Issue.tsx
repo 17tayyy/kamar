@@ -225,7 +225,12 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
                 {l}
               </span>
             ))}
-            <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground" href={issue.url} target="_blank" rel="noreferrer">
+            <a
+              className="inline-flex items-center gap-1 text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground"
+              href={issue.url}
+              target="_blank"
+              rel="noreferrer"
+            >
               <ExternalLink size={12} /> {t("issues.open", { source: sourceName(issue.kind) })}
             </a>
           </div>
