@@ -13,27 +13,49 @@ export function path(): string {
   return (p === base || p.startsWith(base + "/") ? p.slice(base.length) : p) || "/";
 }
 
+// own are the addresses this app has a page for; the others open in the web at / until their page is made.
+const own = [/^\/$/, /^\/(tasks|pulls|review|schedules|guards|memory|settings|chat)$/, /^\/(tasks|chat)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/];
+
+function inApp(to: string): boolean {
+  const [page, search] = to.split("?");
+  return own.some((o) => o.test(page)) && !(page === "/tasks" && new URLSearchParams(search).has("tab"));
+}
+
 // navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.
 export function navigate(to: string, replace = false) {
-  if (to === path()) return;
+  if (!inApp(to)) return location.assign(to);
+  if (to === path() + location.search) return;
   if (replace) history.replaceState(null, "", base + to);
   else history.pushState(null, "", base + to);
   notify();
 }
 
+export function query(name: string): string {
+  return new URLSearchParams(location.search).get(name) || "";
+}
+
+function watch(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
 export function usePath(): string {
-  return useSyncExternalStore((l) => {
-    listeners.add(l);
-    return () => listeners.delete(l);
-  }, path);
+  return useSyncExternalStore(watch, path);
+}
+
+// useAddress is the path with what follows it, such as the tab that is open.
+export function useAddress(): string {
+  return useSyncExternalStore(watch, () => path() + location.search);
 }
 
 // link makes an anchor navigate inside the app, and still open in a new tab with a modifier key.
 export function link(to: string) {
+  if (!inApp(to)) return { href: to };
   return {
     href: base + to,
     onClick: (e: MouseEvent) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      // A button inside the link that took the press for itself.
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
       e.preventDefault();
       navigate(to);
     },

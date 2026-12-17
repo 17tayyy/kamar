@@ -74,6 +74,9 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	cmd := proc.Command(bin, c.Args()...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(chatEnv(), proc.WithoutClaudeAccount(c.Env)...)
+	// What a subagent writes comes too, besides what it does: as a variable and not its flag, which a Claude Code from
+	// before it would refuse to start with.
+	cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

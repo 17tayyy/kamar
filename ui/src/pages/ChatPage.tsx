@@ -15,7 +15,7 @@ import { ThreadRow } from "~/components/chat/ThreadRow";
 import { StateDot, stateText } from "~/components/ChatList";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
-import { api, seldom, useLive } from "~/data/api";
+import { api, seldom, useData, useLive } from "~/data/api";
 import type { Loaded } from "~/data/live";
 import { stateOf } from "~/data/sidebar";
 import type { Chat } from "~/data/types";
@@ -29,7 +29,7 @@ export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
   const listed = chats.data?.find((c) => encodeURIComponent(c.id) === id);
   const ask = !listed && !!(chats.data || chats.error);
   // No event of the conversation is after this one, and the page shows none yet.
-  const alone = useLive<{ chat: Chat }>(ask ? `/chats/${id}?after=${Number.MAX_SAFE_INTEGER}` : null, seldom);
+  const alone = useData<{ chat: Chat }>(ask ? `/chats/${id}?after=${Number.MAX_SAFE_INTEGER}` : null, seldom);
   // The page of a conversation stays as it is when the list takes it in, as with a new one, or leaves it out.
   const seen = useRef<{ id: string; chat: Chat }>(undefined);
   const chat = listed || alone.data?.chat || (seen.current?.id === id ? seen.current.chat : undefined);

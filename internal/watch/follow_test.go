@@ -108,7 +108,7 @@ func TestAPullRequestThatConflictsWithItsBaseHasItsTaskCatchUpOncePerHeadAndBase
 	if task.State != store.Queued || !strings.HasPrefix(task.Reply, BaseFix+" #7, main, moved on to "+c.baseSHA[:7]) {
 		t.Fatalf("the task does not go on to catch up with its base: %s %q", task.State, task.Reply)
 	}
-	for _, want := range []string{"Retry with backoff (#9)", "The files that conflict:\n- retry.go\n", "git fetch origin main, then git merge origin/main", "run your gates again", "keeping what both sides meant"} {
+	for _, want := range []string{"Retry with backoff (#9)", "The files that conflict:\n- retry.go\n", "Merge main into your branch with git merge origin/main: kamar fetched it before this round", "run your gates again", "keeping what both sides meant"} {
 		if !strings.Contains(task.Reply, want) {
 			t.Errorf("the task is not told %q:\n%s", want, task.Reply)
 		}

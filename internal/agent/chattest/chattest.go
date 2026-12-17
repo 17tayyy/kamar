@@ -3,7 +3,9 @@
 package chattest
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +14,8 @@ import (
 
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
 // and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
+// DELEGATE writes a line of plan.txt and has a subagent of a call to Agent write sub.txt with Bash, saying what it did,
+// APART leaves a subagent in the background, of a call to Agent too, which never ends,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
 // what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It says it takes the command /review when asked for its commands,
 // takes any model but nope, late only once there is a file called wake next to it, which is when it refuses late-nope too,
@@ -133,6 +137,23 @@ while IFS= read -r line; do
       text "I was not let." ;;
     esac
     result ;;
+  *DELEGATE*)
+    echo "a step" >> plan.txt
+    emit '{"type":"assistant","parent_tool_use_id":null,"session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"a-1","name":"Agent","input":{"description":"Write sub.txt","subagent_type":"general-purpose","prompt":"Write it"}}]}}'
+    emit '{"type":"user","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"user","content":[{"type":"text","text":"Write it"}]}}'
+    emit '{"type":"assistant","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"b-1","name":"Bash","input":{"command":"echo sub > sub.txt"}}]}}'
+    echo sub > sub.txt
+    emit '{"type":"user","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b-1","content":"","is_error":false}]}}'
+    emit '{"type":"assistant","parent_tool_use_id":"a-1","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"Wrote sub.txt."}]}}'
+    emit '{"type":"user","parent_tool_use_id":null,"session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a-1","content":[{"type":"text","text":"Wrote sub.txt."}],"is_error":false}]}}'
+    text "Delegated."
+    result ;;
+  *APART*)
+    emit '{"type":"assistant","parent_tool_use_id":null,"session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"a-2","name":"Agent","input":{"description":"Look around","subagent_type":"Explore","prompt":"Look","run_in_background":true}}]}}'
+    emit '{"type":"system","subtype":"task_started","session_id":"'$session'","tool_use_id":"a-2","task_type":"local_agent","is_backgrounded":true}'
+    emit '{"type":"user","parent_tool_use_id":null,"session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a-2","content":"Launched.","is_error":false}]}}'
+    text "It goes on."
+    result ;;
   *SLOW*)
     slow ;;
   *BACKGROUND*)
@@ -209,4 +230,22 @@ func Eventually(t testing.TB, what string, ok func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// GitGate has git stop from now on as it starts the command given, until open is called; looking says it got there.
+func GitGate(t testing.TB, command string) (looking func() bool, open func()) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *\" %[3]s \"*) : > %[1]s/looking; while [ ! -e %[1]s/go ]; do sleep 0.01; done ;; esac\nexec %[2]s \"$@\"\n", gate, git, command)
+	if err := os.WriteFile(filepath.Join(gate, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", gate+string(os.PathListSeparator)+os.Getenv("PATH"))
+	open = func() { _ = os.WriteFile(filepath.Join(gate, "go"), nil, 0o644) }
+	t.Cleanup(open)
+	return func() bool { _, err := os.Stat(filepath.Join(gate, "looking")); return err == nil }, open
 }

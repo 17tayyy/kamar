@@ -690,6 +690,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if r, session, err = goOn(prior, t.Reply); err != nil {
 			return r, err
 		}
+		f.fetchBase(ctx, t)
 		before, answered, cut = len(r.Rounds), t.Prior.Question != "", r.Last().Cut
 		if cut {
 			if err := stopCutRound(ctx, r.Worktree.Dir); err != nil {
@@ -1709,6 +1710,15 @@ func (f Factory) worktreeAt(ctx context.Context, t Task, at, branch string, read
 		w, err = clone.AddWorktree(ctx, at, branch, base)
 	})
 	return w, setup, err
+}
+
+// fetchBase brings the task's clone up to date before its agent goes on, so that its worktree, which shares the
+// clone's refs, finds origin's branches as they are now: the agent may have no access of its own to read a private
+// repository with, as on a computer where only kamar's token reaches GitHub. A fetch that fails leaves the clone as it
+// was: the agent goes on all the same.
+func (f Factory) fetchBase(ctx context.Context, t Task) {
+	dir := repo.CloneDir(f.Data, t.Source)
+	repo.Locked(dir, func() { _, _ = repo.Sync(ctx, t.Source, dir, f.token(t.Source)) })
 }
 
 func (f Factory) limit(d, otherwise time.Duration) time.Duration {

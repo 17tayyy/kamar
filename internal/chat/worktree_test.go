@@ -240,7 +240,7 @@ func TestATurnThatStartsWhileItsWorktreeIsLookedAtIsNotCut(t *testing.T) {
 		t.Error("leaving the turn as it is, it does not say it is over")
 	}
 	_ = h.Write("a", agent.UserLine("go on"))
-	chattest.Eventually(t, "its answer", func() bool { return hd.count("a", "Done slowly.") == 1 })
+	chattest.Eventually(t, "the turn's end", func() bool { return hd.count("a", `"type":"result"`) == 1 && !h.InTurn("a") })
 	h.Tidy("a", folder)
 	if isWorktree(worktreeDir(h.Data, "a")) || len(h.Running()) != 0 {
 		t.Error("between turns, its worktree stays")

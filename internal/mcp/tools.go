@@ -160,7 +160,7 @@ var tools = []tool{
 			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
-			"state":    enum("Only tasks in this state.", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
+			"state":    enum("Only tasks in this state; active is those not over yet, all of them, with the done ones whose pull request waits for a merge, and ended the rest.", "active", "ended", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
 			"repo":     str(repoArg),
 			"limit":    integer(limitArg + " Default 20."),
 			"followed": boolean(followedArg),
@@ -486,6 +486,8 @@ type taskLine struct {
 	Stopped *store.Stop `json:"stopped,omitempty"`
 	// Machine is the user's computer it runs on; empty for kamar's server.
 	Machine string `json:"machine,omitempty"`
+	// Chat is the user's conversation in kamar whose agent made it, if one did.
+	Chat string `json:"chat,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
 	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
@@ -574,7 +576,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
-		ReportOnly: t.ReportOnly}
+		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
@@ -1064,6 +1066,8 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		Query    string `json:"q"`
 		After    string `json:"after"`
 		Followed bool   `json:"followed"`
+		// Chat is for kamar's app, which lists the tasks a conversation made.
+		Chat string `json:"chat"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -1075,18 +1079,36 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			return nil, err
 		}
 	}
-	tasks, err := s.Store.List(5000)
+	var tasks []store.Task
+	var err error
+	if a.Chat != "" {
+		tasks, err = s.Store.TasksOfChat(a.Chat)
+	} else {
+		tasks, err = s.Store.List(5000)
+	}
 	if err != nil {
 		return nil, err
+	}
+	in := func(t store.Task) bool { return a.State == "" || string(t.State) == a.State }
+	most := limit(a.Limit, 20)
+	if a.State == "active" || a.State == "ended" {
+		open, err := s.openPulls()
+		if err != nil {
+			return nil, err
+		}
+		in = func(t store.Task) bool { return active(t, open) == (a.State == "active") }
+		if a.State == "active" {
+			most = len(tasks)
+		}
 	}
 	words := strings.Fields(strings.ToLower(a.Query))
 	out := []taskLine{}
 	skipping := a.After != ""
 	for _, t := range tasks {
-		if len(out) == limit(a.Limit, 20) {
+		if len(out) == most {
 			break
 		}
-		if !((a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
+		if !(in(t) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
 			continue
 		}
 		if a.Followed && !s.takes(ctx, fs, t) {
@@ -1105,6 +1127,37 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		out = append(out, s.taskLine(ctx, t))
 	}
 	return out, nil
+}
+
+// active says whether a task is not over: it has yet to start, runs, waits for the user or is done with its pull request
+// open. One whose pull request kamar does not have is not taken for open.
+func active(t store.Task, open map[string]bool) bool {
+	switch t.State {
+	case store.Backlog, store.Queued, store.Running, store.Waiting, store.NeedsHuman:
+		return true
+	case store.Done:
+		if t.PRNumber == 0 {
+			return false
+		}
+		gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
+		return ok && open[pullKey(gr.String(), t.PRNumber)]
+	}
+	return false
+}
+
+func pullKey(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }
+
+// openPulls are the open pull requests kamar follows, by their repository and number.
+func (s *Server) openPulls() (map[string]bool, error) {
+	pulls, err := s.Store.Pulls("", true, 5000)
+	if err != nil {
+		return nil, err
+	}
+	open := map[string]bool{}
+	for _, p := range pulls {
+		open[pullKey(p.Repo, p.Pull.Number)] = true
+	}
+	return open, nil
 }
 
 type taskView struct {
@@ -1421,7 +1474,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		wantsPR = false
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
+		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err

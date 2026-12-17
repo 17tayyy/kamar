@@ -27,7 +27,11 @@
   --color-info: var(--info);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive: var(--destructive);
+  --color-merged-foreground: var(--merged-foreground);
+  --color-merged: var(--merged);
   --color-ring: var(--ring);
+  --animate-toast-in: toast-in 160ms ease-out;
+  --animate-toast-out: toast-out 140ms ease-in forwards;
   --color-input: var(--input);
   --color-border: var(--border);
   --color-accent-foreground: var(--accent-foreground);
@@ -67,6 +71,18 @@
     }
     100% {
       opacity: 1;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(8px);
     }
   }
   @keyframes status-pulse {
@@ -145,6 +161,8 @@
   --info-foreground: var(--color-blue-700);
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
+  --merged: var(--color-violet-500);
+  --merged-foreground: var(--color-violet-700);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --sidebar: var(--color-zinc-50);
@@ -179,6 +197,7 @@
     --ring: var(--color-neutral-500);
     --info-foreground: var(--color-blue-400);
     --success-foreground: var(--color-emerald-400);
+    --merged-foreground: var(--color-violet-400);
     --warning-foreground: var(--color-amber-400);
     --sidebar: var(--card);
     --sidebar-foreground: #f1f3f7;
@@ -213,6 +232,64 @@
     color: var(--shiki-light);
     @variant dark {
       color: var(--shiki-dark);
+    }
+  }
+}
+
+/* The table of a diff. Its rows are many: they take these rules and not a list of utilities each. */
+@layer components {
+  .cd-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .cd-table td {
+    padding: 0 8px;
+    vertical-align: top;
+  }
+  .cd-table .num {
+    color: var(--muted-foreground);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .cd-table .code {
+    position: relative;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+  }
+  .cd-table .sign {
+    display: inline-block;
+    width: 14px;
+    color: var(--muted-foreground);
+    user-select: none;
+  }
+  .cd-table .added {
+    background: color-mix(in srgb, var(--success) 12%, transparent);
+  }
+  .cd-table .removed {
+    background: color-mix(in srgb, var(--destructive) 11%, transparent);
+  }
+  .cd-table .blank {
+    background: var(--muted);
+  }
+  .cd-table .hunk td {
+    padding: 3px 10px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .cd-table .code:hover > button {
+    opacity: 1;
+  }
+  /* With no pointer to pass over a line, its button always shows: it has its own room. */
+  @media (pointer: coarse) {
+    .cd-table .code {
+      padding-left: 22px;
     }
   }
 }

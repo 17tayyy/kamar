@@ -1,11 +1,12 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { locale } from "~/i18n";
-import { Live, type LiveEvent, type Loaded } from "./live";
+import { Live, type Change, type LiveEvent, type Loaded, type Pending } from "./live";
 
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public data: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -13,7 +14,7 @@ export class ApiError extends Error {
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
-// api asks kamar for a path, or with a body, has it do something.
+// api asks kamar for a path, or sends it a body when there is one.
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = zone ? { "X-Kamar-Zone": zone } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -30,22 +31,63 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError(401, "signed out");
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error || res.statusText);
+  if (!res.ok) throw new ApiError(res.status, data.error || res.statusText, data);
   return data as T;
 }
 
-const live = new Live(api);
+const live = new Live((path) => api(path));
 
 // Paces, in milliseconds: what moves while the user looks, and what changes a few times a day.
 export const often = 2_000;
 export const seldom = 20_000;
 
-const unasked: Loaded<never> = {};
+// useLive is what a path of the API answers, kept up to date.
+export function useLive<T>(path: string, pace: number): Loaded<T> {
+  const watch = useCallback((changed: () => void) => live.watch(path, pace, changed), [path, pace]);
+  return useSyncExternalStore(watch, () => live.get(path)) as Loaded<T>;
+}
 
-// useLive is what a path of the API answers, kept up to date. Nothing is asked for while there is no path.
-export function useLive<T>(path: string | null, pace: number): Loaded<T> {
-  const watch = useCallback((changed: () => void) => (path === null ? () => {} : live.watch(path, pace, changed)), [path, pace]);
-  return useSyncExternalStore(watch, () => (path === null ? unasked : live.get(path))) as Loaded<T>;
+const nothing: Loaded = {};
+
+// useData is useLive for a path that may not be known yet.
+export function useData<T>(path: string | null, pace = often): Loaded<T> & { reload: () => void } {
+  const watch = useCallback((changed: () => void) => (path ? live.watch(path, pace, changed) : () => {}), [path, pace]);
+  const loaded = useSyncExternalStore(watch, () => (path ? live.get(path) : nothing)) as Loaded<T>;
+  return { ...loaded, reload: changed };
+}
+
+// peek is what a path last answered, without asking for it.
+export function peek(path: string): Loaded {
+  return live.get(path);
+}
+
+// watchAll keeps several paths up to date until the function it returns is called.
+export function watchAll(paths: string[], pace: number, changed: () => void): () => void {
+  const stop = paths.map((p) => live.watch(p, pace, changed));
+  return () => stop.forEach((s) => s());
+}
+
+// changed asks again for all the page shows, as after the user did something.
+export function changed() {
+  live.changed(true);
+}
+
+// apply shows what the user did before kamar takes it.
+export function apply(change: Change): Pending {
+  return live.apply(change);
+}
+
+const listeners = new Set<(e: LiveEvent) => void>();
+
+// useEvents hears kamar's events as they come.
+export function useEvents(listener: (e: LiveEvent) => void) {
+  const ref = useRef(listener);
+  ref.current = listener;
+  useEffect(() => {
+    const l = (e: LiveEvent) => ref.current(e);
+    listeners.add(l);
+    return () => void listeners.delete(l);
+  }, []);
 }
 
 let connected = true;
@@ -94,6 +136,7 @@ export function startLive() {
         if (greeted) live.changed(true);
         greeted = true;
       } else live.take(e);
+      listeners.forEach((l) => l(e));
     };
   };
   open();

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -129,10 +130,31 @@ func (s *Server) readChatLine(id string, line []byte) chat.Read {
 		if s.drafts.readers == nil {
 			s.drafts.readers = map[string]*chat.Reader{}
 		}
-		rd = &chat.Reader{}
+		// A server that starts again finds the conversations on the user's computers in the middle of their lines.
+		left, err := s.Store.LeftSubagents(id)
+		if err != nil {
+			log.Printf("conversation %s: reading its subagents: %v", id, err)
+		}
+		rd = chat.NewReader(left)
 		s.drafts.readers[id] = rd
 	}
 	return rd.Line(line)
+}
+
+// subagentsCut takes that a conversation's Claude Code is gone, and with it what it had not answered of the changes of model
+// and the subagents it had in the background, which its thread then says ended with an error.
+func (s *Server) subagentsCut(id string) {
+	s.drafts.mu.Lock()
+	delete(s.drafts.readers, id)
+	delete(s.drafts.picked, id)
+	s.drafts.mu.Unlock()
+	left, err := s.Store.LeftSubagents(id)
+	if err != nil {
+		log.Printf("conversation %s: reading its subagents: %v", id, err)
+	}
+	for _, call := range slices.Sorted(maps.Keys(left)) {
+		s.addChatEvent(id, chat.Event{Kind: chat.SubagentEnd, ToolID: call, Parent: left[call], IsError: true})
+	}
 }
 
 // openTool is a call to a tool whose result has not come yet.
@@ -153,15 +175,25 @@ type draft struct {
 	Parts []chat.Event `json:"parts"`
 }
 
+// movedTo is a copy of the draft that goes after the event seq.
+func (d draft) movedTo(seq int64) draft {
+	parts := slices.Clone(d.Parts)
+	for i := range parts {
+		parts[i].After = seq
+	}
+	return draft{After: seq, Parts: parts}
+}
+
 // addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
-// first, as Claude Code sends no whole block of what it was writing when it stops: its cost comes before its end.
+// first, as Claude Code sends no whole block of what it was writing when it stops: what it changed and its cost come before
+// its end.
 func (s *Server) addChatEvent(id string, e chat.Event) {
 	if e.At.IsZero() {
 		e.At = time.Now().UTC()
 	}
 	s.drafts.mu.Lock()
 	defer s.drafts.mu.Unlock()
-	if d := s.drafts.of[id]; d != nil && (e.Kind == chat.Notice || e.Kind == chat.Cost || e.Kind == chat.TurnEnd) {
+	if d := s.drafts.of[id]; d != nil && slices.Contains([]string{chat.Notice, chat.FilesChanged, chat.Cost, chat.TurnEnd}, e.Kind) {
 		for _, p := range d.Parts {
 			if strings.TrimSpace(p.Text) != "" {
 				s.keepChatEvent(id, chat.Event{Kind: p.Block, Text: p.Text, At: e.At})
@@ -171,8 +203,14 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 	s.keepChatEvent(id, e)
 }
 
-// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu.
+// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu. A subagent's does not
+// end what Claude was writing: the draft goes on after it, and is shown again.
 func (s *Server) keepChatEvent(id string, e chat.Event) {
+	changes := e.Changes
+	if changes != nil {
+		files := changes.WithoutDiffs()
+		e.Changes = &files
+	}
 	data, err := json.Marshal(e)
 	if err != nil {
 		return
@@ -183,16 +221,26 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 		return
 	}
 	e.Seq = seq
+	if changes != nil {
+		s.keepChanges(id, seq, *changes, e.At)
+	}
 	s.usingTool(id, e)
+	next := draft{After: seq}
+	if d := s.drafts.of[id]; d != nil && (e.Parent != "" || e.Kind == chat.SubagentEnd) {
+		next = d.movedTo(seq)
+	}
 	if e.Kind == chat.TurnEnd {
 		delete(s.drafts.of, id)
 	} else {
 		if s.drafts.of == nil {
 			s.drafts.of = map[string]*draft{}
 		}
-		s.drafts.of[id] = &draft{After: seq}
+		s.drafts.of[id] = &next
 	}
 	s.feed(id).Publish(Event{Type: "event", Data: e})
+	if len(next.Parts) > 0 {
+		s.feed(id).Publish(Event{Type: "draft", Data: next.movedTo(seq)})
+	}
 }
 
 // usingTool follows the tool a conversation's Claude Code uses now, and tells the apps when it changes, as chat: not as
@@ -300,6 +348,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	if r.Tidied {
 		s.tidyEnded(id)
 	}
+	if r.Changes != nil {
+		s.chatChanges(id, *r.Changes)
+	}
 	if r.Starts {
 		// One the user's message starts is answering already: this one Claude Code started by itself.
 		if by, err := s.Store.StartChatTurn(id); err == nil && by {
@@ -384,10 +435,7 @@ func permissionSubject(p agent.PermissionAsked) string {
 // chatEnded takes that a conversation's Claude Code ended, why, and the error it failed with: in the middle of a turn,
 // the conversation waits for the user again, and says so.
 func (s *Server) chatEnded(id, why, failure string) {
-	s.drafts.mu.Lock()
-	delete(s.drafts.readers, id)
-	delete(s.drafts.picked, id)
-	s.drafts.mu.Unlock()
+	s.subagentsCut(id)
 	if err := s.Store.SetChatRunning(id, false); err != nil {
 		return
 	}
@@ -685,7 +733,7 @@ func chatFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &room):
 		reply(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "no_room"})
-	case errors.Is(err, store.ErrNoChat):
+	case errors.Is(err, store.ErrNoChat), errors.Is(err, store.ErrNoChanges):
 		fail(w, http.StatusNotFound, err)
 	case errors.Is(err, chat.ErrNoBranch):
 		reply(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "no_branch"})
@@ -898,6 +946,18 @@ func (s *Server) chatEvents(id string, after int64, limit int) ([]chat.Event, er
 	return out, nil
 }
 
+// asksSubagents says whether the app shows what subagents write as theirs. One that does not know of them would show it as
+// said by the agent the user talks with, so it gets none of it unless it asks.
+func asksSubagents(r *http.Request) bool {
+	ok, _ := strconv.ParseBool(r.URL.Query().Get("subagents"))
+	return ok
+}
+
+// ofSubagent says the event is only for the apps that ask for what subagents write.
+func ofSubagent(e chat.Event) bool {
+	return e.Kind == chat.SubagentEnd || (e.Parent != "" && (e.Kind == chat.Text || e.Kind == chat.Thinking))
+}
+
 func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
@@ -909,6 +969,9 @@ func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	if !asksSubagents(r) {
+		events = slices.DeleteFunc(events, ofSubagent)
 	}
 	reply(w, http.StatusOK, map[string]any{"chat": s.viewChat(c), "events": events})
 }
@@ -940,6 +1003,8 @@ func (s *Server) sayChat(w http.ResponseWriter, r *http.Request) {
 // interruptChat has a conversation's Claude Code stop the turn it is in, and its queue wait, also the messages the user
 // had asked to send now.
 func (s *Server) interruptChat(w http.ResponseWriter, r *http.Request) {
+	// The turn is in the conversation before its message is written: the interruption goes after it.
+	defer s.lockChat(r.PathValue("id"))()
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
 		chatFail(w, err)
@@ -1464,6 +1529,9 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 func summarize(c store.ClaudeChat, events []chat.Event) string {
 	var b strings.Builder
 	for _, e := range events {
+		if e.Parent != "" {
+			continue
+		}
 		switch e.Kind {
 		case chat.User:
 			fmt.Fprintf(&b, "\nUser: %s\n", e.Text)
@@ -1491,8 +1559,9 @@ func summarize(c store.ClaudeChat, events []chat.Event) string {
 
 // chatStream streams a conversation's events after the seq asked for, as they happen: each event as event, the
 // fragments of what Claude writes among them, and the conversation as chat whenever it changes how it stands. In the
-// middle of an answer, what Claude wrote so far comes once as draft after the kept events, and then only the fragments
-// that follow the latest event sent: the earlier ones are in it already.
+// middle of an answer, what Claude wrote so far comes as draft after the kept events, and then only the fragments that
+// follow the latest event sent: the earlier ones are in it already. It comes again when a subagent does something
+// meanwhile. An app that does not ask for what subagents write has after count from the latest event it got.
 func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
@@ -1508,7 +1577,7 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 	events, stop := s.feed(c.ID).Subscribe()
 	var now draft
 	if d := s.drafts.of[c.ID]; d != nil {
-		now = draft{After: d.After, Parts: slices.Clone(d.Parts)}
+		now = d.movedTo(d.After)
 	}
 	s.drafts.mu.Unlock()
 	defer stop()
@@ -1529,22 +1598,29 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	last, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	whole := asksSubagents(r)
+	// shown is the latest event the app got, and last the latest there was for it, shown or not.
+	shown := last
 	for {
 		page, err := s.chatEvents(c.ID, last, 500)
 		if err != nil {
 			return
 		}
 		for _, e := range page {
+			last = e.Seq
+			if !whole && ofSubagent(e) {
+				continue
+			}
 			if !send(Event{Type: "event", Data: e}) {
 				return
 			}
-			last = e.Seq
+			shown = e.Seq
 		}
 		if len(page) < 500 {
 			break
 		}
 	}
-	if len(now.Parts) > 0 && now.After == last && !send(Event{Type: "draft", Data: now}) {
+	if len(now.Parts) > 0 && now.After == last && !send(Event{Type: "draft", Data: now.movedTo(shown)}) {
 		return
 	}
 	beat := time.NewTicker(20 * time.Second)
@@ -1554,13 +1630,29 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case e := <-events:
-			if ce, ok := e.Data.(chat.Event); ok && ce.Seq > 0 {
-				if ce.Seq <= last {
+			switch d := e.Data.(type) {
+			case chat.Event:
+				switch {
+				case d.Seq > 0 && d.Seq <= last:
+					continue
+				case d.Seq > 0:
+					last = d.Seq
+					if !whole && ofSubagent(d) {
+						continue
+					}
+					shown = d.Seq
+				case d.Kind == chat.Delta:
+					if d.After != last {
+						continue
+					}
+					d.After = shown
+					e.Data = d
+				}
+			case draft:
+				if d.After != last {
 					continue
 				}
-				last = ce.Seq
-			} else if ok && ce.Kind == chat.Delta && ce.After != last {
-				continue
+				e.Data = d.movedTo(shown)
 			}
 			if !send(e) {
 				return
@@ -1724,6 +1816,7 @@ func (s *Server) workChatEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, waiting, err := s.Store.UntakenChatStart(c.ID); err == nil && waiting {
+		s.subagentsCut(c.ID)
 		reply(w, http.StatusOK, map[string]any{})
 		return
 	}
@@ -1744,6 +1837,7 @@ func (s *Server) settleChats() {
 	}
 	for _, c := range cs {
 		_ = s.Store.SetChatRunning(c.ID, false)
+		s.subagentsCut(c.ID)
 		if c.State.InTurn() {
 			_ = s.Store.HoldChatQueue(c.ID, true)
 			s.addChatEvent(c.ID, chat.Event{Kind: chat.Notice, Code: chat.NoticeRestarted})
@@ -1781,6 +1875,7 @@ func (s *Server) checkChats(now time.Time) {
 			if s.Store.SetChatLost(c.ID) == nil {
 				s.dropFiles(c.ID)
 				_ = s.Store.DropChatCommands(c.ID)
+				s.subagentsCut(c.ID)
 				s.addChatEvent(c.ID, chat.Event{Kind: chat.Notice, Code: chat.NoticeLost, Text: c.Machine})
 				s.chatChanged(c.ID)
 			}
