@@ -351,6 +351,55 @@ func TestAConversationLeavesAnAccountThatIsNoLongerItsOwn(t *testing.T) {
 	chattest.Eventually(t, "the one whose folder has another account", func() bool { why, ok := hd.end("new"); return ok && why == EndIdle })
 }
 
+func TestAConversationThatStopsTakesWhatTheUserSaysThen(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	stopping := func(id string) {
+		t.Helper()
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine("first"))
+		chattest.Eventually(t, "its first answer", func() bool { return hd.count(id, `"type":"result"`) == 1 })
+		// As the timer leaves it, with its Claude Code yet to end.
+		h.mu.Lock()
+		h.convs[id].why = EndIdle
+		h.mu.Unlock()
+	}
+	stopping("x")
+	now.Store(other)
+	h.mu.Lock()
+	was := h.convs["x"]
+	h.mu.Unlock()
+	if err := h.Write("x", agent.UserLine("second")); err != nil {
+		t.Fatal(err)
+	}
+	was.c.Close()
+	chattest.Eventually(t, "the answer to what was said while it stopped", func() bool { return hd.count("x", `"type":"result"`) == 2 })
+	if why, ok := hd.end("x"); ok {
+		t.Errorf("it ended, %q, though the user had said something", why)
+	}
+	h.mu.Lock()
+	is := h.convs["x"]
+	h.mu.Unlock()
+	if is == was || is.config != other || is.spec.Resume == "" || is.spec.Resume != was.session {
+		t.Errorf("it runs with %q in the session %q, not with %q in %q", is.config, is.spec.Resume, other, was.session)
+	}
+
+	// One closed before it runs again stays closed.
+	stopping("y")
+	if err := h.Write("y", agent.UserLine("second")); err != nil {
+		t.Fatal(err)
+	}
+	h.Close("y")
+	if why, ok := hd.end("y"); !ok || why != EndClosed || slices.Contains(h.Running(), "y") {
+		t.Errorf("closed while it stopped: ended %q, %v, and runs %v", why, ok, h.Running())
+	}
+}
+
 func TestAConversationThatFailsSaysWhy(t *testing.T) {
 	h, hd, _ := newHost(t)
 	if err := h.Start("x", Spec{}); err != nil {

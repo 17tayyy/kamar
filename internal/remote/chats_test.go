@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
@@ -50,8 +51,11 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	os.WriteFile(filepath.Join(home, "notes.md"), []byte("x"), 0o644)
 	bin, dir := chattest.Claude(t)
 
+	account := ""
 	run := func() (stop func()) {
-		c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
+		folder := account
+		c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir(),
+			Account: func() (string, error) { return folder, nil }}, Wait: time.Second, Every: 10 * time.Millisecond}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
@@ -118,6 +122,7 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	if runs := chattest.Runs(t, dir); len(runs) != 1 {
 		t.Fatalf("claude ran %d times before the restart", len(runs))
 	}
+	account = t.TempDir()
 	stop = run()
 	call(t, url, token, "POST", "/api/chats/"+c.ID+"/messages", `{"text":"hi again"}`)
 	chattest.Eventually(t, "the turn after the restart", ended(4))
@@ -140,6 +145,28 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "do it" || !strings.Contains(path, filepath.Join("chat-files", c.ID)) {
 		t.Errorf("%s = %q, %v", path, data, err)
 	}
+}
+
+// What the server writes to a conversation that stopped here a moment before does not leave it answering for ever.
+func TestAServerThatWritesToAConversationThatStoppedHearsIt(t *testing.T) {
+	c, st, _, _, _, _ := deskWithShop(t)
+	d, err := st.Machines()
+	if err != nil || len(d) == 0 {
+		t.Fatal(d, err)
+	}
+	got, err := st.AddChat(store.ClaudeChat{Machine: "desk", Device: d[0].Device})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetChatRunning(got.ID, true)
+	if _, err := st.SetChatState(got.ID, store.ChatAnswering); err != nil {
+		t.Fatal(err)
+	}
+	c.do(store.ChatCommand{Chat: got.ID, Kind: "write", Data: agent.UserLine("hi")})
+	chattest.Eventually(t, "the server to hear it does not run", func() bool {
+		is, _ := st.GetChat(got.ID)
+		return !is.Running && is.State == store.ChatIdle
+	})
 }
 
 // deskWithShop is a server whose repository shop is a folder of the user's, and the conversations of a computer, desk,

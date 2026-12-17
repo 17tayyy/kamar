@@ -147,7 +147,10 @@ func (c *Chats) do(cmd store.ChatCommand) {
 		}
 		c.say("conversation " + cmd.Chat + " runs here")
 	case "write":
-		_ = c.Host.Write(cmd.Chat, cmd.Data)
+		if err := c.Host.Write(cmd.Chat, cmd.Data); err != nil {
+			c.say("conversation " + cmd.Chat + ": giving Claude Code what the server wrote: " + err.Error())
+			c.notHere(cmd.Chat, err)
+		}
 	case "say":
 		var m chat.Message
 		if err := json.Unmarshal(cmd.Data, &m); err != nil {
@@ -156,6 +159,7 @@ func (c *Chats) do(cmd store.ChatCommand) {
 		}
 		if err := c.Host.Say(cmd.Chat, m); err != nil {
 			c.say("conversation " + cmd.Chat + ": giving Claude Code the files attached: " + err.Error())
+			c.notHere(cmd.Chat, err)
 		}
 	case "close", "tidy":
 		var in struct {
@@ -171,6 +175,14 @@ func (c *Chats) do(cmd store.ChatCommand) {
 				c.say("removing the worktree of conversation " + cmd.Chat + ": " + err.Error())
 			}
 		}()
+	}
+}
+
+// notHere has the server hear again that a conversation it wrote to does not run here, so that what the user said to it
+// does not wait for an answer for ever.
+func (c *Chats) notHere(id string, err error) {
+	if errors.Is(err, chat.ErrNotRunning) {
+		c.out.add(sent{id: id, end: &ended{why: chat.EndIdle}})
 	}
 }
 
