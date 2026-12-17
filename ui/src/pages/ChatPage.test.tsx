@@ -91,6 +91,18 @@ test("a conversation that is not in the list is asked for", async () => {
   expect(asked).toHaveLength(1);
 });
 
+test("a new conversation keeps its page, and what is in it, once the list has it", async () => {
+  await show("archived", list);
+  await say(event({ kind: "user", text: "Hello" }), state({ id: "archived", state: "idle" }));
+  const page = box.querySelector('[data-slot="thread"]');
+  expect(page?.textContent).toContain("Hello");
+  await show("archived", { data: [...list.data, chat("archived", "Name the release")] });
+  expect(box.querySelector('[data-slot="thread"]')).toBe(page);
+  await show("archived", list);
+  expect(box.querySelector('[data-slot="thread"]')).toBe(page);
+  expect(Stream.open).toHaveLength(1);
+});
+
 test("one that does not exist has no page, and one that fails says why", async () => {
   await show("gone", list);
   expect(box.textContent).toContain(t("page.notFound"));

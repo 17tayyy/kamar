@@ -17,8 +17,9 @@ export function modelName(model: string): string {
 
 const effortName = (effort: string) => (efforts.includes(effort as Effort) ? t(`effort.${effort as Effort}`) : effort);
 
-// ModelPicker chooses the model and the effort Claude goes on with. Empty ones are Claude Code's own.
-export function ModelPicker({ model, effort, onPick }: { model: string; effort: string; onPick: (picked: { model: string; effort: string }) => void }) {
+// ModelPicker chooses the model and the effort Claude goes on with, and says the one that changes. Empty ones are Claude
+// Code's own.
+export function ModelPicker({ model, effort, onPick }: { model: string; effort: string; onPick: (picked: { model: string } | { effort: string }) => void }) {
   const family = models.find((m) => m === model || model.startsWith(`claude-${m}-`)) || model;
   return (
     <Menu>
@@ -30,7 +31,8 @@ export function ModelPicker({ model, effort, onPick }: { model: string; effort: 
       <MenuPopup>
         <MenuGroup>
           <MenuGroupLabel>{t("model.title")}</MenuGroupLabel>
-          <MenuRadioGroup onValueChange={(next: string) => onPick({ model: next, effort })} value={family}>
+          <MenuRadioGroup onValueChange={(next: string) => onPick({ model: next })} value={family}>
+            <MenuRadioItem value="">{t("model.default")}</MenuRadioItem>
             {models.map((m) => (
               <MenuRadioItem key={m} value={m}>
                 {modelName(m === family && model ? model : m)}
@@ -40,7 +42,8 @@ export function ModelPicker({ model, effort, onPick }: { model: string; effort: 
         </MenuGroup>
         <MenuGroup>
           <MenuGroupLabel>{t("effort.title")}</MenuGroupLabel>
-          <MenuRadioGroup onValueChange={(next: string) => onPick({ model, effort: next })} value={effort}>
+          <MenuRadioGroup onValueChange={(next: string) => onPick({ effort: next })} value={effort}>
+            <MenuRadioItem value="">{t("effort.default")}</MenuRadioItem>
             {efforts.map((e) => (
               <MenuRadioItem key={e} value={e}>
                 {effortName(e)}

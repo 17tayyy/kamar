@@ -7,7 +7,8 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 window.addEventListener("popstate", notify);
 
-function path(): string {
+// path is the page the app is at.
+export function path(): string {
   const p = location.pathname;
   return (p === base || p.startsWith(base + "/") ? p.slice(base.length) : p) || "/";
 }

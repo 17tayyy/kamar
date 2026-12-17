@@ -26,17 +26,16 @@ import { Message, NotFound } from "./Message";
 // latest ones and none that was archived, so kamar is asked for one that is not there.
 export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
   const listed = chats.data?.find((c) => encodeURIComponent(c.id) === id);
-  if (listed) return <Conversation chat={listed} id={id} key={id} />;
-  if (!chats.data && !chats.error) return <Loading />;
-  return <Unlisted id={id} key={id} />;
-}
-
-function Unlisted({ id }: { id: string }) {
+  const ask = !listed && !!(chats.data || chats.error);
   // No event of the conversation is after this one, and the page shows none yet.
-  const { data, error, status } = useLive<{ chat: Chat }>(`/chats/${id}?after=${Number.MAX_SAFE_INTEGER}`, seldom);
-  if (status === 404) return <NotFound />;
-  if (data) return <Conversation chat={data.chat} id={id} />;
-  if (error) return <Message icon={MessageCircleWarning} text={error} title={t("chat.failed")} />;
+  const alone = useLive<{ chat: Chat }>(ask ? `/chats/${id}?after=${Number.MAX_SAFE_INTEGER}` : null, seldom);
+  // The page of a conversation stays as it is when the list takes it in, as with a new one, or leaves it out.
+  const seen = useRef<{ id: string; chat: Chat }>(undefined);
+  const chat = listed || alone.data?.chat || (seen.current?.id === id ? seen.current.chat : undefined);
+  if (chat) seen.current = { id, chat };
+  if (ask && alone.status === 404) return <NotFound />;
+  if (chat) return <Conversation chat={chat} id={id} key={id} />;
+  if (alone.error) return <Message icon={MessageCircleWarning} text={alone.error} title={t("chat.failed")} />;
   return <Loading />;
 }
 
@@ -92,19 +91,20 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
     [thread.rows],
   );
 
-  const ask = async (path: string, body: unknown = {}, says: "chat.notDone" | "chat.notSent" = "chat.notDone"): Promise<boolean> => {
+  const ask = async (path: string, body: unknown = {}) => {
     setFailed("");
     try {
       await api(`/chats/${id}/${path}`, body);
-      return true;
     } catch (e) {
-      setFailed(t(says, { why: (e as Error).message }));
-      return false;
+      setFailed(t("chat.notDone", { why: (e as Error).message }));
     }
   };
-  const send = (text: string, files: Sending[]) => {
+  const send = async (text: string, files: Sending[]) => {
     bottom.go();
-    return ask("messages", { text, files }, "chat.notSent");
+    setFailed("");
+    await api(`/chats/${id}/messages`, { text, files }).catch((e: Error) => {
+      throw new Error(t("chat.notSent", { why: e.message }));
+    });
   };
   const goOnHere = () =>
     api<Chat>(`/chats/${id}/continue`, {}).then(

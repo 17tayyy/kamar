@@ -34,8 +34,3 @@ export function detectTrigger(text: string, caret: number): Trigger | null {
   if (word.startsWith("@") && !word.includes("@", 1) && !namesLines.test(word.slice(1))) return found("mention");
   return null;
 }
-
-// startsPrompt says nothing is written before the trigger: sending trims the message, so spaces do not count.
-export function startsPrompt(text: string, trigger: Pick<Trigger, "start">): boolean {
-  return text.slice(0, trigger.start).trim() === "";
-}

@@ -8,11 +8,10 @@ export interface Open {
   draft: Draft | null;
   // read says the events kept before the page opened came.
   read: boolean;
-  gone?: boolean;
   off?: boolean;
 }
 
-export type Told = { type: "chat"; data: OpenChat } | { type: "event"; data: ChatEvent } | { type: "draft"; data: Draft } | { type: "read" | "gone" | "off" | "on" };
+export type Told = { type: "chat"; data: OpenChat } | { type: "event"; data: ChatEvent } | { type: "draft"; data: Draft } | { type: "read" | "off" | "on" };
 
 export const nothing: Open = { events: [], draft: null, read: false };
 
@@ -27,8 +26,6 @@ export function tell(s: Open, e: Told): Open {
       return { ...s, draft: e.data };
     case "read":
       return s.read ? s : { ...s, read: true };
-    case "gone":
-      return { ...s, gone: true };
     case "off":
       return s.off ? s : { ...s, off: true };
     case "on":

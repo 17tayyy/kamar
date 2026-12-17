@@ -1,6 +1,7 @@
-import { ChevronDown, FolderGit2, GitBranch } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronDown, FileText, FolderGit2, GitBranch, LoaderCircle } from "lucide-react";
+import { useRef } from "react";
 import type { Command } from "~/chat/commands";
+import { useBox, type Going } from "~/chat/outbox";
 import type { Sending } from "~/chat/types";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DropArea } from "~/components/chat/DropArea";
@@ -13,7 +14,7 @@ import type { Chat, Repo } from "~/data/types";
 import { t } from "~/i18n";
 import { newChatKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
-import { navigate } from "~/router";
+import { navigate, path } from "~/router";
 
 export interface Choice {
   repo: string;
@@ -35,6 +36,8 @@ export function choiceOf(kept: string, repos: Repo[]): Choice {
   return { repo, worktree: was?.worktree === true, model: text(was?.model), effort: text(was?.effort) };
 }
 
+const newDraft = "new";
+
 // isFolder says a repository is a folder on the computer: only there may a conversation work without a worktree.
 const isFolder = (source: string) => /^(\/|[A-Za-z]:[\\/])/.test(source);
 
@@ -43,35 +46,27 @@ export function NewChat({ repos }: { repos: Repo[] }) {
   const choice = choiceOf(useStored(newChatKey), repos);
   const choose = (change: Partial<Choice>) => store(newChatKey, JSON.stringify({ ...choice, ...change }));
   const composer = useRef<ComposerHandle>(null);
-  const [failed, setFailed] = useState("");
+  const { going } = useBox(newDraft);
   const { data: commands } = useLive<Command[]>("/chats/commands?repo=" + encodeURIComponent(choice.repo), seldom);
   const always = !!choice.repo && !isFolder(choice.repo);
   const worktree = !!choice.repo && (always || choice.worktree);
 
   const start = async (text: string, files: Sending[]) => {
-    setFailed("");
-    try {
-      const chat = await api<Chat>("/chats", { repo: choice.repo, worktree, model: choice.model, effort: choice.effort, text, files });
-      navigate("/chat/" + encodeURIComponent(chat.id));
-      return true;
-    } catch (e) {
-      setFailed(t("new.failed", { why: (e as Error).message }));
-      return false;
-    }
+    const chat = await api<Chat>("/chats", { repo: choice.repo, worktree, model: choice.model, effort: choice.effort, text, files }).catch((e: Error) => {
+      throw new Error(t("new.failed", { why: e.message }));
+    });
+    // The user may have gone elsewhere while it started, and finds it in the sidebar.
+    if (path() === "/chat") navigate("/chat/" + encodeURIComponent(chat.id));
   };
 
+  if (going) return <Starting clones={always} going={going} />;
   return (
     <DropArea className="flex min-h-0 flex-1 flex-col justify-center" onFiles={(files) => composer.current?.attach(files)}>
       <div className="mx-auto w-full max-w-3xl px-5 pb-[12vh] max-md:px-3">
         <h1 className="mb-5 text-center font-semibold text-xl">{t("new.title")}</h1>
-        {failed && (
-          <p className="pb-2 text-destructive-foreground text-xs" role="alert">
-            {failed}
-          </p>
-        )}
         <Composer
           commands={commands || []}
-          draft="new"
+          draft={newDraft}
           history={[]}
           onSend={start}
           placeholder={t("chat.placeholder")}
@@ -118,5 +113,26 @@ export function NewChat({ repos }: { repos: Repo[] }) {
         />
       </div>
     </DropArea>
+  );
+}
+
+// Starting is the first message of a conversation while kamar starts it.
+function Starting({ going, clones }: { going: Going; clones: boolean }) {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-5 py-6 max-md:px-3" data-slot="starting">
+      <div className="flex flex-col items-end gap-1.5 opacity-70">
+        {going.files.map((f) => (
+          <span className="flex h-8 max-w-full items-center gap-2 rounded-lg border px-2.5 text-xs" key={f.id}>
+            <FileText className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate">{f.name}</span>
+          </span>
+        ))}
+        {going.text && <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-sm leading-6">{going.text}</p>}
+      </div>
+      <p className="flex items-center gap-2 text-muted-foreground text-sm" role="status">
+        <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" />
+        {t(clones ? "new.startingClone" : "new.starting")}
+      </p>
+    </div>
   );
 }

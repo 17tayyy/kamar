@@ -40,10 +40,12 @@ const live = new Live(api);
 export const often = 2_000;
 export const seldom = 20_000;
 
-// useLive is what a path of the API answers, kept up to date.
-export function useLive<T>(path: string, pace: number): Loaded<T> {
-  const watch = useCallback((changed: () => void) => live.watch(path, pace, changed), [path, pace]);
-  return useSyncExternalStore(watch, () => live.get(path)) as Loaded<T>;
+const unasked: Loaded<never> = {};
+
+// useLive is what a path of the API answers, kept up to date. Nothing is asked for while there is no path.
+export function useLive<T>(path: string | null, pace: number): Loaded<T> {
+  const watch = useCallback((changed: () => void) => (path === null ? () => {} : live.watch(path, pace, changed)), [path, pace]);
+  return useSyncExternalStore(watch, () => (path === null ? unasked : live.get(path))) as Loaded<T>;
 }
 
 let connected = true;

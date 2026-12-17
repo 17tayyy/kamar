@@ -6,13 +6,13 @@ import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/tooltip";
 import { searchCommands, type Command } from "~/chat/commands";
 import { extensions, menuAt, paragraphs, written, type Menu } from "~/chat/editor";
-import { attach, sizeText, type Attached } from "~/chat/files";
+import { attach, sizeText } from "~/chat/files";
 import { step, type Entry, type Position } from "~/chat/history";
 import { withMentions, type MentionKind } from "~/chat/mention";
+import { boxOf, change, send as sendFrom, useBox, write, writtenIn } from "~/chat/outbox";
 import type { Sending } from "~/chat/types";
 import { useMentions, type Found } from "~/chat/useMentions";
 import { t } from "~/i18n";
-import { store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 
 export interface ComposerHandle {
@@ -26,8 +26,8 @@ type Option = { key: string; icon: typeof FileText; title: string; sub: string; 
 
 // Composer is the box to write to Claude. Enter sends and Shift+Enter starts a line; @ and # point at something of
 // kamar's, / calls a command or a skill, the arrows bring back what was said before, and files come pasted, dropped or
-// chosen. What is not sent yet stays on this device under draft. onSend says whether the message went, and the box
-// keeps it when it did not.
+// chosen. What did not get to kamar yet stays on this device under draft. onSend fails with what to tell the user when
+// the message did not go, and the box has it again.
 export function Composer({
   draft,
   placeholder,
@@ -45,18 +45,15 @@ export function Composer({
   history: Entry[];
   running?: boolean;
   tools?: ReactNode;
-  onSend: (text: string, files: Sending[]) => Promise<boolean>;
+  onSend: (text: string, files: Sending[]) => Promise<void>;
   onStop?: () => void;
   ref?: Ref<ComposerHandle>;
 }) {
-  const key = "kamar.draft." + draft;
-  const kept = useStored(key);
-  const [files, setFiles] = useState<Attached[]>([]);
+  const { files, going, failed } = useBox(draft);
   const [left, setLeft] = useState<string[]>([]);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [chosen, setChosen] = useState(0);
-  const [empty, setEmpty] = useState(!kept);
-  const [sending, setSending] = useState(false);
+  const [empty, setEmpty] = useState(() => !writtenIn(draft).length);
   const [position, setPosition] = useState<Position | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const hint = useRef(placeholder);
@@ -79,7 +76,7 @@ export function Composer({
   const add = async (list: File[]) => {
     if (!list.length) return;
     const got = await attach(list, files);
-    setFiles((now) => [...now, ...got.added]);
+    change(draft, { files: [...boxOf(draft).files, ...got.added] });
     setLeft(got.left);
   };
 
@@ -88,7 +85,7 @@ export function Composer({
 
   const editor = useEditor({
     extensions: extensions(() => hint.current),
-    content: kept ? readDraft(kept) : "",
+    content: { type: "doc", content: writtenIn(draft) },
     autofocus: window.matchMedia?.("(pointer: fine)").matches ? "end" : false,
     editorProps: {
       attributes: {
@@ -121,7 +118,7 @@ export function Composer({
     onUpdate: ({ editor }) => {
       const none = editor.isEmpty;
       setEmpty(none);
-      store(key, none ? "" : JSON.stringify(editor.getJSON()));
+      write(draft, none ? [] : editor.getJSON().content || []);
     },
   });
 
@@ -145,26 +142,24 @@ export function Composer({
       .run();
   };
 
-  const send = async () => {
+  const send = () => {
     const said = written(editor.state.doc);
-    if (sending || (!said.text.trim() && !files.length)) return;
-    const was = { doc: editor.getJSON(), files };
-    setSending(true);
+    const text = said.text.trim();
+    if (going || (!text && !files.length)) return;
+    const content = editor.isEmpty ? [] : editor.getJSON().content || [];
+    const sent = files.map(({ name, type, data }) => ({ name, type, data }));
+    void sendFrom(draft, { text, files, content }, () => onSend(withMentions(text, said.mentions), sent));
     editor.commands.clearContent(true);
-    setFiles([]);
     setLeft([]);
     setPosition(null);
-    const went = await onSend(
-      withMentions(said.text.trim(), said.mentions),
-      was.files.map(({ name, type, data }) => ({ name, type, data })),
-    );
-    setSending(false);
-    if (went) return;
-    // What was written in the meantime stays after the message that did not go.
-    const since = editor.isEmpty ? [] : editor.getJSON().content || [];
-    editor.commands.setContent({ type: "doc", content: [...(was.doc.content || []), ...since] }, { emitUpdate: true });
-    setFiles((f) => [...was.files, ...f]);
   };
+
+  // The message that did not go is back in the box.
+  const was = useRef(going);
+  useEffect(() => {
+    if (was.current && !going && failed) editor.commands.setContent({ type: "doc", content: writtenIn(draft) }, { emitUpdate: true });
+    was.current = going;
+  }, [going, failed, editor, draft]);
 
   const recall = (direction: "back" | "forward"): boolean => {
     const to = step(direction, history, position, written(editor.state.doc).text);
@@ -204,7 +199,7 @@ export function Composer({
       }
       // A soft keyboard's Enter starts a line: there is a button to send.
       if (e.key === "Enter" && !e.shiftKey && !e.altKey && (e.metaKey || e.ctrlKey || !window.matchMedia?.("(pointer: coarse)").matches)) {
-        void send();
+        send();
         return true;
       }
       if (e.key === "ArrowUp" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) return recall("back");
@@ -216,6 +211,11 @@ export function Composer({
   const nothing = empty && !files.length;
   return (
     <div className="relative">
+      {failed && (
+        <p className="pb-2 text-destructive-foreground text-xs" role="alert">
+          {failed}
+        </p>
+      )}
       {menu && options.length > 0 && <ComposerMenu chosen={Math.min(chosen, options.length - 1)} onPick={pick} options={options} />}
       <div className="rounded-2xl border border-input bg-card shadow-xs/5 transition-colors focus-within:border-ring" data-slot="composer">
         {(files.length > 0 || left.length > 0) && (
@@ -225,7 +225,12 @@ export function Composer({
                 {f.preview ? <img alt="" className="size-6 rounded object-cover" src={f.preview} /> : <FileText className="ms-1 size-4 shrink-0 text-muted-foreground" />}
                 <span className="min-w-0 truncate">{f.name}</span>
                 <span className="shrink-0 text-muted-foreground">{sizeText(f.size)}</span>
-                <Button aria-label={t("chat.detach", { name: f.name })} onClick={() => setFiles((all) => all.filter((x) => x.id !== f.id))} size="icon-xs" variant="ghost-muted">
+                <Button
+                  aria-label={t("chat.detach", { name: f.name })}
+                  onClick={() => change(draft, { files: files.filter((x) => x.id !== f.id) })}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                >
                   <X />
                 </Button>
               </span>
@@ -264,7 +269,7 @@ export function Composer({
           )}
           {(!running || !nothing) && (
             <Hint label={running ? t("chat.queueIt") : t("chat.send")}>
-              <Button aria-label={running ? t("chat.queueIt") : t("chat.send")} className="rounded-full" disabled={nothing || sending} onClick={send} size="icon-sm">
+              <Button aria-label={running ? t("chat.queueIt") : t("chat.send")} className="rounded-full" disabled={nothing || !!going} onClick={send} size="icon-sm">
                 <ArrowUp />
               </Button>
             </Hint>
@@ -273,14 +278,6 @@ export function Composer({
       </div>
     </div>
   );
-}
-
-function readDraft(kept: string) {
-  try {
-    return JSON.parse(kept);
-  } catch {
-    return "";
-  }
 }
 
 // ComposerMenu is what the trigger offers, over the box. The keyboard stays in the box.

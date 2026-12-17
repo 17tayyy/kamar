@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { t } from "~/i18n";
 import { newChatKey, store } from "~/lib/stored";
+import { navigate } from "~/router";
 import { choiceOf, NewChat } from "./NewChat";
 
 const repos = [
@@ -21,6 +22,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   told.length = 0;
   localStorage.clear();
+  navigate("/chat");
   localStorage.setItem("kamar.draft.new", JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Fix the cart" }] }] }));
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (init?.method !== "POST") return Response.json([]);
@@ -47,6 +49,31 @@ test("a conversation starts where the user chose, with the model and the effort,
   await click(t("chat.send"));
   expect(told).toEqual([{ url: "/api/chats", body: { repo: "/src/demo", worktree: true, model: "opus", effort: "high", text: "Fix the cart", files: [] } }]);
   expect(location.pathname).toMatch(/\/chat\/c1$/);
+});
+
+test("while it starts the page shows the message, and what did not go is back also after a visit elsewhere", async () => {
+  let answer = (_: Response) => {};
+  vi.stubGlobal("fetch", async (_: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((done) => (answer = done)) : Response.json([])));
+  const written = () => box.querySelector(".tiptap")?.textContent;
+  await act(async () => root.render(<NewChat repos={repos} />));
+  await click(t("chat.send"));
+  expect(box.querySelector('[data-slot="starting"]')?.textContent).toContain("Fix the cart");
+  expect(box.querySelector('[role="status"]')?.textContent).toBe(t("new.starting"));
+  expect(localStorage.getItem("kamar.draft.new")).toContain("Fix the cart");
+  await act(async () => root.render(null));
+  await act(async () => answer(Response.json({ error: "no room" }, { status: 409 })));
+  await act(async () => root.render(<NewChat repos={repos} />));
+  expect(written()).toBe("Fix the cart");
+  expect(box.querySelector('[role="alert"]')?.textContent).toBe(t("new.failed", { why: "no room" }));
+
+  await click(t("chat.send"));
+  await act(async () => {
+    root.render(null);
+    navigate("/pulls");
+  });
+  await act(async () => answer(Response.json({ id: "c2" }, { status: 201 })));
+  expect(location.pathname).toMatch(/\/pulls$/);
+  expect(localStorage.getItem("kamar.draft.new")).toBeNull();
 });
 
 test("a repository that is no folder always has a worktree, and no repository has none", async () => {

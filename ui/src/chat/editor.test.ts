@@ -41,15 +41,15 @@ describe("menuAt", () => {
       { type: "text", text: " and @car" },
     ]);
     const menu = menuAt(editor)!;
-    expect(menu).toMatchObject({ kind: "mention", query: "car", first: false });
+    expect(menu).toMatchObject({ kind: "mention", query: "car" });
     expect(editor.state.doc.textBetween(menu.from, menu.to)).toBe("@car");
   });
 
-  it("says when a command starts the message", () => {
+  it("finds a command at the start of the message and after a word", () => {
     box("\n/com").commands.focus("end");
-    expect(menuAt(editor)).toMatchObject({ kind: "slash", query: "com", first: true });
+    expect(menuAt(editor)).toMatchObject({ kind: "slash", query: "com" });
     box("Use /com").commands.focus("end");
-    expect(menuAt(editor)).toMatchObject({ kind: "slash", first: false });
+    expect(menuAt(editor)).toMatchObject({ kind: "slash", query: "com" });
   });
 
   it("opens none with text selected", () => {

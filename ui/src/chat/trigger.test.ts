@@ -1,6 +1,6 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import { describe, expect, it } from "vitest";
-import { detectTrigger, startsPrompt } from "./trigger";
+import { detectTrigger } from "./trigger";
 
 const at = (text: string) => detectTrigger(text, text.length);
 
@@ -34,11 +34,4 @@ describe("detectTrigger", () => {
     "opens nothing for %j",
     (text) => expect(at(text)).toBeNull(),
   );
-});
-
-describe("startsPrompt", () => {
-  it("does not count the spaces before the trigger", () => {
-    expect(startsPrompt("  \n/compact", { start: 3 })).toBe(true);
-    expect(startsPrompt("Use /review", { start: 4 })).toBe(false);
-  });
 });

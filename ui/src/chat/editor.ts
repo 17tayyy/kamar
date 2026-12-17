@@ -8,7 +8,7 @@ import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { Plugin } from "@tiptap/pm/state";
 import type { Node as Doc } from "@tiptap/pm/model";
 import { mentionName, type Mention } from "./mention";
-import { detectTrigger, startsPrompt, type Trigger } from "./trigger";
+import { detectTrigger, type Trigger } from "./trigger";
 import { groupUndo, undoPause, type ChangeKind } from "./undo";
 
 // The box is plain text in paragraphs, as it goes to Claude, with each mention as one piece of it.
@@ -77,10 +77,9 @@ export function paragraphs(text: string, mentions: Mention[] = []) {
 }
 
 export interface Menu extends Trigger {
-  // from and to are where the trigger is in the document, and first says the message starts with it.
+  // from and to are where the trigger is in the document.
   from: number;
   to: number;
-  first: boolean;
 }
 
 // menuAt is the menu the caret opens, with none while some text is selected.
@@ -92,6 +91,5 @@ export function menuAt(editor: Editor): Menu | null {
   const trigger = detectTrigger(line, $from.parentOffset);
   if (!trigger) return null;
   const block = $from.start();
-  const before = editor.state.doc.textBetween(0, block + trigger.start, "\n", "\ufffc");
-  return { ...trigger, from: block + trigger.start, to: block + trigger.end, first: startsPrompt(before, { start: before.length }) };
+  return { ...trigger, from: block + trigger.start, to: block + trigger.end };
 }

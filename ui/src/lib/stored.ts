@@ -6,7 +6,8 @@ const unsaved = new Map<string, string>();
 
 window.addEventListener("storage", () => listeners.forEach((l) => l()));
 
-function read(key: string): string {
+// stored is what this device remembers under key, empty when nothing.
+export function stored(key: string): string {
   const kept = unsaved.get(key);
   if (kept !== undefined) return kept;
   try {
@@ -34,7 +35,7 @@ export function useStored(key: string): string {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => read(key),
+    () => stored(key),
   );
 }
 

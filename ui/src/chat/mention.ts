@@ -108,29 +108,6 @@ export function splitMentions(text: string): {
   return { text: end.slice(0, start).trimEnd(), mentions };
 }
 
-// mentionQuery is the mention being written where the caret is: from an @ at the start of the text or after a space,
-// up to the caret, on one line; null when there is none.
-export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
-  const before = text.slice(0, caret);
-  const at = before.lastIndexOf("@");
-  if (at < 0) return null;
-  if (at > 0 && !/\s/.test(before[at - 1])) return null;
-  const query = before.slice(at + 1);
-  if (query.length > 48 || /[\n@]/.test(query) || /\s\s/.test(query) || /^\s/.test(query)) return null;
-  return { start: at, query };
-}
-
-// pickMention puts the mention chosen in place of what was written for it, as a short @name, and says where the caret
-// goes after it.
-export function pickMention(text: string, q: { start: number; query: string }, m: Mention): { text: string; caret: number } {
-  const name = "@" + mentionName(m) + " ";
-  const after = text.slice(q.start + 1 + q.query.length).replace(/^ /, "");
-  return {
-    text: text.slice(0, q.start) + name + after,
-    caret: q.start + name.length,
-  };
-}
-
 // mentionName is the short name a mention takes in the text: the pull request's number, the release's tag, the
 // note's name, and a task's first words.
 export function mentionName(m: Mention): string {
