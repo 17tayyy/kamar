@@ -424,3 +424,24 @@ test("a task any computer may run is not shown as a computer's", async () => {
   await show(<pages.TasksPage />);
   expect(document.querySelector('[title="Runs on: Any computer"]')).not.toBeNull();
 });
+
+test("the list of where a new task runs is drawn out of the dialog, whose blur would misplace it, and picks", async () => {
+  const { MachinePicker } = await import("~/components/work/MachinePicker");
+  answers = (path) => (path === "/machines" ? [{ name: "desk", slots: 1, online: true, running: 0, waiting: 0 }] : []);
+  const picked: string[] = [];
+  await show(
+    <div role="dialog">
+      <MachinePicker value="" onChange={(m) => picked.push(m)} />
+    </div>,
+  );
+  const button = document.querySelector<HTMLElement>('[aria-haspopup="listbox"]')!;
+  await act(async () => button.click());
+  const any = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent!.startsWith("Any computer"))!;
+  expect(any.closest('[role="dialog"]')).toBeNull();
+  await act(async () => {
+    any.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    any.click();
+  });
+  expect(picked).toEqual(["any"]);
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+});

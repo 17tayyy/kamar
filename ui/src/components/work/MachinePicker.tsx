@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Cloud, Monitor, Shuffle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useData } from "~/data/api";
 import type { Machine, Place } from "~/data/work";
 import { ago } from "~/work/format";
@@ -100,8 +101,10 @@ export function MachinePicker({ value, onChange, align = "left", repo }: { value
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<React.CSSProperties>({});
   const ref = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const within = (e: Event) => e.target instanceof Node && (!!ref.current?.contains(e.target) || !!list.current?.contains(e.target));
   // The list floats over the page, so that a dialog or a scrolling box does not cut it, below the button when it
-  // fits there and above it when not.
+  // fits there and above it when not. It is drawn out of the dialog, whose blur would place it from the dialog's corner.
   const place = () => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
@@ -112,17 +115,14 @@ export function MachinePicker({ value, onChange, align = "left", repo }: { value
   };
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: MouseEvent) => !within(e) && setOpen(false);
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       // Escape closes the list, not the dialog it is in.
       e.stopPropagation();
       setOpen(false);
     };
-    const shut = (e: Event) => {
-      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
-      setOpen(false);
-    };
+    const shut = (e: Event) => !within(e) && setOpen(false);
     document.addEventListener("mousedown", away);
     window.addEventListener("keydown", esc, true);
     window.addEventListener("resize", shut);
@@ -154,18 +154,20 @@ export function MachinePicker({ value, onChange, align = "left", repo }: { value
         )}
         <ChevronDown size={13} className="text-muted-foreground" />
       </button>
-      {open && (
-        <div className="fixed z-[200] flex flex-col max-h-[min(420px,_70vh)] overflow-y-auto p-1 rounded-lg bg-popover shadow-lg border" role="listbox" style={at}>
-          <MachineOptions
-            value={value}
-            repo={repo}
-            onPick={(name) => {
-              onChange(name);
-              setOpen(false);
-            }}
-          />
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div className="fixed z-[200] flex flex-col max-h-[min(420px,_70vh)] overflow-y-auto p-1 rounded-lg bg-popover shadow-lg border" role="listbox" style={at} ref={list}>
+            <MachineOptions
+              value={value}
+              repo={repo}
+              onPick={(name) => {
+                onChange(name);
+                setOpen(false);
+              }}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
