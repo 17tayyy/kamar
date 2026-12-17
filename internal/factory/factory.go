@@ -544,7 +544,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	var lastInbox bool
 	var reviewed *Review
 	before, answered, cut := 0, false, false
-	// again is what the user said to go on with a task that starts again once Claude Code runs.
+	// again is what the user said to go on with a task that starts again: once Claude Code runs, or after its computer
+	// went off before it said how it went.
 	var again string
 	// movedNote is what the agent of a task that goes on on another computer is told besides the task.
 	var movedNote string
@@ -653,6 +654,15 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			if on != nil {
 				on(e)
+			}
+		}
+	}
+	if t.Prior == nil {
+		// One that ran before and never said how it went starts as a new one would, without what it left here.
+		again, t.Reply = strings.TrimSpace(t.Reply), ""
+		if _, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID)); serr == nil || again != "" {
+			if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
+				return r, err
 			}
 		}
 	}

@@ -14,9 +14,10 @@ import (
 const MovedOn = "Kamar: the user moved this task to another computer while you worked"
 
 // startsHere says whether a task that ran before starts on this computer with a new agent: another one has its worktree
-// and its session, or it was stopped to be moved, and back, before its agent left a session to go on in.
+// and its session, its worktree is gone, or it was stopped to be moved, and back, before its agent left a session to go
+// on in.
 func (t Task) startsHere() bool {
-	return t.Prior != nil && (t.Moved || strings.HasPrefix(t.Reply, MovedOn) && !hasSession(t.Prior.Rounds))
+	return t.Prior != nil && (t.Moved || t.Prior.Lost != "" || strings.HasPrefix(t.Reply, MovedOn) && !hasSession(t.Prior.Rounds))
 }
 
 // startHere is the report of a task another computer ran, ready for a new agent to go on with it here: in a worktree on
@@ -61,7 +62,11 @@ func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, pu
 // has the work so far, what the agent before said last or asked, and what it goes on with.
 func movedPrompt(prior Report, w repo.Worktree, reply string, published bool) string {
 	var b strings.Builder
-	b.WriteString("\n\nThis task ran before on another computer, with another agent, and goes on here with you. ")
+	if prior.Lost != "" {
+		b.WriteString("\n\nThis task ran before, with another agent, in a worktree that is gone, and goes on here with you. ")
+	} else {
+		b.WriteString("\n\nThis task ran before on another computer, with another agent, and goes on here with you. ")
+	}
 	if published {
 		b.WriteString("Its branch, " + w.Branch + ", is the one you are on, with every commit that was published: read what it did with git log " +
 			w.Base + "..HEAD and git diff " + w.Base + "...HEAD, and go on from there without redoing it.")

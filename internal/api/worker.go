@@ -255,7 +255,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		out.Settings = &ms
 	}
 	if in.Ready && len(in.Running) == 0 {
-		out.Ready = s.ReadyRepos(r.Context(), true)
+		if out.Ready, err = s.ReadyRepos(r.Context(), in.Machine, true); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
@@ -436,16 +439,20 @@ func (s *Server) workChecked(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
-// ReadyRepos are the repositories kamar's computers keep a worktree ready for, those with a setup that do not turn it
-// off, with what readying one takes: their secrets and, with token, as a computer of the user's needs, the GitHub
-// token to fetch each with.
-func (s *Server) ReadyRepos(ctx context.Context, token bool) []factory.ReadyRepo {
+// ReadyRepos are the repositories the computer called machine, or kamar's server as store.ServerMachine, keeps a
+// worktree ready for: those whose tasks it takes, with a setup, that do not turn it off. Each comes with what readying
+// one takes: its secrets and, with token, as a computer of the user's needs, the GitHub token to fetch it with.
+func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]factory.ReadyRepo, error) {
 	out := []factory.ReadyRepo{}
 	if s.Config == nil {
-		return out
+		return out, nil
+	}
+	takes, err := s.Store.TakenBy(machine)
+	if err != nil {
+		return nil, err
 	}
 	for _, rp := range s.Config.Get().Repos {
-		if !rp.KeepsReady() {
+		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
 		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
@@ -454,7 +461,7 @@ func (s *Server) ReadyRepos(ctx context.Context, token bool) []factory.ReadyRepo
 		}
 		out = append(out, rr)
 	}
-	return out
+	return out, nil
 }
 
 // claimed is a task as a computer gets it, with what pushing its branch and opening its pull request take: the GitHub

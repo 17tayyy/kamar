@@ -192,25 +192,29 @@ func (s *Store) SetMachineOrder(names []string) error {
 // ErrNotTaken marks a computer that does not take the tasks of a repository.
 var ErrNotTaken = errors.New("does not take the tasks of this repository")
 
+// TakenBy says which repositories, by source, the computer called name, or kamar's server as ServerMachine, takes the
+// tasks of: every one for a computer kamar does not know yet.
+func (s *Store) TakenBy(name string) (func(source string) bool, error) {
+	places, err := s.Places(time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.IndexFunc(places, func(p Place) bool { return p.Name == name }); i >= 0 {
+		return places[i].Takes, nil
+	}
+	return Place{}.Takes, nil
+}
+
 // CheckTakes says why machine, as a task keeps it, cannot run the tasks of the repository at source, if it cannot.
 func (s *Store) CheckTakes(machine, source string) error {
 	if machine == AnyMachine {
 		return nil
 	}
-	places, err := s.Places(time.Now())
-	if err != nil {
+	takes, err := s.TakenBy(MachineKey(machine))
+	if err != nil || takes(source) {
 		return err
 	}
-	for _, p := range places {
-		if p.Name == MachineKey(machine) && !p.Takes(source) {
-			who := p.Name
-			if who == ServerMachine {
-				who = "kamar's server"
-			}
-			return fmt.Errorf("%s %w, as Settings say: pick another computer, or \"any\"", who, ErrNotTaken)
-		}
-	}
-	return nil
+	return fmt.Errorf("%s %w, as Settings say: pick another computer, or \"any\"", cmp.Or(machine, "kamar's server"), ErrNotTaken)
 }
 
 // HomeOf is where a new task of the repository at source goes when nobody says: machine, or any computer when that one

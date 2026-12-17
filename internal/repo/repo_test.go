@@ -511,6 +511,73 @@ func TestARebasedBranchIsPushedOverWhatKamarPushedOfIt(t *testing.T) {
 	}
 }
 
+func TestABranchThatGoesOnOnAnotherComputerIsPushedOverWhatTheFirstPushed(t *testing.T) {
+	ctx := context.Background()
+	upstream := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, filepath.Dir(upstream), "git", "clone", "--quiet", "--bare", source(t), upstream)
+	clone := func() (Clone, string) {
+		t.Helper()
+		data := t.TempDir()
+		c, err := Sync(ctx, upstream, filepath.Join(data, "repos", Name(upstream)), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, filepath.Join(data, "worktrees", "t1")
+	}
+	commit := func(dir, file string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(dir, file), []byte(file+"\n"), 0o644)
+		run(t, dir, "git", "add", ".")
+		run(t, dir, "git", "commit", "--quiet", "-m", "add "+file)
+	}
+	desk, dir := clone()
+	first, err := desk.AddWorktree(ctx, dir, "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(first.Dir, "desk.txt")
+	if err := first.Push(ctx, upstream, ""); err != nil {
+		t.Fatal(err)
+	}
+	pushed := run(t, first.Dir, "git", "rev-parse", "HEAD")
+
+	laptop, dir := clone()
+	second, published, err := laptop.AddPublished(ctx, dir, "kamar/t1", first.Base)
+	if err != nil || !published {
+		t.Fatalf("AddPublished = %v, %v", published, err)
+	}
+	if got := run(t, second.Dir, "git", "rev-parse", "HEAD"); got != pushed {
+		t.Fatalf("it goes on from %s, not from the pushed %s", got, pushed)
+	}
+	// The agent there rewrites the branch, as a rebase does: it no longer has the commit the first computer pushed.
+	run(t, second.Dir, "git", "commit", "--quiet", "--amend", "-m", "add desk.txt, reworded")
+	commit(second.Dir, "laptop.txt")
+	if err := second.Push(ctx, upstream, ""); err != nil {
+		t.Fatalf("pushing the rewritten branch from the second computer: %v", err)
+	}
+	rewritten := run(t, second.Dir, "git", "rev-parse", "HEAD")
+	if got := run(t, upstream, "git", "rev-parse", "kamar/t1"); got != rewritten {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at %s", got, rewritten)
+	}
+
+	// On a third, somebody pushes after it took the branch: its push does not take that away.
+	shelf, dir := clone()
+	third, _, err := shelf.AddPublished(ctx, dir, "kamar/t1", first.Base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(second.Dir, "theirs.txt")
+	run(t, second.Dir, "git", "push", "--quiet", upstream, "HEAD:refs/heads/kamar/t1")
+	theirs := run(t, second.Dir, "git", "rev-parse", "HEAD")
+	run(t, third.Dir, "git", "commit", "--quiet", "--amend", "-m", "add laptop.txt, reworded")
+	if err := third.Push(ctx, upstream, ""); err == nil || !strings.Contains(err.Error(), "theirs.txt") {
+		t.Errorf("pushing over somebody else's commit: %v", err)
+	}
+	if got := run(t, upstream, "git", "rev-parse", "kamar/t1"); got != theirs {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at the one somebody pushed, %s", got, theirs)
+	}
+}
+
 func TestABranchPushedBeforeKamarKeptItsHeadLeasesOnWhatItPushed(t *testing.T) {
 	ctx := context.Background()
 	src := source(t)

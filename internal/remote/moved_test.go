@@ -156,3 +156,36 @@ func TestARunningTaskGoesOnOnTheComputerTheUserMovesItTo(t *testing.T) {
 		t.Errorf("its next round ended %s on %q: %s", got.State, got.Machine, got.Error)
 	}
 }
+
+func TestATaskWhoseComputerWentOffBeforeItsFirstReportGoesOnOnAnother(t *testing.T) {
+	st, tools, src, data, free := threeComputers(t)
+	attic, _, err := st.AddDevice("attic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMachine(attic.ID, "attic", 1); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := st.Add(store.Task{Source: src, Text: "Work", Machine: "attic"})
+	if _, ok, err := st.ClaimFor("attic", attic.ID); !ok || err != nil {
+		t.Fatalf("the attic took nothing: %v", err)
+	}
+	if n, err := st.Lapse(-time.Minute); n != 1 || err != nil {
+		t.Fatalf("Lapse = %d, %v", n, err)
+	}
+	if got, _ := st.Get(task.ID); got.State != store.Failed || len(got.Report) != 0 {
+		t.Fatalf("with its computer off it is %s with %s", got.State, got.Report)
+	}
+	free(task.ID)
+	for _, call := range [][2]string{{"set_machine", `{"id":"` + task.ID + `","machine":"laptop"}`}, {"answer_task", `{"id":"` + task.ID + `","answer":"Go on there."}`}} {
+		if _, err := tools.Call(context.Background(), call[0], json.RawMessage(call[1])); err != nil {
+			t.Fatalf("%s: %v", call[0], err)
+		}
+	}
+	got := untilEnd(t, st, task.ID)
+	var r factory.Report
+	json.Unmarshal(got.Report, &r)
+	if got.State != store.Done || got.Machine != "laptop" || !strings.HasPrefix(r.Worktree.Dir, data["laptop"]) || len(r.Rounds) != 1 || r.Rounds[0].Told != "Go on there." {
+		t.Fatalf("it ended %s on %q: %s %s", got.State, got.Machine, got.Error, got.Report)
+	}
+}

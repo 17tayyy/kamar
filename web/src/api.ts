@@ -43,6 +43,8 @@ export interface TaskLine {
   machine?: string;
   placed?: boolean;
   next_machine?: string;
+  // worked_on is the computer that has what it did so far, "server" for kamar's server; none while it did nothing.
+  worked_on?: string;
   moving?: boolean;
   // publishing says its pull request waits for the computer that ran it, which opens it once it is on.
   publishing?: boolean;

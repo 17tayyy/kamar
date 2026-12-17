@@ -169,5 +169,5 @@ func (s *Server) fixTask(t store.Task, r factory.Report, note string) (store.Tas
 		issue = e.Linear
 	}
 	return s.Store.Add(store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: wantsPR,
-		Machine: t.Machine, Placed: t.Placed, Issue: issue, State: store.Backlog})
+		Machine: s.Store.HomeOf(t.Machine, rp.Source), Placed: t.Placed, Issue: issue, State: store.Backlog})
 }

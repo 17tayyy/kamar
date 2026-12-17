@@ -41,18 +41,20 @@ export function MoveTask() {
 function effect(task: TaskLine, to: string): string {
   const name = placeName(to);
   const any = to === anyMachine;
-  const unpublished = task.pr ? "" : " " + t("move.unpublished", { from: placeName(task.machine || "") });
+  const worked = task.worked_on === "server" ? "" : task.worked_on;
+  const unpublished = task.pr || worked === undefined || worked === to ? "" : " " + t("move.unpublished", { from: placeName(worked) });
   switch (task.state) {
     case "backlog":
     case "queued":
-      return any ? t("move.queuedAny") : t("move.queued", { name });
+      return (any ? t("move.queuedAny") : t("move.queued", { name })) + unpublished;
     case "running":
-      if (any) return t("move.runningAny");
+      if (any) return t("move.runningAny") + unpublished;
       return t(task.pr ? "move.runningPublished" : "move.running", { name }) + unpublished;
     case "stopping":
       return t("move.stopping", { name });
   }
-  return (any ? t("move.endedAny") : t(task.pr ? "move.endedPublished" : "move.ended", { name })) + unpublished;
+  if (worked === to) return t("move.ended", { name });
+  return (any ? t(task.pr ? "move.endedAnyPublished" : "move.endedAny") : t(task.pr ? "move.endedPublished" : "move.ended", { name })) + unpublished;
 }
 
 function Dialog({ task }: { task: TaskLine }) {

@@ -113,3 +113,53 @@ func TestATaskMovedBeforeItsAgentLeftASessionStartsAnewWhereItWas(t *testing.T) 
 		t.Fatalf("moved and back: %+v, %v", r2, err)
 	}
 }
+
+func TestATaskThatLostItsWorktreeStartsAnewEvenOnTheSameComputer(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(r.Worktree.Dir); err != nil {
+		t.Fatal(err)
+	}
+	task.Prior, task.Reply = &r, "One more line."
+	lost, err := f.Run(context.Background(), task)
+	if err == nil || lost.Lost == "" {
+		t.Fatalf("without its worktree: %+v, %v", lost, err)
+	}
+	// Moved to any computer, the same one takes it again.
+	task.Prior = &lost
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || r2.Lost != "" || r2.Last().Told != "One more line." {
+		t.Fatalf("once it starts anew: %+v, %v", r2, err)
+	}
+	if _, err := os.Stat(filepath.Join(r2.Worktree.Dir, "work.txt")); err != nil {
+		t.Errorf("its new worktree has no work: %v", err)
+	}
+}
+
+func TestATaskThatNeverSaidHowItWentStartsAsNewWithWhatItIsTold(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	if _, err := f.Run(context.Background(), task); err != nil {
+		t.Fatal(err)
+	}
+	// Its computer went off before any report of it arrived: it left a worktree here that nobody knows of.
+	for _, reply := range []string{"Only one line.", ""} {
+		task.Reply = reply
+		r, err := f.Run(context.Background(), task)
+		if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Told != reply {
+			t.Fatalf("told %q: %+v, %v", reply, r, err)
+		}
+	}
+	// Each run so far made two: the work, and the description of its pull request.
+	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, "Add work.txt") || !strings.Contains(prompt, "Only one line.") {
+		t.Errorf("the agent is not told the task and what the user said:\n%s", prompt)
+	}
+}

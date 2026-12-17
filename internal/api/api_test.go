@@ -864,6 +864,48 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	}
 }
 
+func TestACopyOfATaskGoesWhereItsRepositoryIsTaken(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := k.s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SetMachine(d.ID, name, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Try it", Machine: "desk"})
+	duplicate := func(body string) (int, store.Task) {
+		t.Helper()
+		code, out := k.do("POST", "/api/tasks/"+task.ID+"/duplicate", body)
+		var added struct{ ID string }
+		json.Unmarshal([]byte(out), &added)
+		got, _ := k.s.Store.Get(added.ID)
+		return code, got
+	}
+	if code, got := duplicate(`{"start":true}`); code != http.StatusCreated || got.Machine != "desk" || got.State != store.Queued {
+		t.Errorf("the copy = %d on %q, %s", code, got.Machine, got.State)
+	}
+	if err := k.s.Store.SetMachineRepos("desk", []string{"/code/web"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"start":true}`, `{}`} {
+		if code, got := duplicate(body); code != http.StatusCreated || got.Machine != store.AnyMachine {
+			t.Errorf("once desk does not take its repository, the copy of %s = %d on %q", body, code, got.Machine)
+		}
+	}
+	if code, got := duplicate(`{"start":true,"on":"laptop"}`); code != http.StatusCreated || got.Machine != "laptop" {
+		t.Errorf("sent to laptop, the copy = %d on %q", code, got.Machine)
+	}
+	for _, on := range []string{"desk", "nowhere"} {
+		if code, _ := duplicate(`{"start":true,"on":"` + on + `"}`); code != http.StatusBadRequest {
+			t.Errorf("sent to %s, the copy = %d", on, code)
+		}
+	}
+}
+
 func TestTheAppReadsTheStatusWhole(t *testing.T) {
 	r := httptest.NewRequest("GET", "/api/status?project=Web", nil)
 	in, err := whole(query("project"))(r)

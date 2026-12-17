@@ -1,10 +1,14 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -55,5 +59,55 @@ func TestATasksComputerChangesAtAnyMoment(t *testing.T) {
 	}
 	if text, failed := call(t, s, "set_machine", fmt.Sprintf(`{"id":%q,"machine":""}`, task.ID)); !failed || !strings.Contains(text, "say where") {
 		t.Errorf("with no computer: %q", text)
+	}
+}
+
+func TestMovingATaskSaysWhenItStartsFromTheBeginning(t *testing.T) {
+	s, _ := world(t)
+	devices := map[string]string{}
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Store.SetMachine(d.ID, name, 1)
+		devices[name] = d.ID
+	}
+	task, _ := s.Store.Add(store.Task{Source: src, Text: "Ask first", Machine: "desk"})
+	var line struct {
+		WorkedOn string `json:"worked_on"`
+	}
+	var out struct{ Note string }
+	set := func(machine string) string {
+		t.Helper()
+		callOK(t, s, "set_machine", fmt.Sprintf(`{"id":%q,"machine":%q}`, task.ID, machine), &out)
+		return out.Note
+	}
+	if note := set("laptop"); strings.Contains(note, "from the start") {
+		t.Errorf("a task that never ran: %q", note)
+	}
+	set("desk")
+	if _, ok, err := s.Store.ClaimFor("desk", devices["desk"]); !ok || err != nil {
+		t.Fatalf("desk took nothing: %v", err)
+	}
+	data, _ := json.Marshal(factory.Report{Machine: "desk", Question: "Which?", Worktree: repo.Worktree{Dir: "/w/" + task.ID, Branch: "kamar/" + task.ID},
+		Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: "Which?", SessionID: "s-1"}}}})
+	if err := s.Store.Finish(task.ID, store.Waiting, data, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Answered, it waits in desk's queue with a round behind and nothing published.
+	callOK(t, s, "answer_task", fmt.Sprintf(`{"id":%q,"answer":"This one."}`, task.ID), &out)
+	callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, task.ID), &line)
+	if line.WorkedOn != "desk" {
+		t.Errorf("get_task says desk's work is on %q", line.WorkedOn)
+	}
+	if note := set("laptop"); !strings.Contains(note, "it runs on laptop, from the start") || !strings.Contains(note, "stays on desk") {
+		t.Errorf("queued, to another computer: %q", note)
+	}
+	if note := set("any"); !strings.Contains(note, "from the start if that is not desk") {
+		t.Errorf("queued, to any: %q", note)
+	}
+	if note := set("desk"); strings.Contains(note, "from the start") {
+		t.Errorf("queued, back to the one that has its work: %q", note)
 	}
 }

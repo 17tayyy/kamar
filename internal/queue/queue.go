@@ -221,7 +221,11 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)
 	}
-	if t.Reply != "" {
+	// A task whose computer went off before it reported anything starts as a new one would, with what it is told: its
+	// report is empty here, and null as a computer of the user's gets it.
+	if t.Reply != "" && (len(t.Report) == 0 || string(t.Report) == "null") {
+		ft.Reply = t.Reply
+	} else if t.Reply != "" {
 		var prior factory.Report
 		if err := json.Unmarshal(t.Report, &prior); err != nil {
 			err = fmt.Errorf("reading how the task went before: %w", err)

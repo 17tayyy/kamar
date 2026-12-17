@@ -507,7 +507,9 @@ type taskLine struct {
 	// NextMachine is where its next round runs once the user moved it there, "server" for kamar's server; Moving says
 	// it is being stopped for that.
 	NextMachine string `json:"next_machine,omitempty"`
-	Moving      bool   `json:"moving,omitempty"`
+	// WorkedOn is the computer that has what it did so far, "server" for kamar's server; empty while it did nothing.
+	WorkedOn string `json:"worked_on,omitempty"`
+	Moving   bool   `json:"moving,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
 	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
@@ -595,7 +597,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
-		Placed: t.Placed, NextMachine: t.Next, Moving: t.Moving,
+		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
 		ReportOnly: t.ReportOnly}
 	if l.Start == "" {
@@ -1693,11 +1695,33 @@ func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		note = "it goes on where it is, and its next round runs on " + where
 	case t.State != store.Backlog && t.State != store.Queued && t.State != store.Running:
 		note = "its next round runs on " + where
-		if t.Next != "" && t.PRURL == "" {
-			note += ", from the start, as nothing of it is published"
-		}
 	}
+	note += startsAnew(t, machine)
 	return map[string]any{"id": t.ID, "state": s.taskLine(ctx, t).State, "machine": store.MachineKey(machine), "note": note + s.updating(machine)}, nil
+}
+
+// workedOn is the computer that has what a task did so far, as store.MachineKey names it, or nothing while it did none.
+func workedOn(t store.Task) string {
+	if r, ok := report(t); t.State == store.Running || ok && len(r.Rounds) > 0 {
+		return t.RanOn
+	}
+	return ""
+}
+
+// startsAnew says, for a task that worked on another computer than machine, where it is to run now, and published
+// nothing, that it starts from the beginning there.
+func startsAnew(t store.Task, machine string) string {
+	had := workedOn(t)
+	if t.PRURL != "" || had == "" || had == store.MachineKey(machine) {
+		return ""
+	}
+	if had == store.ServerMachine {
+		had = "kamar's server"
+	}
+	if machine == store.AnyMachine {
+		return ", from the start if that is not " + had + ", as nothing of it is published"
+	}
+	return ", from the start, as nothing of it is published: what it did so far stays on " + had
 }
 
 // Machine reads where a task is to run: "" or "server" for kamar's server, "any" for any computer, or the name of one
