@@ -34,7 +34,8 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
   they stay, and the thread says what they hold. What is said meanwhile waits in the queue.
 - `chat-changes` says which files each turn changed in the conversation's worktree, with their diffs, and what the whole
   conversation changes over its base branch.
-- `chat-subagents` has what a subagent does come under the call that launched it, by its `parent`.
+- `chat-subagents` has what a subagent does come under the call that launched it, by its `parent`. What it writes, and
+  its end when it went on in the background, come only to an app that asks for them with `subagents=1`.
 - `chat-tasks` lists the tasks of kamar a conversation made.
 - `chat-phone` is the chat at 390 px: the list and the thread full screen with a way back, the tools as chips that
   open, the box at the bottom above the keyboard, and Chat in the tab bar.
@@ -99,9 +100,9 @@ Preconditions:
   `notice` with `"code":"worktree_kept"`. Put it back with `'{"archived":false}'`, delete the file and archive it again:
   the folder and the branch go within seconds, and a message brings them back, with `--resume` in `$RUN/agent/args-<n>`.
 - **Changes and a subagent.** `$V api POST /chats '{"where":"server","repo":"demo","worktree":true,"text":"DELEGATE"}'`
-  answers `D`. `GET /chats/D` has the `tool_use` Agent (`t-agent`) with its `subagent`, the subagent's text and Bash with
-  `"parent":"t-agent"`, and a `files_changed` before `cost` with `delegated.txt` added and `greet.sh` modified, without
-  diffs. `GET /chats/D/changes/<seq>` has their diffs. Say `DELEGATE` again: its turn has both modified, by a line, and
+  answers `D`. `GET /chats/D?subagents=1` has the `tool_use` Agent (`t-agent`) with its `subagent`, the subagent's text
+  and Bash with `"parent":"t-agent"`, and a `files_changed` before `cost` with `delegated.txt` added and `greet.sh`
+  modified, without diffs. Without `subagents=1` the subagent's text is not there, nor in the thread of the web. `GET /chats/D/changes/<seq>` has their diffs. Say `DELEGATE` again: its turn has both modified, by a line, and
   `GET /chats/D/changes` two lines in each over `"base":"main"`. After `LIST`, no new `files_changed`. Without
   `worktree`, there is none, and `/changes` has no `at`. The same with `"where":"verify-worker"` goes through the worker.
 - **Its tasks.** With the `session` of `GET /chats/D`, `$V mcp --session <session> chat-task add_task

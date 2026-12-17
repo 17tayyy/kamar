@@ -35,7 +35,12 @@
 // with the tool_id of the call in parent: its text and thinking, the tools it calls with their results, and the
 // permissions it asks for. One that launches a third is the parent of its events in turn. An event with no parent is of
 // the agent the user talks with. Nothing a subagent writes comes as a delta. One that goes on in the background may have
-// events after the result of its call, and between turns, until its subagent_end.
+// events after the result of its call, and between turns, until its subagent_end, which always comes: with is_error and no
+// text when the agent itself ended, as it takes its subagents with it.
+//
+// An app that does not know of parent would show what a subagent writes as said by the agent the user talks with. The API
+// leaves out the text and thinking of subagents, and subagent_end, unless the app asks for them with subagents=1, and then
+// the seqs of what it gets have gaps.
 //
 // # What each turn changed
 //
@@ -43,7 +48,8 @@
 // worktree was when the turn started to how it is when it ends, however it ends; a turn that changed none says nothing.
 // files_changed carries each file's path, status and lines, and the API their diffs, by the event's seq, as well as what
 // the whole conversation changes over its base branch by its latest turn. A turn the agent starts by itself counts
-// what changed since the one before ended, which is what its background work did. The computer that runs the conversation
+// what changed since the one before ended, which is what its background work did, and so does one the user starts while a
+// subagent is in the background. The computer that runs the conversation
 // looks at the worktree, and says it in a line of kamar's own among those of the agent.
 //
 // A field only one provider has is optional, and left out when it says nothing, so that no app needs it. Those of

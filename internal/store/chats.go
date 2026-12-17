@@ -387,6 +387,27 @@ func (s *Store) ChatEventsOf(id string, kinds ...string) ([]ChatEvent, error) {
 	return s.chatEvents(`SELECT seq, kind, data, at FROM chat_events WHERE chat = ? AND kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) ORDER BY seq`, args...)
 }
 
+// LeftSubagents are the calls of the conversation that launched a subagent that went on in the background and whose end
+// no event says, each with the call it is under, if any.
+func (s *Store) LeftSubagents(id string) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT json_extract(e.data, '$.tool_id'), COALESCE(json_extract(e.data, '$.parent'), '') FROM chat_events e
+		WHERE e.chat = ? AND e.kind = 'tool_result' AND json_extract(e.data, '$.background') AND NOT EXISTS (SELECT 1 FROM chat_events d
+		WHERE d.chat = e.chat AND d.seq > e.seq AND d.kind = 'subagent_end' AND json_extract(d.data, '$.tool_id') = json_extract(e.data, '$.tool_id'))`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	left := map[string]string{}
+	for rows.Next() {
+		var call, parent string
+		if err := rows.Scan(&call, &parent); err != nil {
+			return nil, err
+		}
+		left[call] = parent
+	}
+	return left, rows.Err()
+}
+
 func (s *Store) chatEvents(query string, args ...any) ([]ChatEvent, error) {
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
