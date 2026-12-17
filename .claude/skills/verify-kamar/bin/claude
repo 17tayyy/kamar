@@ -67,7 +67,7 @@ fi
 # A conversation of the user's (--permission-prompts host) stays alive, reading stream-json a line at a time, and
 # answers each message by a word in it: LIST runs ls with Bash, SKILL loads a skill as Claude Code does, ASK asks the permission to touch chat-made.txt and does
 # what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
-# Edit and one of kamar's tools and answers in markdown, STREAM writes an answer over about twenty seconds; a message
+# Edit and one of kamar's tools and answers in markdown, DELEGATE has a subagent write delegated.txt and adds a line to greet.sh, STREAM writes an answer over about twenty seconds; a message
 # with files attached or mentions reads each file where kamar says it is and each task with get_task, and says what it
 # got; anything else gets "Hello".
 case " $* " in
@@ -171,6 +171,21 @@ out({"type": "result", "subtype": "success", "is_error": False, "result": "", "n
 			done
 			kept "**greet.sh** greets whoever comes first, and now says \`hello, world\` when nobody is named.\\n\\n1. It takes the name from \`\$1\`.\\n2. Without one, it falls back to \`world\`.\\n\\n| file | change |\\n|---|---|\\n| greet.sh | +2 −1 |"
 			emit '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"'$session'","num_turns":1,"total_cost_usd":0.42}' ;;
+		*DELEGATE*)
+			# As Claude Code 2.1.350 runs a subagent: what it does comes with the call that launched it in
+			# parent_tool_use_id. The subagent writes delegated.txt, and the agent itself adds a line to greet.sh.
+			under() { emit '{"type":"'$1'","session_id":"'$session'","parent_tool_use_id":"t-agent","message":{"role":"'$1'","content":['"$2"']}}'; }
+			emit '{"type":"assistant","session_id":"'$session'","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t-agent","name":"Agent","input":{"description":"Write delegated.txt","subagent_type":"general-purpose","prompt":"Write delegated.txt with Bash"}}]}}'
+			under user '{"type":"text","text":"Write delegated.txt with Bash"}'
+			under assistant '{"type":"text","text":"I will write it with Bash."}'
+			under assistant '{"type":"tool_use","id":"t-under","name":"Bash","input":{"command":"echo delegated >> delegated.txt","description":"Write delegated.txt"}}'
+			sleep 1
+			echo delegated >> delegated.txt
+			under user '{"type":"tool_result","tool_use_id":"t-under","content":"","is_error":false}'
+			under assistant '{"type":"text","text":"Wrote delegated.txt."}'
+			output t-agent "Wrote delegated.txt."
+			tool t-line "echo '# reviewed' >> greet.sh"; echo '# reviewed' >> greet.sh; output t-line ""
+			say "The subagent wrote delegated.txt, and I added a line to greet.sh."; ended ;;
 		*STREAM*)
 			# A long answer, written over about twenty seconds, to reload the page or open another in the middle of.
 			all=

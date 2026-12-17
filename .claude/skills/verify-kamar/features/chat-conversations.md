@@ -32,6 +32,10 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 - `chat-worktree` gives a conversation on a repository a worktree of its own, on the branch `kamar/chat-<id>`, from a
   base branch. Archiving it takes the worktree and the branch away when they hold nothing that is only there; otherwise
   they stay, and the thread says what they hold. What is said meanwhile waits in the queue.
+- `chat-changes` says which files each turn changed in the conversation's worktree, with their diffs, and what the whole
+  conversation changes over its base branch.
+- `chat-subagents` has what a subagent does come under the call that launched it, by its `parent`.
+- `chat-tasks` lists the tasks of kamar a conversation made.
 - `chat-phone` is the chat at 390 px: the list and the thread full screen with a way back, the tools as chips that
   open, the box at the bottom above the keyboard, and Chat in the tab bar.
 
@@ -40,7 +44,9 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 - `POST /api/chats` (`where`, `repo`, `worktree`, `base`, `model`, `permission`, `text`), `POST /api/chats/<id>/messages`,
   `/interrupt`, `/permissions/<request>`, `/archive` (`archived`), `/close`, `/continue`, and `/queue/<n>/send` and
   `/queue/<n>/remove` for the message `n` of its `queue`; `GET /api/chats/<id>` and its stream
-  `GET /api/chats/<id>/events`. No app has buttons for the queue or the worktree yet: they are driven through the API.
+  `GET /api/chats/<id>/events`; `GET /api/chats/<id>/changes`, `/changes/<seq>` with the `seq` of a `files_changed` event,
+  and `/tasks`. No app has buttons for the queue or the worktree, nor shows the changes, the subagents' steps as theirs or
+  the tasks, yet: they are driven through the API.
   Files go in `files` of a message or a new conversation, each `{"name","type","data"}` with `data` in base64, up to
   `chat.attach_mb` (20 MB) a message.
 
@@ -53,7 +59,8 @@ Preconditions:
   Claude Code does (its instructions and a reminder come as messages of the user's), `ASK` asks the permission
   to `touch chat-made.txt` (denied with words, it says them back), `QUESTION` asks with AskUserQuestion which file to
   start with (`README.md` recommended), writes the answer to `chat-chosen.txt` and says it back, `SLOW` writes a little and waits for an interrupt, `TOUR` thinks, runs Bash, Read, Grep,
-  Edit and kamar's `get_task` and answers in markdown, and `STREAM` writes an answer over about twenty seconds. A
+  Edit and kamar's `get_task` and answers in markdown, `DELEGATE` has a subagent write `delegated.txt` and then adds a
+  line to `greet.sh` itself, and `STREAM` writes an answer over about twenty seconds. A
   message with files or mentions has it `Read` each file at the path kamar gave and call `get_task` for each task
   mentioned, and answer `I was shown N image(s), read <file> (<bytes> bytes), read task <id> with get_task.`
 
@@ -91,6 +98,15 @@ Preconditions:
   `$V api POST /chats/W/archive '{"archived":true}'`: both stay, `GET /chats/W` has `worktree_left` and its last event is a
   `notice` with `"code":"worktree_kept"`. Put it back with `'{"archived":false}'`, delete the file and archive it again:
   the folder and the branch go within seconds, and a message brings them back, with `--resume` in `$RUN/agent/args-<n>`.
+- **Changes and a subagent.** `$V api POST /chats '{"where":"server","repo":"demo","worktree":true,"text":"DELEGATE"}'`
+  answers `D`. `GET /chats/D` has the `tool_use` Agent (`t-agent`) with its `subagent`, the subagent's text and Bash with
+  `"parent":"t-agent"`, and a `files_changed` before `cost` with `delegated.txt` added and `greet.sh` modified, without
+  diffs. `GET /chats/D/changes/<seq>` has their diffs. Say `DELEGATE` again: its turn has both modified, by a line, and
+  `GET /chats/D/changes` two lines in each over `"base":"main"`. After `LIST`, no new `files_changed`. Without
+  `worktree`, there is none, and `/changes` has no `at`. The same with `"where":"verify-worker"` goes through the worker.
+- **Its tasks.** With the `session` of `GET /chats/D`, `$V mcp --session <session> chat-task add_task
+  '{"repo":"demo","task":"Greet in French"}'`, also with `--worker`: `GET /chats/D/tasks` lists them, the latest first,
+  each with `"chat":"D"`, and none made with another `--session`.
 - **Restart.** `$V worker restart`, then `$V api POST /chats/C/messages '{"text":"hello again"}'`: the turn ends with
   `Hello`, and the double's new `$RUN/agent/args-<n>` has `--resume` and the session of the first ones.
 - **The server.** `$V api POST /chats '{"where":"server"}'` twice works, a third answers 409 `no_room`.

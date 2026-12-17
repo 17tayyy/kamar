@@ -499,6 +499,11 @@ unless you take it out or send it at once, which stops the turn; when a turn fai
 the queue waits until you say something more. What you say while an archived conversation's
 worktree is taken away waits there too, for the moment that takes.
 
+A conversation with a worktree of its own says which files each turn changed there, committed or
+not, with their diffs at `/api/chats/<id>/changes/<seq>`, and what it all changes over its base
+branch at `/api/chats/<id>/changes`. What a subagent of Claude Code's does comes under the call
+that launched it, and the tasks of kamar a conversation makes are listed at `/api/chats/<id>/tasks`.
+
 A conversation runs on one of your computers when one has a free slot, where it takes that slot,
 or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
