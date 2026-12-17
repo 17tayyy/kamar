@@ -43,6 +43,8 @@ const (
 	NoticeNoFiles = "no_files"
 	// NoticeWorktreeKept says the conversation was archived and its worktree stays, with what it holds in Worktree.
 	NoticeWorktreeKept = "worktree_kept"
+	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
+	NoticeModelKept = "model_kept"
 )
 
 // Why a turn ended, as a turn_end's Stop says it: the stop reasons of the Agent Client Protocol, and StopFailed.
@@ -118,6 +120,8 @@ type Read struct {
 	Title string
 	// Commands are what the user can call with a slash, in the line that answers agent.CommandsLine.
 	Commands []Command
+	// Answer is what Claude Code says to one of agent.ModelLines.
+	Answer *Answer
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
 	Tidied   bool
@@ -129,6 +133,15 @@ type Command struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Hint        string `json:"argumentHint,omitempty"`
+}
+
+// Answer is Claude Code's to the request of agent.ModelLines with this id: the model and the effort it goes on with, for
+// the one that asks for them, or why it did not do it.
+type Answer struct {
+	Request string
+	Model   string
+	Effort  string
+	Refused string
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -211,8 +224,16 @@ func (rd *Reader) Line(line []byte) Read {
 			Message struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
+			// LocalCommand is the command of Claude Code's own this is the output of.
+			LocalCommand struct {
+				Command string `json:"command"`
+			} `json:"local_command_run"`
 		}
 		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		if e.LocalCommand.Command == "model" {
+			// The model changed, as kamar asked: the conversation says which one it has.
 			break
 		}
 		var blocks []struct {
@@ -232,7 +253,7 @@ func (rd *Reader) Line(line []byte) Read {
 				if head.Synthetic || head.Meta {
 					added(loaded, text, add)
 				} else {
-					add(Event{Kind: Notice, Text: text})
+					add(Event{Kind: Notice, Text: localOutput(text)})
 				}
 			}
 			break
@@ -273,16 +294,30 @@ func (rd *Reader) Line(line []byte) Read {
 	case "control_response":
 		var e struct {
 			Response struct {
-				Response struct {
+				Subtype   string `json:"subtype"`
+				RequestID string `json:"request_id"`
+				Error     string `json:"error"`
+				Response  struct {
 					Commands []Command `json:"commands"`
+					Applied  *struct {
+						Model  string `json:"model"`
+						Effort string `json:"effort"`
+					} `json:"applied"`
 				} `json:"response"`
 			} `json:"response"`
 		}
-		if json.Unmarshal(line, &e) == nil {
-			r.Commands = e.Response.Response.Commands
-			for i, c := range r.Commands {
-				r.Commands[i].Description = clip(c.Description, 300)
-			}
+		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		r.Commands = e.Response.Response.Commands
+		for i, c := range r.Commands {
+			r.Commands[i].Description = clip(c.Description, 300)
+		}
+		switch applied := e.Response.Response.Applied; {
+		case applied != nil:
+			r.Answer = &Answer{Request: e.Response.RequestID, Model: applied.Model, Effort: applied.Effort}
+		case e.Response.Subtype == "error":
+			r.Answer = &Answer{Request: e.Response.RequestID, Refused: clip(e.Response.Error, 400)}
 		}
 	case "control_request":
 		if p, ok := agent.AskedPermission(line); ok {
@@ -363,6 +398,15 @@ func added(loaded, text string, add func(Event)) {
 	if loaded != "" {
 		add(Event{Kind: ToolDetail, ToolID: loaded, Text: clip(text, maxOutput)})
 	}
+}
+
+// localOutput is the output of one of Claude Code's own commands without the tag it comes in, and any other text as it is.
+func localOutput(text string) string {
+	const open, end = "<local-command-stdout>", "</local-command-stdout>"
+	if in := strings.TrimSpace(text); strings.HasPrefix(in, open) && strings.HasSuffix(in, end) {
+		return strings.TrimSpace(in[len(open) : len(in)-len(end)])
+	}
+	return text
 }
 
 // output is a tool result's content as text: it comes as a string or as blocks of text and images.

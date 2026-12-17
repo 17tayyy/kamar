@@ -794,16 +794,66 @@ func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 	if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", `{"effort":"huge"}`); code != http.StatusBadRequest {
 		t.Errorf("changing to an effort Claude Code does not take = %d %s", code, out)
 	}
-	if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", `{"model":"sonnet","effort":"high"}`); code != http.StatusOK {
-		t.Fatalf("changing the model = %d %s", code, out)
+	change := func(body string) {
+		t.Helper()
+		if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", body); code != http.StatusOK {
+			t.Fatalf("changing the model with %s = %d %s", body, code, out)
+		}
 	}
-	if got := k.chatState(c.ID); got.Model != "sonnet" || got.Effort != "high" {
-		t.Errorf("the conversation keeps the model %q and the effort %q", got.Model, got.Effort)
+	// goesOn waits for what Claude Code says it goes on with: its models have a number the ones asked for have not.
+	goesOn := func(model, effort string) {
+		t.Helper()
+		chattest.Eventually(t, "the model "+model+" and the effort "+effort, func() bool {
+			got := k.chatState(c.ID)
+			return got.Model == model && got.Effort == effort
+		})
 	}
-	chattest.Eventually(t, "the change", func() bool {
-		in := chattest.Read(t, dir, "stdin")
-		return strings.Contains(in, `"model":"sonnet","subtype":"set_model"`) && strings.Contains(in, `"effortLevel":"high"`)
-	})
+	notices := func() (out []string) {
+		_, got := k.do("GET", "/api/chats/"+c.ID, "")
+		var read struct{ Events []chat.Event }
+		if err := json.Unmarshal([]byte(got), &read); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range read.Events {
+			if e.Kind == chat.Notice {
+				out = append(out, e.Code+": "+e.Text)
+			}
+		}
+		return out
+	}
+	change(`{"model":"sonnet","effort":"high"}`)
+	goesOn("claude-sonnet-1", "high")
+	asked := strings.Count(chattest.Read(t, dir, "stdin"), `"set_model"`)
+	change(`{"effort":"max"}`)
+	goesOn("claude-sonnet-1", "max")
+	change(`{"model":"claude-sonnet-1","effort":"low"}`)
+	goesOn("claude-sonnet-1", "low")
+	if n := strings.Count(chattest.Read(t, dir, "stdin"), `"set_model"`); n != asked {
+		t.Errorf("changing only the effort asked for the model %d times", n-asked)
+	}
+	if got := notices(); len(got) != 0 {
+		t.Errorf("a change Claude Code takes leaves the notices %q", got)
+	}
+
+	change(`{"effort":"xhigh"}`)
+	chattest.Eventually(t, "the effort it did not take", func() bool { return len(notices()) == 1 })
+	goesOn("claude-sonnet-1", "low")
+	change(`{"model":"nope"}`)
+	chattest.Eventually(t, "the model it did not take", func() bool { return len(notices()) == 2 })
+	goesOn("claude-sonnet-1", "low")
+	want := []string{"model_kept: Claude Code goes on with the effort low, not xhigh", "model_kept: Model 'nope' not found"}
+	if got := notices(); !slices.Equal(got, want) {
+		t.Errorf("notices %q, want %q", got, want)
+	}
+	if _, list := k.do("GET", "/api/chats", ""); strings.Contains(list, `"failed":true`) {
+		t.Errorf("a model it did not take counts as a turn that failed: %s", list)
+	}
+
+	change(`{"model":"","effort":""}`)
+	goesOn("claude-default-1", "")
+	if in := chattest.Read(t, dir, "stdin"); !strings.Contains(in, `"model":"default","subtype":"set_model"`) || !strings.Contains(in, `"effortLevel":null`) {
+		t.Error("Claude Code was not asked for its own model and effort")
+	}
 }
 
 func TestTheCommandsClaudeTakesAreKeptForTheNextConversation(t *testing.T) {

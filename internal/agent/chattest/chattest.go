@@ -13,7 +13,8 @@ import (
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
 // and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
-// what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It says it takes the command /review when asked for its commands. It keeps its arguments, input and pid next
+// what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It says it takes the command /review when asked for its commands,
+// takes any model but nope and any effort but xhigh, and says so as Claude Code does. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
 const script = `#!/bin/sh
 dir="$(dirname "$0")"
@@ -22,11 +23,18 @@ echo $$ >> "$dir/pids"
 pwd > "$dir/pwd"
 session=s-new
 prev=
-for a in "$@"; do [ "$prev" = "--resume" ] && session="$a"; prev="$a"; done
+model=claude-fake-1
+effort=medium
+for a in "$@"; do
+  [ "$prev" = "--resume" ] && session="$a"
+  [ "$prev" = "--effort" ] && effort="$a"
+  prev="$a"
+done
 emit() { printf '%s\n' "$1"; }
 delta() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'; }
 text() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
-init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"claude-fake-1"}'; }
+init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"'$model'"}'; }
+answer() { emit '{"type":"control_response","response":{"subtype":"'$1'","request_id":"'$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')'",'"$2"'}}'; }
 slow() {
   delta "Working"
   IFS= read -r next
@@ -49,6 +57,27 @@ while IFS= read -r line; do
   *'"type":"user"'*) ;;
   *'"initialize"'*)
     emit '{"type":"control_response","response":{"subtype":"success","request_id":"kamar-commands","response":{"commands":[{"name":"review","description":"Review a change","argumentHint":"[n]"}]}}}'
+    continue ;;
+  *'"set_model"'*)
+    asked=$(printf '%s' "$line" | sed 's/.*"model":"\([^"]*\)".*/\1/')
+    if [ "$asked" = nope ]; then
+      answer error '"error":"Model '"'nope'"' not found"'
+      continue
+    fi
+    model="claude-$asked-1"
+    emit '{"type":"user","session_id":"'$session'","isReplay":true,"message":{"role":"user","content":"<local-command-stdout>Set model to \u0060'$asked' ('$model')\u0060</local-command-stdout>"},"local_command_run":{"command":"model","args":"'$asked'"}}'
+    answer success '"response":{"model":"'$model'"}'
+    continue ;;
+  *'"apply_flag_settings"'*)
+    case "$line" in
+    *'"effortLevel":null'*) effort=medium ;;
+    *'"xhigh"'*) ;;
+    *) effort=$(printf '%s' "$line" | sed 's/.*"effortLevel":"\([^"]*\)".*/\1/') ;;
+    esac
+    answer success '"response":{}'
+    continue ;;
+  *'"get_settings"'*)
+    answer success '"response":{"applied":{"model":"'$model'","effort":"'$effort'","advisor":null}}'
     continue ;;
   *) continue ;;
   esac

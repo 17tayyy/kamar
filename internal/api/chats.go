@@ -116,6 +116,8 @@ type drafts struct {
 	tools map[string][]openTool
 	// readers read each running conversation's lines, which need some of those before them.
 	readers map[string]*chat.Reader
+	// picked is the model and the effort the user picked for a running conversation, until its Claude Code answers.
+	picked map[string]picked
 }
 
 // readChatLine reads a line of a conversation's Claude Code with the reader of that conversation.
@@ -240,7 +242,7 @@ func failed(k store.ChatEvent) bool {
 	if e.Kind == chat.TurnEnd {
 		return e.IsError && e.Stop != chat.StopCancelled
 	}
-	return e.Code != "" && e.Code != chat.NoticeInterrupted && e.Code != chat.NoticeWorktreeKept
+	return e.Code != "" && e.Code != chat.NoticeInterrupted && e.Code != chat.NoticeWorktreeKept && e.Code != chat.NoticeModelKept
 }
 
 // addDelta shows a fragment of what a conversation's Claude Code writes, and keeps it in its draft.
@@ -312,6 +314,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	if len(r.Commands) > 0 {
 		s.keepCommands(id, r.Commands)
 	}
+	if r.Answer != nil {
+		s.tookModel(id, *r.Answer)
+	}
 	if r.Title != "" {
 		_ = s.Store.SetChatTitle(id, clip(r.Title, 120), true)
 	}
@@ -381,6 +386,7 @@ func permissionSubject(p agent.PermissionAsked) string {
 func (s *Server) chatEnded(id, why, failure string) {
 	s.drafts.mu.Lock()
 	delete(s.drafts.readers, id)
+	delete(s.drafts.picked, id)
 	s.drafts.mu.Unlock()
 	if err := s.Store.SetChatRunning(id, false); err != nil {
 		return
@@ -1136,7 +1142,6 @@ func (s *Server) renameChat(w http.ResponseWriter, r *http.Request) {
 	s.changeChat(w, r.PathValue("id"), func(id string) error { return s.Store.RenameChat(id, title) })
 }
 
-// pinChat keeps a conversation above the others in the list, or lets it go back among them.
 // chatEffort is an effort the user picked, one Claude Code takes, or none for its own.
 func chatEffort(effort string) (string, error) {
 	effort = strings.TrimSpace(effort)
@@ -1146,49 +1151,128 @@ func chatEffort(effort string) (string, error) {
 	return effort, nil
 }
 
-// modelChat has a conversation go on with another model or effort. Its Claude Code takes them from its next answer on
-// when it runs, and else as it starts for the next message.
+// picked is the model and the effort the user had a running conversation go on with, until its Claude Code says what it
+// took, with the model it had before and the id it was asked with.
+type picked struct{ request, model, effort, before string }
+
+// modelChat has a conversation go on with another model or effort: one that is not given stays, and an empty one is
+// Claude Code's own. Its Claude Code takes them from its next answer on when it runs, and else as it starts for the next
+// message.
 func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Model  string `json:"model"`
-		Effort string `json:"effort"`
+		Model  *string `json:"model"`
+		Effort *string `json:"effort"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	effort, err := chatEffort(in.Effort)
-	if err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	id, model := r.PathValue("id"), clip(strings.TrimSpace(in.Model), 80)
+	id := r.PathValue("id")
 	defer s.lockChat(id)()
 	c, err := s.Store.GetChat(id)
 	if err != nil {
 		chatFail(w, err)
 		return
 	}
-	if model == "" {
-		model = c.Model
+	model, effort := c.Model, c.Effort
+	// Claude Code hears only of what changes.
+	var newModel, newEffort *string
+	if in.Model != nil {
+		if model = clip(strings.TrimSpace(*in.Model), 80); model != c.Model {
+			newModel = &model
+		}
 	}
-	if effort == "" {
-		effort = c.Effort
+	if in.Effort != nil {
+		if effort, err = chatEffort(*in.Effort); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if effort != c.Effort {
+			newEffort = &effort
+		}
+	}
+	if newModel == nil && newEffort == nil {
+		reply(w, http.StatusOK, s.chatOrZero(id))
+		return
+	}
+	// It is kept before Claude Code is asked, whose answer corrects it.
+	if err := s.Store.SetChatModel(id, model, effort); err != nil {
+		chatFail(w, err)
+		return
 	}
 	if c.Running {
-		for _, line := range agent.ModelLines("kamar-"+randomID(), model, effort) {
+		request := "kamar-" + randomID()
+		s.pick(id, &picked{request: request, model: model, effort: effort, before: c.Model})
+		for _, line := range agent.ModelLines(request, newModel, newEffort) {
 			if err := s.writeChat(c, line); err != nil {
+				s.pick(id, nil)
+				_ = s.Store.SetChatModel(id, c.Model, c.Effort)
 				chatFail(w, err)
 				return
 			}
 		}
 	}
-	if err := s.Store.SetChatModel(id, model, effort); err != nil {
-		chatFail(w, err)
-		return
-	}
 	s.chatChanged(id)
 	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// pick keeps what the user picked for a running conversation, or forgets it when p is nil.
+func (s *Server) pick(id string, p *picked) {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	if p == nil {
+		delete(s.drafts.picked, id)
+		return
+	}
+	if s.drafts.picked == nil {
+		s.drafts.picked = map[string]picked{}
+	}
+	s.drafts.picked[id] = *p
+}
+
+// tookModel keeps the model and the effort a conversation's Claude Code says it goes on with after the user picked
+// others, and has the conversation say which of them it did not take. An answer to what the user picked before that
+// says nothing.
+func (s *Server) tookModel(id string, a chat.Answer) {
+	s.drafts.mu.Lock()
+	p, ok := s.drafts.picked[id]
+	asked, ours := strings.CutPrefix(a.Request, p.request)
+	if !ok || !ours {
+		s.drafts.mu.Unlock()
+		return
+	}
+	var why string
+	switch {
+	case a.Refused != "" && asked == agent.ModelRequest:
+		p.model, why = p.before, a.Refused
+		s.drafts.picked[id] = p
+	case a.Refused == "" && asked == agent.SettingsRequest:
+		delete(s.drafts.picked, id)
+		if a.Model != "" {
+			p.model = a.Model
+		}
+		if p.effort != "" && a.Effort != p.effort {
+			goesOn := a.Effort
+			if goesOn == "" {
+				goesOn = "its own"
+			}
+			why = fmt.Sprintf("Claude Code goes on with the effort %s, not %s", goesOn, p.effort)
+			p.effort = a.Effort
+		}
+	default:
+		s.drafts.mu.Unlock()
+		return
+	}
+	err := s.Store.SetChatModel(id, p.model, p.effort)
+	s.drafts.mu.Unlock()
+	if err != nil {
+		log.Printf("conversation %s: keeping its model: %v", id, err)
+		return
+	}
+	if why != "" {
+		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeModelKept, Text: why})
+	}
+	s.chatChanged(id)
 }
 
 // commandsFlag names the flag with the commands Claude Code last said it takes in a repository.
@@ -1230,6 +1314,7 @@ func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, []chat.Command{})
 }
 
+// pinChat keeps a conversation above the others in the list, or lets it go back among them.
 func (s *Server) pinChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Pinned bool `json:"pinned"`

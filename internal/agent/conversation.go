@@ -190,18 +190,37 @@ func CommandsLine(id string) []byte {
 	return line
 }
 
-// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id; an empty one stays.
-func ModelLines(id, model, effort string) [][]byte {
+// What ModelLines asks, after its id: Claude Code answers each with the id it came with.
+const (
+	ModelRequest    = "-model"
+	EffortRequest   = "-effort"
+	SettingsRequest = "-settings"
+)
+
+// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id, and say then which ones
+// it goes on with: it answers well also to an effort it does not take. An empty one is its own, and nil stays.
+func ModelLines(id string, model, effort *string) [][]byte {
 	var out [][]byte
 	add := func(id string, request map[string]any) {
 		line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
 		out = append(out, line)
 	}
-	if model != "" {
-		add(id+"-model", map[string]any{"subtype": "set_model", "model": model})
+	if model != nil {
+		name := *model
+		if name == "" {
+			name = "default"
+		}
+		add(id+ModelRequest, map[string]any{"subtype": "set_model", "model": name})
 	}
-	if effort != "" {
-		add(id+"-effort", map[string]any{"subtype": "apply_flag_settings", "settings": map[string]string{"effortLevel": effort}})
+	if effort != nil {
+		var level any
+		if *effort != "" {
+			level = *effort
+		}
+		add(id+EffortRequest, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+	}
+	if len(out) > 0 {
+		add(id+SettingsRequest, map[string]any{"subtype": "get_settings"})
 	}
 	return out
 }
