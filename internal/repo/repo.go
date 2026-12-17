@@ -3,10 +3,12 @@
 package repo
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -581,6 +583,32 @@ func gitEnv(ctx context.Context, dir string, env []string, args ...string) (stri
 	return strings.TrimSpace(out.String()), nil
 }
 
+// gitRead has read take what git writes as it comes, to its end.
+func gitRead(ctx context.Context, dir string, read func(io.Reader) error, args ...string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	out, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		return err
+	}
+	bad := read(out)
+	if bad != nil {
+		cancel()
+	}
+	if err := cmd.Wait(); err != nil && bad == nil {
+		return fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(errOut.String()))
+	}
+	return bad
+}
+
 // Branch is a branch of a repository with when its last commit was made and what it says.
 type Branch struct {
 	Name    string
@@ -794,13 +822,62 @@ func parseChangedLines(out string) map[string][]Lines {
 	return changed
 }
 
-// ChangesBetween is what changed from one commit to another, file by file.
+// ChangesBetween is what changed from one commit, or Snapshot, to another, file by file.
 func (w Worktree) ChangesBetween(ctx context.Context, from, to string, limit int) ([]Change, error) {
-	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", from+".."+to)
+	out, err := git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", from, to)
 	if err != nil {
 		return nil, err
 	}
 	return parseDiff(out, limit), nil
+}
+
+// ChangesUpTo is ChangesBetween for when anything may have changed, such as every file of the dependencies: it gives up to
+// files of them, and how many more there are, and holds no more of git's output than that takes.
+func (w Worktree) ChangesUpTo(ctx context.Context, from, to string, files, limit int) (changes []Change, more int, err error) {
+	total := 0
+	var paths []string
+	err = gitRead(ctx, w.Dir, func(out io.Reader) error {
+		r := bufio.NewReader(out)
+		for {
+			status, err := r.ReadString(0)
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			total++
+			names := 1
+			if strings.ContainsAny(status[:1], "RC") {
+				names = 2
+			}
+			for range names {
+				path, err := r.ReadString(0)
+				if err != nil {
+					return err
+				}
+				if total <= files {
+					paths = append(paths, strings.TrimSuffix(path, "\x00"))
+				}
+			}
+		}
+	}, "diff", "--name-status", "-z", "-M", from, to)
+	if err != nil || total == 0 {
+		return nil, 0, err
+	}
+	args := []string{"--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", from, to}
+	if total > files {
+		more = total - files
+		args = append(append(args, "--"), paths...)
+	}
+	err = gitRead(ctx, w.Dir, func(out io.Reader) error {
+		changes, err = readDiff(out, limit)
+		return err
+	}, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return changes, more, nil
 }
 
 // IgnoreUntracked has git ignore, in this clone's worktrees, the files and folders no one tracks now, such as what a
@@ -885,51 +962,81 @@ func (w Worktree) WorkingDiffStat(ctx context.Context) (string, error) {
 
 // parseDiff cuts a whole diff into its files.
 func parseDiff(out string, limit int) []Change {
+	changes, _ := readDiff(strings.NewReader(out), limit)
+	return changes
+}
+
+// readDiff cuts a diff into its files as it reads it, leaving out the diffs past about limit bytes in all: it never holds
+// more than that, and a piece of a line.
+func readDiff(in io.Reader, limit int) ([]Change, error) {
 	var changes []Change
-	used := 0
-	for _, block := range strings.Split("\n"+out, "\ndiff --git ")[1:] {
-		lines := strings.Split(block, "\n")
-		c := Change{Status: "modified"}
-		head := lines[0]
-		if i := strings.Index(head, " b/"); strings.HasPrefix(head, "a/") && i > 0 {
-			c.Previous, c.Path = head[2:i], head[i+3:]
+	var c *Change
+	var patch strings.Builder
+	used, hunk, whole := 0, false, true
+	end := func() {
+		if c == nil {
+			return
 		}
-		hunk := -1
-		for i, l := range lines[1:] {
+		if c.Previous == c.Path {
+			c.Previous = ""
+		}
+		if hunk && whole {
+			c.Patch = strings.TrimRight(patch.String(), "\n")
+			used += len(c.Patch)
+		}
+		changes = append(changes, *c)
+		patch.Reset()
+		c, hunk, whole = nil, false, true
+	}
+	r := bufio.NewReaderSize(in, 64<<10)
+	// starts says the piece read is the start of a line: a line longer than r holds comes in several.
+	for starts := true; ; {
+		piece, err := r.ReadSlice('\n')
+		if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+			return nil, err
+		}
+		l := strings.TrimSuffix(string(piece), "\n")
+		if head, ok := strings.CutPrefix(l, "diff --git "); ok && starts {
+			end()
+			c = &Change{Status: "modified"}
+			if i := strings.Index(head, " b/"); strings.HasPrefix(head, "a/") && i > 0 {
+				c.Previous, c.Path = head[2:i], head[i+3:]
+			}
+		} else if c != nil {
 			switch {
+			case !starts:
 			case strings.HasPrefix(l, "@@"):
-				hunk = i + 1
-			case hunk >= 0:
+				hunk = true
+			case hunk && strings.HasPrefix(l, "+"):
+				c.Additions++
+			case hunk && strings.HasPrefix(l, "-"):
+				c.Deletions++
+			case hunk:
 			case strings.HasPrefix(l, "new file mode"):
 				c.Status = "added"
 			case strings.HasPrefix(l, "deleted file mode"):
 				c.Status = "removed"
 			case strings.HasPrefix(l, "rename from "):
-				c.Status, c.Previous = "renamed", strings.TrimPrefix(l, "rename from ")
+				c.Status, c.Previous = "renamed", headerPath(l, "rename from ")
 			case strings.HasPrefix(l, "rename to "):
-				c.Path = strings.TrimPrefix(l, "rename to ")
-			case strings.HasPrefix(l, "+++ b/"):
-				c.Path = strings.TrimPrefix(l, "+++ b/")
+				c.Path = headerPath(l, "rename to ")
+			case strings.HasPrefix(l, "+++ ") && l != "+++ /dev/null":
+				c.Path = strings.TrimPrefix(headerPath(l, "+++ "), "b/")
+			case strings.HasPrefix(l, "--- ") && l != "--- /dev/null" && c.Path == "":
+				c.Path = strings.TrimPrefix(headerPath(l, "--- "), "a/")
 			}
-			if hunk >= 0 && i+1 > hunk {
-				switch {
-				case strings.HasPrefix(l, "+"):
-					c.Additions++
-				case strings.HasPrefix(l, "-"):
-					c.Deletions++
+			if hunk && whole {
+				patch.Write(piece)
+				// The end of its last line is left out.
+				if whole = used+patch.Len()-1 <= limit; !whole {
+					patch.Reset()
 				}
 			}
 		}
-		if c.Previous == c.Path {
-			c.Previous = ""
+		if err == io.EOF {
+			end()
+			return changes, nil
 		}
-		if hunk >= 0 {
-			patch := strings.TrimRight(strings.Join(lines[hunk:], "\n"), "\n")
-			if used+len(patch) <= limit {
-				c.Patch, used = patch, used+len(patch)
-			}
-		}
-		changes = append(changes, c)
+		starts = err == nil
 	}
-	return changes
 }
