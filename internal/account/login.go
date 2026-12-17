@@ -39,11 +39,6 @@ type Login struct {
 	At     time.Time `json:"at"`
 }
 
-// Over says whether it ended, or the user left it for so long that it did.
-func (l Login) Over(now time.Time) bool {
-	return l.Stage == Done || l.Stage == Failed || now.Sub(l.At) > LoginLife+time.Minute
-}
-
 // Order is what a computer is to do about signing in: start it, in Folder, give Claude Code the code of its page, or
 // cancel it.
 type Order struct {
