@@ -126,7 +126,7 @@ export function ContextMenuHost() {
   return (
     <div
       ref={ref}
-      className="top-8 flex flex-col max-h-[70vh] overflow-auto p-1 bg-popover shadow-lg border dropdown-glass fixed z-[130] min-w-48 rounded-lg [&_button]:flex [&_button]:min-h-8 [&_button]:w-full [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-sm [&_button]:px-2 [&_button]:text-start [&_button]:text-sm [&_button]:outline-none [&_button:hover]:bg-accent [&_button:focus-visible]:bg-accent [&_svg]:text-muted-foreground"
+      className="top-8 flex flex-col max-h-[70vh] overflow-auto p-1 bg-popover shadow-lg border dropdown-glass fixed z-[130] min-w-48 rounded-lg [&_[role=menuitem]]:flex [&_[role=menuitem]]:min-h-8 [&_[role=menuitem]]:w-full [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:items-center [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:rounded-sm [&_[role=menuitem]]:px-2 [&_[role=menuitem]]:text-start [&_[role=menuitem]]:text-sm [&_[role=menuitem]]:outline-none [&_[role=menuitem]:hover]:bg-accent [&_[role=menuitem]:focus-visible]:bg-accent [&_svg]:text-muted-foreground"
       role="menu"
       style={at ? { left: at.left, top: at.top } : { left: open.x, top: open.y, visibility: "hidden" }}
       onContextMenu={(e) => e.preventDefault()}

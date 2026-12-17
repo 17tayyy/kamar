@@ -1,7 +1,9 @@
+import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
   ...workEn,
+  ...pullsEn,
   "nav.now": "Now",
   "nav.tasks": "Work",
   "nav.pulls": "Pull requests",
@@ -93,6 +95,7 @@ type Key = keyof typeof en;
 
 const es: Record<Key, string> = {
   ...workEs,
+  ...pullsEs,
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",
   "nav.pulls": "PRs",

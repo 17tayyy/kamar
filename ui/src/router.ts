@@ -13,7 +13,7 @@ function path(): string {
 }
 
 // own are the addresses this app has a page for; the others open in the web at / until their page is made.
-const own = [/^\/$/, /^\/(tasks|pulls|schedules|guards|memory|settings|chat)$/, /^\/(tasks|chat)\/[^/]+$/];
+const own = [/^\/$/, /^\/(tasks|pulls|review|schedules|guards|memory|settings|chat)$/, /^\/(tasks|chat)\/[^/]+$/, /^\/pulls\/[^/]+\/[^/]+\/\d+$/];
 
 function inApp(to: string): boolean {
   const [page, search] = to.split("?");

@@ -18,6 +18,9 @@ import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { ChatPage } from "./pages/ChatPage";
 import { NowPage } from "./pages/NowPage";
+import { PullPage } from "./pages/PullPage";
+import { PullsPage } from "./pages/PullsPage";
+import { ReviewPage } from "./pages/ReviewPage";
 import { TaskPage } from "./pages/TaskPage";
 import { TasksPage } from "./pages/TasksPage";
 import { Message, NotFound } from "./pages/Message";
@@ -25,12 +28,17 @@ import { Soon } from "./pages/Soon";
 import { ThemeChoice } from "./pages/ThemeChoice";
 import { navigate, usePath } from "./router";
 import { takeAgentEvent, type AgentEvent } from "./work/agents";
+import { reviewPath } from "./work/review";
 import { sections } from "./sections";
 
 function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
   const task = /^\/tasks\/([^/]+)$/.exec(path)?.[1];
   if (task) return <TaskPage id={task} key={task} />;
+  const pull = /^\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path);
+  if (pull) return <PullPage key={path} number={pull[2]} repo={pull[1]} />;
   if (path === "/") return <NowPage />;
+  if (path === reviewPath) return <ReviewPage />;
+  if (path === "/pulls") return <PullsPage />;
   if (path === "/tasks") return <TasksPage />;
   const section = sections.find((s) => s.to === path);
   if (section) return <Soon icon={section.icon} text={t(`soon.${section.name}`)} title={t(`nav.${section.name}`)} today={section.today} />;
