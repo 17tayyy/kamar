@@ -232,23 +232,37 @@ func TestTheLibrarianAppliesWhatIsMechanicalAndItUndoes(t *testing.T) {
 	}
 }
 
-func TestTheLibrarianKeepsWithinTheNotesOfTheDayAndThePlan(t *testing.T) {
-	s, state := librarianFixture(t, config.Config{Librarian: config.Librarian{NotesPerDay: 1}})
+func TestTheLibrarianGoesOnWhileThePlanLetsIt(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{Librarian: config.Librarian{At: "00:00"}})
 	acmeShelf(t, s)
+	why := ""
+	s.Held = func() string {
+		if strings.Contains(kinds(t, state), "heads") {
+			return why
+		}
+		return ""
+	}
+	why = "the plan is at 95% of the week"
 	say(t, state, "heads", map[string]any{"notes": []map[string]any{
 		{"path": "projects/acme/deploy-order.md", "keys": []string{"despliegue"}, "description": "Why the database migrates first"},
 		{"path": "projects/acme/pager-retries.md", "keys": []string{"reintentos"}},
 	}})
-	run, err := s.Librarian(context.Background(), store.ByHand)
+	run, err := s.Librarian(context.Background(), store.ByTime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k := run.Shelves[0]; !slices.Equal(k.Described, []string{"projects/acme/deploy-order.md"}) || len(k.Keys) != 0 ||
-		len(parsed(t, s.Store, "projects/acme/pager-retries.md").Keys) != 0 {
-		t.Errorf("with one note a day the librarian did %+v", k)
+	if k := run.Shelves[0]; !slices.Equal(k.Described, []string{"projects/acme/deploy-order.md"}) || len(k.Keys) == 0 || k.Topics != 0 {
+		t.Errorf("the librarian, until the plan held it, did %+v", k)
 	}
-	if !strings.Contains(readFile(t, state, "prompt-1"), "deploy-order") || strings.Contains(readFile(t, state, "prompt-1"), "pager-retries.md") {
-		t.Error("the agent was given more notes than the day allows")
+	if run.Held != why || strings.Contains(kinds(t, state), "map") || !s.LibrarianDue() {
+		t.Errorf("held midway by the plan: %q, ran %q, due %v", run.Held, kinds(t, state), s.LibrarianDue())
+	}
+	why = ""
+	if run, err = s.Librarian(context.Background(), store.ByTime); err != nil || run.Held != "" || s.LibrarianDue() {
+		t.Errorf("once the plan let it go on: %+v, %v, due %v", run, err, s.LibrarianDue())
+	}
+	if !strings.Contains(kinds(t, state), "map") {
+		t.Errorf("going on, it did not do what was left: %q", kinds(t, state))
 	}
 
 	held, state := librarianFixture(t, config.Config{})
@@ -396,9 +410,6 @@ func TestTheLibrarianProposesMergesFixesAndTheNotesOfState(t *testing.T) {
 	}
 	if bc := s.BrainChecked(); bc.Fixes["projects/acme/queue-limits.md"].Proposal != p.ID {
 		t.Errorf("the check does not know the fix went on the card: %+v", bc.Fixes)
-	}
-	if s.FixesLeft() != 5 {
-		t.Errorf("the librarian's fixes counted towards the day's fixes: %d left", s.FixesLeft())
 	}
 	for _, path := range []string{"projects/acme/cache-in-redis.md", "projects/acme/billing-rollout.md"} {
 		if _, err := s.Store.BrainFile(path); err != nil {

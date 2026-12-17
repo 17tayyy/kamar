@@ -78,6 +78,12 @@ func TestATaskSaysWhatCameOfTheNotesItLearned(t *testing.T) {
 		{Name: "i18n-trap", Shelf: "api", Outcome: store.NoteDropped, Reason: "ya-en-docs", Why: "CLAUDE.md says it."}})
 	short = happenedShort{}
 	callOK(t, s, "what_happened", `{"since":"1h"}`, &short)
+	if len(short.Notes) != 0 || short.Counted[store.NoteWaiting] != 1 {
+		t.Errorf("a note that waits for the reviewer comes as one for the user: %+v, counted %v", short.Notes, short.Counted)
+	}
+	leavesNotes(s)
+	short = happenedShort{}
+	callOK(t, s, "what_happened", `{"since":"1h"}`, &short)
 	want0 := learnedView{Task: task.ID, Name: "retry-budget", Shelf: "api", Outcome: store.NoteWaiting, Proposal: "p1", Why: "It changes a note.", Description: "Retries have a budget."}
 	if len(short.Notes) != 1 || short.Notes[0] != want0 || short.Counted["dropped"] != 2 || short.Counted[store.NoteWaiting] != 0 {
 		t.Errorf("a note that waits for the user comes whole: %+v, counted %v", short.Notes, short.Counted)

@@ -535,6 +535,16 @@ func (b Brain) SetBody(machine, ref, base string, from, to int, text string) (st
 
 // RenameNote gives a note a new name and file name, rewriting its index line and the links to it in other notes.
 func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
+	return b.renameNote(machine, "rename", ref, name, nil)
+}
+
+// RewriteRenamed writes a note again, over the version r starts from, and gives it a new name, as one operation of
+// kind. It returns the note's new path and the operation.
+func (b Brain) RewriteRenamed(machine, kind string, r Rewrite, name string) (string, string, error) {
+	return b.renameNote(machine, kind, r.Path, name, &r)
+}
+
+func (b Brain) renameNote(machine, kind, ref, name string, over *Rewrite) (string, string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" || strings.ContainsAny(name, "[]|#") {
 		return "", "", refuse(ErrInvalid, "A note needs a name, without [ ] | or #, which links use.")
@@ -547,7 +557,7 @@ func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if name == n.Name {
+	if name == n.Name && over == nil {
 		return f.Path, "", nil
 	}
 	stem, err := Stem(name)
@@ -575,6 +585,14 @@ func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
 	relink := func(text string) string {
 		return note.OutsideCode(text, func(text string) string { return note.WikiLinkRE.ReplaceAllStringFunc(text, rename) })
 	}
+	if over != nil {
+		if over.Base != f.Sha {
+			return "", "", refuse(ErrChanged, "%s changed since it was read, so nothing was saved. Read it again and redo the change.", f.Path)
+		}
+		if n, err = Valid(over.Content); err != nil {
+			return "", "", refuse(ErrInvalid, "%s: %v", f.Path, err)
+		}
+	}
 	n.Name, n.Description, n.Body = name, relink(n.Description), relink(n.Body)
 	n.Alias(stem)
 	data, err := n.Marshal()
@@ -599,7 +617,7 @@ func (b Brain) RenameNote(machine, ref, name string) (string, string, error) {
 	if _, arch := ShelfOf(f.Path); !arch {
 		ws = sn.withIndex(ws, folder)
 	}
-	op := store.NewOp("rename")
+	op := store.NewOp(kind)
 	return target, op, b.commit(machine, op, ws)
 }
 

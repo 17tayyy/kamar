@@ -37,6 +37,11 @@ type Strange struct {
 	now         func() time.Time
 	brainMu     sync.Mutex
 	librarianMu sync.Mutex
+	reviewMu    sync.Mutex
+	// unanswered is when the reviewer of the notes last gave no verdict on a change that waits.
+	unanswered map[string]time.Time
+	soonOnce   sync.Once
+	soonC      chan struct{}
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.
@@ -76,6 +81,9 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	p, err := s.Store.GetProposal(id)
 	if err != nil {
 		return p, err
+	}
+	if p.State == store.Superseded && p.ReplacedBy == "" {
+		return p, fmt.Errorf("proposal %s was settled without you, by the reviewer of the notes or by newer work: %w", p.ID, store.ErrDecided)
 	}
 	if p.State == store.Superseded {
 		return p, fmt.Errorf("proposal %s was replaced by %s, which carries its items: %w", p.ID, p.ReplacedBy, store.ErrDecided)

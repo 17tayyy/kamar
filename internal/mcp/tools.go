@@ -114,7 +114,8 @@ var tools = []tool{
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
-			"repository was last read from GitHub, and what the librarian did on each shelf of the brain in the last week. " +
+			"repository was last read from GitHub. What kamar keeps in the user's brain never waits for them while " +
+			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
 			"It is short, to fit the answer of a tool: the proposals waiting for the user by the names of their items, the " +
@@ -136,9 +137,9 @@ var tools = []tool{
 			"requests opened, merged or closed without merging, each once with its state and when it came to it; of both, the " +
 			"latest " + strconv.Itoa(shortTasks) + " tasks and " + strconv.Itoa(shortPulls) + " pull requests, with how many there were in all, and list_tasks and list_pulls for the older; the releases and the pull requests each was the first to carry, with why each was made; and as it " +
 			"stands now, what runs, what is queued, the proposals waiting for the user, by the names of their items, the pull " +
-			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: whole " +
-			"those waiting for the user, and of the rest how many kamar kept on its own and how many the reviewer of the notes " +
-			"dropped; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
+			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: how " +
+			"many kamar kept on its own, how many the reviewer of the notes dropped and how many wait for it, or, with " +
+			"review_notes off, whole those waiting for the user; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
 			"requests since its latest release and since when, their medium and high risks, what is left to do on deploying and " +
 			"the page of the next release. It is short, to fit a busy week: get_task gives a task whole, with its review and its " +
 			"notes, get_pull a pull request with its brief, and get_proposal a proposal with its items.",
@@ -354,7 +355,8 @@ var tools = []tool{
 		Name:  "get_proposal",
 		Title: "Read a proposal",
 		Description: "A proposal whole, as status lists it short: why it was made, the task it comes from, where it stands, " +
-			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain. " +
+			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain, or, once " +
+			"settled, what came of it and why. " +
 			"Show the user what they decide on before decide_proposal.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str("The proposal's id, or the start of it.")}),
 		Annotations: readOnly,
@@ -725,7 +727,8 @@ type statusView struct {
 	PausedWhy string         `json:"queue_paused_why,omitempty"`
 	// Update is the new version of kamar that waits for what runs on its server to end, while it does.
 	Update *updateView `json:"update,omitempty"`
-	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in.
+	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in,
+	// while review_notes leaves the brain to the user.
 	Librarian []strange.LibrarianRun `json:"librarian_runs,omitempty"`
 }
 
@@ -774,11 +777,16 @@ func shortItem(i int, it store.Item) itemLine {
 	return l
 }
 
+// waiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the notes
+// settles, unless kamar.yaml leaves them to the user.
 func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
-	ps, err := s.Store.Proposals("", true, 50)
+	ps, err := s.Store.Proposals("", true, 100000)
 	var out []proposalLine
 	for _, p := range ps {
-		if !s.proposalInScope(ctx, p) {
+		if len(out) == 50 {
+			break
+		}
+		if !strange.WaitsForUser(s.Config.Get(), p) || !s.proposalInScope(ctx, p) {
 			continue
 		}
 		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
@@ -969,7 +977,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	shelves := s.shelves(ctx)
-	for _, r := range strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour)) {
+	// What the librarian did is news for the user only while the brain is theirs to settle.
+	var runs []strange.LibrarianRun
+	if !s.Config.Get().ReviewsNotes() {
+		runs = strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour))
+	}
+	for _, r := range runs {
 		if shelves != nil {
 			r.Shelves = slices.DeleteFunc(slices.Clone(r.Shelves), func(k strange.ShelfKept) bool { return !slices.Contains(shelves, k.Shelf) })
 		}
@@ -1231,9 +1244,9 @@ type taskView struct {
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
-// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting for the user on proposal,
-// reason saying why, and then accepted or rejected by the user; or, before kamar settled it, approved by the reviewer
-// or proposed.
+// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting on proposal, reason saying
+// why, for that reviewer or, with review_notes off, for the user, who then accepted or rejected it; or, before kamar
+// settled it, approved by the reviewer or proposed.
 type learnedView struct {
 	Task        string `json:"task,omitempty"`
 	Name        string `json:"name"`
@@ -1246,6 +1259,8 @@ type learnedView struct {
 	Proposal    string `json:"proposal,omitempty"`
 	// Stale says kamar's check of the brain found the note it kept out of date since.
 	Stale bool `json:"stale,omitempty"`
+	// forUser says the note, when it waits, waits for the user rather than for the reviewer of the notes.
+	forUser bool
 }
 
 // learned is what came of the notes a task learned, as kamar settled them, or as its report has them before.
@@ -1256,7 +1271,7 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 	for _, n := range settled {
 		seen[n.Name] = true
 		out = append(out, learnedView{Name: n.Name, Description: n.Description, Shelf: n.Shelf, Outcome: n.Outcome, Reason: n.Reason,
-			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero()})
+			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero(), forUser: !s.Config.Get().ReviewsNotes()})
 	}
 	for _, l := range r.Learned {
 		stem, err := memory.Stem(strings.TrimSpace(l.Name))
@@ -2789,7 +2804,7 @@ func (v happenedView) short() happenedShort {
 	}
 	out.Proposals = shortProposals(v.Proposals)
 	for _, n := range v.Notes {
-		if n.Outcome == store.NoteWaiting {
+		if n.Outcome == store.NoteWaiting && n.forUser {
 			out.Notes = append(out.Notes, n)
 			continue
 		}

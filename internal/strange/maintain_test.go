@@ -121,9 +121,6 @@ func TestKamarFindsANoteThatNoLongerHoldsAndProposesItsFix(t *testing.T) {
 	if got := s.BrainChecked().Fixes["projects/acme/old-file.md"]; got.Outcome != FixProposed || got.Proposal != p.ID {
 		t.Errorf("the fix = %+v", got)
 	}
-	if left := s.FixesLeft(); left != 4 {
-		t.Errorf("fixes left today = %d", left)
-	}
 	if _, err := s.Decide(ctx, p.ID, []int{1}, false); err != nil {
 		t.Fatal(err)
 	}

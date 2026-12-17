@@ -1449,7 +1449,6 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         <Opt k="brain.on">
           <input type="checkbox" className="check" checked={brain.on} onChange={(e) => put({ brain: { ...brain, on: e.target.checked } })} />
         </Opt>
-        <NumberOpt k="brain.fixes_per_day" now={brain.fixes_per_day} lo={1} hi={50} disabled={!brain.on} set={(n) => put({ brain: { ...brain, fixes_per_day: n } })} />
         <Opt k="librarian.on">
           <input type="checkbox" className="check" checked={lib.on} aria-label={t("settings.librarian")} onChange={(e) => put({ librarian: { ...lib, on: e.target.checked } })} />
         </Opt>
@@ -1462,10 +1461,9 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         </Opt>
         <NumberOpt k="prompt_notes.max" now={notes.max} lo={1} hi={10} disabled={!notes.on} set={(n) => put({ prompt_notes: { ...notes, max: n } })} />
       </div>
-      <Advanced n={14}>
+      <Advanced n={13}>
         <NumberOpt k="brain.index_kb" now={brain.index_kb} lo={2} hi={24} set={(n) => put({ brain: { ...brain, index_kb: n } })} />
         <NumberOpt k="brain.most_read" now={brain.most_read} lo={1} hi={100} set={(n) => put({ brain: { ...brain, most_read: n } })} />
-        <NumberOpt k="librarian.notes_per_day" now={lib.notes_per_day} lo={1} hi={200} set={(n) => put({ librarian: { ...lib, notes_per_day: n } })} />
         <NumberOpt k="librarian.idle_weeks" now={lib.idle_weeks} lo={2} hi={104} set={(n) => put({ librarian: { ...lib, idle_weeks: n } })} />
         <NumberOpt k="prompt_notes.min_score" now={notes.min_score} lo={2} hi={50} step={0.5} whole={false} set={(n) => put({ prompt_notes: { ...notes, min_score: n } })} />
         <NumberOpt

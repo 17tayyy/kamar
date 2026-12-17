@@ -16,13 +16,11 @@ import (
 // upkeepView is how the brain stood when kamar last checked it: each note it found wrong, with what it found and what
 // came of its fix, and how many fixes an agent may still draft today.
 type upkeepView struct {
-	At          *time.Time   `json:"at,omitempty"`
-	Notes       int          `json:"notes"`
-	Skipped     []string     `json:"skipped,omitempty"`
-	Items       []upkeepNote `json:"items"`
-	FixesLeft   int          `json:"fixes_left"`
-	FixesPerDay int          `json:"fixes_per_day"`
-	Off         bool         `json:"off"`
+	At      *time.Time   `json:"at,omitempty"`
+	Notes   int          `json:"notes"`
+	Skipped []string     `json:"skipped,omitempty"`
+	Items   []upkeepNote `json:"items"`
+	Off     bool         `json:"off"`
 }
 
 type upkeepNote struct {
@@ -47,15 +45,14 @@ type upkeepFinding struct {
 func (s *Server) upkeep() (upkeepView, error) {
 	bc := s.Strange.BrainChecked()
 	cfg := s.Config.Get()
-	v := upkeepView{Notes: bc.Notes, Skipped: bc.Skipped, Items: []upkeepNote{}, FixesLeft: s.Strange.FixesLeft(),
-		FixesPerDay: cfg.Brain.Fixes(), Off: cfg.Brain.Off}
+	v := upkeepView{Notes: bc.Notes, Skipped: bc.Skipped, Items: []upkeepNote{}, Off: cfg.Brain.Off}
 	if !bc.At.IsZero() {
 		v.At = &bc.At
 	}
 	pending := map[string]bool{}
-	if ps, err := s.Store.Proposals("", true, 100); err == nil {
+	if ps, err := s.Store.Proposals("", true, 100000); err == nil {
 		for _, p := range ps {
-			pending[p.ID] = true
+			pending[p.ID] = s.waitsForUser(p)
 		}
 	}
 	at := map[string]int{}
@@ -107,7 +104,7 @@ func (s *Server) checkBrain(w http.ResponseWriter, r *http.Request) {
 	s.brainUpkeep(w, r)
 }
 
-// fixNote has an agent fix one note now, as the user asked, whatever the fixes left today.
+// fixNote has an agent fix one note now, as the user asked.
 func (s *Server) fixNote(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`
