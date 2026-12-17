@@ -116,6 +116,16 @@ func TestSettingsKeepTheErrorTrackers(t *testing.T) {
 	}
 }
 
+func TestTheLatestRunsAreOfOneProjectWhenAsked(t *testing.T) {
+	k, _ := summaryKit(t)
+	if code, body := k.do("GET", "/api/runs?limit=6", ""); code != 200 || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("with none yet: %d %s", code, body)
+	}
+	if code, body := k.do("GET", "/api/runs?limit=6&project=Nope", ""); code == 200 || !strings.Contains(body, "no project named") {
+		t.Fatalf("of a project there is not: %d %s", code, body)
+	}
+}
+
 // A guard kamar stopped after it failed again and again shows in the status with what to do, and in the guard; trying it
 // again clears it, and so does editing the guard.
 func TestAStoppedGuardReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {

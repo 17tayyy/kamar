@@ -335,7 +335,7 @@ function noticesOf(
       detail: said.detail,
       place: [n.repo && shortRepo(n.repo), n.name].filter(Boolean).join(" · "),
       at: n.at,
-      to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/tasks?tab=schedules&guard=" + n.guard,
+      to: n.task ? "/tasks/" + n.task : n.kind === "stale_pulls" && n.url ? pullURL(n.url) : "/guards?open=" + n.guard,
     });
   }
   // What kamar stopped trying on its own, as it failed again and again, waits for the user until they see to it.
@@ -2143,6 +2143,12 @@ function NoticeQuick({ x, onClose, onGone }: { x: Notice; onClose: () => void; o
               {t("inbox.act.open")}
             </a>
           )
+        )}
+        {/* What has to be seen to first is in another page, such as the secret a guard lacks. */}
+        {act && x.stays && x.to && (
+          <a className={cn(buttonVariants({ variant: "outline" }), "h-8.5 px-3.5 py-0 text-sm max-md:flex-1 max-md:h-11 max-md:text-base")} {...link(x.to)}>
+            {t("inbox.act.open")}
+          </a>
         )}
         {!x.stays && (
           <Button variant="outline" className="h-8.5 px-3.5 py-0 text-sm max-md:flex-1 max-md:h-11 max-md:text-base" onClick={onGone}>

@@ -163,6 +163,9 @@ func (r *Runner) failed(g store.Guard, err error, now time.Time) (bool, error) {
 	r.streak().Clear(key)
 	a := store.Alert{Key: key, Kind: store.AlertGuard, Ref: g.ID, Name: g.Name, Fix: FixOf(err), Why: clip(err.Error(), 1000),
 		Times: times, Since: since, At: now}
+	if len(g.Repos) == 1 {
+		a.Source = g.Repos[0]
+	}
 	return true, r.Store.RaiseAlert(a)
 }
 

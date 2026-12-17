@@ -11,13 +11,15 @@ import (
 // kamar stopped trying until the user does what Fix says. Key is what it is, such as "guard:<id>"; Kind its sort and
 // Ref its id among them; Name and Repo how the user knows it. Fix is a code of what to do, which the app says in the
 // user's language, and Why the last error. Times is how many times in a row it failed, since Since; At is when kamar
-// stopped trying. Machine, when set, is the computer it waits for.
+// stopped trying. Machine, when set, is the computer it waits for, and Source the repository a guard works on, when it
+// is only one.
 type Alert struct {
 	Key     string    `json:"key"`
 	Kind    string    `json:"kind"`
 	Ref     string    `json:"ref,omitempty"`
 	Name    string    `json:"name,omitempty"`
 	Repo    string    `json:"repo,omitempty"`
+	Source  string    `json:"source,omitempty"`
 	Machine string    `json:"machine,omitempty"`
 	Fix     string    `json:"fix"`
 	Why     string    `json:"why"`

@@ -318,6 +318,33 @@ test("a notice kamar did not mark comes back alone, without those marked after i
   history.replaceState(null, "", "/");
 });
 
+test("the notice of a guard that made no task opens the guard, in this app", async () => {
+  const told = { seq: 4, guard: "g1", name: "Red main", kind: "ci", repo: "acme/api", outcome: "flaky", subject: "test", at: new Date().toISOString() };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), guard_notices: [told] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect(document.querySelector('[data-ib="notice:guard:4"]')).not.toBeNull();
+  expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/guards?open=g1");
+  history.replaceState(null, "", "/");
+});
+
+test("the alert of a guard without its secret opens the secrets of its repository, beside trying it again", async () => {
+  const at = new Date().toISOString();
+  const alert = { key: "guard:g1", kind: "guard", ref: "g1", name: "New error", source: "/src/shop", fix: "secret", why: "no secret", times: 3, since: at, at };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), alerts: [alert] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toContain("Try again");
+  expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/settings/secrets?repo=%2Fsrc%2Fshop");
+  history.replaceState(null, "", "/");
+});
+
 test("the decisions left of a pull request stay picked as one of them is settled", async () => {
   const ask = { options: [{ label: "Leave it", do: "keep" }], recommended: 1 };
   const decisions = (ids: string[]) => [
