@@ -83,6 +83,8 @@ export interface ScheduleRun {
   by: "time" | "hand";
   task?: string;
   state?: TaskState | "removed";
+  // start is how its task starts, while it is in the backlog.
+  start?: StartMode;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
   skipped?: string;
@@ -108,6 +110,19 @@ export interface Schedule {
   created: string;
 }
 
+// AnyRun is a run of a scheduled task or of a guard, with which one it was; kind and cap are the guard's.
+export interface AnyRun {
+  cursor: string;
+  at: string;
+  id: string;
+  name: string;
+  zone: string;
+  schedule?: ScheduleRun;
+  guard?: GuardRun;
+  kind?: GuardKind;
+  cap?: number;
+}
+
 // GuardKind is what sets a guard off: the CI of main going red, a new error in an error tracker, or someone else's pull
 // request sitting idle.
 export type GuardKind = "ci" | "errors" | "stale_pulls";
@@ -124,6 +139,8 @@ export interface GuardRun {
   url?: string;
   task?: string;
   state?: TaskState | "removed";
+  // start is how its task starts, while it is in the backlog.
+  start?: StartMode;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
   // incident, for an errors guard, is the key of the first run of its incident: the runs that share it are the errors one

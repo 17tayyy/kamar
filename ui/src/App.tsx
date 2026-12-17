@@ -1,4 +1,4 @@
-import { PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lucide-react";
+import { BookOpen, PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
@@ -17,10 +17,12 @@ import { t } from "./i18n";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { ChatPage } from "./pages/ChatPage";
+import { GuardsPage } from "./pages/GuardsPage";
 import { NowPage } from "./pages/NowPage";
 import { PullPage } from "./pages/PullPage";
 import { PullsPage } from "./pages/PullsPage";
 import { ReviewPage } from "./pages/ReviewPage";
+import { SchedulesPage } from "./pages/SchedulesPage";
 import { TaskPage } from "./pages/TaskPage";
 import { TasksPage } from "./pages/TasksPage";
 import { Message, NotFound } from "./pages/Message";
@@ -40,8 +42,9 @@ function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
   if (path === reviewPath) return <ReviewPage />;
   if (path === "/pulls") return <PullsPage />;
   if (path === "/tasks") return <TasksPage />;
-  const section = sections.find((s) => s.to === path);
-  if (section) return <Soon icon={section.icon} text={t(`soon.${section.name}`)} title={t(`nav.${section.name}`)} today={section.today} />;
+  if (path === "/schedules") return <SchedulesPage />;
+  if (path === "/guards") return <GuardsPage />;
+  if (path === "/memory") return <Soon icon={BookOpen} text={t("soon.memory")} title={t("nav.memory")} today="/memory" />;
   if (path === "/chat") return <Soon icon={SquarePen} text={t("soon.newChat")} title={t("nav.newChat")} today="/chat" />;
   if (path === "/settings")
     return (

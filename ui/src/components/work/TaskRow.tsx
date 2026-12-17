@@ -9,6 +9,7 @@ import { link, navigate } from "~/router";
 import { Ago } from "~/components/work/Ago";
 import { contextMenu } from "~/components/work/ContextMenu";
 import { copyLink } from "~/components/work/Menu";
+import { Origin } from "~/components/work/Origin";
 import { Pick, type Selection } from "~/components/work/Selection";
 import { PullIcon, StatusIcon, Tag } from "~/components/work/Status";
 import { openStart, StartChips } from "~/components/work/StartPanel";
@@ -166,6 +167,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
           {shortRepo(task.repo)}
           {task.machine && " · " + task.machine}
         </div>
+        <Origin className="self-start md:hidden" task={task} />
         {second && (
           <div
             className="flex items-center w-[calc(100%_+_16px)] h-7.5 mx-[-8px] mb-3 px-2 py-0 border-0 rounded-md bg-transparent text-muted-foreground text-xs font-medium text-left hover:bg-accent/60 hover:[transition-duration:0s] [&_svg]:flex-none [&_svg]:text-muted-foreground no-underline gap-1.5 min-w-0 mt-0.5"
@@ -204,6 +206,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
             <StartChips task={task} outlook={outlook} />
           </span>
         )}
+        <Origin className="max-w-56 max-md:hidden" task={task} />
         {task.issue && <Tag>{task.issue}</Tag>}
         <span className="flex gap-3 max-md:hidden">
           <Tag>{shortRepo(task.repo)}</Tag>

@@ -1,9 +1,11 @@
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
+import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
   ...workEn,
   ...pullsEn,
+  ...schedulesEn,
   "nav.now": "Now",
   "nav.tasks": "Work",
   "nav.pulls": "Pull requests",
@@ -69,11 +71,6 @@ const en = {
   "theme.use.system": "Use the system's theme",
   "theme.use.light": "Use the light theme",
   "theme.use.dark": "Use the dark theme",
-  "soon.now": "What needs you will be here: the questions of your tasks, the decisions of your pull requests and what waits for your OK, each with its answer at hand.",
-  "soon.tasks": "Your tasks will be here, the running ones with what their agent does now, and the page of each with its rounds, its changes and its evidence.",
-  "soon.pulls": "The open pull requests will be here, each with its brief, its risks and its changes, to review and merge without leaving kamar.",
-  "soon.schedules": "The work kamar repeats on its own will be here: when each comes due, what it made last time, and its switch.",
-  "soon.guards": "What kamar watches for you will be here: the CI of main, new errors and pull requests that sit idle, with what it did each time.",
   "soon.memory": "The notes kamar keeps for its agents will be here, with the changes that wait for your OK.",
   "soon.settings": "The rest of the settings will be here. For now, this one is yours to choose.",
   "soon.newChat": "You will write to Claude here, with your projects, your tasks and your pull requests at hand.",
@@ -96,6 +93,7 @@ type Key = keyof typeof en;
 const es: Record<Key, string> = {
   ...workEs,
   ...pullsEs,
+  ...schedulesEs,
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",
   "nav.pulls": "PRs",
@@ -161,11 +159,6 @@ const es: Record<Key, string> = {
   "theme.use.system": "Usar el tema del sistema",
   "theme.use.light": "Usar el tema claro",
   "theme.use.dark": "Usar el tema oscuro",
-  "soon.now": "Aquí estará lo que te necesita: las preguntas de tus tareas, las decisiones de tus PRs y lo que espera tu visto bueno, cada cosa con su respuesta a mano.",
-  "soon.tasks": "Aquí estarán tus tareas, las que están en marcha con lo que hace su agente, y la página de cada una con sus rondas, sus cambios y sus pruebas.",
-  "soon.pulls": "Aquí estarán los PRs abiertos, cada uno con su resumen, sus riesgos y sus cambios, para revisarlos y mergearlos sin salir de kamar.",
-  "soon.schedules": "Aquí estará el trabajo que kamar repite solo: cuándo toca cada uno, qué hizo la última vez y su interruptor.",
-  "soon.guards": "Aquí estará lo que kamar vigila por ti: el CI de main, los errores nuevos y los PRs parados, con lo que hizo cada vez.",
   "soon.memory": "Aquí estarán las notas que kamar guarda para sus agentes, con los cambios que esperan tu visto bueno.",
   "soon.settings": "Aquí estarán los demás ajustes. De momento puedes elegir este.",
   "soon.newChat": "Aquí escribirás a Claude, con tus proyectos, tus tareas y tus PRs a mano.",

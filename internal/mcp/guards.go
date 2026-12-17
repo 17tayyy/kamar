@@ -143,8 +143,10 @@ type guardRunView struct {
 	URL     string    `json:"url,omitempty"`
 	Task    string    `json:"task,omitempty"`
 	State   string    `json:"state,omitempty"`
-	PR      string    `json:"pr,omitempty"`
-	PRState string    `json:"pr_state,omitempty"`
+	// Start is how its task starts, while it is in the backlog: ask when it waits for the user's OK.
+	Start   string `json:"start,omitempty"`
+	PR      string `json:"pr,omitempty"`
+	PRState string `json:"pr_state,omitempty"`
 	// Incident, for an errors guard, is the key of the first run of the incident the run is part of: the runs that share
 	// it are the errors one investigation looks into. Cause is what set it off (new, regression or burst), and Tasked
 	// when the task of a run that waited for the cap was made.
@@ -162,6 +164,9 @@ func (s *Server) guardRunView(r store.GuardRun) guardRunView {
 	if r.Task != "" {
 		if t, err := s.Store.Get(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
+			if t.State == store.Backlog {
+				v.Start = string(t.Start)
+			}
 		} else {
 			v.State = "removed"
 		}

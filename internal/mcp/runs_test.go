@@ -61,6 +61,9 @@ func TestTheRunsOfScheduledTasksAndGuardsComeTogether(t *testing.T) {
 	if all[0].ID != g.ID || all[0].Kind != store.GuardCI || all[0].Cap != 1 || all[2].ID != sc.ID || all[2].Schedule.Skipped == "" {
 		t.Fatalf("list_runs = %+v", all)
 	}
+	if first := all[4].Schedule; first.Start != "ask" {
+		t.Fatalf("its task waits for the user's OK, and the run says %+v", first)
+	}
 	for _, size := range []int{1, 2, 3} {
 		var paged []anyRunView
 		after := ""
