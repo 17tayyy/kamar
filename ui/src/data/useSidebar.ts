@@ -2,8 +2,8 @@ import { projectKey, useStored } from "~/lib/stored";
 import type { SectionName } from "~/sections";
 import { often, seldom, useLive } from "./api";
 import type { Loaded } from "./live";
-import { computersOf, notesWaiting, projectOf, waitingFor, type Computer } from "./sidebar";
-import type { Chat, Machine, Marks, Plan, PullQuestions, Repo, Status, Suggestion, Switched } from "./types";
+import { computersOf, mergesWaiting, notesWaiting, projectOf, waitingFor, type Computer } from "./sidebar";
+import type { Chat, Machine, Marks, Plan, Pull, PullQuestions, Repo, Status, Suggestion, Switched } from "./types";
 
 export interface Sidebar {
   project: string;
@@ -21,6 +21,8 @@ export function useSidebar(): Sidebar {
   const { data: all } = useLive<Status>("/status", often);
   const { data: status } = useLive<Status>(project ? "/status?project=" + encodeURIComponent(project) : "/status", often);
   const chats = useLive<Chat[]>("/chats?limit=100", often);
+  // The status counts the drafts among the open pull requests, and only their list tells them apart.
+  const { data: pulls } = useLive<Pull[]>("/pulls?state=open&limit=200" + (project ? "&project=" + encodeURIComponent(project) : ""), seldom);
   const { data: machines } = useLive<Machine[]>("/machines", seldom);
   const { data: schedules } = useLive<(Switched & { repo: string })[]>("/schedules", seldom);
   const { data: guards } = useLive<(Switched & { repos: string[] })[]>("/guards", seldom);
@@ -38,7 +40,7 @@ export function useSidebar(): Sidebar {
       ? {
           now: waitingFor({ status, chats: chats.data?.filter((c) => !project || projectOf(repos, c.repo) === project), decisions, suggestions, marks }),
           tasks: status.running.length,
-          pulls: status.pending_merge.open,
+          pulls: pulls && mergesWaiting(pulls),
           schedules: schedules?.filter((s) => s.on && inProject([s.repo])).length,
           guards: guards?.filter((g) => g.on && inProject(g.repos)).length,
           memory: notesWaiting(status),

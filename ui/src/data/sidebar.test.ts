@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { byProject, computersOf, pinnedAndRecent, projectOf, stateOf, waitingFor } from "./sidebar";
+import { byProject, computersOf, mergesWaiting, pinnedAndRecent, projectOf, stateOf, waitingFor } from "./sidebar";
 import type { Chat, Status } from "./types";
 
 const repos = [{ repo: "acme/api", project: "shop" }, { repo: "acme/web", project: "shop" }, { repo: "me/blog" }];
@@ -63,6 +63,10 @@ test("a chat whose state kamar does not tell, or this app does not know, has non
   expect(states).toEqual([undefined, "running", "waits", "quiet", "quiet", undefined]);
 });
 
+test("a draft does not wait for a merge", () => {
+  expect(mergesWaiting(["open", "draft", "open"].map((state, i) => ({ pull: "acme/api#" + i, state })))).toBe(2);
+});
+
 test("each computer says how many tasks it runs, kamar's server first", () => {
   const running = ["", "laptop", "laptop"].map((machine, i) => ({ id: String(i), state: "running", repo: "", task: "", machine }));
   const machines = [
@@ -85,7 +89,6 @@ test("what waits for the user leaves out what they took off and the repositories
     asking_ok: [task("ok")],
     ended_last_day: [task("person", { state: "needs_human", ended: "x" }), task("done", { state: "done" })],
     proposals_waiting: [{ id: "p", items: [{ kind: "note" }] }],
-    pending_merge: { open: 4 },
     repos,
   };
   const from = {

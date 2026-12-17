@@ -1,4 +1,4 @@
-import type { Chat, Machine, Marks, PullQuestions, Repo, Status, Suggestion, Task } from "./types";
+import type { Chat, Machine, Marks, Pull, PullQuestions, Repo, Status, Suggestion, Task } from "./types";
 
 export type ChatState = "running" | "waits" | "quiet";
 
@@ -96,6 +96,11 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
   ];
   const gone = new Set(from.marks?.gone || []);
   return keys.filter((k) => !gone.has(k)).length;
+}
+
+// mergesWaiting counts the open pull requests that wait for a merge, which a draft does not.
+export function mergesWaiting(pulls: Pull[]): number {
+  return pulls.filter((p) => p.state === "open").length;
 }
 
 // notesWaiting counts the proposals with a note for the brain, which wait for the user's OK.

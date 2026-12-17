@@ -32,7 +32,6 @@ export interface Status {
   asking_ok?: Task[];
   ended_last_day: Task[];
   proposals_waiting?: { id: string; items: { kind: string }[] }[];
-  pending_merge: { open: number };
   plan?: Plan;
   repos: Repo[];
 }
@@ -60,6 +59,12 @@ export interface Machine {
 export interface Switched {
   id: string;
   on: boolean;
+}
+
+export interface Pull {
+  pull: string;
+  // state is open, draft, merged or closed.
+  state: string;
 }
 
 export interface PullQuestions {
