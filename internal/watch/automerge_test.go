@@ -7,13 +7,17 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
+
+func init() { network.Waits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond} }
 
 // safeWorld is a world whose #7, the task's, meets every condition to be merged on its own: its task ended done,
 // approved with nothing left, its evidence map complete and its gates passed at the commit the pull request is at, a
