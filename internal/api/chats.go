@@ -596,7 +596,14 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 	if c, err = s.readyChat(ctx, c); err != nil {
 		return err
 	}
-	return s.tellChat(c, m)
+	err = s.tellChat(c, m)
+	if err != nil {
+		// Its Claude Code may end just before the message reaches it: the turn never started.
+		if is, gerr := s.Store.GetChat(id); gerr == nil && is.State.InTurn() {
+			s.turnNotStarted(id, chat.NoticeEnded, err)
+		}
+	}
+	return err
 }
 
 // readyChat has a conversation's Claude Code run, for a new turn, and returns the conversation as it is then.

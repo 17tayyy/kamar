@@ -196,34 +196,35 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 }
 
 // follow waits for the conversation's Claude Code to end and says so, unless the user said something while it stopped:
-// then it starts again, in its session and with the account the conversations have now.
+// then it starts again, in its session and with the account the conversations have now. One that does not start again is
+// no longer here from the moment that is decided, so that Write takes nothing more for it.
 func (h *Host) follow(id string, r *running) {
 	<-r.c.Done()
 	h.mu.Lock()
 	if r.timer != nil {
 		r.timer.Stop()
 	}
-	again, spec := r.again && r.why == EndIdle, r.spec
-	if r.session != "" {
-		spec.Resume = r.session
-	}
-	h.mu.Unlock()
 	err := r.c.Err()
-	failed := false
-	if again {
-		switch e := h.run(id, spec, r); {
-		case e == nil:
+	if r.again && r.why == EndIdle {
+		spec := r.spec
+		if r.session != "" {
+			spec.Resume = r.session
+		}
+		h.mu.Unlock()
+		e := h.run(id, spec, r)
+		if e == nil {
 			close(r.gone)
 			return
-		case !errors.Is(e, errClosedFirst):
-			err, failed = e, true
+		}
+		h.mu.Lock()
+		if !errors.Is(e, errClosedFirst) {
+			err = e
+			if r.why == EndIdle {
+				r.why = EndFailed
+			}
 		}
 	}
-	h.mu.Lock()
 	why := r.why
-	if failed && why == EndIdle {
-		why = EndFailed
-	}
 	if h.convs[id] == r {
 		delete(h.convs, id)
 	}

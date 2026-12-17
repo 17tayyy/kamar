@@ -158,6 +158,33 @@ func TestAConversationOnTheServerTalksUsesToolsAndStops(t *testing.T) {
 	}
 }
 
+// A conversation whose Claude Code ended just before the user's message reached it waits for the user again, and says so.
+func TestAMessageThatFindsNoClaudeCodeLeavesTheConversationWaiting(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"where":"server","text":"hi"}`)
+	k.waitChat(c.ID, "the first turn", turns(1))
+	k.s.chatHost().Close(c.ID)
+	chattest.Eventually(t, "it to stop", func() bool { return !k.chatState(c.ID).Running })
+	// The server has yet to hear it ended.
+	if err := k.s.Store.SetChatRunning(c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"again"}`); code != http.StatusConflict || !strings.Contains(body, `"not_running"`) {
+		t.Errorf("saying to one that ended = %d %s", code, body)
+	}
+	evs := k.chatEventsOf(c.ID)
+	if got := k.chatState(c.ID); got.State != store.ChatIdle || evs[len(evs)-1].Code != chat.NoticeEnded {
+		t.Errorf("it is %s after %+v, not waiting for the user with the notice that it ended", got.State, evs[len(evs)-1])
+	}
+	if err := k.s.Store.SetChatRunning(c.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	k.say(c.ID, "once more")
+	k.waitChat(c.ID, "the turn after it", turns(2))
+}
+
 func TestPermissionsAreAnsweredThroughTheAPI(t *testing.T) {
 	for _, decision := range []string{"allow", "deny"} {
 		t.Run(decision, func(t *testing.T) {

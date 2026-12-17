@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -400,6 +401,40 @@ func TestAConversationThatStopsTakesWhatTheUserSaysThen(t *testing.T) {
 	h.Close("y")
 	if why, ok := hd.end("y"); !ok || why != EndClosed || slices.Contains(h.Running(), "y") {
 		t.Errorf("closed while it stopped: ended %q, %v, and runs %v", why, ok, h.Running())
+	}
+}
+
+// What Write takes as the conversation ends is answered, and it refuses the rest: nothing falls in between.
+func TestNothingTakenAsAConversationEndsIsLost(t *testing.T) {
+	h, hd, _ := newHost(t)
+	for i := range 10 {
+		id := "c" + strconv.Itoa(i)
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		// As the timer leaves it. Its end waits for the lock first and what the user says next; letting go of the lock
+		// and taking it back has Go hand it over in that order from then on, so that the message comes as soon as the
+		// end lets go of it.
+		h.mu.Lock()
+		r := h.convs[id]
+		r.why = EndIdle
+		r.c.Close()
+		<-r.c.Done()
+		time.Sleep(5 * time.Millisecond)
+		said := make(chan error, 1)
+		go func() { said <- h.Write(id, agent.UserLine("hi")) }()
+		time.Sleep(5 * time.Millisecond)
+		h.mu.Unlock()
+		h.mu.Lock()
+		time.Sleep(2 * time.Millisecond)
+		h.mu.Unlock()
+		switch err := <-said; {
+		case err == nil:
+			chattest.Eventually(t, "the answer to what it took as it ended", func() bool { return hd.count(id, `"type":"result"`) > 0 })
+		case !errors.Is(err, ErrNotRunning):
+			t.Fatal(err)
+		}
+		h.Close(id)
 	}
 }
 
