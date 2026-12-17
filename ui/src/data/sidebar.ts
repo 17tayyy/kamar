@@ -79,12 +79,17 @@ export function computersOf(running: Task[], machines: Machine[]): Computer[] {
   return [{ name: "", online: true, running: on("") }, ...machines.filter((m) => m.worker || on(m.name) > 0).map((m) => ({ name: m.name, online: m.online, running: on(m.name) }))];
 }
 
+function hasRepo(repos: Repo[]): (name: string) => boolean {
+  const names = new Set(repos.map((r) => r.repo.toLowerCase()));
+  return (name) => names.has(name.toLowerCase());
+}
+
 // waitingFor counts what waits for the user, but for the pull requests, which have a section of their own. The keys
 // are those the Inbox of web/ marks what the user took off with.
 export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: PullQuestions[]; suggestions?: Suggestion[]; marks?: Marks }): number {
   const { status } = from;
-  const known = new Set(status.repos.map((r) => r.repo.toLowerCase()));
-  const kept = (x: { repo?: string }) => !x.repo || known.has(x.repo.toLowerCase());
+  const has = hasRepo(status.repos);
+  const kept = (x: { repo?: string }) => !x.repo || has(x.repo);
   const keys = [
     ...status.waiting_for_user.filter(kept).map((t) => `ask:${t.id}:${t.question || t.secret || ""}`),
     ...status.ended_last_day.filter((t) => t.state === "needs_human" && kept(t)).map((t) => `task:${t.id}:${t.ended || ""}`),
@@ -98,9 +103,11 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
   return keys.filter((k) => !gone.has(k)).length;
 }
 
-// mergesWaiting counts the open pull requests that wait for a merge, which a draft does not.
-export function mergesWaiting(pulls: Pull[]): number {
-  return pulls.filter((p) => p.state === "open").length;
+// mergesWaiting counts the open pull requests of these repositories that wait for a merge, which a draft does not.
+// kamar still lists those of a repository it no longer has.
+export function mergesWaiting(pulls: Pull[], repos: Repo[]): number {
+  const has = hasRepo(repos);
+  return pulls.filter((p) => p.state === "open" && has(p.pull.split("#")[0])).length;
 }
 
 // notesWaiting counts the proposals with a note for the brain, which wait for the user's OK.

@@ -40,7 +40,7 @@ export function useSidebar(): Sidebar {
       ? {
           now: waitingFor({ status, chats: chats.data?.filter((c) => !project || projectOf(repos, c.repo) === project), decisions, suggestions, marks }),
           tasks: status.running.length,
-          pulls: pulls && mergesWaiting(pulls),
+          pulls: pulls && mergesWaiting(pulls, repos),
           schedules: schedules?.filter((s) => s.on && inProject([s.repo])).length,
           guards: guards?.filter((g) => g.on && inProject(g.repos)).length,
           memory: notesWaiting(status),

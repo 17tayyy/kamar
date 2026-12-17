@@ -62,6 +62,7 @@ export interface Switched {
 }
 
 export interface Pull {
+  // pull is its repository and its number, as in owner/name#number.
   pull: string;
   // state is open, draft, merged or closed.
   state: string;
