@@ -45,9 +45,10 @@ type Place struct {
 // Takes says whether it runs tasks of the repository at source.
 func (p Place) Takes(source string) bool { return p.Repos == nil || slices.Contains(p.Repos, source) }
 
-// TakesAny says whether it runs a task of the repository at source that any computer may run. Kamar's server does when
-// Settings give it the repository, or every one, or when there is no other computer: the agents and the checks of a task can use up
-// the memory of the machine that serves kamar, so the user chooses that it runs them, and until then such a task waits.
+// TakesAny says whether it runs a task of the repository at source that any computer may run. Every computer does as it
+// comes, but for kamar's server, which does only once Settings give it the repository, or every one, or when there is no
+// other computer. It is so on purpose: the agents and the checks of a task can use up the memory of the machine that
+// serves kamar, and a task that waits for a computer is better than one that fails there.
 func (p Place) TakesAny(source string) bool { return p.AnyToo && p.Takes(source) }
 
 // Free says whether it can start a task now.
