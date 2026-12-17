@@ -719,6 +719,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, err
 		}
 		t.Prior, t.Reply = nil, ""
+		// No agent worked on it before: the one that does it starts as that of a new task.
+		startsHere = false
 	} else if startsHere {
 		if r, err = f.startHere(ctx, t, r.ID); err != nil {
 			return r, err

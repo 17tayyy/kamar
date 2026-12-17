@@ -169,6 +169,40 @@ func TestAPlannerThatAskedElsewhereReadsTheIssueAgain(t *testing.T) {
 	}
 }
 
+func TestAPlannerThatMakesTheTaskOnAnotherComputerHasItDoneThere(t *testing.T) {
+	asks := `{"verdict":"decision","why":"Two names.","what":[],"done_when":[],"out":[],"decided":[],"questions":["Which name?"],"done_in":""}`
+	ready := `{"verdict":"ready","why":"It only says hello.","what":["Add ` + "`work.txt`" + `."],"done_when":[{"point":"work.txt is there","proof":"git show"}],"out":[],"decided":[],"questions":[],"done_in":""}`
+	for name, change := range map[string]func(*Report){
+		"it asked":    func(*Report) {},
+		"it failed":   func(r *Report) { r.Question, r.NeedsHuman, r.Why = "", true, "the planner stopped" },
+		"it was lost": func(r *Report) { r.Lost = "its worktree is gone" },
+		"it ran":      func(r *Report) { r.Question, r.Plan = "", nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			fk.set(t, "verdict-1", asks)
+			fk.set(t, "verdict-2", ready)
+			task := Task{Source: src, Text: "Greet by name\n\nFixes ENG-1", Plan: true, Machine: "desk", Setup: "touch ready"}
+			r, err := fk.factory(t, false).Run(context.Background(), task)
+			if err != nil || !strings.Contains(r.Question, "Which name?") {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			change(&r)
+			laptop := fk.factory(t, false)
+			laptop.Data = t.TempDir()
+			task.ID, task.Machine, task.Moved, task.Prior, task.Reply = r.ID, "laptop", true, &r, "Ada."
+			r2, err := laptop.Run(context.Background(), task)
+			if err != nil || !r2.Plan.Ready() || len(r2.Rounds) != 1 || len(r2.Commits) != 1 || r2.Setup == nil || !r2.Setup.OK {
+				t.Fatalf("on the new computer: %+v, %v", r2, err)
+			}
+			if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, "Add `work.txt`") || strings.Contains(prompt, "This task ran before") {
+				t.Errorf("the agent does not start on the planned task as a new one:\n%s", prompt)
+			}
+		})
+	}
+}
+
 func TestATaskMovedWithNothingPublishedStartsAnew(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
