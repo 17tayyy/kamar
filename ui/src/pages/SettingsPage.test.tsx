@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { RepoSetting } from "~/data/work";
+import type { Device, Place, RepoSetting } from "~/data/work";
 
 // kamar, as the settings see it, and what the pages sent it. refuses says which changes it does not take.
 let repos: RepoSetting[];
@@ -9,8 +9,11 @@ let secrets: { name: string; updated: string }[];
 let refuses: (path: string, body: any) => boolean;
 let sent: [string, any][];
 let paired: boolean;
+let problem: string | undefined;
+let places: Place[];
+let devices: Device[];
 let root: Root;
-let pages: typeof import("./SettingsPage") & typeof import("./PairPage");
+let pages: typeof import("./SettingsPage") & typeof import("./PairPage") & typeof import("~/components/Toast");
 
 const repo = (name: string, more = {}): RepoSetting => ({
   source: "/src/" + name,
@@ -30,6 +33,7 @@ const repo = (name: string, more = {}): RepoSetting => ({
 });
 const settings = () => ({
   file: "kamar.yaml",
+  problem,
   projects: [{ name: "acme", author: "", repos: repos.map((r) => r.name) }],
   repos,
   machine: "",
@@ -59,6 +63,13 @@ function answer(path: string, body?: any): unknown {
   }
   if (page === "/secrets") return secrets;
   if (page === "/machines") return [{ name: "desk", slots: 2, online: true, worker: true, running: 1, waiting: 0 }];
+  if (page === "/machines/order") return (places = body.names.map((name: string) => places.find((p) => p.name === name)));
+  if (page === "/machines/repos")
+    return (places = places.map((p) => (p.name === body.name ? { ...p, repos: body.repos, names: body.repos, any: p.name !== "server" || !!body.repos || !!body.any } : p)));
+  if (page === "/machines/places") return places;
+  if (page === "/devices") return devices;
+  const gone = /^\/devices\/(\w+)\/remove$/.exec(page);
+  if (gone) return (devices = devices.filter((d) => d.id !== gone[1])) && {};
   if (page === "/machines/server") return { memory: {} };
   if (page === "/machines/join") return { command: "curl -fsS https://kamar.example/join | sh" };
   if (page === "/pair") return { id: "p1", code: "ABCD-EFGH", approve: "kamar pair ABCD-EFGH", expires: new Date(Date.now() + 60_000).toISOString() };
@@ -77,6 +88,16 @@ beforeEach(async () => {
   refuses = () => false;
   sent = [];
   paired = false;
+  problem = undefined;
+  places = [
+    { name: "desk", repos: null, names: null, any: true },
+    { name: "server", repos: null, names: null, any: false },
+  ];
+  const at = "2030-03-04T09:00:00Z";
+  devices = [
+    { id: "d1", name: "Chrome · Linux", paired: at, seen: at, this: true, notified: false },
+    { id: "d2", name: "iPhone", paired: at, seen: at, this: false, notified: true },
+  ];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const path = url.replace("/api", "");
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
@@ -85,7 +106,7 @@ beforeEach(async () => {
     return new Response(JSON.stringify(said === 502 ? { error: "bad gateway" } : said), { status: said === 502 ? 502 : 200 });
   });
   document.body.innerHTML = '<div id="root"></div>';
-  pages = { ...(await import("./SettingsPage")), ...(await import("./PairPage")) };
+  pages = { ...(await import("./SettingsPage")), ...(await import("./PairPage")), ...(await import("~/components/Toast")) };
   root = createRoot(document.getElementById("root")!);
 });
 afterEach(async () => {
@@ -97,7 +118,14 @@ afterEach(async () => {
 
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const show = async (page: React.ReactNode) => {
-  await act(async () => root.render(page));
+  await act(async () =>
+    root.render(
+      <>
+        {page}
+        <pages.Toaster />
+      </>,
+    ),
+  );
   await wait(200);
 };
 const says = () => document.body.textContent!;
@@ -181,6 +209,105 @@ test("another computer connects with the command kamar gives for its name", asyn
   await press("Make the command");
   expect(sent).toEqual([["/machines/join", { name: "laptop" }]]);
   expect(says()).toContain("curl -fsS https://kamar.example/join | sh");
+});
+
+const order = () =>
+  [...document.querySelectorAll('section[aria-label="Order and repositories"] button[aria-label$=" up"]')].map((b) => b.getAttribute("aria-label")!.split(" ")[1]);
+const check = (name: string) => [...document.querySelectorAll("label")].find((l) => l.textContent === name)!.querySelector("input")!;
+
+test("the computers change places as one is moved, and go back when kamar does not take it", async () => {
+  await show(<pages.SettingsPage page="computers" />);
+  expect(order()).toEqual(["desk", "Server"]);
+  await act(async () => button("Move desk down").click());
+  expect(order()).toEqual(["Server", "desk"]);
+  await wait(3_000);
+  expect(sent).toEqual([["/machines/order", { names: ["server", "desk"] }]]);
+  expect(order()).toEqual(["Server", "desk"]);
+  refuses = () => true;
+  await press("Move Server down");
+  await wait(200);
+  expect(order()).toEqual(["Server", "desk"]);
+  expect(says()).toContain("bad gateway");
+});
+
+test("each computer takes the repositories chosen for it, and the server those of any computer once told", async () => {
+  await show(<pages.SettingsPage page="computers" />);
+  const open = async (n: number) => {
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].filter((b) => /Repositories|Close/.test(b.textContent!))[n].click());
+  };
+  await open(0);
+  expect(check("Every repository, also those you add later").checked).toBe(true);
+  await act(async () => check("web").click());
+  expect(check("web").checked).toBe(false);
+  expect(check("api").checked).toBe(true);
+  await wait(3_000);
+  await open(0);
+  await open(1);
+  expect(check("Only its own tasks, and nothing of “any computer”, as it comes").checked).toBe(true);
+  expect(check("api").checked).toBe(false);
+  await act(async () => check("Every repository, also those you add later").click());
+  expect(check("Only its own tasks, and nothing of “any computer”, as it comes").checked).toBe(false);
+  await wait(500);
+  expect(sent).toEqual([
+    ["/machines/repos", { name: "desk", repos: ["/src/api"] }],
+    ["/machines/repos", { name: "server", repos: null, any: true }],
+  ]);
+});
+
+test("a mistake in kamar.yaml shows on every page, also on a repository's", async () => {
+  problem = "line 3: mapping values are not allowed";
+  for (const page of [<pages.SettingsPage page="computers" />, <pages.SettingsPage page="repos" repo="api" tab="deploy" />]) {
+    await show(page);
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain(problem);
+  }
+});
+
+test("another device leaves the list at once, with time to undo it", async () => {
+  await show(<pages.SettingsPage page="devices" />);
+  await press("Unpair");
+  expect([...document.querySelectorAll('section[aria-label="Devices"] button')].map((b) => b.textContent)).toEqual(["Sign out here"]);
+  expect(sent).toEqual([]);
+  await press("Undo");
+  expect([...document.querySelectorAll('section[aria-label="Devices"] button')].map((b) => b.textContent)).toEqual(["Sign out here", "Unpair"]);
+  await wait(6_000);
+  expect(sent).toEqual([]);
+  await press("Unpair");
+  await wait(6_000);
+  expect(sent).toEqual([["/devices/d2/remove", {}]]);
+});
+
+test("signing out here waits for its time to undo", async () => {
+  await show(<pages.SettingsPage page="devices" />);
+  await press("Sign out here");
+  await wait(2_000);
+  expect(sent).toEqual([]);
+  await press("Undo");
+  await wait(6_000);
+  expect(sent).toEqual([]);
+});
+
+test("the tabs of a repository keep what its agents, its checks and its releases are told", async () => {
+  const keep = async (tab: string, label: string, text: string) => {
+    await show(<pages.SettingsPage page="repos" repo="api" tab={tab} />);
+    const box = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`)!;
+    await act(async () => {
+      box.focus();
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => box.blur());
+    await wait(500);
+    return sent.at(-1)![1];
+  };
+  expect((await keep("agents", "Worktree setup", "cp .env.example .env")).setup).toBe("cp .env.example .env");
+  expect((await keep("quality", "Command", "go test ./internal/...")).gates).toEqual(["test=go test ./internal/..."]);
+  expect((await keep("deploy", "Sections", "Steps to deploy")).release.sections).toEqual(["Steps to deploy"]);
+});
+
+test("a device is called as the desktop app says", async () => {
+  history.replaceState(null, "", "/?app=Desktop%20app");
+  await show(<pages.PairPage onPaired={() => {}} />);
+  expect(sent).toEqual([["/pair", { name: "Desktop app" }]]);
 });
 
 test("a device pairs once its code is approved", async () => {

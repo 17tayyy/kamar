@@ -126,7 +126,8 @@ function Editor({ guard, zone }: { guard?: Guard; zone?: string }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(guard));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
-  useEscape(() => open());
+  // Escape leaves what is written and not saved where it is.
+  useEscape(() => JSON.stringify(draft) !== JSON.stringify(draftOf(guard)) || open());
   useEffect(() => {
     if (guard) setDraft((d) => ({ ...d, on: guard.on }));
   }, [guard?.on]);

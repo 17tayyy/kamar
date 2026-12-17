@@ -118,7 +118,6 @@ function Editor({ schedule }: { schedule?: Schedule }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(schedule));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
-  useEscape(() => open());
   // Its switch may change from the list while it is open here.
   useEffect(() => {
     if (schedule) setDraft((d) => ({ ...d, on: schedule.on }));
@@ -128,6 +127,10 @@ function Editor({ schedule }: { schedule?: Schedule }) {
   const repo = draft.repo || names[0] || "";
   const repos = repo && !names.includes(repo) ? [repo, ...names] : names;
   const takers = (machines || []).filter((m) => m.slots > 0 || m.updating || m.name === draft.machine);
+  // Escape leaves what is written and not saved where it is.
+  const saved = draftOf(schedule);
+  const written = JSON.stringify(bodyOf(draft, repo)) !== JSON.stringify(bodyOf(saved, saved.repo || names[0] || ""));
+  useEscape(() => written || open());
   const ready = draft.name.trim() && draft.task.trim() && repo && (draft.kind !== "week" || draft.days.length > 0);
 
   async function save() {

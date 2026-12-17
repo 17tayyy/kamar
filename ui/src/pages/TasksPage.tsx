@@ -73,7 +73,7 @@ const tabs: { key: Tab; label: () => string }[] = [
 const linearRef = (ref?: string) => !!ref && !ref.includes("#");
 
 function inTab(tab: Tab, x: TaskLine): boolean {
-  if (tab === "mine") return !x.issue;
+  if (tab === "mine") return !x.issue && !x.scheduled && !x.guard;
   if (tab === "linear") return linearRef(x.issue);
   if (tab === "stopped") return stopped(x);
   return true;

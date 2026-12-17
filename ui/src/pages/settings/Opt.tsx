@@ -1,8 +1,9 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { Failure } from "~/components/work/Form";
 import { Box, Field } from "~/components/work/SetField";
 import { seldom, useData } from "~/data/api";
-import type { SettingOption } from "~/data/work";
+import type { SettingOption, Settings } from "~/data/work";
 import { locale, t, tn } from "~/i18n";
 import { anchor, defaultOf, textOf, type Lang } from "~/work/options";
 
@@ -21,6 +22,15 @@ export function Opt({ k, children }: { k: string; children: ReactNode }) {
       {children}
     </Field>
   );
+}
+
+// FileProblem says kamar.yaml has a mistake, so what is changed here may not be kept, until it is right.
+export function FileProblem({ s }: { s?: Settings }) {
+  return s?.problem ? (
+    <div className="mb-5">
+      <Failure>{t("settings.problem", { why: s.problem })}</Failure>
+    </div>
+  ) : null;
 }
 
 // Advanced folds the settings of a page that few people touch.

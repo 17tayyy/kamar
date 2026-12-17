@@ -177,6 +177,32 @@ test("the latest runs of both come together, each with its task or why it made n
   }
 });
 
+test("Escape closes the editor, but not over what is written and not saved", async () => {
+  const escape = () => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  for (const [address, page, name, was] of [
+    ["/schedules?open=s1", <pages.SchedulesPage />, "sched-name", "Weekly review"],
+    ["/guards?open=g1", <pages.GuardsPage />, "guard-name", "Red main"],
+  ] as const) {
+    await show(address, page);
+    await write(name, "Half written");
+    await escape();
+    expect((document.getElementById(name) as HTMLInputElement).value).toBe("Half written");
+    await write(name, was);
+    await escape();
+    expect(document.getElementById(name)).toBeNull();
+  }
+  await show("/schedules?open=new", <pages.SchedulesPage />);
+  await escape();
+  expect(location.search).toBe("");
+});
+
+test("what the user started leaves out what a scheduled task or a guard made", async () => {
+  tasks = [line("t1", { scheduled: { id: "s1", name: "Weekly review" } }), line("t2", { guard: { id: "g1", name: "Red main" } }), line("t3")];
+  await show("/tasks", <pages.TasksPage />);
+  await press("Started by me");
+  expect([...document.querySelectorAll("[data-list-row]")].map((r) => r.getAttribute("href"))).toEqual(["/tasks/t3"]);
+});
+
 test("one for any computer says so where its tasks run", async () => {
   schedules = [schedule({ machine: "any" })];
   guards = [guard({ machine: "any" })];

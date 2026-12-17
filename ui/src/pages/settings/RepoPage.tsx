@@ -17,6 +17,7 @@ import { link, navigate } from "~/router";
 import { ago, at as clockAt, whyText } from "~/work/format";
 import { gateSpec, parseGate, splitPaths } from "~/work/gate";
 import { mcpServer, retype, rowOf, secretsOf, type McpRow, type McpServer } from "~/work/mcp";
+import { FileProblem } from "./Opt";
 import { onSettings, repoPath, useAutosave, type Put, type Saving } from "./save";
 import { RepoSecrets } from "./Secrets";
 
@@ -599,6 +600,7 @@ export function RepoPage({ r, s, tab }: { r: RepoSetting; s: Settings; tab?: str
       </Topbar>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-6 py-6 max-md:px-4">
+          <FileProblem s={s} />
           <Head r={r} />
           <nav className="mb-5 flex gap-0.5 overflow-x-auto border-b pb-2 [scrollbar-width:none]">
             {tabs.map((x) => (

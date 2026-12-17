@@ -6,6 +6,7 @@ import { useTick } from "~/components/work/TaskRow";
 import { api, ApiError } from "~/data/api";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { query } from "~/router";
 import { Command } from "./settings/Computers";
 
 interface Pairing {
@@ -16,7 +17,10 @@ interface Pairing {
   expires: string;
 }
 
+// deviceName is what kamar calls this device: the name the desktop app gives in ?app=, or its browser and system.
 export function deviceName(ua = navigator.userAgent): string {
+  const app = query("app");
+  if (app) return app;
   if (/iPad/.test(ua)) return "iPad";
   if (/iPhone/.test(ua)) return "iPhone";
   if (/Android/.test(ua)) return "Android";

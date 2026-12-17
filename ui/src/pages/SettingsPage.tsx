@@ -43,7 +43,7 @@ import { usePhone } from "~/work/phone";
 import { Message } from "./Message";
 import { Computers } from "./settings/Computers";
 import { Devices } from "./settings/Devices";
-import { lang, useOptions } from "./settings/Opt";
+import { FileProblem, lang, useOptions } from "./settings/Opt";
 import { RepoPage } from "./settings/RepoPage";
 import { Repos } from "./settings/Repos";
 import { Secrets } from "./settings/Secrets";
@@ -264,11 +264,7 @@ export function SettingsPage({ page, repo, tab }: { page?: string; repo?: string
             {error && s && <NotUpdated why={error} />}
             <div className="min-h-0 flex-1 overflow-y-auto" key={shown.id}>
               <div className="mx-auto max-w-3xl px-6 py-6 max-md:px-4">
-                {s?.problem && (
-                  <div className="mb-5">
-                    <Failure>{t("settings.problem", { why: s.problem })}</Failure>
-                  </div>
-                )}
+                <FileProblem s={s} />
                 {body}
               </div>
             </div>
