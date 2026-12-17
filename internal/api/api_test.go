@@ -899,6 +899,19 @@ func TestACopyOfATaskGoesWhereItsRepositoryIsTaken(t *testing.T) {
 	if code, got := duplicate(`{"start":true,"on":"laptop"}`); code != http.StatusCreated || got.Machine != "laptop" {
 		t.Errorf("sent to laptop, the copy = %d on %q", code, got.Machine)
 	}
+	// One the user moved goes where they moved it, not where it ran.
+	k.s.Store.Start(task.ID)
+	if err := k.s.Store.Finish(task.ID, store.Failed, nil, "it broke"); err != nil {
+		t.Fatal(err)
+	}
+	for machine, want := range map[string]string{"laptop": "laptop", "": ""} {
+		if _, err := k.s.Store.ChangeMachine(task.ID, machine); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := duplicate(`{"start":true}`); got.Machine != want {
+			t.Errorf("moved to %q, its copy is on %q", machine, got.Machine)
+		}
+	}
 	for _, on := range []string{"desk", "nowhere"} {
 		if code, _ := duplicate(`{"start":true,"on":"` + on + `"}`); code != http.StatusBadRequest {
 			t.Errorf("sent to %s, the copy = %d", on, code)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -109,5 +110,36 @@ func TestMovingATaskSaysWhenItStartsFromTheBeginning(t *testing.T) {
 	}
 	if note := set("desk"); strings.Contains(note, "from the start") {
 		t.Errorf("queued, back to the one that has its work: %q", note)
+	}
+}
+
+func TestATaskThatSaidNothingGoesOnOnlyOnceMoved(t *testing.T) {
+	s, _ := world(t)
+	d, _, err := s.Store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Store.SetMachine(d.ID, "desk", 1)
+	task, _ := s.Store.Add(store.Task{Source: src, Text: "Work", Machine: "desk"})
+	if _, ok, err := s.Store.ClaimFor("desk", d.ID); !ok || err != nil {
+		t.Fatalf("desk took nothing: %v", err)
+	}
+	if n, err := s.Store.Lapse(-time.Minute); n != 1 || err != nil {
+		t.Fatalf("Lapse = %d, %v", n, err)
+	}
+	canGoOn := func() bool {
+		t.Helper()
+		var out struct {
+			CanGoOn bool `json:"can_go_on"`
+		}
+		callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, task.ID), &out)
+		return out.CanGoOn
+	}
+	if canGoOn() {
+		t.Error("with its computer off and nothing said, get_task says it can go on")
+	}
+	callOK(t, s, "set_machine", fmt.Sprintf(`{"id":%q,"machine":"server"}`, task.ID), &struct{}{})
+	if !canGoOn() {
+		t.Error("moved to the server, get_task says it cannot go on")
 	}
 }

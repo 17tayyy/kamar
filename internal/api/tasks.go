@@ -94,8 +94,9 @@ func (s *Server) changesOf(w http.ResponseWriter, t store.Task, every int) {
 	reply(w, http.StatusOK, map[string]any{"files": rep.Changes, "commits": rep.Log, "pr": t.PRURL, "rounds": rounds, "every": every, "fold_lines": fold, "generated": closed})
 }
 
-// duplicateTask makes a new task asking the same on the same repository, in the backlog or started at once: on the same
-// computer, or on any when that one no longer takes the repository, unless On, for one started, says another.
+// duplicateTask makes a new task asking the same on the same repository, in the backlog or started at once: where the
+// task runs next, or on any computer when that one no longer takes the repository, unless On, for one started, says
+// another.
 func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.taskOf(w, r)
 	if !ok {
@@ -110,7 +111,7 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := store.Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, WantsPR: t.WantsPR, State: store.Backlog,
-		Machine: s.Store.HomeOf(t.Machine, t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+		Machine: s.Store.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
 	if in.Start {
 		n.State = store.Queued
 		if in.On != "" && s.Tools != nil {

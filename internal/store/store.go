@@ -110,6 +110,15 @@ type Task struct {
 // Moved says whether the task goes on on another computer than the one that has its worktree.
 func (t Task) Moved() bool { return t.RanOn != "" && t.RanOn != MachineKey(t.Machine) }
 
+// NextMachine is where the task runs next, as its Machine says it: the computer the user moved its next round to, or the
+// one it has.
+func (t Task) NextMachine() string {
+	if t.Next != "" {
+		return machineOfKey(t.Next)
+	}
+	return t.Machine
+}
+
 // TrackedError is an issue of an error tracker of kamar.yaml: the tracker's name there and the kind of API it answers
 // with, the issue's id and link, its title, and the issue of Linear linked to it in the tracker, if one is.
 type TrackedError struct {

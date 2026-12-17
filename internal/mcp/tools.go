@@ -1353,6 +1353,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	r, ok := report(t)
 	if !ok {
+		// One whose computer went off before it said anything goes on where the user moved it.
+		v.CanGoOn = t.Next != "" && canGoOn(t, r, s.prState(t)) == nil
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
