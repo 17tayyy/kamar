@@ -13,12 +13,16 @@ const buttonVariants = cva(
       size: {
         default: "h-8 px-[calc(--spacing(3)-1px)]",
         sm: "h-7 gap-1.5 px-[calc(--spacing(2.5)-1px)] text-xs",
+        icon: "size-8",
         "icon-sm": "size-7",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3.5",
       },
       variant: {
         default: "border-primary bg-primary text-primary-foreground shadow-xs [:hover,[data-pressed]]:bg-primary/90",
         outline: "border-input bg-popover text-foreground shadow-xs/5 dark:bg-input/32 [:hover,[data-pressed]]:bg-accent/50 dark:[:hover,[data-pressed]]:bg-input/64",
+        "destructive-outline":
+          "border-input bg-popover text-destructive-foreground shadow-xs/5 dark:bg-input/32 [:hover,[data-pressed]]:border-destructive/32 [:hover,[data-pressed]]:bg-destructive/4",
+        "destructive-ghost": "border-transparent text-destructive-foreground [:hover,[data-pressed]]:bg-destructive/8",
         "ghost-muted": "border-transparent text-muted-foreground data-popup-open:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-foreground",
       },
     },
@@ -36,4 +40,4 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
   return useRender({ defaultTagName: "button", props: mergeProps<"button">(defaultProps, props), render });
 }
 
-export { Button };
+export { Button, buttonVariants };
