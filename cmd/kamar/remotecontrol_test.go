@@ -149,3 +149,40 @@ func TestARemoteControlAnEarlierWorkerLeftIsStoppedFirst(t *testing.T) {
 	}
 	stopLeftover()
 }
+
+func TestRemoteControlRunsWithTheAccountOfTheConversations(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-tasks"))
+	if state, err := brainStateDir(); err != nil {
+		t.Fatal(err)
+	} else if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	chats := filepath.Join(home, ".claude-chats")
+	os.Mkdir(chats, 0o700)
+	bin := filepath.Join(home, "bin")
+	os.Mkdir(bin, 0o700)
+	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-none}\" > \"$(dirname \"$0\")/ran.tmp\"; mv \"$(dirname \"$0\")/ran.tmp\" \"$(dirname \"$0\")/ran\"\n"), 0o700)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for config, want := range map[string]string{chats: chats, filepath.Join(home, ".claude"): "none", "": filepath.Join(home, ".claude-tasks")} {
+		os.Remove(filepath.Join(bin, "ran"))
+		rc := &remoteControl{say: func(line string) { t.Log(line) }}
+		rc.start(home, config)
+		var got []byte
+		for end := time.Now().Add(10 * time.Second); len(got) == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			got, _ = os.ReadFile(filepath.Join(bin, "ran"))
+		}
+		rc.stop()
+		if strings.TrimSpace(string(got)) != want {
+			t.Errorf("with the account in %q Remote Control ran in %q, not %q", config, got, want)
+		}
+	}
+	// Claude Code's own folder keeps its trusted folders beside it, any other inside.
+	for _, path := range []string{filepath.Join(chats, ".claude.json"), filepath.Join(home, ".claude.json")} {
+		if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), home) {
+			t.Errorf("%s = %s, %v", path, raw, err)
+		}
+	}
+}

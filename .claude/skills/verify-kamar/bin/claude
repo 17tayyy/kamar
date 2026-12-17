@@ -21,6 +21,9 @@
 # tool answered. As kamar's librarian it gives keys and descriptions, a map, merges, a rewrite of a note of state and
 # fixes that hold (features/librarian.md). As the agent of a task that ends with its report, it writes a report and
 # commits nothing; told [issue], it proposes a Linear issue, and told [touch], it leaves a file changed once.
+# Each folder of configuration is an account of its own (features/chat-account.md): its file double-account says whose,
+# and double-used the percent of its plan /usage answers with; claude auth login takes any code but bad. Each run keeps
+# the CLAUDE_CONFIG_DIR it got in agent/config-<n>, none when it got none.
 RUN="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$RUN/state.env" ] || { echo "the agent double runs only from a verify-kamar run's bin/" >&2; exit 2; }
 S="$RUN/agent"
@@ -30,11 +33,26 @@ case "$1" in
 plugin)
 	case "$*" in *"list --json"*) echo "[]" ;; esac
 	exit 0 ;;
-remote-control | mcp | auth | update | config) exit 0 ;;
+auth)
+	conf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+	case "$2" in
+	status)
+		[ -f "$conf/double-account" ] || { echo '{"loggedIn": false, "authMethod": "none"}'; exit 1; }
+		printf '{"loggedIn": true, "authMethod": "claude.ai", "email": "%s", "subscriptionType": "max"}\n' "$(cat "$conf/double-account")" ;;
+	login)
+		printf 'Opening browser to sign in\nIf the browser did not open, visit:\nhttps://claude.example.com/oauth/authorize?double=1\nPaste code here if prompted > '
+		read -r code
+		[ -n "$code" ] && [ "$code" != bad ] || { echo "Couldn't log in: That code wasn't accepted." >&2; exit 1; }
+		mkdir -p "$conf" && echo chats@example.com > "$conf/double-account" && echo 12 > "$conf/double-used" ;;
+	esac
+	exit 0 ;;
+remote-control) echo "${CLAUDE_CONFIG_DIR-none}" > "$S/config-remote-control"; exit 0 ;;
+mcp | update | config) exit 0 ;;
 esac
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 printf '%s\n' "$@" > "$S/args-$n"
 pwd > "$S/dir-$n"
+echo "${CLAUDE_CONFIG_DIR-none}" > "$S/config-$n"
 mcp=; prev=; for a in "$@"; do [ "$prev" = "--mcp-config" ] && mcp="$a"; prev="$a"; done
 if [ -n "$mcp" ]; then
 	{ echo "config: $mcp"; stat -c 'mode %a' "$mcp"; stat -c 'folder mode %a' "$(dirname "$mcp")"; echo "worktree: $(pwd)"
@@ -201,9 +219,12 @@ case " $* " in
 *) cat > "$S/prompt-$n" ;;
 esac
 # Asked /usage, as kamar does while the plan holds the queue, it says the plan's usage: what the run's usage.txt holds,
-# such as "Current session: 12% used · resets 11pm (UTC)" and a "Current week (all models): ..." line, or little.
+# such as "Current session: 12% used · resets 11pm (UTC)" and a "Current week (all models): ..." line, or little; or the
+# percent in double-used of the folder of its account.
 if [ "$(cat "$S/prompt-$n")" = "/usage" ]; then
-	text=$(cat "$RUN/usage.txt" 2>/dev/null || printf 'Current session: 5%% used · resets 11pm (UTC)\nCurrent week (all models): 10%% used · resets Dec 31, 9am (UTC)')
+	used=$(cat "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/double-used" 2>/dev/null)
+	if [ -n "$used" ]; then text=$(printf 'Current session: %s%% used · resets 11pm (UTC)\nCurrent week (all models): %s%% used · resets Dec 31, 9am (UTC)' "$used" "$used")
+	else text=$(cat "$RUN/usage.txt" 2>/dev/null || printf 'Current session: 5%% used · resets 11pm (UTC)\nCurrent week (all models): 10%% used · resets Dec 31, 9am (UTC)'); fi
 	printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","num_turns":0,"total_cost_usd":0}\n' "$(printf '%s' "$text" | sed ':a;N;$!ba;s/\n/\\n/g')"
 	exit 0
 fi
