@@ -404,17 +404,24 @@ test("where a task runs is changed from its page, at once, and it says what that
   expect(dialog().textContent).toContain("Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: desk.");
   await press(option("Any computer"));
   await press(button("Change", dialog()));
-  expect(sent).toEqual([{ machine: "any" }]);
+  expect(sent).toEqual([{ machine: "any", stop: false }]);
   expect(dialog()).toBeNull();
   expect(document.body.textContent).toContain("desk · its next round, on Any computer");
 
-  // One that runs stops first, and the dialog asks for that.
-  line = task("w1", "running", { asked: "Task w1", machine: "desk", placed: true, worked_on: "desk", started: "2026-01-01T10:00:00Z" });
+  // One that runs stops first, and the dialog asks for that, also when it starts with the dialog open.
+  line = task("w1", "queued", { asked: "Task w1", machine: "desk", placed: true });
   await again();
   await press(button("Change"));
   await press(option("laptop"));
+  expect(button("Change", dialog())).toBeTruthy();
+  line = task("w1", "running", { asked: "Task w1", machine: "desk", placed: true, worked_on: "desk", started: "2026-01-01T10:00:00Z" });
+  await again();
+  expect(button("Change", dialog())).toBeUndefined();
   await press(button("Stop and change", dialog()));
-  expect(sent).toEqual([{ machine: "any" }, { machine: "laptop" }]);
+  expect(sent).toEqual([
+    { machine: "any", stop: false },
+    { machine: "laptop", stop: true },
+  ]);
   expect(document.body.textContent).toContain("desk · stopping, to go on on laptop");
 });
 

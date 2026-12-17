@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { act, onTasks } from "~/data/act";
-import { api } from "~/data/api";
+import { api, useData } from "~/data/api";
 import type { TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { useEscape } from "~/lib/escape";
@@ -68,7 +68,9 @@ function movedTo(task: TaskLine, to: string): TaskLine {
   return { ...task, next_machine: next === (task.machine || "server") ? undefined : next };
 }
 
-function Dialog({ task }: { task: TaskLine }) {
+function Dialog({ task: opened }: { task: TaskLine }) {
+  // What changing it does depends on what the task does now, which may have changed since the dialog opened.
+  const task = useData<TaskLine>("/tasks/" + opened.id).data ?? opened;
   const now = task.next_machine ? (task.next_machine === "server" ? "" : task.next_machine) : task.machine || "";
   const [to, setTo] = useState(now);
   const stops = task.state === "running" && to !== anyMachine && to !== now;
@@ -76,7 +78,7 @@ function Dialog({ task }: { task: TaskLine }) {
   function move() {
     if (to === now) return;
     close();
-    act(() => api(`/tasks/${task.id}/machine`, { machine: to || "server" }), {
+    act(() => api(`/tasks/${task.id}/machine`, { machine: to || "server", stop: stops }), {
       change: onTasks([task.id], (x) => movedTo(x, to)),
       says: t("move.done", { name: placeName(to) }),
       sub: task.task,

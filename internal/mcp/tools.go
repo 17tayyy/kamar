@@ -249,6 +249,8 @@ var tools = []tool{
 		InputSchema: object([]string{"id", "machine"}, map[string]any{
 			"id":      str(taskArg),
 			"machine": str(machineArg),
+			"stop": boolean("False to change nothing when that would stop the task's agent, as when it started since you last " +
+				"looked. Default true."),
 		}),
 		Annotations: writes,
 		run:         setMachine,
@@ -627,6 +629,8 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	} else if t.State == store.Queued && t.Reply == store.ComputerBack && !t.Moved() {
 		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
 		l.BackInQueue = true
+	} else if v := s.staysWorker(t); v != "" {
+		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
@@ -1658,6 +1662,16 @@ func (s *Server) updating(machine string) string {
 	return ""
 }
 
+// staysWorker is the version of kamar on the computer a queued task moved to, when it is of before tasks changed
+// computer, so that the task waits for it to be updated.
+func (s *Server) staysWorker(t store.Task) string {
+	if t.State != store.Queued || !t.Moved() || t.Machine == "" || t.Machine == store.AnyMachine {
+		return ""
+	}
+	v, _, _ := s.Store.Flag(store.StaysWorker(t.Machine))
+	return v
+}
+
 func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		ID   string `json:"id"`
@@ -1695,6 +1709,7 @@ func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	var a struct {
 		ID      string `json:"id"`
 		Machine string `json:"machine"`
+		Stop    *bool  `json:"stop"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -1719,7 +1734,12 @@ func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if state := s.prState(t); t.State == store.Done && (state == "merged" || state == "closed") {
 		return nil, fmt.Errorf("task %s is done and its pull request is %s: it runs no more", t.ID, state)
 	}
-	stopping, err := s.Store.ChangeMachine(t.ID, machine)
+	stopping := false
+	if a.Stop != nil && !*a.Stop {
+		err = s.Store.ChangeMachineOfIdle(t.ID, machine)
+	} else {
+		stopping, err = s.Store.ChangeMachine(t.ID, machine)
+	}
 	if err != nil {
 		return nil, err
 	}

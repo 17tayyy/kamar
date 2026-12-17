@@ -176,8 +176,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		Running  []string `json:"running"`
 		// Checks are the checks of pull requests it runs; nil from a kamar of before them, which runs none.
 		Checks []int64 `json:"checks"`
-		Wait   int     `json:"wait"`
-		Ready  bool    `json:"ready"`
+		// Moves says it can go on with a task another computer worked on; an older kamar does not say.
+		Moves bool `json:"moves"`
+		Wait  int  `json:"wait"`
+		Ready bool `json:"ready"`
 		// Memory is how it holds its tasks to a memory limit; an older kamar does not say.
 		Memory *MemoryState `json:"memory"`
 	}
@@ -227,18 +229,20 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update.
-	old := ""
-	if in.Checks == nil {
-		old = strings.TrimSpace(in.Version)
-		if old == "" {
-			old = "of before"
+	// A kamar of before the checks of pull requests is handed none: the watcher says what waits for it to update. One of
+	// before tasks changed computer is handed none that another computer worked on.
+	for flag, old := range map[string]bool{store.OldWorker(in.Machine): in.Checks == nil, store.StaysWorker(in.Machine): !in.Moves} {
+		version := ""
+		if old {
+			if version = strings.TrimSpace(in.Version); version == "" {
+				version = "of before"
+			}
 		}
-	}
-	if was, _, _ := s.Store.Flag(store.OldWorker(in.Machine)); was != old {
-		if err := s.Store.SetFlag(store.OldWorker(in.Machine), old); err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+		if was, _, _ := s.Store.Flag(flag); was != version {
+			if err := s.Store.SetFlag(flag, version); err != nil {
+				fail(w, http.StatusInternalServerError, err)
+				return
+			}
 		}
 	}
 	out := Claimed{Tasks: []ClaimedTask{}, Stop: stop, StopChecks: stopChecks, Version: s.Version, Platform: platform, Platforms: s.platforms()}

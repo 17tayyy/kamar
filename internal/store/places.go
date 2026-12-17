@@ -40,7 +40,13 @@ type Place struct {
 	Running int
 	// AnyToo says it runs the tasks of any computer too.
 	AnyToo bool
+	// Stays says its kamar is of before tasks changed computer: it cannot go on with one that another worked on.
+	Stays bool
 }
+
+// StaysWorker is the flag that keeps, by computer, the version of a kamar worker there of before tasks changed computer,
+// which loses one that another worked on: such a task waits until it is updated.
+func StaysWorker(machine string) string { return "stays-worker:" + machine }
 
 // Takes says whether it runs tasks of the repository at source.
 func (p Place) Takes(source string) bool { return p.Repos == nil || slices.Contains(p.Repos, source) }
@@ -122,6 +128,11 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 			return nil, err
 		}
 		p.Running += len(chats)
+		stays, _, err := s.Flag(StaysWorker(m.Name))
+		if err != nil {
+			return nil, err
+		}
+		p.Stays = stays != ""
 		out = append(out, p)
 	}
 	server := Place{Name: ServerMachine, On: true, Running: running[""]}
@@ -256,12 +267,16 @@ func (s *Store) PlaceFor(machine string, chosen bool, source string) (string, er
 // of its own and of those any computer may run that no free computer before it in the order takes, all of repositories
 // it takes.
 func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok bool, err error) {
-	type queued struct{ id, source, machine string }
+	type queued struct {
+		id, source, machine, ranOn string
+		anew                       bool
+	}
 	own := machineOfKey(machine)
-	tasks, err := many(s.db, `SELECT id, source, machine FROM tasks WHERE state = ? AND machine IN (?, ?)
+	tasks, err := many(s.db, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL
+		FROM tasks WHERE state = ? AND machine IN (?, ?)
 		ORDER BY schedule = '' AND guard = '', created_at, rowid`, func(row scanner) (queued, error) {
 		var q queued
-		return q, row.Scan(&q.id, &q.source, &q.machine)
+		return q, row.Scan(&q.id, &q.source, &q.machine, &q.ranOn, &q.anew)
 	}, Queued, own, AnyMachine)
 	if err != nil || len(tasks) == 0 {
 		return "", "", false, err
@@ -275,12 +290,13 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		if slices.Contains(busy, q.id) {
 			continue
 		}
-		if at >= 0 && !places[at].Takes(q.source) {
+		follows := func(p Place) bool { return !p.Stays || !q.anew && (q.ranOn == "" || q.ranOn == p.Name) }
+		if at >= 0 && (!places[at].Takes(q.source) || !follows(places[at])) {
 			continue
 		}
 		if q.machine == AnyMachine {
 			if at < 0 || places[at].full() || !places[at].TakesAny(q.source) ||
-				slices.ContainsFunc(places[:at], func(p Place) bool { return p.Free() && p.TakesAny(q.source) }) {
+				slices.ContainsFunc(places[:at], func(p Place) bool { return p.Free() && p.TakesAny(q.source) && follows(p) }) {
 				continue
 			}
 		}
@@ -302,9 +318,12 @@ func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, boo
 		if worker != "" {
 			lease = now
 		}
+		// The computer its agent worked on answers again only when that is the one that takes it: on another, a new agent
+		// starts.
 		t, err := scan(s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, worker = ?, lease = ?, machine = ?,
+			reply = CASE WHEN reply = ? AND ran_on NOT IN ('', ?) THEN ? ELSE reply END,
 			ran_on = CASE WHEN ran_on = '' THEN ? ELSE ran_on END, `+firstStart+` WHERE id = ? AND state = ? AND machine = ? RETURNING `+columns,
-			Running, now, pid, worker, lease, machineOfKey(machine), machine, now, id, Queued, on))
+			Running, now, pid, worker, lease, machineOfKey(machine), ComputerBack, machine, MovedOn, machine, now, id, Queued, on))
 		if errors.Is(err, sql.ErrNoRows) {
 			// Another computer took it, or the user moved it, in between.
 			continue
@@ -328,15 +347,26 @@ const MovedOn = "Kamar: the user moved this task to another computer while you w
 // computer it runs on where it is, and only its next round may run elsewhere. One that ended or waits keeps the
 // computer that has its worktree until it goes on, which it does there.
 func (s *Store) ChangeMachine(id, machine string) (stopping bool, err error) {
+	return s.changeMachine(id, machine, true)
+}
+
+// ChangeMachineOfIdle is ChangeMachine for who was not told that it stops the task's agent: it fails with ErrBusy when
+// it would, as when the task started meanwhile.
+func (s *Store) ChangeMachineOfIdle(id, machine string) error {
+	_, err := s.changeMachine(id, machine, false)
+	return err
+}
+
+func (s *Store) changeMachine(id, machine string, stop bool) (stopping bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
 	var state State
-	var source, now, stop string
+	var source, now, asked string
 	var moving bool
-	err = tx.QueryRow(`SELECT state, source, machine, stop_asked, moving FROM tasks WHERE id = ?`, id).Scan(&state, &source, &now, &stop, &moving)
+	err = tx.QueryRow(`SELECT state, source, machine, stop_asked, moving FROM tasks WHERE id = ?`, id).Scan(&state, &source, &now, &asked, &moving)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return false, fmt.Errorf("%w: %s", ErrNotFound, id)
@@ -352,12 +382,14 @@ func (s *Store) ChangeMachine(id, machine string) (stopping bool, err error) {
 			reply = CASE WHEN reply = ? AND ran_on != ? THEN ? ELSE reply END WHERE id = ?`, machine, at, ComputerBack, next, MovedOn, id)
 	case Running:
 		switch {
-		case stop != "" && !moving:
+		case asked != "" && !moving:
 			return false, fmt.Errorf("%w: task %s is stopping", ErrBusy, id)
 		case machine == now && !moving:
 			_, err = tx.Exec(`UPDATE tasks SET next_machine = '', moved_at = ? WHERE id = ?`, at, id)
 		case machine == AnyMachine && !moving:
 			_, err = tx.Exec(`UPDATE tasks SET next_machine = ?, placed = 1, moved_at = ? WHERE id = ?`, next, at, id)
+		case !stop && !moving:
+			return false, fmt.Errorf("%w: task %s runs now, and this stops it: change it again if that is what you want", ErrBusy, id)
 		default:
 			stopping = true
 			_, err = tx.Exec(`UPDATE tasks SET next_machine = ?, placed = 1, moving = 1, stop_asked = ?, moved_at = ? WHERE id = ?`, next, at, at, id)

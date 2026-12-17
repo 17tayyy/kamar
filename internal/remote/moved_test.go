@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,6 +120,9 @@ func TestARunningTaskGoesOnOnTheComputerTheUserMovesItTo(t *testing.T) {
 	task, _ := st.Add(store.Task{Source: src, Text: "Work", Machine: "desk"})
 	if got := runsOn(t, st, task.ID); got.Machine != "desk" {
 		t.Fatalf("it runs on %q, %s", got.Machine, got.State)
+	}
+	if _, err := tools.Call(context.Background(), "set_machine", json.RawMessage(`{"id":"`+task.ID+`","machine":"shelf","stop":false}`)); !errors.Is(err, store.ErrBusy) {
+		t.Fatalf("set_machine without a stop, while it runs = %v", err)
 	}
 	if out, err := tools.Call(context.Background(), "set_machine", json.RawMessage(`{"id":"`+task.ID+`","machine":"shelf"}`)); err != nil ||
 		!strings.Contains(mustJSON(out), "being stopped") {

@@ -317,6 +317,87 @@ func TestATaskWhoseNewAgentNeverStartedDoesNotGoOnInTheSessionOfAnotherComputer(
 	}
 }
 
+func TestATaskForAnyWhoseComputerWentOffIsToldWhereItGoesOn(t *testing.T) {
+	for _, c := range []struct{ on, told string }{{"desk", ComputerBack}, {"laptop", MovedOn}} {
+		s, _ := open(t)
+		d := computers(t, s, "desk", "laptop")
+		task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "desk"})
+		claims(t, s, "desk", d["desk"])
+		must(t, s.Progress(task.ID, json.RawMessage(`{"Machine":"desk","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)))
+		if _, err := s.ChangeMachine(task.ID, AnyMachine); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		// The one before it in the order takes nothing meanwhile.
+		other := "laptop"
+		if c.on == other {
+			other = "desk"
+		}
+		must(t, s.SetMachineRepos(other, []string{}))
+		if got := claims(t, s, c.on, d[c.on]); got != task.ID {
+			t.Fatalf("%s claimed %q", c.on, got)
+		}
+		if got, _ := s.Get(task.ID); got.Reply != c.told {
+			t.Errorf("on %s, its agent is told %q", c.on, got.Reply)
+		}
+	}
+}
+
+func TestAnOldKamarIsGivenNoTaskAnotherComputerWorkedOn(t *testing.T) {
+	for _, machine := range []string{"laptop", AnyMachine} {
+		s, _ := open(t)
+		d := computers(t, s, "desk", "laptop", "shelf")
+		must(t, s.SetMachineOrder([]string{"laptop", "shelf", "desk"}))
+		must(t, s.SetFlag(StaysWorker("laptop"), "v1.40.0"))
+		task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "desk"})
+		claims(t, s, "desk", d["desk"])
+		must(t, s.Finish(task.ID, Waiting, json.RawMessage(oneRound), ""))
+		if _, err := s.ChangeMachine(task.ID, machine); err != nil {
+			t.Fatal(err)
+		}
+		must(t, s.Answer(task.ID, "Go on."))
+		if got := claims(t, s, "laptop", d["laptop"]); got != "" {
+			t.Errorf("set to %s, the old kamar took it", machine)
+		}
+		if machine == AnyMachine {
+			// Nor does it keep the task from the next one of the order.
+			if got := claims(t, s, "shelf", d["shelf"]); got != task.ID {
+				t.Errorf("the next of the order claimed %q", got)
+			}
+			fresh, _ := s.Add(Task{Source: "/src/demo", Text: "two", Machine: AnyMachine})
+			if got := claims(t, s, "laptop", d["laptop"]); got != fresh.ID {
+				t.Errorf("the old kamar claimed %q, not the task nobody worked on", got)
+			}
+			continue
+		}
+		must(t, s.SetFlag(StaysWorker("laptop"), ""))
+		if got := claims(t, s, "laptop", d["laptop"]); got != task.ID {
+			t.Errorf("once updated, it claimed %q", got)
+		}
+	}
+}
+
+func TestATaskThatStartedMeanwhileIsNotStoppedByWhoWasNotTold(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "desk", "laptop")
+	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "desk"})
+	must(t, s.ChangeMachineOfIdle(task.ID, "laptop"))
+	must(t, s.ChangeMachineOfIdle(task.ID, "desk"))
+	claims(t, s, "desk", d["desk"])
+	if err := s.ChangeMachineOfIdle(task.ID, "laptop"); !errors.Is(err, ErrBusy) {
+		t.Errorf("while it runs: %v", err)
+	}
+	if got, _ := s.Get(task.ID); got.State != Running || got.Moving || got.Next != "" || !got.StopAsked.IsZero() {
+		t.Errorf("it was changed: %+v", got)
+	}
+	must(t, s.ChangeMachineOfIdle(task.ID, AnyMachine))
+	if stopping, err := s.ChangeMachine(task.ID, "laptop"); err != nil || !stopping {
+		t.Errorf("told of it: %v, %v", stopping, err)
+	}
+}
+
 func TestATaskThatWaitsRunsItsNextRoundOnTheNewComputer(t *testing.T) {
 	s, _ := open(t)
 	d := computers(t, s, "desk", "laptop")

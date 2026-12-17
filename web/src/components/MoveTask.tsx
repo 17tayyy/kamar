@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
-import { api, changed, type TaskLine } from "../api";
+import { api, changed, useData, type TaskLine } from "../api";
 import { t } from "../i18n";
 import { anyMachine, MachineOptions, placeName } from "./MachinePicker";
 import { toast } from "./Toast";
@@ -57,7 +57,9 @@ function effect(task: TaskLine, to: string): string {
   return (any ? t(task.pr ? "move.endedAnyPublished" : "move.endedAny") : t(task.pr ? "move.endedPublished" : "move.ended", { name })) + unpublished;
 }
 
-function Dialog({ task }: { task: TaskLine }) {
+function Dialog({ task: opened }: { task: TaskLine }) {
+  // What changing it does depends on what the task does now, which may have changed since the dialog opened.
+  const task = useData<TaskLine>("/tasks/" + opened.id).data ?? opened;
   const now = task.next_machine ? (task.next_machine === "server" ? "" : task.next_machine) : task.machine || "";
   const [to, setTo] = useState(now);
   const [busy, setBusy] = useState(false);
@@ -69,7 +71,7 @@ function Dialog({ task }: { task: TaskLine }) {
     setBusy(true);
     setError(undefined);
     try {
-      await api(`/tasks/${task.id}/machine`, { machine: to || "server" });
+      await api(`/tasks/${task.id}/machine`, { machine: to || "server", stop: stops });
       toast(t("move.done", { name: placeName(to) }), { sub: task.task });
       close();
       changed();
@@ -89,7 +91,7 @@ function Dialog({ task }: { task: TaskLine }) {
           </button>
         </div>
         <div className="dialog-body">
-          <div className="stop-dialog-task">{task.task}</div>
+          <div className="stop-dialog-task">{opened.task}</div>
           <div className="move-options" role="listbox" aria-label={t("move.title")}>
             <MachineOptions value={to} onPick={setTo} repo={task.repo} />
           </div>
