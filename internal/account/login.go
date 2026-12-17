@@ -60,6 +60,8 @@ type signIn struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	cancelled bool
+	// over says the process ended, so that its number is no longer its own to stop.
+	over bool
 }
 
 // startSignIn runs claude auth login at bin for the account of dir, telling on how it goes, until it ends or ctx does.
@@ -87,10 +89,7 @@ func startSignIn(ctx context.Context, bin, dir, folder string, on func(Login)) (
 	}
 	s := &signIn{cmd: cmd, stdin: stdin}
 	ctx, done := context.WithTimeout(ctx, LoginLife)
-	go func() {
-		<-ctx.Done()
-		proc.Terminate(cmd)
-	}()
+	context.AfterFunc(ctx, s.stop)
 	go func() {
 		defer done()
 		// The question for the code ends in no newline, so what it says is read as it comes.
@@ -109,6 +108,7 @@ func startSignIn(ctx context.Context, bin, dir, folder string, on func(Login)) (
 		}
 		err := cmd.Wait()
 		s.mu.Lock()
+		s.over = true
 		cancelled := s.cancelled
 		s.mu.Unlock()
 		switch {
@@ -151,5 +151,13 @@ func (s *signIn) cancel() {
 	s.mu.Lock()
 	s.cancelled = true
 	s.mu.Unlock()
-	proc.Terminate(s.cmd)
+	s.stop()
+}
+
+func (s *signIn) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.over {
+		proc.Terminate(s.cmd)
+	}
 }

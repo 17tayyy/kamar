@@ -109,7 +109,8 @@ func (k *Keeper) Run(ctx context.Context) {
 		look = 5 * time.Second
 	}
 	wake := k.waker()
-	for failing := false; ctx.Err() == nil; {
+	// One failure alone is not worth a word: a computer may tell before its first claim for work.
+	for failed := 0; ctx.Err() == nil; {
 		folder := k.Folder()
 		r := k.read(ctx, folder)
 		read, retry, told := time.Now(), look, false
@@ -118,12 +119,12 @@ func (k *Keeper) Run(ctx context.Context) {
 			if !told && !time.Now().Before(next) {
 				err := k.Tell(ctx, r)
 				if told = err == nil; told {
-					failing = false
+					failed = 0
 				} else {
-					if !failing && ctx.Err() == nil {
+					if failed++; failed == 2 && ctx.Err() == nil {
 						k.say("telling kamar's server of the account of the conversations: " + err.Error())
 					}
-					failing, retry = true, min(2*retry, time.Minute)
+					retry = min(2*retry, time.Minute)
 					next = time.Now().Add(retry)
 				}
 			}

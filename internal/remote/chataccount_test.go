@@ -40,6 +40,8 @@ esac
 case " $* " in
 *" --permission-prompts host "*) echo "${CLAUDE_CONFIG_DIR-none}" >> "$here/chats-ran-in"; exec "$here/chat-claude" "$@" ;;
 esac
+read -r prompt
+[ "$prompt" = /usage ] || echo "${CLAUDE_CONFIG_DIR-none}" >> "$here/agents-ran-in"
 printf '{"type":"result","subtype":"success","result":"Current session: %s%% used\\nCurrent week (all models): 9%% used"}\n' "$(cat "$dir/used")"
 `
 
@@ -135,6 +137,16 @@ func TestTheConversationsOfAComputerRunWithTheAccountConnectedInSettings(t *test
 	}
 	if got, want := talk(), filepath.Join(home, ".claude-chats"); got != want {
 		t.Errorf("the conversation ran in %s, not %s", got, want)
+	} else {
+		t.Logf("CLAUDE_CONFIG_DIR of the conversation: %s", got)
+	}
+	if _, err := (agent.Runner{Binary: bin}).Run(ctx, agent.Spec{Dir: home, Prompt: "work"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(chattest.Read(t, dir, "agents-ran-in")); got != tasks {
+		t.Errorf("the agent of a task ran in %s, not %s", got, tasks)
+	} else {
+		t.Logf("CLAUDE_CONFIG_DIR of the agent of a task: %s", got)
 	}
 
 	// Each account shows its usage by its name, and only that of the tasks has where it pauses.
