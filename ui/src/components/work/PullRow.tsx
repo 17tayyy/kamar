@@ -9,6 +9,7 @@ import { Avatar } from "~/components/work/People";
 import { BriefGlyph, OverlapGlyph, PullIcon, RiskGlyph } from "~/components/work/Status";
 import type { PullLine } from "~/data/work";
 import { t, tn } from "~/i18n";
+import { listRow } from "~/lib/listKeys";
 import { link, navigate } from "~/router";
 import { plain } from "~/work/fold";
 import { hoursSince } from "~/work/format";
@@ -62,7 +63,8 @@ export function PullRow({ p }: { p: PullLine }) {
   const age = p.state === "open" || p.state === "draft" ? hoursSince(p.created) : 0;
   return (
     <a
-      className="flex min-h-10 items-start gap-3 px-5 py-2.5 outline-none hover:bg-accent/60 focus-visible:bg-accent max-md:min-h-12 max-md:px-4"
+      className="flex min-h-10 scroll-mt-9 items-start gap-3 px-5 py-2.5 outline-none hover:bg-accent/60 focus-visible:bg-accent max-md:min-h-12 max-md:px-4"
+      {...listRow}
       {...link(pullPath(p.pull))}
       {...contextMenu((close) => <PullItems close={close} p={p} />)}
     >

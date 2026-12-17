@@ -77,6 +77,27 @@ test("an old task that waits for the user is in its column from the start, and s
   expect(document.body.textContent).toBe(first);
 });
 
+test("J and K go over the tasks of the board and of the list, and no longer once the page closes", async () => {
+  Element.prototype.scrollIntoView = () => {};
+  const key = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+  answers = (path) => (path.includes("state=active") ? [task("a1", "needs_human"), task("a2", "needs_human")] : work(path));
+  for (const view of ["board", "list"]) {
+    localStorage.setItem("kamar.tasks.view", view);
+    await show(<pages.TasksPage />);
+    const tasks = [...document.querySelectorAll('a[href^="/tasks/"]')];
+    await key("j");
+    expect(document.activeElement).toBe(tasks[0]);
+    await key("j");
+    expect(document.activeElement).toBe(tasks[1]);
+    await key("k");
+    expect(document.activeElement).toBe(tasks[0]);
+    await show(null);
+  }
+  await show(<a href="/tasks/t1" data-list-row="" />);
+  await key("j");
+  expect(document.activeElement).toBe(document.body);
+});
+
 test("a failure in passing leaves the work and a task's page as they were, and says so", async () => {
   answers = work;
   await show(<pages.TasksPage />);

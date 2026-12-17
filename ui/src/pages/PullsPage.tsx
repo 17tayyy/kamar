@@ -13,6 +13,7 @@ import { seldom, useData } from "~/data/api";
 import { usePaged } from "~/data/paged";
 import type { PullLine } from "~/data/work";
 import { t } from "~/i18n";
+import { useListKeys } from "~/lib/listKeys";
 import { cn } from "~/lib/utils";
 import { navigate, query, useAddress } from "~/router";
 import { hoursSince } from "~/work/format";
@@ -86,6 +87,7 @@ function Paged({ path }: { path: string }) {
 
 export function PullsPage() {
   useAddress();
+  useListKeys();
   const tab = tabs.find((x) => x === query("state")) || "inbox";
   const project = useProject();
   const [q, setQ] = useState("");

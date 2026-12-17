@@ -24,6 +24,7 @@ import { link } from "~/router";
 import { contextMenu } from "~/components/work/ContextMenu";
 import { StartChips } from "~/components/work/StartPanel";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { listRow, useListKeys } from "~/lib/listKeys";
 import { cn } from "~/lib/utils";
 
 // The groups go the way work does: waiting in the backlog, queued, running, needing the user, its pull request in
@@ -253,6 +254,7 @@ function Card({ task, outlook, drag }: { task: TaskLine; outlook?: Outlook; drag
         "block flex-none px-3 pt-[11px] pb-3 rounded-lg bg-card border hover:border hover:[transition-duration:0s,_90ms] active:[transform:scale(0.99)]",
         over && "border-warning ring-2 ring-warning/40",
       )}
+      {...listRow}
       {...link("/tasks/" + task.id)}
       {...contextMenu((close) => <TaskItems task={task} close={close} />)}
       {...dnd}
@@ -315,6 +317,7 @@ function saved(): "list" | "board" {
 }
 
 export function TasksPage() {
+  useListKeys();
   const project = useProject();
   const [q, setQ] = useState("");
   const [words, setWords] = useState("");

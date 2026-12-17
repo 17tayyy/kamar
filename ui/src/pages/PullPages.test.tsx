@@ -129,6 +129,25 @@ test("the pull requests go by who acts next, and the tabs ask kamar for those in
   expect(groups()).toEqual(["acme/api: /pulls/acme/api/4"]);
 });
 
+test("J and K move the focus down and up the list of pull requests, unless the user types", async () => {
+  Element.prototype.scrollIntoView = () => {};
+  answers = () => [line(1), line(2, { overlaps_with: [1] })];
+  history.replaceState(null, "", "/pulls");
+  await show(<pages.PullsPage />);
+  const focused = () => document.activeElement!.getAttribute("href");
+  const visited = [];
+  for (const k of ["j", "j", "j", "k"]) {
+    await key(k);
+    visited.push(focused());
+  }
+  expect(visited).toEqual(["/pulls/acme/api/1", "/pulls/acme/api/2", "/pulls/acme/api/2", "/pulls/acme/api/1"]);
+  await act(async () => document.querySelector<HTMLElement>('button[aria-label="Filter"]')!.click());
+  const box = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  box.focus();
+  await act(async () => void box.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })));
+  expect(document.activeElement).toBe(box);
+});
+
 test("a decision of a pull request is answered with a button, and what came of it stays in sight", async () => {
   let answer: object | undefined;
   answers = (path, body) => {
