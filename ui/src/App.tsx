@@ -2,9 +2,14 @@ import { PanelLeft, PlugZap, Settings, Smartphone, SquarePen, WifiOff } from "lu
 import { useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
+import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
-import { api, ApiError, startLive, useConnected } from "./data/api";
+import { ContextMenuHost } from "./components/work/ContextMenu";
+import { NewTask } from "./components/work/NewTask";
+import { StartPanel } from "./components/work/StartPanel";
+import { StopTask } from "./components/work/StopTask";
+import { api, ApiError, startLive, useConnected, useEvents } from "./data/api";
 import type { Loaded } from "./data/live";
 import type { Chat } from "./data/types";
 import { useSidebar } from "./data/useSidebar";
@@ -12,13 +17,21 @@ import { t } from "./i18n";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { ChatPage } from "./pages/ChatPage";
+import { NowPage } from "./pages/NowPage";
+import { TaskPage } from "./pages/TaskPage";
+import { TasksPage } from "./pages/TasksPage";
 import { Message, NotFound } from "./pages/Message";
 import { Soon } from "./pages/Soon";
 import { ThemeChoice } from "./pages/ThemeChoice";
 import { navigate, usePath } from "./router";
+import { takeAgentEvent, type AgentEvent } from "./work/agents";
 import { sections } from "./sections";
 
 function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
+  const task = /^\/tasks\/([^/]+)$/.exec(path)?.[1];
+  if (task) return <TaskPage id={task} key={task} />;
+  if (path === "/") return <NowPage />;
+  if (path === "/tasks") return <TasksPage />;
   const section = sections.find((s) => s.to === path);
   if (section) return <Soon icon={section.icon} text={t(`soon.${section.name}`)} title={t(`nav.${section.name}`)} today={section.today} />;
   if (path === "/chat") return <Soon icon={SquarePen} text={t("soon.newChat")} title={t("nav.newChat")} today="/chat" />;
@@ -36,6 +49,7 @@ function Shell() {
   const path = usePath();
   const sidebar = useSidebar();
   const connected = useConnected();
+  useEvents((e) => takeAgentEvent(e as AgentEvent));
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
   const [shown, setShown] = useState(false);
@@ -68,7 +82,7 @@ function Shell() {
         path={path}
         sidebar={sidebar}
       />
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto text-sm">
         <div className="flex h-12 shrink-0 items-center px-3 md:hidden">
           <Button aria-controls="sidebar" aria-expanded={shown} aria-label={t("nav.open")} onClick={() => setShown(true)} size="icon-sm" variant="ghost-muted">
             <PanelLeft />
@@ -82,6 +96,11 @@ function Shell() {
         )}
         <Page chats={sidebar.chats} path={path} />
       </main>
+      <NewTask repos={sidebar.repos.map((r) => r.repo)} />
+      <StopTask />
+      <StartPanel />
+      <ContextMenuHost />
+      <Toaster />
       <CommandPalette chats={sidebar.chats.data || []} onOpenChange={setSearching} open={searching} />
     </div>
   );

@@ -23,6 +23,24 @@ interface List {
   loading: boolean;
   stale: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  // answered is what kamar last answered, before what the user did since, and seen when it was asked for.
+  answered?: unknown;
+  seen: number;
+}
+
+// Change is what the user did to a path's answer, as it shows before kamar says it too.
+export type Change = (path: string, data: unknown) => unknown;
+
+interface Applied {
+  change: Change;
+  // settled is when kamar took it: an answer asked for after it has the change in it.
+  settled?: number;
+}
+
+// Pending is a change on screen that kamar has not taken yet.
+export interface Pending {
+  done(): void;
+  undo(): void;
 }
 
 // settle is how long a list waits after a change, for the ones that come together to be one request.
@@ -31,6 +49,8 @@ const none: Loaded = {};
 
 export class Live {
   private lists = new Map<string, List>();
+  private applied: Applied[] = [];
+  private turn = 0;
 
   constructor(
     private ask: (path: string) => Promise<unknown>,
@@ -45,7 +65,7 @@ export class Live {
   watch(path: string, pace: number, changed: () => void): () => void {
     let list = this.lists.get(path);
     if (!list) {
-      list = { state: none, text: "", watchers: new Map(), asked: -Infinity, loading: false, stale: true };
+      list = { state: none, text: "", watchers: new Map(), asked: -Infinity, loading: false, stale: true, seen: -1 };
       this.lists.set(path, list);
     }
     list.watchers.set(changed, pace);
@@ -57,6 +77,36 @@ export class Live {
       list.timer = undefined;
       list.stale = true;
     };
+  }
+
+  // apply shows a change at once in every list it touches. It stays until each list is asked for again after kamar took
+  // it, so nothing goes back and forth, or until it is undone.
+  apply(change: Change): Pending {
+    const one: Applied = { change };
+    this.applied.push(one);
+    this.redraw();
+    return {
+      done: () => {
+        one.settled = this.turn++;
+        this.changed(true);
+      },
+      undo: () => {
+        this.applied = this.applied.filter((a) => a !== one);
+        this.redraw();
+      },
+    };
+  }
+
+  private redraw() {
+    for (const [path, list] of this.lists) {
+      if (list.state.data === undefined) continue;
+      const data = this.drawn(path, list);
+      if (data !== list.state.data) this.set(list, { ...list.state, data });
+    }
+  }
+
+  private drawn(path: string, list: List): unknown {
+    return this.applied.filter((a) => a.settled === undefined || a.settled > list.seen).reduce((data, a) => a.change(path, data), list.answered);
   }
 
   // take applies an event of kamar's.
@@ -95,13 +145,18 @@ export class Live {
     list.asked = Date.now();
     list.loading = true;
     list.stale = false;
+    const turn = this.turn++;
     try {
-      const data = await this.ask(path);
-      const text = textOf(data);
-      if (text !== list.text || list.state.error) {
-        list.text = text;
-        this.set(list, { data });
-      }
+      const answered = await this.ask(path);
+      const text = textOf(answered);
+      const same = text === list.text && !list.state.error;
+      const changes = this.applied.length > 0;
+      if (!same) list.answered = answered;
+      list.text = text;
+      list.seen = turn;
+      const data = same && !changes ? list.state.data : this.drawn(path, list);
+      if (!same || data !== list.state.data) this.set(list, { data });
+      this.applied = this.applied.filter((a) => a.settled === undefined || [...this.lists.values()].some((l) => l.seen >= 0 && l.seen < a.settled!));
     } catch (e) {
       list.stale = true;
       this.set(list, { data: list.state.data, error: (e as Error).message, status: (e as { status?: number }).status });
@@ -119,6 +174,7 @@ export class Live {
       if (!chats.some((c) => c.id === now.id && c.tool !== now.tool)) continue;
       const data = chats.map((c) => (c.id === now.id ? { ...c, tool: now.tool } : c));
       list.text = textOf(data);
+      list.answered = data;
       this.set(list, { ...list.state, data });
     }
   }

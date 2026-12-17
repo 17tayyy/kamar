@@ -963,6 +963,11 @@ func (s *Store) EndedShortWith(prefix string) ([]Task, error) {
 		ORDER BY created_at, rowid`, scan, Waiting, NeedsHuman, NotDone, Failed, len(prefix), prefix)
 }
 
+// NeedingPersonWithPull returns the tasks with a pull request that need a person, oldest first.
+func (s *Store) NeedingPersonWithPull() ([]Task, error) {
+	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND pr_number != 0 ORDER BY created_at, rowid`, scan, NeedsHuman)
+}
+
 // Settle has a task that ended in state from without being done be done, with report, as when the pull request its
 // last round was to bring up to date was merged while it ran: nobody has to look at it. It reports whether the task
 // was still so.
