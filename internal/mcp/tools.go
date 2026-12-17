@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1314,21 +1315,13 @@ type reviewView struct {
 }
 
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
-// the computer that ran it or on kamar's server.
+// the computer that has both, which one the user moved, and has not run elsewhere yet, left behind.
 func resumeOf(t store.Task, r factory.Report) (command, on string) {
-	session := ""
-	for _, rd := range r.Rounds {
-		if rd.Agent.SessionID != "" {
-			session = rd.Agent.SessionID
-		}
-	}
+	session := r.Session()
 	if session == "" || r.Worktree.Dir == "" {
 		return "", ""
 	}
-	on = t.Machine
-	if on == "" {
-		on = "server"
-	}
+	on = cmp.Or(t.RanOn, store.MachineKey(t.Machine))
 	return "cd '" + strings.ReplaceAll(r.Worktree.Dir, "'", `'\''`) + "' && claude --resume " + session, on
 }
 
@@ -1936,7 +1929,10 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
 		// worktree, or goes on in the session a round before left.
 		return nil
-	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):
+	case r.NewAgent != nil:
+		// Its new agent goes on in its session, or starts again when it left none.
+		return nil
+	case r.Session() == "":
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}
 	return nil

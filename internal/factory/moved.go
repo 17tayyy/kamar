@@ -1,7 +1,9 @@
 package factory
 
 import (
+	"cmp"
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,11 +15,66 @@ import (
 // it ran; the store's reply starts with this.
 const MovedOn = "Kamar: the user moved this task to another computer while you worked"
 
+// NewAgent is how a task that ran before went on with a new agent, on another computer or in a new worktree: the agents
+// before it left their sessions where it cannot go on in them.
+type NewAgent struct {
+	// After is how many rounds ran before it.
+	After int
+	// Has is how much of what they did its worktree had when it was made.
+	Has kept `json:",omitempty"`
+	// Asked is what the agent before it asked the user, and Told what the user, or kamar, said since: it starts with
+	// both, also when what starts it is tried again because the setup, or Claude Code, failed there before it did.
+	Asked string   `json:",omitempty"`
+	Told  []string `json:",omitempty"`
+}
+
+// Session is the last session the task's agent left to go on in where its worktree is; empty when there is none, as
+// when only the agents before a new one left theirs.
+func (r Report) Session() string {
+	rounds := r.Rounds
+	if r.NewAgent != nil {
+		rounds = rounds[min(r.NewAgent.After, len(rounds)):]
+	}
+	for i := len(rounds) - 1; i >= 0; i-- {
+		if id := rounds[i].Agent.SessionID; id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
 // startsHere says whether a task that ran before starts on this computer with a new agent: another one has its worktree
-// and its session, its worktree is gone, or it was stopped to be moved, and back, before its agent left a session to go
-// on in.
+// and its session, its worktree is gone, or the new agent it was to start with, or the one it had before the user moved
+// it, and back, left no session to go on in.
 func (t Task) startsHere() bool {
-	return t.Prior != nil && (t.Moved || t.Prior.Lost != "" || strings.HasPrefix(t.Reply, MovedOn) && !hasSession(t.Prior.Rounds))
+	p := t.Prior
+	if p == nil || t.Moved || p.Lost != "" {
+		return p != nil
+	}
+	return (p.NewAgent != nil || strings.HasPrefix(t.Reply, MovedOn)) && !p.began()
+}
+
+// began says the agent the task goes on with left a session: not one of a round Claude Code could not run, which has
+// nothing in it.
+func (r Report) began() bool {
+	if u, ok := unblocked(&r); ok {
+		r = u
+	}
+	return r.Session() != ""
+}
+
+// newAgent is what the agent that starts on the task here starts with, with what the one before it was to start with
+// when it never did.
+func (t Task) newAgent() *NewAgent {
+	p := t.Prior
+	n := &NewAgent{After: len(p.Rounds), Asked: strings.TrimSpace(p.Question)}
+	if p.NewAgent != nil && !p.began() {
+		n.Asked, n.Told = cmp.Or(n.Asked, p.NewAgent.Asked), slices.Clone(p.NewAgent.Told)
+	}
+	if reply := strings.TrimSpace(t.Reply); reply != "" && !slices.Contains(n.Told, reply) {
+		n.Told = append(n.Told, reply)
+	}
+	return n
 }
 
 // kept is how much of what a task did before is in the worktree a new agent goes on with it in.
@@ -29,27 +86,35 @@ const (
 	keptCommits        // every commit, published or not
 )
 
-// startHere is the report of a task that ran before, ready for a new agent to go on with it here. Its worktree is on
-// the task's own branch when only its folder is gone from this computer, else on the branch as origin has it, or, when
-// it was never published, on a new one from the task's base; has tells them apart. Of a task another computer ran since,
-// what an earlier run left here is older than what is published, and goes.
-func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, has kept, err error) {
+// startHere is the report of a task that ran before, ready for a new agent to go on with it here, its NewAgent. Its
+// worktree is the one it has here, or one on its own branch when only its folder is gone from this computer; else one on
+// the branch as origin has it, or, when it was never published, on a new one from the task's base. Of a task another
+// computer ran since, what an earlier run left here is older than what is published, and goes.
+func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, err error) {
 	r = *t.Prior
 	r.Rounds = slices.Clone(t.Prior.Rounds)
 	r.NeedsHuman, r.Why, r.Question, r.Decision, r.Secret, r.Lost = false, "", "", nil, "", ""
+	r.NewAgent = t.newAgent()
 	w := t.Prior.Worktree
-	if t.onlyLostItsFolder() {
-		made, found, err := f.onItsBranch(ctx, t, id)
+	if !t.Moved && t.Prior.Machine == t.Machine && w.Branch != "" && w.Base != "" {
+		made, found, err := f.stillHere(ctx, t, id)
 		if err != nil {
-			return *t.Prior, keptNothing, err
+			return *t.Prior, err
 		}
 		if found {
-			r.Worktree, r.Machine, r.Setup = made, t.Machine, nil
-			return r, keptCommits, nil
+			if was := t.Prior.NewAgent; was != nil && !t.Prior.began() {
+				r.NewAgent.Has = was.Has
+			} else if commits, err := made.Commits(ctx); err != nil {
+				return *t.Prior, err
+			} else if len(commits) > 0 {
+				r.NewAgent.Has = keptCommits
+			}
+			r.Worktree, r.Setup = made, nil
+			return r, nil
 		}
 	}
 	if err := f.dropWorktree(ctx, t.Source, id); err != nil {
-		return *t.Prior, keptNothing, err
+		return *t.Prior, err
 	}
 	if w.Branch != "" && w.Base != "" {
 		dir := repo.CloneDir(f.Data, t.Source)
@@ -62,55 +127,63 @@ func (f Factory) startHere(ctx context.Context, t Task, id string) (r Report, ha
 			}
 		})
 		if err != nil {
-			return *t.Prior, keptNothing, err
+			return *t.Prior, err
 		}
 		if published {
-			r.Worktree, r.Machine, r.Setup = made, t.Machine, nil
-			return r, keptPublished, nil
+			r.Worktree, r.Machine, r.Setup, r.NewAgent.Has = made, t.Machine, nil, keptPublished
+			return r, nil
 		}
 	}
 	made, public, setup, err := f.worktree(ctx, t, id)
 	if err != nil {
-		return *t.Prior, keptNothing, err
+		return *t.Prior, err
 	}
 	r.Worktree, r.Public, r.Setup, r.Machine = made, public, setup, t.Machine
 	r.Commits, r.DiffStat, r.Log, r.Changes, r.Unpushed = nil, "", nil, nil, nil
 	r.Title, r.Description, r.Describe, r.PRText = "", "", nil, ""
-	return r, keptNothing, nil
+	return r, nil
 }
 
-// onlyLostItsFolder says whether this computer is the last one that ran the task and only the folder of its worktree is
-// gone: its branch, with commits nobody else may have, can still be in the clone.
-func (t Task) onlyLostItsFolder() bool {
-	p := t.Prior
-	return !t.Moved && p.Lost != "" && p.Machine == t.Machine && p.Worktree.Branch != "" && p.Worktree.Base != ""
-}
-
-// onItsBranch makes the worktree of a task that lost its folder on the branch the clone here has of it, and reports
-// whether it has one.
-func (f Factory) onItsBranch(ctx context.Context, t Task, id string) (made repo.Worktree, found bool, err error) {
-	if err := f.dropFolders(ctx, t.Source, id); err != nil {
-		return made, false, err
+// stillHere is the worktree of a task this computer ran last: the one it has, as when its setup failed, or, when only
+// its folder is gone, a new one on its branch, with commits nobody else may have; false when the clone has no such
+// branch either.
+func (f Factory) stillHere(ctx context.Context, t Task, id string) (w repo.Worktree, found bool, err error) {
+	w = t.Prior.Worktree
+	if _, err := os.Stat(w.Dir); w.Dir != "" && err == nil {
+		if t.Prior.Last().Cut {
+			return w, true, stopCutRound(ctx, w.Dir)
+		}
+		return w, true, nil
 	}
-	clone, w := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source)}, t.Prior.Worktree
+	if err := f.dropFolders(ctx, t.Source, id); err != nil {
+		return w, false, err
+	}
+	clone := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source)}
 	repo.Locked(clone.Dir, func() {
-		made, found, err = clone.AddLocal(ctx, filepath.Join(f.Data, "worktrees", id), w.Branch, w.Base)
+		w, found, err = clone.AddLocal(ctx, filepath.Join(f.Data, "worktrees", id), w.Branch, w.Base)
 	})
-	return made, found, err
+	return w, found, err
 }
 
-// movedPrompt is what a new agent is told, after the task, to go on with one that ran before: what its branch has of
-// the work so far, what the agent before said last or asked, and what it goes on with.
-func movedPrompt(prior Report, w repo.Worktree, reply string, has kept) string {
+// movedPrompt is what the new agent of r is told, after the task, to go on with one that ran before, as prior says: what
+// its branch has of the work so far, what the agent before said last or asked, and what it goes on with.
+func movedPrompt(prior, r Report) string {
 	var b strings.Builder
-	if prior.Lost != "" {
+	w, n, from := r.Worktree, r.NewAgent, prior.Machine
+	if i := min(n.After, len(r.Rounds)) - 1; i >= 0 {
+		from = cmp.Or(r.Rounds[i].Machine, from)
+	}
+	switch {
+	case prior.Lost != "":
 		b.WriteString("\n\nThis task ran before, with another agent, in a worktree that is gone, and goes on here with you. ")
-	} else {
+	case from == r.Machine:
+		b.WriteString("\n\nThis task ran before, with another agent, and goes on here with you. ")
+	default:
 		b.WriteString("\n\nThis task ran before on another computer, with another agent, and goes on here with you. ")
 	}
-	if has != keptNothing {
+	if n.Has != keptNothing {
 		commits := "every commit that was published"
-		if has == keptCommits {
+		if n.Has == keptCommits {
 			commits = "every commit it has, published or not, but nothing of what was left uncommitted"
 		}
 		b.WriteString("Its branch, " + w.Branch + ", is the one you are on, with " + commits + ": read what it did with git log " +
@@ -118,17 +191,20 @@ func movedPrompt(prior Report, w repo.Worktree, reply string, has kept) string {
 	} else {
 		b.WriteString("Nothing it did was published, so this worktree has none of it: start the work anew.")
 	}
-	for i := len(prior.Rounds) - 1; i >= 0; i-- {
-		if said := strings.TrimSpace(prior.Rounds[i].Agent.Text); said != "" {
+	for i := len(r.Rounds) - 1; i >= 0; i-- {
+		if said := strings.TrimSpace(r.Rounds[i].Agent.Text); said != "" {
 			b.WriteString("\n\nWhat the agent before you said last:\n\n" + said)
 			break
 		}
 	}
-	if q := strings.TrimSpace(prior.Question); q != "" {
-		b.WriteString("\n\nWhat it asked the user:\n\n" + q)
+	if n.Asked != "" {
+		b.WriteString("\n\nWhat it asked the user:\n\n" + n.Asked)
 	}
-	if reply = strings.TrimSpace(reply); reply != "" {
-		b.WriteString("\n\nWhat it is to go on with now, which comes after the task and wins over it where they differ:\n\n" + reply)
+	if len(n.Told) > 0 {
+		b.WriteString("\n\nWhat it is to go on with now, which comes after the task and wins over it where they differ:\n\n" + n.told())
 	}
 	return b.String() + "\n"
 }
+
+// told is what the user, or kamar, said for the agent to start with.
+func (n NewAgent) told() string { return strings.Join(n.Told, "\n\n") }

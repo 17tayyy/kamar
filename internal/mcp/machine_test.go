@@ -113,6 +113,53 @@ func TestMovingATaskSaysWhenItStartsFromTheBeginning(t *testing.T) {
 	}
 }
 
+func TestTheSessionOfAMovedTaskIsWhereItRan(t *testing.T) {
+	s, _ := world(t)
+	devices := map[string]string{}
+	for _, name := range []string{"desk", "laptop"} {
+		d, _, err := s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Store.SetMachine(d.ID, name, 1)
+		devices[name] = d.ID
+	}
+	task, _ := s.Store.Add(store.Task{Source: src, Text: "Ask first", Machine: "desk"})
+	if _, ok, err := s.Store.ClaimFor("desk", devices["desk"]); !ok || err != nil {
+		t.Fatalf("desk took nothing: %v", err)
+	}
+	rep := factory.Report{Machine: "desk", Question: "Which?", Worktree: repo.Worktree{Dir: "/w/it", Branch: "kamar/it"},
+		Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: "Which?", SessionID: "s-1"}}}}
+	data, _ := json.Marshal(rep)
+	if err := s.Store.Finish(task.ID, store.Waiting, data, ""); err != nil {
+		t.Fatal(err)
+	}
+	get := func() (v taskView) {
+		t.Helper()
+		callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q}`, task.ID), &v)
+		return v
+	}
+	callOK(t, s, "answer_task", fmt.Sprintf(`{"id":%q,"answer":"This one."}`, task.ID), &struct{}{})
+	for _, machine := range []string{"laptop", "any", "laptop"} {
+		callOK(t, s, "set_machine", fmt.Sprintf(`{"id":%q,"machine":%q}`, task.ID, machine), &struct{}{})
+		if v := get(); v.State != "queued" || v.ResumeOn != "desk" || v.Resume == "" {
+			t.Errorf("queued on %s, its session is %q on %q", machine, v.Resume, v.ResumeOn)
+		}
+	}
+	// Its setup fails there: no session to go on in by hand, and a new agent starts once it is told to go on.
+	if _, ok, err := s.Store.ClaimFor("laptop", devices["laptop"]); !ok || err != nil {
+		t.Fatalf("laptop took nothing: %v", err)
+	}
+	rep.Machine, rep.Question, rep.NeedsHuman, rep.Why, rep.NewAgent = "laptop", "", true, "the setup of its worktree failed", &factory.NewAgent{After: 1}
+	data, _ = json.Marshal(rep)
+	if err := s.Store.Finish(task.ID, store.NeedsHuman, data, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v := get(); v.Resume != "" || !v.CanGoOn {
+		t.Errorf("once its setup failed on laptop, it resumes %q on %q, and can go on: %v", v.Resume, v.ResumeOn, v.CanGoOn)
+	}
+}
+
 func TestATaskThatSaidNothingGoesOnOnlyOnceMoved(t *testing.T) {
 	s, _ := world(t)
 	d, _, err := s.Store.AddDevice("desk")

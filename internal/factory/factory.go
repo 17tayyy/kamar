@@ -316,6 +316,8 @@ type Report struct {
 	Lost string `json:",omitempty"`
 	// Machine is the computer that has its worktree, as store.MachineKey names it.
 	Machine string `json:",omitempty"`
+	// NewAgent is the agent that goes on with the task where its worktree is, when those before it ran elsewhere.
+	NewAgent *NewAgent `json:",omitempty"`
 	// Plan is what the planner made of the task's issue before its first round, when it had one.
 	Plan *Plan `json:",omitempty"`
 	// Public says the task's repository was public, or kamar could not tell, when its worktree was made: its branch
@@ -669,6 +671,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 	}
 	startsHere := t.startsHere()
+	if p, ok := unblocked(t.Prior); ok && startsHere {
+		// Without the round Claude Code could not run, as below.
+		t.Prior = &p
+	}
 	if startsHere && replans(t) {
 		// Nothing of it is anywhere but the planner's questions: its worktree is made here anew.
 		if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
@@ -676,6 +682,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		prior := *t.Prior
 		prior.Worktree, prior.Setup, prior.Lost = repo.Worktree{}, nil, ""
+		if prior.Plan != nil {
+			// The planner's session is where it ran: it reads the issue again, with what the user answered.
+			plan := *prior.Plan
+			plan.Agent.SessionID = ""
+			prior.Plan = &plan
+		}
 		t.Prior = &prior
 	}
 	if t.Prior != nil && replans(t) {
@@ -700,14 +712,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		t.Prior, t.Reply = nil, ""
 	} else if startsHere {
-		var has kept
-		if r, has, err = f.startHere(ctx, t, r.ID); err != nil {
+		if r, err = f.startHere(ctx, t, r.ID); err != nil {
 			return r, err
 		}
 		before = len(r.Rounds)
-		movedNote = movedPrompt(*t.Prior, r.Worktree, t.Reply, has)
+		movedNote = movedPrompt(*t.Prior, r)
 		progress()
-	} else if p, ok := unblocked(t.Prior); ok && !hasSession(p.Rounds) {
+	} else if p, ok := unblocked(t.Prior); ok && p.Session() == "" {
 		// Claude Code could not run, missing or signed out, before its agent did anything to go on from: once the user
 		// fixed it, the task starts again in its worktree, as a new one would.
 		r = p
@@ -828,7 +839,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if n+extra == 1 && startsHere {
 			prompt += movedNote
-			if round.Told = strings.TrimSpace(t.Reply); round.Told != "" {
+			if round.Told = r.NewAgent.told(); round.Told != "" {
 				heardMu.Lock()
 				said = append(said, round.Told)
 				heardMu.Unlock()
@@ -1354,23 +1365,13 @@ func worked(rd Round) bool {
 	return rd.Tried || rd.Review != nil || rd.Gates != nil || len(rd.Changes) > 0 || rd.CommittedBy
 }
 
-// hasSession says one of the rounds left a session of its agent.
-func hasSession(rounds []Round) bool {
-	return slices.ContainsFunc(rounds, func(rd Round) bool { return rd.Agent.SessionID != "" })
-}
-
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
 // the session of its last run.
 func goOn(prior Report, reply string) (Report, string, error) {
 	if strings.TrimSpace(reply) == "" {
 		return prior, "", errors.New("say how the task goes on")
 	}
-	session := ""
-	for _, rd := range prior.Rounds {
-		if rd.Agent.SessionID != "" {
-			session = rd.Agent.SessionID
-		}
-	}
+	session := prior.Session()
 	if session == "" {
 		return prior, "", errors.New("the task's agent left no session to go on in")
 	}

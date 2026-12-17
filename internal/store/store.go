@@ -758,11 +758,13 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 		id, machine, lease string
 		moving, again      bool
 	}
-	// A task goes on only when its report has a session for its agent to go on in and kamar did not already have it
-	// go on in the round that runs: the one kamar started told ComputerBack, or the one cut before it when the run that
-	// went on said nothing of how it goes, which wentOn marks in the report kamar queued until the run sends its own.
+	// A task goes on only when its report has a session for its agent to go on in there, and kamar did not already have
+	// it go on in the round that runs: the one kamar started told ComputerBack, or the one cut before it when the run
+	// that went on said nothing of how it goes, which wentOn marks in the report kamar queued until the run sends its
+	// own. The sessions of another computer, and of the rounds before a new agent, NewAgent.After of them, are not there.
 	gone, err := many(s.db, `SELECT id, machine, lease, moving, CASE WHEN NOT json_valid(report) THEN 0 ELSE json_type(report, '$.`+wentOn+`') IS NULL
-			AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
+			AND ran_on IN ('', machine) AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds')
+				WHERE key >= COALESCE(json_extract(report, '$.NewAgent.After'), 0) AND COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
 			AND (reply != ? OR (COALESCE(json_extract(report, '$.Rounds[#-1].Told'), '') != ?
 				AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE json_extract(value, '$.Told') = ?))) END
 		FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {

@@ -603,9 +603,10 @@ const en = {
   "move.runningAny": "It goes on where it is. Its next round runs on the first computer that can take it.",
   "move.stopping": "Once it has stopped, it goes back to the queue on {name}.",
   "move.ended": "Its next round runs on {name}.",
-  "move.endedPublished": "Its next round runs on {name}, where a new agent goes on from its published branch.",
+  "move.endedPublished": "Its next round runs on {name}, where a new agent goes on from its published branch. What it has not published stays where it is now.",
   "move.endedAny": "Its next round runs on the first computer that can take it.",
-  "move.endedAnyPublished": "Its next round runs on the first computer that can take it. If that is another one, a new agent goes on from its published branch.",
+  "move.endedAnyPublished":
+    "Its next round runs on the first computer that can take it. If that is another one, a new agent goes on from its published branch. What it has not published stays where it is now.",
   "move.unpublished": "Nothing of it is published, so on another computer it starts from the beginning; what it did so far stays on: {from}.",
   "places.title": "Order and repositories",
   "places.desc": "A task on “any computer” goes to the first of this order that is on, has room and takes its repository. No computer runs tasks of a repository it does not take.",
@@ -3478,9 +3479,10 @@ const es: Record<Key, string> = {
   "move.runningAny": "Sigue donde está. Su siguiente ronda corre en el primer ordenador que pueda cogerla.",
   "move.stopping": "Cuando se haya parado, vuelve a la cola en: {name}.",
   "move.ended": "Su siguiente ronda corre en: {name}.",
-  "move.endedPublished": "Su siguiente ronda corre en {name}, donde un agente nuevo sigue desde su rama publicada.",
+  "move.endedPublished": "Su siguiente ronda corre en {name}, donde un agente nuevo sigue desde su rama publicada. Lo que no haya publicado se queda donde está ahora.",
   "move.endedAny": "Su siguiente ronda corre en el primer ordenador que pueda cogerla.",
-  "move.endedAnyPublished": "Su siguiente ronda corre en el primer ordenador que pueda cogerla. Si es otro, un agente nuevo sigue desde su rama publicada.",
+  "move.endedAnyPublished":
+    "Su siguiente ronda corre en el primer ordenador que pueda cogerla. Si es otro, un agente nuevo sigue desde su rama publicada. Lo que no haya publicado se queda donde está ahora.",
   "move.unpublished": "No tiene nada publicado, así que en otro ordenador empieza desde el principio; lo que lleva hecho se queda en: {from}.",
   "places.title": "Orden y repos",
   "places.desc":

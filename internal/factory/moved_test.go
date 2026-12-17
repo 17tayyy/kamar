@@ -2,11 +2,13 @@ package factory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -64,6 +66,105 @@ func TestATaskMovedToAnotherComputerGoesOnFromItsPublishedBranch(t *testing.T) {
 	}
 	if !r3.Done() || r3.Machine != "desk" || len(r3.Commits) != 3 {
 		t.Errorf("back on the first: %+v", r3)
+	}
+}
+
+func TestATaskThatCouldNotStartWhereItMovedStartsThereOnceItCan(t *testing.T) {
+	for _, published := range []bool{true, false} {
+		t.Run(fmt.Sprintf("published %v", published), func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nOne line or many?`)
+			desk := fk.factory(t, false)
+			task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+			r, err := desk.Run(context.Background(), task)
+			if err != nil || r.Question == "" {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			commits, has := 1, "start the work anew"
+			if published {
+				git(t, r.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r.Worktree.Branch)
+				commits, has = 2, "with every commit that was published"
+			}
+
+			// Its setup fails on the new computer, before its new agent starts.
+			laptop := fk.factory(t, false)
+			laptop.Data = t.TempDir()
+			ready := filepath.Join(t.TempDir(), "ready")
+			task.ID, task.Machine, task.Moved, task.Prior, task.Reply, task.Setup = r.ID, "laptop", true, &r, "Many lines.", "test -f '"+ready+"'"
+			r2, err := laptop.Run(context.Background(), task)
+			if err != nil || !r2.NeedsHuman || r2.Setup == nil || r2.Setup.OK || len(r2.Rounds) != 1 {
+				t.Fatalf("with a setup that fails: %+v, %v", r2, err)
+			}
+			if s := r2.Session(); s != "" {
+				t.Errorf("it goes on in %q, a session of the other computer", s)
+			}
+
+			// Then Claude Code is signed out there, and leaves a session with nothing in it.
+			if err := os.WriteFile(ready, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out := r2
+			out.Why = agent.ErrSignedOut.Error()
+			out.Rounds = append(out.Rounds[:1:1], Round{Number: 2, Machine: "laptop", Agent: agent.Result{SessionID: "nothing", Text: "Please log in."}})
+			for name, prior := range map[string]Report{"its setup failed": r2, "Claude Code was signed out": out} {
+				if again := (Task{Machine: "laptop", Prior: &prior}); !again.startsHere() {
+					t.Errorf("once %s, it does not start with a new agent", name)
+				}
+			}
+
+			task.Moved, task.Prior, task.Reply = false, &out, "It is fixed, try again."
+			r3, err := laptop.Run(context.Background(), task)
+			if err != nil || !r3.Done() || r3.Setup == nil || !r3.Setup.OK || len(r3.Rounds) != 2 || len(r3.Commits) != commits {
+				t.Fatalf("once it can start: %+v, %v", r3, err)
+			}
+			prompt, args := fk.get(t, "prompt-2"), fk.get(t, "args-2")
+			if strings.Contains(args, "--resume") {
+				t.Errorf("it resumes a session the new computer does not have: %s", args)
+			}
+			for _, want := range []string{"Add work.txt", "on another computer", has, "Started on it.", "One line or many?", "Many lines.", "It is fixed, try again."} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("the new agent is not told %q:\n%s", want, prompt)
+				}
+			}
+			if strings.Contains(prompt, "Please log in.") {
+				t.Errorf("what Claude Code said without working is told as the agent's:\n%s", prompt)
+			}
+
+			// From then on it goes on in its own session there.
+			task.Prior, task.Reply = &r3, "One more line."
+			r4, err := laptop.Run(context.Background(), task)
+			if err != nil || !r4.Done() || len(r4.Rounds) != 3 {
+				t.Fatalf("going on there: %+v, %v", r4, err)
+			}
+			if args := fk.get(t, "args-4"); !strings.Contains(args, "--resume") {
+				t.Errorf("it does not go on in its session: %s", args)
+			}
+		})
+	}
+}
+
+func TestAPlannerThatAskedElsewhereReadsTheIssueAgain(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", `{"verdict":"decision","why":"Two names.","what":[],"done_when":[],"out":[],"decided":[],"questions":["Which name?"],"done_in":""}`)
+	fk.set(t, "verdict-2", `{"verdict":"decision","why":"Two names.","what":[],"done_when":[],"out":[],"decided":[],"questions":["Which other name?"],"done_in":""}`)
+	desk := fk.factory(t, false)
+	task := Task{Source: src, Text: "Greet by name\n\nFixes ENG-1", Plan: true, Machine: "desk"}
+	r, err := desk.Run(context.Background(), task)
+	if err != nil || !strings.Contains(r.Question, "Which name?") || r.Plan.Agent.SessionID == "" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	laptop := fk.factory(t, false)
+	laptop.Data = t.TempDir()
+	task.ID, task.Machine, task.Moved, task.Prior, task.Reply = r.ID, "laptop", true, &r, "Ada."
+	r2, err := laptop.Run(context.Background(), task)
+	if err != nil || !strings.Contains(r2.Question, "Which other name?") {
+		t.Fatalf("on the new computer: %+v, %v", r2, err)
+	}
+	prompt, args := fk.get(t, "prompt-2"), fk.get(t, "args-2")
+	if strings.Contains(args, "--resume") || !strings.Contains(prompt, "Greet by name") || !strings.Contains(prompt, "Ada.") {
+		t.Errorf("the planner resumes the session of the other computer, or is not told the issue and the answer: %s\n%s", args, prompt)
 	}
 }
 

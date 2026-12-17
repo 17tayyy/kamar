@@ -270,6 +270,37 @@ func TestAMoveGoesOnWhenTheComputerStoppedAnsweringOrTheTaskIsCancelled(t *testi
 	}
 }
 
+func TestATaskWhoseNewAgentNeverStartedDoesNotGoOnInTheSessionOfAnotherComputer(t *testing.T) {
+	for name, c := range map[string]struct {
+		report string
+		goesOn bool
+	}{
+		"nothing said from there":        {"", false},
+		"cut before its agent started":   {`{"Machine":"laptop","NewAgent":{"After":1},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`, false},
+		"cut once its agent was at work": {`{"Machine":"laptop","NewAgent":{"After":1},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}},{"Number":2,"Agent":{"SessionID":"s2"}}]}`, true},
+	} {
+		s, _ := open(t)
+		d := computers(t, s, "desk", "laptop")
+		task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "desk"})
+		claims(t, s, "desk", d["desk"])
+		must(t, s.Finish(task.ID, Waiting, json.RawMessage(`{"Machine":"desk","Question":"Which?","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), ""))
+		if _, err := s.ChangeMachine(task.ID, "laptop"); err != nil {
+			t.Fatal(err)
+		}
+		must(t, s.Answer(task.ID, "This one."))
+		claims(t, s, "laptop", d["laptop"])
+		if c.report != "" {
+			must(t, s.Progress(task.ID, json.RawMessage(c.report)))
+		}
+		if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
+			t.Fatalf("%s: Lapse = %d, %v", name, n, err)
+		}
+		if got, _ := s.Get(task.ID); (got.State == Queued && got.Reply == ComputerBack) != c.goesOn {
+			t.Errorf("%s: it is %s, told %q", name, got.State, got.Reply)
+		}
+	}
+}
+
 func TestATaskThatWaitsRunsItsNextRoundOnTheNewComputer(t *testing.T) {
 	s, _ := open(t)
 	d := computers(t, s, "desk", "laptop")
