@@ -51,6 +51,9 @@ Preconditions:
   fill='#sched-task::LIST the files' click='role=radio[name="Asks for your OK"]' click='role=button[name="Create"]'
   click='role=button[name="Run now"]'`: "Latest runs" has the run, waiting for the user's OK, on both pages. A guard is
   the same with `/next/guards?open=new` and `#guard-name`.
+- **The order of the computers.** After `$V worker`, `goto=/next/settings/computers click='role=button[name="Move Server
+  up"]' wait='[aria-label="Move verify-worker up"]:not([disabled])'`, and `$V api GET /machines/places` has the server
+  first. With one computer only there is no order to show.
 - **A secret.** `goto=/next/settings/secrets fill='[aria-label="NAME"]::DEPLOY_KEY' fill='[aria-label="Value"]::x'
   click='role=button[name="Add a secret"]' wait='code:text-is("DEPLOY_KEY")'`: the list shows its
   name only. `text=DEPLOY_KEY` would pass on the notice alone.
