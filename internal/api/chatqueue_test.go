@@ -298,6 +298,16 @@ func gitRepo(t *testing.T) string {
 	return dir
 }
 
+// worktreeGone waits for the worktree of the conversation id to go, and for git to be done with its repository: its
+// branch goes after its folder, and a test that ended in between would remove the repository under git.
+func (k *kit) worktreeGone(id, what string) {
+	k.t.Helper()
+	chattest.Eventually(k.t, what, func() bool {
+		_, err := os.Stat(filepath.Join(k.s.Data, "chats", id))
+		return os.IsNotExist(err) && !k.chatState(id).Running && k.s.countTidies(id, 0) == 0
+	})
+}
+
 func TestAConversationInAWorktreeOfItsOwnAndWhatArchivingItLeaves(t *testing.T) {
 	k := setup(t)
 	k.pair()
@@ -341,7 +351,9 @@ func TestAConversationInAWorktreeOfItsOwnAndWhatArchivingItLeaves(t *testing.T) 
 
 	os.WriteFile(filepath.Join(at, "draft.txt"), []byte("mine"), 0o644)
 	archive(true)
-	evs := k.waitChat(c.ID, "the notice of what it holds", func(c store.ClaudeChat, _ []chat.Event) bool { return c.WorktreeLeft != nil })
+	evs := k.waitChat(c.ID, "the notice of what it holds", func(c store.ClaudeChat, evs []chat.Event) bool {
+		return c.WorktreeLeft != nil && evs[len(evs)-1].Kind == chat.Notice
+	})
 	last := evs[len(evs)-1]
 	if last.Code != chat.NoticeWorktreeKept || last.Worktree == nil || last.Worktree.Files != 1 || last.Text == "" || !there() {
 		t.Errorf("archived with a change, it says %+v, and its worktree is there: %v", last, there())
@@ -357,7 +369,7 @@ func TestAConversationInAWorktreeOfItsOwnAndWhatArchivingItLeaves(t *testing.T) 
 	}
 	os.Remove(filepath.Join(at, "draft.txt"))
 	archive(true)
-	chattest.Eventually(t, "its worktree to go", func() bool { return !there() && !k.chatState(c.ID).Running })
+	k.worktreeGone(c.ID, "its worktree to go")
 	if c := k.chatState(c.ID); c.State != store.ChatIdle || c.WorktreeLeft != nil {
 		t.Errorf("archived with nothing of the user's: %+v", c)
 	}
@@ -373,7 +385,7 @@ func TestAConversationInAWorktreeOfItsOwnAndWhatArchivingItLeaves(t *testing.T) 
 		t.Error("archived in the middle of a turn, its worktree went")
 	}
 	k.finish(c.ID)
-	chattest.Eventually(t, "its worktree to go once the turn ends", func() bool { return !there() })
+	k.worktreeGone(c.ID, "its worktree to go once the turn ends")
 }
 
 func TestAWorktreeNeedsAKamarWorkerThatTakesIt(t *testing.T) {
@@ -461,8 +473,7 @@ func TestWhatTheUserSaysWhileAnArchivedConversationEndsGoesOnceItHas(t *testing.
 	if runs := chattest.Runs(t, dir); len(runs) != 2 || !slices.Contains(runs[1], "--resume") {
 		t.Errorf("its Claude Code ran %v", runs)
 	}
-	at := filepath.Join(k.s.Data, "chats", c.ID)
-	chattest.Eventually(t, "its worktree to go after them", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !k.chatState(c.ID).Running })
+	k.worktreeGone(c.ID, "its worktree to go after them")
 }
 
 func TestWhatTheUserSaysTakesBackAnOrderToTidyItsComputerHasYetToTake(t *testing.T) {

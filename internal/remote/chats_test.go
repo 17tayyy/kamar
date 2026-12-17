@@ -144,10 +144,10 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 
 // deskWithShop is a server whose repository shop is a folder of the user's, and the conversations of a computer, desk,
 // connected to it, which run until the test ends with the claude in dir.
-func deskWithShop(t *testing.T) (c *Chats, st *store.Store, url, token, dir string) {
+func deskWithShop(t *testing.T) (c *Chats, st *store.Store, url, token, dir, folder string) {
 	t.Helper()
 	s, st, url, token := server(t)
-	folder := filepath.Join(t.TempDir(), "shop")
+	folder = filepath.Join(t.TempDir(), "shop")
 	for _, args := range [][]string{{"init", "-q", "-b", "main", folder}, {"-C", folder, "commit", "-q", "--allow-empty", "-m", "first"}} {
 		if out, err := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
@@ -168,11 +168,25 @@ func deskWithShop(t *testing.T) (c *Chats, st *store.Store, url, token, dir stri
 		c.Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
-	return c, st, url, token, dir
+	return c, st, url, token, dir, folder
+}
+
+// worktreeGone waits for the worktree of the conversation id to go from the computer, and for git to be done with its
+// repository, folder: its branch goes after its folder, and a test that ended in between would remove the repository
+// under git.
+func worktreeGone(t *testing.T, c *Chats, st *store.Store, id, folder string) {
+	t.Helper()
+	chattest.Eventually(t, "its worktree to go", func() bool {
+		_, err := os.Stat(filepath.Join(c.Host.Data, "chats", id))
+		got, gerr := st.GetChat(id)
+		return os.IsNotExist(err) && gerr == nil && !got.Running
+	})
+	// Tidy runs once at a time for a conversation: this one waits for the one under way, and finds nothing to take.
+	c.Host.Tidy(id, folder)
 }
 
 func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
-	c, st, url, token, _ := deskWithShop(t)
+	c, st, url, token, _, folder := deskWithShop(t)
 	for _, changed := range []bool{true, false} {
 		var made store.ClaudeChat
 		chattest.Eventually(t, "the computer to say it takes worktrees", func() bool {
@@ -200,12 +214,12 @@ func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
 			}
 			continue
 		}
-		chattest.Eventually(t, "its worktree to go", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !state().Running })
+		worktreeGone(t, c, st, made.ID, folder)
 	}
 }
 
 func TestWhatTheUserSaysWhileAComputerEndsAnArchivedConversationGoesOnceItHas(t *testing.T) {
-	c, st, url, token, dir := deskWithShop(t)
+	c, st, url, token, dir, folder := deskWithShop(t)
 	chattest.SlowToEnd(t, dir)
 	var made store.ClaudeChat
 	chattest.Eventually(t, "the computer to say it takes worktrees", func() bool {
@@ -230,6 +244,5 @@ func TestWhatTheUserSaysWhileAComputerEndsAnArchivedConversationGoesOnceItHas(t 
 	if evs, _ := st.ChatEventsOf(made.ID, chat.Notice); len(evs) != 0 || !strings.Contains(chattest.Read(t, dir, "stdin"), "go on then") {
 		t.Errorf("its notices are %+v, and Claude Code read:\n%s", evs, chattest.Read(t, dir, "stdin"))
 	}
-	at := filepath.Join(c.Host.Data, "chats", made.ID)
-	chattest.Eventually(t, "its worktree to go after it", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !state().Running })
+	worktreeGone(t, c, st, made.ID, folder)
 }
