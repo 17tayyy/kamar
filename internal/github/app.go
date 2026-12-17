@@ -210,11 +210,10 @@ func (a App) oauth(ctx context.Context, form url.Values) (UserToken, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	status, data, _, err := send(&http.Client{Timeout: 30 * time.Second}, req, "POST /login/oauth/access_token", networkFailed)
 	if err != nil {
-		return UserToken{}, fmt.Errorf("github: %w", err)
+		return UserToken{}, err
 	}
-	defer res.Body.Close()
 	var out struct {
 		Access         string `json:"access_token"`
 		ExpiresIn      int64  `json:"expires_in"`
@@ -223,12 +222,8 @@ func (a App) oauth(ctx context.Context, form url.Values) (UserToken, error) {
 		Error          string `json:"error"`
 		Description    string `json:"error_description"`
 	}
-	data, err := readBody(res.Body, "POST /login/oauth/access_token")
-	if err != nil {
-		return UserToken{}, err
-	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return UserToken{}, fmt.Errorf("github: signing in: %d %s", res.StatusCode, strings.TrimSpace(string(data)))
+		return UserToken{}, fmt.Errorf("github: signing in: %d %s", status, strings.TrimSpace(string(data)))
 	}
 	switch {
 	case out.Error == "bad_refresh_token":

@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/network"
 )
 
 // Run is a run of a workflow of GitHub Actions.
@@ -186,14 +188,24 @@ func (c Client) DownloadArtifact(ctx context.Context, a Artifact, w io.Writer, l
 	if hc == nil {
 		hc = &http.Client{Timeout: 15 * time.Minute}
 	}
-	resp, err := hc.Do(req)
+	// Only the answer is tried again: once w has some of the zip, it cannot start over.
+	var resp *http.Response
+	tries := network.Retry(ctx, func() bool {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if resp, err = hc.Do(req); err != nil {
+			return networkFailed(0, err)
+		}
+		return networkFailed(resp.StatusCode, nil)
+	})
 	if err != nil {
-		return fmt.Errorf("github: downloading %s: %w", a.Name, err)
+		return network.Tried(tries, fmt.Errorf("github: downloading %s: %w", a.Name, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &DownloadError{Name: a.Name, Status: resp.StatusCode, Body: strings.TrimSpace(string(body))}
+		return network.Tried(tries, &DownloadError{Name: a.Name, Status: resp.StatusCode, Body: strings.TrimSpace(string(body))})
 	}
 	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
 	if err != nil {
