@@ -63,6 +63,8 @@ export interface TaskLine {
   scheduled?: { id: string; name?: string };
   // guard is the guard that made it, when one did.
   guard?: { id: string; name?: string };
+  // chat is the conversation whose agent made it, if one did.
+  chat?: string;
 }
 
 // StartMode is how a task of the backlog starts; ask is one a scheduled task made that waits for the user's OK.
@@ -188,6 +190,8 @@ export interface Alert {
   ref?: string;
   name?: string;
   repo?: string;
+  // source is the repository a guard works on, when it is only one.
+  source?: string;
   machine?: string;
   fix: AlertFix;
   why: string;
