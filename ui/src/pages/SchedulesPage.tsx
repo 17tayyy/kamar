@@ -223,7 +223,7 @@ function Editor({ schedule }: { schedule?: Schedule }) {
           ) : (
             <label>
               {t("sched.f.at")}
-              <Input className="w-32" onChange={(e) => set({ at: e.target.value })} type="time" value={draft.at} />
+              <Input className="w-32 max-md:w-38" onChange={(e) => set({ at: e.target.value })} type="time" value={draft.at} />
             </label>
           )}
         </div>
