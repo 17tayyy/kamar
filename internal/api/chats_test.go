@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
@@ -330,8 +331,8 @@ func TestAStreamThatStartsInTheMiddleOfAnAnswerShowsWhatWasWritten(t *testing.T)
 	}
 
 	// Once the kept events say more than the draft, it is not sent, nor are the fragments it held.
-	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"go on"}`); code != http.StatusAccepted {
-		t.Fatal(code)
+	if err := k.s.chatHost().Write(c.ID, agent.UserLine("go on")); err != nil {
+		t.Fatal(err)
 	}
 	chattest.Eventually(t, "the answer", func() bool { return strings.Contains(chattest.Read(t, dir, "stdin"), "go on") })
 	k.waitChat(c.ID, "the turn", turns(1))

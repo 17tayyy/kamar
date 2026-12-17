@@ -13,23 +13,32 @@ import (
 type ChatState string
 
 const (
-	// ChatAnswering is a conversation whose Claude Code is in a turn.
+	// ChatAnswering is a conversation whose agent is in a turn.
 	ChatAnswering ChatState = "answering"
-	// ChatWaiting is one whose Claude Code asks the user for a permission.
+	// ChatWaiting is one whose agent asks the user for a permission, or a question, in the middle of a turn.
 	ChatWaiting ChatState = "waiting"
-	// ChatIdle is one that waits for the user's next message.
+	// ChatIdle is one in no turn, which waits for the user's next message.
 	ChatIdle ChatState = "idle"
 	// ChatClosed is one that takes no more messages.
 	ChatClosed ChatState = "closed"
 )
+
+// InTurn says a conversation in this state is in a turn, so that what the user says to it waits in its queue.
+func (s ChatState) InTurn() bool { return s == ChatAnswering || s == ChatWaiting }
 
 // ClaudeChat is a conversation of the user's with Claude Code: where it runs, on kamar's server when Machine is empty or
 // on the user's computer of that name, through its paired Device; in the checkout of Repo, or the home folder when
 // empty; with Model and Permission, in Claude Code's Session. Running says its Claude Code runs now, and Lost that the
 // computer it ran on went off in the middle, which leaves it to read only. Follows is the conversation it goes on from.
 // Pinned keeps it above the others in the list, and Archived out of it, kept whole.
+//
+// Provider is the agent it talks with, claude for Claude Code. Worktree says it works in a worktree of its own of Repo,
+// from its branch Base, or its default one when empty; WorktreeLeft, what that worktree held that kept it from going
+// when the conversation was archived, as chat.Left. QueueHeld says the messages in its queue wait for the user to say
+// something more, since the latest turn did not end well.
 type ClaudeChat struct {
 	ID         string    `json:"id"`
+	Provider   string    `json:"provider"`
 	Title      string    `json:"title"`
 	Machine    string    `json:"machine"`
 	Device     string    `json:"-"`
@@ -46,7 +55,15 @@ type ClaudeChat struct {
 	CostUSD    float64   `json:"cost_usd"`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
+
+	Worktree     bool            `json:"worktree,omitempty"`
+	Base         string          `json:"base,omitempty"`
+	WorktreeLeft json.RawMessage `json:"worktree_left,omitempty"`
+	QueueHeld    bool            `json:"queue_held,omitempty"`
 }
+
+// DefaultProvider is the agent of a conversation that names none.
+const DefaultProvider = "claude"
 
 // ChatEvent is something that happened in a conversation, as JSON of its kind, numbered in order from 1.
 type ChatEvent struct {
@@ -68,17 +85,22 @@ type ChatCommand struct {
 // ErrNoChat marks a conversation the store does not have.
 var ErrNoChat = errors.New("no such conversation")
 
-const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at, pinned, archived`
+const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at, pinned, archived,
+	provider, worktree, base, worktree_left, queue_held`
 
 func scanChat(row interface{ Scan(...any) error }) (ClaudeChat, error) {
 	var c ClaudeChat
-	var created, updated string
+	var created, updated, left string
 	err := row.Scan(&c.ID, &c.Title, &c.Machine, &c.Device, &c.Repo, &c.Model, &c.Permission, &c.Session, &c.State, &c.Running,
-		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated, &c.Pinned, &c.Archived)
+		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated, &c.Pinned, &c.Archived,
+		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNoChat
 	}
 	c.Created, c.Updated = parseNano(created), parseNano(updated)
+	if left != "" {
+		c.WorktreeLeft = json.RawMessage(left)
+	}
 	return c, err
 }
 
@@ -93,12 +115,15 @@ func parseNano(s string) time.Time {
 func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
 	now := time.Now().UTC()
 	c.Created, c.Updated, c.State = now, now, ChatIdle
+	if c.Provider == "" {
+		c.Provider = DefaultProvider
+	}
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 21)+`)`,
 			c.ID, c.Title, c.Machine, c.Device, c.Repo, c.Model, c.Permission, c.Session, c.State, c.Running, c.Lost, c.Follows, c.CostUSD,
-			nano(now), nano(now), c.Pinned, c.Archived)
+			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -177,7 +202,7 @@ func (s *Store) SetChatDevice(id, device string) error {
 
 // RemoveChat forgets a conversation and all of it.
 func (s *Store) RemoveChat(id string) error {
-	for _, q := range []string{`DELETE FROM chat_commands WHERE chat = ?`, `DELETE FROM chat_events WHERE chat = ?`, `DELETE FROM chats WHERE id = ?`} {
+	for _, q := range []string{`DELETE FROM chat_commands WHERE chat = ?`, `DELETE FROM chat_queue WHERE chat = ?`, `DELETE FROM chat_events WHERE chat = ?`, `DELETE FROM chats WHERE id = ?`} {
 		if _, err := s.db.Exec(q, id); err != nil {
 			return err
 		}
@@ -226,6 +251,13 @@ func (s *Store) SetChatPinned(id string, pinned bool) error {
 // SetChatArchived takes the conversation out of the list, or puts it back, leaving when it changed as it was.
 func (s *Store) SetChatArchived(id string, archived bool) error {
 	res, err := s.db.Exec(`UPDATE chats SET archived = ? WHERE id = ?`, archived, id)
+	return affected(res, err, ErrNoChat)
+}
+
+// SetChatWorktreeLeft keeps what the conversation's worktree holds that kept it from going, or that it holds nothing
+// when left is empty, leaving when it changed as it was.
+func (s *Store) SetChatWorktreeLeft(id string, left json.RawMessage) error {
+	res, err := s.db.Exec(`UPDATE chats SET worktree_left = ? WHERE id = ?`, string(left), id)
 	return affected(res, err, ErrNoChat)
 }
 

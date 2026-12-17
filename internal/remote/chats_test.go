@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -138,5 +139,60 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	path := stdin[strings.LastIndex(stdin[:at], "- ")+2:at] + "todo.txt"
 	if data, err := os.ReadFile(path); err != nil || string(data) != "do it" || !strings.Contains(path, filepath.Join("chat-files", c.ID)) {
 		t.Errorf("%s = %q, %v", path, data, err)
+	}
+}
+
+func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
+	s, st, url, token := server(t)
+	folder := filepath.Join(t.TempDir(), "shop")
+	for _, args := range [][]string{{"init", "-q", "-b", "main", folder}, {"-C", folder, "commit", "-q", "--allow-empty", "-m", "first"}} {
+		if out, err := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: folder}}})
+	d, err := st.DeviceByToken(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetMachine(d.ID, "desk", 2)
+	bin, _ := chattest.Claude(t)
+	c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+
+	for _, changed := range []bool{true, false} {
+		var made store.ClaudeChat
+		chattest.Eventually(t, "the computer to say it takes worktrees", func() bool {
+			code, body := call(t, url, token, "POST", "/api/chats", `{"where":"desk","repo":"shop","worktree":true,"text":"hi"}`)
+			return code == http.StatusCreated && json.Unmarshal([]byte(body), &made) == nil
+		})
+		state := func() store.ClaudeChat {
+			got, _ := st.GetChat(made.ID)
+			return got
+		}
+		chattest.Eventually(t, "its turn", func() bool { got := state(); return got.Session != "" && got.State == store.ChatIdle })
+		at := filepath.Join(c.Host.Data, "chats", made.ID)
+		if changed {
+			if err := os.WriteFile(filepath.Join(at, "draft.txt"), []byte("mine"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code, body := call(t, url, token, "POST", "/api/chats/"+made.ID+"/archive", `{"archived":true}`); code != http.StatusOK {
+			t.Fatalf("archive = %d %s", code, body)
+		}
+		if changed {
+			chattest.Eventually(t, "what it holds", func() bool { return strings.Contains(string(state().WorktreeLeft), `"files":1`) })
+			if _, err := os.Stat(filepath.Join(at, "draft.txt")); err != nil {
+				t.Errorf("what it held went: %v", err)
+			}
+			continue
+		}
+		chattest.Eventually(t, "its worktree to go", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !state().Running })
 	}
 }

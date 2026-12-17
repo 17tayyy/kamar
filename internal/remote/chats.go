@@ -22,7 +22,7 @@ func (c Client) ChatPoll(ctx context.Context, running []string, wait time.Durati
 	var out struct {
 		Commands []store.ChatCommand `json:"commands"`
 	}
-	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()), "takes": []string{"say"}}, &out)
+	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()), "takes": []string{"say", "worktree"}}, &out)
 	return out.Commands, err
 }
 
@@ -128,11 +128,15 @@ func (c *Chats) do(cmd store.ChatCommand) {
 		if err := c.Host.Say(cmd.Chat, m); err != nil {
 			c.say("conversation " + cmd.Chat + ": giving Claude Code the files attached: " + err.Error())
 		}
-	case "close":
+	case "close", "tidy":
 		var in struct {
 			Repo string `json:"repo"`
 		}
 		_ = json.Unmarshal(cmd.Data, &in)
+		if cmd.Kind == "tidy" {
+			go c.Host.Tidy(cmd.Chat, in.Repo)
+			return
+		}
 		go func() {
 			if err := c.Host.End(cmd.Chat, in.Repo); err != nil {
 				c.say("removing the worktree of conversation " + cmd.Chat + ": " + err.Error())

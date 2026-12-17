@@ -204,12 +204,20 @@ func TestMessagesWithLargeFilesReachAComputerOnePollEach(t *testing.T) {
 		t.Fatalf("the computer got %+v", cmds)
 	}
 	big := b64(make([]byte, 5<<20))
+	ends := func() {
+		t.Helper()
+		if code, out := w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"result","subtype":"success"}]}`); code != http.StatusOK {
+			t.Fatalf("ending the turn = %d %s", code, out)
+		}
+	}
 	for i := range 3 {
+		ends()
 		body := fmt.Sprintf(`{"text":"part %d","files":[{"name":"big.bin","data":%q}]}`, i, big)
 		if code, out := k.do("POST", "/api/chats/"+c.ID+"/messages", body); code != http.StatusAccepted {
 			t.Fatalf("message %d = %d %s", i, code, out)
 		}
 	}
+	ends()
 	k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"small"}`)
 	var got []string
 	for range 4 {

@@ -487,10 +487,18 @@ the files written last first; past that, and for binary files, only the name and
 
 You can also talk with Claude Code itself through kamar's API (`/api/chats`): your own Claude
 Code, with your settings, plugins and MCP servers, in your home folder or in one of kamar's
-repositories: its folder when it is one on that computer, or else a worktree of its own of
-kamar's clone, on the branch `kamar/chat-<id>` from the tip of the default branch. A conversation runs on one of your computers when one has a
-free slot, where it takes that slot, or else on the server, in up to `chat.server_slots` at once
-(2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
+repositories: its folder when it is one on that computer, or a worktree of its own when you ask
+for one (`worktree`, and `base` for a branch other than the default one), on the branch
+`kamar/chat-<id>`; a repository that is no folder there always gets one, of kamar's clone.
+Archiving the conversation takes its worktree away when it holds nothing that is only there, and
+otherwise leaves it and says what it holds. Each conversation says whether it is in a turn
+(`answering`), waits for you to answer a permission or a question (`waiting`), or neither (`idle`,
+or `closed`). What you say in the middle of a turn waits in its queue and goes when the turn ends,
+unless you take it out or send it at once, which stops the turn; when a turn fails or you stop it,
+the queue waits until you say something more.
+
+A conversation runs on one of your computers when one has a free slot, where it takes that slot,
+or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
 options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
