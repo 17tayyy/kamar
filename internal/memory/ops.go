@@ -341,7 +341,7 @@ func (sn *Snapshot) guard(checks Checks, n *note.Note, target string, before *no
 	}
 	if checks.Duplicates && before == nil {
 		var same []string
-		for _, o := range g.Similar(graph.Note{Path: target, Note: n}) {
+		for _, o := range Similar(g, graph.Note{Path: target, Note: n}) {
 			same = append(same, fmt.Sprintf("%s (%q: %s)", o.Path, o.Name, o.Description))
 		}
 		if len(same) > 0 {
