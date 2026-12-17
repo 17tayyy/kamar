@@ -277,7 +277,7 @@ func newWorkerCmd() *cobra.Command {
 			if folder := accounts.Folder(); folder != "" {
 				say("the conversations and Remote Control run here with the Claude account in " + folder)
 			}
-			rc := &remoteControl{say: say, account: accounts.Dir}
+			rc := &remoteControl{say: say, account: accounts.Dir, heard: accounts.Heard()}
 			// When memory runs out, the kernel kills the agents, gates and conversations before kamar worker.
 			proc.SetOOMScore(func() int { return config.DefaultOOMScore })
 			if wc.Memory != "" {

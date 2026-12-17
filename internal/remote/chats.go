@@ -93,8 +93,10 @@ func (c *Chats) Run(ctx context.Context) error {
 	}
 	backoff, failing := time.Second, false
 	var folder *string
+	// The first answer comes at once, for what waits to know the account of the conversations.
+	next := time.Duration(0)
 	for ctx.Err() == nil {
-		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, wait)
+		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, next)
 		if ctx.Err() != nil {
 			break
 		}
@@ -110,7 +112,7 @@ func (c *Chats) Run(ctx context.Context) error {
 			backoff = min(backoff*2, time.Minute)
 			continue
 		}
-		failing, backoff = false, time.Second
+		failing, backoff, next = false, time.Second, wait
 		if folder = got.Folder; c.Account != nil {
 			c.Account.Settle(got.Folder)
 			for _, o := range got.Account {

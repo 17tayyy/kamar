@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/remote"
 )
 
@@ -184,5 +185,54 @@ func TestRemoteControlRunsWithTheAccountOfTheConversations(t *testing.T) {
 		if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), home) {
 			t.Errorf("%s = %s, %v", path, raw, err)
 		}
+	}
+}
+
+func TestRemoteControlStartsOnceSettingsSaidItsAccount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	if state, err := brainStateDir(); err != nil {
+		t.Fatal(err)
+	} else if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := workerFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	os.WriteFile(path, []byte("server: https://kamar.example.com\ntoken: t\nremote_control: "+home+"\n"), 0o600)
+	chats := filepath.Join(home, ".claude-chats")
+	os.Mkdir(chats, 0o700)
+	bin := filepath.Join(home, "bin")
+	os.Mkdir(bin, 0o700)
+	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-none}\" >> \"$(dirname \"$0\")/ran\"\nexec sleep 60\n"), 0o700)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	accounts := &account.Keeper{Tell: func(context.Context, account.Report) error { return nil }, Say: func(line string) { t.Log(line) }}
+	rc := &remoteControl{say: func(line string) { t.Log(line) }, account: accounts.Dir, heard: accounts.Heard()}
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		rc.run(ctx)
+	}()
+	ran := func() string {
+		raw, _ := os.ReadFile(filepath.Join(bin, "ran"))
+		return strings.TrimSpace(string(raw))
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := ran(); got != "" {
+		t.Errorf("before Settings said its account it ran with %q", got)
+	}
+	accounts.Settle(&chats)
+	accounts.Settle(&chats)
+	for end := time.Now().Add(10 * time.Second); ran() == "" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	}
+	cancel()
+	<-ended
+	if got := ran(); got != chats {
+		t.Errorf("it ran with %q, not once with %q", got, chats)
 	}
 }

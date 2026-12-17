@@ -28,6 +28,8 @@ type remoteControl struct {
 	// account, when set, is the folder of the Claude account it runs with, that of the conversations; empty for the one
 	// kamar worker runs with.
 	account func() (string, error)
+	// heard, when set, closes once kamar's Settings said which that is: it waits for it a little before it starts.
+	heard <-chan struct{}
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
@@ -40,6 +42,14 @@ type remoteControl struct {
 
 // run follows the setting until ctx ends, then stops Remote Control.
 func (rc *remoteControl) run(ctx context.Context) {
+	if rc.heard != nil {
+		select {
+		case <-rc.heard:
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 	problem := ""
 	for {
 		want, config := "", ""

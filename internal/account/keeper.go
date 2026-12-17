@@ -35,8 +35,23 @@ type Keeper struct {
 	set     *string
 	signing *signIn
 	// turn is which signing in is the last one: what an earlier one still says no longer counts.
-	turn int
-	wake chan struct{}
+	turn  int
+	wake  chan struct{}
+	heard chan struct{}
+}
+
+// Heard closes once kamar's Settings said which account the conversations here use, or that they name none.
+func (k *Keeper) Heard() <-chan struct{} {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.hearing()
+}
+
+func (k *Keeper) hearing() chan struct{} {
+	if k.heard == nil {
+		k.heard = make(chan struct{})
+	}
+	return k.heard
 }
 
 // Settle has the conversations use the folder kamar's Settings name for this computer, over its own when set is not nil.
@@ -44,6 +59,11 @@ func (k *Keeper) Settle(set *string) {
 	k.mu.Lock()
 	same := (set == nil) == (k.set == nil) && (set == nil || *set == *k.set)
 	k.set = set
+	select {
+	case <-k.hearing():
+	default:
+		close(k.heard)
+	}
 	k.mu.Unlock()
 	if !same {
 		k.Wake()
