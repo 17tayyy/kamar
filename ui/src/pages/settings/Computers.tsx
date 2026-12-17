@@ -1,4 +1,4 @@
-import { ArrowUpRight, Copy, Monitor, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Copy, MessageCircle, Monitor, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
@@ -78,6 +78,25 @@ function stateOf(m: Machine): string {
     .join(" · ");
 }
 
+// ChatsOf says which Claude account the conversations of a computer run with, and leads to the web at /, where it is
+// connected or changed.
+function ChatsOf({ a }: { a: NonNullable<Machine["chats"]> }) {
+  const now = !a.folder ? t("acct.same") : a.signed_in ? t("acct.as", { who: a.email || t("acct.someone") }) : a.problem ? t("acct.broken") : t("acct.nobody");
+  return (
+    <div className="mt-2 flex items-center gap-2 text-muted-foreground text-xs" data-chat-account="">
+      <MessageCircle className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        {now}
+        {a.folder && <span className="ms-1.5 font-mono">{a.folder}</span>}
+      </span>
+      <Button render={<a href="/settings/computers" />} size="sm" title={t("soon.today")} variant="outline">
+        {t(a.signed_in && a.folder ? "acct.change" : "acct.connect")}
+        <ArrowUpRight />
+      </Button>
+    </div>
+  );
+}
+
 // Computer is one of the user's computers: whether it is on, what it runs, how its tasks are held to a memory limit,
 // and, for one that runs tasks, how many at once and their memory to change, which it takes with no restart.
 function Computer({ m }: { m: Machine }) {
@@ -150,6 +169,7 @@ function Computer({ m }: { m: Machine }) {
       )}
     >
       {m.memory && <MemoryProblem m={m.memory} who={m.name} />}
+      {runs && m.chats && <ChatsOf a={m.chats} />}
       {editing && (
         <form
           className="mt-3 flex flex-col gap-2.5"
@@ -240,8 +260,8 @@ function Connect() {
 
 // Computers are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is always
 // on, or one of them, which runs them while it is on. The card the desktop app has to run tasks on the computer it is on
-// is still in the web at /, which is the one that app opens, and so is the Claude account of the conversations of each,
-// which has a link to it.
+// is still in the web at /, which is the one that app opens, and so is connecting the Claude account of the conversations
+// of each, which its row says and links to.
 export function Computers({ s }: { s: Settings }) {
   const { data, error } = useData<Machine[]>("/machines");
   const { data: server } = useData<{ memory: MemoryState }>("/machines/server");

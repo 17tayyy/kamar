@@ -303,6 +303,8 @@ export interface Machine {
   memory?: MemoryState;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
   settings?: { slots: number; memory: string };
+  // chats is the Claude account its conversations run with; folder is empty while it is that of its tasks.
+  chats?: { folder?: string; signed_in: boolean; email?: string; problem?: string; takes: boolean };
 }
 
 // MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
