@@ -442,6 +442,8 @@ var (
 	keepReviewDenied  = []string{"Bash(* --output*)", "Bash(*--ext-diff*)"}
 )
 
+func isBash(tool string) bool { return strings.HasPrefix(tool, "Bash") }
+
 // keepReviewTurns caps the reviewer of the notes, which reads the code and the brain to check a few changes.
 const keepReviewTurns = 40
 
@@ -509,8 +511,13 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 	actx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	ran := s.Config.Get().AgentRuns().Notes
+	tools, allowed := keepReviewTools, keepReviewAllowed
+	if own {
+		tools = slices.DeleteFunc(slices.Clone(tools), isBash)
+		allowed = slices.DeleteFunc(slices.Clone(allowed), isBash)
+	}
 	res, err := s.run(actx, agent.Spec{Dir: dir, Prompt: prompt, Schema: keepReviewSchema, Model: ran.Model, Effort: ran.Effort,
-		MaxTurns: keepReviewTurns, Settings: settings, Tools: keepReviewTools, Allowed: keepReviewAllowed,
+		MaxTurns: keepReviewTurns, Settings: settings, Tools: tools, Allowed: allowed,
 		Denied: keepReviewDenied, Dirs: clones})
 	switch {
 	case err != nil:

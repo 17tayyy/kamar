@@ -4,8 +4,8 @@ A pull request's brief lists the choices it made that nobody asked for, each wit
 whether it is about the product, the design or only technical. Those of product and design come as questions, on the
 pull request's page and in the inbox, grouped by pull request: leave it, change it to the alternative, or talk it
 over. The recommended answer is "Change it" when the decision goes against a decision note of the user's brain, which
-the question cites, and "Leave it" otherwise. What the user decides is proposed as a note of kind decision of the
-project, with the pull request as its source; changing a decision of someone else's pull request drafts a review
+the question cites, and "Leave it" otherwise. What the user decides becomes a note of kind decision of the project, with
+the pull request as its source, which the reviewer of the notes settles without asking them; changing a decision of someone else's pull request drafts a review
 comment that goes to GitHub only when the user publishes it, and on a pull request of a kamar task it has the task go
 on with a round that changes it. Each task's reviewer is then told the decision notes its change touches.
 
@@ -15,7 +15,7 @@ on with a round that changes it. Each task's reviewer is then told the decision 
   technical ones stay in "Decided without asking" as text.
 - The inbox: a row per pull request with decisions that wait ("N decisions to settle", "a comment waits for your OK"),
   and its quick view with the same questions.
-- The answer: the proposal of the note (`GET /proposals`), the draft with "Publish on GitHub" and "Drop it", or the
+- The answer: the proposal of the note (`GET /proposals/<id>`, with what came of it once settled), the draft with "Publish on GitHub" and "Drop it", or the
   task that goes on.
 - The setting: Settings, Working alone (`/settings/factory`), "Ask about the decisions of pull requests" and "Which decisions"
   (`pull_decisions` in kamar.yaml).
@@ -25,7 +25,7 @@ on with a round that changes it. Each task's reviewer is then told the decision 
 ## How to get to it (user POV)
 
 Open the inbox, pick the row of #8's decisions, or open `/pulls/verify-kamar-seed/demo/8`; answer a question; read
-the draft, edit it if needed and publish it; approve the proposed note in the inbox; queue a task that touches the file
+the draft, edit it if needed and publish it; find the note in the brain's history; queue a task that touches the file
 the note applies to and read its review.
 
 ## Driving it with verify-kamar
@@ -39,13 +39,15 @@ technical one.
   question's black button is "Change it to lowercase, as now" with "Recommended", the second's is "Leave it as it is".
 - Change it: `… 'click=text=Change it to lowercase, as now' sleep=6000 'wait=text=Review comment, waiting for your OK'
   sleep=400 shot=draft`; `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` says the answer's `draft` and
-  `proposal`, with no `posted`, and `$V api GET /proposals` has a pending rewrite of `greetings-stay-lowercase` with
-  `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources.
+  `proposal`, with no `posted`; `$V api GET /proposals` is `[]`, and `$V api GET /proposals/<proposal>` has a rewrite of
+  `greetings-stay-lowercase` with `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources, `pending` until
+  the reviewer settles it, a couple of minutes after the launch at most: then its item is `kept`, with its `outcome`, and
+  `$V api GET /wong/changes` has the change by `reviewer`, to undo with `POST /wong/changes/<seq>/undo`.
 - The inbox: `$V browse decisions-inbox goto=/ 'click=text=Greet in uppercase >> nth=0'` shows "a comment waits for your
   OK" and the draft in the quick view.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.
-- The reviewer: approve the proposal (`$V api POST /proposals/<id>/decide '{"keep":[1]}'`), then `$V mcp add-task
+- The reviewer of a task: once the note is kept (or at once, by hand: `$V api POST /proposals/<id>/decide '{"keep":[1]}'`), `$V mcp add-task
   add_task '{"repo":"verify-kamar-seed/demo","task":"Change greet.sh to greet twice","start":true}'`; once done, the
   reviewer's prompt in `$RUN/agent/prompt-*` lists the note, and `$V api GET /tasks/<id>` has its name in the review's
   `Decisions`.

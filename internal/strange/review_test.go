@@ -365,6 +365,7 @@ func TestTheReviewerGoesThroughAllThatWaitsWhileThePlanLetsIt(t *testing.T) {
 		t.Fatalf("with the plan over its limits %d wait and ran %q", waiting(), kinds(t, state))
 	}
 	mu.Lock()
+	t.Logf("with the plan over its limits, after %d looks at it: %d proposals wait, 0 runs of the reviewer", looks, waiting())
 	why = ""
 	mu.Unlock()
 	until("the reviewer did not go through what waits", func() bool { return waiting() == 0 })
@@ -376,6 +377,7 @@ func TestTheReviewerGoesThroughAllThatWaitsWhileThePlanLetsIt(t *testing.T) {
 	if ran := strings.Count(kinds(t, state), "review"); ran != 3 {
 		t.Errorf("30 changes took %d runs, not 3", ran)
 	}
+	t.Logf("with the plan under them: %d proposals wait, 30 notes written in %d runs of the reviewer", waiting(), strings.Count(kinds(t, state), "review"))
 }
 
 func TestTheUsersWordsAreKeptOnTheirOwnAndUndoneFromTheHistory(t *testing.T) {

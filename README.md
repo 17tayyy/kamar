@@ -352,8 +352,8 @@ notify:
   edits that file. `brain.index_kb` (6) caps it, and the hooks load no more of `me/MEMORY.md`
   than that either.
 - The librarian keeps every shelf of the brain once a day, at `librarian.at` (04:00) in your time
-  zone, once the plan lets agents start, its agents looking at up to `librarian.notes_per_day`
-  (20) notes of each shelf. On its own, each kind as one change of the brain's history, it fills
+  zone. Its agents go through all there is to do while the plan is under the limits that pause
+  the queue, and go on once it is again. On its own, each kind as one change of the brain's history, it fills
   the `keys` of the notes with none and brings them up to date when a note changed; rewrites the
   description of the notes given to `note_use.ignored_after` (3) tasks that nobody read or used;
   archives the notes no task was given and no session read in `librarian.idle_weeks` (8) weeks,
@@ -361,23 +361,25 @@ notify:
   the core of the shelf's `MEMORY.md` by each preference's utility and lists there the notes the
   sessions read most; and writes the shelf's map,
   its subjects with how many notes each, between marks of its own in that `MEMORY.md`. What changes what a note says it
-  puts to the reviewer of the notes, and proposes on one card per shelf what that leaves: merging
+  puts to the reviewer of the notes: merging
   the notes on one subject (the one that stays supersedes the others, which go to the archive),
   fixing the notes the last check found to review, and rewriting a note of state as a pitfall
-  or a decision, or archiving it. It tells what it did in the Inbox; the brain's Corrections
+  or a decision, or archiving it. The brain's Corrections
   page runs it now and undoes what one of its runs wrote, as one change. `librarian.off: true`,
   or Settings, turns it off.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
-  `kamar approve` and `kamar reject`. What it proposes for the brain is the exception: the
-  notes a task learned and its changes to notes you have, and the fixes and rewrites of the
-  librarian and of the check. A reviewer that only reads checks each one against the code, the
-  repository's docs and the brain, and kamar keeps those it approves, as changes of the brain's
-  history you can undo, and drops the rest, showing on the task why. Your preferences, a note
-  that takes the name of one you have, and what you decided on pull requests still wait for
-  you; `review_notes: false` in kamar.yaml has everything wait. Each note has one change waiting
-  at most, the newest, whatever proposed it: a newer one supersedes it. On starting, kamar
-  serve leaves one per note of those that waited, and the reviewer looks at those that are not
-  yours to decide, as many a day as `brain.fixes_per_day`, until none is left.
+  `kamar approve` and `kamar reject`. The brain is the exception: it is for kamar's agents, and
+  nothing of it waits for you, nor is in the Inbox, the notices, the daily summary or what
+  `status` says waits. A reviewer that only reads settles all that is proposed for it: the notes
+  a task learned and its changes to notes you have, your preferences and what you decided on
+  pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
+  one against the code, the repository's docs and the brain, and kamar keeps those it approves,
+  as changes of the brain's history you can undo, and drops the rest, keeping why with the
+  proposal. It looks at what waits as soon as it is proposed and for as long as the plan is
+  under the limits that pause the queue, the oldest first, until none is left. Each note has one
+  change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
+  waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
+  wait for you.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
   keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
   closest to it: a new note, a change to one of them, those merged into one, or nothing. Every

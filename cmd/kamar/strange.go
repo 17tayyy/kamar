@@ -151,15 +151,23 @@ this computer's own kamar's instead.`,
 				return err
 			}
 			defer k.Close()
-			ps, err := k.store.Proposals("", !all, limit)
+			ps, err := k.store.Proposals("", !all, 100000)
 			if err != nil {
 				return err
 			}
+			if !all {
+				cfg, err := config.Load()
+				if err != nil {
+					return err
+				}
+				ps = slices.DeleteFunc(ps, func(p store.Proposal) bool { return !strange.WaitsForUser(cfg, p) })
+			}
+			ps = ps[:min(len(ps), limit)]
 			showProposals(cmd.OutOrStdout(), ps)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "also the decided ones, and what came of them")
+	cmd.Flags().BoolVar(&all, "all", false, "also the decided ones, with what came of them, and those of the brain, which wait for the reviewer of the notes")
 	cmd.Flags().IntVarP(&limit, "limit", "n", 20, "how many to show")
 	cmd.Flags().BoolVar(&local, "local", false, "show this computer's proposals, even when it is connected to a server")
 	return cmd

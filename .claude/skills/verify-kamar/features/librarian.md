@@ -4,18 +4,19 @@ Once a day, at `librarian.at`, kamar's librarian keeps every shelf of the brain.
 the brain's history, it fills the notes' `keys`, rewrites the description of the notes given often and never read,
 archives the notes nobody touched in `librarian.idle_weeks` weeks (never a preference) and writes the shelf's map into
 its `MEMORY.md`. Merging the notes on one subject, fixing the notes to review and rewriting the notes of state as a
-pitfall or a decision, or archiving them, go to the reviewer of the notes: kamar keeps what it approves, drops the rest,
-and proposes on one card per shelf what it did not judge. The agent double gives the reviewer no verdicts, so in this
-walk they all reach the card. It tells what it did in the Inbox's notices, and the brain's Corrections page runs it now
-and undoes what one of its runs wrote.
+pitfall or a decision, or archiving them, go to the reviewer of the notes: kamar keeps what it approves and drops the
+rest. Its agents go through all there is to do while the plan is under the limits that pause the queue, and go on once
+it is again. The brain's Corrections page runs it now and undoes what one of its runs wrote. With `review_notes: false`
+those changes wait for the user on one card per shelf instead, and the Inbox's notices tell what it did: this walk
+turns it off first, to see both.
 
 ## Sub-features
 
-- Settings › Brain › Librarian: on, the time of day, notes a day, weeks unused before archiving.
+- Settings › Brain › Librarian: on, the time of day, weeks unused before archiving.
 - The Corrections page of the brain (`/memory/corrections`): the Librarian section, "Run now", each run's summary
   by shelf and its "Undo".
-- The Inbox: a notice per run, under Kamar, "The librarian kept N notes · proposes M changes".
-- The card it proposes: "Rewrites the note" for a merge and a note of state, "Archives the note" for the notes a merge
+- The Inbox, with `review_notes: false`: a notice per run, under Kamar, "The librarian kept N notes · proposes M changes".
+- The card it proposes, with `review_notes: false`: "Rewrites the note" for a merge and a note of state, "Archives the note" for the notes a merge
   supersedes.
 - The brain: the notes' `keys`, the shelf's `MEMORY.md` with its map between the librarian's marks, the archive, and
   the history (`/memory/history`), where each kind is one change by `librarian`.
@@ -33,6 +34,8 @@ librarian from running on its own: "Run now" still runs it. The agent double ans
 as the librarian double says it", a map of one topic, "The demo", with every note, a merge that keeps the first note,
 a note of state rewritten as a decision that cites `file:demo/greet.sh`, and that each note to review holds.
 
+- Leave the changes to the user: `$V api POST /settings '{"review_notes":false}'`. Left on, the double approves them all:
+  the run says `reviewed` with the notes it changed, and there is no card nor notice.
 - An example shelf, `demo`: the app and a computer's push refuse a note on the same subject as another, so write it
   into the server's store, as history, with `python3 -I` (there is no sqlite3), while the server runs:
 
