@@ -422,3 +422,92 @@ func TestAWorktreeNeedsAKamarWorkerThatTakesIt(t *testing.T) {
 		t.Errorf("what the computer said its worktree holds = %s", got.WorktreeLeft)
 	}
 }
+
+// What the user says while the Claude Code of an archived conversation ends with its worktree is neither refused nor
+// lost: it waits in the queue and goes, in the same session, once that is over.
+func TestWhatTheUserSaysWhileAnArchivedConversationEndsGoesOnceItHas(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	chattest.SlowToEnd(t, dir)
+	repo := gitRepo(t)
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: repo})
+		return nil
+	})
+	c := k.newChat(`{"where":"server","repo":"shop","worktree":true,"text":"hi"}`)
+	k.waitChat(c.ID, "its turn", turns(1))
+	if err := k.s.Store.HoldChatQueue(c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(chat.Message{Text: "later"})
+	k.s.Store.QueueChat(c.ID, "later", nil, data)
+	k.do("POST", "/api/chats/"+c.ID+"/archive", `{"archived":true}`)
+	ended := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+	chattest.Eventually(t, "its Claude Code to be ending", func() bool { return ended("ending") })
+	k.say(c.ID, "one")
+	k.say(c.ID, "two")
+	k.s.goOnWithQueues()
+	var v chatView
+	_, out := k.do("GET", "/api/chats/"+c.ID, "")
+	if err := json.Unmarshal([]byte(out), &struct{ Chat *chatView }{&v}); err != nil || v.queued() != "one,later,two" || v.State != store.ChatIdle || v.QueueHeld {
+		t.Errorf("while it ends, the conversation is %+v, %v", v, err)
+	}
+	os.WriteFile(filepath.Join(dir, "end"), nil, 0o644)
+	evs := k.waitChat(c.ID, "the turns of what was said", turns(4))
+	if got := turnsOf(evs); got != "hi end_turn one end_turn later end_turn two end_turn" || slices.Contains(eventKinds(evs), chat.Notice) {
+		t.Errorf("the conversation went %s: %v", got, eventKinds(evs))
+	}
+	if runs := chattest.Runs(t, dir); len(runs) != 2 || !slices.Contains(runs[1], "--resume") {
+		t.Errorf("its Claude Code ran %v", runs)
+	}
+	at := filepath.Join(k.s.Data, "chats", c.ID)
+	chattest.Eventually(t, "its worktree to go after them", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !k.chatState(c.ID).Running })
+}
+
+func TestWhatTheUserSaysTakesBackAnOrderToTidyItsComputerHasYetToTake(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 2)
+	poll := func(running string) (kinds []string) {
+		t.Helper()
+		_, out := w.do("POST", "/api/worker/chats/poll", `{"running":[`+running+`],"takes":["say","worktree"]}`)
+		var got struct{ Commands []store.ChatCommand }
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("poll: %v: %s", err, out)
+		}
+		for _, c := range got.Commands {
+			kinds = append(kinds, c.Kind)
+		}
+		return kinds
+	}
+	poll("")
+	c := k.newChat(`{"where":"desk","repo":"api","worktree":true}`)
+	id := fmt.Sprintf("%q", c.ID)
+	poll(id)
+	lines := func(lines string) {
+		t.Helper()
+		if code, out := w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[`+lines+`]}`); code >= 300 {
+			t.Fatalf("lines = %d %s", code, out)
+		}
+	}
+	k.do("POST", "/api/chats/"+c.ID+"/archive", `{"archived":true}`)
+	k.say(c.ID, "one")
+	if got := poll(id); !slices.Equal(got, []string{"write"}) {
+		t.Errorf("with the order not taken yet, the computer got %v", got)
+	}
+	lines(`{"type":"result","subtype":"success"}`)
+	if got := poll(id); !slices.Equal(got, []string{"tidy"}) {
+		t.Errorf("once the turn ended, the computer got %v", got)
+	}
+	k.say(c.ID, "two")
+	if got := poll(id); len(got) != 0 {
+		t.Errorf("while it tidies the worktree, the computer got %v", got)
+	}
+	lines(`{"type":"kamar_tidied"}`)
+	var got []string
+	chattest.Eventually(t, "what was said meanwhile", func() bool { got = append(got, poll(id)...); return len(got) > 0 })
+	if !slices.Equal(got, []string{"write"}) {
+		t.Errorf("once that was over, the computer got %v", got)
+	}
+}

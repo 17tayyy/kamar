@@ -112,6 +112,20 @@ func Claude(t testing.TB) (bin, dir string) {
 	return bin, dir
 }
 
+// SlowToEnd has the claude in dir, once its input ends, keep a file called ending there and wait for one called end
+// before it ends, as Claude Code takes its time to.
+func SlowToEnd(t testing.TB, dir string) {
+	t.Helper()
+	bin := filepath.Join(dir, "claude")
+	data, err := os.ReadFile(bin)
+	if err == nil {
+		err = os.WriteFile(bin, append(data, "touch \"$dir/ending\"\nwhile [ ! -e \"$dir/end\" ]; do sleep 0.01; done\n"...), 0o755)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Read is what the claude in dir kept in its file name: args, stdin, pwd or pids.
 func Read(t testing.TB, dir, name string) string {
 	t.Helper()

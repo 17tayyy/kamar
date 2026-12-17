@@ -113,8 +113,9 @@ type Read struct {
 	Model     string
 	// Title is the one Claude Code gave the conversation, when the line gives it.
 	Title string
-	// Worktree is what the conversation's worktree holds, in the line Tidy gives.
+	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
+	Tidied   bool
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -163,6 +164,8 @@ func (rd *Reader) Line(line []byte) Read {
 	switch head.Type {
 	case worktreeLine:
 		_ = json.Unmarshal(head.Worktree, &r.Worktree)
+	case tidiedLine:
+		r.Tidied = true
 	case "system":
 		if head.Subtype == "init" {
 			r.SessionID, r.Model = head.SessionID, head.Model

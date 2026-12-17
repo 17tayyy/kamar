@@ -169,6 +169,9 @@ func TestTheWorktreeOfAnArchivedConversationGoesOnlyWhenItHoldsNothing(t *testin
 		t.Fatal(err)
 	}
 	h.Tidy("plain", folder)
+	if hd.count("plain", tidiedLine) != 1 {
+		t.Error("with no worktree to look at, it does not say it is over")
+	}
 	if last("plain") != nil || len(h.Running()) != 1 {
 		t.Errorf("with no worktree: %+v, running %v", last("plain"), h.Running())
 	}
@@ -231,6 +234,9 @@ func TestATurnThatStartsWhileItsWorktreeIsLookedAtIsNotCut(t *testing.T) {
 	<-done
 	if !isWorktree(worktreeDir(h.Data, "a")) || !h.InTurn("a") || hd.count("a", worktreeLine) != 0 {
 		t.Fatalf("the turn was cut: worktree %v, in a turn %v", isWorktree(worktreeDir(h.Data, "a")), h.InTurn("a"))
+	}
+	if hd.count("a", tidiedLine) != 1 {
+		t.Error("leaving the turn as it is, it does not say it is over")
 	}
 	_ = h.Write("a", agent.UserLine("go on"))
 	chattest.Eventually(t, "its answer", func() bool { return hd.count("a", "Done slowly.") == 1 })

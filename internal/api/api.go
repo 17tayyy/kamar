@@ -133,7 +133,9 @@ type Server struct {
 	chatTakes map[string][]string
 	// chatTurns are the locks of lockChat, by conversation.
 	chatTurns map[string]*sync.Mutex
-	drafts    drafts
+	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
+	tidies map[string]tidies
+	drafts drafts
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.

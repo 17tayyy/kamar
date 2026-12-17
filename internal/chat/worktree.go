@@ -56,6 +56,9 @@ func (l Left) String() string {
 // worktreeLine is the type of the line of kamar's own among those of a conversation that says what its worktree holds.
 const worktreeLine = "kamar_worktree"
 
+// tidiedLine is the type of the line of kamar's own that says Tidy is over, whatever it did.
+const tidiedLine = "kamar_tidied"
+
 // ErrNoBranch marks a base branch the repository does not have.
 var ErrNoBranch = errors.New("no such branch")
 
@@ -237,10 +240,16 @@ func ahead(ctx context.Context, dir string, head bool, branches ...string) (int,
 
 // Tidy takes away the worktree of the conversation id, which was archived, and its branch, when they hold nothing that
 // is only there, ending its Claude Code first; otherwise both stay, and so does its Claude Code. What they hold is said
-// on OnLine, as a line of the conversation's. One in a turn, also one that starts while it looks, or with no worktree
-// here, it leaves as it is.
+// on OnLine, as a line of the conversation's, and so is that Tidy is over, always: what is written to a conversation
+// while it ends is refused. One in a turn, also one that starts while it looks, or with no worktree here, it leaves as
+// it is.
 func (h *Host) Tidy(id, source string) {
 	defer h.holdFolder(id)()
+	defer func() {
+		if h.OnLine != nil {
+			h.OnLine(id, []byte(`{"type":"`+tidiedLine+`"}`))
+		}
+	}()
 	if h.InTurn(id) {
 		return
 	}

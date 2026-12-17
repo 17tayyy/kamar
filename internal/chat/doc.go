@@ -34,5 +34,6 @@
 // the user, idle between turns, and closed once it takes no more messages. What the user says in the middle of a turn
 // waits in the conversation's queue and goes when the turn ends, one message a turn, in order. A turn that does not end
 // well, because it failed or the user stopped it, holds the queue until the user says something more, so that nothing
-// queued for what Claude was doing runs on top of what went wrong.
+// queued for what Claude was doing runs on top of what went wrong. What they say to an archived conversation while its
+// worktree is tidied waits there too, with the conversation idle, and goes once that is over.
 package chat

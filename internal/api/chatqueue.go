@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/chat"
@@ -63,7 +64,8 @@ func viewWith(c store.ClaudeChat, q []store.QueuedChat) chatView {
 	return v
 }
 
-// queueChat keeps what the user says in the middle of a turn until it ends.
+// queueChat keeps what the user says in the middle of a turn, or while the worktree is tidied, until that ends. A queue
+// that waited for the user to say something goes on after it, as with a message that starts a turn at once.
 func (s *Server) queueChat(c store.ClaudeChat, m chat.Message) error {
 	var files json.RawMessage
 	if len(m.Files) > 0 {
@@ -77,8 +79,15 @@ func (s *Server) queueChat(c store.ClaudeChat, m chat.Message) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.Store.QueueChat(c.ID, m.Text, files, data); err != nil {
+	q, err := s.Store.QueueChat(c.ID, m.Text, files, data)
+	if err != nil {
 		return err
+	}
+	if c.QueueHeld {
+		if err := s.Store.SetQueuedNow(c.ID, q.ID); err != nil {
+			return err
+		}
+		_ = s.Store.HoldChatQueue(c.ID, false)
 	}
 	s.chatChanged(c.ID)
 	return nil
@@ -107,10 +116,8 @@ func (s *Server) turnEnded(id string, well bool) {
 	}
 	if len(q) == 0 {
 		s.setChatState(id, store.ChatIdle)
+		s.tidyChat(id)
 		unlock()
-		if c.State = store.ChatIdle; c.Archived {
-			s.tidyChat(c)
-		}
 		return
 	}
 	// The line that ended the turn is still being read: what it starts does not hold the next lines.
@@ -124,11 +131,21 @@ func (s *Server) turnEnded(id string, well bool) {
 
 // sendQueued takes the message q out of the queue of the conversation id, which is in no turn, and has its Claude Code
 // read it. With no room for it to run now, the message stays in the queue for goOnWithQueues to send later; anything
-// else that keeps it from starting holds the queue for the user, and says so. The caller holds the conversation's lock.
+// else that keeps it from starting holds the queue for the user, and says so. While the worktree is tidied it stays in
+// the queue too, for tidyEnded. The caller holds the conversation's lock.
 func (s *Server) sendQueued(ctx context.Context, id string, q store.QueuedChat) error {
 	c, err := s.Store.GetChat(id)
 	if err != nil {
 		return err
+	}
+	if s.tidying(c) {
+		if c.QueueHeld {
+			_ = s.Store.HoldChatQueue(id, false)
+		}
+		if !s.setChatState(id, store.ChatIdle) {
+			s.chatChanged(id)
+		}
+		return s.chatRoom(c)
 	}
 	var m chat.Message
 	data, err := s.Store.QueuedChatData(id, q.ID)
@@ -166,20 +183,22 @@ func (s *Server) goOnWithQueues() {
 		return
 	}
 	for _, c := range cs {
-		func() {
-			turn := s.chatTurn(c.ID)
-			if !turn.TryLock() {
-				return
-			}
-			defer turn.Unlock()
-			c, err := s.Store.GetChat(c.ID)
-			if err != nil || c.State != store.ChatIdle || c.QueueHeld || s.chatRoom(c) != nil {
-				return
-			}
-			if q, err := s.Store.ChatQueue(c.ID); err == nil && len(q) > 0 {
-				_ = s.sendQueued(context.Background(), c.ID, q[0])
-			}
-		}()
+		if turn := s.chatTurn(c.ID); turn.TryLock() {
+			s.goOnWithQueue(c.ID)
+			turn.Unlock()
+		}
+	}
+}
+
+// goOnWithQueue sends the next message of the conversation id when its queue waits only for a place to run. The caller
+// holds the conversation's lock.
+func (s *Server) goOnWithQueue(id string) {
+	c, err := s.Store.GetChat(id)
+	if err != nil || c.State != store.ChatIdle || c.QueueHeld || s.chatRoom(c) != nil || s.tidying(c) {
+		return
+	}
+	if q, err := s.Store.ChatQueue(id); err == nil && len(q) > 0 {
+		_ = s.sendQueued(context.Background(), id, q[0])
 	}
 }
 
@@ -266,23 +285,91 @@ func (s *Server) sendQueuedNow(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusAccepted, s.chatOrZero(id))
 }
 
-// tidyChat has the worktree of an archived conversation go from where it runs when it holds nothing of the user's, and
-// otherwise say what it holds. One in a turn waits for it to end, and one on a computer, for the computer to take it.
-func (s *Server) tidyChat(c store.ClaudeChat) {
-	if !c.Worktree || !c.Archived || c.State.InTurn() {
+// tidyChat has the worktree of the conversation id, when it is archived, go from where it runs when it holds nothing of
+// the user's, and otherwise say what it holds. One in a turn waits for it to end, and one on a computer, for the computer
+// to take it. The caller holds the conversation's lock, so that no turn starts in between.
+func (s *Server) tidyChat(id string) {
+	c, err := s.Store.GetChat(id)
+	if err != nil || !c.Worktree || !c.Archived || c.State.InTurn() {
 		return
 	}
 	if c.Machine == "" {
 		if h := s.chatHost(); h != nil {
-			go h.Tidy(c.ID, c.Repo)
+			s.countTidies(id, 1)
+			go h.Tidy(id, c.Repo)
 		}
 		return
 	}
-	_ = s.Store.DropChatCommandsOf(c.ID, "tidy")
+	_ = s.dropTidy(id)
 	data, _ := json.Marshal(map[string]string{"repo": c.Repo})
-	if err := s.Store.QueueChatCommand(c.ID, c.Device, "tidy", data); err == nil {
-		s.wakeWorker(c.Device)
+	s.countTidies(id, 1)
+	if err := s.Store.QueueChatCommand(id, c.Device, "tidy", data); err != nil {
+		s.countTidies(id, -1)
+		return
 	}
+	s.wakeWorker(c.Device)
+}
+
+// tidies is how many orders to tidy a conversation's worktree are not over, and when the latest was given.
+type tidies struct {
+	n  int
+	at time.Time
+}
+
+// tidyLasts is the longest an order to tidy a worktree is waited for: a computer that stopped after it took one never
+// says it is over.
+const tidyLasts = 3 * time.Minute
+
+// countTidies counts by more orders to tidy the worktree of the conversation id, or fewer, and returns how many are not
+// over.
+func (s *Server) countTidies(id string, by int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tidies[id]
+	if time.Since(t.at) > tidyLasts {
+		t.n = 0
+	}
+	if t.n = max(t.n+by, 0); t.n == 0 {
+		delete(s.tidies, id)
+		return 0
+	}
+	if by > 0 {
+		t.at = time.Now()
+	}
+	if s.tidies == nil {
+		s.tidies = map[string]tidies{}
+	}
+	s.tidies[id] = t
+	return t.n
+}
+
+// dropTidy takes back the order to tidy the worktree of the conversation id that its computer has yet to take.
+func (s *Server) dropTidy(id string) error {
+	n, err := s.Store.DropChatCommandsOf(id, "tidy")
+	s.countTidies(id, -n)
+	return err
+}
+
+// tidying says the worktree of the conversation c, which is in no turn, is being tidied where it runs, so that its Claude
+// Code may be ending and would not read what it is told. With room for a turn there, an order its computer has yet to
+// take is taken back: the end of the turn gives it again. The caller holds the conversation's lock.
+func (s *Server) tidying(c store.ClaudeChat) bool {
+	if c.Worktree && c.Machine != "" && s.chatRoom(c) == nil {
+		_ = s.dropTidy(c.ID)
+	}
+	return s.countTidies(c.ID, 0) > 0
+}
+
+// tidyEnded takes that an order to tidy the worktree of the conversation id is over: what the user said meanwhile goes.
+func (s *Server) tidyEnded(id string) {
+	if s.countTidies(id, -1) > 0 || (s.ctx != nil && s.ctx.Err() != nil) {
+		return
+	}
+	// The line that says so is still being read: what it starts does not hold the next lines.
+	go func() {
+		defer s.lockChat(id)()
+		s.goOnWithQueue(id)
+	}()
 }
 
 // tidied takes what the worktree of a conversation held when it was archived: nothing, and it went, or what the user

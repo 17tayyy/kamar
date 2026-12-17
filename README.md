@@ -495,7 +495,8 @@ otherwise leaves it and says what it holds. Each conversation says whether it is
 (`answering`), waits for you to answer a permission or a question (`waiting`), or neither (`idle`,
 or `closed`). What you say in the middle of a turn waits in its queue and goes when the turn ends,
 unless you take it out or send it at once, which stops the turn; when a turn fails or you stop it,
-the queue waits until you say something more.
+the queue waits until you say something more. What you say while an archived conversation's
+worktree is taken away waits there too, for the moment that takes.
 
 A conversation runs on one of your computers when one has a free slot, where it takes that slot,
 or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks

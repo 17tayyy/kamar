@@ -295,6 +295,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	if r.Worktree != nil {
 		s.tidied(id, *r.Worktree)
 	}
+	if r.Tidied {
+		s.tidyEnded(id)
+	}
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
@@ -557,7 +560,8 @@ func (s *Server) writeChat(c store.ClaudeChat, line []byte) error {
 var errChatClosed = errors.New("this conversation is closed")
 
 // sayToChat has a conversation's Claude Code read what the user says, with the files attached to it, starting it
-// again when it stopped; in the middle of a turn, once the turn ends.
+// again when it stopped; in the middle of a turn, once the turn ends, and while its worktree is tidied, which may end
+// its Claude Code, once that is over.
 func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.Attachment) error {
 	defer s.lockChat(id)()
 	c, err := s.Store.GetChat(id)
@@ -569,6 +573,11 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 	case c.State == store.ChatClosed:
 		return errChatClosed
 	case c.State.InTurn():
+		return s.queueChat(c, m)
+	case s.tidying(c):
+		if err := s.chatRoom(c); err != nil {
+			return err
+		}
 		return s.queueChat(c, m)
 	}
 	if c, err = s.readyChat(ctx, c); err != nil {
@@ -1124,14 +1133,23 @@ func (s *Server) archiveChat(w http.ResponseWriter, r *http.Request) {
 		if err := s.Store.SetChatArchived(id, in.Archived); err != nil || in.Archived {
 			return err
 		}
-		if err := s.Store.DropChatCommandsOf(id, "tidy"); err != nil {
+		if err := s.dropTidy(id); err != nil {
 			return err
 		}
 		return s.Store.SetChatWorktreeLeft(id, nil)
 	})
-	if c, err := s.Store.GetChat(r.PathValue("id")); err == nil {
-		s.tidyChat(c)
+	id := r.PathValue("id")
+	turn := s.chatTurn(id)
+	if turn.TryLock() {
+		defer turn.Unlock()
+		s.tidyChat(id)
+		return
 	}
+	// Somebody starts or ends a turn there, which may take long: the answer does not wait for it.
+	go func() {
+		defer s.lockChat(id)()
+		s.tidyChat(id)
+	}()
 }
 
 // changeChat makes a change to how the list shows a conversation and tells the apps.

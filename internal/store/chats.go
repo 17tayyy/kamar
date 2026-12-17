@@ -446,10 +446,14 @@ func (s *Store) DropChatCommands(chat string) error {
 	return err
 }
 
-// DropChatCommandsOf drops what the conversation's computer has yet to take of a kind.
-func (s *Store) DropChatCommandsOf(chat, kind string) error {
-	_, err := s.db.Exec(`DELETE FROM chat_commands WHERE chat = ? AND kind = ? AND delivered = ''`, chat, kind)
-	return err
+// DropChatCommandsOf drops what the conversation's computer has yet to take of a kind, and returns how many there were.
+func (s *Store) DropChatCommandsOf(chat, kind string) (int, error) {
+	res, err := s.db.Exec(`DELETE FROM chat_commands WHERE chat = ? AND kind = ? AND delivered = ''`, chat, kind)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // RunningOn is how many tasks run on the user's computer called machine.

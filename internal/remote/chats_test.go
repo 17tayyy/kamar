@@ -142,7 +142,10 @@ func TestAComputerRunsTheConversationsMeantForIt(t *testing.T) {
 	}
 }
 
-func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
+// deskWithShop is a server whose repository shop is a folder of the user's, and the conversations of a computer, desk,
+// connected to it, which run until the test ends with the claude in dir.
+func deskWithShop(t *testing.T) (c *Chats, st *store.Store, url, token, dir string) {
+	t.Helper()
 	s, st, url, token := server(t)
 	folder := filepath.Join(t.TempDir(), "shop")
 	for _, args := range [][]string{{"init", "-q", "-b", "main", folder}, {"-C", folder, "commit", "-q", "--allow-empty", "-m", "first"}} {
@@ -156,16 +159,20 @@ func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.SetMachine(d.ID, "desk", 2)
-	bin, _ := chattest.Claude(t)
-	c := &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
+	bin, dir := chattest.Claude(t)
+	c = &Chats{Client: Client{Server: url, Token: token}, Host: &chat.Host{Binary: bin, Data: t.TempDir()}, Wait: time.Second, Every: 10 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.Run(ctx)
 	}()
-	defer func() { cancel(); <-done }()
+	t.Cleanup(func() { cancel(); <-done })
+	return c, st, url, token, dir
+}
 
+func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
+	c, st, url, token, _ := deskWithShop(t)
 	for _, changed := range []bool{true, false} {
 		var made store.ClaudeChat
 		chattest.Eventually(t, "the computer to say it takes worktrees", func() bool {
@@ -195,4 +202,34 @@ func TestAComputerTakesAwayTheWorktreeOfAnArchivedConversation(t *testing.T) {
 		}
 		chattest.Eventually(t, "its worktree to go", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !state().Running })
 	}
+}
+
+func TestWhatTheUserSaysWhileAComputerEndsAnArchivedConversationGoesOnceItHas(t *testing.T) {
+	c, st, url, token, dir := deskWithShop(t)
+	chattest.SlowToEnd(t, dir)
+	var made store.ClaudeChat
+	chattest.Eventually(t, "the computer to say it takes worktrees", func() bool {
+		code, body := call(t, url, token, "POST", "/api/chats", `{"where":"desk","repo":"shop","worktree":true,"text":"hi"}`)
+		return code == http.StatusCreated && json.Unmarshal([]byte(body), &made) == nil
+	})
+	state := func() store.ClaudeChat {
+		got, _ := st.GetChat(made.ID)
+		return got
+	}
+	chattest.Eventually(t, "its turn", func() bool { got := state(); return got.Session != "" && got.State == store.ChatIdle })
+	if code, body := call(t, url, token, "POST", "/api/chats/"+made.ID+"/archive", `{"archived":true}`); code != http.StatusOK {
+		t.Fatalf("archive = %d %s", code, body)
+	}
+	chattest.Eventually(t, "its Claude Code to be ending", func() bool { _, err := os.Stat(filepath.Join(dir, "ending")); return err == nil })
+	if code, body := call(t, url, token, "POST", "/api/chats/"+made.ID+"/messages", `{"text":"go on then"}`); code != http.StatusAccepted {
+		t.Fatalf("saying something while it ends = %d %s", code, body)
+	}
+	os.WriteFile(filepath.Join(dir, "end"), nil, 0o644)
+	ends := func() int { evs, _ := st.ChatEventsOf(made.ID, chat.TurnEnd); return len(evs) }
+	chattest.Eventually(t, "the turn of what was said", func() bool { return ends() == 2 })
+	if evs, _ := st.ChatEventsOf(made.ID, chat.Notice); len(evs) != 0 || !strings.Contains(chattest.Read(t, dir, "stdin"), "go on then") {
+		t.Errorf("its notices are %+v, and Claude Code read:\n%s", evs, chattest.Read(t, dir, "stdin"))
+	}
+	at := filepath.Join(c.Host.Data, "chats", made.ID)
+	chattest.Eventually(t, "its worktree to go after it", func() bool { _, err := os.Stat(at); return os.IsNotExist(err) && !state().Running })
 }
