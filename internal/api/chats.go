@@ -309,6 +309,9 @@ func (s *Server) chatLine(id string, line []byte) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
 		}
 	}
+	if len(r.Commands) > 0 {
+		s.keepCommands(id, r.Commands)
+	}
 	if r.Title != "" {
 		_ = s.Store.SetChatTitle(id, clip(r.Title, 120), true)
 	}
@@ -507,7 +510,7 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 	if c.Running {
 		return nil
 	}
-	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
+	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
 		Worktree: c.Worktree, Base: c.Base}
 	if c.Machine == "" {
 		if err := s.serverRoom(); err != nil {
@@ -773,6 +776,7 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		Where      string            `json:"where"`
 		Repo       string            `json:"repo"`
 		Model      string            `json:"model"`
+		Effort     string            `json:"effort"`
 		Permission string            `json:"permission"`
 		Text       string            `json:"text"`
 		Files      []chat.Attachment `json:"files"`
@@ -818,6 +822,11 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is no permission mode: say one of %s", mode, strings.Join(config.PermissionModes, ", ")))
 		return
 	}
+	effort, err := chatEffort(in.Effort)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
 	m, err := s.placeChat(in.Where)
 	if err != nil {
 		var room errNoRoom
@@ -834,7 +843,7 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 			"error": fmt.Sprintf("%s cannot give a conversation a worktree like that: update kamar there", m.Name)})
 		return
 	}
-	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80),
+	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80), Effort: effort,
 		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -1128,6 +1137,99 @@ func (s *Server) renameChat(w http.ResponseWriter, r *http.Request) {
 }
 
 // pinChat keeps a conversation above the others in the list, or lets it go back among them.
+// chatEffort is an effort the user picked, one Claude Code takes, or none for its own.
+func chatEffort(effort string) (string, error) {
+	effort = strings.TrimSpace(effort)
+	if effort != "" && !slices.Contains(config.Efforts, effort) {
+		return "", fmt.Errorf("%q is no effort: say one of %s", effort, strings.Join(config.Efforts, ", "))
+	}
+	return effort, nil
+}
+
+// modelChat has a conversation go on with another model or effort. Its Claude Code takes them from its next answer on
+// when it runs, and else as it starts for the next message.
+func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Model  string `json:"model"`
+		Effort string `json:"effort"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	effort, err := chatEffort(in.Effort)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	id, model := r.PathValue("id"), clip(strings.TrimSpace(in.Model), 80)
+	defer s.lockChat(id)()
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	if model == "" {
+		model = c.Model
+	}
+	if effort == "" {
+		effort = c.Effort
+	}
+	if c.Running {
+		for _, line := range agent.ModelLines("kamar-"+randomID(), model, effort) {
+			if err := s.writeChat(c, line); err != nil {
+				chatFail(w, err)
+				return
+			}
+		}
+	}
+	if err := s.Store.SetChatModel(id, model, effort); err != nil {
+		chatFail(w, err)
+		return
+	}
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// commandsFlag names the flag with the commands Claude Code last said it takes in a repository.
+const commandsFlag = "chat-commands:"
+
+// keepCommands keeps what the user can call with a slash where the conversation id runs, for the apps to offer it also
+// before a conversation starts there.
+func (s *Server) keepCommands(id string, commands []chat.Command) {
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(commands)
+	if err != nil {
+		return
+	}
+	if was, _, err := s.Store.Flag(commandsFlag + c.Repo); err == nil && was == string(data) {
+		return
+	}
+	if err := s.Store.SetFlag(commandsFlag+c.Repo, string(data)); err != nil {
+		log.Printf("conversation %s: keeping its commands: %v", id, err)
+	}
+}
+
+// chatCommands are the commands and skills Claude Code takes in the repository repo names, as it last said, or those of
+// no repository while it has said none there.
+func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
+	source, err := s.chatRepo(r.URL.Query().Get("repo"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	for _, repo := range []string{source, ""} {
+		if said, _, err := s.Store.Flag(commandsFlag + repo); err == nil && said != "" {
+			reply(w, http.StatusOK, json.RawMessage(said))
+			return
+		}
+	}
+	reply(w, http.StatusOK, []chat.Command{})
+}
+
 func (s *Server) pinChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Pinned bool `json:"pinned"`
@@ -1204,7 +1306,7 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	n, err := s.Store.AddChat(store.ClaudeChat{Title: c.Title, Repo: c.Repo, Model: c.Model, Permission: c.Permission, Follows: c.ID,
+	n, err := s.Store.AddChat(store.ClaudeChat{Title: c.Title, Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Follows: c.ID,
 		Provider: c.Provider, Worktree: c.Worktree, Base: c.Base})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)

@@ -61,6 +61,7 @@ type ClaudeChat struct {
 	Base         string          `json:"base,omitempty"`
 	WorktreeLeft json.RawMessage `json:"worktree_left,omitempty"`
 	QueueHeld    bool            `json:"queue_held,omitempty"`
+	Effort       string          `json:"effort,omitempty"`
 }
 
 // DefaultProvider is the agent of a conversation that names none.
@@ -87,14 +88,14 @@ type ChatCommand struct {
 var ErrNoChat = errors.New("no such conversation")
 
 const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at, pinned, archived,
-	provider, worktree, base, worktree_left, queue_held`
+	provider, worktree, base, worktree_left, queue_held, effort`
 
 func scanChat(row interface{ Scan(...any) error }) (ClaudeChat, error) {
 	var c ClaudeChat
 	var created, updated, left string
 	err := row.Scan(&c.ID, &c.Title, &c.Machine, &c.Device, &c.Repo, &c.Model, &c.Permission, &c.Session, &c.State, &c.Running,
 		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated, &c.Pinned, &c.Archived,
-		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld)
+		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld, &c.Effort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNoChat
 	}
@@ -122,9 +123,9 @@ func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 21)+`)`,
+		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 22)+`)`,
 			c.ID, c.Title, c.Machine, c.Device, c.Repo, c.Model, c.Permission, c.Session, c.State, c.Running, c.Lost, c.Follows, c.CostUSD,
-			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld)
+			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld, c.Effort)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -232,6 +233,11 @@ func (s *Store) SetChatSession(id, session, model string) error {
 		return s.updateChat(id, `session = ?`, session)
 	}
 	return s.updateChat(id, `session = ?, model = ?`, session, model)
+}
+
+// SetChatModel keeps the model and the effort the conversation goes on with.
+func (s *Store) SetChatModel(id, model, effort string) error {
+	return s.updateChat(id, `model = ?, effort = ?`, model, effort)
 }
 
 // SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none;

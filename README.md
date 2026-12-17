@@ -504,7 +504,9 @@ or else on the server, in up to `chat.server_slots` at once (2 by default). It s
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
 options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
-waiting for you, to go on in the same session with your next message. If the computer it runs
+waiting for you, to go on in the same session with your next message. You choose its `model` and
+`effort` when it starts, and change them later (`POST /api/chats/{id}/model`), from Claude's next
+answer on; `GET /api/chats/commands` lists the commands and skills it takes with a slash. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
 out the kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G`

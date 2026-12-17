@@ -13,7 +13,7 @@ import (
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
 // and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
-// what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It keeps its arguments, input and pid next
+// what comes next as SLOW does, and CRASH ends with an error. Anything else gets "Hello" in two fragments. It says it takes the command /review when asked for its commands. It keeps its arguments, input and pid next
 // to itself, and runs in its own folder, since kamar gives it no environment of the test's.
 const script = `#!/bin/sh
 dir="$(dirname "$0")"
@@ -47,6 +47,9 @@ while IFS= read -r line; do
   printf '%s\n' "$line" >> "$dir/stdin"
   case "$line" in
   *'"type":"user"'*) ;;
+  *'"initialize"'*)
+    emit '{"type":"control_response","response":{"subtype":"success","request_id":"kamar-commands","response":{"commands":[{"name":"review","description":"Review a change","argumentHint":"[n]"}]}}}'
+    continue ;;
   *) continue ;;
   esac
   init

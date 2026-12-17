@@ -779,3 +779,44 @@ func TestTheUserRenamesPinsAndArchivesConversations(t *testing.T) {
 		t.Errorf("unpinned = %v", got)
 	}
 }
+
+func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	if code, out := k.do("POST", "/api/chats", `{"effort":"huge"}`); code != http.StatusBadRequest {
+		t.Errorf("an effort Claude Code does not take = %d %s", code, out)
+	}
+	c := k.newChat(`{"model":"opus","effort":"low"}`)
+	chattest.Eventually(t, "claude to start", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "args"), "--model\nopus\n--effort\nlow\n")
+	})
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", `{"effort":"huge"}`); code != http.StatusBadRequest {
+		t.Errorf("changing to an effort Claude Code does not take = %d %s", code, out)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/model", `{"model":"sonnet","effort":"high"}`); code != http.StatusOK {
+		t.Fatalf("changing the model = %d %s", code, out)
+	}
+	if got := k.chatState(c.ID); got.Model != "sonnet" || got.Effort != "high" {
+		t.Errorf("the conversation keeps the model %q and the effort %q", got.Model, got.Effort)
+	}
+	chattest.Eventually(t, "the change", func() bool {
+		in := chattest.Read(t, dir, "stdin")
+		return strings.Contains(in, `"model":"sonnet","subtype":"set_model"`) && strings.Contains(in, `"effortLevel":"high"`)
+	})
+}
+
+func TestTheCommandsClaudeTakesAreKeptForTheNextConversation(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	if code, out := k.do("GET", "/api/chats/commands", ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
+		t.Errorf("before any conversation = %d %s", code, out)
+	}
+	k.newChat(`{}`)
+	want := `{"name":"review","description":"Review a change","argumentHint":"[n]"}`
+	chattest.Eventually(t, "the commands", func() bool {
+		_, out := k.do("GET", "/api/chats/commands", "")
+		return strings.Contains(out, want)
+	})
+}

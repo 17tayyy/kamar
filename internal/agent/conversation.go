@@ -21,6 +21,7 @@ import (
 type Chat struct {
 	Dir        string
 	Model      string
+	Effort     string
 	Permission string
 	Resume     string
 	Env        []string
@@ -39,6 +40,9 @@ func (c Chat) Args() []string {
 		"--setting-sources", "user,project,local"}
 	if c.Model != "" {
 		a = append(a, "--model", c.Model)
+	}
+	if c.Effort != "" {
+		a = append(a, "--effort", c.Effort)
 	}
 	if c.Resume != "" {
 		a = append(a, "--resume", c.Resume)
@@ -177,6 +181,29 @@ func UserLine(text string) []byte {
 func InterruptLine(id string) []byte {
 	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "interrupt"}})
 	return line
+}
+
+// CommandsLine asks Claude Code, as id, for the commands and skills the user can call with a slash. It takes it once, and
+// before any message.
+func CommandsLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "initialize"}})
+	return line
+}
+
+// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id; an empty one stays.
+func ModelLines(id, model, effort string) [][]byte {
+	var out [][]byte
+	add := func(id string, request map[string]any) {
+		line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
+		out = append(out, line)
+	}
+	if model != "" {
+		add(id+"-model", map[string]any{"subtype": "set_model", "model": model})
+	}
+	if effort != "" {
+		add(id+"-effort", map[string]any{"subtype": "apply_flag_settings", "settings": map[string]string{"effortLevel": effort}})
+	}
+	return out
 }
 
 // PermissionAsked is a permission Claude Code asks for: a use of a tool, with what it would change for good to let it

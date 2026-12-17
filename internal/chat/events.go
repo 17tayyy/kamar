@@ -116,9 +116,19 @@ type Read struct {
 	Starts bool
 	// Title is the one Claude Code gave the conversation, when the line gives it.
 	Title string
+	// Commands are what the user can call with a slash, in the line that answers agent.CommandsLine.
+	Commands []Command
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
 	Tidied   bool
+}
+
+// Command is a command or a skill of Claude Code's the user calls with a slash: its name without it, what it does and
+// what it takes after its name.
+type Command struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"argumentHint,omitempty"`
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -258,6 +268,20 @@ func (rd *Reader) Line(line []byte) Read {
 					}
 				}
 				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError})
+			}
+		}
+	case "control_response":
+		var e struct {
+			Response struct {
+				Response struct {
+					Commands []Command `json:"commands"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(line, &e) == nil {
+			r.Commands = e.Response.Response.Commands
+			for i, c := range r.Commands {
+				r.Commands[i].Description = clip(c.Description, 300)
 			}
 		}
 	case "control_request":
