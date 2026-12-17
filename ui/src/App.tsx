@@ -15,6 +15,7 @@ import type { Loaded } from "./data/live";
 import type { Chat } from "./data/types";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
+import { useEscape } from "~/lib/escape";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { ChatPage } from "./pages/ChatPage";
@@ -69,9 +70,11 @@ function Shell() {
     { keys: "c", run: () => navigate("/chat") },
     { keys: "g c", run: () => navigate("/chat") },
     { keys: "mod+,", run: () => navigate("/settings"), everywhere: true },
-    { keys: "escape", run: () => setShown(false) },
     ...sections.map((s) => ({ keys: "g " + s.jump, run: () => navigate(s.to) })),
   ]);
+
+  // Not a shortcut, which would keep the key from what the page has open.
+  useEscape(() => setShown(false));
 
   const waiting = sidebar.counts.now || 0;
   useEffect(() => {

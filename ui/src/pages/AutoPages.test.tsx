@@ -49,7 +49,7 @@ function answer(path: string, body?: any): unknown {
   if (/^\/schedules\/\w+/.test(page)) return { ...schedules.find((s) => page.includes(s.id)), ...ran(runs.flatMap((r) => r.schedule || [])) };
   if (/^\/guards\/\w+/.test(page)) return { ...guards.find((g) => page.includes(g.id)), ...ran(runs.flatMap((r) => r.guard || [])) };
   if (page === "/runs") return runs.slice(0, Number(new URLSearchParams(search).get("limit")));
-  if (page === "/status") return { repos: [{ repo: "acme/api" }, { repo: "acme/web" }] };
+  if (page === "/status") return { repos: [{ repo: "acme/api" }, { repo: "acme/web" }], running: [], waiting_for_user: [], ended_last_day: [] };
   if (page === "/settings") return { strange: { zone: "UTC" }, error_trackers: [] };
   if (page === "/tasks") return search.includes("state=ended") ? tasks.filter((x: any) => x.state !== "backlog") : tasks.filter((x: any) => x.state === "backlog");
   if (page === "/issues") return { issues: [], repos: [], linear: { state: "none" }, github: { state: "none" } };
@@ -194,6 +194,25 @@ test("Escape closes the editor, but not over what is written and not saved", asy
   await show("/schedules?open=new", <pages.SchedulesPage />);
   await escape();
   expect(location.search).toBe("");
+});
+
+test("Escape reaches the editor in the whole app, with the focus in no field", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      addEventListener() {}
+      close() {}
+    },
+  );
+  // jsdom has no animations to wait for.
+  Element.prototype.getAnimations ??= () => [];
+  const { App } = await import("~/App");
+  await show("/guards?open=g1", <App />);
+  await wait(500);
+  expect(document.getElementById("guard-name")).not.toBeNull();
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect(document.getElementById("guard-name")).toBeNull();
 });
 
 test("what the user started leaves out what a scheduled task or a guard made", async () => {
