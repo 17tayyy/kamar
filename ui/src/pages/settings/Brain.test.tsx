@@ -6,6 +6,7 @@ import type { BrainChange } from "~/data/brain";
 // kamar, as the pages of the brain see it, and what they sent it.
 let changes: BrainChange[];
 let sent: [string, unknown][];
+let library: object[];
 let root: Root;
 let page: typeof import("../SettingsPage") & typeof import("~/components/Toast");
 
@@ -72,7 +73,7 @@ function answer(asked: string, body?: unknown): unknown {
         },
       ],
     };
-  if (where === "/wong/library") return { notes: [note] };
+  if (where === "/wong/library") return { notes: library };
   if (where === "/wong/note") return { note, content: "---\nname: x\n---\nAsk for it with [[other-note]].", body: "Ask for it with [[other-note]].", history: [change(7)] };
   if (where === "/memory/notes") return search.includes("cache") ? [note] : [];
   if (where === "/brain/upkeep") return { at, notes: 1, items: [note], fixes_left: 5, fixes_per_day: 5, off: false };
@@ -83,6 +84,7 @@ function answer(asked: string, body?: unknown): unknown {
 
 beforeEach(async () => {
   vi.resetModules();
+  library = [note];
   vi.useFakeTimers();
   localStorage.clear();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -154,6 +156,22 @@ test("the search finds a note, and the note is there to read, with no way to wri
   expect(text()).toContain("Ask for it with");
   expect([...document.querySelectorAll("a")].find((a) => a.textContent === "other-note")!.getAttribute("href")).toContain("find=other-note");
   expect(document.querySelector("textarea")).toBeNull();
+});
+
+const another = (name: string, status?: string) => ({ ...note, path: `projects/api/${name}.md`, name, status });
+
+test("the health counts as sound only the notes checked and found right", async () => {
+  library = [another("checked-and-right", "verified"), another("found-wrong", "review"), another("gone-stale", "stale"), another("not-checked-yet")];
+  await open("?view=health");
+  await wait(300);
+  expect(text()).toContain("25 %of its notes were checked and agree with what they cite");
+});
+
+test("the health says nothing of how sound the notes are before any was checked", async () => {
+  library = [another("not-checked-yet"), another("nor-this-one")];
+  await open("?view=health");
+  await wait(300);
+  expect(text()).toContain("–of its notes were checked");
 });
 
 test("no page of the brain asks the user to review or approve anything", async () => {

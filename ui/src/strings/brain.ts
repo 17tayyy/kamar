@@ -19,12 +19,13 @@ export const en = {
   "brain.line.removed": "Removed:",
   "brain.moreFound": "The best {n} of {all}: add a word to narrow them down.",
   "brain.noneFound": "No note has to do with “{q}”.",
+  "brain.fixedDesc": "What kamar put right in the brain since {since}.",
   "brain.notes": "notes in the brain",
   "brain.notesDesc": "Search the brain to read a note. Its agents write and correct them.",
   "brain.read": "Read",
   "brain.search": "Search the notes…",
   "brain.seeOf": "See the change of {name}",
-  "brain.sound": "of its notes agree with what they cite",
+  "brain.sound": "of its notes were checked and agree with what they cite",
   "brain.undoOf": "Undo the change of {name}",
   "brain.use": "Use",
   "brain.verified": "Checked on",
@@ -120,7 +121,6 @@ export const en = {
   "wong.undoChange": "Undo this change",
   "wong.undoCreated": "Undoing this change deletes the note. It stays in the history and can be restored from there.",
   "wong.undone": "Undone",
-  "wong.weekDesc": "What changed in the brain since {since}, what was fixed, and what is left.",
 };
 
 export const es: Record<keyof typeof en, string> = {
@@ -142,12 +142,13 @@ export const es: Record<keyof typeof en, string> = {
   "brain.line.removed": "Quitado:",
   "brain.moreFound": "Las {n} mejores de {all}: añade una palabra para afinar.",
   "brain.noneFound": "Ninguna nota tiene que ver con «{q}».",
+  "brain.fixedDesc": "Lo que kamar arregló en el cerebro desde el {since}.",
   "brain.notes": "notas en el cerebro",
   "brain.notesDesc": "Busca en el cerebro para leer una nota. Las escriben y corrigen sus agentes.",
   "brain.read": "Leer",
   "brain.search": "Busca en las notas…",
   "brain.seeOf": "Ver el cambio de {name}",
-  "brain.sound": "de sus notas cuadran con lo que citan",
+  "brain.sound": "de sus notas están comprobadas y cuadran con lo que citan",
   "brain.undoOf": "Deshacer el cambio de {name}",
   "brain.use": "Uso",
   "brain.verified": "Comprobada el",
@@ -243,5 +244,4 @@ export const es: Record<keyof typeof en, string> = {
   "wong.undoChange": "Deshacer este cambio",
   "wong.undoCreated": "Deshacer este cambio borra la nota. Se queda en el historial y se puede recuperar desde ahí.",
   "wong.undone": "Deshecho",
-  "wong.weekDesc": "Qué cambió en el cerebro desde el {since}, qué se arregló y qué queda.",
 };

@@ -347,7 +347,9 @@ function Health({ s }: { s: Settings }) {
   const { data: week } = useData<BrainWeek>("/wong/week", seldom);
   const [checking, setChecking] = useState(false);
   const notes = lib?.notes?.filter((n) => !n.archived) || [];
-  const sound = notes.filter((n) => n.status !== "stale").length;
+  // Sound are the notes the check went through and found nothing in; with none checked yet there is nothing to say.
+  const sound = notes.filter((n) => n.status === "verified").length;
+  const checked = notes.some((n) => n.status);
   async function check() {
     setChecking(true);
     try {
@@ -373,7 +375,7 @@ function Health({ s }: { s: Settings }) {
         {error && !lib && <Failure>{t("common.error", { why: error })}</Failure>}
         {lib && (
           <div className="grid grid-cols-3 divide-x rounded-xl border bg-card max-sm:grid-cols-1 max-sm:divide-x-0 max-sm:divide-y">
-            <Figure n={notes.length ? Math.floor((sound / notes.length) * 100) + " %" : "–"}>{t("brain.sound")}</Figure>
+            <Figure n={checked ? Math.floor((sound / notes.length) * 100) + " %" : "–"}>{t("brain.sound")}</Figure>
             <Figure n={notes.length}>{t("brain.notes")}</Figure>
             <Figure n={week?.fixed?.length ?? "…"}>{t("brain.fixedWeek")}</Figure>
           </div>
@@ -381,7 +383,7 @@ function Health({ s }: { s: Settings }) {
         <p className="mt-2.5 text-muted-foreground text-xs">{up?.at ? t("upkeep.checked", { when: ago(up.at) }) : up ? t("upkeep.never") : ""}</p>
       </Section>
       {!!week?.fixed?.length && (
-        <Section desc={t("wong.weekDesc", { since: day(week.since) })} title={t("wong.fixed")}>
+        <Section desc={t("brain.fixedDesc", { since: day(week.since) })} title={t("wong.fixed")}>
           <Box>
             {week.fixed.map((f) => (
               <a className="block outline-none hover:bg-accent/50 focus-visible:bg-accent" key={f.path + f.ref} {...link(notePath(f.path))}>
