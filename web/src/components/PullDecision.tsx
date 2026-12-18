@@ -107,7 +107,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
         {a?.choice === "talk" && <Chip tone="orange">{t("pd.talking")}</Chip>}
       </div>
       {cites}
-      {q.stuck && <div className="dc-ctx">{t("pd.stuck", { why: q.stuck })}</div>}
+      {q.stuck && <div className="dc-ctx">{t(`pd.stuck.${q.stuck}`)}</div>}
       <div className="dc-opts" role="group" aria-label={q.decision.what}>
         {q.ask.options.map((o, i) => {
           const n = i + 1;

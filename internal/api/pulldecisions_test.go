@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -776,12 +777,19 @@ func TestADecisionWhoseTaskCannotGoOnSaysWhyKamarDidNotChangeIt(t *testing.T) {
 	p.TaskID = task.ID
 	k.s.Store.SavePull(p)
 
+	// Whoever reads it says so, before kamar tried anything, as the kamar mcp of a computer does.
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Stuck != mcp.NewTaskNoWorktree {
+			t.Errorf("%q, before kamar decided, says stuck %q", q.Decision.What, q.Stuck)
+		}
+	}
+
 	k.s.DecideAlone(context.Background(), "acme/web", 4)
 
 	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
 		switch q.Decision.Kind {
 		case "product":
-			if q.Answer != nil || !strings.Contains(q.Stuck, "a new task is the way") {
+			if q.Answer != nil || q.Stuck != mcp.NewTaskNoWorktree {
 				t.Errorf("the change its task cannot take was answered %+v, stuck %q", q.Answer, q.Stuck)
 			}
 		case "design":
@@ -791,7 +799,7 @@ func TestADecisionWhoseTaskCannotGoOnSaysWhyKamarDidNotChangeIt(t *testing.T) {
 		}
 	}
 	k.s.Tools.PullQuestions = k.s.PullQuestions
-	if text, failed := k.mcpCall("get_pull", `{"repo":"acme/web","number":4}`); failed || !strings.Contains(text, `"kamar_could_not_change_it":"task `+task.ID) {
+	if text, failed := k.mcpCall("get_pull", `{"repo":"acme/web","number":4}`); failed || !strings.Contains(text, `"takes_a_new_task":"its task ended before it had a worktree"`) {
 		t.Errorf("get_pull = %s", text)
 	}
 }
