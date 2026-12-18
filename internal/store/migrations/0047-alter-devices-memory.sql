@@ -1,0 +1,7 @@
+
+ALTER TABLE devices ADD COLUMN memory TEXT NOT NULL DEFAULT '';
+CREATE TABLE machine_settings (
+	name   TEXT PRIMARY KEY,
+	slots  INTEGER NOT NULL,
+	memory TEXT NOT NULL DEFAULT ''
+);

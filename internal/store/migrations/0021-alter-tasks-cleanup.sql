@@ -1,0 +1,2 @@
+
+ALTER TABLE tasks ADD COLUMN cleanup TEXT NOT NULL DEFAULT '';

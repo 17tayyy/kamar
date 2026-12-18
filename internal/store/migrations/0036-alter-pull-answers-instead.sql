@@ -1,0 +1,3 @@
+
+ALTER TABLE pull_answers ADD COLUMN instead TEXT NOT NULL DEFAULT '';
+ALTER TABLE pull_answers ADD COLUMN kind TEXT NOT NULL DEFAULT '';

@@ -1,0 +1,2 @@
+
+ALTER TABLE tasks ADD COLUMN investigates TEXT NOT NULL DEFAULT '';
