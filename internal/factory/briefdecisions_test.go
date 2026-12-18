@@ -38,7 +38,7 @@ func TestABriefFromBeforeKeepsItsDecisionsAsText(t *testing.T) {
 func TestABriefComparesItsDecisionsWithTheBrains(t *testing.T) {
 	src, head, base := pullSource(t)
 	state := t.TempDir()
-	bin := writeScript(t, `cat > "`+state+`/prompt"; printf '%s\n' "$@" > "`+state+`/args"
+	bin := writeScript(t, `cat > "`+state+`/prompt"; for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+state+`/args"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":3,"structured_output":{"summary":"Retries webhooks.","why":"w","changes":[],"decisions":[`+
 		`{"what":"It retries three times.","instead":"retry until it works","kind":"product","files":["retry.go"],"against":"Webhooks-Retry-Once","follows":"made-up"},`+
 		`{"what":"It logs each try.","instead":"log only the last","kind":"design","files":[],"against":"","follows":"made-up"},`+

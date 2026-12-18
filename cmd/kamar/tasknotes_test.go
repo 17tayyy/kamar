@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 const hookAgent = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-printf '%s\n' "$@" > "$S/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --json-schema "*)
@@ -48,6 +48,7 @@ case " $* " in
 esac
 settings=""; prev=""
 for a in "$@"; do if [ "$prev" = "--settings" ]; then settings=$a; fi; prev=$a; done
+if [ -f "$settings" ]; then settings=$(cat "$settings"); fi
 hook=$(printf '%s' "$settings" | sed -n 's/.*"command":"\([^"]*\)".*/\1/p')
 for k in 1 2; do
 	if [ -n "$hook" ]; then

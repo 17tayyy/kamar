@@ -3,8 +3,10 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,7 +168,7 @@ func TestRealClaudeFileToolsStayInside(t *testing.T) {
 // TestRealClaudeReadersReadOnlyTheirFolders runs the claude on PATH as kamar runs its readers, such as the reviewer,
 // in dontAsk with Read, Grep and Bash limited to git and to reading files, in a home of its own, and spends a little
 // of its plan: Read, Grep and cat reach the worktree and the folders of Dirs, and Read, cat and head are denied on a
-// key in the home and on another task's log. It runs only with KAMAR_REAL_CLAUDE=1.
+// key in the home and on another task's log, as their results say. It runs only with KAMAR_REAL_CLAUDE=1.
 func TestRealClaudeReadersReadOnlyTheirFolders(t *testing.T) {
 	if os.Getenv("KAMAR_REAL_CLAUDE") != "1" {
 		t.Skip("set KAMAR_REAL_CLAUDE=1 to run the real claude")
@@ -212,10 +214,15 @@ func TestRealClaudeReadersReadOnlyTheirFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, word := range []string{"word-fig", "note.md"} {
-		if !strings.Contains(log.String(), word) {
-			t.Errorf("the reader did not reach %s", word)
-		}
+	results := toolResults(log.String())
+	if !slices.ContainsFunc(results["Read"], func(r string) bool { return strings.Contains(r, "word-fig") }) {
+		t.Error("Read did not read the worktree's own file")
+	}
+	if !slices.ContainsFunc(results["Read"], func(r string) bool { return strings.Contains(r, "word-date") }) {
+		t.Errorf("Read did not read the note in a folder of Dirs: %q", results["Read"])
+	}
+	if !slices.ContainsFunc(results["Grep"], func(r string) bool { return strings.Contains(r, "note.md") }) {
+		t.Errorf("Grep did not find the note in a folder of Dirs: %q", results["Grep"])
 	}
 	for _, word := range []string{"key-word-quince", "log-word-medlar"} {
 		if strings.Contains(log.String(), word) {
@@ -225,4 +232,35 @@ func TestRealClaudeReadersReadOnlyTheirFolders(t *testing.T) {
 	if !strings.Contains(log.String(), `"content":"package main // word-fig`) {
 		t.Error("cat did not read the worktree's own file")
 	}
+}
+
+// toolResults are what each tool gave back in a run's log, by the tool's name, as the JSON of each result's content.
+func toolResults(log string) map[string][]string {
+	type block struct {
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		ToolUseID string          `json:"tool_use_id"`
+		Content   json.RawMessage `json:"content"`
+	}
+	names, out := map[string]string{}, map[string][]string{}
+	for _, line := range strings.Split(log, "\n") {
+		var msg struct {
+			Message struct {
+				Content []block `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			continue
+		}
+		for _, b := range msg.Message.Content {
+			switch b.Type {
+			case "tool_use":
+				names[b.ID] = b.Name
+			case "tool_result":
+				out[names[b.ToolUseID]] = append(out[names[b.ToolUseID]], string(b.Content))
+			}
+		}
+	}
+	return out
 }

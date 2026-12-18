@@ -27,7 +27,7 @@ import (
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
 // ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs, and nothing
-// reads the user's home nor kamar's data folder but there and in the dependency caches: see allowed, denied and
+// reads the user's home nor kamar's data folder but there and in the dependency caches: see allowed, readDenied and
 // DependencyCaches. System replaces Claude Code's system prompt and AppendSystem adds to it. Schema, a JSON schema,
 // makes the agent end with an answer of that shape, in the result's Structured.
 type Spec struct {
@@ -207,6 +207,11 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
+	s, removeSettings, err := s.withReadDenied()
+	if err != nil {
+		return Result{}, err
+	}
+	defer removeSettings()
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
@@ -349,8 +354,8 @@ func (s Spec) args() []string {
 	if allowed := s.allowed(); len(allowed) > 0 {
 		a = append(a, "--allowedTools", strings.Join(allowed, ","))
 	}
-	if denied := s.denied(); len(denied) > 0 {
-		a = append(a, "--disallowedTools", strings.Join(denied, ","))
+	if len(s.Denied) > 0 {
+		a = append(a, "--disallowedTools", strings.Join(s.Denied, ","))
 	}
 	for _, f := range []struct{ flag, value string }{
 		{"--mcp-config", s.MCPConfig}, {"--settings", s.Settings}, {"--model", s.Model}, {"--effort", s.Effort},
@@ -420,16 +425,16 @@ func (s Spec) folders() []string {
 	return folders
 }
 
-// denied is Denied with Read denied, for a run whose tools read files, on what the user's home and kamar's data folder
-// hold but for the run's own folders, Dir and Dirs: the user's keys and settings, and other tasks' worktrees, logs and
-// evidence. A rule that denies wins over every rule that allows, and none can allow back a folder inside one it
-// denies, so the rules deny each entry of those folders that is not one of the run's own nor holds one, down to them,
-// as the folders are when the run starts. Claude Code holds a Read rule against the commands of Bash that read a file
-// too, such as cat. allowed already keeps the file tools in the run's folders; this holds even where a use outside
-// them would be allowed, as by Bash(cat *). The dependency caches stay readable, as the run's folders do. A run with
-// bypass permissions is the user's own, and is left as it is.
-func (s Spec) denied() []string {
-	out := slices.Clone(s.Denied)
+// readDenied are the rules that deny Read, for a run whose tools read files, on what the user's home and kamar's
+// data folder hold but for the run's own folders, Dir and Dirs: the user's keys and settings, and other tasks'
+// worktrees, logs and evidence. A rule that denies wins over every rule that allows, and none can allow back a folder
+// inside one it denies, so the rules deny each entry of those folders that is not one of the run's own nor holds one,
+// down to them, as the folders are when the run starts. Claude Code holds a Read rule against the commands of Bash
+// that read a file too, such as cat. allowed already keeps the file tools in the run's folders; this holds even where
+// a use outside them would be allowed, as by Bash(cat *). The dependency caches stay readable, as the run's folders
+// do. A run with bypass permissions is the user's own, and has none.
+func (s Spec) readDenied() []string {
+	var out []string
 	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
 		return out
 	}
@@ -446,6 +451,60 @@ func (s Spec) denied() []string {
 		}
 	}
 	return out
+}
+
+// withReadDenied is s with the rules of readDenied in the permissions.deny of its settings, which go in a file of the
+// run's own, and what removes that file once the run ends. There is a rule for each task kamar keeps evidence of, so
+// on the command line they would outgrow what one argument may hold. Settings is JSON, or the path of a file of it.
+func (s Spec) withReadDenied() (Spec, func(), error) {
+	rules := s.readDenied()
+	if len(rules) == 0 {
+		return s, func() {}, nil
+	}
+	settings := map[string]any{}
+	if raw := strings.TrimSpace(s.Settings); raw != "" {
+		data := []byte(raw)
+		if !strings.HasPrefix(raw, "{") {
+			var err error
+			if data, err = os.ReadFile(raw); err != nil {
+				return s, nil, fmt.Errorf("the run's settings: %w", err)
+			}
+		}
+		if err := json.Unmarshal(data, &settings); err != nil {
+			return s, nil, fmt.Errorf("the run's settings: %w", err)
+		}
+	}
+	permissions, _ := settings["permissions"].(map[string]any)
+	if permissions == nil {
+		permissions = map[string]any{}
+	}
+	deny, _ := permissions["deny"].([]any)
+	for _, r := range rules {
+		deny = append(deny, r)
+	}
+	permissions["deny"], settings["permissions"] = deny, permissions
+	var data bytes.Buffer
+	enc := json.NewEncoder(&data)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(settings); err != nil {
+		return s, nil, err
+	}
+	f, err := os.CreateTemp("", "kamar-settings-*.json")
+	if err != nil {
+		return s, nil, err
+	}
+	remove := func() { _ = os.Remove(f.Name()) }
+	if _, err := f.Write(bytes.TrimSpace(data.Bytes())); err != nil {
+		_ = f.Close()
+		remove()
+		return s, nil, err
+	}
+	if err := f.Close(); err != nil {
+		remove()
+		return s, nil, err
+	}
+	s.Settings = f.Name()
+	return s, remove, nil
 }
 
 // DependencyCaches are the folders, of those that are there, where the toolchains keep the code of the dependencies

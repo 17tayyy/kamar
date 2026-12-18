@@ -38,6 +38,11 @@ func fakeClaude(t *testing.T, body string) (bin, dir string) {
 	return bin, dir
 }
 
+// keepSettings is the start of a fake claude's body that copies the file of its --settings beside it, as settings:
+// kamar removes the file once the run ends.
+const keepSettings = `while [ $# -gt 0 ]; do if [ "$1" = --settings ]; then cat "$2" > "$(dirname "$0")/settings"; fi; shift; done
+`
+
 func read(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -48,7 +53,7 @@ func read(t *testing.T, path string) string {
 }
 
 func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
-	bin, dir := fakeClaude(t, `cat "$(dirname "$0")/stream"`)
+	bin, dir := fakeClaude(t, keepSettings+`cat "$(dirname "$0")/stream"`)
 	work := t.TempDir()
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CONFIG_DIR", "/home/someone/.claude-agents")
@@ -83,10 +88,13 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	}
 	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
 	for _, pair := range [][2]string{{"--output-format", "stream-json"}, {"--setting-sources", "project"}, {"--permission-mode", "dontAsk"},
-		{"--tools", "Read,Grep"}, {"--allowedTools", "Read(/" + work + "/**)"}, {"--disallowedTools", "Bash(git push *),Read(/" + home + "/**),Read(/" + data + "/**)"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
+		{"--tools", "Read,Grep"}, {"--allowedTools", "Read(/" + work + "/**)"}, {"--disallowedTools", "Bash(git push *)"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
 		if i := slices.Index(args, pair[0]); i < 0 || i+1 >= len(args) || args[i+1] != pair[1] {
 			t.Errorf("args lack %s %s: %v", pair[0], pair[1], args)
 		}
+	}
+	if got, want := read(t, filepath.Join(dir, "settings")), `{"permissions":{"deny":["Read(/`+home+`/**)","Read(/`+data+`/**)"]}}`; got != want {
+		t.Errorf("the run's settings = %s, want %s", got, want)
 	}
 	if !slices.Contains(args, "--strict-mcp-config") || slices.Contains(args, "--resume") {
 		t.Errorf("args = %v", args)

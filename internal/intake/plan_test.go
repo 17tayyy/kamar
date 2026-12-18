@@ -35,7 +35,7 @@ func newPlanClaude(t *testing.T) planClaude {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-printf '%s\n' "$@" > "$S/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;; *) cat > "$S/prompt-$n" ;; esac
 if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The user answered your questions" "$S/prompt-$n"; then
 	k=$(( $(cat "$S/plans" 2>/dev/null || echo 0) + 1 )); echo $k > "$S/plans"

@@ -32,7 +32,7 @@ func newLimitFake(t *testing.T) limitFake {
 	script := `#!/bin/sh
 W="` + state + `"
 n=$(( $(cat "$W/calls" 2>/dev/null || echo 0) + 1 )); echo $n > "$W/calls"
-printf '%s\n' "$@" > "$W/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$W/args-$n"
 ` + takePrompt(`"$W/prompt-$n"`) + `
 session=""; prev=""; for a in "$@"; do if [ "$prev" = "--resume" ]; then session=$a; fi; prev=$a; done
 if grep -q "usage limit stopped your last run" "$W/prompt-$n"; then

@@ -91,7 +91,8 @@ func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
 		}
 	}
 	impl := fk.get(t, "args-1")
-	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--disallowedTools\nBash(git push *),Read(/"} {
+	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--disallowedTools\nBash(git push *)\n",
+		`"permissions":{"deny":["Read(/`} {
 		if !strings.Contains(impl, want) {
 			t.Errorf("the task's agent ran without %q:\n%s", want, impl)
 		}

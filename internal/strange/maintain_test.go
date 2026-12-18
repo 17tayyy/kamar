@@ -41,7 +41,7 @@ func keeper(t *testing.T) (*Strange, string) {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
+cat > "$S/prompt-$n"; for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"k","structured_output":'"$(cat "$S/answer")"'}'
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {

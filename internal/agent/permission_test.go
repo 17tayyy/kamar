@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,13 +252,18 @@ func TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The run's own rules go on the command line, and those of the home and kamar's data in its settings: see
+	// TestTheReadRulesGoInTheRunsSettingsFile.
 	denied := func(s Spec) []string {
+		var out []string
 		args := s.args()
-		i := slices.Index(args, "--disallowedTools")
-		if i < 0 {
-			return nil
+		if i := slices.Index(args, "--disallowedTools"); i >= 0 {
+			out = strings.Split(args[i+1], ",")
 		}
-		return strings.Split(args[i+1], ",")
+		if slices.ContainsFunc(out, func(r string) bool { return strings.HasPrefix(r, "Read(") }) {
+			t.Errorf("--disallowedTools has the rules of the home: %q", out)
+		}
+		return append(out, s.readDenied()...)
 	}
 	rule := func(p string) string { return "Read(/" + filepath.ToSlash(p) + ")" }
 	want := []string{"Bash(git push *)", rule(filepath.Join(home, ".netrc")), rule(filepath.Join(home, ".local", "bin") + "/**"),
@@ -287,6 +293,92 @@ func TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders(t *testing.T) {
 	// that holds it.
 	if got := denied(Spec{Dir: t.TempDir(), Tools: []string{"Read"}}); !slices.Equal(got, []string{rule(home + "/**")}) {
 		t.Errorf("--disallowedTools of a run outside the home = %q", got)
+	}
+}
+
+// TestTheReadRulesGoInTheRunsSettingsFile has the rules that deny Read in the home and kamar's data reach Claude Code
+// in a settings file of the run's, with the run's own settings, and not on its command line: there is one for each
+// task kamar keeps evidence of, and thousands of them do not fit in one argument of a command, which Linux cuts at
+// 128 KiB. The file goes once the run ends.
+func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, ".local", "share", "kamar")
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", "")
+	work, evidence := filepath.Join(data, "worktrees", "t0"), filepath.Join(data, "evidence", "t0", "1")
+	for _, d := range []string{work, evidence} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const tasks = 5000
+	for i := 1; i < tasks; i++ {
+		if err := os.MkdirAll(filepath.Join(data, "evidence", fmt.Sprintf("task-%08d", i), "1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, dir := fakeClaude(t, keepSettings+`cat "$(dirname "$0")/stream"`)
+	spec := Spec{Dir: work, Dirs: []string{evidence}, Prompt: "Read hello.txt", Tools: []string{"Read", "Edit", "Bash"},
+		Allowed: []string{"Read", "Edit", "Bash"}, Denied: []string{"Bash(git push *)"}, Settings: `{"autoMemoryEnabled":false}`}
+	if _, err := (Runner{Binary: bin}).Run(context.Background(), spec); err != nil {
+		t.Fatalf("the run with %d tasks' evidence: %v", tasks, err)
+	}
+	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
+	longest := slices.MaxFunc(args, func(a, b string) int { return len(a) - len(b) })
+	if len(longest) > 4096 {
+		t.Errorf("an argument of %d bytes: %.200s…", len(longest), longest)
+	}
+	if got := args[slices.Index(args, "--disallowedTools")+1]; got != "Bash(git push *)" {
+		t.Errorf("--disallowedTools = %q", got)
+	}
+	file := args[slices.Index(args, "--settings")+1]
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("the run's settings file %s is still there: %v", file, err)
+	}
+	var settings struct {
+		AutoMemoryEnabled *bool `json:"autoMemoryEnabled"`
+		Permissions       struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "settings"))), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.AutoMemoryEnabled == nil || *settings.AutoMemoryEnabled {
+		t.Errorf("the run's own settings were lost: %+v", settings)
+	}
+	if got := len(settings.Permissions.Deny); got < tasks-1 {
+		t.Errorf("the settings deny Read on %d entries, want one for each of the other %d tasks' evidence", got, tasks-1)
+	}
+	if want := "Read(/" + filepath.Join(data, "evidence", "task-00004999") + "/**)"; !slices.Contains(settings.Permissions.Deny, want) {
+		t.Errorf("the settings do not deny %s", want)
+	}
+	if slices.ContainsFunc(settings.Permissions.Deny, func(r string) bool { return strings.Contains(r, "/t0") }) {
+		t.Errorf("the settings deny the run's own folders: %q", settings.Permissions.Deny)
+	}
+
+	// Settings given as a file are read from it, and a run that reads nothing keeps them as they were given.
+	given := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(given, []byte(`{"permissions":{"deny":["WebFetch"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec.Settings = given
+	got, remove, err := spec.withReadDenied()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remove()
+	if !strings.Contains(read(t, got.Settings), `{"permissions":{"deny":["WebFetch","Read(/`) {
+		t.Errorf("the settings from a file = %.200s", read(t, got.Settings))
+	}
+	if got, _, _ := (Spec{Dir: work, Tools: []string{"Edit"}, Settings: given}).withReadDenied(); got.Settings != given {
+		t.Errorf("the settings of a run that reads nothing = %s", got.Settings)
+	}
+	if _, _, err := (Spec{Dir: work, Tools: []string{"Read"}, Settings: "{not json"}).withReadDenied(); err == nil {
+		t.Error("settings that are not JSON gave no error")
 	}
 }
 
@@ -323,7 +415,7 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	if got, want := flagOf(args, "--allowedTools"), []string{dir(work), dir(mod), dir(cargo), dir(maven), "Edit(/" + work + "/**)", "Bash"}; !slices.Equal(got, want) {
 		t.Errorf("--allowedTools = %q, want %q", got, want)
 	}
-	denied := flagOf(args, "--disallowedTools")
+	denied := Spec{Dir: work, Tools: []string{"Read", "Edit", "Bash"}}.readDenied()
 	for _, cache := range []string{mod, cargo, maven} {
 		if slices.ContainsFunc(denied, func(r string) bool { return strings.HasPrefix(dir(cache), strings.TrimSuffix(r, "/**)")) }) {
 			t.Errorf("--disallowedTools denies %s, or a folder that holds it: %q", cache, denied)
