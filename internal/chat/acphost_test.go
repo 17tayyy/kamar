@@ -379,3 +379,30 @@ func TestAnACPAgentThatRefusesTheModelSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// The account of the conversations is Claude Code's: an agent of the protocol neither says it nor stops when it changes.
+func TestAnACPAgentRunsWithoutTheAccountOfTheConversations(t *testing.T) {
+	f := newFakeACP(t)
+	f.h.Account = func() (string, error) { return "/elsewhere", nil }
+	if err := f.h.Start("c1", Spec{Provider: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	defer f.h.Close("c1")
+	f.h.Moved("/elsewhere")
+	if err := f.h.Say("c1", Message{Text: "list my tasks"}); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(TurnEnd)
+	select {
+	case why := <-f.ended:
+		t.Fatalf("it ended %s once the account of the conversations changed", why)
+	case <-time.After(leaveAfter + time.Second):
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, line := range f.lines {
+		if strings.Contains(string(line), accountLine) {
+			t.Errorf("it said an account: %s", line)
+		}
+	}
+}
