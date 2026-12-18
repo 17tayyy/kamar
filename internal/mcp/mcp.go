@@ -368,7 +368,7 @@ func (s *Server) tools() []tool {
 
 // sessionTools are the tools that act as a session, and take the agent's own id for it in session.
 var sessionTools = []string{"status", "list_tasks", "add_task", "follow", "unfollow", "following", "investigate_error",
-	"get_next_release", "take_release", "drop_release", "check_release_item"}
+	"get_next_release", "take_release", "drop_release", "check_release_item", "publish_page"}
 
 var sessionOnce sync.Once
 
