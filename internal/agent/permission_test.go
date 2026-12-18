@@ -200,6 +200,7 @@ func TestWithoutWritableFoldersNothingIsAsked(t *testing.T) {
 // Dirs, so that no agent reads or writes a file of the user's outside them, such as a key in the home or another
 // task's log; the other tools stay as they were given.
 func TestTheFileToolsReachOnlyTheRunsFolders(t *testing.T) {
+	noDependencyCaches(t)
 	work, evidence := t.TempDir(), t.TempDir()
 	args := Spec{Dir: work, Tools: []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob"},
 		Allowed: []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob", "mcp__errors"}, Dirs: []string{evidence, work}}.args()
@@ -287,6 +288,79 @@ func TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders(t *testing.T) {
 	if got := denied(Spec{Dir: t.TempDir(), Tools: []string{"Read"}}); !slices.Equal(got, []string{rule(home + "/**")}) {
 		t.Errorf("--disallowedTools of a run outside the home = %q", got)
 	}
+}
+
+// TestTheDependencyCachesStayReadable has every run that reads files read the code of the dependencies the toolchains
+// keep in the home, with the files beside them, such as Cargo's and Maven's credentials, denied as the rest of the home.
+func TestTheDependencyCachesStayReadable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", filepath.Join(home, ".local", "share", "kamar"))
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", "")
+	mod, cargo, maven := filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".m2", "repository")
+	work := filepath.Join(home, ".local", "share", "kamar", "worktrees", "t1")
+	for _, d := range []string{mod, filepath.Join(home, "go", "pkg", "sumdb"), cargo, maven, work, filepath.Join(home, ".ssh")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(home, ".cargo", "credentials.toml"), filepath.Join(home, ".m2", "settings.xml")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	flagOf := func(args []string, name string) []string {
+		if i := slices.Index(args, name); i >= 0 {
+			return strings.Split(args[i+1], ",")
+		}
+		return nil
+	}
+	dir := func(p string) string { return "Read(/" + filepath.ToSlash(p) + "/**)" }
+	file := func(p string) string { return "Read(/" + filepath.ToSlash(p) + ")" }
+
+	args := Spec{Dir: work, Tools: []string{"Read", "Edit", "Bash"}, Allowed: []string{"Read", "Edit", "Bash"}}.args()
+	if got, want := flagOf(args, "--allowedTools"), []string{dir(work), dir(mod), dir(cargo), dir(maven), "Edit(/" + work + "/**)", "Bash"}; !slices.Equal(got, want) {
+		t.Errorf("--allowedTools = %q, want %q", got, want)
+	}
+	denied := flagOf(args, "--disallowedTools")
+	for _, cache := range []string{mod, cargo, maven} {
+		if slices.ContainsFunc(denied, func(r string) bool { return strings.HasPrefix(dir(cache), strings.TrimSuffix(r, "/**)")) }) {
+			t.Errorf("--disallowedTools denies %s, or a folder that holds it: %q", cache, denied)
+		}
+	}
+	for _, want := range []string{dir(filepath.Join(home, "go", "pkg", "sumdb")), file(filepath.Join(home, ".cargo", "credentials.toml")),
+		file(filepath.Join(home, ".m2", "settings.xml")), dir(filepath.Join(home, ".ssh"))} {
+		if !slices.Contains(denied, want) {
+			t.Errorf("--disallowedTools = %q, without %s", denied, want)
+		}
+	}
+
+	// GOMODCACHE, or else the first folder of GOPATH, says where Go keeps its modules; a cache that is not there is
+	// left out.
+	elsewhere := t.TempDir()
+	t.Setenv("GOPATH", elsewhere+string(filepath.ListSeparator)+t.TempDir())
+	if err := os.MkdirAll(filepath.Join(elsewhere, "pkg", "mod"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(maven); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := DependencyCaches(), []string{filepath.Join(elsewhere, "pkg", "mod"), cargo}; !slices.Equal(got, want) {
+		t.Errorf("the caches with GOPATH = %q, want %q", got, want)
+	}
+	t.Setenv("GOMODCACHE", mod)
+	if got, want := DependencyCaches(), []string{mod, cargo}; !slices.Equal(got, want) {
+		t.Errorf("the caches with GOMODCACHE = %q, want %q", got, want)
+	}
+}
+
+// noDependencyCaches leaves the run of a test with no dependency cache to read, so that its rules are only those of
+// its folders.
+func noDependencyCaches(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", "")
 }
 
 func sameSet(a, b []string) bool {

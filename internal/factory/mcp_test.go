@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
@@ -34,10 +35,14 @@ func flag(args []string, name string) string {
 }
 
 // taskFileRules are the rules a task's agent of its first round gets for its file tools: Read and Edit in its worktree
-// and its evidence folder.
+// and its evidence folder, with Read in the dependency caches too.
 func taskFileRules(f Factory, r Report) string {
 	evidence := filepath.Join(f.Data, "evidence", r.ID, "1")
-	return "Read(/" + r.Worktree.Dir + "/**),Read(/" + evidence + "/**),Edit(/" + r.Worktree.Dir + "/**),Edit(/" + evidence + "/**)"
+	read := "Read(/" + r.Worktree.Dir + "/**),Read(/" + evidence + "/**)"
+	for _, c := range agent.DependencyCaches() {
+		read += ",Read(/" + c + "/**)"
+	}
+	return read + ",Edit(/" + r.Worktree.Dir + "/**),Edit(/" + evidence + "/**)"
 }
 
 func TestWithoutMCPServersTheAgentsArgumentsStayTheSame(t *testing.T) {

@@ -27,9 +27,9 @@ import (
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
 // ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs, and nothing
-// reads the user's home nor kamar's data folder but there: see allowed and denied. System replaces Claude Code's
-// system prompt and AppendSystem adds to it. Schema, a JSON schema, makes the agent end with an answer of that shape,
-// in the result's Structured.
+// reads the user's home nor kamar's data folder but there and in the dependency caches: see allowed, denied and
+// DependencyCaches. System replaces Claude Code's system prompt and AppendSystem adds to it. Schema, a JSON schema,
+// makes the agent end with an answer of that shape, in the result's Structured.
 type Spec struct {
 	Dir          string
 	Prompt       string
@@ -374,10 +374,11 @@ func (s Spec) args() []string {
 // another task's log, turned into rules on the folders the run works in, Dir and Dirs: Read, Grep and Glob read only
 // there, and Edit and Write change files only there. A use outside them is not allowed: it is denied in dontAsk, and
 // asked for otherwise, which answer denies but for Edit and Write in the Writable folders. The rules name each folder
-// by its absolute path, as Claude Code writes one from the root of the file system: //home/user/work/**.
+// by its absolute path, as Claude Code writes one from the root of the file system: //home/user/work/**. Read, Grep
+// and Glob read the dependency caches too, to know the code of a library the repository uses.
 func (s Spec) allowed() []string {
 	folders := s.folders()
-	rules := func(tool string) []string {
+	rules := func(tool string, folders []string) []string {
 		out := make([]string, len(folders))
 		for i, f := range folders {
 			out[i] = tool + "(/" + filepath.ToSlash(f) + "/**)"
@@ -395,9 +396,9 @@ func (s Spec) allowed() []string {
 	for _, a := range s.Allowed {
 		switch a {
 		case "Read", "Grep", "Glob":
-			add(rules("Read")...)
+			add(rules("Read", slices.Concat(folders, DependencyCaches()))...)
 		case "Edit", "Write":
-			add(rules("Edit")...)
+			add(rules("Edit", folders)...)
 		default:
 			add(a)
 		}
@@ -425,13 +426,14 @@ func (s Spec) folders() []string {
 // denies, so the rules deny each entry of those folders that is not one of the run's own nor holds one, down to them,
 // as the folders are when the run starts. Claude Code holds a Read rule against the commands of Bash that read a file
 // too, such as cat. allowed already keeps the file tools in the run's folders; this holds even where a use outside
-// them would be allowed, as by Bash(cat *). A run with bypass permissions is the user's own, and is left as it is.
+// them would be allowed, as by Bash(cat *). The dependency caches stay readable, as the run's folders do. A run with
+// bypass permissions is the user's own, and is left as it is.
 func (s Spec) denied() []string {
 	out := slices.Clone(s.Denied)
 	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
 		return out
 	}
-	folders, roots := s.folders(), privateFolders()
+	folders, roots := slices.Concat(s.folders(), DependencyCaches()), privateFolders()
 	for _, root := range roots {
 		if slices.ContainsFunc(roots, func(r string) bool { return strings.HasPrefix(root, r+string(filepath.Separator)) }) {
 			// The other holds it, and its rules deny what this one holds already.
@@ -441,6 +443,34 @@ func (s Spec) denied() []string {
 			if !slices.Contains(out, r) {
 				out = append(out, r)
 			}
+		}
+	}
+	return out
+}
+
+// DependencyCaches are the folders, of those that are there, where the toolchains keep the code of the dependencies
+// they fetch, and no credential: Go's module cache, Cargo's registry and Maven's repository.
+func DependencyCaches() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	goMod := os.Getenv("GOMODCACHE")
+	if goMod == "" {
+		gopath := filepath.Join(home, "go")
+		if p := filepath.SplitList(os.Getenv("GOPATH")); len(p) > 0 && p[0] != "" {
+			gopath = p[0]
+		}
+		goMod = filepath.Join(gopath, "pkg", "mod")
+	}
+	var out []string
+	for _, d := range []string{goMod, filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".m2", "repository")} {
+		abs, err := filepath.Abs(d)
+		if err != nil || slices.Contains(out, abs) {
+			continue
+		}
+		if info, err := os.Stat(abs); err == nil && info.IsDir() {
+			out = append(out, abs)
 		}
 	}
 	return out
