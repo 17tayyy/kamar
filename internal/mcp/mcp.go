@@ -143,6 +143,8 @@ type Server struct {
 	Session string
 	// InChat says the agent talks with the user in a conversation of kamar's app, which kamar tells of its tasks.
 	InChat bool
+	// Task, when set, is the task whose agent this server answers, which gets the tools of its own pages alone.
+	Task string
 	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
 	// remind it to start one when it has none.
 	Watching func(session string) bool
@@ -273,7 +275,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
-			result = map[string]any{"tools": s.tools()}
+			result = map[string]any{"tools": s.offered(ctx)}
 		case "tools/call":
 			result = s.call(ctx, p)
 		default:
@@ -296,7 +298,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
-		r.Result = map[string]any{"tools": s.tools()}
+		r.Result = map[string]any{"tools": s.offered(ctx)}
 	case "tools/call":
 		r.Result = s.call(ctx, p)
 	default:
@@ -369,6 +371,23 @@ func (s *Server) tools() []tool {
 	return tools
 }
 
+// taskTools are the only tools the agent of a task gets, for the pages it publishes: of its own task alone.
+var taskTools = []string{"publish_page", "get_page_comments"}
+
+// offered are the tools a request may call: those of the pages alone for the agent of a task.
+func (s *Server) offered(ctx context.Context) []tool {
+	if s.task(ctx) == "" {
+		return s.tools()
+	}
+	var out []tool
+	for _, t := range s.tools() {
+		if slices.Contains(taskTools, t.Name) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // sessionTools are the tools that act as a session, and take the agent's own id for it in session.
 var sessionTools = []string{"status", "list_tasks", "add_task", "follow", "unfollow", "following", "investigate_error",
 	"get_next_release", "take_release", "drop_release", "check_release_item", "publish_page"}
@@ -418,7 +437,7 @@ var ErrUnknownTool = errors.New("unknown tool")
 // Call runs one of this server's tools with its arguments as JSON, and returns what the tool gives back.
 func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (any, error) {
 	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == name })
-	if i < 0 {
+	if i < 0 || s.task(ctx) != "" && !slices.Contains(taskTools, name) {
 		return nil, fmt.Errorf("%w %s", ErrUnknownTool, name)
 	}
 	if len(args) == 0 || string(args) == "null" {
@@ -520,6 +539,24 @@ const SessionHeader = "Kamar-Session"
 const ChatHeader = "Kamar-Chat"
 
 type chatKey struct{}
+
+type taskKey struct{}
+
+// TaskHeader names, from kamar mcp --task on a connected computer, the task whose agent makes the request.
+const TaskHeader = "Kamar-Task"
+
+// WithTask says the request comes from the agent of the task id names, which gets the tools of its pages alone.
+func WithTask(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, taskKey{}, strings.TrimSpace(id))
+}
+
+// task is the task whose agent makes a request, or empty when it comes from anyone else.
+func (s *Server) task(ctx context.Context) string {
+	if id, _ := ctx.Value(taskKey{}).(string); id != "" {
+		return id
+	}
+	return s.Task
+}
 
 // WithChat says the request comes from the agent of a conversation of kamar's app, which kamar tells of its tasks.
 func WithChat(ctx context.Context) context.Context {

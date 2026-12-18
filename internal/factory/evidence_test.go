@@ -2,8 +2,10 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -574,5 +576,34 @@ func TestThePullRequestLinksThePagesTheTaskPublished(t *testing.T) {
 	}
 	if body := (Factory{}).PullRequest(r, Task{Text: "Draw the plan"}, false).Body; strings.Contains(body, "pages it published") {
 		t.Errorf("a task with no pages links some:\n%s", body)
+	}
+}
+
+func TestATasksAgentGetsKamarsMCPForItsPages(t *testing.T) {
+	f := Factory{Data: t.TempDir(), Kamar: "/bin/kamar"}
+	path, err := f.writeMCP("ab12", Task{})
+	if err != nil || path == "" {
+		t.Fatalf("the config = %q, %v", path, err)
+	}
+	data, _ := os.ReadFile(path)
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string
+			Args    []string
+		}
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	k := cfg.MCPServers[kamarMCP]
+	if k.Command != "/bin/kamar" || strings.Join(k.Args, " ") != "mcp --task ab12" {
+		t.Errorf("kamar's server = %+v", cfg)
+	}
+	allowed := mcpAllowed(nil, true)
+	if !slices.Contains(allowed, "mcp__kamar__publish_page") || !slices.Contains(allowed, "mcp__kamar__get_page_comments") || len(allowed) != 2 {
+		t.Errorf("allowed = %v", allowed)
+	}
+	if path, _ := (Factory{Data: t.TempDir()}).writeMCP("ab12", Task{}); path != "" {
+		t.Errorf("without kamar's binary nor servers, a config: %s", path)
 	}
 }

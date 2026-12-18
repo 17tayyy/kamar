@@ -44,6 +44,8 @@ type Client struct {
 	Session string
 	// Chat says that session is the agent of a conversation of kamar's app.
 	Chat bool
+	// ForTask, when set, is the task whose agent makes the requests, which gets the tools of its pages alone.
+	ForTask string
 }
 
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
@@ -165,6 +167,9 @@ func (c Client) sign(req *http.Request) {
 	}
 	if c.Chat {
 		req.Header.Set(mcp.ChatHeader, "1")
+	}
+	if c.ForTask != "" {
+		req.Header.Set(mcp.TaskHeader, c.ForTask)
 	}
 }
 

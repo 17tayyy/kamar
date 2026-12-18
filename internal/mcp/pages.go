@@ -117,6 +117,17 @@ func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, err
 		}
 	}
 	chat, task := "", ""
+	if own := s.task(ctx); own != "" {
+		if in.Task != "" && in.Task != own {
+			return nil, errors.New("a task's agent publishes the pages of its own task alone")
+		}
+		in.Task = own
+		if in.ID != "" {
+			if p, err := s.Store.GetPage(in.ID); err != nil || p.Task != own {
+				return nil, fmt.Errorf("%w %s", store.ErrNoPage, in.ID)
+			}
+		}
+	}
 	if in.ID == "" {
 		if in.Task != "" {
 			t, err := s.Store.Get(in.Task)
@@ -166,6 +177,9 @@ func pageComments(ctx context.Context, s *Server, args json.RawMessage) (any, er
 	p, err := s.Store.GetPage(in.ID)
 	if err != nil {
 		return nil, err
+	}
+	if own := s.task(ctx); own != "" && p.Task != own {
+		return nil, fmt.Errorf("%w %s", store.ErrNoPage, in.ID)
 	}
 	all, err := s.Store.PageComments(p.ID)
 	if err != nil {
