@@ -149,6 +149,10 @@ type Server struct {
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
 	tidies map[string]tidies
 	drafts drafts
+	// modes are the changes of permission mode Claude Code has not answered yet, by the id of the request.
+	modes sync.Map
+	// fast is how the fast mode of each running conversation's Claude Code stands, by conversation, for those that have one.
+	fast sync.Map
 	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
 	// so that trying it again on each pass says it once.
 	untold sync.Map
@@ -358,6 +362,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats/{id}/fork", s.forkChat)
 	paired("POST /api/chats/{id}/title", s.renameChat)
 	paired("POST /api/chats/{id}/model", s.modelChat)
+	paired("POST /api/chats/{id}/mode", s.modeChat)
+	paired("POST /api/chats/{id}/fast", s.fastChat)
 	paired("POST /api/chats/{id}/pin", s.pinChat)
 	paired("POST /api/chats/{id}/archive", s.archiveChat)
 	paired("GET /api/chats/{id}/follows", s.chatFollows)

@@ -84,6 +84,8 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1")
 	// kamar mcp, under it, knows the conversation hears of its tasks from kamar itself.
 	cmd.Env = append(cmd.Env, InChat+"=1")
+	// Without it, Claude Code under -p has no list of tasks (TaskCreate, TaskUpdate), which the app shows as the turn's steps.
+	cmd.Env = append(cmd.Env, "CLAUDE_CODE_ENABLE_TODO_TOOLS=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -207,6 +209,7 @@ func CommandsLine(id string) []byte {
 // What ModelLines and SettingsLine ask, after their id: Claude Code answers each with the id it came with.
 const (
 	ModelRequest    = "-model"
+	ModeRequest     = "-mode"
 	EffortRequest   = "-effort"
 	SettingsRequest = "-settings"
 )
@@ -234,6 +237,20 @@ func ModelLines(id string, model, effort *string) [][]byte {
 		add(id+EffortRequest, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
 	}
 	return out
+}
+
+// ModeLine asks Claude Code, as id with ModeRequest after it, to go on in the permission mode mode.
+func ModeLine(id, mode string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id + ModeRequest,
+		"request": map[string]any{"subtype": "set_permission_mode", "mode": mode}})
+	return line
+}
+
+// FastLine asks Claude Code, as id, to turn its fast mode on or off.
+func FastLine(id string, on bool) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+		"request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"fastMode": on}}})
+	return line
 }
 
 // SettingsLine asks Claude Code, as id, which model and effort it goes on with: it answers well also to an effort it does

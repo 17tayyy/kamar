@@ -8,14 +8,18 @@ import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
 import { move } from "~/chat/outbox";
+import { chaptersOf, nextStepOf, stepsOf } from "~/chat/turn";
 import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
+import { FilePanel, useFileOpener, type FileSource } from "~/components/chat/FileCard";
+import { FastToggle, ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
+import { Chapters, NextStepBox, Steps } from "~/components/chat/TurnExtras";
 import { StateDot, stateText } from "~/components/ChatList";
 import { PagePanel, useChatPages, type PageSource } from "~/components/pages/ChatPages";
 import { Button } from "~/components/ui/button";
@@ -85,8 +89,12 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   useState(openedNow);
   const { chat: live, thread, running, read, off, events } = useChat(id);
   const turns = useMemo(() => changedTurns(events), [events]);
-  const [panel, setPanel] = useState<PanelSource | PageSource | null>(null);
+  const steps = useMemo(() => stepsOf(events), [events]);
+  const next = useMemo(() => nextStepOf(events), [events]);
+  const chapters = useMemo(() => chaptersOf(events), [events]);
+  const [panel, setPanel] = useState<PanelSource | PageSource | FileSource | null>(null);
   usePanelOpener(setPanel);
+  useFileOpener(setPanel);
   // A page the agent publishes takes the panel, unless the user reads a diff there.
   const box = useRef<HTMLDivElement>(null);
   const pages = useChatPages(id, box, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
@@ -166,7 +174,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
-  const diffing = !!panel && panel.kind !== "page";
+  const diffing = !!panel && panel.kind !== "page" && panel.kind !== "file";
   const togglePanel = () => setPanel(diffing ? null : { kind: "turn", chat: id, seq: 0 });
   const togglePage = () => setPanel(panel?.kind === "page" || !pages.shown ? null : { kind: "page", id: pages.shown.id });
   return (
@@ -186,8 +194,13 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
               <span className="truncate font-mono text-2xs">{chat.branch}</span>
             </span>
           )}
+          {chapters.length > 0 && (
+            <span className={cn(!chat.branch && "ms-auto")}>
+              <Chapters chapters={chapters} thread={() => bottom.inside.current} />
+            </span>
+          )}
           {pages.shown && (
-            <Button aria-pressed={panel?.kind === "page"} className={cn(!chat.branch && "ms-auto")} onClick={togglePage} size="sm" variant="ghost-muted">
+            <Button aria-pressed={panel?.kind === "page"} className={cn(!chat.branch && !chapters.length && "ms-auto")} onClick={togglePage} size="sm" variant="ghost-muted">
               <FileText />
               {t("pages.title")}
             </Button>
@@ -206,6 +219,8 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
                 <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
               ))}
               {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
+              {steps.length > 0 && (running || steps.some((s) => s.status !== "completed")) && <Steps steps={steps} />}
+              {next && !running && <NextStepBox key={next.key} onSend={closed || chat.lost ? undefined : (text) => send(text, [])} step={next} />}
               {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
             </div>
           </div>
@@ -269,14 +284,20 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
                   // Another agent goes on with the model its session started with: kamar cannot change it yet.
                   <span className="px-2 text-muted-foreground text-xs">{chat.model || agent}</span>
                 ) : (
-                  <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                  <>
+                    <ModePicker mode={chat.permission || ""} onPick={(mode) => void ask("mode", { mode })} />
+                    <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                    {chat.fast && <FastToggle fast={chat.fast} onChange={(on) => void ask("fast", { on })} />}
+                  </>
                 )
               }
             />
           )}
         </div>
       </DropArea>
-      {panel?.kind === "page" ? (
+      {panel?.kind === "file" ? (
+        <FilePanel key={panel.file} onClose={() => setPanel(null)} source={panel} />
+      ) : panel?.kind === "page" ? (
         <PagePanel beside={beside} id={panel.id} key={panel.id} onClose={() => setPanel(null)} />
       ) : (
         panel && (

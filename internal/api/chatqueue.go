@@ -46,6 +46,8 @@ type chatView struct {
 	store.ClaudeChat
 	Branch string             `json:"branch,omitempty"`
 	Queue  []store.QueuedChat `json:"queue,omitempty"`
+	// Fast is how the fast mode of its Claude Code stands, on, off or cooldown, when it runs and has one.
+	Fast string `json:"fast,omitempty"`
 }
 
 func (s *Server) viewChat(c store.ClaudeChat) chatView {
@@ -53,7 +55,11 @@ func (s *Server) viewChat(c store.ClaudeChat) chatView {
 	if err != nil {
 		log.Printf("conversation %s: reading its queue: %v", c.ID, err)
 	}
-	return viewWith(c, q)
+	v := viewWith(c, q)
+	if fast, ok := s.fast.Load(c.ID); ok && c.Running {
+		v.Fast = fast.(string)
+	}
+	return v
 }
 
 func viewWith(c store.ClaudeChat, q []store.QueuedChat) chatView {

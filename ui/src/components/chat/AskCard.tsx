@@ -1,5 +1,6 @@
-import { MessageCircleQuestionMark, ShieldQuestionMark } from "lucide-react";
+import { ListChecks, MessageCircleQuestionMark, ShieldQuestionMark } from "lucide-react";
 import { useState } from "react";
+import { Markdown } from "~/components/chat/Markdown";
 import { Button } from "~/components/ui/button";
 import { askTool, changesOf, questionsOf, subjectOf, toolName, type Ask } from "~/chat/thread";
 import { api } from "~/data/api";
@@ -24,12 +25,12 @@ export function AskCard({ chat, ask, more, agent = "Claude" }: { chat: string; a
       setBusy(false);
     }
   };
-  const Card = ask.tool === askTool ? QuestionCard : PermissionCard;
+  const Card = ask.tool === askTool ? QuestionCard : ask.tool === planTool ? PlanCard : PermissionCard;
   return (
     <section
       aria-label={ask.tool === askTool ? t("ask.title") : t("perm.title", { agent })}
       className="rounded-2xl border border-warning/40 bg-card p-4 shadow-xs/5"
-      data-ask={ask.tool === askTool ? "question" : "permission"}
+      data-ask={ask.tool === askTool ? "question" : ask.tool === planTool ? "plan" : "permission"}
     >
       <Card agent={agent} answer={answer} ask={ask} busy={busy} />
       {failed && (
@@ -39,6 +40,55 @@ export function AskCard({ chat, ask, more, agent = "Claude" }: { chat: string; a
       )}
       {more > 0 && <p className="mt-2 text-muted-foreground text-xs">{t("ask.more", { n: more })}</p>}
     </section>
+  );
+}
+
+// planTool is how Claude Code leaves plan mode: its permission is the approval of the plan it carries.
+const planTool = "ExitPlanMode";
+
+function PlanCard({ ask, busy, answer, agent }: { ask: Ask; busy: boolean; answer: Answer; agent: string }) {
+  const [changing, setChanging] = useState(false);
+  const [changes, setChanges] = useState("");
+  const plan = typeof ask.input.plan === "string" ? ask.input.plan : "";
+  const requestChanges = () => changes.trim() && answer({ decision: "deny", message: changes.trim() });
+  return (
+    <>
+      <p className="flex items-center gap-2 font-medium text-sm">
+        <ListChecks className="size-4 shrink-0 text-muted-foreground" />
+        {t("planCard.title", { agent })}
+      </p>
+      {plan && (
+        <div className="mt-3 max-h-96 overflow-auto rounded-lg bg-muted px-3 py-2 text-sm">
+          <Markdown text={plan} />
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button disabled={busy} onClick={() => answer({ decision: "allow" })}>
+          {t("planCard.approve")}
+        </Button>
+        {!changing && (
+          <Button disabled={busy} onClick={() => setChanging(true)} variant="outline">
+            {t("planCard.change")}
+          </Button>
+        )}
+        {changing && (
+          <>
+            <input
+              aria-label={t("planCard.changes")}
+              autoFocus
+              className={cn(field, "min-w-48")}
+              onChange={(e) => setChanges(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && !busy && requestChanges()}
+              placeholder={t("planCard.changes")}
+              value={changes}
+            />
+            <Button disabled={busy || !changes.trim()} onClick={requestChanges} variant="outline">
+              {t("planCard.change")}
+            </Button>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 

@@ -8,6 +8,7 @@ import { GoOn, Reply } from "~/components/work/GoOn";
 import { PullDecisions } from "~/components/work/PullDecision";
 import { PullIcon, StatusIcon, stateName } from "~/components/work/Status";
 import { Button } from "~/components/ui/button";
+import { FileCard } from "~/components/chat/FileCard";
 import { t, type Key } from "~/i18n";
 import { link, navigate } from "~/router";
 import { pullPath } from "~/work/review";
@@ -31,6 +32,15 @@ export function KamarCard({ card, call, at, live }: { card: Card; call?: string;
       return <ViewCard at={at} call={call} card={card} live={live} />;
     case "visual":
       return <Visual html={card.html} title={card.title} />;
+    case "file":
+      return <FileCard card={card} />;
+    case "chapter":
+      return (
+        <h2 className="mt-4 mb-1 flex scroll-mt-4 items-center gap-3 font-medium text-muted-foreground text-xs" data-chapter={call}>
+          <span className="shrink-0">{card.title}</span>
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+        </h2>
+      );
   }
 }
 
