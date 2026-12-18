@@ -88,7 +88,8 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const [panel, setPanel] = useState<PanelSource | PageSource | null>(null);
   usePanelOpener(setPanel);
   // A page the agent publishes takes the panel, unless the user reads a diff there.
-  const pages = useChatPages(id, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
+  const box = useRef<HTMLDivElement>(null);
+  const pages = useChatPages(id, box, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
   const chat: OpenChat = live || listed;
   const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
@@ -169,7 +170,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const togglePanel = () => setPanel(diffing ? null : { kind: "turn", chat: id, seq: 0 });
   const togglePage = () => setPanel(panel?.kind === "page" || !pages.shown ? null : { kind: "page", id: pages.shown.id });
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div className="@container relative flex min-h-0 min-w-0 flex-1" ref={box}>
       <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
         <header className={cn("flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3", beside && "pe-12")}>
           <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>

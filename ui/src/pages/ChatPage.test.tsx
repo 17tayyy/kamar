@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Loaded } from "~/data/live";
 import { withMentions, type Mention } from "~/chat/mention";
 import type { Chat } from "~/data/types";
@@ -330,11 +330,10 @@ test("the stream closes with the page, and opens again from the latest event aft
 });
 
 test("a page its agent published opens in the conversation's one right panel, which a diff takes in its turn", async () => {
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   published.drawn = [{ ...plan, chat: "drawn" }];
   await show("drawn", list);
   await act(() => new Promise((shown) => setTimeout(shown, 50)));
-  // On a narrow screen the panel would cover the thread: the header opens it.
+  // Where the panel would cover the thread, as jsdom lays nothing out, the header opens it.
   expect(box.querySelector("[data-slot=chat-pages]")).toBeNull();
   const button = [...box.querySelectorAll("header button")].find((b) => b.textContent === t("pages.title")) as HTMLButtonElement;
   await act(async () => button.click());
@@ -348,7 +347,8 @@ test("a page its agent published opens in the conversation's one right panel, wh
   expect(box.querySelector("[data-slot=diff-panel]")).not.toBeNull();
 
   // Where it fits beside the thread, the latest page opens with the conversation.
-  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+  onTestFinished(() => void Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"));
   published.listed = [{ ...plan, chat: "listed" }];
   await show("listed", list);
   await act(() => new Promise((shown) => setTimeout(shown, 50)));

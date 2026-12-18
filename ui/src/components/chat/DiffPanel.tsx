@@ -15,10 +15,14 @@ const matchKamar = ":host, * { --diffs-light-bg: var(--background) !important; -
 
 type Commenting = { path: string; line: number; side: "additions" | "deletions"; code?: string };
 
-// rightPanel is the place of the right panel of a conversation, beside the thread on a wide screen and over it on a
-// narrow one: a diff or a page its agent published takes it, one at a time.
+// rightPanel is the place of the right panel of a conversation, beside the thread when the conversation is wide and
+// over it when it is narrow, on a small screen or beside another conversation: a diff or a page its agent published
+// takes it, one at a time. The conversation's box is the container it measures.
 export const rightPanel =
-  "flex min-h-0 w-[min(46rem,42vw)] shrink-0 flex-col border-l bg-background max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:shadow-lg";
+  "flex min-h-0 w-[min(46rem,42vw)] shrink-0 flex-col border-l bg-background @max-3xl:absolute @max-3xl:inset-y-0 @max-3xl:right-0 @max-3xl:z-20 @max-3xl:w-full @max-3xl:shadow-lg";
+
+// besideThread says a conversation's box has room for its right panel beside the thread, as rightPanel measures it.
+export const besideThread = (box: HTMLElement | null) => (box?.clientWidth || 0) >= 48 * 16;
 
 // DiffPanel is the right panel of a conversation: the diffs of what a turn, the whole conversation, a task or a pull
 // request changed, where a line takes a comment that goes to the conversation as a message. turns are the
