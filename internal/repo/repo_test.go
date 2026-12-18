@@ -247,17 +247,24 @@ func TestTheCommitsBetweenTwoReleases(t *testing.T) {
 	run(t, dir, "git", "tag", "v1")
 	for _, m := range []string{"fix: the header", "feat: dark mode\n\nFor the night."} {
 		run(t, dir, "git", "commit", "--quiet", "--allow-empty", "-m", m)
+		if strings.HasPrefix(m, "fix") {
+			// A tag of a build in between, which is no release.
+			run(t, dir, "git", "tag", "build-abc1234")
+		}
 	}
 	run(t, dir, "git", "tag", "v2")
 	c := Clone{Dir: dir}
 	for _, from := range []string{"v1", ""} {
-		got, err := c.Commits(context.Background(), from, "v2", 50)
+		got, err := c.Commits(context.Background(), from, "v2", "v*", 50)
 		if err != nil || len(got) != 2 || got[0].Subject != "feat: dark mode" || got[0].Body != "For the night." || got[1].Subject != "fix: the header" ||
 			got[0].Author != "t" || got[0].SHA == "" {
 			t.Errorf("from %q: %+v, %v", from, got, err)
 		}
 	}
-	if first, _ := c.Commits(context.Background(), "", "v1", 50); len(first) != 1 || first[0].Subject != "init" {
+	if got, _ := c.Commits(context.Background(), "", "v2", "", 50); len(got) != 1 {
+		t.Errorf("with no pattern, from the tag before whatever it is: %+v", got)
+	}
+	if first, _ := c.Commits(context.Background(), "", "v1", "v*", 50); len(first) != 1 || first[0].Subject != "init" {
 		t.Errorf("the first release: %+v", first)
 	}
 }
