@@ -60,6 +60,14 @@ func writeFingerprint(dir string, m migration) error {
 	return os.WriteFile(filepath.Join(dir, fingerprintsDir, m.name+".sha256"), []byte(fingerprint(m.sql)+"\n"), 0o644)
 }
 
+// misnamed says whether a step's name breaks the rule; a new one cannot take the four digits of the steps of before.
+func misnamed(m migration, isNew bool) bool {
+	if !migrationName.MatchString(m.name) {
+		return true
+	}
+	return isNew && len(strings.SplitN(m.name, "-", 2)[0]) != 12
+}
+
 // unpublished are the steps without a fingerprint.
 func unpublished(steps []migration, published map[string]string) []migration {
 	var out []migration
@@ -95,13 +103,9 @@ func checkPublished(steps []migration, published map[string]string) error {
 			strings.Join(problems, "; "), recordMigrations, fingerprintsDir)
 	}
 	for _, m := range steps {
-		if !migrationName.MatchString(m.name) {
+		_, known := published[m.name]
+		if misnamed(m, !known) {
 			problems = append(problems, fmt.Sprintf("step %s is not named <YYYYMMDDhhmm>-<what>.sql", m.name))
-		}
-	}
-	for _, m := range unpublished(steps, published) {
-		if len(strings.SplitN(m.name, "-", 2)[0]) != 12 {
-			problems = append(problems, fmt.Sprintf("new step %s is not named <YYYYMMDDhhmm>-<what>.sql", m.name))
 		}
 	}
 	if len(problems) > 0 {
@@ -117,15 +121,33 @@ func checkPublished(steps []migration, published map[string]string) error {
 	return nil
 }
 
+// toRecord gives the steps whose fingerprints KAMAR_RECORD_MIGRATIONS may record: only new ones, well named, when every
+// published step is as it was.
+func toRecord(steps []migration, published map[string]string) ([]migration, error) {
+	missing := unpublished(steps, published)
+	rest := slices.DeleteFunc(slices.Clone(steps), func(m migration) bool { return slices.Contains(missing, m) })
+	if err := checkPublished(rest, published); err != nil {
+		return nil, err
+	}
+	for _, m := range missing {
+		if misnamed(m, true) {
+			return nil, fmt.Errorf("new step %s is not named <YYYYMMDDhhmm>-<what>.sql: rename it before recording its fingerprint", m.name)
+		}
+	}
+	return missing, nil
+}
+
 func TestPublishedMigrationsAreNotEdited(t *testing.T) {
 	published, err := readFingerprints(os.DirFS("."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = checkPublished(migrations, published)
-	missing := unpublished(migrations, published)
-	if err != nil && os.Getenv("KAMAR_RECORD_MIGRATIONS") != "" && len(missing) > 0 &&
-		checkPublished(slices.DeleteFunc(slices.Clone(migrations), func(m migration) bool { return slices.Contains(missing, m) }), published) == nil {
+	if err != nil && os.Getenv("KAMAR_RECORD_MIGRATIONS") != "" {
+		missing, err := toRecord(migrations, published)
+		if err != nil {
+			t.Fatal(err)
+		}
 		// Recording only adds the new steps' fingerprints: a published one never changes here.
 		for _, m := range missing {
 			if err := writeFingerprint(".", m); err != nil {
@@ -195,6 +217,34 @@ CREATE INDEX task_messages_task ON task_messages(task, seq);
 	misnamed := append(slices.Clone(before), migration{name: "0019-x", sql: "CREATE TABLE x (a TEXT);"})
 	if err := checkPublished(misnamed, published); err == nil || !strings.Contains(err.Error(), "<YYYYMMDDhhmm>") {
 		t.Fatalf("a new step numbered as those of before: %v", err)
+	}
+}
+
+func TestRecordingTakesOnlyWellNamedNewSteps(t *testing.T) {
+	before := slices.Clone(migrations[:18])
+	published := map[string]string{}
+	for _, m := range before {
+		published[m.name] = fingerprint(m.sql)
+	}
+	fresh := migration{name: "202612181200-create-x", sql: "CREATE TABLE x (a TEXT);"}
+	if got, err := toRecord(append(slices.Clone(before), fresh), published); err != nil || len(got) != 1 || got[0] != fresh {
+		t.Errorf("a well named new step: %v, %v", got, err)
+	}
+	for _, step := range []migration{{name: "0019-create-x", sql: fresh.sql}, {name: "create-x", sql: fresh.sql}, {name: "202612181200_Create", sql: fresh.sql}} {
+		if got, err := toRecord(append(slices.Clone(before), step), published); err == nil || !strings.Contains(err.Error(), "<YYYYMMDDhhmm>") {
+			t.Errorf("new step %s: recorded %v, %v", step.name, got, err)
+		}
+	}
+	// A published step edited after its fingerprint was deleted is a new one by the four digits of before.
+	edited := slices.Clone(before)
+	edited[17].sql += "\nCREATE TABLE y (a TEXT);"
+	delete(published, edited[17].name)
+	if got, err := toRecord(edited, published); err == nil || !strings.Contains(err.Error(), edited[17].name) {
+		t.Errorf("step 18 edited without its fingerprint: recorded %v, %v", got, err)
+	}
+	published[edited[17].name] = fingerprint(before[17].sql)
+	if got, err := toRecord(append(edited, fresh), published); err == nil || !strings.Contains(err.Error(), "changed after it was published") {
+		t.Errorf("a new step beside an edited published one: recorded %v, %v", got, err)
 	}
 }
 
