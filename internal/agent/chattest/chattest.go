@@ -25,6 +25,7 @@ import (
 const script = `#!/bin/sh
 dir="$(dirname "$0")"
 { for a in "$@"; do printf '%s\n' "$a"; done; echo ---; } >> "$dir/args"
+env | grep '^CLAUDE_CODE_' | sort > "$dir/env"
 echo $$ >> "$dir/pids"
 pwd > "$dir/pwd"
 session=s-new

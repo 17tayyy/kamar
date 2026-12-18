@@ -84,6 +84,8 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1")
 	// kamar mcp, under it, knows the conversation hears of its tasks from kamar itself.
 	cmd.Env = append(cmd.Env, InChat+"=1")
+	// Without it, Claude Code under -p has no list of tasks (TaskCreate, TaskUpdate), which the app shows as the turn's steps.
+	cmd.Env = append(cmd.Env, "CLAUDE_CODE_ENABLE_TODO_TOOLS=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

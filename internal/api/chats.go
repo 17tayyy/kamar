@@ -377,9 +377,8 @@ func (s *Server) chatLine(id string, line []byte) {
 		}
 	}
 	if r.Fast != "" {
-		if was, _ := s.fast.Swap(id, r.Fast); was != r.Fast {
-			s.chatChanged(id)
-		}
+		// The apps hear of it with the turn's start or end, which come in the same lines.
+		s.fast.Store(id, r.Fast)
 	}
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
