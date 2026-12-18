@@ -209,7 +209,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
-	s.readOnly = append(s.readOnly, ClaudeProject(r.ConfigDir, s.Dir))
+	s.readOnly = append(s.readOnly, ClaudeReadable(r.ConfigDir, s.Dir)...)
 	s, removeSettings, err := s.withReadDenied()
 	if err != nil {
 		return Result{}, err
@@ -558,6 +558,27 @@ func DependencyCaches() []string {
 // says, keeps the sessions of a run in dir: an output too long to show goes in a file there, which the agent reads
 // with Read. It holds only the sessions run in dir, the task's own, and none of the configuration's credentials.
 func ClaudeProject(configDir, dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return filepath.Join(claudeConfig(configDir), "projects", notAlphanumeric.ReplaceAllString(dir, "-"))
+}
+
+// ClaudeReadable are the folders of Claude Code's configuration that a run in dir reads as a session does: its
+// project, see ClaudeProject, and the skills and plugins whose files a skill has it read, of those that are there.
+// The rest, the login with it, stays denied.
+func ClaudeReadable(configDir, dir string) []string {
+	out := []string{ClaudeProject(configDir, dir)}
+	for _, d := range []string{"skills", "plugins"} {
+		if p := filepath.Join(claudeConfig(configDir), d); isDir(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// claudeConfig is the folder of Claude Code's configuration: configDir, or else where its environment says.
+func claudeConfig(configDir string) string {
 	if configDir == "" {
 		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
 	}
@@ -565,10 +586,15 @@ func ClaudeProject(configDir, dir string) string {
 		home, _ := os.UserHomeDir()
 		configDir = filepath.Join(home, ".claude")
 	}
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
+	if abs, err := filepath.Abs(configDir); err == nil {
+		configDir = abs
 	}
-	return filepath.Join(configDir, "projects", notAlphanumeric.ReplaceAllString(dir, "-"))
+	return configDir
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)

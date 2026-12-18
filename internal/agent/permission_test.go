@@ -317,8 +317,9 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 		}
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	for _, d := range []string{filepath.Join(home, ".claude", "projects", "-elsewhere"), filepath.Join(home, ".claude", "projects",
-		strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))} {
+	for _, d := range []string{filepath.Join(home, ".claude", "skills", "s"), filepath.Join(home, ".claude", "plugins"),
+		filepath.Join(home, ".claude", "projects", "-elsewhere"), filepath.Join(home, ".claude", "projects",
+			strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -380,6 +381,13 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 	for _, want := range []string{"Read(/" + filepath.Join(home, ".claude", ".credentials.json") + ")", "Read(/" + filepath.Join(home, ".claude", "projects", "-elsewhere") + "/**)"} {
 		if !slices.Contains(settings.Permissions.Deny, want) {
 			t.Errorf("the settings do not deny %s", want)
+		}
+	}
+	// The user's skills and plugins, whose files a skill has the agent read, stay readable too.
+	for _, d := range []string{"skills", "plugins"} {
+		rule := "Read(/" + filepath.Join(home, ".claude", d) + "/**)"
+		if got := args[slices.Index(args, "--allowedTools")+1]; !strings.Contains(got, rule) || slices.Contains(settings.Permissions.Deny, rule) {
+			t.Errorf("%s is not readable: --allowedTools = %q", d, got)
 		}
 	}
 

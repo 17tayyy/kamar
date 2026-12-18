@@ -35,10 +35,13 @@ func flag(args []string, name string) string {
 }
 
 // taskFileRules are the rules a task's agent of its first round gets for its file tools: Read and Edit in its worktree
-// and its evidence folder, with Read in its project in Claude Code's folder and in the dependency caches too.
+// and its evidence folder, with Read in what it reads of Claude Code's folder and in the dependency caches too.
 func taskFileRules(f Factory, r Report) string {
 	evidence := filepath.Join(f.Data, "evidence", r.ID, "1")
-	read := "Read(/" + r.Worktree.Dir + "/**),Read(/" + evidence + "/**),Read(/" + agent.ClaudeProject("", r.Worktree.Dir) + "/**)"
+	read := "Read(/" + r.Worktree.Dir + "/**),Read(/" + evidence + "/**)"
+	for _, c := range agent.ClaudeReadable("", r.Worktree.Dir) {
+		read += ",Read(/" + c + "/**)"
+	}
 	for _, c := range agent.DependencyCaches() {
 		read += ",Read(/" + c + "/**)"
 	}
