@@ -191,8 +191,10 @@ var tools = []tool{
 		Title: "Queue a task",
 		Description: "Queue work for kamar's agents on one of its repositories, with that repository's gates; kamar " +
 			"serve takes it when an agent is free. Write the task as you would for a developer who knows the code but " +
-			"not the conversation: what to change, why, and how to tell it is done. Only when the user asked for this " +
-			"work: each task runs agents on their Claude plan.",
+			"not the conversation: what to change, why, and how to tell it is done. Before adding it, ask the user the " +
+			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
+			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
+			"its agent follows. Only when the user asked for this work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),

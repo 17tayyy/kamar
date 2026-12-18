@@ -50,6 +50,12 @@ Delegate only work that is ready for an agent. A task is ready when it says:
 Nothing it leaves open is a choice the user would want to make: how something should behave, which of two designs,
 what is in scope. What an agent finds by reading the code, such as which files to touch, need not be in it.
 
+Decide at the start: before you add a task, find the decisions of product and design its agent would otherwise take
+alone (how something behaves, what it says, how it looks) and ask the user each one, as one question with 2 to 4
+options, the recommended one first. Put what they answer in the task's **Decided** section, which its agent follows,
+so the work comes out as they want at once and nothing about it waits for them later. Technical choices stay the
+agent's.
+
 When the user wants to choose what to do, list the open issues without a task, weigh which are ready and worth it,
 and propose a few, each with a line on why and what is still open in it. Kamar runs as many at once as the computer
 that takes them has slots, and their end-to-end trials one at a time.

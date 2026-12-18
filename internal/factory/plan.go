@@ -115,12 +115,12 @@ Give one verdict:
   - out: what stays out of the task: what is near it and the issue does not ask for.
   - decided: what the issue, its comments or the user's answers already decide, for the agent not to reopen it.
   Add no scope the issue does not ask for. Cite only paths that exist at {{base}}; a new file goes as new, in a folder that exists.
-- decision: it needs a decision of the user's that the issue, its comments, the code and the brain do not settle, with consequences the user would want to choose. Ask it in questions.
+- decision: it needs a decision of the user's that the issue, its comments, the code and the brain do not settle, with consequences the user would want to choose; or a decision of product or design the agent would otherwise take alone, such as how something behaves, what it says or how it looks. Ask it in questions, before the agent starts, so the task comes out as the user wants at once.
 - contradiction: the issue asks for things that cannot all hold. Ask in questions which way it goes.
 - done: the code at {{base}} already does what the issue asks. Say where in done_in, with the files and, when you can, the commit, and ask in questions what the user wants done with it.
-Choose ready for anything smaller, making the most reasonable choice and putting it under decided.
+Choose ready for anything smaller, such as a technical choice, making the most reasonable choice and putting it under decided.
 
-Each question: short, clear to someone who has not read the issue in a while, with the options you see and the one you would pick. Ask only what blocks: at most four.
+Each question: one decision, short, clear to someone who has not read the issue in a while, with 2 to 4 options, the one you would pick first and marked recommended. Ask only what blocks or what the agent would decide alone on product or design: at most four.
 
 Plain words and short sentences. Name code, files and functions in backticks.{{language}} Give it as the structured answer, with empty fields for what your verdict does not use.
 `
