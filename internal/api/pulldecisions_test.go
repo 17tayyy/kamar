@@ -616,3 +616,40 @@ func TestKamarAsksWhenTheModeSaysSo(t *testing.T) {
 		t.Errorf("decisions that wait for the user once kamar decides = %s", body)
 	}
 }
+
+func TestKamarChangesWhatGoesAgainstTwoNotesInOneRound(t *testing.T) {
+	k, _ := decisionsKit(t)
+	second := strings.NewReplacer("greetings-in-lowercase", "greetings-without-exclamations",
+		"Greetings are written in lowercase, as the rest of the product's texts", "Greetings end without exclamation marks").Replace(lowercaseNote)
+	if _, err := k.s.Store.PutBrain("projects/web/greetings-without-exclamations.md", []byte(second), "", "test", "push"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "Shouts the greeting.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+		{What: "The greeting ends with three exclamation marks.", Instead: "no exclamation mark", Kind: "design", Files: []string{"greet.sh"}, Against: "greetings-without-exclamations"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "Change it to: no exclamation mark") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if _, body := k.do("GET", "/api/decisions", ""); strings.TrimSpace(body) != "[]" {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	for _, q := range pq.Questions {
+		if q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerChange || q.Answer.Task != task.ID || q.Answer.Cites == "" {
+			t.Errorf("%q was answered %+v", q.Decision.What, q.Answer)
+		}
+	}
+}

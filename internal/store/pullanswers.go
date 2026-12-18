@@ -31,8 +31,10 @@ type PullAnswer struct {
 	Posted   time.Time `json:"posted,omitzero"`
 	Dropped  bool      `json:"dropped,omitempty"`
 	// ByKamar says kamar answered it alone with the recommended option, and the user may still change it.
-	ByKamar bool      `json:"by_kamar,omitempty"`
-	At      time.Time `json:"at"`
+	ByKamar bool `json:"by_kamar,omitempty"`
+	// Cites is the decision note of the brain the question cited when it was answered, if any.
+	Cites string    `json:"cites,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // Drafted says whether the answer has a review comment that waits for the user's OK to go to GitHub.
@@ -48,13 +50,13 @@ func (s *Store) AnswerPull(a PullAnswer) error {
 		a.At = time.Now()
 	}
 	a.At = a.At.UTC().Truncate(time.Second)
-	res, err := s.db.Exec(`INSERT INTO pull_answers (repo, number, id, what, instead, kind, choice, note, proposal, task, draft, by_kamar, at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	res, err := s.db.Exec(`INSERT INTO pull_answers (repo, number, id, what, instead, kind, choice, note, proposal, task, draft, by_kamar, cites, at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (repo, number, id) DO UPDATE SET what = excluded.what, instead = excluded.instead, kind = excluded.kind,
 			choice = excluded.choice, note = excluded.note,
-			proposal = excluded.proposal, task = excluded.task, draft = excluded.draft, by_kamar = excluded.by_kamar, at = excluded.at
+			proposal = excluded.proposal, task = excluded.task, draft = excluded.draft, by_kamar = excluded.by_kamar, cites = excluded.cites, at = excluded.at
 		WHERE pull_answers.choice = ? OR (pull_answers.by_kamar = 1 AND excluded.by_kamar = 0)`,
-		a.Repo, a.Number, a.ID, a.What, a.Instead, a.Kind, a.Choice, a.Note, a.Proposal, a.Task, a.Draft, a.ByKamar, stamp(a.At), AnswerTalk)
+		a.Repo, a.Number, a.ID, a.What, a.Instead, a.Kind, a.Choice, a.Note, a.Proposal, a.Task, a.Draft, a.ByKamar, a.Cites, stamp(a.At), AnswerTalk)
 	return affected(res, err, fmt.Errorf("the decision %s of %s#%d is %w", a.ID, a.Repo, a.Number, ErrAnswered))
 }
 
@@ -81,7 +83,7 @@ func (s *Store) DropDraft(repo string, number int, id string) error {
 // PullAnswers are the answers to the decisions of a pull request, or of every pull request when number is 0, by the
 // pull request as "owner/name#n" and the decision's id.
 func (s *Store) PullAnswers(repo string, number int) (map[string]map[string]PullAnswer, error) {
-	rows, err := s.db.Query(`SELECT repo, number, id, what, instead, kind, choice, note, proposal, task, draft, posted, dropped, by_kamar, at FROM pull_answers
+	rows, err := s.db.Query(`SELECT repo, number, id, what, instead, kind, choice, note, proposal, task, draft, posted, dropped, by_kamar, cites, at FROM pull_answers
 		WHERE (? = '' OR repo = ?) AND (? = 0 OR number = ?)`, repo, repo, number, number)
 	if err != nil {
 		return nil, err
@@ -91,7 +93,7 @@ func (s *Store) PullAnswers(repo string, number int) (map[string]map[string]Pull
 	for rows.Next() {
 		var a PullAnswer
 		var posted, at string
-		if err := rows.Scan(&a.Repo, &a.Number, &a.ID, &a.What, &a.Instead, &a.Kind, &a.Choice, &a.Note, &a.Proposal, &a.Task, &a.Draft, &posted, &a.Dropped, &a.ByKamar, &at); err != nil {
+		if err := rows.Scan(&a.Repo, &a.Number, &a.ID, &a.What, &a.Instead, &a.Kind, &a.Choice, &a.Note, &a.Proposal, &a.Task, &a.Draft, &posted, &a.Dropped, &a.ByKamar, &a.Cites, &at); err != nil {
 			return nil, err
 		}
 		a.Posted, a.At = parse(posted), parse(at)
