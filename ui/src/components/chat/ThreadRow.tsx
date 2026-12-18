@@ -235,7 +235,7 @@ function TurnChanges({ chat, changed }: { chat: string; changed: Changed }) {
       <span className="flex items-center gap-2 px-3 py-2">
         <FileDiff className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="font-medium">{changed.unread && !changed.files.length ? t("chat.changesUnread") : tn("chat.filesChanged", changed.files.length + changed.more)}</span>
-        {changed.files.length > 0 && <Lines add={sum("additions")} del={sum("deletions")} />}
+        {changed.files.length > 0 && <Lines add={sum("additions")} className="" del={sum("deletions")} />}
         <span className="ms-auto text-muted-foreground">{t("chat.seeChanges")}</span>
       </span>
       {shown.length > 0 && (
@@ -255,9 +255,9 @@ function TurnChanges({ chat, changed }: { chat: string; changed: Changed }) {
   );
 }
 
-function Lines({ add, del }: { add: number; del: number }) {
+function Lines({ add, del, className = "ms-auto" }: { add: number; del: number; className?: string }) {
   return (
-    <span className="ms-auto shrink-0 tabular-nums">
+    <span className={cn("shrink-0 tabular-nums", className)}>
       <span className="text-success-foreground">+{add}</span> <span className="text-destructive-foreground">−{del}</span>
     </span>
   );
