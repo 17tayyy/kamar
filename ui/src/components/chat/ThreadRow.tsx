@@ -1,5 +1,6 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import {
+  FileDiff,
   Brain,
   ChevronRight,
   FilePen,
@@ -18,11 +19,12 @@ import { memo, useState, type ReactNode } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { sizeText } from "~/chat/files";
 import { mentionName, mentionRef, splitMentions } from "~/chat/mention";
-import { answerText, askTool, changesOf, folded, questionsOf, subjectOf, toolName, type Item, type Row, type Work } from "~/chat/thread";
+import { answerText, askTool, changesOf, folded, questionsOf, subjectOf, toolName, type Changed, type Item, type Row, type Work } from "~/chat/thread";
 import type { ChatFile } from "~/chat/types";
-import { t } from "~/i18n";
+import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { openPanel } from "./DiffPanel";
 import { CopyButton, Markdown } from "./Markdown";
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
@@ -178,7 +180,7 @@ function Piece({ item }: { item: Item | Work }) {
   }
 }
 
-function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: boolean }) {
+function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "turn" }>; waits: boolean }) {
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
   const idle = row.running && !waits && !(last && "live" in last) && !(last?.type === "tool" && last.open);
@@ -206,6 +208,7 @@ function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: bool
       {row.stop && !["failed", "end_turn", "cancelled"].includes(row.stop) && (
         <p className="my-2 text-warning-foreground text-xs">{t(row.stop === "refusal" ? "chat.refused" : "chat.cut")}</p>
       )}
+      {row.changed && <TurnChanges chat={chat} changed={row.changed} />}
       {!row.running && (facts.length > 0 || said) && (
         <footer className="flex h-6 items-center gap-1 text-2xs text-muted-foreground tabular-nums">
           <span data-slot="cost">{facts.join(" · ")}</span>
@@ -213,6 +216,50 @@ function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: bool
         </footer>
       )}
     </article>
+  );
+}
+
+// TurnChanges are the files a turn changed, at its end, which open the turn's diffs in the panel beside the thread.
+function TurnChanges({ chat, changed }: { chat: string; changed: Changed }) {
+  const shown = changed.files.slice(0, 6);
+  const more = changed.files.length - shown.length + changed.more;
+  const sum = (k: "additions" | "deletions") => changed.files.reduce((n, f) => n + f[k], 0);
+  return (
+    <button
+      className="my-2 block w-full overflow-hidden rounded-lg border bg-card text-left text-xs hover:bg-accent/40"
+      data-seq={changed.seq}
+      data-slot="turn-changes"
+      onClick={() => openPanel({ kind: "turn", chat, seq: changed.seq })}
+      type="button"
+    >
+      <span className="flex items-center gap-2 px-3 py-2">
+        <FileDiff className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="font-medium">{changed.unread && !changed.files.length ? t("chat.changesUnread") : tn("chat.filesChanged", changed.files.length + changed.more)}</span>
+        {changed.files.length > 0 && <Lines add={sum("additions")} del={sum("deletions")} />}
+        <span className="ms-auto text-muted-foreground">{t("chat.seeChanges")}</span>
+      </span>
+      {shown.length > 0 && (
+        <span className="block border-t px-3 py-1.5">
+          {shown.map((f) => (
+            <span className="flex items-center gap-2 py-0.5" key={f.path}>
+              <span className="min-w-0 truncate font-mono text-2xs" title={f.path}>
+                {f.path}
+              </span>
+              <Lines add={f.additions} del={f.deletions} />
+            </span>
+          ))}
+          {more > 0 && <span className="block py-0.5 text-muted-foreground">{t("chat.moreFiles", { n: more })}</span>}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Lines({ add, del }: { add: number; del: number }) {
+  return (
+    <span className="ms-auto shrink-0 tabular-nums">
+      <span className="text-success-foreground">+{add}</span> <span className="text-destructive-foreground">−{del}</span>
+    </span>
   );
 }
 
@@ -278,7 +325,7 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
 // as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
   function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
-    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn row={row} waits={waits} />;
+    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn chat={chat} row={row} waits={waits} />;
   },
   (a, b) => a.chat === b.chat && a.waits === b.waits && same(a.row, b.row),
 );
@@ -286,7 +333,15 @@ export const ThreadRow = memo(
 function same(a: Row, b: Row): boolean {
   if (a.key !== b.key) return false;
   if (a.type === "user" || b.type === "user") return a.type === b.type;
-  return !a.running && !b.running && a.stop === b.stop && a.cost === b.cost && a.items.length === b.items.length && a.items.every((item, i) => sameEnd(item, b.items[i]));
+  return (
+    !a.running &&
+    !b.running &&
+    a.stop === b.stop &&
+    a.cost === b.cost &&
+    a.changed?.seq === b.changed?.seq &&
+    a.items.length === b.items.length &&
+    a.items.every((item, i) => sameEnd(item, b.items[i]))
+  );
 }
 
 function sameEnd(a: Item, b: Item): boolean {
