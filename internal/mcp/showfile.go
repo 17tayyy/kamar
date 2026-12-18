@@ -50,6 +50,8 @@ type fileArgs struct {
 	Title string `json:"title,omitempty"`
 	// Data is the file's bytes, which kamar mcp reads on the agent's computer when kamar's server is another.
 	Data []byte `json:"data,omitempty"`
+	// Unread is why kamar mcp could not read the file there, for the server to tell the agent.
+	Unread string `json:"unread,omitempty"`
 }
 
 func readShown(path string) ([]byte, error) {
@@ -71,7 +73,7 @@ func readShown(path string) ([]byte, error) {
 }
 
 // WithFile has a call to show_file carry the file it names, read on this computer, for a kamar's server that runs on
-// another; any other line goes as it came, as does a call whose file cannot be read, which the server says why of.
+// another, or why it could not be read, which the server tells the agent; any other line goes as it came.
 func WithFile(line []byte) []byte {
 	var msg message
 	var p params
@@ -82,16 +84,17 @@ func WithFile(line []byte) []byte {
 	if json.Unmarshal(p.Arguments, &a) != nil || len(a.Data) > 0 {
 		return line
 	}
-	data, err := readShown(a.Path)
-	if err != nil {
-		return line
-	}
+	data, err := readShown(strings.TrimSpace(a.Path))
 	var whole map[string]json.RawMessage
 	var ps map[string]json.RawMessage
 	if json.Unmarshal(line, &whole) != nil || json.Unmarshal(whole["params"], &ps) != nil {
 		return line
 	}
-	a.Data = data
+	if err != nil {
+		a.Unread = err.Error()
+	} else {
+		a.Data = data
+	}
 	ps["arguments"], _ = json.Marshal(a)
 	whole["params"], _ = json.Marshal(ps)
 	out, err := json.Marshal(whole)
@@ -118,7 +121,10 @@ func showFile(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	if len(data) == 0 {
 		// A call from another computer names a path of that computer: this one's file of the same path is another, and
 		// may be one of kamar's own.
-		if machine, _ := ctx.Value(machineKey{}).(string); machine != "" {
+		if machine, _ := ctx.Value(machineKey{}).(string); machine != "" && a.Unread != "" {
+			return nil, fmt.Errorf("on %s: %s", machine, a.Unread)
+		} else if machine != "" {
+			// A kamar mcp from before sends no reason.
 			return nil, fmt.Errorf("%s could not be read on %s, or takes more than %d MB there", a.Path, machine, maxShownFile>>20)
 		}
 		var err error

@@ -54,6 +54,10 @@ func TestShowFileKeepsTheFileWithTheConversation(t *testing.T) {
 	if got, err := showFile(remote, s, json.RawMessage(`{"path":"`+made+`"}`)); err == nil || !strings.Contains(err.Error(), "laptop") {
 		t.Errorf("show_file from another computer without the file = %v, %v", got, err)
 	}
+	// It tells the agent why that computer could not read it, as its kamar mcp said.
+	if _, err := showFile(remote, s, json.RawMessage(`{"path":"`+made+`","unread":"`+made+` is empty"}`)); err == nil || err.Error() != "on laptop: "+made+" is empty" {
+		t.Errorf("show_file from another computer that could not read the file = %v", err)
+	}
 	if got, err := showFile(remote, s, json.RawMessage(`{"path":"/far/away/chart.html","data":"PHA+ZmFyPC9wPg=="}`)); err != nil || got.(ShownFile).Size != 10 {
 		t.Errorf("show_file from another computer with the file = %v, %v", got, err)
 	}
@@ -74,6 +78,22 @@ func TestWithFileCarriesTheFileToAnotherComputer(t *testing.T) {
 	}
 	if err := json.Unmarshal(got, &msg); err != nil || msg.ID != 3 || msg.Params.Arguments.Path != made || !bytes.HasPrefix(msg.Params.Arguments.Data, []byte("\x89PNG")) {
 		t.Errorf("WithFile = %s (%v)", got, err)
+	}
+	// A file it cannot read goes with why, for the server to tell the agent what to put right.
+	empty := filepath.Join(t.TempDir(), "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for path, why := range map[string]string{"shot.png": "give the file's absolute path", empty: empty + " is empty", "/no/such/file": "reading /no/such/file"} {
+		line := []byte(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"show_file","arguments":{"path":"` + path + `"}}}`)
+		var sent struct {
+			Params struct {
+				Arguments fileArgs `json:"arguments"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal(WithFile(line), &sent); err != nil || len(sent.Params.Arguments.Data) > 0 || !strings.HasPrefix(sent.Params.Arguments.Unread, why) {
+			t.Errorf("WithFile of %s = %+v (%v), want it unread as %q", path, sent.Params.Arguments, err, why)
+		}
 	}
 	other := []byte(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"status","arguments":{}}}`)
 	if got := WithFile(other); !bytes.Equal(got, other) {
