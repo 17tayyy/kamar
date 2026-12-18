@@ -164,7 +164,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const waits = thread.asks.length > 0;
   const togglePanel = () => setPanel(panel ? null : { kind: "turn", chat: id, seq: 0 });
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1">
       <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
         <header className={cn("flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3", beside && "pe-12")}>
           <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
