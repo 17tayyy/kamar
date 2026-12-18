@@ -1,0 +1,2 @@
+
+ALTER TABLE messages ADD COLUMN tools TEXT NOT NULL DEFAULT '';

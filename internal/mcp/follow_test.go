@@ -65,11 +65,11 @@ func TestATaskIsFollowedByTheSessionThatQueuesIt(t *testing.T) {
 		t.Errorf("a server for one session: %v", got)
 	}
 	s.Session = ""
-	callOK(t, s, "add_task", `{"repo":"api","task":"Add a metric"}`, &added)
+	asOK(t, s, "", "add_task", `{"repo":"api","task":"Add a metric"}`, &added)
 	if got, _ := s.Store.Followers(added.ID); len(got) != 0 {
-		t.Errorf("a task queued outside Claude Code is followed by %v", got)
+		t.Errorf("a task queued outside any session is followed by %v", got)
 	}
-	if text, failed := call(t, s, "follow", `{"all":true}`); !failed || !strings.Contains(text, "not a Claude Code session") {
+	if text, failed := as(t, s, "", "follow", `{"all":true}`); !failed || !strings.Contains(text, "names no session") {
 		t.Errorf("following outside a session = %q", text)
 	}
 }
@@ -176,5 +176,28 @@ func TestAShortTaskSaysOnlyWhereItStands(t *testing.T) {
 	callOK(t, s, "get_task", fmt.Sprintf(`{"id":%q,"short":true}`, ids0["done"]), &line)
 	if line.PR == "" || line.Review == nil || !line.Review.Approved {
 		t.Errorf("a done task in short = %+v", line)
+	}
+}
+
+func TestATaskIsOfTheConversationWhoseAgentMakesIt(t *testing.T) {
+	s, _ := world(t)
+	c, err := s.Store.AddChat(store.ClaudeChat{Title: "the pager"})
+	if err == nil {
+		err = s.Store.SetChatSession(c.ID, "session-a", "")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for session, want := range map[string]string{"session-a": c.ID, "session-b": "", "": ""} {
+		var added struct{ ID string }
+		asOK(t, s, session, "add_task", `{"repo":"api","task":"Add a pager"}`, &added)
+		if got, err := s.Store.Get(added.ID); err != nil || got.Chat != want {
+			t.Errorf("the task of the session %q is of the conversation %q, %v; want %q", session, got.Chat, err, want)
+		}
+	}
+	var lines []taskLine
+	asOK(t, s, "", "list_tasks", `{"chat":"`+c.ID+`"}`, &lines)
+	if len(lines) != 1 || lines[0].Chat != c.ID {
+		t.Errorf("its tasks = %+v", lines)
 	}
 }

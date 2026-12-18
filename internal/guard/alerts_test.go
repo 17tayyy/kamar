@@ -20,6 +20,7 @@ import (
 type countedTracker struct {
 	mu      sync.Mutex
 	queries []string
+	recent  []string
 	answer  func(w http.ResponseWriter, r *http.Request)
 }
 
@@ -30,6 +31,14 @@ func (c *countedTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// kamar reads a new error whole too; only its asking for the list counts here.
 		c.mu.Unlock()
 		http.NotFound(w, r)
+		return
+	}
+	if q.Get("sort") != byFirstSeen {
+		// Nor its asking for the errors last seen latest, which follows each, with the same search.
+		c.recent = append(c.recent, q.Get("query"))
+		answer := c.answer
+		c.mu.Unlock()
+		answer(w, r)
 		return
 	}
 	if q.Has("query") {
@@ -90,7 +99,7 @@ func TestAGuardThatKeepsFailingRaisesAnAlertAndStopsTrying(t *testing.T) {
 	if err != nil || a == nil {
 		t.Fatalf("no alert after three failures over an hour: %v", err)
 	}
-	if a.Kind != store.AlertGuard || a.Ref != g.ID || a.Name != "New error" || a.Fix != FixToken || a.Times != 3 ||
+	if a.Kind != store.AlertGuard || a.Ref != g.ID || a.Name != "New error" || a.Source != "/src/r" || a.Fix != FixToken || a.Times != 3 ||
 		!strings.Contains(a.Why, "does not take the token in ERRORS_TOKEN") || a.Since.After(a.At) || a.At.Sub(a.Since) != time.Hour {
 		t.Fatalf("alert = %+v", a)
 	}
@@ -216,6 +225,9 @@ func TestATrackerOfNoKindThatIsNotSentryIsAskedWithNoSearch(t *testing.T) {
 	w.pass(10 * time.Minute)
 	if got := tr.asked(); len(got) != 3 || got[2] != "(none)" {
 		t.Fatalf("asked %v, want no search from then on", got)
+	}
+	if got := tr.recent; len(got) != 2 || got[0] != "" || got[1] != "" {
+		t.Fatalf("asked for the errors last seen latest with %v, want no search each time", got)
 	}
 }
 

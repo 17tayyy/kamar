@@ -36,11 +36,16 @@ type happening struct {
 	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
 	Waits int
 	Lines []string
-	// Guard and Outcome are, for a guard that went off, its kind and what it did.
+	// Guard and Outcome are, for a guard that went off, its kind and what it did; Cause, for an errors guard, what set
+	// it off.
 	Guard   string
 	Outcome string
+	Cause   string
 	// release is, in a notice of a repository's next release, the release in short; Subject says why it tells.
 	release *releaseNotice
+	// Task and Pull are the id of the task it is about and its pull request, for the channels outside the apps.
+	Task string
+	Pull string
 }
 
 // Kinds of happening.
@@ -126,6 +131,10 @@ var noticeTitles = map[string]map[string]string{
 		hGuard + ":errors": "New error · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
 		hGuard + ":flaky": "Green when run again", hGuard + ":task": "Kamar made the task to fix it", hGuard + ":ask": "Its task waits for your OK in the Inbox",
 		hGuard + ":capped": "No task: it made as many as it makes a day", hGuard + ":by": "by %s",
+		hGuard + ":errors:regression": "An error came back · %s", hGuard + ":errors:burst": "An error bursts · %s",
+		hGuard + ":waiting": "It waits for the cap: kamar investigates it once the cap allows",
+		hGuard + ":added":   "Added to the investigation of its incident",
+		"task":              "task %s",
 	},
 	"es": {
 		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
@@ -142,6 +151,10 @@ var noticeTitles = map[string]map[string]string{
 		hGuard + ":errors": "Error nuevo · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
 		hGuard + ":flaky": "Verde al relanzar", hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":ask": "Su tarea espera tu OK en la Bandeja",
 		hGuard + ":capped": "Sin tarea: ya creó las de hoy", hGuard + ":by": "de %s",
+		hGuard + ":errors:regression": "Ha vuelto un error · %s", hGuard + ":errors:burst": "Se ha disparado un error · %s",
+		hGuard + ":waiting": "Espera al tope: kamar lo investiga cuando el tope lo permita",
+		hGuard + ":added":   "Añadido a la investigación de su incidente",
+		"task":              "trabajo %s",
 	},
 }
 
@@ -221,6 +234,8 @@ type news struct {
 	started time.Time
 	told    map[string]time.Time
 	looking map[string]time.Time
+	// out are the webhooks still on their way.
+	out sync.WaitGroup
 }
 
 // newsWindow is how far back kamar looks for news each time: long enough for a task's pull request to open after it
@@ -256,7 +271,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 	}
 	for _, t := range demoted {
 		// Recommended carries how the task it went after ended, which the notice says in the device's language.
-		found = append(found, happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID,
+		found = append(found, happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Task: t.ID,
 			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: t.Demoted.After, Recommended: string(t.Demoted.State)})
 	}
 	asking, err := s.Store.Asking()
@@ -275,7 +290,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
 			name = sc.Name
 		}
-		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits",
+		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits", Task: t.ID,
 			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: name})
 	}
 	fired, err := s.Store.GuardRunsSince(since)
@@ -292,7 +307,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 		log.Printf("notifications: %v", err)
 	}
 	for _, p := range props {
-		if p.State == store.Pending {
+		if p.State == store.Pending && s.waitsForUser(p) {
 			found = append(found, proposalNews(p))
 		}
 	}
@@ -317,13 +332,17 @@ func (s *Server) lookForNews(ctx context.Context) {
 	for _, h := range fresh {
 		s.tell(ctx, h)
 	}
+	// Waking a conversation may start its agent, which the notifications do not wait for.
+	for _, h := range fresh {
+		s.wakeChats(ctx, h)
+	}
 }
 
 // taskNews is what to tell about a task that finished, if anything: not a task the user stopped, nor one whose pull
 // request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
 	h := happening{Key: "task:" + t.ID + "@" + t.Finished.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
-		Subject: firstLine(t.Text, 120)}
+		Subject: firstLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
 	switch t.State {
 	case store.Waiting:
 		h.Kind = hWaiting
@@ -392,6 +411,7 @@ func (s *Server) tell(ctx context.Context, h happening) {
 	if !want.Wants(h.group()) {
 		return
 	}
+	s.tellChannels(ctx, h, want)
 	looking := s.someoneLooking()
 	s.Hub.Publish(Event{Type: "notify", Data: told{h, looking}})
 	if looking || s.PushKeys == nil {
@@ -627,11 +647,11 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 		return happening{}, false
 	}
 	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/?view=notices", Repo: r.Repo, Subject: r.Subject, Detail: r.Detail,
-		Guard: g.Kind, Outcome: r.Outcome, Recommended: r.Who}
+		Guard: g.Kind, Outcome: r.Outcome, Cause: r.Cause, Recommended: r.Who}
 	switch {
 	case r.Task != "":
-		h.URL = "/tasks/" + r.Task
-		if g.Start == store.Ask {
+		h.URL, h.Task = "/tasks/"+r.Task, r.Task
+		if g.Start == store.Ask && r.Outcome != store.GuardAdded {
 			h.Outcome = guardAsk
 		}
 	case g.Kind == store.GuardStale:
@@ -645,6 +665,9 @@ func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 // guardNotice is the title and body of a guard that went off, in the words of t.
 func (h happening) guardNotice(t map[string]string) (string, string) {
 	title := t[hGuard+":"+h.Guard+":"+h.Outcome]
+	if title == "" && h.Cause != "" {
+		title = t[hGuard+":"+h.Guard+":"+h.Cause]
+	}
 	if title == "" {
 		title = t[hGuard+":"+h.Guard]
 	}

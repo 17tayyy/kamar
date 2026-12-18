@@ -231,6 +231,11 @@ verified: 2026-10-27
 - `visibility: local`: the note stays on this machine, for what the user wants kept off the
   server: it never goes to kamar's server, and a sync never overwrites it, nor does it get a
   line in `MEMORY.md`.
+- `audience: sessions`: a preference in `me/` that only serves the user's sessions, such as
+  how to talk to the user, write their posts or messages, or read their dictation, and not
+  an agent that works a task: kamar leaves it out of the notes it gives each task, and the
+  sessions get it as they get any other (the index, the session start, the search). Leave
+  it out of a preference about how work and code are done.
 - `verified`: the date you last checked the note against its sources; set it with `kamar
   note verify`. `kamar check` reads `sources` and measures from `verified`: when a source
   changes after that date (an issue closes, a file is deleted or changes in git), the note

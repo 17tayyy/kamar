@@ -37,7 +37,15 @@ export interface TaskLine {
   why?: string;
   // stopped is who stopped it or left it short, when and why; a task stopped before kamar kept it has none.
   stopped?: Stopped;
+  // machine is the user's computer it runs on, none for kamar's server, and "any" while any of them may take it; placed
+  // says somebody, or the settings, chose it. next_machine is where its next round runs once the user moved it there,
+  // and moving says it is being stopped for that.
   machine?: string;
+  placed?: boolean;
+  next_machine?: string;
+  // worked_on is the computer that has what it did so far, "server" for kamar's server; none while it did nothing.
+  worked_on?: string;
+  moving?: boolean;
   // publishing says its pull request waits for the computer that ran it, which opens it once it is on.
   publishing?: boolean;
   // question is what the agent of a waiting task asks the user.
@@ -118,7 +126,7 @@ export interface GuardRun {
   seq: number;
   at: string;
   repo?: string;
-  outcome: "task" | "flaky" | "billing" | "told" | "capped";
+  outcome: "task" | "flaky" | "billing" | "told" | "capped" | "waiting" | "added";
   subject?: string;
   detail?: string;
   who?: string;
@@ -127,6 +135,11 @@ export interface GuardRun {
   state?: TaskState | "removed";
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
+  // incident, for an errors guard, is the key of the first run of its incident: the runs that share it are the errors one
+  // investigation looks into. cause is what set it off, and tasked_at when the task of a run that waited for the cap was made.
+  incident?: string;
+  cause?: "new" | "regression" | "burst";
+  tasked_at?: string;
 }
 
 // Guard is what kamar does on its own when something happens; no repos is every repository of kamar's.
@@ -147,6 +160,8 @@ export interface Guard {
   stopped?: Alert;
   last?: GuardRun;
   runs?: GuardRun[];
+  // waiting are the errors an errors guard keeps for when its cap allows, in the order it investigates them.
+  waiting?: GuardRun[];
   created: string;
 }
 
@@ -213,7 +228,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "slot" | "ok";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_repo" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -261,6 +276,34 @@ export interface Machine {
   memory?: MemoryState;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
   settings?: { slots: number; memory: string };
+  // chats is the Claude account its conversations run with; an older kamar does not say.
+  chats?: ChatAccount;
+}
+
+// ChatAccount is the Claude account the conversations and Remote Control of a computer, or of kamar's server, run with:
+// named is the folder Settings name, and folder the one in use, none while it is that of the tasks. takes says kamar
+// there can be told to use or sign in to another.
+export interface ChatAccount {
+  named?: string;
+  folder?: string;
+  signed_in: boolean;
+  email?: string;
+  plan?: string;
+  problem?: string;
+  takes: boolean;
+  login?: { stage: "opening" | "code" | "checking" | "failed"; url?: string; error?: string };
+}
+
+// Place is kamar's server, "server", or one of the user's computers, in the order they take the tasks of any computer:
+// repos are the sources of the repositories whose tasks it takes and names what the apps call them, null for every one,
+// and any says it takes those of any computer too.
+export interface Place {
+  name: string;
+  repos: string[] | null;
+  names: string[] | null;
+  any: boolean;
+  // stays says its kamar is too old to go on with a task another computer worked on.
+  stays?: boolean;
 }
 
 // MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
@@ -299,6 +342,8 @@ export interface WorkPoint {
 
 export interface Round {
   number: number;
+  // machine is the computer that ran it, "server" for kamar's server; none in the rounds of before kamar kept it.
+  machine?: string;
   agent_said?: string;
   agent_stopped?: string;
   turns: number;
@@ -670,11 +715,17 @@ export interface Plan {
   held_until?: string;
   held_why?: string;
   next_read?: string;
+  // account is whose plan it is, when the conversations have an account of their own; no_data says kamar could not read
+  // how much of it is used.
+  account?: string;
+  no_data?: boolean;
 }
 
 export interface Status {
   now: string;
   running: TaskLine[];
+  // chat_plans are the plans of the accounts the conversations run with, where they are not that of the tasks.
+  chat_plans?: Plan[];
   queued: TaskLine[];
   waiting_for_user: TaskLine[];
   backlog: number;
@@ -800,7 +851,7 @@ export interface Settings {
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
   // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
   // MEMORY.md, which kamar writes from the notes, may take.
-  brain: { on: boolean; fixes_per_day: number; index_kb: number; most_read: number };
+  brain: { on: boolean; index_kb: number; most_read: number };
   // librarian is how the librarian keeps the brain each day: at what time, how many notes an agent looks at on each
   // shelf, and after how many weeks unused it archives a note.
   librarian: LibrarianSettings;
@@ -850,6 +901,7 @@ export interface ChatSettings {
   idle: string;
   attach_mb: number;
   dictation: boolean;
+  claude_config: string;
   modes: string[];
 }
 
@@ -928,7 +980,6 @@ export interface ServerUpdate {
 export interface LibrarianSettings {
   on: boolean;
   at: string;
-  notes_per_day: number;
   idle_weeks: number;
 }
 
@@ -975,8 +1026,6 @@ export interface Upkeep {
   notes: number;
   skipped?: string[];
   items: UpkeepNote[];
-  fixes_left: number;
-  fixes_per_day: number;
   off: boolean;
 }
 
@@ -986,7 +1035,7 @@ export interface UpkeepNote {
   shelf: string;
   stale: boolean;
   findings: { severity: "stale" | "review"; ref: string; message: string; deploy?: boolean }[];
-  fix?: { at: string; outcome: "proposed" | "holds" | "unclear" | "failed"; proposal?: string; why?: string };
+  fix?: { at: string; outcome: "proposed" | "kept" | "dropped" | "holds" | "unclear" | "failed"; proposal?: string; why?: string };
   // waiting says the card with the note's fix still waits for the user.
   waiting?: boolean;
 }
@@ -1026,6 +1075,12 @@ export interface NotifySettings {
   // release is when kamar tells about each repository's next release: each week on day (off for never) at at, and
   // once past pulls pull requests or days days without deploying, never when 0.
   release: { day: string; at: string; pulls: number; days: number };
+  // webhook and desktop are the channels kamar tells the same things on besides the devices: a URL it posts JSON to,
+  // signed when it has a secret, and the system's notifications on kamar's computer.
+  // secret is always empty, as kamar never sends it back, and saved empty keeps the one there is; signed says whether
+  // there is one, and remove_secret takes it away.
+  webhook: { url: string; secret: string; signed?: boolean; remove_secret?: boolean };
+  desktop: { on: boolean; command: string };
   kinds: string[];
   default_contact: string;
   ready: boolean;

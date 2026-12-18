@@ -1564,6 +1564,8 @@ span.lines {
   font-family: var(--mono);
   font-size: 11.5px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
   color: var(--text-2);
 }
 
@@ -2849,6 +2851,24 @@ button.wb-card {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.move-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(380px, 46vh);
+  margin: 0 -10px;
+  overflow-y: auto;
+}
+
+.move-effect {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--sunk);
+  color: var(--text-2);
+  font-size: 12.5px;
 }
 
 .dialog-body .big.stop-dialog-why {
@@ -8069,6 +8089,12 @@ select.input,
   background: var(--hover);
 }
 
+.mp-opt:disabled {
+  background: transparent;
+  color: var(--text-3);
+  cursor: default;
+}
+
 .mp-icon {
   display: flex;
   align-items: center;
@@ -8905,6 +8931,47 @@ tr.ctx-on > td {
   font-size: 11px;
 }
 
+.places-desc {
+  margin: -4px 0 10px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.places-n {
+  min-width: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-row .icon-btn:disabled {
+  color: var(--text-4);
+  background: transparent;
+  cursor: default;
+}
+
+.places-icon {
+  display: inline-flex;
+  margin-right: 7px;
+  color: var(--text-3);
+  vertical-align: -2px;
+}
+
+.places-repos {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.places-repo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
 .mem-problem {
   display: flex;
   gap: 10px;
@@ -8934,6 +9001,47 @@ tr.ctx-on > td {
 
 .mem-problem .connect-command {
   margin-top: 4px;
+}
+
+.chat-account {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  white-space: normal;
+}
+
+.set-fields > .chat-account {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+
+.chat-account-line,
+.chat-account-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-account-now {
+  flex: 1;
+  min-width: 160px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.chat-account-now .mono {
+  display: block;
+  font-size: 11px;
+}
+
+.chat-account-steps {
+  margin-top: 4px;
+}
+
+.chat-account-steps .input {
+  flex: 1;
+  min-width: 160px;
 }
 
 .mem-detail {
@@ -11187,6 +11295,16 @@ button.ib-proof:hover {
   min-width: 0;
 }
 
+.tk-place {
+  flex-wrap: wrap;
+}
+
+.btn.tk-move {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+
 .tk-where-item.strong {
   color: var(--text-2);
 }
@@ -11327,6 +11445,9 @@ button.ib-proof:hover {
   gap: 4px;
   margin-top: 22px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   border-bottom: var(--hair) solid var(--line);
   scrollbar-width: none;
 }
@@ -11591,6 +11712,11 @@ button.ib-proof:hover {
     padding: 0 12px;
   }
 
+  .tk-page .md th,
+  .tk-page .md td {
+    padding: 8px 6px;
+  }
+
   .tk-sum {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
@@ -11642,6 +11768,38 @@ button.ib-proof:hover {
 
 .tk-asks .description {
   color: var(--text-2);
+}
+
+.tk-page .md,
+.tk-report-left {
+  overflow-wrap: break-word;
+}
+
+.tk-page .md pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+
+.tk-page .md table {
+  width: 100%;
+}
+
+.tk-page .md th,
+.tk-page .md td {
+  overflow-wrap: anywhere;
+}
+
+/* Cells break anywhere, which lets the table fit a phone; this keeps a short word of a narrow column whole. */
+.tk-page .md th::before,
+.tk-page .md td::before {
+  content: "";
+  display: block;
+  width: 3em;
+}
+
+.tk-page .md th {
+  white-space: normal;
 }
 
 .tk-report-left {
@@ -16466,6 +16624,18 @@ a.ch-said-chip:hover {
   transform: translateY(-1px);
 }
 
+.sch-incident {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--sunk);
+}
+.sch-incident-title {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding-top: 2px;
+}
 .sch-run-what {
   flex: 1;
   min-width: 0;

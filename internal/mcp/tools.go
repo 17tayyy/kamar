@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,7 +40,9 @@ type tool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations"`
 	scoped      bool
-	run         func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
+	// sessioned tools take the agent's own session's id in session, ahead of the one the connection has.
+	sessioned bool
+	run       func(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 }
 
 func object(required []string, props map[string]any) map[string]any {
@@ -85,7 +88,9 @@ const (
 	limitArg = "How many to list at most."
 	projArg  = "Only the work of this project, one of the names the status lists for the repositories."
 
-	followedArg = "Only the tasks this Claude Code session queued or follows."
+	followedArg = "Only the tasks this session queued or follows."
+	sessionArg  = "This session's own id, when the agent knows one; without it, kamar knows the session by the one this " +
+		"connection has, such as Claude Code's CLAUDE_CODE_SESSION_ID."
 
 	startArg = "How it starts from the backlog: manual, when the user starts it, as by default; or auto, on its own once " +
 		"the factory works alone, the tasks it goes after are in and there is room for it."
@@ -109,7 +114,8 @@ var tools = []tool{
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
-			"repository was last read from GitHub, and what the librarian did on each shelf of the brain in the last week. " +
+			"repository was last read from GitHub. What kamar keeps in the user's brain never waits for them while " +
+			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
 			"It is short, to fit the answer of a tool: the proposals waiting for the user by the names of their items, the " +
@@ -131,9 +137,9 @@ var tools = []tool{
 			"requests opened, merged or closed without merging, each once with its state and when it came to it; of both, the " +
 			"latest " + strconv.Itoa(shortTasks) + " tasks and " + strconv.Itoa(shortPulls) + " pull requests, with how many there were in all, and list_tasks and list_pulls for the older; the releases and the pull requests each was the first to carry, with why each was made; and as it " +
 			"stands now, what runs, what is queued, the proposals waiting for the user, by the names of their items, the pull " +
-			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: whole " +
-			"those waiting for the user, and of the rest how many kamar kept on its own and how many the reviewer of the notes " +
-			"dropped; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
+			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: how " +
+			"many kamar kept on its own, how many the reviewer of the notes dropped and how many wait for it, or, with " +
+			"review_notes off, whole those waiting for the user; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
 			"requests since its latest release and since when, their medium and high risks, what is left to do on deploying and " +
 			"the page of the next release. It is short, to fit a busy week: get_task gives a task whole, with its review and its " +
 			"notes, get_pull a pull request with its brief, and get_proposal a proposal with its items.",
@@ -156,7 +162,7 @@ var tools = []tool{
 			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
-			"state":    enum("Only tasks in this state.", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
+			"state":    enum("Only tasks in this state; active is those not over yet, all of them, with the done ones whose pull request waits for a merge, and ended the rest.", "active", "ended", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
 			"repo":     str(repoArg),
 			"limit":    integer(limitArg + " Default 20."),
 			"followed": boolean(followedArg),
@@ -192,8 +198,9 @@ var tools = []tool{
 			"task": str("What to do."),
 			"base": str("The branch to start from; default the one kamar.yaml gives, or the repository's default branch."),
 			"pr":   map[string]any{"type": "boolean", "description": "Open a draft pull request once it is done. Default true when kamar reaches GitHub, false when it does not."},
-			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers, which " +
-				"runs it when it is on. Default the one kamar's settings give."),
+			"machine": str("Where it runs: \"server\" for kamar's server, the name of one of the user's computers, which " +
+				"runs it when it is on, or \"any\" for the first of them, in the user's order, that is on, has a free slot and " +
+				"takes the repository. Default the one kamar's settings give. set_machine changes it later."),
 			"start": map[string]any{"type": "boolean", "description": "Start it at once. Default false: it goes to the backlog, " +
 				"and the user starts it when they want, from the app or with start_task."},
 			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
@@ -207,8 +214,8 @@ var tools = []tool{
 	{
 		Name:  "follow",
 		Title: "Follow tasks in this session",
-		Description: "Have this Claude Code session follow a task, the tasks of an issue, of a repository or of a project, " +
-			"or all of them, so that kamar watch tells it when one ends, waits for the user or stops. A session follows the " +
+		Description: "Have this session follow a task, the tasks of an issue, of a repository or of a project, " +
+			"or all of them, so that it hears when one ends, waits for the user or stops. A session follows the " +
 			"tasks it queues already. Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
 		Annotations: idempotent,
@@ -217,7 +224,7 @@ var tools = []tool{
 	{
 		Name:  "unfollow",
 		Title: "Stop following tasks in this session",
-		Description: "Have this Claude Code session stop following what follow or add_task had it follow: a task, an issue, " +
+		Description: "Have this session stop following what follow or add_task had it follow: a task, an issue, " +
 			"a repository, a project or all. A task unfollowed stays out even when the session follows its repository. " +
 			"Name exactly one of task, issue, repo, project or all. It returns what the session follows.",
 		InputSchema: object(nil, followProps),
@@ -227,10 +234,27 @@ var tools = []tool{
 	{
 		Name:        "following",
 		Title:       "What this session follows",
-		Description: "What this Claude Code session follows: the tasks it queued or follows, and the issues, repositories and projects whose tasks it follows.",
+		Description: "What this session follows: the tasks it queued or follows, and the issues, repositories and projects whose tasks it follows.",
 		InputSchema: object(nil, map[string]any{}),
 		Annotations: readOnly,
 		run:         following,
+	},
+	{
+		Name:  "set_machine",
+		Title: "Change the computer of a task",
+		Description: "Change where a task runs, at any moment before its work is in. One in the backlog or the queue just waits " +
+			"there. One that runs is stopped and goes back to the queue on the new computer; with \"any\" it is not stopped, and " +
+			"its next round may run on another. One that waits for the user, or ended, has its next round there. On a new " +
+			"computer the task goes on with a new agent from its published branch, or, when nothing was published, from what it did there before or anew: " +
+			"what it left unpublished stays on the computer before. Only when the user asks.",
+		InputSchema: object([]string{"id", "machine"}, map[string]any{
+			"id":      str(taskArg),
+			"machine": str(machineArg),
+			"stop": boolean("False to change nothing when that would stop the task's agent, as when it started since you last " +
+				"looked. Default true."),
+		}),
+		Annotations: writes,
+		run:         setMachine,
 	},
 	{
 		Name:        "start_task",
@@ -238,7 +262,7 @@ var tools = []tool{
 		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. Only when the user asked to start it.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":      str(taskArg),
-			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers. Default the one kamar's settings give."),
+			"machine": str(machineArg + " Default the one the task has."),
 		}),
 		Annotations: writes,
 		run:         startTask,
@@ -276,8 +300,9 @@ var tools = []tool{
 	{
 		Name:  "cancel_task",
 		Title: "Cancel or stop a task",
-		Description: "Take a queued task out of the queue, or stop a running one: its agent is stopped within seconds " +
-			"and the task ends cancelled, with what it did so far left in its worktree. The task keeps who stopped it, when, and the reason, if given.",
+		Description: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person or for the user's answer: " +
+			"a running task's agent is stopped within seconds, and the task ends cancelled, with what it did so far left in its worktree and branch. " +
+			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
 			"reason": str("Why it is stopped, in the user's words, when they said; optional."),
@@ -291,7 +316,8 @@ var tools = []tool{
 		Description: "Pass the user's words to the agent of a task: the answer to the question it asked, for a task " +
 			"waiting for the user, whose question status and get_task give; or how to go on, for one that needed a " +
 			"person, was not done, failed or was stopped. The same agent goes on where it was, in its worktree and its " +
-			"session, where the task ran before. When the task waits on a decision, pass the option the user picked, " +
+			"session, where the task ran before. To a task that is running, answer reaches its agent while it works, " +
+			"without stopping it, for it to take into account as it goes on. When the task waits on a decision, pass the option the user picked, " +
 			"with a note when they add something, or their answer in words when they pick none: an option of the agent's " +
 			"own question reaches it as \"The user chose: <label>\"; one of kamar's stops does what its effect says, " +
 			"which may be another round, opening the pull request as it is, leaving the task to the user or cancelling " +
@@ -307,10 +333,31 @@ var tools = []tool{
 		run:         answerTask,
 	},
 	{
+		Name:  "answer_pull_decision",
+		Title: "Answer a decision of a pull request",
+		Description: "Pass what the user answered to one of the decisions get_pull lists in decisions, by its id: option 1 " +
+			"leaves it as the pull request made it, 2 changes it to what instead says, and 3 leaves it open to talk over. " +
+			"Leaving it or changing it proposes what the user decided as a note of their brain, for them to approve; " +
+			"changing it has the agent of the pull request's task change it, or, on someone else's pull request, drafts a " +
+			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
+			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
+			"pass them on: never pick for the user, not even the recommended option.",
+		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
+			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
+			"number": integer("The pull request's number."),
+			"id":     str("The id of the decision, as get_pull gives it in decisions."),
+			"option": integer("The option the user picked: 1 leaves it, 2 changes it, 3 talks it over."),
+			"note":   str("Why, or what the user adds, in their words; optional."),
+		}),
+		Annotations: answers,
+		run:         answerPullDecision,
+	},
+	{
 		Name:  "get_proposal",
 		Title: "Read a proposal",
 		Description: "A proposal whole, as status lists it short: why it was made, the task it comes from, where it stands, " +
-			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain. " +
+			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain, or, once " +
+			"settled, what came of it and why. " +
 			"Show the user what they decide on before decide_proposal.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str("The proposal's id, or the start of it.")}),
 		Annotations: readOnly,
@@ -454,11 +501,23 @@ type taskLine struct {
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
+	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
+	BackInQueue bool `json:"back_in_queue,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
 	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
 	Stopped *store.Stop `json:"stopped,omitempty"`
-	// Machine is the user's computer it runs on; empty for kamar's server.
+	// Machine is the user's computer it runs on; empty for kamar's server, and "any" while any of them may take it.
 	Machine string `json:"machine,omitempty"`
+	// Placed says someone or kamar's settings chose its computer, so an empty one is kamar's server.
+	Placed bool `json:"placed,omitempty"`
+	// NextMachine is where its next round runs once the user moved it there, "server" for kamar's server; Moving says
+	// it is being stopped for that.
+	NextMachine string `json:"next_machine,omitempty"`
+	// WorkedOn is the computer that has what it did so far, "server" for kamar's server; empty while it did nothing.
+	WorkedOn string `json:"worked_on,omitempty"`
+	Moving   bool   `json:"moving,omitempty"`
+	// Chat is the user's conversation in kamar whose agent made it, if one did.
+	Chat string `json:"chat,omitempty"`
 	// Publishing says its pull request waits for that computer, which has its branch, to open it once it is on.
 	Publishing bool `json:"publishing,omitempty"`
 	// Question is what the agent of a task in the state waiting asks the user.
@@ -546,8 +605,9 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
+		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
-		ReportOnly: t.ReportOnly}
+		ReportOnly: t.ReportOnly, Chat: t.Chat}
 	if l.Start == "" {
 		l.Start = string(store.Manual)
 	}
@@ -569,6 +629,11 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	}
 	if t.State == store.Done {
 		l.Why = t.Error
+	} else if t.State == store.Queued && t.Reply == store.ComputerBack && !t.Moved() {
+		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
+		l.BackInQueue = true
+	} else if v := s.staysWorker(t); v != "" {
+		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {
 		l.Why = t.Error
 		if r, ok := report(t); ok && l.Why == "" {
@@ -658,12 +723,16 @@ type statusView struct {
 	Releases  []releaseLine  `json:"latest_releases"`
 	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
-	Repos     []repoView     `json:"repos"`
-	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
-	PausedWhy string         `json:"queue_paused_why,omitempty"`
+	// ChatPlans are the plans of the accounts the user's conversations run with, when they are not that of the tasks,
+	// which is Plan, the only one that holds the queue.
+	ChatPlans []*planView `json:"chat_plans,omitempty"`
+	Repos     []repoView  `json:"repos"`
+	Paused    *time.Time  `json:"queue_paused_since,omitempty"`
+	PausedWhy string      `json:"queue_paused_why,omitempty"`
 	// Update is the new version of kamar that waits for what runs on its server to end, while it does.
 	Update *updateView `json:"update,omitempty"`
-	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in.
+	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in,
+	// while review_notes leaves the brain to the user.
 	Librarian []strange.LibrarianRun `json:"librarian_runs,omitempty"`
 }
 
@@ -712,11 +781,16 @@ func shortItem(i int, it store.Item) itemLine {
 	return l
 }
 
+// waiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the notes
+// settles, unless kamar.yaml leaves them to the user.
 func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
-	ps, err := s.Store.Proposals("", true, 50)
+	ps, err := s.Store.Proposals("", true, 100000)
 	var out []proposalLine
 	for _, p := range ps {
-		if !s.proposalInScope(ctx, p) {
+		if len(out) == 50 {
+			break
+		}
+		if !strange.WaitsForUser(s.Config.Get(), p) || !s.proposalInScope(ctx, p) {
 			continue
 		}
 		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
@@ -767,6 +841,10 @@ type heldLine struct {
 }
 
 type planView struct {
+	// Account is whose plan it is, when the conversations have an account of their own.
+	Account string `json:"account,omitempty"`
+	// NoData says kamar could not read how much of it is used, so that its percents say nothing.
+	NoData         bool       `json:"no_data,omitempty"`
 	FiveHour       int        `json:"five_hour_used_percent"`
 	FiveHourResets *time.Time `json:"five_hour_resets,omitempty"`
 	Week           int        `json:"week_used_percent"`
@@ -791,11 +869,12 @@ type planView struct {
 // StaleAfter is how old the plan's usage kamar keeps may be before status says it is old.
 const StaleAfter = time.Hour
 
-func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+// usageView is where a plan stands, whatever holds the queue.
+func (s *Server) usageView(u agent.Usage, read time.Time) *planView {
 	now := s.clock()
 	v := &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 		Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read),
-		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay), Stale: now.Sub(read) > StaleAfter}
+		Stale: now.Sub(read) > StaleAfter}
 	// A window whose reset is past no longer holds what it had used: it says it started over until the next reading.
 	if startedOver(u.FiveHour, now) {
 		v.FiveHour, v.FiveHourResets, v.FiveHourStartedOver = 0, nil, true
@@ -803,6 +882,13 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	if startedOver(u.SevenDay, now) {
 		v.Week, v.WeekResets, v.WeekStartedOver = 0, nil, true
 	}
+	return v
+}
+
+// planView is where the plan of the tasks stands, and whether it holds the queue.
+func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+	now, v := s.clock(), s.usageView(u, read)
+	v.FiveHourPause, v.WeekPause = percent(s.Pause.FiveHour), percent(s.Pause.SevenDay)
 	if until, why := s.Pause.Wait(u, now); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
@@ -814,6 +900,37 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 		}
 	}
 	return v
+}
+
+// chatPlans are the plans of the accounts of the conversations, each once though several computers use it, by its latest
+// reading, and whether the conversations have an account of their own anywhere.
+func (s *Server) chatPlans() ([]*planView, bool) {
+	as, err := s.Store.ChatAccounts()
+	if err != nil {
+		return nil, false
+	}
+	slices.SortStableFunc(as, func(a, b store.ChatAccount) int { return b.Read.Compare(a.Read) })
+	var out []*planView
+	apart, seen := false, map[string]bool{}
+	for _, a := range as {
+		if a.State.Folder == "" {
+			continue
+		}
+		apart = true
+		who := a.State.Chats.Email
+		read := a.Usage.Status != ""
+		if !read && !a.State.Chats.SignedIn || seen[who] {
+			continue
+		}
+		seen[who] = true
+		v := &planView{NoData: true}
+		if read {
+			v = s.usageView(a.Usage, a.Read)
+		}
+		v.Account = who
+		out = append(out, v)
+	}
+	return out, apart
 }
 
 // startedOver says a window's reset, which kamar knew, is past at now.
@@ -907,7 +1024,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	shelves := s.shelves(ctx)
-	for _, r := range strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour)) {
+	// What the librarian did is news for the user only while the brain is theirs to settle.
+	var runs []strange.LibrarianRun
+	if !s.Config.Get().ReviewsNotes() {
+		runs = strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour))
+	}
+	for _, r := range runs {
 		if shelves != nil {
 			r.Shelves = slices.DeleteFunc(slices.Clone(r.Shelves), func(k strange.ShelfKept) bool { return !slices.Contains(shelves, k.Shelf) })
 		}
@@ -960,6 +1082,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
 		v.Plan = s.planView(u, read)
+	}
+	apart := false
+	if v.ChatPlans, apart = s.chatPlans(); apart && v.Plan != nil {
+		if v.Plan.Account, err = s.Store.UsageAccount(); err != nil {
+			return nil, err
+		}
 	}
 	for _, r := range s.repos() {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}
@@ -1034,6 +1162,8 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		Query    string `json:"q"`
 		After    string `json:"after"`
 		Followed bool   `json:"followed"`
+		// Chat is for kamar's app, which lists the tasks a conversation made.
+		Chat string `json:"chat"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -1045,18 +1175,36 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			return nil, err
 		}
 	}
-	tasks, err := s.Store.List(5000)
+	var tasks []store.Task
+	var err error
+	if a.Chat != "" {
+		tasks, err = s.Store.TasksOfChat(a.Chat)
+	} else {
+		tasks, err = s.Store.List(5000)
+	}
 	if err != nil {
 		return nil, err
+	}
+	in := func(t store.Task) bool { return a.State == "" || string(t.State) == a.State }
+	most := limit(a.Limit, 20)
+	if a.State == "active" || a.State == "ended" {
+		open, err := s.openPulls()
+		if err != nil {
+			return nil, err
+		}
+		in = func(t store.Task) bool { return active(t, open) == (a.State == "active") }
+		if a.State == "active" {
+			most = len(tasks)
+		}
 	}
 	words := strings.Fields(strings.ToLower(a.Query))
 	out := []taskLine{}
 	skipping := a.After != ""
 	for _, t := range tasks {
-		if len(out) == limit(a.Limit, 20) {
+		if len(out) == most {
 			break
 		}
-		if !((a.State == "" || string(t.State) == a.State) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
+		if !(in(t) && (a.Repo == "" || refers(a.Repo, t.Source, s.repoOf(ctx, t.Source))) && s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source))) {
 			continue
 		}
 		if a.Followed && !s.takes(ctx, fs, t) {
@@ -1075,6 +1223,37 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		out = append(out, s.taskLine(ctx, t))
 	}
 	return out, nil
+}
+
+// active says whether a task is not over: it has yet to start, runs, waits for the user or is done with its pull request
+// open. One whose pull request kamar does not have is not taken for open.
+func active(t store.Task, open map[string]bool) bool {
+	switch t.State {
+	case store.Backlog, store.Queued, store.Running, store.Waiting, store.NeedsHuman:
+		return true
+	case store.Done:
+		if t.PRNumber == 0 {
+			return false
+		}
+		gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
+		return ok && open[pullKey(gr.String(), t.PRNumber)]
+	}
+	return false
+}
+
+func pullKey(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }
+
+// openPulls are the open pull requests kamar follows, by their repository and number.
+func (s *Server) openPulls() (map[string]bool, error) {
+	pulls, err := s.Store.Pulls("", true, 5000)
+	if err != nil {
+		return nil, err
+	}
+	open := map[string]bool{}
+	for _, p := range pulls {
+		open[pullKey(p.Repo, p.Pull.Number)] = true
+	}
+	return open, nil
 }
 
 type taskView struct {
@@ -1118,9 +1297,9 @@ type taskView struct {
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
-// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting for the user on proposal,
-// reason saying why, and then accepted or rejected by the user; or, before kamar settled it, approved by the reviewer
-// or proposed.
+// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting on proposal, reason saying
+// why, for that reviewer or, with review_notes off, for the user, who then accepted or rejected it; or, before kamar
+// settled it, approved by the reviewer or proposed.
 type learnedView struct {
 	Task        string `json:"task,omitempty"`
 	Name        string `json:"name"`
@@ -1133,6 +1312,8 @@ type learnedView struct {
 	Proposal    string `json:"proposal,omitempty"`
 	// Stale says kamar's check of the brain found the note it kept out of date since.
 	Stale bool `json:"stale,omitempty"`
+	// forUser says the note, when it waits, waits for the user rather than for the reviewer of the notes.
+	forUser bool
 }
 
 // learned is what came of the notes a task learned, as kamar settled them, or as its report has them before.
@@ -1143,7 +1324,7 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 	for _, n := range settled {
 		seen[n.Name] = true
 		out = append(out, learnedView{Name: n.Name, Description: n.Description, Shelf: n.Shelf, Outcome: n.Outcome, Reason: n.Reason,
-			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero()})
+			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero(), forUser: !s.Config.Get().ReviewsNotes()})
 	}
 	for _, l := range r.Learned {
 		stem, err := memory.Stem(strings.TrimSpace(l.Name))
@@ -1169,7 +1350,9 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 }
 
 type roundView struct {
-	Number           int         `json:"number"`
+	Number int `json:"number"`
+	// Machine is the computer that ran it, "server" for kamar's server.
+	Machine          string      `json:"machine,omitempty"`
 	AgentSaid        string      `json:"agent_said,omitempty"`
 	AgentStopped     string      `json:"agent_stopped,omitempty"`
 	Turns            int         `json:"turns"`
@@ -1257,21 +1440,13 @@ type reviewView struct {
 }
 
 // resumeOf is how to go on with a task's agent in Claude Code by hand: in its worktree, with its latest session, on
-// the computer that ran it or on kamar's server.
+// the computer that has both, which one the user moved, and has not run elsewhere yet, left behind.
 func resumeOf(t store.Task, r factory.Report) (command, on string) {
-	session := ""
-	for _, rd := range r.Rounds {
-		if rd.Agent.SessionID != "" {
-			session = rd.Agent.SessionID
-		}
-	}
+	session := r.LeftSession()
 	if session == "" || r.Worktree.Dir == "" {
 		return "", ""
 	}
-	on = t.Machine
-	if on == "" {
-		on = "server"
-	}
+	on = cmp.Or(t.RanOn, store.MachineKey(t.Machine))
 	return "cd '" + strings.ReplaceAll(r.Worktree.Dir, "'", `'\''`) + "' && claude --resume " + session, on
 }
 
@@ -1295,20 +1470,21 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
 	r, ok := report(t)
+	v.CanGoOn = goesOn(t, r, ok, s.prState(t))
 	if !ok {
 		return v, nil
 	}
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
-	v.Unpushed = r.Unpushed != nil
+	// A task cancelled after its push failed has no branch to push again.
+	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
 		}
 	}
 	v.Resume, v.ResumeOn = resumeOf(t, r)
-	v.CanGoOn = canGoOn(t, r, s.prState(t)) == nil
 	if r.Setup != nil {
 		v.Setup = &gateView{Name: "setup", Passed: r.Setup.OK, TimedOut: r.Setup.TimedOut}
 		if !r.Setup.OK {
@@ -1316,7 +1492,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	for _, rd := range r.Rounds {
-		rv := roundView{Number: rd.Number, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
+		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
@@ -1373,13 +1549,15 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
-		var err error
 		if machine, err = s.Machine(*a.Machine); err != nil {
 			return nil, err
 		}
 	}
 	r, err := s.configured(ctx, a.Repo)
 	if err != nil {
+		return nil, err
+	}
+	if machine, err = s.Store.PlaceFor(machine, a.Machine != nil, r.Source); err != nil {
 		return nil, err
 	}
 	base := a.Base
@@ -1391,7 +1569,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		wantsPR = false
 	}
 	t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: strings.TrimSpace(a.Task), Gates: gates.Parse(r.Gates),
-		WantsPR: wantsPR, Machine: machine, Issue: a.Issue, Start: mode, After: a.After,
+		WantsPR: wantsPR, Machine: machine, Placed: true, Issue: a.Issue, Start: mode, After: a.After, Chat: s.chat(ctx),
 		State: map[bool]store.State{true: store.Queued, false: store.Backlog}[a.Start]})
 	if err != nil {
 		return nil, err
@@ -1417,8 +1595,12 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
 			"note": "it waits in the backlog until the user starts it, from the app or with start_task " + t.ID}, nil
 	}
+	runs := "kamar serve runs it when an agent is free"
+	if t.Machine == store.AnyMachine {
+		runs = "the first computer that can take it runs it"
+	}
 	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": "kamar serve runs it when an agent is free; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
+		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1436,11 +1618,17 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if !s.inScope(ctx, t.Source, "") {
 		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
 	}
-	machine := s.Config.Get().Machine
+	machine := t.Machine
+	if !t.Placed {
+		machine = s.Config.Get().Machine
+	}
 	if a.Machine != nil {
 		if machine, err = s.Machine(*a.Machine); err != nil {
 			return nil, err
 		}
+	}
+	if machine, err = s.Store.PlaceFor(machine, a.Machine != nil || t.Placed, t.Source); err != nil {
+		return nil, err
 	}
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
@@ -1543,6 +1731,16 @@ func (s *Server) updating(machine string) string {
 	return ""
 }
 
+// staysWorker is the version of kamar on the computer a queued task moved to, when it is of before tasks changed
+// computer, so that the task waits for it to be updated.
+func (s *Server) staysWorker(t store.Task) string {
+	if t.State != store.Queued || !t.Moved() || t.Machine == "" || t.Machine == store.AnyMachine {
+		return ""
+	}
+	v, _, _ := s.Store.Flag(store.StaysWorker(t.Machine))
+	return v
+}
+
 func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
 		ID   string `json:"id"`
@@ -1571,12 +1769,109 @@ func editTask(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	return s.taskLine(ctx, t), nil
 }
 
-// Machine reads where a task is to run: "" or "server" for kamar's server, or the name of one of the user's
-// computers that kamar knows.
+// machineArg is how the tools take where a task runs.
+const machineArg = "Where it runs: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first " +
+	"of them, in the user's order, that is on, has a free slot and takes the task's repository."
+
+// setMachine changes where a task runs, whatever it is doing.
+func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		ID      string `json:"id"`
+		Machine string `json:"machine"`
+		Stop    *bool  `json:"stop"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(a.Machine) == "" {
+		return nil, errors.New("say where it runs in machine: \"server\", one of the user's computers, or \"any\"")
+	}
+	t, err := s.Store.Get(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.inScope(ctx, t.Source, "") {
+		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, a.ID)
+	}
+	machine, err := s.Machine(a.Machine)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Store.CheckTakes(machine, t.Source); err != nil {
+		return nil, err
+	}
+	if state := s.prState(t); t.State == store.Done && (state == "merged" || state == "closed") {
+		return nil, fmt.Errorf("task %s is done and its pull request is %s: it runs no more", t.ID, state)
+	}
+	stopping := false
+	if a.Stop != nil && !*a.Stop {
+		err = s.Store.ChangeMachineOfIdle(t.ID, machine)
+	} else {
+		stopping, err = s.Store.ChangeMachine(t.ID, machine)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if t, err = s.Store.Get(t.ID); err != nil {
+		return nil, err
+	}
+	where := machine
+	switch machine {
+	case "":
+		where = "kamar's server"
+	case store.AnyMachine:
+		where = "the first computer that can take it"
+	}
+	note := "it runs on " + where
+	switch {
+	case stopping:
+		note = "it is being stopped, and goes back to the queue to run on " + where
+	case t.State == store.Running && t.Next != "":
+		note = "it goes on where it is, and its next round runs on " + where
+	case t.State != store.Backlog && t.State != store.Queued && t.State != store.Running:
+		note = "its next round runs on " + where
+	}
+	note += startsAnew(t, machine)
+	return map[string]any{"id": t.ID, "state": s.taskLine(ctx, t).State, "machine": store.MachineKey(machine), "note": note + s.updating(machine)}, nil
+}
+
+// workedOn is the computer that has what a task did so far, as store.MachineKey names it, or nothing while it did none.
+func workedOn(t store.Task) string {
+	if r, ok := report(t); t.State == store.Running || ok && len(r.Rounds) > 0 {
+		// Where it was moved has nothing of it until an agent starts there.
+		return cmp.Or(r.LeftOn(), t.RanOn)
+	}
+	return ""
+}
+
+// startsAnew says, for a task that worked on another computer than machine, where it is to run now, and published
+// nothing, that it starts from the beginning there, or from what it did there before.
+func startsAnew(t store.Task, machine string) string {
+	had := workedOn(t)
+	if t.PRURL != "" || had == "" || had == store.MachineKey(machine) {
+		return ""
+	}
+	if had == store.ServerMachine {
+		had = "kamar's server"
+	}
+	if machine == store.AnyMachine {
+		return ", from the start if that is not " + had + ", as nothing of it is published"
+	}
+	if r, ok := report(t); ok && slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Machine == store.MachineKey(machine) }) {
+		return ", from what it did there before, as nothing of it is published: what it did since stays on " + had
+	}
+	return ", from the start, as nothing of it is published: what it did so far stays on " + had
+}
+
+// Machine reads where a task is to run: "" or "server" for kamar's server, "any" for any computer, or the name of one
+// of the user's computers that kamar knows.
 func (s *Server) Machine(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.EqualFold(name, "server") {
 		return "", nil
+	}
+	if strings.EqualFold(name, store.AnyMachine) {
+		return store.AnyMachine, nil
 	}
 	ms, err := s.Store.Machines()
 	if err != nil {
@@ -1659,6 +1954,9 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if a.Option != 0 {
 		return s.choose(ctx, t, r, a.Option, a.Note)
 	}
+	if t.State == store.Running {
+		return s.sayTo(t, a.Answer)
+	}
 	return s.goOn(ctx, t, r, a.Answer)
 }
 
@@ -1706,6 +2004,16 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 	return nil, fmt.Errorf("option %d of task %s does what kamar does not know: %s", n, t.ID, o.Do)
 }
 
+// sayTo passes what the user says to the agent of a running task, which reads it as it works, without stopping it.
+func (s *Server) sayTo(t store.Task, say string) (any, error) {
+	m, err := s.Store.SayToTask(t.ID, say)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": t.ID, "state": store.Running, "message": m.Seq,
+		"note": "its agent reads it as it works, and goes on with it in mind"}, nil
+}
+
 // goOn has the agent of a task go on with what the user says.
 func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string) (any, error) {
 	if err := canGoOn(t, r, s.prState(t)); err != nil {
@@ -1714,12 +2022,28 @@ func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say s
 	if err := s.Store.Answer(t.ID, say); err != nil {
 		return nil, err
 	}
-	where := "kamar's server"
-	if t.Machine != "" {
+	t, err := s.Store.Get(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	how, where := "its agent goes on where it was, on ", "kamar's server"
+	switch {
+	case t.Machine == store.AnyMachine:
+		how, where = "it goes on on ", "the first computer that can take it"
+	case t.Machine != "":
 		where = t.Machine + ", when it is on"
 	}
+	if had := cmp.Or(r.LeftOn(), t.RanOn); t.Machine != store.AnyMachine && had != "" && had != store.MachineKey(t.Machine) {
+		how = "it goes on with a new agent on "
+	}
 	return map[string]any{"id": t.ID, "state": store.Queued, "machine": t.Machine,
-		"note": "its agent goes on where it was, on " + where + "; get_task " + t.ID + " says how it goes"}, nil
+		"note": how + where + "; get_task " + t.ID + " says how it goes"}, nil
+}
+
+// goesOn says whether a task can go on with what the user says. One with no report, ok false, as when its computer went
+// off before it said anything, does where the user moved it.
+func goesOn(t store.Task, r factory.Report, ok bool, prState string) bool {
+	return (ok || t.Next != "") && canGoOn(t, r, prState) == nil
 }
 
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
@@ -1737,6 +2061,9 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 	}
 	switch {
+	case t.Next != "" && t.RanOn != "":
+		// The user moved it: a new agent goes on there, from what it published.
+		return nil
 	case r.Lost != "":
 		return fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost)
 	case t.Plan && len(r.Rounds) == 0 && !r.Plan.Ready():
@@ -1748,7 +2075,10 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
 		// worktree, or goes on in the session a round before left.
 		return nil
-	case !slices.ContainsFunc(r.Rounds, func(rd factory.Round) bool { return rd.Agent.SessionID != "" }):
+	case r.NewAgent != nil:
+		// Its new agent goes on in its session, or starts again when it left none.
+		return nil
+	case r.Session() == "":
 		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
 	}
 	return nil
@@ -2092,13 +2422,15 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 
 type pullView struct {
 	pullLine
-	Body       string        `json:"body"`
-	Head       string        `json:"head"`
-	Base       string        `json:"base"`
-	Touched    []github.File `json:"files_touched"`
-	Brief      *briefView    `json:"brief,omitempty"`
-	ReleasedIn string        `json:"released_in,omitempty"`
-	ReleasedAt *time.Time    `json:"released_at,omitempty"`
+	Body    string        `json:"body"`
+	Head    string        `json:"head"`
+	Base    string        `json:"base"`
+	Touched []github.File `json:"files_touched"`
+	Brief   *briefView    `json:"brief,omitempty"`
+	// Decisions are the decisions of the brief kamar asks the user about, for answer_pull_decision.
+	Decisions  []pullDecisionView `json:"decisions,omitempty"`
+	ReleasedIn string             `json:"released_in,omitempty"`
+	ReleasedAt *time.Time         `json:"released_at,omitempty"`
 }
 
 type briefView struct {
@@ -2152,6 +2484,15 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		v.Brief = &briefView{Summary: b.Summary, Why: b.Why, Changes: b.Changes, Decisions: b.Decisions, Risks: b.Risks,
 			Check: b.Check, Beyond: b.Beyond, Mixed: b.Mixed, Before: b.Before, Since: b.Since, Resolved: b.Resolved, Read: b.SHA, Error: b.Error}
 	}
+	if s.PullQuestions != nil {
+		qs, err := s.PullQuestions(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range qs {
+			v.Decisions = append(v.Decisions, pullDecisionOf(q))
+		}
+	}
 	v.AutoMerge = s.verdict(ctx, p)
 	undo, err := s.undoFlags()
 	if err != nil {
@@ -2171,6 +2512,94 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	return v, nil
+}
+
+// pullDecisionView is a decision of a pull request's brief as the user is asked about it: its options numbered from 1,
+// as answer_pull_decision takes them, and what the user answered, when they did.
+type pullDecisionView struct {
+	ID          string       `json:"id"`
+	What        string       `json:"what"`
+	Instead     string       `json:"instead,omitempty"`
+	Kind        string       `json:"kind,omitempty"`
+	Question    string       `json:"question"`
+	Options     []optionView `json:"options"`
+	Recommended int          `json:"recommended,omitempty"`
+	Cites       string       `json:"cites_note,omitempty"`
+	Open        bool         `json:"open"`
+	Answered    string       `json:"answered,omitempty"`
+	Note        string       `json:"note,omitempty"`
+	Proposal    string       `json:"proposal,omitempty"`
+	Draft       string       `json:"draft_comment,omitempty"`
+}
+
+func pullDecisionOf(q watch.Question) pullDecisionView {
+	v := pullDecisionView{ID: q.ID, What: q.Decision.What, Instead: q.Decision.Instead, Kind: q.Decision.Kind,
+		Question: q.Ask.Question, Recommended: q.Ask.Recommended, Open: q.Open(), Options: []optionView{}}
+	for i, o := range q.Ask.Options {
+		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})
+	}
+	if q.Cites != nil {
+		v.Cites = q.Cites.Name
+	}
+	if a := q.Answer; a != nil {
+		v.Answered, v.Note, v.Proposal = string(a.Choice), a.Note, a.Proposal
+		if a.Drafted() {
+			v.Draft = a.Draft
+		}
+	}
+	return v
+}
+
+func answerPullDecision(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
+	var a struct {
+		Repo   string `json:"repo"`
+		Number int    `json:"number"`
+		ID     string `json:"id"`
+		Option int    `json:"option"`
+		Note   string `json:"note"`
+	}
+	if err := decode(args, &a); err != nil {
+		return nil, err
+	}
+	if s.AnswerPull == nil {
+		return nil, errors.New("this kamar cannot answer a pull request's decisions: answer it from kamar's server")
+	}
+	all, err := s.Store.Pulls("", false, 5000)
+	if err != nil {
+		return nil, err
+	}
+	var found []store.Pull
+	for _, p := range all {
+		if (a.Repo == "" || refers(a.Repo, p.Repo, p.Repo)) && p.Pull.Number == a.Number {
+			found = append(found, p)
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return nil, fmt.Errorf("kamar follows no pull request #%d%s", a.Number, in(a.Repo))
+	case len(found) > 1:
+		return nil, fmt.Errorf("more than one repository has a pull request #%d: say which in repo", a.Number)
+	}
+	p := found[0]
+	if !s.inScope(ctx, "", p.Repo) {
+		return nil, fmt.Errorf("kamar follows no pull request #%d%s", a.Number, in(a.Repo))
+	}
+	ans, err := s.AnswerPull(ctx, p.Repo, p.Pull.Number, strings.TrimSpace(a.ID), a.Option, a.Note)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"pull": fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), "id": ans.ID, "answered": ans.Choice}
+	if ans.Task != "" {
+		out["task"] = ans.Task
+	}
+	if ans.Proposal != "" {
+		out["proposal"] = ans.Proposal
+	}
+	if ans.Draft != "" {
+		out["draft_comment"] = ans.Draft
+		out["note"] = "the review comment waits for the user's OK in kamar before it goes to GitHub"
+	}
+	return out, nil
 }
 
 type releaseView struct {
@@ -2429,7 +2858,7 @@ func (v happenedView) short() happenedShort {
 	}
 	out.Proposals = shortProposals(v.Proposals)
 	for _, n := range v.Notes {
-		if n.Outcome == store.NoteWaiting {
+		if n.Outcome == store.NoteWaiting && n.forUser {
 			out.Notes = append(out.Notes, n)
 			continue
 		}

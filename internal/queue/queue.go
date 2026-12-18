@@ -127,12 +127,21 @@ func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}()
 	}
 	r, err := e.run(ctx, t, onEvent)
-	if e.OnFinish != nil {
+	if e.OnFinish != nil && !e.movedOn(t.ID, err) {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		e.OnFinish(fctx, t.ID)
 		cancel()
 	}
 	return r, err
+}
+
+// movedOn says whether a task that stopped did so for the user to move it to another computer, so it has not ended.
+func (e Exec) movedOn(id string, err error) bool {
+	if e.Store == nil || !errors.Is(err, ErrStopped) {
+		return false
+	}
+	t, gerr := e.Store.Get(id)
+	return gerr == nil && t.State == store.Queued
 }
 
 func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
@@ -162,7 +171,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 		}
 	}
 	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
-		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, MarkedPublic: e.markedPublic(t.Source)}
+		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, MarkedPublic: e.markedPublic(t.Source),
+		Machine: store.MachineKey(t.Machine), Moved: t.Moved()}
 	ft.Planned = func(text string) {
 		t.Text = text
 		if err := e.record().SetPlanned(t.ID, text); err != nil {
@@ -211,7 +221,11 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)
 	}
-	if t.Reply != "" {
+	// A task whose computer went off before it reported anything starts as a new one would, with what it is told: its
+	// report is empty here, and null as a computer of the user's gets it.
+	if t.Reply != "" && (len(t.Report) == 0 || string(t.Report) == "null") {
+		ft.Reply = t.Reply
+	} else if t.Reply != "" {
 		var prior factory.Report
 		if err := json.Unmarshal(t.Report, &prior); err != nil {
 			err = fmt.Errorf("reading how the task went before: %w", err)
@@ -543,6 +557,9 @@ func (w *Worker) Run(ctx context.Context) error {
 	why := "kamar stopped while it ran"
 	if w.Restarted != "" {
 		why += ": " + w.Restarted
+	}
+	if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
+		return err
 	}
 	if n, err := w.Exec.Store.Abandon(why, proc.Alive); err != nil {
 		return err

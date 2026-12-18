@@ -188,6 +188,7 @@ one of this computer's own kamar instead.`,
 		},
 	}
 	cmd.Flags().BoolVar(&local, "local", false, "show a task of this computer's kamar, even when it is connected to a server")
+	cmd.AddCommand(newTaskSecretCmd())
 	return cmd
 }
 
@@ -251,7 +252,7 @@ func newCancelCmd() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{
 		Use:   "cancel <id>",
-		Short: "Take a queued task out of the queue, or stop a running one",
+		Short: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()

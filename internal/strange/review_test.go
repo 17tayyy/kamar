@@ -2,16 +2,21 @@ package strange
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/wong/memory/check"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -142,7 +147,7 @@ func TestTheChecksFixTheReviewerApprovesIsKeptAndOneItDropsIsNot(t *testing.T) {
 	}
 }
 
-func TestAPreferenceStillWaitsAndWithTheSettingOffEverythingWaits(t *testing.T) {
+func TestAPreferenceIsJudgedAndWithTheSettingOffEverythingWaits(t *testing.T) {
 	s, state := librarianFixture(t, config.Config{})
 	putNote(t, s.Store, "projects/acme/short-answers.md", likeNote)
 	if err := s.saveBrainCheck(BrainCheck{At: s.clock().UTC(), Notes: 1, Findings: []check.Finding{
@@ -150,17 +155,18 @@ func TestAPreferenceStillWaitsAndWithTheSettingOffEverythingWaits(t *testing.T) 
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	say(t, state, "fix", map[string]string{"verdict": "fixed", "note": strings.Replace(likeNote, "Short answers.", "Shorter answers.", 1), "summary": "más cortas"})
+	shorter := strings.Replace(likeNote, "Short answers.", "Shorter answers.", 1)
+	say(t, state, "fix", map[string]string{"verdict": "fixed", "note": shorter, "summary": "más cortas"})
 	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "ok"}}})
 	p, _, err := s.FixBrain(context.Background(), 5, "")
-	if err != nil || len(p.Items) != 1 || p.Items[0].Path != "projects/acme/short-answers.md" {
+	if err != nil || p.ID != "" {
 		t.Fatalf("a fix of a preference = %+v, %v", p, err)
 	}
-	if strings.Contains(kinds(t, state), "review") {
-		t.Error("the reviewer judged a change to one of the user's preferences")
+	if prompt, _ := promptOf(t, state, "review"); !strings.Contains(prompt, "It keeps the user's own words.") {
+		t.Errorf("the reviewer was not told whose words they are:\n%s", prompt)
 	}
-	if f, _ := s.Store.BrainFile("projects/acme/short-answers.md"); string(f.Content) != likeNote {
-		t.Errorf("the preference changed without the user:\n%s", f.Content)
+	if f, _ := s.Store.BrainFile("projects/acme/short-answers.md"); string(f.Content) != shorter {
+		t.Errorf("the preference the reviewer approved was not written:\n%s", f.Content)
 	}
 
 	no := false
@@ -180,8 +186,8 @@ func TestAPreferenceStillWaitsAndWithTheSettingOffEverythingWaits(t *testing.T) 
 	if ps, _ := off.Store.Proposals("", true, 10); len(ps) != 1 || len(ps[0].Items) != 4 {
 		t.Errorf("with the setting off, what waits: %+v", ps)
 	}
-	if n, err := off.ReviewWaiting(context.Background(), 5); err != nil || n != 0 || off.ReviewsLeft() != 0 {
-		t.Errorf("with the setting off, the reviewer looked at %d changes (%v), with %d left", n, err, off.ReviewsLeft())
+	if n, err := off.ReviewWaiting(context.Background(), 5); err != nil || n != 0 {
+		t.Errorf("with the setting off, the reviewer looked at %d changes (%v)", n, err)
 	}
 }
 
@@ -250,18 +256,17 @@ func TestStartingLeavesOneItemWaitingForEachNote(t *testing.T) {
 	}
 }
 
-func TestTheReviewerSettlesWhatWaitsWithinTheDay(t *testing.T) {
-	s, state := librarianFixture(t, config.Config{Brain: config.BrainUpkeep{FixesPerDay: 3}})
+func TestTheReviewerSettlesWhatWaitsTheOldestFirst(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
 	librarianShelf(t, s, state)
 	queue, _ := s.Store.BrainFile("projects/acme/queue-limits.md")
 	billing, _ := s.Store.BrainFile("projects/acme/billing-rollout.md")
 	cache, _ := s.Store.BrainFile("projects/acme/cache-in-redis.md")
-	mine := store.Item{Kind: store.ItemNote, Shelf: "me", Note: likeNote, Task: "short-answers: short"}
+	pager := store.Item{Kind: store.ItemNote, Shelf: "acme", Note: pagerNote, Task: "pager-retries: retries"}
 	learned, _ := s.Store.ReplacePending(store.Proposal{Task: "t1", Why: "what a task learned", Items: []store.Item{
-		{Kind: store.ItemNote, Path: queue.Path, Sha: queue.Sha, Note: queueFixed, Task: "200"}, mine}}, nil)
-	s.Store.SetLearned("t1", []store.LearnedNote{{Name: "queue-limits", Shelf: "acme", Outcome: store.NoteWaiting, Path: queue.Path, Proposal: learned.ID},
-		{Name: "short-answers", Shelf: "me", Outcome: store.NoteWaiting, Proposal: learned.ID}})
-	fixed, _ := s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: billing.Path, Sha: billing.Sha, Note: billingRule, Task: "rule"}}})
+		{Kind: store.ItemNote, Path: queue.Path, Sha: queue.Sha, Note: queueFixed, Task: "200"}}}, nil)
+	s.Store.SetLearned("t1", []store.LearnedNote{{Name: "queue-limits", Shelf: "acme", Outcome: store.NoteWaiting, Path: queue.Path, Proposal: learned.ID}})
+	fixed, _ := s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: billing.Path, Sha: billing.Sha, Note: billingRule, Task: "rule"}, pager}})
 	later, _ := s.Store.Propose(store.Proposal{Why: "an archive", Items: []store.Item{{Kind: store.ItemNote, Path: cache.Path, Sha: cache.Sha, Note: cacheAgain, Archive: true, Task: "gone"}}})
 	say(t, state, "review", map[string]any{"verdicts": []map[string]any{
 		{"n": 1, "keep": true, "why": "200 in queue.go"},
@@ -273,8 +278,8 @@ func TestTheReviewerSettlesWhatWaitsWithinTheDay(t *testing.T) {
 		t.Fatalf("ReviewWaiting = %d, %v", looked, err)
 	}
 	prompt, _ := promptOf(t, state, "review")
-	if strings.Contains(prompt, "short-answers") || strings.Contains(prompt, "cache-in-redis.md moves") {
-		t.Errorf("the reviewer was given the user's preference or more than the day allows:\n%s", prompt)
+	if strings.Contains(prompt, "pager-retries") || strings.Contains(prompt, "cache-in-redis.md moves") {
+		t.Errorf("the reviewer was given more than asked:\n%s", prompt)
 	}
 	if f, _ := s.Store.BrainFile(queue.Path); string(f.Content) != queueFixed {
 		t.Errorf("the change the reviewer approved was not written:\n%s", f.Content)
@@ -282,20 +287,318 @@ func TestTheReviewerSettlesWhatWaitsWithinTheDay(t *testing.T) {
 	if f, _ := s.Store.BrainFile(billing.Path); string(f.Content) != stateNote {
 		t.Errorf("the change the reviewer dropped was written:\n%s", f.Content)
 	}
-	if got, _ := s.Store.GetProposal(learned.ID); got.State != store.Pending || len(got.Items) != 1 || got.Items[0].Shelf != "me" {
-		t.Errorf("the task's proposal = %+v, want only the preference waiting", got)
+	if got, _ := s.Store.GetProposal(learned.ID); got.State != store.Superseded || !got.Items[0].Kept || got.Items[0].Outcome != "rewrote the note "+queue.Path {
+		t.Errorf("the task's proposal the reviewer emptied = %+v", got)
 	}
-	if got, _ := s.Store.GetProposal(fixed.ID); got.State != store.Superseded || got.State == store.Rejected {
-		t.Errorf("the proposal the reviewer emptied = %+v", got)
+	if got, _ := s.Store.GetProposal(fixed.ID); got.State != store.Pending || len(got.Items) != 1 || got.Items[0].Shelf != "acme" {
+		t.Errorf("the proposal with a note left = %+v", got)
+	}
+	all, _ := s.Store.Proposals("", false, 10)
+	if !slices.ContainsFunc(all, func(p store.Proposal) bool {
+		return p.State == store.Superseded && p.Why == "a fix" && len(p.Items) == 1 && !p.Items[0].Kept &&
+			p.Items[0].Outcome == "dropped by the reviewer of the notes: falsa: not a rule"
+	}) {
+		t.Errorf("what the reviewer dropped is not kept with why: %+v", all)
 	}
 	if got, _ := s.Store.GetProposal(later.ID); got.State != store.Pending || len(got.Items) != 1 {
-		t.Errorf("a change past the day's = %+v", got)
+		t.Errorf("a change it did not get to = %+v", got)
 	}
-	if n := learnedOf(t, s, "t1"); n["queue-limits"].Outcome != store.NoteKept || n["short-answers"].Outcome != store.NoteWaiting {
+	if n := learnedOf(t, s, "t1"); n["queue-limits"].Outcome != store.NoteKept {
 		t.Errorf("what came of the task's notes = %+v", n)
 	}
-	if left := s.ReviewsLeft(); left != 1 {
-		t.Errorf("changes left to review today = %d", left)
-	}
 	keptByReviewer(t, s, queue.Path, reviewNote)
+}
+
+// approving has the reviewer of the notes approve every change of a batch.
+func approving(t *testing.T, state string) {
+	t.Helper()
+	var all []map[string]any
+	for n := range reviewBatch {
+		all = append(all, map[string]any{"n": n + 1, "keep": true, "why": "it holds"})
+	}
+	say(t, state, "review", map[string]any{"verdicts": all})
+}
+
+func TestTheReviewerGoesThroughAllThatWaitsWhileThePlanLetsIt(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	var paths []string
+	for i := range 30 {
+		p := fmt.Sprintf("projects/acme/limit-%02d.md", i)
+		content := strings.NewReplacer("queue-limits", fmt.Sprintf("limit-%02d", i)).Replace(reviewNote)
+		putNote(t, s.Store, p, content)
+		f, _ := s.Store.BrainFile(p)
+		if _, err := s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: p, Sha: f.Sha,
+			Note: strings.Replace(content, "100", "200", 1), Task: "200"}}}); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	waiting := func() int {
+		ps, _ := s.Store.Proposals("", true, 1000)
+		return len(ps)
+	}
+	var mu sync.Mutex
+	why, looks := "the plan is at 95% of the week", 0
+	s.Held = func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		looks++
+		return why
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		s.KeepReviewed(ctx, 0, 5*time.Millisecond)
+	}()
+	defer func() { cancel(); <-ended }()
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d wait", what, waiting())
+			}
+		}
+	}
+	until("the reviewer never looked at the plan", func() bool { mu.Lock(); defer mu.Unlock(); return looks > 3 })
+	if waiting() != 30 || kinds(t, state) != "" {
+		t.Fatalf("with the plan over its limits %d wait and ran %q", waiting(), kinds(t, state))
+	}
+	mu.Lock()
+	t.Logf("with the plan over its limits, after %d looks at it: %d proposals wait, 0 runs of the reviewer", looks, waiting())
+	why = ""
+	mu.Unlock()
+	until("the reviewer did not go through what waits", func() bool { return waiting() == 0 })
+	for _, p := range paths {
+		if f, _ := s.Store.BrainFile(p); !strings.Contains(string(f.Content), "200") {
+			t.Errorf("%s was not written:\n%s", p, f.Content)
+		}
+	}
+	if ran := strings.Count(kinds(t, state), "review"); ran != 3 {
+		t.Errorf("30 changes took %d runs, not 3", ran)
+	}
+	t.Logf("with the plan under them: %d proposals wait, 30 notes written in %d runs of the reviewer", waiting(), strings.Count(kinds(t, state), "review"))
+}
+
+func TestTheUsersWordsAreKeptOnTheirOwnAndUndoneFromTheHistory(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{Repos: []config.Repo{{Source: apiSource}}})
+	approving(t, state)
+	b := memory.Brain{Store: s.Store}
+	putNote(t, s.Store, "me/python-with-uv.md", "---\nname: python-with-uv\ndescription: Run Python with uv\nkind: preference\nscope: global\n---\n\nNever pip.\n")
+	putNote(t, s.Store, "projects/acme/queue-limits.md", reviewNote)
+	id, err := s.Store.Propose(store.Proposal{Task: "t1", Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me", Note: likeNote, Task: "short-answers: short"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pull := store.Pull{Repo: "acme/api"}
+	pull.Pull.Number, pull.Pull.URL, pull.Pull.Title = 7, "https://github.com/acme/api/pull/7", "Add a pool"
+	decided, err := s.ProposeDecision(context.Background(), Decided{Pull: pull, Subject: "One pool for every worker", Kept: "One pool for every worker",
+		Rejected: "A pool each", Files: []string{"pool.go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Store.BrainCursor()
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil || n != 2 {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Fatalf("the user's words wait: %+v", ps)
+	}
+	for _, p := range []string{id.ID, decided} {
+		if got, _ := s.Store.GetProposal(p); got.State != store.Superseded || !strings.HasPrefix(got.Items[0].Outcome, "wrote the note ") {
+			t.Errorf("the proposal = %+v", got)
+		}
+	}
+	// The run that reads the user's own notes reads nothing of a repository.
+	for i, k := range strings.Fields(kinds(t, state)) {
+		prompt := readFile(t, state, "prompt-"+strconv.Itoa(i+1))
+		if k != "review" || strings.Contains(prompt, "short-answers") && (strings.Contains(prompt, "One pool") || !strings.Contains(prompt, "(none)")) {
+			t.Errorf("run %d, %s, was told:\n%s", i+1, k, prompt)
+		}
+	}
+	changes, _ := s.Store.BrainChanges(before, 100)
+	made := 0
+	for _, v := range changes {
+		if v.Machine != "reviewer" || !memory.IsNote(v.Path) {
+			continue
+		}
+		made++
+		if _, err := b.Undo(v.Seq, "PC"); err != nil {
+			t.Errorf("undoing %s: %v", v.Path, err)
+		}
+		if _, err := s.Store.BrainFile(v.Path); err == nil {
+			t.Errorf("%s is still there once undone", v.Path)
+		}
+	}
+	if made != 2 {
+		t.Errorf("the reviewer wrote %d notes, not 2: %+v", made, changes)
+	}
+}
+
+func TestAPreferenceOnTheSubjectOfANoteGoesIntoIt(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	putNote(t, s.Store, "me/brief-answers.md", strings.ReplaceAll(likeNote, "short-answers", "brief-answers"))
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+		Note: strings.Replace(likeNote, "Short answers.", "Short answers, and no tables.", 1), Task: "short-answers: short"}}})
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if n := parsed(t, s.Store, "me/brief-answers.md"); !strings.Contains(n.Body, "Short answers.") || !strings.Contains(n.Body, "no tables") {
+		t.Errorf("the note = %+v", n)
+	}
+	// The reviewer judged the note as it would be written, not the new one alone.
+	if prompt, _ := promptOf(t, state, "review"); !strings.Contains(prompt, "The note at me/brief-answers.md written again") ||
+		!strings.Contains(prompt, "Short answers.\n\nShort answers, and no tables.") {
+		t.Errorf("the reviewer was not shown the note it approves:\n%s", prompt)
+	}
+}
+
+func TestTwoNotesOnTheSubjectOfOneOfTheBrainGoIntoItOneAfterTheOther(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	putNote(t, s.Store, "me/brief-answers.md", strings.ReplaceAll(likeNote, "short-answers", "brief-answers"))
+	for _, add := range []string{"Short answers, and no tables.", "Short answers, and no emojis."} {
+		s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+			Note: strings.Replace(likeNote, "Short answers.", add, 1), Task: "short-answers: short"}}})
+	}
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 2 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 1 {
+		t.Fatalf("the note written in the same pass did not leave the other for the next one: %+v", ps)
+	}
+	// The next pass judges it at once, against the note as the first left it.
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("the next pass: ReviewWaiting = %d, %v", n, err)
+	}
+	if n := parsed(t, s.Store, "me/brief-answers.md"); !strings.Contains(n.Body, "no tables") || !strings.Contains(n.Body, "no emojis") {
+		t.Errorf("the note = %+v", n)
+	}
+	ps, _ := s.Store.Proposals("", false, 10)
+	for _, p := range ps {
+		for _, it := range p.Items {
+			if !it.Kept {
+				t.Errorf("dropped: %+v", it)
+			}
+		}
+	}
+	if prompt, _ := promptOf(t, state, "review"); strings.Count(prompt, "<change n=") != 2 {
+		t.Errorf("the first pass did not judge both:\n%s", prompt)
+	}
+}
+
+func TestAPreferenceGoesOnlyIntoAPreferenceOfTheUser(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	mine := strings.Replace(reviewNote, "kind: pitfall", "kind: decision", 1)
+	putNote(t, s.Store, "me/queue-limits.md", mine)
+	pref := strings.NewReplacer("name: queue-limits", "name: queue-size", "kind: decision", "kind: preference",
+		"The queue takes 100 jobs at most.\n", "The queue takes 100 jobs at most, as the user likes it.\n").Replace(mine)
+	if _, _, err := (memory.Brain{Store: s.Store}).Vet("me", []byte(pref)); !errors.Is(err, memory.ErrSimilar) {
+		t.Fatalf("the preference is not on the subject of the decision: %v", err)
+	}
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me", Note: pref, Task: "queue-size: 100"}}})
+	if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+		t.Fatal(err)
+	}
+	prompt, _ := promptOf(t, state, "review")
+	if strings.Contains(prompt, "The note at me/queue-limits.md written again") || !strings.Contains(prompt, "A new note at") {
+		t.Errorf("the preference went into a decision of the user's:\n%s", prompt)
+	}
+	if f, _ := s.Store.BrainFile("me/queue-limits.md"); string(f.Content) != mine {
+		t.Errorf("the decision changed:\n%s", f.Content)
+	}
+}
+
+func TestAPreferenceOnTheSubjectOfANoteTheReviewerDropsLeavesThatNote(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "contradicts", "why": "it says the opposite"}}})
+	brief := strings.ReplaceAll(likeNote, "short-answers", "brief-answers")
+	putNote(t, s.Store, "me/brief-answers.md", brief)
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+		Note: strings.Replace(likeNote, "Short answers.", "Short answers, and no tables.", 1), Task: "short-answers: short"}}})
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if f, _ := s.Store.BrainFile("me/brief-answers.md"); string(f.Content) != brief {
+		t.Errorf("the note the reviewer did not approve changed:\n%s", f.Content)
+	}
+	ps, _ := s.Store.Proposals("", false, 10)
+	if len(ps) != 1 || len(ps[0].Items) != 1 || !strings.HasPrefix(ps[0].Items[0].Outcome, "dropped by the reviewer of the notes: ") || !strings.Contains(ps[0].Items[0].Outcome, "it says the opposite") {
+		t.Errorf("what came of it: %+v", ps)
+	}
+}
+
+func TestTheReviewerOfTheUsersNotesReadsOnlyTheirPreferencesAndNothingStays(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	putNote(t, s.Store, "me/brief-answers.md", strings.ReplaceAll(likeNote, "short-answers", "brief-answers"))
+	putNote(t, s.Store, "me/queue-limits.md", reviewNote)
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+		Note: strings.ReplaceAll(strings.ReplaceAll(likeNote, "short-answers", "prose-only"), "short answers", "prose and no tables"), Task: "prose-only: prose"}}})
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	n := "0"
+	for i, k := range strings.Fields(kinds(t, state)) {
+		if k == "review" {
+			n = strconv.Itoa(i + 1)
+		}
+	}
+	if files := readFile(t, state, "files-"+n); !strings.Contains(files, "me/brief-answers.md") || strings.Contains(files, "queue-limits") {
+		t.Errorf("the reviewer of the user's notes read:\n%s", files)
+	}
+	if _, err := os.Stat(filepath.Join(s.Data, "notes-review", "brain")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the copy of the brain stayed after the run: %v", err)
+	}
+}
+
+func TestADecisionThatRenamesANoteIsKeptAsOneChangeThatUndoes(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{Repos: []config.Repo{{Source: apiSource}}})
+	approving(t, state)
+	putNote(t, s.Store, "projects/acme/queue-limits.md", reviewNote)
+	f, _ := s.Store.BrainFile("projects/acme/queue-limits.md")
+	if _, err := s.Store.Propose(store.Proposal{Why: "what you decided", Items: []store.Item{{Kind: store.ItemNote, Shelf: "acme", Path: f.Path, Sha: f.Sha,
+		Note: queueFixed, Rename: "queue-takes-200", Task: "queue-takes-200: 200", Mine: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+		t.Fatal(err)
+	}
+	n := parsed(t, s.Store, "projects/acme/queue-takes-200.md")
+	if n.Name != "queue-takes-200" || !strings.Contains(n.Body, "200") {
+		t.Errorf("the note renamed = %+v", n)
+	}
+	seq, _ := s.Store.BrainLatest("projects/acme/queue-takes-200.md")
+	if _, err := (memory.Brain{Store: s.Store}).Undo(seq, "PC"); err != nil {
+		t.Fatal(err)
+	}
+	if was, err := s.Store.BrainFile(f.Path); err != nil || string(was.Content) != reviewNote {
+		t.Errorf("undone, the note reads:\n%s (%v)", was.Content, err)
+	}
+}
+
+func TestAChangeTheReviewerGivesNoVerdictIsLeftForLater(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	putNote(t, s.Store, "projects/acme/queue-limits.md", reviewNote)
+	f, _ := s.Store.BrainFile("projects/acme/queue-limits.md")
+	s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha, Note: queueFixed, Task: "200"}}})
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{}})
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if n, _ := s.ReviewWaiting(context.Background(), reviewBatch); n != 0 {
+		t.Error("the reviewer looked again at once at what it gave no verdict")
+	}
+	at := s.clock().Add(askAgain)
+	s.now = func() time.Time { return at }
+	approving(t, state)
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("an hour later, ReviewWaiting = %d, %v", n, err)
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("it still waits: %+v", ps)
+	}
 }

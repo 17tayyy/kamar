@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/app/selfupdate"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 //go:embed icon.png
@@ -169,6 +170,7 @@ func main() {
 		localData = os.TempDir()
 	}
 	app = application.New(application.Options{
+		Services:    []application.Service{application.NewService(notices)},
 		Name:        "Kamar",
 		Description: "Your software factory",
 		Icon:        icon,
@@ -423,3 +425,6 @@ func quit(app *application.App, within time.Duration) {
 	})
 	app.Quit()
 }
+
+// notices shows, as the app, the system notifications kamar worker hands it.
+var notices = notifications.New()

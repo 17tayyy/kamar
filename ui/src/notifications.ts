@@ -1,0 +1,194 @@
+import { toast } from "./components/Toast";
+import { api } from "./data/api";
+import { locale, t } from "./i18n";
+import { store } from "./lib/stored";
+import { navigate } from "./router";
+
+// Notice is something kamar tells the user about, as the server writes it for this device.
+export interface Notice {
+  kind: string;
+  tag: string;
+  url: string;
+  title: string;
+  body: string;
+  // looking says the user is looking at kamar on some device.
+  looking?: boolean;
+}
+
+// How this device can take notifications: "push" even with kamar closed, "open" only while kamar is open, or not at
+// all: "install" on an iPhone until kamar is added to the home screen, "insecure" without HTTPS.
+export type Support = "push" | "open" | "install" | "insecure" | "none";
+
+export function support(): Support {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+  if (!window.isSecureContext) return "insecure";
+  if (ios && !standalone) return "install";
+  if (!("Notification" in window)) return "none";
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "open";
+  return "push";
+}
+
+let registered: Promise<ServiceWorkerRegistration | undefined> | undefined;
+
+// worker registers the service worker of this app, once. Its scope is this app's path, so that the web at / keeps its
+// own.
+function worker(): Promise<ServiceWorkerRegistration | undefined> {
+  registered ??=
+    "serviceWorker" in navigator && window.isSecureContext
+      ? navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js").catch(() => undefined)
+      : Promise.resolve(undefined);
+  return registered;
+}
+
+export async function subscription(): Promise<PushSubscription | null> {
+  const reg = await worker();
+  return (await reg?.pushManager?.getSubscription()) || null;
+}
+
+// webSubscription is the one this device has through the web at /, whose notifications open there.
+export async function webSubscription(): Promise<PushSubscription | null> {
+  if (import.meta.env.BASE_URL === "/" || !("serviceWorker" in navigator)) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  return (reg && new URL(reg.scope).pathname === "/" && (await reg.pushManager?.getSubscription())) || null;
+}
+
+// The web at / keeps it under the same key, as it is of the device.
+const openKey = "kamar.notify.open";
+let pushing = false;
+
+// whileOpen says whether this device shows notifications itself while kamar is open, having no push service.
+export function whileOpen(): boolean {
+  try {
+    return localStorage.getItem(openKey) === "1" && Notification.permission === "granted";
+  } catch {
+    return false;
+  }
+}
+
+function decode(key: string): Uint8Array<ArrayBuffer> {
+  const b64 = key.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((key.length + 3) % 4);
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+function sameKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const have = sub.options.applicationServerKey;
+  if (!have) return false;
+  const a = new Uint8Array(have);
+  return a.length === key.length && a.every((v, i) => v === key[i]);
+}
+
+async function forget(sub: PushSubscription) {
+  await api("/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+}
+
+// enable turns notifications on for this device: through its push service when it has one, or else while kamar is open.
+// It says which. They come to this app alone, not also to the web at /.
+export async function enable(key: string): Promise<"push" | "open"> {
+  if ((await Notification.requestPermission()) !== "granted") throw new Error(t("notify.denied"));
+  const reg = support() === "push" ? await worker() : undefined;
+  if (reg?.pushManager) {
+    try {
+      const want = decode(key);
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && !sameKey(sub, want)) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+      const { endpoint, keys } = sub.toJSON();
+      await api("/push/subscribe", { endpoint, keys, lang: locale });
+      pushing = true;
+      store(openKey, "");
+      const old = await webSubscription().catch(() => null);
+      if (old && old.endpoint !== endpoint) await forget(old);
+      return "push";
+    } catch (e) {
+      // The browser has no push service it can reach.
+      if (!["NotSupportedError", "AbortError", "NotAllowedError"].includes((e as Error).name)) throw e;
+    }
+  }
+  store(openKey, "1");
+  return "open";
+}
+
+// disable turns notifications off for this device.
+export async function disable() {
+  store(openKey, "");
+  pushing = false;
+  const sub = await subscription().catch(() => null);
+  if (sub) await forget(sub);
+}
+
+const looking = () => document.visibilityState === "visible" && document.hasFocus();
+
+// startNotices tells kamar whether the user is looking at it here, so that the other devices keep quiet then.
+export function startNotices() {
+  let last: boolean | undefined;
+  const tell = (visible: boolean) =>
+    fetch("/api/presence", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visible }),
+      credentials: "same-origin",
+      keepalive: true,
+    }).catch(() => {});
+  const say = () => {
+    if (looking() === last) return;
+    last = looking();
+    tell(last);
+  };
+  const leave = () => {
+    last = undefined;
+    tell(false);
+  };
+  document.addEventListener("visibilitychange", say);
+  window.addEventListener("focus", say);
+  window.addEventListener("blur", say);
+  window.addEventListener("pagehide", leave);
+  const again = window.setInterval(() => looking() && tell(true), 20_000);
+  say();
+  subscription()
+    .then((s) => (pushing = !!s))
+    .catch(() => {});
+  return () => {
+    document.removeEventListener("visibilitychange", say);
+    window.removeEventListener("focus", say);
+    window.removeEventListener("blur", say);
+    window.removeEventListener("pagehide", leave);
+    window.clearInterval(again);
+  };
+}
+
+// notice shows what kamar told: in the app while the user looks at it, but for what its page already shows, or as a
+// notification of this device when nobody looks at kamar and no push service brings it.
+export function notice(n: Notice, page: string) {
+  const open = n.url ? () => navigate(n.url) : undefined;
+  if (looking()) {
+    if (!n.url || page !== n.url.split("?")[0]) toast(n.title, { sub: n.body, kind: "info", ms: 7000, open });
+    return;
+  }
+  if (n.looking || pushing || !whileOpen()) return;
+  try {
+    const shown = new Notification(n.title, { body: n.body, tag: n.tag, icon: import.meta.env.BASE_URL + "icon-192.png" });
+    shown.onclick = () => {
+      window.focus();
+      open?.();
+      shown.close();
+    };
+  } catch {
+    // Some browsers show notifications only through a service worker.
+  }
+}
+
+// followNotifications opens what a notification is about when the user presses it with this app open: the service
+// worker brings its window to the front and tells it the page by a message.
+export function followNotifications(worker: Pick<EventTarget, "addEventListener"> | undefined = navigator.serviceWorker, open: (url: string) => void = navigate) {
+  worker?.addEventListener("message", (e) => {
+    const said = (e as MessageEvent).data;
+    if (said?.type !== "open" || typeof said.path !== "string" || !said.path.startsWith("/")) return;
+    const url = new URL(said.path, location.origin);
+    if (url.origin === location.origin) open(url.pathname + url.search);
+  });
+}

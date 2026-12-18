@@ -109,28 +109,28 @@ type NoteUseView struct {
 
 // ChatView is how the conversations with Claude Code run, and the permission modes there are.
 type ChatView struct {
-	ServerSlots int      `json:"server_slots"`
-	Permission  string   `json:"permission"`
-	Idle        string   `json:"idle"`
-	AttachMB    int      `json:"attach_mb"`
-	Dictation   *bool    `json:"dictation"`
-	Modes       []string `json:"modes"`
+	ServerSlots int    `json:"server_slots"`
+	Permission  string `json:"permission"`
+	Idle        string `json:"idle"`
+	AttachMB    int    `json:"attach_mb"`
+	Dictation   *bool  `json:"dictation"`
+	// ClaudeConfig is the folder of the Claude account of the server's conversations, empty for that of its tasks.
+	ClaudeConfig *string  `json:"claude_config"`
+	Modes        []string `json:"modes"`
 }
 
 // LibrarianView is how the librarian keeps the brain each day.
 type LibrarianView struct {
-	On          bool   `json:"on"`
-	At          string `json:"at"`
-	NotesPerDay int    `json:"notes_per_day"`
-	IdleWeeks   int    `json:"idle_weeks"`
+	On        bool   `json:"on"`
+	At        string `json:"at"`
+	IdleWeeks int    `json:"idle_weeks"`
 }
 
-// BrainView is whether kamar keeps the brain true on its own, how many fixes a day and how big each shelf's index is.
+// BrainView is whether kamar keeps the brain true on its own and how big each shelf's index is.
 type BrainView struct {
-	On          bool `json:"on"`
-	FixesPerDay int  `json:"fixes_per_day"`
-	IndexKB     int  `json:"index_kb"`
-	MostRead    int  `json:"most_read"`
+	On       bool `json:"on"`
+	IndexKB  int  `json:"index_kb"`
+	MostRead int  `json:"most_read"`
 }
 
 // NotifyView is what kamar notifies of, with the kinds there are and the contact the push services get by default;
@@ -142,6 +142,16 @@ type NotifyView struct {
 	Ready          bool     `json:"ready"`
 	// Release is when kamar tells about the next releases.
 	Release ReleaseNotifyView `json:"release"`
+	// Webhook is the webhook without its secret, of which it only says whether there is one.
+	Webhook WebhookView `json:"webhook"`
+}
+
+// WebhookView is the webhook as the apps see it: its address, an empty secret, which saved back keeps the one there
+// is, and whether it signs.
+type WebhookView struct {
+	URL    string `json:"url"`
+	Secret string `json:"secret"`
+	Signed bool   `json:"signed"`
 }
 
 // ReleaseNotifyView is when kamar tells about the next releases: on Day at At each week, none when Day is off, and
@@ -167,20 +177,20 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 func Of(c config.Config) Values {
 	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
 		BriefWait: int(c.BriefQuiet() / time.Minute), BriefsPerDay: c.BriefsADay(),
-		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
+		Brain:      BrainView{On: !c.Brain.Off, IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
-			Release: releaseNotifyOf(c.Notify.Release)},
+			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
-			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
+			Dictation: new(c.Chat.Dictates()), ClaudeConfig: new(c.Chat.ClaudeConfig), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),
 			SearchWeight: config.NoteUse{SearchWeight: c.NoteUse.SearchWeight}.Weight(), SearchOff: c.NoteUse.SearchOff, IgnoredAfter: c.NoteUse.Ignored()},
 		Live:        LiveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
-		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), NotesPerDay: c.Librarian.Notes(), IdleWeeks: c.Librarian.Idle()},
+		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), IdleWeeks: c.Librarian.Idle()},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: PullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds},
 		Agents:        c.AgentRuns()}
@@ -191,12 +201,4 @@ func Of(c config.Config) Values {
 		v.ErrorTrackers = []config.ErrorTracker{}
 	}
 	return v
-}
-
-// fixesPerDay is the most fixes a day kamar.yaml keeps, the default when it says none, whether the brain is kept or not.
-func fixesPerDay(b config.BrainUpkeep) int {
-	if b.FixesPerDay > 0 {
-		return min(b.FixesPerDay, 50)
-	}
-	return config.DefaultFixesPerDay
 }

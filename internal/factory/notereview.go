@@ -15,7 +15,7 @@ import (
 
 const noteReviewPrompt = `The agent of a task on this repository proposed the notes below for the user's brain: the notes kamar keeps on what the user prefers and on what work on their projects learned, which the next agents read before they start. Kamar keeps on its own the ones you approve, without asking the user, so judge each one before it is kept.
 
-You are in the task's worktree, at its last commit: read the code to check what each note says. The brain's notes of this project are in {{brain}}, and the notes other tasks proposed that wait for the user, in {{brain}}/waiting.
+You are in the task's worktree, at its last commit: read the code to check what each note says. The brain's notes of this project are in {{brain}}, and the notes other tasks proposed that wait to be judged, in {{brain}}/waiting.
 
 Keep a note only when all of this holds:
 - It is true in the code as it is now.
@@ -49,7 +49,8 @@ const noteReviewSchema = `{"type":"object","additionalProperties":false,"require
 const noteReviewTurns = 40
 
 // Reviewed are the notes the reviewer of a task's notes judges: those of a project the brain does not have yet. A
-// preference of the user's, for all their projects, is the user's to approve.
+// preference of the user's, for all their projects, is for the reviewer of what waits for the brain, which reads the
+// user's own notes and no repository.
 func Reviewed(notes []memory.Lesson) []memory.Lesson {
 	var out []memory.Lesson
 	for _, n := range notes {
@@ -62,7 +63,7 @@ func Reviewed(notes []memory.Lesson) []memory.Lesson {
 
 // reviewNotes has a reviewer, in a session of its own that only reads, judge the notes a task learned for its project
 // against the task's worktree at its last commit and t.Brain: which to keep, and why each of the others is dropped. A
-// run that fails judges none, and they all wait for the user. Whatever it changes in the worktree is undone.
+// run that fails judges none, and they all wait for the reviewer of what waits. Whatever it changes in the worktree is undone.
 func (f Factory) reviewNotes(ctx context.Context, t Task, id string, learned []memory.Lesson, w repo.Worktree) ([]memory.NoteVerdict, *agent.Result) {
 	notes := Reviewed(learned)
 	if len(notes) == 0 {

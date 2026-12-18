@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/proc"
 )
@@ -61,6 +62,16 @@ type UpdateIn struct {
 type NotifyIn struct {
 	config.Notify
 	Release *config.ReleaseNotify `json:"release"`
+	// Webhook and Desktop left out keep the ones kamar.yaml has; so does a webhook's empty secret.
+	Webhook *WebhookIn      `json:"webhook"`
+	Desktop *config.Desktop `json:"desktop"`
+}
+
+// WebhookIn is the webhook as the apps send it: RemoveSecret takes its secret away, which an empty Secret keeps.
+type WebhookIn struct {
+	URL          string `json:"url"`
+	Secret       string `json:"secret"`
+	RemoveSecret bool   `json:"remove_secret,omitempty"`
 }
 
 // Machines says which of the user's computers takes tasks by a name the user gave, "" for kamar's server.
@@ -100,6 +111,11 @@ func Save(live *config.Live, in Change, machine Machines) error {
 		}
 		if in.Chat.AttachMB < 0 || in.Chat.AttachMB > config.MaxChatAttachMB {
 			return fmt.Errorf("a message carries 1 to %d MB of files", config.MaxChatAttachMB)
+		}
+		if f := in.Chat.ClaudeConfig; f != nil && strings.TrimSpace(*f) != "" {
+			if _, err := account.Dir(*f); err != nil {
+				return err
+			}
 		}
 	}
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
@@ -207,9 +223,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 		if _, err := time.Parse("15:04", l.At); l.At != "" && err != nil {
 			return fmt.Errorf("the librarian's time %q: write a time of day as 04:00", l.At)
 		}
-		if l.NotesPerDay < 0 || l.NotesPerDay > config.MaxLibrarianNotes {
-			return fmt.Errorf("the librarian looks at 1 to %d notes a day, or 0 for the default", config.MaxLibrarianNotes)
-		}
 		if l.IdleWeeks != 0 && (l.IdleWeeks < config.MinIdleWeeks || l.IdleWeeks > config.MaxIdleWeeks) {
 			return fmt.Errorf("the librarian archives after %d to %d weeks unused, or 0 for the default", config.MinIdleWeeks, config.MaxIdleWeeks)
 		}
@@ -255,6 +268,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 				c.Chat.Dictation = was.Dictation
 			case !*in.Chat.Dictation:
 				c.Chat.Dictation = in.Chat.Dictation
+			}
+			if c.Chat.ClaudeConfig = was.ClaudeConfig; in.Chat.ClaudeConfig != nil {
+				c.Chat.ClaudeConfig = strings.TrimSpace(*in.Chat.ClaudeConfig)
 			}
 		}
 		if u := in.Update; u != nil && u.MaxHold != nil {
@@ -363,9 +379,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if l.At != config.DefaultLibrarianAt {
 				c.Librarian.At = l.At
 			}
-			if l.NotesPerDay != config.DefaultLibrarianNotes {
-				c.Librarian.NotesPerDay = l.NotesPerDay
-			}
 			if l.IdleWeeks != config.DefaultIdleWeeks {
 				c.Librarian.IdleWeeks = l.IdleWeeks
 			}
@@ -424,8 +437,24 @@ func Save(live *config.Live, in Change, machine Machines) error {
 					release.At = ""
 				}
 			}
+			webhook, desktop := c.Notify.Webhook, c.Notify.Desktop
+			if w := in.Notify.Webhook; w != nil {
+				// The apps never see the secret: an empty one keeps the one there is, unless the webhook goes or
+				// RemoveSecret takes it away.
+				secret := strings.TrimSpace(w.Secret)
+				switch {
+				case w.RemoveSecret || strings.TrimSpace(w.URL) == "":
+					secret = ""
+				case secret == "":
+					secret = webhook.Secret
+				}
+				webhook = config.Webhook{URL: strings.TrimSpace(w.URL), Secret: secret}
+			}
+			if d := in.Notify.Desktop; d != nil {
+				desktop = config.Desktop{On: d.On, Command: strings.TrimSpace(d.Command)}
+			}
 			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: strings.TrimSpace(in.Notify.Summary),
-				Release: release}
+				Release: release, Webhook: webhook, Desktop: desktop}
 		}
 		if in.Machine != nil {
 			c.Machine = *in.Machine
@@ -462,10 +491,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			case in.Brain.IndexKB > 0:
 				kb = in.Brain.IndexKB
 			}
-			fixes := min(max(in.Brain.FixesPerDay, 0), 50)
-			if fixes == config.DefaultFixesPerDay {
-				fixes = 0
-			}
 			most := c.Brain.MostRead
 			switch {
 			case in.Brain.MostRead == config.DefaultMostRead:
@@ -473,7 +498,7 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			case in.Brain.MostRead > 0:
 				most = in.Brain.MostRead
 			}
-			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: fixes, IndexKB: kb, MostRead: most}
+			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, IndexKB: kb, MostRead: most}
 		}
 		return nil
 	})

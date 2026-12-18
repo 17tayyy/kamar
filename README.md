@@ -36,14 +36,58 @@ app shows what needs you, the tasks, the pull requests and what reached producti
 its MCP server, the API and a first desktop app work; mobile is the same interface opened
 from the phone.
 
+## Install
+
+On Linux or macOS, amd64 or arm64:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/17tayyy/kamar/main/install.sh | sh
+```
+
+It downloads kamar's latest release for your system, with the interface inside, checks its
+signature and its checksum, installs it as `~/.local/bin/kamar` and says what it did. It
+installs nothing when either does not match. `KAMAR_VERSION=v0.1.0` picks a release and
+`KAMAR_INSTALL_DIR` another folder; pass them to `sh`, as in `curl … | KAMAR_VERSION=v0.1.0 sh`.
+It checks the signature with `cosign` when you have it, and otherwise with
+[cosign](https://github.com/sigstore/cosign)'s own release, whose checksum `install.sh` carries.
+
+### Checking a release by hand
+
+Each [release](https://github.com/17tayyy/kamar/releases) has a `kamar-<os>-<arch>` for
+each system, `SHA256SUMS` with their checksums, and `SHA256SUMS.sigstore.json`, the signature of
+`SHA256SUMS`. `.github/workflows/release.yml` builds them from the tag and signs with
+[Sigstore](https://www.sigstore.dev/) without a key: Sigstore certifies which workflow, of which
+repository and at which tag, signed, and its public log keeps the record, so there is no key that
+could leak, and nobody else, a fork included, can sign as this repository. With
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), in a folder with the files
+of a release, here `v0.1.0`:
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/17tayyy/kamar/.github/workflows/release.yml@refs/tags/v0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS     # shasum -a 256 --ignore-missing -c SHA256SUMS on macOS
+```
+
+The first says `Verified OK` when this repository's release workflow signed `SHA256SUMS` for that
+tag; the second, `kamar-<os>-<arch>: OK` for each file you downloaded. A pre-release made with
+the workflow's Run workflow button, which runs only on `main`, is signed by the workflow there:
+`…/release.yml@refs/heads/main` in place of `…@refs/tags/v0.1.0`. `install.sh` takes no other
+branch, since a `release.yml` changed on one could sign any version. As such a signature does not
+say the version, the first line of `SHA256SUMS`, a comment the checks skip, does: check that it
+is `# kamar v0.1.0`, the version you meant to download, as `install.sh` does.
+
+From a clone of this repository, `make build` makes kamar with its interface, and
+`go build -o ~/.local/bin/kamar ./cmd/kamar` makes it without; `make release` makes what a
+release publishes, in `build/release`.
+
 ## Try it
 
 `kamar run` takes one task through an agent and the gates, in a clone and worktree of
 its own, so your checkout is never touched:
 
 ```sh
-go build -o ~/.local/bin/kamar ./cmd/kamar    # from a clone of this repository
-
 kamar run --repo ~/code/myproject \
   --task "Fix the off-by-one in the pager" \
   --gate vet="go vet ./..." --gate test="go test ./..." \
@@ -308,8 +352,8 @@ notify:
   edits that file. `brain.index_kb` (6) caps it, and the hooks load no more of `me/MEMORY.md`
   than that either.
 - The librarian keeps every shelf of the brain once a day, at `librarian.at` (04:00) in your time
-  zone, once the plan lets agents start, its agents looking at up to `librarian.notes_per_day`
-  (20) notes of each shelf. On its own, each kind as one change of the brain's history, it fills
+  zone. Its agents go through all there is to do while the plan is under the limits that pause
+  the queue, and go on once it is again. On its own, each kind as one change of the brain's history, it fills
   the `keys` of the notes with none and brings them up to date when a note changed; rewrites the
   description of the notes given to `note_use.ignored_after` (3) tasks that nobody read or used;
   archives the notes no task was given and no session read in `librarian.idle_weeks` (8) weeks,
@@ -317,23 +361,25 @@ notify:
   the core of the shelf's `MEMORY.md` by each preference's utility and lists there the notes the
   sessions read most; and writes the shelf's map,
   its subjects with how many notes each, between marks of its own in that `MEMORY.md`. What changes what a note says it
-  puts to the reviewer of the notes, and proposes on one card per shelf what that leaves: merging
+  puts to the reviewer of the notes: merging
   the notes on one subject (the one that stays supersedes the others, which go to the archive),
   fixing the notes the last check found to review, and rewriting a note of state as a pitfall
-  or a decision, or archiving it. It tells what it did in the Inbox; the brain's Corrections
+  or a decision, or archiving it. The brain's Corrections
   page runs it now and undoes what one of its runs wrote, as one change. `librarian.off: true`,
   or Settings, turns it off.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
-  `kamar approve` and `kamar reject`. What it proposes for the brain is the exception: the
-  notes a task learned and its changes to notes you have, and the fixes and rewrites of the
-  librarian and of the check. A reviewer that only reads checks each one against the code, the
-  repository's docs and the brain, and kamar keeps those it approves, as changes of the brain's
-  history you can undo, and drops the rest, showing on the task why. Your preferences, a note
-  that takes the name of one you have, and what you decided on pull requests still wait for
-  you; `review_notes: false` in kamar.yaml has everything wait. Each note has one change waiting
-  at most, the newest, whatever proposed it: a newer one supersedes it. On starting, kamar
-  serve leaves one per note of those that waited, and the reviewer looks at those that are not
-  yours to decide, as many a day as `brain.fixes_per_day`, until none is left.
+  `kamar approve` and `kamar reject`. The brain is the exception: it is for kamar's agents, and
+  nothing of it waits for you, nor is in the Inbox, the notices, the daily summary or what
+  `status` says waits. A reviewer that only reads settles all that is proposed for it: the notes
+  a task learned and its changes to notes you have, your preferences and what you decided on
+  pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
+  one against the code, the repository's docs and the brain, and kamar keeps those it approves,
+  as changes of the brain's history you can undo, and drops the rest, keeping why with the
+  proposal. It looks at what waits as soon as it is proposed and for as long as the plan is
+  under the limits that pause the queue, the oldest first, until none is left. Each note has one
+  change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
+  waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
+  wait for you.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
   keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
   closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
@@ -346,12 +392,44 @@ notify:
   sidebar to see only its work.
   Each project can sign its commits with an author of its own.
 
+## With Codex, OpenCode or Cursor
+
+Claude Code takes kamar from its plugin (`kamar plugin install`). For another agent, used on its
+own or inside an app that runs it, one command writes kamar into that agent's user
+configuration:
+
+```sh
+kamar setup --agent codex      # or opencode, or cursor
+```
+
+It adds three things, and keeps every other entry of those files:
+
+- kamar's MCP server, `kamar mcp`, with `status`, the tasks and the brain's notes;
+- the brain's hooks, `kamar hook <event> --agent <agent>`: the brain's context when a session
+  starts, the notes of a file before the agent reads or changes it, what a note it wrote lacks,
+  and the brain synced when the session ends;
+- the skills of kamar's plugin, each in a folder kamar marks as its own, so that a skill of
+  yours with the same name is left alone.
+
+| Agent | MCP server | Hooks | Skills |
+| --- | --- | --- | --- |
+| Codex | `~/.codex/config.toml` | `~/.codex/hooks.json` | `~/.agents/skills` |
+| OpenCode | `~/.config/opencode/opencode.json` | a plugin, `~/.config/opencode/plugins/kamar.js` | `~/.config/opencode/skills` |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/hooks.json` | `~/.cursor/skills` |
+
+`CODEX_HOME` and `XDG_CONFIG_HOME` move Codex's and OpenCode's folders as those agents do.
+Running it again changes nothing; after updating kamar, run it again to bring the skills up to
+date. `kamar setup --agent <agent> --remove` takes out what it added and nothing else. Codex
+runs a hook only once you trust it: open `/hooks` in Codex and trust kamar's. New sessions pick
+kamar up; restart the ones open now.
+
 ## The app
 
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
 (`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
 pull requests with their briefs, and what reached production. Build kamar with
-it inside with `make` (it needs Node and pnpm for `web/`), and open it from:
+it inside with `make` (it needs Node and pnpm for `web/` and `ui/`). The interface that will
+replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar and your conversations with Claude. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
@@ -392,7 +470,15 @@ server keeps everything in sync and runs the rest. On each, `kamar worker connec
 https://kamar.example.com` asks to be paired, which you approve on the server with `kamar pair`,
 and `kamar worker` runs the tasks meant for that computer. Each task says where it runs, the
 server or one of your computers, and waits for that computer while it is off; Settings says
-where new tasks go. A computer runs the setup and the checks of one task at a time, and gives
+where new tasks go. You change it at any moment, on the task's page, with a right click on it in
+Tasks or with `set_machine`: a task that runs stops and goes back to the queue there, and one that
+waits has its next round there. On another computer a new agent goes on from the task's published
+branch, or from the beginning when nothing of it is published. A task can also be for any computer:
+the first in the order of Settings, Computers that is on, has a free slot and takes its repository
+runs it, and the task is that computer's from then on. Each computer takes every repository until
+you say which there; none runs tasks of one it does not take, and a new task whose computer in
+Settings does not take its repository is for any of them. Kamar's server takes tasks for any
+computer once you choose its repositories, or every one, or when you have no other. A computer runs the setup and the checks of one task at a time, and gives
 each task's `pytest -n auto` its share of the cores; with `memory: 10G` in its `worker.yaml`,
 the agents, setups and checks of all its tasks share at most that much memory, in a systemd
 user slice. What goes over it dies, and kamar, out of the slice, goes on. Settings, Computers
@@ -403,6 +489,15 @@ they run with none, and Settings, Computers says why and how to fix it; kamar tr
 minute. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
 run with the Claude Code configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so
 they can spend another account's plan than the one you use yourself on that computer.
+With `chat_claude_config: ~/.claude-chats` besides, its conversations and Remote Control run with
+the account in that folder and its tasks with the other, so that each spends its own plan;
+`~/.claude` is Claude Code's own. Settings, Computers sets that folder for each computer, over its
+`worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its button signs in to
+the account there: it opens Claude's page and takes the code the page gives, with no terminal.
+kamar reads the plan's usage of both accounts every 15 minutes, and the new interface shows each by
+its name; only that of the tasks holds the queue. A conversation open when the account changes goes
+over to the new one, in its session, once its turn ends and no subagent goes on in its background. With
+no folder, everything runs with the one account.
 
 While a task runs, wherever it runs, its Changes tab shows what its worktree changes over its
 base, new files included, and updates itself: the computer looks every `live_changes.every`
@@ -412,14 +507,32 @@ the files written last first; past that, and for binary files, only the name and
 
 You can also talk with Claude Code itself through kamar's API (`/api/chats`): your own Claude
 Code, with your settings, plugins and MCP servers, in your home folder or in one of kamar's
-repositories: its folder when it is one on that computer, or else a worktree of its own of
-kamar's clone, on the branch `kamar/chat-<id>` from the tip of the default branch. A conversation runs on one of your computers when one has a
-free slot, where it takes that slot, or else on the server, in up to `chat.server_slots` at once
-(2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
+repositories: its folder when it is one on that computer, or a worktree of its own when you ask
+for one (`worktree`, and `base` for a branch other than the default one), on the branch
+`kamar/chat-<id>`; a repository that is no folder there always gets one, of kamar's clone.
+Archiving the conversation takes its worktree away when it holds nothing that is only there, and
+otherwise leaves it and says what it holds. Each conversation says whether it is in a turn
+(`answering`), waits for you to answer a permission or a question (`waiting`), or neither (`idle`,
+or `closed`). What you say in the middle of a turn waits in its queue and goes when the turn ends,
+unless you take it out or send it at once, which stops the turn; when a turn fails or you stop it,
+the queue waits until you say something more. What you say while an archived conversation's
+worktree is taken away waits there too, for the moment that takes.
+
+A conversation with a worktree of its own says which files each turn changed there, committed or
+not, with their diffs at `/api/chats/<id>/changes/<seq>`, and what it all changes over its base
+branch at `/api/chats/<id>/changes`: up to 300 files, and how many more. What a subagent of Claude
+Code's does comes under the call that launched it, with what it writes only for an app that asks
+with `?subagents=1`, and the tasks of kamar a conversation makes are listed at
+`/api/chats/<id>/tasks`.
+
+A conversation runs on one of your computers when one has a free slot, where it takes that slot,
+or else on the server, in up to `chat.server_slots` at once (2 by default). It starts in the permission mode `chat.permission` says (`auto` by default), asks
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
 options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
-waiting for you, to go on in the same session with your next message. If the computer it runs
+waiting for you, to go on in the same session with your next message. You choose its `model` and
+`effort` when it starts, and change them later (`POST /api/chats/{id}/model`), from Claude's next
+answer on, with an empty one for Claude Code's own; the conversation keeps those Claude Code says it goes on with; `GET /api/chats/commands` lists the commands and skills it takes with a slash, where the conversation `chat` runs or where a new one on `repo` would. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
 out the kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G`
@@ -439,7 +552,7 @@ A pull request merged on its own (`automerge: safe`) may not touch the files of 
 repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**` and
 `scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces
 those. A kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its
-secrets and its Access and the sums of its published migrations:
+secrets and its Access and the sums of its published migrations, one file each:
 
 ```yaml
 repos:
@@ -450,7 +563,7 @@ repos:
       - scripts/deploy*
       - internal/vault/**
       - internal/access/**
-      - internal/store/testdata/migrations.sha256
+      - internal/store/testdata/migrations/**
 ```
 
 ### Deploying the server
@@ -481,9 +594,10 @@ them with `kamar tasks` there and deploy with `FORCE=1`.
 ### The server updates itself
 
 With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for the newest
-run of CI on a push to `main` of `17tayyy/kamar` that passed and kept the build as an artifact,
-and installs it when GitHub's comparison says its commit comes after the one that runs; it never
-goes back that way. `repo`, `branch`, `every` and `wait` change where and how often it looks.
+build of `main` of `17tayyy/kamar` that CI published as a prerelease `build-<version>` once its
+checks passed (or, while there is none, the newest green run that kept the build as an artifact,
+as CI did before), and installs it when GitHub's comparison says its commit comes after the one
+that runs; it never goes back that way. It follows `main`, not the releases `install.sh` installs. `repo`, `branch`, `every` and `wait` change where and how often it looks.
 It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run
 on the server itself, and what the server is doing, such as a merge, a publication or a summary.
 The tasks of your computers go on there while it restarts and report to it once it answers, so
@@ -508,8 +622,9 @@ with its `dist/`, and is never installed again. The log says `updated itself to 
 back to …`; Settings, Server says the version that runs, the last one installed on its own and
 what went wrong. `update.json`, in the data folder, keeps the same.
 
-It needs a GitHub token that reaches the repository with Actions set to read, and to write
-where its program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
+It needs a GitHub token that reaches the repository with Contents set to read, for the
+prereleases (and Actions set to read while it still takes artifacts), and to write where its
+program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
 the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
 it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
 as tests do.
@@ -524,6 +639,7 @@ which is, one by one:
 go vet ./...
 go test ./...
 cd web && pnpm install --frozen-lockfile && pnpm run check
+cd ui && pnpm install --frozen-lockfile && pnpm check
 go run ./scripts/pluginversion origin/main
 ```
 
@@ -540,20 +656,38 @@ uncommitted and new files too. `make plugin-version` runs it alone, against `ori
 - plugin= make plugin-version
 ```
 
+`pnpm check` in `ui/`, the `ui` job, checks its types, its format and its tests; as a kamar gate,
+which runs only for what it covers:
+
+```yaml
+- ui[ui/**,NOTICE]=cd ui && pnpm install --frozen-lockfile && pnpm check
+```
+
 On a push to `main`, once those pass, the `build` job runs `make server` with the version
 `make deploy` would give the same commit (`git describe --always --dirty --exclude='*'`) and
-keeps what it makes for 30 days as the artifact `kamar-<version>` of that run: the Linux
-binary `kamar-linux-amd64`, with the desktop app inside, the binaries of `dist/` and
-`SHA256SUMS`. It is under the run's Summary in the repository's Actions tab, or with the
-GitHub CLI:
+publishes what it makes as the prerelease `build-<version>`, at that commit, with one file,
+`kamar-<version>.zip`: the Linux binary `kamar-linux-amd64`, with the desktop app inside, the
+binaries of `dist/` and `SHA256SUMS`. Releases do not count against the account's storage for
+Actions, as artifacts did. The job keeps the three newest of these prereleases and deletes the
+older ones with their tags; they are not releases, and `install.sh`, which follows the latest
+release, never takes them. It is on the repository's Releases page, or with the GitHub CLI:
 
 ```sh
-gh run download <run id> --name kamar-<version>
+gh release download build-<version> --pattern 'kamar-*.zip'
+unzip kamar-<version>.zip
 sha256sum -c SHA256SUMS
 chmod +x kamar-linux-amd64 dist/*
 ```
 
-The download is a zip, which loses the binaries' executable bit.
+The zip may lose the binaries' executable bit.
+
+A change to the database is a new file `internal/store/migrations/<YYYYMMDDhhmm>-<what>.sql`,
+named after the time it is written, whatever the last one is: kamar applies the ones a
+database lacks, in the order of their names, and records each in its `schema_migrations`.
+`go test ./internal/store` fails while it has no fingerprint, and on a published one that
+changed; `KAMAR_RECORD_MIGRATIONS=1 go test ./internal/store -run
+TestPublishedMigrationsAreNotEdited` records it in `internal/store/testdata/migrations/`. A
+published step is never edited: what changes goes in a new file.
 
 ## How it is meant to work
 
@@ -589,4 +723,4 @@ Everything goes through an API, so the desktop app is one more client.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE).
+AGPL-3.0, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists what is adapted from others, with its license.

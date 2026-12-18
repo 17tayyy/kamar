@@ -21,11 +21,14 @@ import (
 type Chat struct {
 	Dir        string
 	Model      string
+	Effort     string
 	Permission string
 	Resume     string
 	Env        []string
 	// AddDirs are folders besides Dir that Claude Code may read and work in, such as the one of the files attached.
 	AddDirs []string
+	// ConfigDir is the folder of the Claude Code configuration and login it runs with; empty for those kamar runs with.
+	ConfigDir string
 }
 
 // Args are the arguments of claude for the conversation.
@@ -39,6 +42,9 @@ func (c Chat) Args() []string {
 		"--setting-sources", "user,project,local"}
 	if c.Model != "" {
 		a = append(a, "--model", c.Model)
+	}
+	if c.Effort != "" {
+		a = append(a, "--effort", c.Effort)
 	}
 	if c.Resume != "" {
 		a = append(a, "--resume", c.Resume)
@@ -63,13 +69,21 @@ type Conversation struct {
 }
 
 // StartChat starts c with claude at bin, handing each line it writes to out.
+// InChat is set in the environment of the agent of a conversation of kamar's app, and so in its MCP servers'.
+const InChat = "KAMAR_CHAT"
+
 func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error) {
 	if bin == "" {
 		bin = "claude"
 	}
 	cmd := proc.Command(bin, c.Args()...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(chatEnv(), proc.WithoutClaudeAccount(c.Env)...)
+	cmd.Env = append(chatEnv(c.ConfigDir), proc.WithoutClaudeAccount(c.Env)...)
+	// What a subagent writes comes too, besides what it does: as a variable and not its flag, which a Claude Code from
+	// before it would refuse to start with.
+	cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1")
+	// kamar mcp, under it, knows the conversation hears of its tasks from kamar itself.
+	cmd.Env = append(cmd.Env, InChat+"=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -111,10 +125,14 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	return v, nil
 }
 
-// chatEnv is what a conversation gets of kamar's environment: what ClaudeEnv keeps, and what the user's tools may need
+// ChatEnv is what any agent of a conversation of the user's gets of kamar's environment, as chatEnv with the
+// configuration kamar runs with.
+func ChatEnv() []string { return chatEnv("") }
+
+// chatEnv is what a conversation gets of kamar's environment: what ClaudeEnvIn keeps, and what the user's tools may need
 // besides, such as the shell and the SSH agent; never the variables of a Claude Code session that started kamar.
-func chatEnv() []string {
-	env := proc.ClaudeEnv()
+func chatEnv(configDir string) []string {
+	env := proc.ClaudeEnvIn(configDir)
 	for _, k := range []string{"SHELL", "TERM", "TZ", "LC_ALL", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
@@ -176,6 +194,52 @@ func UserLine(text string) []byte {
 // InterruptLine asks Claude Code to stop the turn it is in, as id.
 func InterruptLine(id string) []byte {
 	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "interrupt"}})
+	return line
+}
+
+// CommandsLine asks Claude Code, as id, for the commands and skills the user can call with a slash. It takes it once, and
+// before any message.
+func CommandsLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "initialize"}})
+	return line
+}
+
+// What ModelLines and SettingsLine ask, after their id: Claude Code answers each with the id it came with.
+const (
+	ModelRequest    = "-model"
+	EffortRequest   = "-effort"
+	SettingsRequest = "-settings"
+)
+
+// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id. An empty one is its own,
+// and nil stays.
+func ModelLines(id string, model, effort *string) [][]byte {
+	var out [][]byte
+	add := func(id string, request map[string]any) {
+		line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
+		out = append(out, line)
+	}
+	if model != nil {
+		name := *model
+		if name == "" {
+			name = "default"
+		}
+		add(id+ModelRequest, map[string]any{"subtype": "set_model", "model": name})
+	}
+	if effort != nil {
+		var level any
+		if *effort != "" {
+			level = *effort
+		}
+		add(id+EffortRequest, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+	}
+	return out
+}
+
+// SettingsLine asks Claude Code, as id, which model and effort it goes on with: it answers well also to an effort it does
+// not take. It does several requests at once, so this one goes once it answered those of ModelLines.
+func SettingsLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id + SettingsRequest, "request": map[string]string{"subtype": "get_settings"}})
 	return line
 }
 

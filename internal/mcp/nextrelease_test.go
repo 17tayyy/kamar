@@ -184,7 +184,7 @@ func TestTakingAHeldReleaseSaysWhoHoldsIt(t *testing.T) {
 	if text, failed := as(t, s, "s-2", "drop_release", `{}`); !failed || !strings.Contains(text, "s-1") {
 		t.Errorf("a second session let go of it: %s", text)
 	}
-	if text, failed := as(t, s, "", "take_release", `{}`); !failed || !strings.Contains(text, "not a Claude Code session") {
+	if text, failed := as(t, s, "", "take_release", `{}`); !failed || !strings.Contains(text, "names no session") {
 		t.Errorf("no session took it: %s", text)
 	}
 

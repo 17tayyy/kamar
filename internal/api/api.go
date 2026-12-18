@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/busy"
 	"github.com/17tayyy/kamar/internal/chat"
@@ -66,6 +67,8 @@ type Server struct {
 	Update func() upgrade.Status
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
+	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
+	Accounts *account.Keeper
 	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
@@ -128,9 +131,19 @@ type Server struct {
 	chats        *chat.Host
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
-	// chatFiles are the paired devices whose kamar worker says it takes the files of a message, with the message.
-	chatFiles map[string]bool
-	drafts    drafts
+	// chatTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
+	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own, and
+	// account, the Claude account of its conversations.
+	chatTakes map[string][]string
+	// orders are what each paired device is to do about signing in to the account of its conversations, until it takes
+	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
+	orders map[string][]account.Order
+	logins map[string]account.Login
+	// chatTurns are the locks of lockChat, by conversation.
+	chatTurns map[string]*sync.Mutex
+	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
+	tidies map[string]tidies
+	drafts drafts
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.
@@ -245,6 +258,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/tasks/{id}/messages", s.taskMessages)
 	paired("POST /api/tasks/{id}/cancel", s.tool("cancel_task", pathAndMaybe("id")))
 	paired("POST /api/tasks/{id}/start", s.tool("start_task", pathAnd("id")))
+	paired("POST /api/tasks/{id}/machine", s.tool("set_machine", pathAnd("id")))
 	paired("POST /api/tasks/{id}/start-mode", s.tool("set_start", pathAnd("id")))
 	paired("GET /api/autostart", s.autostartNow)
 	paired("GET /api/schedules", s.tool("list_schedules", nil))
@@ -254,6 +268,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/schedules/{id}/switch", s.tool("switch_schedule", pathAnd("id")))
 	paired("POST /api/schedules/{id}/run", s.tool("run_schedule", pathAndMaybe("id")))
 	paired("POST /api/schedules/{id}/delete", s.tool("delete_schedule", pathAndMaybe("id")))
+	paired("GET /api/runs", s.tool("list_runs", query("limit", "after", "project")))
 	paired("GET /api/guards", s.tool("list_guards", nil))
 	paired("POST /api/guards", s.tool("add_guard", body))
 	paired("GET /api/guards/{id}", s.tool("get_guard", path("id")))
@@ -277,9 +292,14 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/decisions", s.openDecisions)
 	paired("GET /api/machines", s.machines)
 	paired("POST /api/machines/connect", s.connectMachine)
+	paired("GET /api/machines/places", s.places)
+	paired("POST /api/machines/repos", s.setMachineRepos)
+	paired("POST /api/machines/order", s.setMachineOrder)
 	paired("POST /api/machines/settings", s.setMachine)
 	paired("POST /api/machines/settings/forget", s.forgetMachine)
 	paired("GET /api/machines/server", s.serverMemory)
+	paired("POST /api/machines/chats", s.setChatAccount)
+	paired("POST /api/machines/chats/login", s.loginChatAccount)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)
@@ -293,6 +313,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
+	paired("POST /api/worker/account", s.workAccount)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/report", s.workReport)
 	paired("POST /api/worker/tasks/{id}/live", s.workLive)
@@ -308,17 +329,29 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)
 	paired("GET /api/chats", s.listChats)
 	paired("POST /api/chats", s.createChat)
+	paired("GET /api/chats/commands", s.chatCommands)
+	paired("GET /api/chats/search", s.searchChats)
+	paired("GET /api/chats/models", s.chatModels)
 	paired("GET /api/chats/{id}", s.getChat)
 	paired("GET /api/chats/{id}/events", s.chatStream)
 	paired("GET /api/chats/{id}/files/{file}", s.chatFile)
+	paired("GET /api/chats/{id}/changes", s.getChatChanges)
+	paired("GET /api/chats/{id}/changes/{seq}", s.getTurnChanges)
+	paired("GET /api/chats/{id}/tasks", s.chatTasks)
 	paired("POST /api/chats/{id}/messages", s.sayChat)
 	paired("POST /api/chats/{id}/interrupt", s.interruptChat)
+	paired("POST /api/chats/{id}/queue/{item}/send", s.sendQueuedNow)
+	paired("POST /api/chats/{id}/queue/{item}/remove", s.unqueueChat)
 	paired("POST /api/chats/{id}/permissions/{request}", s.answerChat)
 	paired("POST /api/chats/{id}/close", s.closeChat)
 	paired("POST /api/chats/{id}/continue", s.continueChat)
+	paired("POST /api/chats/{id}/fork", s.forkChat)
 	paired("POST /api/chats/{id}/title", s.renameChat)
+	paired("POST /api/chats/{id}/model", s.modelChat)
 	paired("POST /api/chats/{id}/pin", s.pinChat)
 	paired("POST /api/chats/{id}/archive", s.archiveChat)
+	paired("GET /api/chats/{id}/follows", s.chatFollows)
+	paired("POST /api/chats/{id}/follow", s.followFromChat)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)

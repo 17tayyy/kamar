@@ -218,10 +218,7 @@ func (w *Watcher) releases(ctx context.Context, r config.Repo, gr github.Repo, t
 		}
 		return nil
 	}
-	pattern := r.Release.Tags
-	if pattern == "" {
-		pattern = "v*"
-	}
+	pattern := r.Release.TagPattern()
 	dir := repo.CloneDir(w.Factory.Data, r.Source)
 	var tags []repo.Tag
 	var clone repo.Clone
@@ -512,7 +509,7 @@ func (w *Watcher) NotesNext(ctx context.Context, n int) (int, error) {
 		if !w.briefed(rel) && now.Sub(rel.At) < time.Hour {
 			continue
 		}
-		in := ReleaseInput(ctx, w.Store, repo.CloneDir(w.Factory.Data, r.Source), rel, Previous(rels[k+1:], rel.Repo))
+		in := ReleaseInput(ctx, w.Store, repo.CloneDir(w.Factory.Data, r.Source), r.Release.TagPattern(), rel, Previous(rels[k+1:], rel.Repo))
 		if len(in.Pulls) == 0 && len(in.Commits) == 0 {
 			continue
 		}
@@ -561,7 +558,7 @@ const releaseCommits = 150
 
 // ReleaseInput is what kamar knows of a release to write its notes: each pull request it carries, with its brief,
 // or, when it carries none, its commits since the release before, read from kamar's clone at dir.
-func ReleaseInput(ctx context.Context, s *store.Store, dir string, rel store.Release, previous string) factory.ReleaseInput {
+func ReleaseInput(ctx context.Context, s *store.Store, dir, tags string, rel store.Release, previous string) factory.ReleaseInput {
 	in := factory.ReleaseInput{Repo: rel.Repo, Name: rel.Name, Previous: previous, At: rel.At}
 	if len(rel.Pulls) == 0 && dir != "" {
 		to := rel.SHA
@@ -569,7 +566,7 @@ func ReleaseInput(ctx context.Context, s *store.Store, dir string, rel store.Rel
 			to = rel.Name
 		}
 		repo.Locked(dir, func() {
-			in.Commits, _ = repo.Clone{Dir: dir}.Commits(ctx, previous, to, releaseCommits)
+			in.Commits, _ = repo.Clone{Dir: dir}.Commits(ctx, previous, to, tags, releaseCommits)
 		})
 		return in
 	}
@@ -612,6 +609,10 @@ func (w *Watcher) context(p store.Pull) string {
 		last := r.Last()
 		if s := strings.TrimSpace(last.Agent.Text); s != "" {
 			b.WriteString("\nWhat its agent said when it finished:\n" + s + "\n")
+		}
+		if verified, _ := r.Verified(); last.Minors && verified != "" {
+			// The round at the minor findings does not try the change again: the trial of the approved change stands.
+			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
 		}
 		if v := last.Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")

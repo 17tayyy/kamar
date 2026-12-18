@@ -1,0 +1,42 @@
+kamar
+Licensed under the GNU Affero General Public License v3.0; see LICENSE.
+
+This repository includes work adapted from others, listed here with its license.
+
+T3 Code
+  https://github.com/pingdotgg/t3code, at commit 9a20dd5e5
+  Copyright (c) 2026 T3 Tools Inc.
+  MIT License; see third_party/t3code/LICENSE.
+
+Each file below was adapted from T3 Code and says so on its first line. The primitives keep only the variants kamar
+uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with kamar's black and white main button.
+
+  ui/src/index.css                         the theme's tokens, and the glass surfaces of menus and dialogs
+  ui/src/lib/utils.ts                      how class names are merged
+  ui/src/lib/shortcuts.ts                  keyboard shortcuts where the last one bound wins, and their labels
+  ui/src/components/CommandPalette.tsx     the command palette
+  ui/src/chat/trigger.ts                   what the word at the caret opens a menu for in the message box, and its tests
+  ui/src/chat/trigger.test.ts
+  ui/src/chat/history.ts                   bringing back what was said before with the arrows, and its tests
+  ui/src/chat/history.test.ts
+  ui/src/chat/commands.ts                  how the commands that match what is written are ranked
+  ui/src/chat/undo.ts                      which changes of the message box are undone together, and its tests
+  ui/src/chat/undo.test.ts
+  ui/src/chat/editor.ts                    the message box's document on tiptap, with its mentions, and its tests
+  ui/src/chat/editor.test.ts
+  ui/src/chat/code.ts                      the language and the file of a block of code, and its tests
+  ui/src/chat/code.test.ts
+  ui/src/components/chat/Composer.tsx      the message box, with its menu, its files and its buttons
+  ui/src/components/chat/Markdown.tsx      markdown and blocks of code
+  ui/src/components/chat/ThreadRow.tsx     the rows of a conversation: messages, thinking, tools and notices
+  ui/src/components/ui/button.tsx          and the other primitives of apps/web/src/components/ui:
+  ui/src/components/ui/collapsible.tsx
+  ui/src/components/ui/command.tsx
+  ui/src/components/ui/dialog-styles.ts
+  ui/src/components/ui/empty.tsx
+  ui/src/components/ui/kbd.tsx
+  ui/src/components/ui/menu.tsx
+  ui/src/components/ui/scroll-area.tsx
+  ui/src/components/ui/sidebar.tsx
+  ui/src/components/ui/skeleton.tsx
+  ui/src/components/ui/tooltip.tsx

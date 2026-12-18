@@ -76,9 +76,15 @@ mind it when queueing many at once.
 
 ## Follow what you hand over
 
-This session hears only of the tasks it queued or follows, never of everything kamar does.
+This session hears only of the tasks it queued or follows, never of everything kamar does. This session may be of
+any coding agent; how it hears of its tasks depends on which:
 
-- After `add_task`, `start_task`, `answer_task` or `follow`, run `kamar watch` with the Monitor tool, unless this
+- In any agent but Claude Code, kamar tells the user itself, through the notifications they set up in kamar (its app,
+  a webhook or their computer's notifications), each time a task ends, waits for them or stops; when the user asks
+  how one stands, look with `status` or `get_task`. When you have this session's own id, pass it in `session` to
+  the tools that take one, such as `add_task`, `follow`, `following` and `take_release`; without it, kamar knows the
+  session by one of this connection's, which cannot take a release.
+- In Claude Code, after `add_task`, `start_task`, `answer_task` or `follow`, run `kamar watch` with the Monitor tool, unless this
   session has one running already, as their result reminds you when it has none: with the longest timeout Monitor allows, and again whenever it times out. It ends on its own only once every task it
   watches has ended (done, not done, needing a person, failed or cancelled), and keeps going while one waits for the
   user, so that it hears how the task goes on when the user answers in the app or stores a secret; it never ends
@@ -88,18 +94,19 @@ This session hears only of the tasks it queued or follows, never of everything k
   user says they started one, run `kamar watch` again unless one runs. If a task you follow goes on after it ended, as
   when you pass `answer_task` on a done task or `start_task` on a task of the backlog, run it again unless one runs. It prints one line each time a task ends, waits or
   stops, and nothing for the rounds between.
-- Without a watch running, the same lines reach you as context with the user's next message, and when the session
+- In Claude Code without a watch running, the same lines reach you as context with the user's next message, and when the session
   starts or resumes, how each task it follows stands; whichever tells a line first, the other does not repeat it.
-- For a task you did not queue, `follow` it first, then make sure `kamar watch` runs; `follow` also takes an issue, a
+- For a task you did not queue, `follow` it first, then, in Claude Code, make sure `kamar watch` runs; `follow` also takes an issue, a
   repository, a project or all, and `unfollow` stops any of them. `following` says what this session follows, and
   `status` and `list_tasks` with `followed` show only that: `status` then gives those tasks and what waits for the
   user, without the pull requests, the releases or the librarian.
-- When a line arrives, read the task with `get_task` and `short: true`, and:
+- When a line arrives, or the user asks about a task, read the task with `get_task` and `short: true`, and:
   - **done**: tell the user in two or three lines what it did, its pull request, the gates and the reviewer's verdict,
     and offer to review it with them;
   - **asks the user**: send them a push notification, then give them the question as its agent put it, word for word,
     with its options, as a decision when it has one (see below); never answer it yourself;
-  - **waits for a secret**: tell them which one and that they store it in kamar's app, on the task;
+  - **waits for a secret**: tell them which one and that they store it in kamar's app, on the task, or with
+    `kamar task secret <id> <NAME>` in a terminal, never in this conversation;
   - **not done, needs a person or failed**: say why it stopped, in plain words; when it has a decision, ask it as
     below, and otherwise propose what to do next, such as an answer that unblocks it, a clearer task, or dropping it;
   - **cancelled**: say so in one line.
@@ -115,8 +122,8 @@ This session hears only of the tasks it queued or follows, never of everything k
   label, and the others in their order. Then pass the option they picked with `answer_task` and `option`, its number
   in the decision and not its place in your list, with what they add in `note`; when they pick none and say something
   else, pass their words in `answer`. Never pick for the user, not even the recommended option.
-- A task may wait for a secret, such as an API key: the user pastes it in kamar's app, on the task, where it is kept
-  sealed and reaches the agent without entering any conversation. Never ask for a secret here.
+- A task may wait for a secret, such as an API key: the user gives it in kamar's app or with `kamar secrets set` in a
+  terminal (`kamar task secret` for a task that waits for one), never in the conversation; it is kept sealed and reaches the agent without entering any conversation. Never ask for a secret here.
 - `publish_task` opens the pull request of a task that has none; it pushes to GitHub, so only when the user asks.
 - `edit_task` changes what a task of the backlog asks and keeps its id: show the user the new text and edit it once
   they agree, instead of cancelling it and adding another.

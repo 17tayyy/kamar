@@ -11,15 +11,15 @@ const (
 	NoteKept = "kept"
 	// NoteDropped is a note the reviewer of the notes judged not worth keeping, for its Reason.
 	NoteDropped = "dropped"
-	// NoteWaiting is a note that waits for the user, on a proposal: a preference of theirs, a note that takes the name
-	// of one the brain has, or one nobody reviewed.
+	// NoteWaiting is a note that waits on a proposal, for the reviewer of the notes or, with review_notes off, for the
+	// user: a preference of theirs, a note that takes the name of one the brain has, or one nobody reviewed.
 	NoteWaiting = "waiting"
 	// NoteAccepted and NoteRejected are a note that waited and the user approved, which is in the brain, or did not.
 	NoteAccepted = "accepted"
 	NoteRejected = "rejected"
 )
 
-// Why a note waits for the user.
+// Why a note waits.
 const (
 	WaitsPreference = "preference"
 	WaitsChange     = "changes-note"

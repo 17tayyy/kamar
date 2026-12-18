@@ -779,42 +779,46 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	k, ok := s.allKeys()[in.Name]
-	if owner, isOwner := strings.CutPrefix(in.Name, "github:"); !ok && isOwner {
+	if status, err := s.SaveKey(r.Context(), in.Name, in.Key, in.Remove); err != nil {
+		fail(w, status, err)
+		return
+	}
+	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+}
+
+// SaveKey keeps one of kamar's keys, only once it works, or removes it; it says the HTTP status of what went wrong.
+func (s *Server) SaveKey(ctx context.Context, name, key string, remove bool) (int, error) {
+	k, ok := s.allKeys()[name]
+	if owner, isOwner := strings.CutPrefix(name, "github:"); !ok && isOwner {
 		k, ok = s.ownerKey(owner)
 	}
 	if !ok {
-		fail(w, http.StatusNotFound, fmt.Errorf("kamar keeps no key named %q", in.Name))
-		return
+		return http.StatusNotFound, fmt.Errorf("kamar keeps no key named %q", name)
 	}
 	path, err := k.File()
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return http.StatusInternalServerError, err
 	}
-	if in.Remove {
+	if remove {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			fail(w, http.StatusInternalServerError, err)
-			return
+			return http.StatusInternalServerError, err
 		}
 	} else {
-		key := strings.TrimSpace(in.Key)
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		key = strings.TrimSpace(key)
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		_, err := k.Who(ctx, key)
 		cancel()
 		if err != nil {
-			fail(w, http.StatusBadRequest, fmt.Errorf("the key did not work: %v", err))
-			return
+			return http.StatusBadRequest, fmt.Errorf("the key did not work: %v", err)
 		}
 		if err := config.WriteSecret(path, key); err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
+			return http.StatusBadRequest, err
 		}
 	}
 	// What kamar kept from Linear or GitHub was read with the old key.
 	_ = s.Store.ForgetCached("issues")
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, s.settingsNow(r.Context()))
+	return http.StatusOK, nil
 }
 
 // pause pauses the queue or resumes it: while paused, no queued task starts, and the running ones go on.

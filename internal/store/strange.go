@@ -73,8 +73,8 @@ const (
 	Pending  ProposalState = "pending"
 	Approved ProposalState = "approved"
 	Rejected ProposalState = "rejected"
-	// Superseded is a proposal its task took the place of with a newer one, which carries its items: the user did
-	// not decide it.
+	// Superseded is a proposal its task took the place of with a newer one, which carries its items, or whose items the
+	// reviewer of the notes settled: the user did not decide it.
 	Superseded ProposalState = "superseded"
 )
 
@@ -119,7 +119,7 @@ type Item struct {
 	// After, on a note it archives, is the note an item before it in the same proposal rewrites to take its place: it
 	// is archived only once that one is written, in the same approval.
 	After string `json:"after,omitempty"`
-	// Mine, on a note, says it keeps what the user decided themselves, which only they approve.
+	// Mine, on a note, says it keeps what the user decided themselves, in their own words.
 	Mine bool `json:"mine,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
 	// names of its labels. URL is the issue kamar created, once approved.
@@ -142,6 +142,11 @@ type Proposal struct {
 	State        ProposalState
 	Created      time.Time
 	Decided      time.Time
+}
+
+// Brain says whether the proposal only changes the user's brain, which the reviewer of the notes settles.
+func (p Proposal) Brain() bool {
+	return !slices.ContainsFunc(p.Items, func(it Item) bool { return it.Kind != ItemNote })
 }
 
 // ErrDecided marks a proposal that is no longer pending.
@@ -523,6 +528,63 @@ func (s *Store) Prune(out func(p Proposal, i int) (by string, gone bool)) (int, 
 	return n, tx.Commit()
 }
 
+// SettleItems takes out of a pending proposal the items done says were settled, as it gives them, with what came of each.
+// They stay on a proposal nobody has to decide: this one, superseded, when they were all it had, or one of their own.
+func (s *Store) SettleItems(id string, done func(Item) (Item, bool)) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	p, err := scanProposal(tx.QueryRow(`SELECT `+proposalColumns+` FROM proposals WHERE id = ? AND state = ?`, id, Pending))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var left, settled []Item
+	for _, it := range p.Items {
+		if was, ok := done(it); ok {
+			settled = append(settled, was)
+		} else {
+			left = append(left, it)
+		}
+	}
+	if len(settled) == 0 {
+		return nil
+	}
+	kept, err := json.Marshal(settled)
+	if err != nil {
+		return err
+	}
+	now := stamp(time.Now())
+	if len(left) == 0 {
+		if _, err := tx.Exec(`UPDATE proposals SET state = ?, items = ?, decided_at = ? WHERE id = ?`, Superseded, string(kept), now, id); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	waits, err := json.Marshal(left)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE proposals SET items = ? WHERE id = ?`, string(waits), id); err != nil {
+		return err
+	}
+	for range 5 {
+		_, err = tx.Exec(`INSERT INTO proposals (id, conversation, task, why, items, state, created_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID(), p.Conversation, p.Task, p.Why, string(kept), Superseded, stamp(p.Created), now)
+		if err == nil || !isUnique(err) {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // SetProposalTask names the task of a proposal that had none.
 func (s *Store) SetProposalTask(id, task string) error {
 	res, err := s.db.Exec(`UPDATE proposals SET task = ? WHERE id = ? AND task = ''`, task, id)
@@ -597,13 +659,13 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 }
 
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
-// releases, the plan's usage, the scheduled tasks and the guards, whoever wrote them.
+// releases, the plan's usage, the scheduled tasks, the guards and who had a task go on, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
 	err := s.db.QueryRow(`SELECT
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(MAX(started_at), '') || ':' ||
 			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) || ':' ||
-			COALESCE(MAX(edited), '') FROM tasks) || '|' ||
+			COALESCE(MAX(edited), '') || ':' || COALESCE(MAX(moved_at), '') FROM tasks) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM conversations) || '|' ||
 		(SELECT COUNT(*) FROM messages) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') || ':' || COALESCE(SUM(LENGTH(items)), 0) FROM proposals) || '|' ||
@@ -615,7 +677,8 @@ func (s *Store) Version() (string, error) {
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM schedules) || '|' ||
 		(SELECT COUNT(*) FROM schedule_runs) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM guards) || '|' ||
-		(SELECT COUNT(*) FROM guard_runs)`).Scan(&v)
+		(SELECT COUNT(*) FROM guard_runs) || '|' ||
+		(SELECT COUNT(*) FROM task_replies)`).Scan(&v)
 	return v, err
 }
 

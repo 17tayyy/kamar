@@ -12,7 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// followSet is what a Claude Code session follows.
+// followSet is what an agent's session follows.
 type followSet struct {
 	tasks, skipped, issues, repos, projects map[string]bool
 	all                                     bool
@@ -47,7 +47,7 @@ func (s *Server) followSetOf(ctx context.Context) (followSet, error) {
 	return fs, nil
 }
 
-var errNoSession = errors.New("this is not a Claude Code session: kamar knows a session by its CLAUDE_CODE_SESSION_ID, which kamar mcp did not get")
+var errNoSession = errors.New("this request names no session: pass this session's own id in session, or run in an agent kamar knows a session of, such as Claude Code with its CLAUDE_CODE_SESSION_ID")
 
 // takes says whether a session that follows fs follows the task t.
 func (s *Server) takes(ctx context.Context, fs followSet, t store.Task) bool {
@@ -168,7 +168,7 @@ func following(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	return s.followingView(ctx)
 }
 
-// FollowingView is what a Claude Code session follows; Skipped are tasks it stopped following though it follows
+// FollowingView is what an agent's session follows; Skipped are tasks it stopped following though it follows
 // their issue, repository or project.
 type FollowingView struct {
 	Session  string   `json:"session"`
@@ -226,10 +226,10 @@ type shortView struct {
 func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	v := shortView{taskLine: s.taskLine(ctx, t)}
 	r, ok := report(t)
+	v.CanGoOn = goesOn(t, r, ok, v.PRState)
 	if !ok {
 		return v
 	}
-	v.CanGoOn = canGoOn(t, r, v.PRState) == nil
 	// Why each round was needed only splits the cost into parts: the total needs no replies.
 	v.CostUSD = metrics.CostOf(metrics.Input{Task: t}).USD
 	if r.Setup != nil && !r.Setup.OK {

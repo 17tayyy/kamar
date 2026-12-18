@@ -13,6 +13,8 @@ export interface ClaudeChat {
   model: string;
   permission: string;
   session?: string;
+  // claude_config is the folder of the Claude Code configuration its session is in, when it is not Claude Code's own.
+  claude_config?: string;
   state: ChatState;
   running: boolean;
   lost?: boolean;
@@ -529,7 +531,11 @@ export type RoundEnd = "running" | "cut" | "stopped" | "asked" | "approved" | "c
 
 // TaskNote is what kamar puts between the agents' messages in a task's thread: the line that starts a round, with how
 // it ended; the one that starts the reviewer's or another run of it; what the agent asked, the checks and the verdict.
-export type TaskNote = { kind: "round"; round: number; end: RoundEnd } | { kind: "step"; round: number; step: string } | { kind: "asked" | "checks" | "verdict"; round: number };
+export type TaskNote =
+  | { kind: "round"; round: number; end: RoundEnd }
+  | { kind: "step"; round: number; step: string }
+  | { kind: "asked" | "checks" | "verdict"; round: number }
+  | { kind: "kamar"; round: number; text: string };
 
 export function roundEnd(r: Round | undefined, running: boolean): RoundEnd {
   if (running) return "running";
@@ -553,17 +559,18 @@ const handIn = new Set(["StructuredOutput"]);
 // taskMessages turns what the agents of a task did into the messages of a thread, as the chat shows them: what the
 // task asks, then, round by round, the line that starts it with how it ended, what the user said to go on, the agent's
 // turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
-// running; pending are what the user said that has not reached the agent yet, on its way or too late for it.
+// running; pending are what the user said that has not reached the agent yet, on its way or too late for it, and told
+// what kamar itself told it and it has not read yet.
 export function taskMessages(
   task: { asked: string; rounds?: Round[] },
   steps: LogStep[],
-  opts: { running?: boolean; pending?: { text: string; queued?: "way" | "late" }[] } = {},
+  opts: { running?: boolean; pending?: { text: string; queued?: "way" | "late" }[]; told?: string[] } = {},
 ): ThreadMessageLike[] {
   const out: ThreadMessageLike[] = [{ id: "asked", role: "user", content: [{ type: "text", text: task.asked }], metadata: { custom: { asked: true } } }];
   // The text of a note says all of it, so that one that changes renders again.
   const note = (n: TaskNote) =>
     out.push({
-      id: ["n", n.kind, n.round, n.kind === "step" ? n.step : ""].join(":"),
+      id: ["n", n.kind, n.round, n.kind === "step" ? n.step : n.kind === "kamar" ? n.text : ""].join(":"),
       role: "system",
       content: [{ type: "text", text: Object.values(n).join(":") }],
       metadata: { custom: { note: n } },
@@ -586,6 +593,7 @@ export function taskMessages(
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
     if (what === "review" && round?.review) note({ kind: "verdict", round: n });
   });
+  for (const text of opts.told || []) note({ kind: "kamar", round: latest, text });
   for (const [i, p] of (opts.pending || []).entries())
     out.push({ id: "p" + i, role: "user", content: [{ type: "text", text: p.text }], metadata: { isOptimistic: true, custom: p.queued ? { queued: p.queued } : {} } });
   return out;

@@ -415,7 +415,7 @@ func publicBody(r Report) string {
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
-	flaky, verified, page, notFixed, skipped, task                                           string
+	flaky, verified, page, notFixed, skipped, task, afterMinors                              string
 	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
 	lookAt, ci, dependencies, urls string
 }
@@ -423,13 +423,13 @@ type prWords struct {
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
 	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix",
-	"skipped: the change touches none of %s", "The task, as it was asked",
+	"skipped: the change touches none of %s", "The task, as it was asked", "After the minor findings of the review:",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
 	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar",
-	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió",
+	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió", "Tras los hallazgos menores de la revisión:",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
@@ -479,14 +479,18 @@ func prBody(r Report, t Task, language, address string) string {
 	if last.Verified != "" {
 		summary = withoutVerified(summary)
 	}
+	verified, minors := r.Verified()
 	if slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors }) {
 		summary = withoutNotFixed(summary)
 	}
 	if summary != "" {
 		b.WriteString("\n## " + w.agentSays + "\n\n" + nested(summary) + "\n")
 	}
-	if last.Verified != "" {
-		b.WriteString("\n## " + w.verified + "\n\n" + nested(last.Verified) + "\n")
+	if verified != "" {
+		b.WriteString("\n## " + w.verified + "\n\n" + nested(verified) + "\n")
+		if minors != "" {
+			b.WriteString("\n" + w.afterMinors + " " + nested(minors) + "\n")
+		}
 	}
 	if left := stillLeft(r.Rounds); len(left) > 0 {
 		b.WriteString("\n## " + w.notFixed + "\n\n")

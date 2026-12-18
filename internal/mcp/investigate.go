@@ -27,7 +27,7 @@ func init() {
 			"repo": str("The repository whose code it investigates, as owner/name; empty for the one the errors guards of that tracker " +
 				"make their tasks in."),
 			"start":   boolean("Whether it starts at once, or waits in the backlog for the user to start it. Default true."),
-			"machine": str("Where it runs: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+			"machine": str(machineArg + " Empty for the one kamar's settings give."),
 		}),
 		Annotations: writes,
 		run:         investigateError,
@@ -67,11 +67,15 @@ func investigateError(ctx context.Context, s *Server, args json.RawMessage) (any
 		if t.Machine, err = s.Machine(*a.Machine); err != nil {
 			return nil, err
 		}
+		if err := s.Store.CheckTakes(t.Machine, t.Source); err != nil {
+			return nil, err
+		}
 	}
 	t.State = store.Backlog
 	if a.Start == nil || *a.Start {
 		t.State = store.Queued
 	}
+	t.Chat = s.chat(ctx)
 	added, err := s.Store.Add(t)
 	if err != nil {
 		return nil, err
@@ -96,7 +100,7 @@ func (s *Server) closeError(ctx context.Context, t store.Task, r factory.Report,
 	var did string
 	switch o.Do {
 	case factory.DoFix:
-		fix, err := s.fixTask(t, r, note)
+		fix, err := s.fixTask(ctx, t, r, note)
 		if err != nil {
 			return nil, err
 		}
@@ -144,7 +148,7 @@ func (s *Server) closeError(ctx context.Context, t store.Task, r factory.Report,
 
 // fixTask is the task that fixes the error t investigated, with its report as context, in the backlog: tied to the
 // issue of Linear linked to the error, if one is, and with a pull request as a task of the repository has.
-func (s *Server) fixTask(t store.Task, r factory.Report, note string) (store.Task, error) {
+func (s *Server) fixTask(ctx context.Context, t store.Task, r factory.Report, note string) (store.Task, error) {
 	e := t.Investigates
 	var rp config.Repo
 	for _, c := range s.Config.Get().Repos {
@@ -166,5 +170,5 @@ func (s *Server) fixTask(t store.Task, r factory.Report, note string) (store.Tas
 		issue = e.Linear
 	}
 	return s.Store.Add(store.Task{Source: rp.Source, Base: rp.Base, Text: text, Gates: gates.Parse(rp.Gates), WantsPR: wantsPR,
-		Machine: t.Machine, Issue: issue, State: store.Backlog})
+		Machine: s.Store.HomeOf(t.NextMachine(), rp.Source), Placed: t.Placed, Issue: issue, State: store.Backlog, Chat: s.chat(ctx)})
 }

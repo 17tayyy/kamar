@@ -133,6 +133,7 @@ func held(cmd *exec.Cmd) bool {
 func Start(cmd *exec.Cmd) error {
 	c := current.Load()
 	if c == nil || !held(cmd) {
+		scoreFirst(cmd)
 		if err := cmd.Start(); err != nil {
 			return err
 		}

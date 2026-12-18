@@ -23,8 +23,21 @@ func (s *Server) PullClosed(ctx context.Context, task string) {
 	if task == "" || err != nil {
 		return
 	}
+	// What the task left on this server before the user moved it to another computer goes too.
+	moved := func() {
+		if ids, err := s.Store.TakeLeftovers(store.ServerMachine); err == nil && s.Worktrees != nil {
+			for _, id := range ids {
+				if left, err := s.Store.Get(id); err == nil {
+					if err := s.Worktrees.Cleanup(ctx, left.Source, left.ID); err != nil {
+						log.Printf("task %s: removing the worktree it left here: %v", left.ID, err)
+					}
+				}
+			}
+		}
+	}
 	if t.Machine != "" {
 		_ = s.Store.WantCleanup(t.ID)
+		moved()
 		return
 	}
 	if s.Worktrees == nil {

@@ -81,6 +81,8 @@ export interface NoteView {
   scope?: string;
   sources?: string[];
   applies_to?: string[];
+  // audience is "sessions" for a note only for the user's sessions, which kamar gives no task.
+  audience?: string;
   blocks?: Block[];
   links: Ref[];
   mentions: Ref[];

@@ -101,6 +101,7 @@ func generate(root string) (map[string][]byte, error) {
 	}
 	out := map[string][]byte{
 		"web/public/icon.svg":              small,
+		"ui/public/icon.svg":               small,
 		"web/public/icon-192.png":          draw(192, plain),
 		"web/public/icon-512.png":          draw(512, plain),
 		"web/public/icon-maskable-192.png": draw(192, mask),

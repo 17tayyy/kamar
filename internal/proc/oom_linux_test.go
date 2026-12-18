@@ -33,3 +33,24 @@ func TestProcessesRunWithTheOOMScoreSet(t *testing.T) {
 		t.Errorf("a process runs with oom_score_adj %s, not 500", got)
 	}
 }
+
+// A process that reads its oom_score_adj as soon as it starts, as a gate's first command may, already runs with the
+// score set: kamar gives it before the process runs, not after it started.
+func TestAProcessHasTheOOMScoreFromItsFirstInstruction(t *testing.T) {
+	SetOOMScore(func() int { return 777 })
+	t.Cleanup(func() { SetOOMScore(nil) })
+	for i := range 200 {
+		cmd := Command("cat", "/proc/self/oom_score_adj")
+		var out strings.Builder
+		cmd.Stdout = &out
+		if err := Start(cmd); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(out.String()); got != "777" {
+			t.Fatalf("start %d: the process read oom_score_adj %q, not 777", i, got)
+		}
+	}
+}

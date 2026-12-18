@@ -42,6 +42,8 @@ type Client struct {
 	HTTP         *http.Client
 	// Session is the Claude Code session the requests come from, when they do.
 	Session string
+	// Chat says that session is the agent of a conversation of kamar's app.
+	Chat bool
 }
 
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
@@ -161,6 +163,9 @@ func (c Client) sign(req *http.Request) {
 	if c.Session != "" {
 		req.Header.Set(mcp.SessionHeader, c.Session)
 	}
+	if c.Chat {
+		req.Header.Set(mcp.ChatHeader, "1")
+	}
 }
 
 func (c Client) do(ctx context.Context, method, path, ctype string, body []byte, out any) (int, error) {
@@ -246,7 +251,7 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	}
 	ask := map[string]any{"machine": a.Machine, "version": a.Version, "platform": a.Platform,
 		"slots": a.Slots, "capacity": a.Capacity, "draining": a.Draining, "updates": a.Updates, "running": a.Running,
-		"checks": a.Checks, "wait": int(a.Wait.Seconds()), "ready": a.Ready}
+		"checks": a.Checks, "moves": true, "wait": int(a.Wait.Seconds()), "ready": a.Ready}
 	if a.Memory != nil {
 		ask["memory"] = a.Memory
 	}
@@ -666,6 +671,11 @@ func (c Client) MCP(ctx context.Context, message []byte) ([]byte, error) {
 
 // Events listens to the server's events until ctx ends or the connection drops, and hands the type of each to seen.
 func (c Client) Events(ctx context.Context, seen func(kind string)) error {
+	return c.EventsData(ctx, func(kind string, _ json.RawMessage) { seen(kind) })
+}
+
+// EventsData is Events with the data of each event too.
+func (c Client) EventsData(ctx context.Context, seen func(kind string, data json.RawMessage)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/events", nil)
 	if err != nil {
 		return err
@@ -693,10 +703,11 @@ func (c Client) Events(ctx context.Context, seen func(kind string)) error {
 			continue
 		}
 		var e struct {
-			Type string `json:"type"`
+			Type string          `json:"type"`
+			Data json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal([]byte(strings.TrimSpace(data)), &e) == nil {
-			seen(e.Type)
+			seen(e.Type, e.Data)
 		}
 	}
 	if err := scanner.Err(); err != nil {

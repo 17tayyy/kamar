@@ -338,6 +338,41 @@ func TestCancellingAndPublishing(t *testing.T) {
 	}
 }
 
+// cancel_task drops a task that waits for a person or for the user's answer, as the decision's option to cancel it does,
+// and still refuses one that has ended.
+func TestCancellingATaskThatWaitsForAPerson(t *testing.T) {
+	s, ids := world(t)
+	ctx := AsUser(context.Background(), "phone")
+	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
+		task, _ := s.Store.Add(store.Task{Source: src, Text: "Make it " + string(state)})
+		s.Store.Start(task.ID)
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
+		if err := s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Call(ctx, "cancel_task", json.RawMessage(fmt.Sprintf(`{"id":%q,"reason":"not worth another round"}`, task.ID)))
+		if err != nil {
+			t.Fatalf("cancelling a task %s: %v", state, err)
+		}
+		if text := fmt.Sprint(out); !strings.Contains(text, "cancelled") {
+			t.Errorf("cancelling a task %s = %s", state, text)
+		}
+		got, _ := s.Store.Get(task.ID)
+		if got.State != store.Cancelled || got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "phone" ||
+			got.Stopped.Reason != "not worth another round" || got.Stopped.At.IsZero() || !strings.Contains(string(got.Report), `"Branch":"kamar/x"`) {
+			t.Errorf("a task %s cancelled = %+v, stopped by %+v", state, got, got.Stopped)
+		}
+	}
+	text, failed := call(t, s, "cancel_task", fmt.Sprintf(`{"id":%q}`, ids["done"]))
+	if !failed || !strings.Contains(text, "is done: it has ended") {
+		t.Errorf("cancelling a done task: %q", text)
+	}
+	if got, _ := s.Store.Get(ids["done"]); got.State != store.Done {
+		t.Errorf("a done task asked to cancel is %s", got.State)
+	}
+}
+
 func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	s, ids := world(t)
 	var pulls []pullLine
@@ -799,5 +834,31 @@ func TestCancellingKeepsWhoAskedAndWhy(t *testing.T) {
 	}
 	if task, _ := s.Store.Get(more.ID); task.State != store.Queued {
 		t.Errorf("a task stopped with a reason too long is %s", task.State)
+	}
+}
+
+func TestAnsweringARunningTaskTellsItsAgentWithoutStoppingIt(t *testing.T) {
+	s, ids := world(t)
+	var out struct {
+		ID      string
+		State   string
+		Message int64
+	}
+	callOK(t, s, "answer_task", `{"id":"`+ids["running"]+`","answer":"Leave the old endpoint as it is."}`, &out)
+	if out.ID != ids["running"] || out.State != string(store.Running) || out.Message == 0 {
+		t.Errorf("answer_task = %+v", out)
+	}
+	if task, _ := s.Store.Get(ids["running"]); task.State != store.Running {
+		t.Errorf("the task is %s", task.State)
+	}
+	ms, err := s.Store.TaskMessages(ids["running"])
+	if err != nil || len(ms) != 1 || ms[0].Text != "Leave the old endpoint as it is." || ms[0].Sender != "" {
+		t.Errorf("the task's messages = %+v %v", ms, err)
+	}
+	if text, failed := call(t, s, "answer_task", `{"id":"`+ids["running"]+`","option":1}`); !failed || !strings.Contains(text, "waits on no decision") {
+		t.Errorf("an option to a running task = %s", text)
+	}
+	if text, failed := call(t, s, "answer_task", `{"id":"`+ids["queued"]+`","answer":"Hurry."}`); !failed || !strings.Contains(text, "queued") {
+		t.Errorf("answering a queued task = %s", text)
 	}
 }

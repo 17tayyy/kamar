@@ -42,6 +42,10 @@ function fixLine(n: UpkeepNote): string | undefined {
   switch (f.outcome) {
     case "proposed":
       return t("upkeep.proposed", { when: ago(f.at) });
+    case "kept":
+      return t("upkeep.kept", { when: ago(f.at) });
+    case "dropped":
+      return t("upkeep.dropped", { why: f.why || "" });
     case "holds":
       return t("upkeep.holds", { when: ago(f.at) });
     case "unclear":
@@ -62,6 +66,8 @@ export function useFix() {
       const f = out.fix;
       if (f?.outcome === "proposed") toast(t("upkeep.sentFix"), { sub: n.name });
       else if (f?.outcome === "holds") toast(t("upkeep.sentHolds"), { sub: n.name });
+      else if (f?.outcome === "kept") toast(t("upkeep.sentKept"), { sub: n.name });
+      else if (f?.outcome === "dropped") toast(t("upkeep.dropped", { why: f.why || "" }), { sub: n.name, kind: "info" });
       else if (f) toast(f.outcome === "unclear" ? t("upkeep.unclear", { why: f.why || "" }) : t("upkeep.failed", { why: f.why || "" }), { sub: n.name, kind: "info" });
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
@@ -94,7 +100,6 @@ export function UpkeepPanel() {
   const { data: s } = useData<SettingsData>("/settings");
   const [checking, setChecking] = useState(false);
   const { fixing, fix } = useFix();
-  const [perDay, setPerDay] = useState<string>();
   const [indexKB, setIndexKB] = useState<string>();
   const [mostRead, setMostRead] = useState<string>();
 
@@ -159,24 +164,6 @@ export function UpkeepPanel() {
           <label className="inline">
             <input type="checkbox" className="check" checked={brain.on} onChange={(e) => save({ ...brain, on: e.target.checked })} /> {t("upkeep.on")}
           </label>
-          {brain.on && (
-            <label className="inline">
-              <input
-                className="input upkeep-per-day"
-                type="number"
-                min={1}
-                max={50}
-                value={perDay ?? String(brain.fixes_per_day)}
-                onChange={(e) => setPerDay(e.target.value)}
-                onBlur={() => {
-                  const n = Math.min(Math.max(parseInt(perDay ?? "", 10) || brain.fixes_per_day, 1), 50);
-                  setPerDay(undefined);
-                  if (n !== brain.fixes_per_day) save({ ...brain, fixes_per_day: n });
-                }}
-              />
-              {t("upkeep.perDay")} · {t("upkeep.left", { n: String(u.fixes_left) })}
-            </label>
-          )}
           <label className="inline" title={t("upkeep.indexKBTitle")}>
             <input
               className="input upkeep-per-day"

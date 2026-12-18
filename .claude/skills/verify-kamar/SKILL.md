@@ -26,14 +26,15 @@ by hand, go through `V cli`, never with your own environment.
 ## Launch
 
 ```sh
-$V launch            # builds web/ and kamar; about a minute the first time, seconds after
-$V launch --no-web   # when web/ did not change since the last launch: reuses internal/web/dist
+$V launch            # builds web/, ui/ and kamar; about a minute the first time, seconds after
+$V launch --no-web   # when neither web/ nor ui/ changed since the last launch: reuses internal/web/{dist,next}
 $V launch --linear   # also a local Linear that kamar serve takes labeled issues from; goes with --no-web too
 ```
 
 Launch, from nothing:
 
-1. Builds the interface (`pnpm install --frozen-lockfile && pnpm run build` in `web/`) and then
+1. Builds the interface (`pnpm install --frozen-lockfile && pnpm run build` in `web/`), the new one at `/next/` (the
+   same in `ui/`) and then
    `go build -tags webui -ldflags "-X main.release=verify-<sha>[-dirty]"` of `./cmd/kamar` and `./cmd/kamar-seed`
    into the run's `bin/`, with the agent double beside them.
 2. Makes the run's folder, `/tmp/verify-kamar-<uid>/<hash of this checkout>/` (`$RUN`), one per checkout, with a
@@ -291,7 +292,8 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 ## Gotchas
 
 - The run's folder is per checkout: two worktrees can each run one at once, on different ports; one checkout cannot.
-- `launch --no-web` serves whatever `internal/web/dist` holds: after changing `web/`, launch without it.
+- `launch --no-web` serves whatever `internal/web/dist` and `internal/web/next` hold: after changing `web/` or `ui/`,
+  launch without it.
 - Every launch seeds anew, with new ids: read them with `$V seed`, never from an earlier run's evidence.
 - Times on the pages are relative to the seed: "24 seconds ago", not fixed dates.
 - `kamar pair` refuses to run under an agent, by design: the browser signs in with the device `kamar-seed` made, and

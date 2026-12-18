@@ -29,8 +29,9 @@ type guardLine struct {
 		Times int       `json:"times"`
 		Since time.Time `json:"since"`
 	} `json:"stopped"`
-	Last *guardRunLine  `json:"last"`
-	Runs []guardRunLine `json:"runs"`
+	Last    *guardRunLine  `json:"last"`
+	Runs    []guardRunLine `json:"runs"`
+	Waiting []guardRunLine `json:"waiting"`
 }
 
 type guardRunLine struct {
@@ -42,13 +43,20 @@ type guardRunLine struct {
 	Who     string    `json:"who"`
 	Task    string    `json:"task"`
 	State   string    `json:"state"`
+	Cause   string    `json:"cause"`
 }
 
 func (r guardRunLine) String() string {
 	what := map[string]string{store.GuardFlaky: "flaky, green when run again", store.GuardBilling: "GitHub did not start it for billing",
-		store.GuardTold: "told you", store.GuardCapped: "no task, past its cap"}[r.Outcome]
+		store.GuardTold: "told you", store.GuardCapped: "no task, past its cap", store.GuardWaiting: "waits for the cap"}[r.Outcome]
 	if r.Task != "" {
 		what = "task " + r.Task + ", " + strings.ReplaceAll(r.State, "_", " ")
+		if r.Outcome == store.GuardAdded {
+			what = "added to " + what
+		}
+	}
+	if r.Cause == store.CauseRegression || r.Cause == store.CauseBurst {
+		what = map[string]string{store.CauseRegression: "came back", store.CauseBurst: "bursts"}[r.Cause] + "; " + what
 	}
 	about := strings.TrimSpace(strings.Join([]string{r.Subject, r.Detail}, " · "))
 	about = strings.Trim(about, " ·")
@@ -148,7 +156,7 @@ func (f *guardFlags) add(cmd *cobra.Command, adding bool) {
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "make tasks that start on its own")
 	cmd.Flags().BoolVar(&f.ask, "ask", false, "make tasks that wait for your OK in the Inbox")
 	cmd.Flags().BoolVar(&f.notify, "notify", false, "only tell you, in the Inbox and by push")
-	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", or one of your computers; empty for the one of the settings`)
+	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", one of your computers, or "any" of them; empty for the one of the settings`)
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")
 	cmd.MarkFlagsMutuallyExclusive("auto", "ask", "notify")
 }
@@ -231,6 +239,12 @@ this computer's own kamar's.`,
 		for _, r := range g.Runs {
 			fmt.Fprintf(out, "  %s\n", r)
 		}
+		if len(g.Waiting) > 0 {
+			fmt.Fprintf(out, "  waiting for the cap, in this order:\n")
+			for _, r := range g.Waiting {
+				fmt.Fprintf(out, "    %s\n", r)
+			}
+		}
 		return nil
 	}
 	byID := func(cmd *cobra.Command, a []string) (map[string]any, error) { return map[string]any{"id": a[0]}, nil }
@@ -300,7 +314,7 @@ tasks in, unless --repo says.`,
 	}
 	investigate.Flags().StringVar(&into, "repo", "", "the repository whose code it investigates, as owner/name")
 	investigate.Flags().BoolVar(&backlog, "backlog", false, "leave it in the backlog instead of starting it")
-	investigate.Flags().StringVar(&machine, "machine", "", "where it runs: server, or the name of one of your computers")
+	investigate.Flags().StringVar(&machine, "machine", "", "where it runs: server, the name of one of your computers, or any")
 	cmd.AddCommand(add, edit, switcher(true), switcher(false), investigate,
 		&cobra.Command{Use: "show <id or name>", Short: "Show a guard and each time it went off", Args: cobra.ExactArgs(1),
 			RunE: run("get_guard", byID, one)},

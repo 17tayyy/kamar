@@ -3,10 +3,12 @@
 package repo
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/network"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // Clone is kamar's copy of a repository.
@@ -40,12 +45,12 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 			return c, err
 		}
-		if _, err := gitEnv(ctx, "", env, append(auth, "clone", "--quiet", "--no-local", source, dir)...); err != nil {
+		if err := reach(ctx, "", env, append(auth, "clone", "--quiet", "--no-local", source, dir)...); err != nil {
 			return c, err
 		}
 	} else if err != nil {
 		return c, err
-	} else if _, err := gitEnv(ctx, dir, env, append(auth, "fetch", "--quiet", "--prune", "origin")...); err != nil {
+	} else if err := reach(ctx, dir, env, append(auth, "fetch", "--quiet", "--prune", "origin")...); err != nil {
 		return c, err
 	}
 	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
@@ -102,6 +107,38 @@ func (c Clone) AddWorktree(ctx context.Context, dir, branch, base string) (Workt
 	return Worktree{Dir: dir, Branch: branch, Base: start}, nil
 }
 
+// AddPublished makes a worktree at dir on the local branch that goes on from what origin has of it, as another computer
+// pushed it, and reports whether origin has it: none is made when not. Base is the one the branch was made from, such as
+// origin/main. The next push of the branch leases on what origin has now.
+func (c Clone) AddPublished(ctx context.Context, dir, branch, base string) (Worktree, bool, error) {
+	head, err := c.Resolve(ctx, "refs/remotes/origin/"+branch)
+	if err != nil {
+		return Worktree{}, false, nil
+	}
+	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", "-b", branch, dir, head); err != nil {
+		return Worktree{}, true, err
+	}
+	_, err = git(ctx, c.Dir, "update-ref", pushedRef(branch), head)
+	return Worktree{Dir: dir, Branch: branch, Base: base}, true, err
+}
+
+// AddLocal makes a worktree at dir on a local branch the clone still has, as that of a worktree whose folder is gone,
+// with every commit on it, pushed or not, and reports whether the clone has the branch: none is made when not. Base is
+// the one the branch was made from, such as origin/main.
+func (c Clone) AddLocal(ctx context.Context, dir, branch, base string) (Worktree, bool, error) {
+	if _, err := c.Resolve(ctx, "refs/heads/"+branch); err != nil {
+		return Worktree{}, false, nil
+	}
+	// Git keeps a branch for the worktree whose folder is gone until it is told to forget it.
+	if err := c.PruneWorktrees(ctx); err != nil {
+		return Worktree{}, true, err
+	}
+	if _, err := git(ctx, c.Dir, "worktree", "add", "--quiet", dir, branch); err != nil {
+		return Worktree{}, true, err
+	}
+	return Worktree{Dir: dir, Branch: branch, Base: base}, true, nil
+}
+
 // Tag is a tag of the clone: its name, the commit it names, and when it was made.
 type Tag struct {
 	Name string
@@ -141,10 +178,14 @@ type Commit struct {
 }
 
 // Commits lists the commits of to that from does not have, newest first and without merges, up to limit. With from
-// empty, it goes back to the tag before to, as git describe finds it, or to the start.
-func (c Clone) Commits(ctx context.Context, from, to string, limit int) ([]Commit, error) {
+// empty, it goes back to the tag before to that matches the pattern tags, as git describe finds it, or to the start.
+func (c Clone) Commits(ctx context.Context, from, to, tags string, limit int) ([]Commit, error) {
 	if from == "" {
-		if prev, err := git(ctx, c.Dir, "describe", "--tags", "--abbrev=0", to+"^"); err == nil {
+		args := []string{"describe", "--tags", "--abbrev=0"}
+		if tags != "" {
+			args = append(args, "--match", tags)
+		}
+		if prev, err := git(ctx, c.Dir, append(args, to+"^")...); err == nil {
 			from = prev
 		}
 	}
@@ -277,8 +318,7 @@ func (c Clone) Revert(ctx context.Context, dir, branch, base, commit string, id 
 // Fetch brings refs from url into the clone, with token as the password when url asks for one.
 func (c Clone) Fetch(ctx context.Context, url, token string, refspecs ...string) error {
 	args := append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper, "fetch", "--quiet", "--no-tags", url}, refspecs...)
-	_, err := gitEnv(ctx, c.Dir, []string{"KAMAR_PUSH_TOKEN=" + token}, args...)
-	return err
+	return reach(ctx, c.Dir, []string{"KAMAR_PUSH_TOKEN=" + token}, args...)
 }
 
 // Worktrees are the clone's worktrees but its own checkout: where each is, and its branch, empty when it has none.
@@ -347,6 +387,24 @@ func (c Clone) LocalBranches(ctx context.Context, patterns ...string) ([]string,
 		return nil, err
 	}
 	return strings.Split(out, "\n"), nil
+}
+
+// Unpublished are the commits of a local branch that no branch of origin has, as of the last sync, newest first.
+func (c Clone) Unpublished(ctx context.Context, branch string) ([]string, error) {
+	out, err := git(ctx, c.Dir, "rev-list", "refs/heads/"+branch, "--not", "--remotes=origin")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// RenameBranch gives a local branch no worktree is on another name, and forgets the head kamar kept of its last push.
+func (c Clone) RenameBranch(ctx context.Context, branch, to string) error {
+	if _, err := git(ctx, c.Dir, "branch", "-m", branch, to); err != nil {
+		return err
+	}
+	_, err := git(ctx, c.Dir, "update-ref", "-d", pushedRef(branch))
+	return err
 }
 
 // DeleteBranch removes a local branch of the clone, merged or not, and the head kamar kept of its last push.
@@ -439,7 +497,9 @@ func pushedRef(branch string) string {
 // branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.
 // For a branch kamar pushed before it kept that head, the lease is url's branch as it is now, when the local branch
 // was once there, as kamar's own pushes left it; otherwise the branch is pushed only when url's is behind it, or not
-// there.
+// there. When url's branch is not what the lease expects, as when somebody brought it up to date by hand and the agent
+// worked on top, the branch is pushed leasing on url's when it has all of it; when it does not, Push says which commits
+// of url's it lacks.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if _, err := os.Stat(w.Dir); err != nil {
 		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
@@ -457,8 +517,22 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if last != "" {
 		args = append(args, "--force-with-lease="+ref+":"+last)
 	}
-	if out, err := w.remoteGit(ctx, token, append(args, url, head+":"+ref)...); err != nil {
-		if ctx.Err() != nil {
+	out, err := w.remoteGit(ctx, token, append(args, url, head+":"+ref)...)
+	if err != nil && ctx.Err() == nil && strings.Contains(out, "[rejected]") {
+		// url's branch is not what kamar pushed last, as when somebody brought it up to date by hand: a branch that
+		// still has all of it is pushed leasing on it, and one that does not says what it lacks.
+		there, lacks, cerr := w.behind(ctx, url, token, head)
+		switch {
+		case cerr != nil:
+			out = fmt.Sprintf("%s (checking %s there: %v)", strings.TrimSpace(out), w.Branch, cerr)
+		case len(lacks) > 0:
+			return fmt.Errorf("git push to %s: %s there has commits the branch lacks: %s", url, w.Branch, strings.Join(lacks, "; "))
+		default:
+			out, err = w.remoteGit(ctx, token, "push", "--quiet", "--force-with-lease="+ref+":"+there, url, head+":"+ref)
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil && !errors.Is(err, context.Cause(ctx)) {
 			err = context.Cause(ctx)
 		}
 		if msg := strings.TrimSpace(out); msg != "" {
@@ -470,6 +544,36 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	// the branch was there.
 	_, _ = git(ctx, w.Dir, "update-ref", pushedRef(w.Branch), head)
 	return nil
+}
+
+// maxLacks is how many of the commits url's branch has over the local one behind lists, the newest first.
+const maxLacks = 10
+
+// behind fetches url's branch and says the commit it points to and, when head does not have it, the commits it has
+// that head lacks, as a short sha and its subject each.
+func (w Worktree) behind(ctx context.Context, url, token, head string) (string, []string, error) {
+	if out, err := w.remoteGit(ctx, token, "fetch", "--quiet", "--no-tags", url, "refs/heads/"+w.Branch); err != nil {
+		return "", nil, fmt.Errorf("git fetch %s: %v: %s", url, err, strings.TrimSpace(out))
+	}
+	there, err := git(ctx, w.Dir, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", there, head); err == nil {
+		return there, nil, nil
+	}
+	out, err := git(ctx, w.Dir, "log", "--format=%h %s", head+".."+there)
+	if err != nil {
+		return "", nil, err
+	}
+	if out == "" {
+		return "", nil, fmt.Errorf("%s is not in %s, yet it has no commits over it", there, head)
+	}
+	lacks := strings.Split(out, "\n")
+	if len(lacks) > maxLacks {
+		lacks = append(lacks[:maxLacks], fmt.Sprintf("and %d more", len(lacks)-maxLacks))
+	}
+	return there, lacks, nil
 }
 
 // wasThere is the commit url's branch points to, when the local branch once pointed to it too, as its reflog says:
@@ -498,11 +602,39 @@ func (w Worktree) wasThere(ctx context.Context, url, token string) string {
 // remoteGit runs git in the worktree for a command that reaches url, with token as the password when url asks for
 // one, and returns what it printed.
 func (w Worktree) remoteGit(ctx context.Context, token string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}, args...)...)
-	cmd.Dir = w.Dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "KAMAR_PUSH_TOKEN="+token)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return remoteGit(ctx, w.Dir, []string{"KAMAR_PUSH_TOKEN=" + token},
+		append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + pushHelper}, args...)...)
+}
+
+// remoteGit runs git in dir, with env added to kamar's own, for a command that reaches another repository, again while
+// the network fails, and returns what it printed the last time.
+func remoteGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	var out []byte
+	var err error
+	tries := network.Retry(ctx, func() bool {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		// network.FailedGit reads git's messages in English.
+		cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
+		// When ctx ends, the process git reaches the network with ends too, and a clone takes its folder away.
+		proc.OwnGroup(cmd)
+		cmd.Cancel = func() error { proc.Terminate(cmd); return nil }
+		cmd.WaitDelay = time.Second
+		out, err = cmd.CombinedOutput()
+		return err != nil && network.FailedGit(string(out))
+	})
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return string(out), network.Tried(tries, err)
+}
+
+// reach is remoteGit for a command whose output only matters when it fails.
+func reach(ctx context.Context, dir string, env []string, args ...string) error {
+	if out, err := remoteGit(ctx, dir, env, args...); err != nil {
+		return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(out))
+	}
+	return nil
 }
 
 // Commits lists the subjects of the commits the branch has over its base, oldest first.
@@ -533,6 +665,32 @@ func gitEnv(ctx context.Context, dir string, env []string, args ...string) (stri
 		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// gitRead has read take what git writes as it comes, to its end.
+func gitRead(ctx context.Context, dir string, read func(io.Reader) error, args ...string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	out, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		return err
+	}
+	bad := read(out)
+	if bad != nil {
+		cancel()
+	}
+	if err := cmd.Wait(); err != nil && bad == nil {
+		return fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(errOut.String()))
+	}
+	return bad
 }
 
 // Branch is a branch of a repository with when its last commit was made and what it says.
@@ -767,13 +925,62 @@ func parseChangedLines(out string) map[string][]Lines {
 	return changed
 }
 
-// ChangesBetween is what changed from one commit to another, file by file.
+// ChangesBetween is what changed from one commit, or Snapshot, to another, file by file.
 func (w Worktree) ChangesBetween(ctx context.Context, from, to string, limit int) ([]Change, error) {
-	out, err := git(ctx, w.Dir, "diff", "--no-color", "--no-ext-diff", "-M", from+".."+to)
+	out, err := git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", from, to)
 	if err != nil {
 		return nil, err
 	}
 	return parseDiff(out, limit), nil
+}
+
+// ChangesUpTo is ChangesBetween for when anything may have changed, such as every file of the dependencies: it gives up to
+// files of them, and how many more there are, and holds no more of git's output than that takes.
+func (w Worktree) ChangesUpTo(ctx context.Context, from, to string, files, limit int) (changes []Change, more int, err error) {
+	total := 0
+	var paths []string
+	err = gitRead(ctx, w.Dir, func(out io.Reader) error {
+		r := bufio.NewReader(out)
+		for {
+			status, err := r.ReadString(0)
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			total++
+			names := 1
+			if strings.ContainsAny(status[:1], "RC") {
+				names = 2
+			}
+			for range names {
+				path, err := r.ReadString(0)
+				if err != nil {
+					return err
+				}
+				if total <= files {
+					paths = append(paths, strings.TrimSuffix(path, "\x00"))
+				}
+			}
+		}
+	}, "diff", "--name-status", "-z", "-M", from, to)
+	if err != nil || total == 0 {
+		return nil, 0, err
+	}
+	args := []string{"--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", from, to}
+	if total > files {
+		more = total - files
+		args = append(append(args, "--"), paths...)
+	}
+	err = gitRead(ctx, w.Dir, func(out io.Reader) error {
+		changes, err = readDiff(out, limit)
+		return err
+	}, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return changes, more, nil
 }
 
 // IgnoreUntracked has git ignore, in this clone's worktrees, the files and folders no one tracks now, such as what a
@@ -858,51 +1065,81 @@ func (w Worktree) WorkingDiffStat(ctx context.Context) (string, error) {
 
 // parseDiff cuts a whole diff into its files.
 func parseDiff(out string, limit int) []Change {
+	changes, _ := readDiff(strings.NewReader(out), limit)
+	return changes
+}
+
+// readDiff cuts a diff into its files as it reads it, leaving out the diffs past about limit bytes in all: it never holds
+// more than that, and a piece of a line.
+func readDiff(in io.Reader, limit int) ([]Change, error) {
 	var changes []Change
-	used := 0
-	for _, block := range strings.Split("\n"+out, "\ndiff --git ")[1:] {
-		lines := strings.Split(block, "\n")
-		c := Change{Status: "modified"}
-		head := lines[0]
-		if i := strings.Index(head, " b/"); strings.HasPrefix(head, "a/") && i > 0 {
-			c.Previous, c.Path = head[2:i], head[i+3:]
+	var c *Change
+	var patch strings.Builder
+	used, hunk, whole := 0, false, true
+	end := func() {
+		if c == nil {
+			return
 		}
-		hunk := -1
-		for i, l := range lines[1:] {
+		if c.Previous == c.Path {
+			c.Previous = ""
+		}
+		if hunk && whole {
+			c.Patch = strings.TrimRight(patch.String(), "\n")
+			used += len(c.Patch)
+		}
+		changes = append(changes, *c)
+		patch.Reset()
+		c, hunk, whole = nil, false, true
+	}
+	r := bufio.NewReaderSize(in, 64<<10)
+	// starts says the piece read is the start of a line: a line longer than r holds comes in several.
+	for starts := true; ; {
+		piece, err := r.ReadSlice('\n')
+		if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+			return nil, err
+		}
+		l := strings.TrimSuffix(string(piece), "\n")
+		if head, ok := strings.CutPrefix(l, "diff --git "); ok && starts {
+			end()
+			c = &Change{Status: "modified"}
+			if i := strings.Index(head, " b/"); strings.HasPrefix(head, "a/") && i > 0 {
+				c.Previous, c.Path = head[2:i], head[i+3:]
+			}
+		} else if c != nil {
 			switch {
+			case !starts:
 			case strings.HasPrefix(l, "@@"):
-				hunk = i + 1
-			case hunk >= 0:
+				hunk = true
+			case hunk && strings.HasPrefix(l, "+"):
+				c.Additions++
+			case hunk && strings.HasPrefix(l, "-"):
+				c.Deletions++
+			case hunk:
 			case strings.HasPrefix(l, "new file mode"):
 				c.Status = "added"
 			case strings.HasPrefix(l, "deleted file mode"):
 				c.Status = "removed"
 			case strings.HasPrefix(l, "rename from "):
-				c.Status, c.Previous = "renamed", strings.TrimPrefix(l, "rename from ")
+				c.Status, c.Previous = "renamed", headerPath(l, "rename from ")
 			case strings.HasPrefix(l, "rename to "):
-				c.Path = strings.TrimPrefix(l, "rename to ")
-			case strings.HasPrefix(l, "+++ b/"):
-				c.Path = strings.TrimPrefix(l, "+++ b/")
+				c.Path = headerPath(l, "rename to ")
+			case strings.HasPrefix(l, "+++ ") && l != "+++ /dev/null":
+				c.Path = strings.TrimPrefix(headerPath(l, "+++ "), "b/")
+			case strings.HasPrefix(l, "--- ") && l != "--- /dev/null" && c.Path == "":
+				c.Path = strings.TrimPrefix(headerPath(l, "--- "), "a/")
 			}
-			if hunk >= 0 && i+1 > hunk {
-				switch {
-				case strings.HasPrefix(l, "+"):
-					c.Additions++
-				case strings.HasPrefix(l, "-"):
-					c.Deletions++
+			if hunk && whole {
+				patch.Write(piece)
+				// The end of its last line is left out.
+				if whole = used+patch.Len()-1 <= limit; !whole {
+					patch.Reset()
 				}
 			}
 		}
-		if c.Previous == c.Path {
-			c.Previous = ""
+		if err == io.EOF {
+			end()
+			return changes, nil
 		}
-		if hunk >= 0 {
-			patch := strings.TrimRight(strings.Join(lines[hunk:], "\n"), "\n")
-			if used+len(patch) <= limit {
-				c.Patch, used = patch, used+len(patch)
-			}
-		}
-		changes = append(changes, c)
+		starts = err == nil
 	}
-	return changes
 }

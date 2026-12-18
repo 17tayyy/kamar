@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -110,16 +112,16 @@ func TestTheComputerThatAskedGetsTheAnswer(t *testing.T) {
 func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if code, body := k.do("GET", "/api/brain/upkeep", ""); code != http.StatusOK || !strings.Contains(body, `"items":[]`) || !strings.Contains(body, `"fixes_per_day":5`) {
+	if code, body := k.do("GET", "/api/brain/upkeep", ""); code != http.StatusOK || !strings.Contains(body, `"items":[]`) {
 		t.Errorf("upkeep = %d %s", code, body)
 	}
 	if code, body := k.do("POST", "/api/brain/fix", `{"path":"me/none.md"}`); code != http.StatusNotFound {
 		t.Errorf("fixing a note with nothing wrong = %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2,"index_kb":6,"most_read":50}`) {
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"index_kb":6,"most_read":50}`) {
 		t.Errorf("turning it off = %d %s", code, body)
 	}
-	if c := k.s.Config.Get().Brain; !c.Off || c.Fixes() != 0 {
+	if c := k.s.Config.Get().Brain; c != (config.BrainUpkeep{Off: true}) {
 		t.Errorf("the setting = %+v", c)
 	}
 	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusOK || !strings.Contains(body, `"off":true`) {
@@ -179,20 +181,19 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 	var desk struct{ Token string }
 	json.Unmarshal([]byte(body), &desk)
 	person := k.token
-	lapse := func(text, report string) string {
+	cut := func(id, report string) store.Task {
 		t.Helper()
-		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: text, Machine: "desk"})
 		k.token = desk.Token
-		if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, task.ID) {
+		if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, id) {
 			t.Fatalf("the computer got %s", body)
 		}
 		if report != "" {
-			if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/report", `{"report":`+report+`}`); code != http.StatusOK {
+			if code, body := k.do("POST", "/api/worker/tasks/"+id+"/report", `{"report":`+report+`}`); code != http.StatusOK {
 				t.Fatalf("sending the report so far = %d %s", code, body)
 			}
 		}
 		k.token = person
-		if code, body := k.do("GET", "/api/tasks/"+task.ID, ""); code != http.StatusOK || strings.Contains(body, `"cut":true`) {
+		if code, body := k.do("GET", "/api/tasks/"+id, ""); code != http.StatusOK || strings.Contains(body, `"cut":true`) {
 			t.Errorf("the running task = %d %s", code, body)
 		}
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
@@ -201,8 +202,37 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		if got, _ := k.s.Store.Get(task.ID); got.State != store.Failed {
-			t.Fatalf("the task did not lapse: %s", got.State)
+		got, _ := k.s.Store.Get(id)
+		return got
+	}
+	// A task whose agent left a session goes back to the queue on its own the first time, and fails when it is cut
+	// again in the same round.
+	lapse := func(text, report string) string {
+		t.Helper()
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: text, Machine: "desk"})
+		got := cut(task.ID, report)
+		if report != "" {
+			if got.State != store.Queued || got.Reply != store.ComputerBack {
+				t.Fatalf("the task cut with a session did not go back to the queue: %s %q", got.State, got.Reply)
+			}
+			k.token = desk.Token
+			// The computer that still runs the cut run is told to stop it, and is not given the task again meanwhile.
+			var c Claimed
+			_, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"running":["`+task.ID+`"]}`)
+			if err := json.Unmarshal([]byte(body), &c); err != nil || len(c.Tasks) != 0 || !slices.Contains(c.Stop, task.ID) {
+				t.Errorf("the computer that still ran the cut run got %s", body)
+			}
+			if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/finish", `{"state":"cancelled","report":{}}`); code != http.StatusOK {
+				t.Errorf("the late end of the cut run = %d %s", code, body)
+			}
+			k.token = person
+			if again, _ := k.s.Store.Get(task.ID); again.State != store.Queued {
+				t.Fatalf("the late end of the cut run left the queued task %s", again.State)
+			}
+			got = cut(task.ID, report)
+		}
+		if got.State != store.Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at ") {
+			t.Fatalf("the task did not lapse: %s %q", got.State, got.Error)
 		}
 		return task.ID
 	}
@@ -289,5 +319,38 @@ func TestCancellingATaskInItsDecisionFromTheAppKeepsTheDevice(t *testing.T) {
 	}
 	if got, _ := k.s.Store.Get(task.ID); got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" || got.Stopped.Reason != "" {
 		t.Errorf("the task keeps %+v", got.Stopped)
+	}
+}
+
+// The app's cancel button cancels a task that waits for a person or for the user's answer, as the option to cancel it
+// in its decision does, and a task that has ended still cannot be cancelled.
+func TestCancellingATaskThatWaitsForAPersonFromTheApp(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+		k.s.Store.Start(task.ID)
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
+		if err := k.s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
+			t.Fatal(err)
+		}
+		if code, body := k.do("POST", "/api/tasks/"+task.ID+"/cancel", `{"reason":"not worth another round"}`); code != http.StatusOK || !strings.Contains(body, `"cancelled"`) {
+			t.Fatalf("cancelling a task %s = %d %s", state, code, body)
+		}
+		got, _ := k.s.Store.Get(task.ID)
+		if got.State != store.Cancelled || got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" ||
+			got.Stopped.Reason != "not worth another round" || got.Stopped.At.IsZero() || !strings.Contains(string(got.Report), `"Branch":"kamar/x"`) {
+			t.Errorf("a task %s cancelled = %+v, stopped by %+v", state, got, got.Stopped)
+		}
+	}
+	done, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+	k.s.Store.Start(done.ID)
+	k.s.Store.Finish(done.ID, store.Done, nil, "")
+	if code, body := k.do("POST", "/api/tasks/"+done.ID+"/cancel", `{}`); code == http.StatusOK || !strings.Contains(body, "it has ended") {
+		t.Errorf("cancelling a done task = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(done.ID); got.State != store.Done {
+		t.Errorf("a done task asked to cancel is %s", got.State)
 	}
 }

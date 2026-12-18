@@ -105,6 +105,45 @@ func TestCancellingTakesAQueuedTaskOutAndAsksARunningOneToStop(t *testing.T) {
 	}
 }
 
+// A task that waits for a person or for the user's answer is cancelled at once, as when the user picks to cancel it in
+// its decision: it keeps who, when and why, and its worktree stays where it is.
+func TestCancellingATaskThatWaitsForAPerson(t *testing.T) {
+	s, _ := open(t)
+	for _, state := range []State{NeedsHuman, Waiting} {
+		task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "desk"})
+		if err := s.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Finish(task.ID, state, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"}}`), ""); err != nil {
+			t.Fatal(err)
+		}
+		if stopping, err := s.Cancel(task.ID, Stop{By: StopByUser, Name: "phone", Reason: "not worth it"}); stopping || err != nil {
+			t.Fatalf("Cancel of a task %s = %v, %v", state, stopping, err)
+		}
+		got, _ := s.Get(task.ID)
+		if got.State != Cancelled || got.Finished.IsZero() || got.Machine != "desk" || !strings.Contains(string(got.Report), "/w/x") {
+			t.Errorf("a task %s cancelled = %+v", state, got)
+		}
+		if got.Stopped == nil || got.Stopped.By != StopByUser || got.Stopped.Name != "phone" || got.Stopped.Reason != "not worth it" || got.Stopped.At.IsZero() {
+			t.Errorf("a task %s cancelled keeps %+v", state, got.Stopped)
+		}
+	}
+	for _, state := range []State{Done, NotDone, Failed} {
+		task, _ := s.Add(Task{Source: "a", Text: "y"})
+		s.Start(task.ID)
+		if err := s.Finish(task.ID, state, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Cancel(task.ID, Stop{By: StopByUser})
+		if err == nil || !strings.Contains(err.Error(), "it has ended") {
+			t.Errorf("cancelling a task %s: %v", state, err)
+		}
+		if got, _ := s.Get(task.ID); got.State != state || got.Stopped != nil && got.Stopped.By == StopByUser {
+			t.Errorf("a task %s that could not be cancelled = %+v", state, got)
+		}
+	}
+}
+
 func TestOnlyTasksOfAGoneProcessAreAbandoned(t *testing.T) {
 	s, _ := open(t)
 	a, _ := s.Add(Task{Source: "a", Text: "x"})
@@ -323,5 +362,69 @@ func TestEndedShortWithReadsTheRoundsOfAReportHoweverItIsSpaced(t *testing.T) {
 	}
 	if want := []string{compact, spaced}; !slices.Equal(ids, want) {
 		t.Errorf("EndedShortWith = %v, not %v", ids, want)
+	}
+}
+
+func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Cut", Machine: "desk"})
+	cut := func(report string, still ...string) Task {
+		t.Helper()
+		got, ok, err := s.ClaimFor("desk", "dev-desk", still...)
+		if err != nil || !ok || got.ID != task.ID {
+			t.Fatalf("the desk claimed %+v, %v, %v", got, ok, err)
+		}
+		if err := s.Progress(task.ID, json.RawMessage(report)); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := s.Version()
+		if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		if v, _ := s.Version(); v == before {
+			t.Error("the store's version stayed as it was, so the apps and kamar watch do not hear of it")
+		}
+		after, _ := s.Get(task.ID)
+		return after
+	}
+	first := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`
+	if got := cut(first); got.State != Queued || got.Reply != ComputerBack || got.Machine != "desk" {
+		t.Fatalf("cut once: %s %q on %q", got.State, got.Reply, got.Machine)
+	}
+	if _, ok, _ := s.ClaimFor("desk", "dev-desk", task.ID); ok {
+		t.Fatal("the desk got the task again while it still ran its cut run")
+	}
+	// The round kamar started went on, and the reviewer sent the task to a new round, which is cut: that one goes on too.
+	later := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true}]}`
+	if got := cut(later); got.State != Queued || got.Reply != ComputerBack {
+		t.Fatalf("cut in a new round: %s %q", got.State, got.Reply)
+	}
+	// The run that went on is cut again before it said how it goes: its round is still the one kamar had go on.
+	again, ok, err := s.ClaimFor("desk", "dev-desk")
+	if err != nil || !ok || again.ID != task.ID {
+		t.Fatalf("the desk claimed %+v, %v, %v", again, ok, err)
+	}
+	if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+		t.Fatalf("Lapse = %d, %v", n, err)
+	}
+	if got, _ := s.Get(task.ID); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") ||
+		strings.Contains(string(got.Report), "KamarWentOn") {
+		t.Fatalf("cut again before the run that went on said how it goes: %s %q %s", got.State, got.Error, got.Report)
+	}
+	if err := s.Answer(task.ID, "Go on"); err != nil {
+		t.Fatal(err)
+	}
+	if got := cut(later); got.State != Queued || got.Reply != ComputerBack {
+		t.Fatalf("cut after a person had it go on: %s %q", got.State, got.Reply)
+	}
+	same := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
+	if got := cut(same); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
+		t.Fatalf("cut again in the round that went on: %s %q", got.State, got.Error)
+	}
+	if replies, _ := s.RepliesOf(task.ID); len(replies) != 4 || replies[0].By != ByKamar || replies[1].By != ByKamar ||
+		replies[2].By != ByUser || replies[3].By != ByKamar {
+		t.Errorf("kamar's going on was kept as %+v", replies)
 	}
 }

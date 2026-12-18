@@ -1,0 +1,2 @@
+
+ALTER TABLE conversations ADD COLUMN project TEXT NOT NULL DEFAULT '';

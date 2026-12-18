@@ -324,8 +324,8 @@ func describeRepos(dir string, repos []folderRepo) string {
 			"`eval \"$(\"$HOME/.local/bin/kamar\" secrets env <folder>)\" && <command>`, which loads them without showing them. "+
 			"Never print, echo or log their values. ", strings.Join(secrets, "; "))
 	}
-	b.WriteString("When you need a secret a repository lacks, ask the user to add it in kamar (Settings, Repositories, " +
-		"Secrets), never to paste it into this conversation.\n")
+	b.WriteString("When you need a secret a repository lacks, ask the user to add it in kamar's app or with " +
+		"`kamar secrets set` in a terminal, never in this conversation.\n")
 	return b.String()
 }
 
@@ -334,7 +334,7 @@ func newSecretsCmd() *cobra.Command {
 		Use:   "secrets",
 		Short: "The secrets kamar keeps for a repository",
 	}
-	cmd.AddCommand(&cobra.Command{
+	cmd.AddCommand(newSecretSetCmd(), newSecretListCmd(), newSecretRemoveCmd(), &cobra.Command{
 		Use:   "env [folder]",
 		Short: `Print shell lines that load a repository's secrets, to run as eval "$(kamar secrets env)"`,
 		Long: "Print shell lines that load the secrets kamar keeps for the repository a folder is in, the current one when\n" +

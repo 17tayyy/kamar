@@ -39,6 +39,7 @@ import { createContext, Fragment, useContext, useEffect, useState, type ReactNod
 import {
   api,
   useData,
+  type ChatAccount as ChatAccountData,
   type ChatSettings,
   type Device,
   type Guard,
@@ -60,7 +61,9 @@ import { Select } from "../components/Select";
 import { GitHubMark, RepoChooser } from "../components/RepoChooser";
 import { Skeleton } from "../components/Skeleton";
 import { later, toast } from "../components/Toast";
+import { ChatAccount } from "../components/ChatAccount";
 import { MachinePicker } from "../components/MachinePicker";
+import { Places } from "../components/Places";
 import { contextMenu } from "../components/ContextMenu";
 import { Field, Section } from "../components/SetField";
 import { serverWork } from "../components/Queue";
@@ -604,6 +607,9 @@ function Repos({ s, onAdded }: { s: SettingsData; onAdded: (s: SettingsData) => 
 
 function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
   const n = s.notify;
+  const hook = n.webhook ?? { url: "", secret: "" };
+  const desk = n.desktop ?? { on: false, command: "" };
+  const [secret, setSecret] = useState("");
   const { data: push, reload } = useData<PushState>("/push");
   const [sub, setSub] = useState<PushSubscription | null>();
   const [busy, setBusy] = useState(false);
@@ -739,7 +745,48 @@ function NotifySection({ s, save }: { s: SettingsData; save: Save }) {
         <ReleaseNotifyFields n={n} put={put} />
       </div>
       <p className="set-zone faint">{t("settings.zoneIs", { zone: s.strange.zone || Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
-      <Advanced n={1}>
+      <h3 className="set-sub" id={anchor("notify.webhook.url")}>
+        {t("notify.channels")}
+      </h3>
+      <div className="boxed set-fields">
+        <TextOpt
+          k="notify.webhook.url"
+          now={hook.url}
+          mono
+          full
+          placeholder="https://"
+          ok={(v) => v === "" || /^https?:\/\//.test(v)}
+          set={(url) => put({ webhook: { url, secret: "" } })}
+        />
+        <Opt k="notify.desktop.on">
+          <input type="checkbox" className="check" checked={desk.on} aria-label={t("notify.desktop")} onChange={(e) => put({ desktop: { ...desk, on: e.target.checked } })} />
+        </Opt>
+      </div>
+      <Advanced n={3}>
+        <Opt k="notify.webhook.secret">
+          <span className="release-weekly">
+            <input
+              className="input mono"
+              type="password"
+              value={secret}
+              placeholder={hook.signed ? "••••••••" : ""}
+              aria-label={t("notify.secret")}
+              onChange={(e) => setSecret(e.target.value)}
+              onBlur={() => {
+                const v = secret.trim();
+                setSecret("");
+                if (v) put({ webhook: { url: hook.url, secret: v } });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            {hook.signed && (
+              <button className="btn" onClick={() => put({ webhook: { url: hook.url, secret: "", remove_secret: true } })}>
+                {t("notify.secretRemove")}
+              </button>
+            )}
+          </span>
+        </Opt>
+        <TextOpt k="notify.desktop.command" now={desk.command} mono full set={(command) => put({ desktop: { ...desk, command } })} />
         <Opt k="notify.contact" wide>
           <input
             className="input mono"
@@ -1404,7 +1451,6 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         <Opt k="brain.on">
           <input type="checkbox" className="check" checked={brain.on} onChange={(e) => put({ brain: { ...brain, on: e.target.checked } })} />
         </Opt>
-        <NumberOpt k="brain.fixes_per_day" now={brain.fixes_per_day} lo={1} hi={50} disabled={!brain.on} set={(n) => put({ brain: { ...brain, fixes_per_day: n } })} />
         <Opt k="librarian.on">
           <input type="checkbox" className="check" checked={lib.on} aria-label={t("settings.librarian")} onChange={(e) => put({ librarian: { ...lib, on: e.target.checked } })} />
         </Opt>
@@ -1417,10 +1463,9 @@ function BrainSection({ s, save }: { s: SettingsData; save: Save }) {
         </Opt>
         <NumberOpt k="prompt_notes.max" now={notes.max} lo={1} hi={10} disabled={!notes.on} set={(n) => put({ prompt_notes: { ...notes, max: n } })} />
       </div>
-      <Advanced n={14}>
+      <Advanced n={13}>
         <NumberOpt k="brain.index_kb" now={brain.index_kb} lo={2} hi={24} set={(n) => put({ brain: { ...brain, index_kb: n } })} />
         <NumberOpt k="brain.most_read" now={brain.most_read} lo={1} hi={100} set={(n) => put({ brain: { ...brain, most_read: n } })} />
-        <NumberOpt k="librarian.notes_per_day" now={lib.notes_per_day} lo={1} hi={200} set={(n) => put({ librarian: { ...lib, notes_per_day: n } })} />
         <NumberOpt k="librarian.idle_weeks" now={lib.idle_weeks} lo={2} hi={104} set={(n) => put({ librarian: { ...lib, idle_weeks: n } })} />
         <NumberOpt k="prompt_notes.min_score" now={notes.min_score} lo={2} hi={50} step={0.5} whole={false} set={(n) => put({ prompt_notes: { ...notes, min_score: n } })} />
         <NumberOpt
@@ -1722,7 +1767,7 @@ function AutoMergeSection({ s }: { s: SettingsData }) {
 
 function Machines({ s, save }: { s: SettingsData; save: Save }) {
   const { data } = useData<Machine[]>("/machines");
-  const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
+  const { data: server } = useData<{ memory: MemoryState; chats?: ChatAccountData }>("/machines/server");
   return (
     <Section title={t("where.computers")} desc={t("where.computersDesc")}>
       <div className="boxed set-fields" style={{ marginBottom: 10 }}>
@@ -1731,6 +1776,16 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         </Opt>
         <TextOpt k="memory" now={s.memory || ""} placeholder="4G" mono ok={(v) => v === "" || memoryOK(v)} set={(v) => save("/settings", { memory: v }, t("settings.saved"))} />
         {server?.memory.problem && <MemoryProblem m={server.memory} who={t("mem.theServer")} />}
+        <TextOpt
+          k="chat.claude_config"
+          now={s.chat.claude_config || ""}
+          placeholder="~/.claude-chats"
+          mono
+          full
+          ok={(v) => v === "" || /^[~/]/.test(v)}
+          set={(v) => save("/settings", { chat: { ...s.chat, claude_config: v } }, t("settings.saved"))}
+        />
+        {server?.chats?.takes && <ChatAccount name="" who={t("mem.theServer")} a={server.chats} />}
       </div>
       {desktop && <ThisComputer machines={data} />}
       <div className="boxed">
@@ -1740,6 +1795,7 @@ function Machines({ s, save }: { s: SettingsData; save: Save }) {
         ))}
         <ConnectOther />
       </div>
+      <Places repos={s.repos} />
       <Advanced n={2}>
         <NumberOpt k="ready_every" now={s.ready_every} lo={1} hi={1440} set={(n) => save("/settings", { ready_every: n }, t("settings.saved"))} />
         <NumberOpt k="oom_score_adj" now={s.oom_score_adj} lo={0} hi={1000} step={50} set={(n) => save("/settings", { oom_score_adj: n }, t("settings.saved"))} />
@@ -1845,6 +1901,7 @@ function MachineRow({ m }: { m: Machine }) {
           {m.memory && " · " + (limit ? t("mem.limit", { limit }) : t("mem.none"))}
         </span>
         {m.memory?.problem && <MemoryProblem m={m.memory} who={m.name} />}
+        {runs && m.chats && <ChatAccount name={m.name} who={m.name} a={m.chats} online={m.online} />}
         {open && (
           <span className="machine-form">
             <label className="machine-field">

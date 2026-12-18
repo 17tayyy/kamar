@@ -149,6 +149,8 @@ type Runner struct {
 	OnEvent func(Event)
 	Grace   time.Duration
 	Linger  time.Duration
+	// ConfigDir is the folder of the Claude Code configuration and login it runs with; empty for those kamar runs with.
+	ConfigDir string
 }
 
 // ErrNoResult marks a run that ended without its result event.
@@ -207,7 +209,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	}
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
-	cmd.Env = append(proc.ClaudeEnv(), proc.WithoutClaudeAccount(s.Env)...)
+	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)

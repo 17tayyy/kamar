@@ -33,13 +33,13 @@ func deskWorker(url, token, data, bin string) *Worker {
 func TestDeskWorkerProcess(t *testing.T) {
 	url := os.Getenv("KAMAR_TEST_DESK_SERVER")
 	if url == "" {
-		t.Skip("started by TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThere")
+		t.Skip("started by TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThereByItself")
 	}
 	deskWorker(url, os.Getenv("KAMAR_TEST_DESK_TOKEN"), os.Getenv("KAMAR_TEST_DESK_DATA"), os.Getenv("KAMAR_TEST_DESK_CLAUDE")).
 		Run(context.Background())
 }
 
-func TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThere(t *testing.T) {
+func TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThereByItself(t *testing.T) {
 	if _, err := os.Stat("/proc/self/cwd"); err != nil {
 		t.Skip("kamar finds what a cut round left running through /proc")
 	}
@@ -107,13 +107,20 @@ while true; do sleep 0.05; done
 	lapsed, _ := st.Get(task.ID)
 	var r factory.Report
 	json.Unmarshal(lapsed.Report, &r)
-	if lapsed.State != store.Failed || r.Worktree.Dir == "" || len(r.Rounds) != 1 || !r.Rounds[0].Cut || r.Rounds[0].Agent.SessionID != "s-cut" {
-		t.Fatalf("the lapsed task is %s with %s", lapsed.State, lapsed.Report)
+	if lapsed.State != store.Queued || lapsed.Machine != "desk" || lapsed.Reply != store.ComputerBack || r.Worktree.Dir == "" ||
+		len(r.Rounds) != 1 || !r.Rounds[0].Cut || r.Rounds[0].Agent.SessionID != "s-cut" {
+		t.Fatalf("the lapsed task is %s on %q with %s", lapsed.State, lapsed.Machine, lapsed.Report)
 	}
-
+	if !strings.HasPrefix(store.ComputerBack, factory.ComputerBack) {
+		t.Error("the factory does not know kamar's reply for a computer that answers again")
+	}
+	if replies, _ := st.RepliesOf(task.ID); len(replies) != 1 || replies[0].By != store.ByKamar {
+		t.Errorf("kamar's going on was kept as %+v", replies)
+	}
 	tools := &mcp.Server{Store: st, Config: s.Config}
-	if _, err := tools.Call(context.Background(), "answer_task", json.RawMessage(`{"id":"`+task.ID+`","answer":"Go on"}`)); err != nil {
-		t.Fatalf("answering the cut task: %v", err)
+	if raw, err := tools.Call(context.Background(), "get_task", json.RawMessage(`{"id":"`+task.ID+`","short":true}`)); err != nil || raw == nil ||
+		!strings.Contains(mustJSON(raw), "stopped answering: it goes on in its session once that computer answers again") {
+		t.Errorf("the queued task reads %s, %v", raw, err)
 	}
 	w := deskWorker(url, token, data, bin)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -134,7 +141,12 @@ while true; do sleep 0.05; done
 		t.Error("the agent of the cut round still ran in the worktree when the task went on")
 	}
 	json.Unmarshal(got.Report, &r)
-	if len(r.Rounds) != 2 || !r.Rounds[0].Cut || r.Rounds[1].Cut || r.Rounds[1].Told != "Go on" || len(r.Commits) != 2 {
+	if len(r.Rounds) != 2 || !r.Rounds[0].Cut || r.Rounds[1].Cut || r.Rounds[1].Told != store.ComputerBack || len(r.Commits) != 2 {
 		t.Errorf("the report once it went on: %s", got.Report)
 	}
+}
+
+func mustJSON(v any) string {
+	data, _ := json.Marshal(v)
+	return string(data)
 }

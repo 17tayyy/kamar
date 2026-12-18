@@ -28,7 +28,7 @@ var scheduleProps = map[string]any{
 	"every": str("With every, how often: hours or days, such as 6h or 2d."),
 	"start": enum("How each task it makes starts: auto, as an automatic task of the backlog does once the factory works alone, "+
 		"there is room and the plan allows it; or ask, which leaves it in the backlog with a decision in the user's Inbox, to start it or not.", "auto", "ask"),
-	"machine": str("Where its tasks run: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+	"machine": str("Where its tasks run: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first of them that can take each; empty for the one kamar's settings give."),
 	"report": boolean("Whether each task it makes ends with its agent's report instead of a change: it only reads the repository, runs no gates " +
 		"and opens no pull request, and the issues of Linear its report proposes wait for the user's approval in the Inbox. Default false."),
 	"on": boolean("Whether it runs when it comes due. Default true."),
@@ -125,13 +125,15 @@ type scheduleView struct {
 
 // runView is one run of a scheduled task: the task it made and where that stands, or why it made none.
 type runView struct {
-	At      time.Time `json:"at"`
-	By      string    `json:"by"`
-	Task    string    `json:"task,omitempty"`
-	State   string    `json:"state,omitempty"`
-	PR      string    `json:"pr,omitempty"`
-	PRState string    `json:"pr_state,omitempty"`
-	Skipped string    `json:"skipped,omitempty"`
+	At    time.Time `json:"at"`
+	By    string    `json:"by"`
+	Task  string    `json:"task,omitempty"`
+	State string    `json:"state,omitempty"`
+	// Start is how its task starts, while it is in the backlog: ask when it waits for the user's OK.
+	Start   string `json:"start,omitempty"`
+	PR      string `json:"pr,omitempty"`
+	PRState string `json:"pr_state,omitempty"`
+	Skipped string `json:"skipped,omitempty"`
 }
 
 func (s *Server) runView(r store.ScheduleRun) runView {
@@ -139,6 +141,9 @@ func (s *Server) runView(r store.ScheduleRun) runView {
 	if r.Task != "" {
 		if t, err := s.Store.Get(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
+			if t.State == store.Backlog {
+				v.Start = string(t.Start)
+			}
 		} else {
 			v.State = "removed"
 		}

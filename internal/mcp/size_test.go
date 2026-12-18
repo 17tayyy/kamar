@@ -196,6 +196,7 @@ func TestWhatHappenedOfABusyWeekFitsATool(t *testing.T) {
 
 func TestStatusOfFiveProjectsFitsATool(t *testing.T) {
 	s := busyWeek(t)
+	leavesNotes(s)
 	whole, failed := as(t, s, "c", "status", `{}`)
 	if failed {
 		t.Fatal(whole)

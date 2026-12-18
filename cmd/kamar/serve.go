@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/busy"
@@ -239,7 +240,11 @@ func newServeCmd() *cobra.Command {
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
 			apps.ShelfNotesFor = st.ShelfNotesFor
-			chats := &chat.Host{Binary: af.claude, Data: k.data}
+			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
+				func(_ context.Context, r account.Report) error { return apps.KeepAccount("", r) }, say)
+			apps.Accounts = accounts
+			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir}
+			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
@@ -260,6 +265,7 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
+			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
@@ -366,6 +372,11 @@ func newServeCmd() *cobra.Command {
 				defer close(kept)
 				st.KeepBrain(ctx, 30*time.Minute)
 			}()
+			reviewed := make(chan struct{})
+			go func() {
+				defer close(reviewed)
+				st.KeepReviewed(ctx, 2*time.Minute, time.Minute)
+			}()
 			shelved := make(chan struct{})
 			go func() {
 				defer close(shelved)
@@ -390,6 +401,11 @@ func newServeCmd() *cobra.Command {
 				defer close(scheduled)
 				(&queue.Schedules{Store: k.store, Config: cfg.Get, Say: say}).Run(ctx)
 			}()
+			accounted := make(chan struct{})
+			go func() {
+				defer close(accounted)
+				accounts.Run(ctx)
+			}()
 			guarded := make(chan struct{})
 			go func() {
 				defer close(guarded)
@@ -407,11 +423,13 @@ func newServeCmd() *cobra.Command {
 			// The checks of pull requests on their moved base end with ctx: wait for them before the store closes.
 			wt.Wait()
 			<-kept
+			<-reviewed
 			<-shelved
 			<-readied
 			<-alone
 			<-scheduled
 			<-guarded
+			<-accounted
 			if serr := <-served; err == nil {
 				err = serr
 			}
@@ -495,7 +513,12 @@ func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *co
 			continue
 		}
 		if !factory.Busy() {
-			f.KeepReady(ctx, apps.ReadyRepos(ctx, false), say)
+			repos, err := apps.ReadyRepos(ctx, store.ServerMachine, false)
+			if err != nil {
+				say("keeping worktrees ready: " + err.Error())
+				continue
+			}
+			f.KeepReady(ctx, repos, say)
 		}
 	}
 }
@@ -548,7 +571,7 @@ func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Cli
 	}
 	token, err := github.TokenFor(r.Owner)
 	if err != nil {
-		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Actions set to read, to download its builds: %w", r, err)
+		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Contents set to read (and Actions, for builds kept as artifacts), to download its builds: %w", r, err)
 	}
 	return github.Client{Token: token}, nil
 }

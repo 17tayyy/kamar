@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/hook"
+	"github.com/17tayyy/wong/memory/product"
 	"github.com/17tayyy/wong/memory/repos"
 	"github.com/17tayyy/wong/memory/search"
 	"github.com/spf13/cobra"
@@ -28,6 +29,16 @@ import (
 func brainFlag(cmd *cobra.Command, dir *string) {
 	def, _ := brainDir()
 	cmd.PersistentFlags().StringVar(dir, "brain", def, "the brain folder (or WONG_BRAIN)")
+}
+
+// agentSkill names the maintain-brain skill as the agent knows it: Codex takes it from kamar setup, by its plain name,
+// not from kamar's plugin.
+func agentSkill(agent hook.Agent, skill string) string {
+	if agent == hook.Codex {
+		_, plain, _ := strings.Cut(skill, ":")
+		return cmp.Or(plain, skill)
+	}
+	return skill
 }
 
 func newHookCmd(home string, brain *string) *cobra.Command {
@@ -65,6 +76,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			if !slices.Contains([]hook.Agent{hook.Claude, hook.Codex, hook.Cursor, hook.OpenCode}, hook.Agent(agent)) {
 				return fmt.Errorf("unknown agent %q: claude, codex, cursor or opencode", agent)
 			}
+			product.MaintainSkill = agentSkill(hook.Agent(agent), product.MaintainSkill)
 			warn := cmd.ErrOrStderr()
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {

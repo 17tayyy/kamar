@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
 )
 
 // Proposals: what kamar proposes to the user and waits for their yes, such as the notes a task learned or the fix of
@@ -34,15 +36,33 @@ func proposalOf(p store.Proposal) proposalView {
 	return v
 }
 
+// waitsForUser says whether a proposal that waits does so for the user, rather than for the reviewer of the notes.
+func (s *Server) waitsForUser(p store.Proposal) bool {
+	var c config.Config
+	if s.Config != nil {
+		c = s.Config.Get()
+	}
+	return strange.WaitsForUser(c, p)
+}
+
+// proposals are the latest that wait for the user, or, with all, every one, those decided and those of the brain that
+// wait for the reviewer of the notes among them.
 func (s *Server) proposals(w http.ResponseWriter, r *http.Request) {
-	ps, err := s.Store.Proposals("", r.URL.Query().Get("all") == "", 100)
+	all := r.URL.Query().Get("all") != ""
+	limit := 100
+	if !all {
+		limit = 100000
+	}
+	ps, err := s.Store.Proposals("", !all, limit)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	out := []proposalView{}
 	for _, p := range ps {
-		out = append(out, proposalOf(p))
+		if all || s.waitsForUser(p) && len(out) < 100 {
+			out = append(out, proposalOf(p))
+		}
 	}
 	reply(w, http.StatusOK, out)
 }

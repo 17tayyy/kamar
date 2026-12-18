@@ -247,17 +247,24 @@ func TestTheCommitsBetweenTwoReleases(t *testing.T) {
 	run(t, dir, "git", "tag", "v1")
 	for _, m := range []string{"fix: the header", "feat: dark mode\n\nFor the night."} {
 		run(t, dir, "git", "commit", "--quiet", "--allow-empty", "-m", m)
+		if strings.HasPrefix(m, "fix") {
+			// A tag of a build in between, which is no release.
+			run(t, dir, "git", "tag", "build-abc1234")
+		}
 	}
 	run(t, dir, "git", "tag", "v2")
 	c := Clone{Dir: dir}
 	for _, from := range []string{"v1", ""} {
-		got, err := c.Commits(context.Background(), from, "v2", 50)
+		got, err := c.Commits(context.Background(), from, "v2", "v*", 50)
 		if err != nil || len(got) != 2 || got[0].Subject != "feat: dark mode" || got[0].Body != "For the night." || got[1].Subject != "fix: the header" ||
 			got[0].Author != "t" || got[0].SHA == "" {
 			t.Errorf("from %q: %+v, %v", from, got, err)
 		}
 	}
-	if first, _ := c.Commits(context.Background(), "", "v1", 50); len(first) != 1 || first[0].Subject != "init" {
+	if got, _ := c.Commits(context.Background(), "", "v2", "", 50); len(got) != 1 {
+		t.Errorf("with no pattern, from the tag before whatever it is: %+v", got)
+	}
+	if first, _ := c.Commits(context.Background(), "", "v1", "v*", 50); len(first) != 1 || first[0].Subject != "init" {
 		t.Errorf("the first release: %+v", first)
 	}
 }
@@ -493,7 +500,8 @@ func TestARebasedBranchIsPushedOverWhatKamarPushedOfIt(t *testing.T) {
 	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
 	theirs := run(t, other, "git", "rev-parse", "HEAD")
 	run(t, w.Dir, "git", "commit", "--quiet", "--amend", "-m", "add task.txt again")
-	if err := w.Push(ctx, bare, ""); err == nil || !strings.Contains(err.Error(), "stale info") {
+	short := run(t, other, "git", "rev-parse", "--short", "HEAD")
+	if err := w.Push(ctx, bare, ""); err == nil || !strings.Contains(err.Error(), "kamar/t1 there has commits the branch lacks: "+short+" somebody else's") {
 		t.Errorf("pushing over somebody else's push = %v", err)
 	}
 	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != theirs {
@@ -507,6 +515,76 @@ func TestARebasedBranchIsPushedOverWhatKamarPushedOfIt(t *testing.T) {
 	}
 	if out, err := exec.Command("git", "-C", c.Dir, "rev-parse", "--verify", "--quiet", pushedRef("kamar/t1")).CombinedOutput(); err == nil {
 		t.Errorf("deleting the branch kept the head kamar pushed of it: %s", out)
+	}
+}
+
+func TestABranchThatGoesOnOnAnotherComputerIsPushedOverWhatTheFirstPushed(t *testing.T) {
+	ctx := context.Background()
+	upstream := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, filepath.Dir(upstream), "git", "clone", "--quiet", "--bare", source(t), upstream)
+	clone := func() (Clone, string) {
+		t.Helper()
+		data := t.TempDir()
+		c, err := Sync(ctx, upstream, filepath.Join(data, "repos", Name(upstream)), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c, filepath.Join(data, "worktrees", "t1")
+	}
+	commit := func(dir, file string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(dir, file), []byte(file+"\n"), 0o644)
+		run(t, dir, "git", "add", ".")
+		run(t, dir, "git", "commit", "--quiet", "-m", "add "+file)
+	}
+	desk, dir := clone()
+	first, err := desk.AddWorktree(ctx, dir, "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(first.Dir, "desk.txt")
+	if err := first.Push(ctx, upstream, ""); err != nil {
+		t.Fatal(err)
+	}
+	pushed := run(t, first.Dir, "git", "rev-parse", "HEAD")
+
+	laptop, dir := clone()
+	second, published, err := laptop.AddPublished(ctx, dir, "kamar/t1", first.Base)
+	if err != nil || !published {
+		t.Fatalf("AddPublished = %v, %v", published, err)
+	}
+	if got := run(t, second.Dir, "git", "rev-parse", "HEAD"); got != pushed {
+		t.Fatalf("it goes on from %s, not from the pushed %s", got, pushed)
+	}
+	if got := run(t, second.Dir, "git", "rev-parse", pushedRef("kamar/t1")); got != pushed {
+		t.Errorf("its next push leases on %s, not on the pushed %s", got, pushed)
+	}
+	// The agent there rewrites the branch, as a rebase does: it no longer has the commit the first computer pushed.
+	run(t, second.Dir, "git", "commit", "--quiet", "--amend", "-m", "add desk.txt, reworded")
+	commit(second.Dir, "laptop.txt")
+	if err := second.Push(ctx, upstream, ""); err != nil {
+		t.Fatalf("pushing the rewritten branch from the second computer: %v", err)
+	}
+	rewritten := run(t, second.Dir, "git", "rev-parse", "HEAD")
+	if got := run(t, upstream, "git", "rev-parse", "kamar/t1"); got != rewritten {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at %s", got, rewritten)
+	}
+
+	// On a third, somebody pushes after it took the branch: its push does not take that away.
+	shelf, dir := clone()
+	third, _, err := shelf.AddPublished(ctx, dir, "kamar/t1", first.Base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit(second.Dir, "theirs.txt")
+	run(t, second.Dir, "git", "push", "--quiet", upstream, "HEAD:refs/heads/kamar/t1")
+	theirs := run(t, second.Dir, "git", "rev-parse", "HEAD")
+	run(t, third.Dir, "git", "commit", "--quiet", "--amend", "-m", "add laptop.txt, reworded")
+	if err := third.Push(ctx, upstream, ""); err == nil || !strings.Contains(err.Error(), "theirs.txt") {
+		t.Errorf("pushing over somebody else's commit: %v", err)
+	}
+	if got := run(t, upstream, "git", "rev-parse", "kamar/t1"); got != theirs {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at the one somebody pushed, %s", got, theirs)
 	}
 }
 
@@ -557,5 +635,127 @@ func TestABranchPushedBeforeKamarKeptItsHeadLeasesOnWhatItPushed(t *testing.T) {
 	}
 	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != theirs {
 		t.Errorf("the upstream's kamar/t1 is at %s, not at what somebody else pushed, %s", got, theirs)
+	}
+}
+
+func TestABranchSomebodyBroughtUpToDateIsPushedOnTopOfIt(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	run(t, src, "git", "push", "--quiet", bare, "main")
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	// main moves on, and somebody merges it into the branch by hand and pushes it.
+	other := filepath.Join(t.TempDir(), "other")
+	run(t, data, "git", "clone", "--quiet", bare, other)
+	run(t, other, "git", "checkout", "--quiet", "main")
+	os.WriteFile(filepath.Join(other, "main.txt"), []byte("main\n"), 0o644)
+	run(t, other, "git", "add", ".")
+	run(t, other, "git", "commit", "--quiet", "-m", "main moves on")
+	run(t, other, "git", "push", "--quiet", "origin", "main")
+	run(t, other, "git", "checkout", "--quiet", "kamar/t1")
+	run(t, other, "git", "merge", "--quiet", "--no-edit", "main")
+	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
+	merged := run(t, other, "git", "rev-parse", "HEAD")
+	// The agent works on top of that merge.
+	run(t, w.Dir, "git", "fetch", "--quiet", bare, "kamar/t1")
+	run(t, w.Dir, "git", "merge", "--quiet", "--ff-only", "FETCH_HEAD")
+	os.WriteFile(filepath.Join(w.Dir, "more.txt"), []byte("more\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add more.txt")
+	head := run(t, w.Dir, "git", "rev-parse", "HEAD")
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatalf("pushing the branch on top of the merge: %v", err)
+	}
+	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != head {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at %s", got, head)
+	}
+	if base := run(t, bare, "git", "merge-base", "kamar/t1", merged); base != merged {
+		t.Errorf("the pushed branch lost the merge %s", merged)
+	}
+	if got := run(t, w.Dir, "git", "rev-parse", pushedRef("kamar/t1")); got != head {
+		t.Errorf("kamar kept %s as the head it pushed, not %s", got, head)
+	}
+}
+
+func TestABranchThatLacksWhatSomebodyPushedSaysWhichCommits(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	run(t, data, "git", "clone", "--quiet", "--branch", "kamar/t1", bare, other)
+	for _, subject := range []string{"fix the typo", "add a test"} {
+		run(t, other, "git", "commit", "--quiet", "--allow-empty", "-m", subject)
+	}
+	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
+	theirs := run(t, other, "git", "rev-parse", "HEAD")
+	log := run(t, other, "git", "log", "--format=%h %s", "-2")
+	os.WriteFile(filepath.Join(w.Dir, "more.txt"), []byte("more\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add more.txt")
+	err = w.Push(ctx, bare, "")
+	if want := "kamar/t1 there has commits the branch lacks: " + strings.ReplaceAll(log, "\n", "; "); err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("Push = %v, want it to end in %q", err, want)
+	}
+	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != theirs {
+		t.Errorf("the upstream's kamar/t1 is at %s, not at what somebody else pushed, %s", got, theirs)
+	}
+}
+
+func TestAPushWhoseRemoteBranchCannotBeCheckedSaysWhy(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(w.Dir, "task.txt"), []byte("task\n"), 0o644)
+	run(t, w.Dir, "git", "add", ".")
+	run(t, w.Dir, "git", "commit", "--quiet", "-m", "add task.txt")
+	bare := filepath.Join(t.TempDir(), "upstream.git")
+	run(t, data, "git", "init", "--quiet", "--bare", bare)
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody deletes the branch: the lease refuses the push, and there is no branch to fetch and compare.
+	run(t, bare, "git", "update-ref", "-d", "refs/heads/kamar/t1")
+	err = w.Push(ctx, bare, "")
+	if err == nil || !strings.Contains(err.Error(), "stale info") || !strings.Contains(err.Error(), "(checking kamar/t1 there: git fetch "+bare) {
+		t.Errorf("Push = %v", err)
 	}
 }

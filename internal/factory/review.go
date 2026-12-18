@@ -103,8 +103,9 @@ var (
 
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
 // first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
-// changes in the worktree is undone.
-func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt string, said []string, round Round) (Review, error) {
+// changes in the worktree is undone. The round at the minor findings of an approved change is not tried again: approved
+// is how the agent tried the change the reviewer approved, which stands for it.
+func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt string, said []string, round Round, approved string) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
 	if err != nil {
@@ -135,10 +136,17 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"change must be what the task asks for. Tests may be added or made stricter; one weakened, skipped or deleted, or a " +
 			"check loosened, so that the change passes, is a blocker.\n"
 	}
-	if verified != "" {
+	switch {
+	case round.Minors && approved != "":
+		prompt += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
+		if verified != "" && verified != approved {
+			prompt += "Of what it changed since, the agent says: " + verified + "\n"
+		}
+		prompt += "When what changed since could break something that neither the checks nor that trial reach, say so as a finding.\n"
+	case verified != "":
 		prompt += "\nThe agent says it tried the change this way: " + verified + "\nWhen the change could break something that " +
 			"neither the checks nor that trial reach, say so as a finding.\n"
-	} else {
+	default:
 		prompt += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}

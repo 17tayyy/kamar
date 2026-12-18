@@ -1,8 +1,10 @@
 package memory
 
 import (
+	"regexp"
 	"slices"
 
+	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
 )
 
@@ -43,4 +45,34 @@ func DecisionOf(path string, content []byte) (DecisionNote, bool) {
 		return DecisionNote{}, false
 	}
 	return DecisionNote{Path: path, Name: n.Name, Description: n.Description, AppliesTo: n.AppliesTo, Tags: n.Tags, Content: string(content)}, true
+}
+
+// pullWordsRE is what the notes of the decisions of pull requests all say, as package strange writes them: the pull
+// request each was decided or confirmed on, with its address and title, and the labels of its parts.
+var pullWordsRE = regexp.MustCompile(`(?m)^(?:(?:Decided|Confirmed) on reviewing \S* \(".*?"\)\.|(?:Decidido|Confirmado) al repasar \S* \(«.*?»\)\.)|` +
+	`^(?:It stays|Turned down|Why|It said before|Se queda|Descartado|Por qué|Antes decía):`)
+
+// decided is a decision note with only what was decided in its body, and any other note as it is.
+func decided(n graph.Note) graph.Note {
+	if n.Kind != note.Decision {
+		return n
+	}
+	bare := *n.Note
+	bare.Body = pullWordsRE.ReplaceAllString(n.Body, "")
+	return graph.Note{Path: n.Path, Note: &bare}
+}
+
+// Similar returns the notes of g that look like the same subject as n, with decisions compared by what was decided and
+// not by the words the notes of every pull request's decision share.
+func Similar(g *graph.Graph, n graph.Note) []graph.Note {
+	whole := map[string]graph.Note{}
+	notes := make([]graph.Note, len(g.Notes))
+	for i, o := range g.Notes {
+		whole[o.Path], notes[i] = o, decided(o)
+	}
+	similar := graph.New(notes).Similar(decided(n))
+	for i, o := range similar {
+		similar[i] = whole[o.Path]
+	}
+	return similar
 }

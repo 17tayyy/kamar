@@ -24,8 +24,9 @@ var guardProps = map[string]any{
 	"start": enum("What it does: auto makes a task that starts as an automatic task of the backlog does; ask makes one that waits for the "+
 		"user's OK in the Inbox; notify only tells, in the Inbox and by push. A ci guard runs the failed jobs again once before it makes a task, "+
 		"unless it only tells. A stale_pulls guard only tells.", "auto", "ask", "notify"),
-	"cap":     integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, it tells with no task. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
-	"machine": str("Where its tasks run: \"server\" for kamar's server, or the name of one of the user's computers; empty for the one kamar's settings give."),
+	"cap": integer(fmt.Sprintf("The most tasks it makes a day in each repository, from 1 to %d; past it, a ci guard tells with no task, and an errors "+
+		"guard keeps what comes for when the cap allows. Default 1 for ci and 3 for errors.", store.MaxGuardCap)),
+	"machine": str("Where its tasks run: \"server\" for kamar's server, the name of one of the user's computers, or \"any\" for the first of them that can take each; empty for the one kamar's settings give."),
 	"source":  str("With errors, the name of the error tracker of kamar.yaml it reads."),
 	"days":    integer(fmt.Sprintf("With stale_pulls, how many days without activity a pull request sits before it tells, from 1 to %d; default %d.", store.MaxStaleDays, store.DefaultStaleDays)),
 	"on":      boolean("Whether it acts. Default true."),
@@ -50,9 +51,11 @@ func init() {
 			run:         listGuards,
 		},
 		tool{
-			Name:        "get_guard",
-			Title:       "Read a guard",
-			Description: "A guard whole, with its history: each time it went off, on which repository, about what, and what it did: the task it made, a flaky CI, a CI GitHub did not start for billing, a notice, or no task past its cap.",
+			Name:  "get_guard",
+			Title: "Read a guard",
+			Description: "A guard whole, with its history: each time it went off, on which repository, about what, and what it did: the task it made, a flaky CI, a CI GitHub did not start for billing, a notice, or no task past its cap. " +
+				"For an errors guard, each run says its cause (a new error, a regression or a burst) and its incident: the runs that share one are the errors one " +
+				"investigation looks into, the first as task and the rest as added; waiting lists the errors it keeps for when its cap allows, in the order it investigates them.",
 			InputSchema: object([]string{"id"}, map[string]any{"id": str(guardArg)}),
 			Annotations: readOnly,
 			run:         getGuard,
@@ -61,7 +64,8 @@ func init() {
 			Name:  "add_guard",
 			Title: "Add a guard",
 			Description: "Have kamar act on its own when something happens: the CI of main going red (it runs the failed jobs again once, " +
-				"and makes the task to fix it if they fail again), a new error in an error tracker (a task that investigates it without changing anything and ends with its report and a decision on what kamar does with it), " +
+				"and makes the task to fix it if they fail again), an error in an error tracker that is new, came back after it was resolved, or bursts (a task that investigates it without changing anything and ends with its report and a decision on what kamar does with it; " +
+				"new errors first seen within minutes of each other are one incident, which one task investigates), " +
 				"or someone else's pull request sitting idle (a notice in the Inbox with kamar's brief). Each goes off once for the same thing. Only when the user asks.",
 			InputSchema: object([]string{"name", "kind"}, guardProps),
 			Annotations: writes,
@@ -122,6 +126,8 @@ type guardView struct {
 	Stopped *store.Alert   `json:"stopped,omitempty"`
 	Last    *guardRunView  `json:"last,omitempty"`
 	Runs    []guardRunView `json:"runs,omitempty"`
+	// Waiting are the errors an errors guard keeps for when its cap allows, in the order it investigates them.
+	Waiting []guardRunView `json:"waiting,omitempty"`
 	Created time.Time      `json:"created"`
 }
 
@@ -137,15 +143,30 @@ type guardRunView struct {
 	URL     string    `json:"url,omitempty"`
 	Task    string    `json:"task,omitempty"`
 	State   string    `json:"state,omitempty"`
-	PR      string    `json:"pr,omitempty"`
-	PRState string    `json:"pr_state,omitempty"`
+	// Start is how its task starts, while it is in the backlog: ask when it waits for the user's OK.
+	Start   string `json:"start,omitempty"`
+	PR      string `json:"pr,omitempty"`
+	PRState string `json:"pr_state,omitempty"`
+	// Incident, for an errors guard, is the key of the first run of the incident the run is part of: the runs that share
+	// it are the errors one investigation looks into. Cause is what set it off (new, regression or burst), and Tasked
+	// when the task of a run that waited for the cap was made.
+	Incident string    `json:"incident,omitempty"`
+	Cause    string    `json:"cause,omitempty"`
+	Tasked   time.Time `json:"tasked_at,omitzero"`
 }
 
 func (s *Server) guardRunView(r store.GuardRun) guardRunView {
-	v := guardRunView{Seq: r.Seq, At: r.At, Repo: r.Repo, Outcome: r.Outcome, Subject: r.Subject, Detail: r.Detail, Who: r.Who, URL: r.URL, Task: r.Task}
+	v := guardRunView{Seq: r.Seq, At: r.At, Repo: r.Repo, Outcome: r.Outcome, Subject: r.Subject, Detail: r.Detail, Who: r.Who, URL: r.URL, Task: r.Task,
+		Incident: r.Incident, Cause: r.Cause}
+	if !r.TaskedAt.Equal(r.At) {
+		v.Tasked = r.TaskedAt
+	}
 	if r.Task != "" {
 		if t, err := s.Store.Get(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
+			if t.State == store.Backlog {
+				v.Start = string(t.Start)
+			}
 		} else {
 			v.State = "removed"
 		}
@@ -182,6 +203,15 @@ func (s *Server) guardView(ctx context.Context, g store.Guard, runs int) (guardV
 	if len(list) > 0 {
 		last := s.guardRunView(list[0])
 		v.Last = &last
+	}
+	if g.Kind == store.GuardErrors {
+		waiting, err := s.Store.GuardWaitingRuns(g.ID)
+		if err != nil {
+			return v, err
+		}
+		for _, r := range waiting {
+			v.Waiting = append(v.Waiting, s.guardRunView(r))
+		}
 	}
 	if runs > 1 {
 		v.Runs = []guardRunView{}

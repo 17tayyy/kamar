@@ -5,9 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,7 +43,7 @@ func TestTheLinesOfClaudeCodeBecomeEvents(t *testing.T) {
 		{`{"type":"stream_event","event":{"type":"message_start"}}`, nil, nil},
 		{`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"Hi"},{"type":"tool_use","id":"t-1","name":"Bash","input":{"command":"ls"}}]}}`,
 			[]string{Thinking, Text, ToolUse}, func(r Read) bool {
-				return r.Events[2].Tool == "Bash" && string(r.Events[2].Input) == `{"command":"ls"}`
+				return r.Events[2].Tool == "Bash" && r.Events[2].ToolKind == ToolExecutes && string(r.Events[2].Input) == `{"command":"ls"}`
 			}},
 		{`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t-1","content":[{"type":"text","text":"a.txt"}],"is_error":true}]}}`,
 			[]string{ToolResult}, func(r Read) bool {
@@ -53,8 +56,19 @@ func TestTheLinesOfClaudeCodeBecomeEvents(t *testing.T) {
 		{`{"type":"control_response","response":{"subtype":"success","request_id":"i-1"}}`, nil, nil},
 		{`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"usage":{"input_tokens":1,"output_tokens":2}}`,
 			[]string{Cost, TurnEnd}, func(r Read) bool {
-				return r.Events[0].CostUSD == 0.5 && r.Events[0].Tokens.Output == 2 && r.Events[1].Subtype == "success"
+				return r.Events[0].CostUSD == 0.5 && r.Events[0].Tokens.Output == 2 && r.Events[1].Subtype == "success" && r.Events[1].Stop == StopEndTurn
 			}},
+		{`{"type":"result","subtype":"success","is_error":false,"stop_reason":"max_tokens"}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopMaxTokens }},
+		{`{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools"}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopCancelled }},
+		{`{"type":"result","subtype":"error_max_turns","is_error":true}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopMaxRequests }},
+		{`{"type":"result","subtype":"success","is_error":true,"result":"API error"}`, []string{Cost, TurnEnd},
+			func(r Read) bool { return r.Events[1].Stop == StopFailed && r.Events[1].Text == "API error" }},
+		{`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t-1","name":"mcp__tracker__search","input":{}}]}}`, []string{ToolUse},
+			func(r Read) bool { return r.Events[0].ToolKind == ToolOther }},
+		{`{"type":"kamar_worktree","worktree":{"dir":"/w","files":2}}`, nil, func(r Read) bool { return r.Worktree != nil && r.Worktree.Files == 2 }},
 		{`{"type":"system","subtype":"session_title","title":"Fix the login"}`, nil, func(r Read) bool { return r.Title == "Fix the login" }},
 		{`not json`, nil, nil},
 	} {
@@ -83,8 +97,11 @@ func TestWhatClaudeCodeAddsAsTheUsersIsNoNotice(t *testing.T) {
 	}
 	var notices []Event
 	var skill string
+	var stops []string
 	for _, e := range evs {
 		switch {
+		case e.Kind == TurnEnd:
+			stops = append(stops, e.Stop)
 		case e.Kind == Notice:
 			notices = append(notices, e)
 		case e.Kind == ToolUse && e.Tool == SkillTool:
@@ -97,10 +114,42 @@ func TestWhatClaudeCodeAddsAsTheUsersIsNoNotice(t *testing.T) {
 	if len(notices) != 1 || notices[0].Code != NoticeInterrupted {
 		t.Errorf("notices %+v, want only the interruption", notices)
 	}
+	if !slices.Equal(stops, []string{StopEndTurn, StopCancelled}) {
+		t.Errorf("the turns stopped by %v, want the first at its end and the second by the user", stops)
+	}
 	i := slices.IndexFunc(evs, func(e Event) bool { return e.Kind == ToolDetail })
 	if skill == "" || i < 0 || evs[i].ToolID != skill || !strings.Contains(evs[i].Text, "Base directory for this skill") ||
 		!strings.Contains(evs[i].Text, "# Greet") {
 		t.Errorf("the skill's instructions do not go with its call %q: %+v", skill, evs)
+	}
+}
+
+func TestWhatClaudeCodeSaysOfItsOwnCommandsIsReadable(t *testing.T) {
+	said := func(content, command string) string {
+		return `{"type":"user","isReplay":true,"message":{"role":"user","content":"` + content + `"},"local_command_run":{"command":"` + command + `","args":"haiku"}}`
+	}
+	var rd Reader
+	model := said("<local-command-stdout>Set model to `haiku (claude-haiku-5-5)`</local-command-stdout>", "model")
+	if got := rd.Line([]byte(model)).Events; len(got) != 0 {
+		t.Errorf("the answer to a change of model is shown: %+v", got)
+	}
+	got := rd.Line([]byte(said("<local-command-stdout>Nothing to compact</local-command-stdout>", "compact"))).Events
+	if len(got) != 1 || got[0].Kind != Notice || got[0].Text != "Nothing to compact" {
+		t.Errorf("the output of another command = %+v", got)
+	}
+}
+
+func TestTheAnswersToAChangeOfModelAreRead(t *testing.T) {
+	var rd Reader
+	for line, want := range map[string]*Answer{
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-settings","response":{"applied":{"model":"claude-haiku-5-5","effort":"max","advisor":null}}}}`: {Request: "k-settings", Model: "claude-haiku-5-5", Effort: "max"},
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-settings","response":{"applied":{"model":"claude-haiku-5-5","effort":null}}}}`:                 {Request: "k-settings", Model: "claude-haiku-5-5"},
+		`{"type":"control_response","response":{"subtype":"error","request_id":"k-model","error":"Model 'nope' not found"}}`:                                                       {Request: "k-model", Refused: "Model 'nope' not found"},
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-model","response":{"model":"claude-haiku-5-5"}}}`:                                              {Request: "k-model"},
+	} {
+		if got := rd.Line([]byte(line)).Answer; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\n= %+v, want %+v", line, got, want)
+		}
 	}
 }
 
@@ -296,6 +345,152 @@ func TestAConversationThatWaitsForTheUserStopsAfterAWhile(t *testing.T) {
 	chattest.Eventually(t, "it stops once it waits with nothing asked", func() bool { why, ok := hd.end("q"); return ok && why == EndIdle })
 	if h.Len() != 0 {
 		t.Errorf("still running: %v", h.Running())
+	}
+}
+
+func TestAConversationLeavesAnAccountThatIsNoLongerItsOwn(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	for _, id := range []string{"waits", "asks"} {
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = h.Write("asks", agent.UserLine("ASK"))
+	chattest.Eventually(t, "the permission asked", func() bool { return hd.count("asks", "can_use_tool") == 1 })
+	h.Moved("")
+	now.Store(other)
+	h.Moved("")
+	if err := h.Start("new", Spec{Idle: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	chattest.Eventually(t, "the one that waits for the user to stop", func() bool { why, ok := hd.end("waits"); return ok && why == EndIdle })
+	if got := h.Running(); !slices.Equal(got, []string{"asks", "new"}) {
+		t.Fatalf("running: %v, not the one in a turn and the one with the new account", got)
+	}
+	hd.mu.Lock()
+	p, _ := agent.AskedPermission([]byte(hd.lines["asks"][len(hd.lines["asks"])-1]))
+	hd.mu.Unlock()
+	_ = h.Write("asks", agent.PermissionLine(p, agent.Allow, ""))
+	chattest.Eventually(t, "the one in a turn to stop once it ends", func() bool { why, ok := hd.end("asks"); return ok && why == EndIdle })
+	// Signing in again in its own folder is another account too.
+	h.Moved(old)
+	h.Moved(other)
+	chattest.Eventually(t, "the one whose folder has another account", func() bool { why, ok := hd.end("new"); return ok && why == EndIdle })
+}
+
+func TestAConversationThatStopsTakesWhatTheUserSaysThen(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	stopping := func(id string) {
+		t.Helper()
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine("first"))
+		chattest.Eventually(t, "its first answer", func() bool { return hd.count(id, `"type":"result"`) == 1 })
+		// As the timer leaves it, with its Claude Code yet to end.
+		h.mu.Lock()
+		h.convs[id].why = EndIdle
+		h.mu.Unlock()
+	}
+	stopping("x")
+	now.Store(other)
+	h.mu.Lock()
+	was := h.convs["x"]
+	h.mu.Unlock()
+	if err := h.Write("x", agent.UserLine("second")); err != nil {
+		t.Fatal(err)
+	}
+	was.c.Close()
+	chattest.Eventually(t, "the answer to what was said while it stopped", func() bool { return hd.count("x", `"type":"result"`) == 2 })
+	if why, ok := hd.end("x"); ok {
+		t.Errorf("it ended, %q, though the user had said something", why)
+	}
+	h.mu.Lock()
+	is := h.convs["x"]
+	h.mu.Unlock()
+	if n := hd.count("x", `"claude_config":"`+old+`"`) + hd.count("x", `"claude_config":"`+other+`"`); n != 2 {
+		t.Errorf("it said %d times which account it runs with, not once in each", n)
+	}
+	if is == was || is.config != other || is.spec.Resume == "" || is.spec.Resume != was.session {
+		t.Errorf("it runs with %q in the session %q, not with %q in %q", is.config, is.spec.Resume, other, was.session)
+	}
+
+	// One closed before it runs again stays closed.
+	stopping("y")
+	if err := h.Write("y", agent.UserLine("second")); err != nil {
+		t.Fatal(err)
+	}
+	h.Close("y")
+	if why, ok := hd.end("y"); !ok || why != EndClosed || slices.Contains(h.Running(), "y") {
+		t.Errorf("closed while it stopped: ended %q, %v, and runs %v", why, ok, h.Running())
+	}
+}
+
+// A subagent in the background goes on until it ends, though the account of its conversation changed.
+func TestAConversationWithASubagentInTheBackgroundDoesNotLeaveItsAccountYet(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	for id, text := range map[string]string{"apart": "APART", "waits": "hi"} {
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine(text))
+		chattest.Eventually(t, "its answer", func() bool { return hd.count(id, `"type":"result"`) == 1 })
+	}
+	now.Store(other)
+	h.Moved("")
+	chattest.Eventually(t, "the one with nothing in the background to stop", func() bool { _, ok := hd.end("waits"); return ok })
+	time.Sleep(200 * time.Millisecond)
+	if why, ok := hd.end("apart"); ok {
+		t.Errorf("the one with a subagent in the background ended, %q", why)
+	}
+}
+
+// What Write takes as the conversation ends is answered, and it refuses the rest: nothing falls in between.
+func TestNothingTakenAsAConversationEndsIsLost(t *testing.T) {
+	h, hd, _ := newHost(t)
+	for i := range 10 {
+		id := "c" + strconv.Itoa(i)
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		// The answer to the commands it is asked for as it starts comes first: held by the lock below, it would keep its
+		// Claude Code from ending.
+		chattest.Eventually(t, "its commands", func() bool { return hd.count(id, "kamar-commands") > 0 })
+		// As the timer leaves it. Its end waits for the lock first and what the user says next; letting go of the lock
+		// and taking it back has Go hand it over in that order from then on, so that the message comes as soon as the
+		// end lets go of it.
+		h.mu.Lock()
+		r := h.convs[id]
+		r.why = EndIdle
+		r.c.Close()
+		<-r.c.Done()
+		time.Sleep(5 * time.Millisecond)
+		said := make(chan error, 1)
+		go func() { said <- h.Write(id, agent.UserLine("hi")) }()
+		time.Sleep(5 * time.Millisecond)
+		h.mu.Unlock()
+		h.mu.Lock()
+		time.Sleep(2 * time.Millisecond)
+		h.mu.Unlock()
+		switch err := <-said; {
+		case err == nil:
+			chattest.Eventually(t, "the answer to what it took as it ended", func() bool { return hd.count(id, `"type":"result"`) > 0 })
+		case !errors.Is(err, ErrNotRunning):
+			t.Fatal(err)
+		}
+		h.Close(id)
 	}
 }
 
