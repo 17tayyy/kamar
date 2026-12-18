@@ -1298,6 +1298,14 @@ type Release struct {
 	Notify *bool `yaml:"notify,omitempty" json:"notify,omitempty"`
 }
 
+// TagPattern is the pattern of the tags of the repository's releases, "v*" unless Tags says another.
+func (r Release) TagPattern() string {
+	if r.Tags == "" {
+		return "v*"
+	}
+	return r.Tags
+}
+
 // Notifies says whether kamar tells the user on its own about the repository's next release, as it does unless off.
 func (r Release) Notifies() bool { return r.Notify == nil || *r.Notify }
 
