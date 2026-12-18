@@ -35,9 +35,12 @@ func TestFakeACPAgent(t *testing.T) {
 		update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}})
 	}
 	if pidFile := os.Getenv("KAMAR_FAKE_ACP_CHILD"); pidFile != "" {
-		// A child that outlives the agent unless its group is stopped, as an agent's own tools may.
+		// A child that outlives the agent unless its group is stopped, as an agent's own tools may: one that holds the
+		// agent's output, which keeps it from ending, or one that does not.
 		child := exec.Command("sleep", "600")
-		child.Stderr = os.Stderr
+		if os.Getenv("KAMAR_FAKE_ACP_CHILD_OUTPUT") == "1" {
+			child.Stderr = os.Stderr
+		}
 		_ = child.Start()
 		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
 	}
@@ -297,11 +300,17 @@ func TestAnACPAgentThatFailsSaysWhy(t *testing.T) {
 }
 
 func TestClosingAnACPAgentStopsWhatItStarted(t *testing.T) {
+	for name, output := range map[string]string{"holding its output": "1", "apart": "0"} {
+		t.Run(name, func(t *testing.T) { closingStops(t, output) })
+	}
+}
+
+func closingStops(t *testing.T, output string) {
 	grace := acpGrace
 	acpGrace = 200 * time.Millisecond
 	t.Cleanup(func() { acpGrace = grace })
 	pidFile := filepath.Join(t.TempDir(), "child")
-	f := newFakeACP(t, "KAMAR_FAKE_ACP_CHILD="+pidFile)
+	f := newFakeACP(t, "KAMAR_FAKE_ACP_CHILD="+pidFile, "KAMAR_FAKE_ACP_CHILD_OUTPUT="+output)
 	if err := f.h.Start("c1", Spec{Provider: "fake"}); err != nil {
 		t.Fatal(err)
 	}

@@ -135,6 +135,8 @@ func startACP(spec acpSpec, say func([]byte)) (*acpChat, error) {
 	go func() {
 		<-a.c.Done()
 		err := cmd.Wait()
+		// What the agent started and left behind goes with it.
+		proc.Terminate(cmd)
 		a.mu.Lock()
 		closed := a.closed
 		a.mu.Unlock()
