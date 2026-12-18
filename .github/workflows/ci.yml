@@ -128,12 +128,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
-  # build makes on every push to main what make server makes, once the checks pass, and keeps it as an artifact.
+  # build makes on every push to main what make server makes, once the checks pass, and publishes it as a prerelease
+  # tagged build-<version>, which kamar's servers update themselves from. Releases do not count against the account's
+  # storage for artifacts, which is measured over the month.
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [go, web, ui, app]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       # The whole history, so that git describe abbreviates the commit as a clone at home does.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,10 +168,26 @@ jobs:
           cp -r build/kamar-linux-amd64 build/dist build/artifact/
           cd build/artifact && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS
           sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kamar-${{ steps.version.outputs.version }}
-          path: build/artifact/
-          if-no-files-found: error
-          # A server only installs the newest build; every push to main leaves one, and the account's artifact storage is small.
-          retention-days: 3
+          zip -qr "../kamar-$VERSION.zip" .
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      # A prerelease, so that /releases/latest, which install.sh follows, stays on the last v* release. A run again of
+      # the same commit replaces its build.
+      - run: |
+          gh release delete "build-$VERSION" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "build-$VERSION" "build/kamar-$VERSION.zip" --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "build $VERSION" \
+            --notes "The build of main at $GITHUB_SHA, which kamar's servers update themselves from. Not a release."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+      # A server only installs the newest build: the older ones go, with their tags.
+      - run: |
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and (.tag_name | startswith("build-"))) | [.created_at, .tag_name] | @tsv' |
+            sort -r | tail -n +4 | cut -f2 |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -571,7 +571,7 @@ func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Cli
 	}
 	token, err := github.TokenFor(r.Owner)
 	if err != nil {
-		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Actions set to read, to download its builds: %w", r, err)
+		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Contents set to read (and Actions, for builds kept as artifacts), to download its builds: %w", r, err)
 	}
 	return github.Client{Token: token}, nil
 }

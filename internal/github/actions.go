@@ -173,16 +173,25 @@ func (c Client) Compare(ctx context.Context, r Repo, base, head string) (string,
 }
 
 // DownloadArtifact writes the zip of an artifact to w, refusing one larger than limit. The token goes only to the
-// API's own address; GitHub sends the zip from another, which needs none.
+// API's own address; GitHub sends the file from another, which needs none.
 func (c Client) DownloadArtifact(ctx context.Context, a Artifact, w io.Writer, limit int64) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.Download, nil)
+	return c.download(ctx, a.Name, a.Download, "application/vnd.github+json", w, limit)
+}
+
+// DownloadAsset writes a file of a release to w, as DownloadArtifact does.
+func (c Client) DownloadAsset(ctx context.Context, a Asset, w io.Writer, limit int64) error {
+	return c.download(ctx, a.Name, a.URL, "application/octet-stream", w, limit)
+}
+
+func (c Client) download(ctx context.Context, name, from, accept string, w io.Writer, limit int64) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 	if err != nil {
 		return err
 	}
-	if c.Token != "" && strings.HasPrefix(a.Download, strings.TrimSuffix(c.api(), "/")+"/") {
+	if c.Token != "" && strings.HasPrefix(from, strings.TrimSuffix(c.api(), "/")+"/") {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	hc := c.HTTP
 	if hc == nil {
@@ -200,19 +209,19 @@ func (c Client) DownloadArtifact(ctx context.Context, a Artifact, w io.Writer, l
 		return networkFailed(resp.StatusCode, nil)
 	})
 	if err != nil {
-		return network.Tried(tries, fmt.Errorf("github: downloading %s: %w", a.Name, err))
+		return network.Tried(tries, fmt.Errorf("github: downloading %s: %w", name, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return network.Tried(tries, &DownloadError{Name: a.Name, Status: resp.StatusCode, Body: strings.TrimSpace(string(body))})
+		return network.Tried(tries, &DownloadError{Name: name, Status: resp.StatusCode, Body: strings.TrimSpace(string(body))})
 	}
 	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return fmt.Errorf("github: downloading %s: %w", a.Name, err)
+		return fmt.Errorf("github: downloading %s: %w", name, err)
 	}
 	if n > limit {
-		return errors.New("github: " + a.Name + " is larger than kamar takes")
+		return errors.New("github: " + name + " is larger than kamar takes")
 	}
 	return nil
 }
@@ -224,7 +233,7 @@ func (c Client) api() string {
 	return c.API
 }
 
-// DownloadError is a download of an artifact that GitHub answered with something other than 200.
+// DownloadError is a download of an artifact or a file of a release that GitHub answered with something other than 200.
 type DownloadError struct {
 	Name   string
 	Status int
