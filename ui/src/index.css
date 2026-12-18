@@ -222,6 +222,20 @@
   }
 }
 
+/* What the editor and the highlighter draw by themselves, with no component to put utilities on. */
+@layer components {
+  .tiptap p.is-editor-empty:first-child::before {
+    @apply pointer-events-none float-left h-0 text-muted-foreground;
+    content: attr(data-placeholder);
+  }
+  .shiki-block span {
+    color: var(--shiki-light);
+    @variant dark {
+      color: var(--shiki-dark);
+    }
+  }
+}
+
 /* The table of a diff. Its rows are many: they take these rules and not a list of utilities each. */
 @layer components {
   .cd-table {

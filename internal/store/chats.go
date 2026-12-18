@@ -61,6 +61,7 @@ type ClaudeChat struct {
 	Base         string          `json:"base,omitempty"`
 	WorktreeLeft json.RawMessage `json:"worktree_left,omitempty"`
 	QueueHeld    bool            `json:"queue_held,omitempty"`
+	Effort       string          `json:"effort,omitempty"`
 }
 
 // DefaultProvider is the agent of a conversation that names none.
@@ -87,14 +88,14 @@ type ChatCommand struct {
 var ErrNoChat = errors.New("no such conversation")
 
 const chatColumns = `id, title, machine, device, repo, model, permission, session, state, running, lost, follows, cost, created_at, updated_at, pinned, archived,
-	provider, worktree, base, worktree_left, queue_held`
+	provider, worktree, base, worktree_left, queue_held, effort`
 
 func scanChat(row interface{ Scan(...any) error }) (ClaudeChat, error) {
 	var c ClaudeChat
 	var created, updated, left string
 	err := row.Scan(&c.ID, &c.Title, &c.Machine, &c.Device, &c.Repo, &c.Model, &c.Permission, &c.Session, &c.State, &c.Running,
 		&c.Lost, &c.Follows, &c.CostUSD, &created, &updated, &c.Pinned, &c.Archived,
-		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld)
+		&c.Provider, &c.Worktree, &c.Base, &left, &c.QueueHeld, &c.Effort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNoChat
 	}
@@ -122,9 +123,9 @@ func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
 	var err error
 	for range 5 {
 		c.ID = newID()
-		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 21)+`)`,
+		_, err = s.db.Exec(`INSERT INTO chats (`+chatColumns+`) VALUES (?`+strings.Repeat(", ?", 22)+`)`,
 			c.ID, c.Title, c.Machine, c.Device, c.Repo, c.Model, c.Permission, c.Session, c.State, c.Running, c.Lost, c.Follows, c.CostUSD,
-			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld)
+			nano(now), nano(now), c.Pinned, c.Archived, c.Provider, c.Worktree, c.Base, string(c.WorktreeLeft), c.QueueHeld, c.Effort)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -268,6 +269,11 @@ func (s *Store) SetChatSession(id, session, model string) error {
 	return s.updateChat(id, `session = ?, model = ?`, session, model)
 }
 
+// SetChatModel keeps the model and the effort the conversation goes on with.
+func (s *Store) SetChatModel(id, model, effort string) error {
+	return s.updateChat(id, `model = ?, effort = ?`, model, effort)
+}
+
 // SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none;
 // never over one the user gave it.
 func (s *Store) SetChatTitle(id, title string, replace bool) error {
@@ -343,8 +349,9 @@ func (s *Store) LastChatEvent(id string) (int64, error) {
 	return seq, err
 }
 
-// LastChatEnds is, for each conversation of ids that has one, its latest event of the kinds given.
-func (s *Store) LastChatEnds(ids []string, kinds ...string) (map[string]ChatEvent, error) {
+// LastChatEnds is, for each conversation of ids that has one, its latest event of the kinds given, but for the notices with
+// the code but.
+func (s *Store) LastChatEnds(ids []string, but string, kinds ...string) (map[string]ChatEvent, error) {
 	out := map[string]ChatEvent{}
 	if len(ids) == 0 || len(kinds) == 0 {
 		return out, nil
@@ -356,8 +363,10 @@ func (s *Store) LastChatEnds(ids []string, kinds ...string) (map[string]ChatEven
 	for _, id := range ids {
 		args = append(args, id)
 	}
+	args = append(args, but)
 	rows, err := s.db.Query(`SELECT e.chat, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN (SELECT chat, MAX(seq) AS seq FROM chat_events
-		WHERE kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) AND chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`) GROUP BY chat) m
+		WHERE kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) AND chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+		AND CASE kind WHEN 'notice' THEN json_extract(data, '$.code') IS NOT ? ELSE 1 END GROUP BY chat) m
 		ON e.chat = m.chat AND e.seq = m.seq`, args...)
 	if err != nil {
 		return nil, err
