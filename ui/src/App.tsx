@@ -132,7 +132,7 @@ function Shell() {
         <Split
           chat={(id) => (
             <Suspense>
-              <ChatPage chats={sidebar.chats} id={encodeURIComponent(id)} key={id} />
+              <ChatPage beside chats={sidebar.chats} id={encodeURIComponent(id)} key={id} />
             </Suspense>
           )}
           page={

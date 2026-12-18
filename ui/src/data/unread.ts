@@ -17,19 +17,20 @@ export function readSeen(value: string): Seen {
   }
 }
 
-// isUnread is whether a conversation ended a turn or waits for the user since they last saw it, or they marked it so.
-// One the user never opened on this device counts as seen until it changes, so the first visit does not mark them all.
+// isUnread is whether a conversation ended a turn or asked the user since they last saw it, or they marked it so. What
+// else changes it, as kamar restarting, does not count. One the user never opened on this device counts as seen until
+// it settles again, so the first visit does not mark them all.
 export function isUnread(chat: Chat, seen: Seen, since: string): boolean {
   const at = seen[chat.id];
   if (at === unreadMark) return true;
   const state = stateOf(chat);
-  if (state !== "waits" && state !== "quiet") return false;
-  return Date.parse(chat.updated) > Date.parse(at || since);
+  if (!chat.settled || (state !== "waits" && state !== "quiet")) return false;
+  return Date.parse(chat.settled) > Date.parse(at || since);
 }
 
 // markSeen is what the device keeps once the user saw a conversation as it is now.
 export function markSeen(seen: Seen, chat: Chat): Seen {
-  return { ...seen, [chat.id]: chat.updated };
+  return { ...seen, [chat.id]: chat.settled || chat.updated };
 }
 
 // markUnread is what the device keeps once the user marks a conversation unread by hand.

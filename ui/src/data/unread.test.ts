@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Chat } from "./types";
 import { isUnread, markSeen, markUnread, prune, readSeen } from "./unread";
 
-const chat = (id: string, state: string, updated: string): Chat => ({ id, title: id, repo: "", state, updated });
+const chat = (id: string, state: string, settled: string, updated = settled): Chat => ({ id, title: id, repo: "", state, updated, settled });
 const since = "2026-12-18T09:00:00Z";
 
 describe("isUnread", () => {
@@ -11,6 +11,12 @@ describe("isUnread", () => {
     expect(isUnread(chat("a", "idle", "2026-12-18T11:00:00Z"), seen, since)).toBe(true);
     expect(isUnread(chat("a", "waiting", "2026-12-18T11:00:00Z"), seen, since)).toBe(true);
     expect(isUnread(chat("a", "idle", "2026-12-18T10:00:00Z"), seen, since)).toBe(false);
+  });
+
+  it("does not mark one that changed without ending a turn, as when kamar restarts", () => {
+    const seen = { a: "2026-12-18T10:00:00Z" };
+    expect(isUnread(chat("a", "idle", "2026-12-18T10:00:00Z", "2026-12-18T12:00:00Z"), seen, since)).toBe(false);
+    expect(isUnread({ ...chat("a", "idle", ""), settled: undefined, updated: "2026-12-18T12:00:00Z" }, seen, since)).toBe(false);
   });
 
   it("does not mark one that is still answering", () => {

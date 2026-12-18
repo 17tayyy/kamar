@@ -15,29 +15,35 @@ import { dismiss, toast } from "./Toast";
 
 const keep = (seen: Seen) => store(chatsSeenKey, JSON.stringify(seen));
 
-// useUnread tells which conversations the user has not seen as they are now, and marks the open one seen each time it
-// changes, which leaves one they mark unread by hand marked until it changes again.
-export function useUnread(chats: Chat[] | undefined, open: string): (chat: Chat) => boolean {
+// useUnread tells which conversations the user has not seen as they are now, and marks those open, in the page or
+// beside it, seen each time they settle, which leaves one they mark unread by hand marked until it settles again.
+export function useUnread(chats: Chat[] | undefined, open: string[]): (chat: Chat) => boolean {
   const seen = readSeen(useStored(chatsSeenKey));
   const since = useStored(chatsSinceKey);
-  const marked = useRef("");
+  const marked = useRef(new Map<string, string>());
   useEffect(() => {
     if (!stored(chatsSinceKey)) store(chatsSinceKey, new Date().toISOString());
   }, []);
-  const current = chats?.find((c) => c.id === open);
+  const shown = chats?.filter((c) => open.includes(c.id)) || [];
+  const now = shown.map((c) => c.id + "@" + (c.settled || c.updated)).join(" ");
   useEffect(() => {
-    if (!current || marked.current === current.id + "@" + current.updated) return;
-    marked.current = current.id + "@" + current.updated;
-    const now = readSeen(stored(chatsSeenKey));
-    if (now[current.id] !== current.updated) keep(markSeen(now, current));
-  }, [current]);
+    let kept = readSeen(stored(chatsSeenKey));
+    const was = kept;
+    for (const c of shown) {
+      const at = c.settled || c.updated;
+      if (marked.current.get(c.id) === at) continue;
+      marked.current.set(c.id, at);
+      if (kept[c.id] !== at) kept = markSeen(kept, c);
+    }
+    if (kept !== was) keep(kept);
+  }, [now]);
   useEffect(() => {
     if (!chats?.length) return;
-    const now = readSeen(stored(chatsSeenKey));
-    const left = prune(now, chats);
-    if (Object.keys(left).length !== Object.keys(now).length) keep(left);
+    const kept = readSeen(stored(chatsSeenKey));
+    const left = prune(kept, chats);
+    if (Object.keys(left).length !== Object.keys(kept).length) keep(left);
   }, [chats]);
-  return (chat) => !!since && chat.id !== open && isUnread(chat, seen, since);
+  return (chat) => !!since && !open.includes(chat.id) && isUnread(chat, seen, since);
 }
 
 const listPath = "/chats?limit=100";
