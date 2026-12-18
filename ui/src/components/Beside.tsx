@@ -2,7 +2,6 @@ import { Columns2, X } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { t } from "~/i18n";
 import { besideKey, store, useStored } from "~/lib/stored";
-import { cn } from "~/lib/utils";
 import { usePhone } from "~/work/phone";
 import { Button } from "./ui/button";
 import { Hint } from "./ui/tooltip";
@@ -69,9 +68,7 @@ export function Split({ path, page, chat }: { path: string; page: ReactNode; cha
       {over && (
         <div
           aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-y-2 end-2 z-30 flex w-[calc(50%-1rem)] items-center justify-center gap-2 rounded-xl border-2 border-info/50 border-dashed bg-info/8 text-info-foreground text-sm",
-          )}
+          className="pointer-events-none absolute inset-y-2 end-2 z-30 flex w-[calc(50%-1rem)] items-center justify-center gap-2 rounded-xl border-2 border-info/50 border-dashed bg-background/90 font-medium text-info-foreground text-sm backdrop-blur-sm"
         >
           <Columns2 className="size-4" />
           {t("split.drop")}
