@@ -29,6 +29,16 @@ interface Whole {
   comments: Comment[];
 }
 
+// renewBefore is how long before its address stops serving it the frame takes the newer one the app read.
+const renewBefore = 30 * 60 * 1000;
+
+// sealEnds is when the address of a page's version stops serving it, as its seal says, /p/<id>/<version>/<end>-<sign>/,
+// with the end in seconds in base 36; 0 when it says none.
+export function sealEnds(frame: string): number {
+  const end = parseInt(frame.split("/")[4]?.split("-")[0] || "", 36);
+  return Number.isFinite(end) ? end * 1000 : 0;
+}
+
 // PageView is a page an agent published, in a sandboxed frame of its own, with its versions and the user's comments.
 export function PageView({ id, onClose, whole }: { id: string; onClose?: () => void; whole?: boolean }) {
   const loaded = useData<Whole>(`/pages/${id}`);
@@ -37,8 +47,8 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const [sending, setSending] = useState(false);
-  // The address of each version as first read: the app reads the page again often, and a newer address would load
-  // the frame anew.
+  // The address of each version as first read, until it is about to stop serving it: the app reads the page again
+  // often, and a newer address would load the frame anew.
   const frames = useRef(new Map<number, string>());
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [pointing, setPointing] = useState(false);
@@ -67,7 +77,8 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
     );
   }
   const shown = w.versions.find((v) => v.version === picked) || w.versions[0];
-  if (!frames.current.has(shown.version)) frames.current.set(shown.version, shown.frame);
+  const kept = frames.current.get(shown.version);
+  if (!kept || sealEnds(kept) - Date.now() < renewBefore) frames.current.set(shown.version, shown.frame);
   const frame = frames.current.get(shown.version) || shown.frame;
   const send = async () => {
     if (!text.trim()) return;
