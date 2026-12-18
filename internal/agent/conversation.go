@@ -207,6 +207,7 @@ func CommandsLine(id string) []byte {
 // What ModelLines and SettingsLine ask, after their id: Claude Code answers each with the id it came with.
 const (
 	ModelRequest    = "-model"
+	ModeRequest     = "-mode"
 	EffortRequest   = "-effort"
 	SettingsRequest = "-settings"
 )
@@ -236,9 +237,9 @@ func ModelLines(id string, model, effort *string) [][]byte {
 	return out
 }
 
-// ModeLine asks Claude Code, as id, to go on in the permission mode mode.
+// ModeLine asks Claude Code, as id with ModeRequest after it, to go on in the permission mode mode.
 func ModeLine(id, mode string) []byte {
-	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id + ModeRequest,
 		"request": map[string]any{"subtype": "set_permission_mode", "mode": mode}})
 	return line
 }

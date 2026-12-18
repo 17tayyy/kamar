@@ -49,6 +49,8 @@ const (
 	NoticeWorktreeKept = "worktree_kept"
 	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
 	NoticeModelKept = "model_kept"
+	// NoticeModeKept says Claude Code did not take the permission mode the user picked, with why in Text.
+	NoticeModeKept = "mode_kept"
 	// NoticeModelRefused says an agent of the Agent Client Protocol did not take the model the conversation started with,
 	// and goes on with its own, with the model and why in Text.
 	NoticeModelRefused = "model_refused"

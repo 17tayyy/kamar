@@ -833,6 +833,49 @@ func TestAConversationChangesItsPermissionMode(t *testing.T) {
 	}
 }
 
+func TestAModeClaudeCodeRefusesIsPutBack(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{}`)
+	k.waitChat(c.ID, "claude to start", func(c store.ClaudeChat, _ []chat.Event) bool { return c.Running && c.State == store.ChatIdle })
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"bypassPermissions"}`); code != http.StatusOK {
+		t.Fatalf("changing the mode = %d %s", code, out)
+	}
+	k.waitChat(c.ID, "the mode it was in, with why", func(got store.ClaudeChat, evs []chat.Event) bool {
+		return got.Permission == c.Permission && slices.ContainsFunc(evs, func(e chat.Event) bool {
+			return e.Code == chat.NoticeModeKept && strings.Contains(e.Text, "bypassPermissions")
+		})
+	})
+}
+
+func TestAnApprovedPlanLeavesPlanMode(t *testing.T) {
+	for _, decision := range []string{"allow", "deny"} {
+		t.Run(decision, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			dir := k.chats()
+			c := k.newChat(`{"where":"server","permission":"plan","text":"PLAN it"}`)
+			k.waitChat(c.ID, "the plan", func(c store.ClaudeChat, _ []chat.Event) bool { return c.State == store.ChatWaiting })
+			if code, body := k.do("POST", "/api/chats/"+c.ID+"/permissions/p-2", fmt.Sprintf(`{"decision":%q}`, decision)); code != http.StatusOK {
+				t.Fatalf("answering = %d %s", code, body)
+			}
+			k.waitChat(c.ID, "the turn's end", turns(1))
+			want := "plan"
+			if decision == "allow" {
+				want = k.s.afterPlan()
+			}
+			if got := k.chatState(c.ID); got.Permission != want {
+				t.Errorf("mode after %s = %q, want %q", decision, got.Permission, want)
+			}
+			asked := strings.Contains(chattest.Read(t, dir, "stdin"), `"mode":"`+want+`","subtype":"set_permission_mode"`)
+			if asked != (decision == "allow") {
+				t.Errorf("Claude Code asked to leave plan mode = %v", asked)
+			}
+		})
+	}
+}
+
 func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 	k := setup(t)
 	k.pair()

@@ -10,6 +10,9 @@ import (
 // permission, and the answers go back in the input it lets through.
 const AskTool = "AskUserQuestion"
 
+// PlanTool is how Claude Code leaves plan mode: the user's permission to use it approves the plan it carries.
+const PlanTool = "ExitPlanMode"
+
 // Question is one of the questions of a call to AskTool.
 type Question struct {
 	Question string   `json:"question"`

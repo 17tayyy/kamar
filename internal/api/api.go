@@ -149,6 +149,8 @@ type Server struct {
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
 	tidies map[string]tidies
 	drafts drafts
+	// modes are the changes of permission mode Claude Code has not answered yet, by the id of the request.
+	modes sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.

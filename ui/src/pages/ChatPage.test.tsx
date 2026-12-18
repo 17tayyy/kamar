@@ -283,9 +283,14 @@ test("a plan is approved from its card, or sent back with what to change, and th
     event({ kind: "permission_answer", request: "x1", decision: "deny" }),
     event({ kind: "permission", request: "x2", tool: "ExitPlanMode", permission: { id: "x2", input: plan } }),
   );
+  expect(button(t("mode.choose")).textContent).toContain(t("mode.plan"));
   await click(t("planCard.approve"));
   expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/x2", body: { decision: "allow" } });
-  expect(button(t("mode.choose")).textContent).toContain(t("mode.plan"));
+  // kamar takes the approved plan out of plan mode, and the picker says the mode it goes on in.
+  await say(state({ state: "answering", permission: "manual" }), event({ kind: "permission_answer", request: "x2", decision: "allow" }));
+  expect(button(t("mode.choose")).textContent).toContain(t("mode.manual"));
+  await say(event({ kind: "notice", code: "mode_kept", text: "Cannot set permission mode to plan" }));
+  expect(box.querySelector('[data-slot="thread"]')?.textContent).toContain(t("notice.mode_kept"));
 });
 
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
