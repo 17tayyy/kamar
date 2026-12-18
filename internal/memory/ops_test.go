@@ -222,3 +222,37 @@ func TestAPushOfTheBrainIsCheckedAsTheBrainWillBe(t *testing.T) {
 		t.Errorf("an edit that takes the sources out of a reference: %v, %v", out, err)
 	}
 }
+
+func TestAChangeUndoesAfterOthersOfItsShelf(t *testing.T) {
+	b := brain(t)
+	st := b.Store
+	write := func(name, about string) string {
+		t.Helper()
+		p, err := b.Create("me", []byte("---\nname: "+name+"\ndescription: "+about+"\nkind: preference\nscope: global\n---\n\n"+about+".\n"), "reviewer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := write("use-uv", "Run Python with uv")
+	seq, _ := st.BrainLatest(first)
+	second := write("short-answers", "Answer in a few words")
+
+	vs, err := b.Changes(seq)
+	if err != nil || !b.Latest(vs) {
+		t.Fatalf("the first note cannot be undone once another is written: %v", err)
+	}
+	if _, err := b.Undo(seq, "PC"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.BrainFile(first); err == nil {
+		t.Error("the note is still there once undone")
+	}
+	if _, err := st.BrainFile(second); err != nil {
+		t.Errorf("undoing it took the other note too: %v", err)
+	}
+	index, _ := st.BrainFile("me/MEMORY.md")
+	if strings.Contains(string(index.Content), "use-uv") || !strings.Contains(string(index.Content), "short-answers") {
+		t.Errorf("the index once undone:\n%s", index.Content)
+	}
+}

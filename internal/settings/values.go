@@ -119,18 +119,16 @@ type ChatView struct {
 
 // LibrarianView is how the librarian keeps the brain each day.
 type LibrarianView struct {
-	On          bool   `json:"on"`
-	At          string `json:"at"`
-	NotesPerDay int    `json:"notes_per_day"`
-	IdleWeeks   int    `json:"idle_weeks"`
+	On        bool   `json:"on"`
+	At        string `json:"at"`
+	IdleWeeks int    `json:"idle_weeks"`
 }
 
-// BrainView is whether kamar keeps the brain true on its own, how many fixes a day and how big each shelf's index is.
+// BrainView is whether kamar keeps the brain true on its own and how big each shelf's index is.
 type BrainView struct {
-	On          bool `json:"on"`
-	FixesPerDay int  `json:"fixes_per_day"`
-	IndexKB     int  `json:"index_kb"`
-	MostRead    int  `json:"most_read"`
+	On       bool `json:"on"`
+	IndexKB  int  `json:"index_kb"`
+	MostRead int  `json:"most_read"`
 }
 
 // NotifyView is what kamar notifies of, with the kinds there are and the contact the push services get by default;
@@ -177,7 +175,7 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 func Of(c config.Config) Values {
 	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
 		BriefWait: int(c.BriefQuiet() / time.Minute), BriefsPerDay: c.BriefsADay(),
-		Brain:      BrainView{On: !c.Brain.Off, FixesPerDay: fixesPerDay(c.Brain), IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
+		Brain:      BrainView{On: !c.Brain.Off, IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
 		ReadyEvery: int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
@@ -190,7 +188,7 @@ func Of(c config.Config) Values {
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),
 			SearchWeight: config.NoteUse{SearchWeight: c.NoteUse.SearchWeight}.Weight(), SearchOff: c.NoteUse.SearchOff, IgnoredAfter: c.NoteUse.Ignored()},
 		Live:        LiveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
-		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), NotesPerDay: c.Librarian.Notes(), IdleWeeks: c.Librarian.Idle()},
+		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), IdleWeeks: c.Librarian.Idle()},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
 		PullDecisions: PullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds},
 		Agents:        c.AgentRuns()}
@@ -201,12 +199,4 @@ func Of(c config.Config) Values {
 		v.ErrorTrackers = []config.ErrorTracker{}
 	}
 	return v
-}
-
-// fixesPerDay is the most fixes a day kamar.yaml keeps, the default when it says none, whether the brain is kept or not.
-func fixesPerDay(b config.BrainUpkeep) int {
-	if b.FixesPerDay > 0 {
-		return min(b.FixesPerDay, 50)
-	}
-	return config.DefaultFixesPerDay
 }
