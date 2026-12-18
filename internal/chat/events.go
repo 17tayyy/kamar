@@ -49,6 +49,9 @@ const (
 	NoticeWorktreeKept = "worktree_kept"
 	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
 	NoticeModelKept = "model_kept"
+	// NoticeModelRefused says an agent of the Agent Client Protocol did not take the model the conversation started with,
+	// and goes on with its own, with the model and why in Text.
+	NoticeModelRefused = "model_refused"
 	// NoticeNotResumed says the agent started a new session, as it could not go on with the one it had, with why in Text.
 	NoticeNotResumed = "not_resumed"
 )

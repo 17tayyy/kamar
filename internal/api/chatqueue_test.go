@@ -457,8 +457,12 @@ func TestAConversationWithAnotherAgentNeedsAKamarWorkerThatTalksWithIt(t *testin
 	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
 		t.Errorf("before the agent said its models = %d %s", code, out)
 	}
+	// The server's Codex, which a new conversation would not go to, offers others.
+	if err := k.s.Store.SetFlag(modelsFlag("", "codex"), `[{"id":"server-only"}]`); err != nil {
+		t.Fatal(err)
+	}
 	w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"kamar_models","models":[{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}]}]}`)
-	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || !strings.Contains(out, `{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}`) {
+	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || strings.TrimSpace(out) != `[{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}]` {
 		t.Errorf("the models the agent said = %d %s", code, out)
 	}
 	if code, _ := k.do("GET", "/api/chats/models?provider=claude", ""); code != http.StatusBadRequest {

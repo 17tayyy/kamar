@@ -162,6 +162,7 @@ test("a conversation with another agent names it in the box, and has no picker o
     event({ kind: "permission", request: "acp-1", tool: "touch made.txt", tool_kind: "execute", permission: { id: "acp-1", input: { command: ["touch", "made.txt"] } } }),
   );
   expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain(t("perm.asks", { agent: "Codex", tool: "touch made.txt" }));
+  expect(box.querySelector('[data-ask="permission"]')?.getAttribute("aria-label")).toBe(t("perm.title", { agent: "Codex" }));
   await say(state({ state: "idle", provider: "claude", model: "opus" }));
   expect(button(t("model.choose"))).toBeDefined();
 });

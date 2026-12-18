@@ -67,6 +67,12 @@ func TestFakeACPAgent(t *testing.T) {
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": "s1",
 				"models": map[string]any{"currentModelId": "m1", "availableModels": []any{map[string]any{"modelId": "m1", "name": "M1"}}}}})
 			say("servers " + string(servers))
+		case "session/set_model":
+			if m.Params["modelId"] != "m1" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32602, "message": "unknown model"}})
+				continue
+			}
+			send(map[string]any{"id": m.ID, "result": map[string]any{}})
 		case "session/load":
 			say("what was said before")
 			send(map[string]any{"id": m.ID, "result": nil})
@@ -347,5 +353,28 @@ func TestAnACPAgentWithNoLoginSaysHowToLogIn(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "fake needs a login on this computer, as its own command does (Login with ChatGPT; Use OPENAI_API_KEY)") ||
 		!strings.Contains(err.Error(), "Authentication required") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAnACPAgentThatRefusesTheModelSaysSo(t *testing.T) {
+	f := newFakeACP(t)
+	if err := f.h.Start("c1", Spec{Provider: "fake", Model: "gone"}); err != nil {
+		t.Fatal(err)
+	}
+	defer f.h.Close("c1")
+	n := f.wait(Notice)
+	if n.Code != NoticeModelRefused || !strings.Contains(n.Text, "gone") || !strings.Contains(n.Text, "unknown model") {
+		t.Fatalf("notice = %+v", n)
+	}
+	if err := f.h.Say("c1", Message{Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(TurnEnd)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.reads {
+		if r.Starts && r.Model != "m1" {
+			t.Errorf("the turn says model %q, not the one it goes on with", r.Model)
+		}
 	}
 }

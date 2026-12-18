@@ -1425,8 +1425,9 @@ func (s *Server) keepCommands(id string, commands []chat.Command) {
 	}
 }
 
-// modelsFlag names the flag with the models an agent of the Agent Client Protocol last said it offers, by provider.
-func modelsFlag(provider string) string { return "chat-models:" + provider }
+// modelsFlag names the flag with the models an agent of the Agent Client Protocol last said it offers on a computer,
+// none for kamar's server: each has the agent's own version and account.
+func modelsFlag(machine, provider string) string { return "chat-models:" + machine + ":" + provider }
 
 // keepModels keeps the models the agent of the conversation id offers, for the apps to offer them before a conversation
 // with that agent starts.
@@ -1439,7 +1440,7 @@ func (s *Server) keepModels(id string, models []chat.AgentModel) {
 	if err != nil {
 		return
 	}
-	name := modelsFlag(c.Provider)
+	name := modelsFlag(c.Machine, c.Provider)
 	if was, _, err := s.Store.Flag(name); err == nil && was == string(data) {
 		return
 	}
@@ -1448,16 +1449,19 @@ func (s *Server) keepModels(id string, models []chat.AgentModel) {
 	}
 }
 
-// chatModels are the models the agent of provider last said it offers, or none while it has said none.
+// chatModels are the models the agent of provider last said it offers where a new conversation would start, or none
+// while it has said none there.
 func (s *Server) chatModels(w http.ResponseWriter, r *http.Request) {
 	provider := r.URL.Query().Get("provider")
 	if _, ok := chat.ACPAgents[provider]; !ok {
 		fail(w, http.StatusBadRequest, fmt.Errorf("kamar knows the models of no provider %q", provider))
 		return
 	}
-	if said, _, err := s.Store.Flag(modelsFlag(provider)); err == nil && said != "" {
-		reply(w, http.StatusOK, json.RawMessage(said))
-		return
+	for _, machine := range s.chatPlaces() {
+		if said, _, err := s.Store.Flag(modelsFlag(machine, provider)); err == nil && said != "" {
+			reply(w, http.StatusOK, json.RawMessage(said))
+			return
+		}
 	}
 	reply(w, http.StatusOK, []chat.AgentModel{})
 }

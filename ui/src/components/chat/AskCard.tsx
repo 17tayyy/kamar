@@ -27,7 +27,7 @@ export function AskCard({ chat, ask, more, agent = "Claude" }: { chat: string; a
   const Card = ask.tool === askTool ? QuestionCard : PermissionCard;
   return (
     <section
-      aria-label={t(ask.tool === askTool ? "ask.title" : "perm.title")}
+      aria-label={ask.tool === askTool ? t("ask.title") : t("perm.title", { agent })}
       className="rounded-2xl border border-warning/40 bg-card p-4 shadow-xs/5"
       data-ask={ask.tool === askTool ? "question" : "permission"}
     >

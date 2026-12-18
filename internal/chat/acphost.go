@@ -207,10 +207,13 @@ func (a *acpChat) open(spec acpSpec) error {
 		if line, err := json.Marshal(map[string]any{"type": modelsLine, "models": offered}); err == nil && len(offered) > 0 {
 			a.lines = append(a.lines, line)
 		}
-		if spec.Model != "" && spec.Model != s.Models.Current && a.c.SetModel(ctx, s.ID, spec.Model) == nil {
-			a.model = spec.Model
-		} else {
-			a.model = s.Models.Current
+		a.model = s.Models.Current
+		if spec.Model != "" && spec.Model != s.Models.Current {
+			if err := a.c.SetModel(ctx, s.ID, spec.Model); err != nil {
+				a.first = append(a.first, Event{Kind: Notice, Code: NoticeModelRefused, Text: spec.Model + ": " + err.Error()})
+			} else {
+				a.model = spec.Model
+			}
 		}
 	}
 	return nil
