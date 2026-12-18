@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,14 +30,15 @@ const (
 	newSHA = "bbbbbbb2222222222222222222222222222222222"
 )
 
-// fakeGitHub stands for GitHub's API of 17tayyy/kamar: its runs, their artifacts, how commits compare, and the
-// artifacts' zips.
+// fakeGitHub stands for GitHub's API of 17tayyy/kamar: its runs, their artifacts, its releases, how commits compare,
+// and the zips of the artifacts and the releases.
 type fakeGitHub struct {
 	t         *testing.T
 	srv       *httptest.Server
 	mu        sync.Mutex
 	runs      []github.Run
 	artifacts map[int64][]github.Artifact
+	releases  []github.Release
 	zips      map[string][]byte
 	compare   map[string]string
 	hits      []string
@@ -79,6 +81,23 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		fmt.Sscanf(strings.TrimPrefix(p, "/repos/17tayyy/kamar/actions/runs/"), "%d", &id)
 		json.NewEncoder(w).Encode(map[string]any{"artifacts": g.artifacts[id]})
+	case p == "/repos/17tayyy/kamar/releases":
+		releases := g.releases
+		if releases == nil {
+			releases = []github.Release{}
+		}
+		json.NewEncoder(w).Encode(releases)
+	case strings.HasPrefix(p, "/repos/17tayyy/kamar/releases/assets/"):
+		if r.Header.Get("Accept") != "application/octet-stream" {
+			http.Error(w, "the file of a release comes with Accept: application/octet-stream", http.StatusUnsupportedMediaType)
+			return
+		}
+		z, ok := g.zips[strings.TrimPrefix(p, "/repos/17tayyy/kamar/releases/assets/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(z)
 	case strings.HasPrefix(p, "/repos/17tayyy/kamar/compare/"):
 		status, ok := g.compare[strings.TrimPrefix(p, "/repos/17tayyy/kamar/compare/")]
 		if !ok {
@@ -115,12 +134,26 @@ func (g *fakeGitHub) build(id int64, branch, sha string, green bool, version str
 	}
 }
 
+// release adds a prerelease of CI at sha tagged build-<version>, with its zip under name when z is not nil, newer
+// than those before.
+func (g *fakeGitHub) release(id int64, sha, version, name string, z []byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	rel := github.Release{ID: id, Tag: "build-" + version, Target: sha, Prerelease: true, Created: time.Now().Add(time.Duration(id) * time.Minute)}
+	if z != nil {
+		key := fmt.Sprint(id * 10)
+		g.zips[key] = z
+		rel.Assets = []github.Asset{{ID: id * 10, Name: name, Size: int64(len(z)), URL: g.srv.URL + "/repos/17tayyy/kamar/releases/assets/" + key}}
+	}
+	g.releases = append([]github.Release{rel}, g.releases...)
+}
+
 func (g *fakeGitHub) downloads() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	n := 0
 	for _, h := range g.hits {
-		if strings.HasPrefix(h, "/zips/") {
+		if strings.HasPrefix(h, "/zips/") || strings.HasPrefix(h, "/repos/17tayyy/kamar/releases/assets/") {
 			n++
 		}
 	}
@@ -545,6 +578,164 @@ func TestRefusesSumsThatDoNotMatch(t *testing.T) {
 	}
 	if n := r.gh.downloads(); n != 1 {
 		t.Errorf("%d downloads, want 1", n)
+	}
+}
+
+// newRelease has CI publish the build of newSHA as a prerelease of main, which comes after oldSHA.
+func (r *rig) newRelease(z []byte) {
+	r.gh.release(3, newSHA, newSHA[:7], "kamar-"+newSHA[:7]+".zip", z)
+	r.gh.mu.Lock()
+	r.gh.compare[oldSHA[:7]+"..."+newSHA] = "ahead"
+	r.gh.mu.Unlock()
+}
+
+// withoutSums is the zip z without its SHA256SUMS.
+func withoutSums(t *testing.T, z []byte) []byte {
+	zr, err := zip.NewReader(bytes.NewReader(z), int64(len(z)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range zr.File {
+		if f.Name == "SHA256SUMS" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := zw.Create(f.Name)
+		io.Copy(w, rc)
+		rc.Close()
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestInstallsTheNewestPrereleaseOfMain(t *testing.T) {
+	r := newRig(t)
+	// An artifact of a run before CI published prereleases, of a commit between both.
+	r.gh.build(1, "main", "ccccccc3333333333333333333333333333333333", true, "ccccccc", buildZip(t, "ccccccc", nil))
+	r.gh.release(2, "ddddddd4444444444444444444444444444444444", "ddddddd", "kamar-ddddddd.zip", buildZip(t, "ddddddd", nil))
+	r.newRelease(buildZip(t, newSHA[:7], nil))
+	u := r.updater(oldSHA[:7])
+	c, err := u.Check(context.Background())
+	if err != nil || c == nil {
+		t.Fatalf("Check = %v, %v", c, err)
+	}
+	if c.Version != newSHA[:7] || c.Commit != newSHA || c.Asset.Name != "kamar-"+newSHA[:7]+".zip" || c.Artifact.Name != "" {
+		t.Fatalf("Check = %+v; want the prerelease of %s", c, newSHA[:7])
+	}
+	if restarted, err := u.Update(context.Background(), c); !restarted || err != nil {
+		t.Fatalf("Update = %v, %v", restarted, err)
+	}
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Errorf("the program says kamar %q, want %s", got, newSHA[:7])
+	}
+	if got := r.read("dist/kamar-linux-arm64"); got != "linux arm "+newSHA[:7] {
+		t.Errorf("dist/kamar-linux-arm64 = %q", got)
+	}
+	r.gh.mu.Lock()
+	hits := slices.Clone(r.gh.hits)
+	r.gh.mu.Unlock()
+	if !slices.Contains(hits, "/repos/17tayyy/kamar/releases/assets/30") || slices.ContainsFunc(hits, func(h string) bool {
+		return strings.HasPrefix(h, "/zips/") || strings.HasSuffix(h, "/artifacts")
+	}) {
+		t.Errorf("it did not take the build from the prerelease alone: %v", hits)
+	}
+	if c, err := r.updater(newSHA[:7]).Check(context.Background()); c != nil || err != nil {
+		t.Errorf("the new kamar finds %v, %v to install", c, err)
+	}
+}
+
+func TestRefusesAPrereleaseWhoseSumsDoNotHold(t *testing.T) {
+	for name, tc := range map[string]struct {
+		zip  func(t *testing.T) []byte
+		says string
+	}{
+		"without SHA256SUMS": {func(t *testing.T) []byte { return withoutSums(t, buildZip(t, newSHA[:7], nil)) }, "has no SHA256SUMS"},
+		"with a sum that does not match": {func(t *testing.T) []byte {
+			return buildZip(t, newSHA[:7], func(files map[string][]byte) {
+				files["dist/kamar-darwin-arm64"] = []byte("planted")
+			})
+		}, "does not match SHA256SUMS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.newRelease(tc.zip(t))
+			u := r.updater(oldSHA[:7])
+			c, err := u.Check(context.Background())
+			if c == nil || err != nil {
+				t.Fatalf("Check = %v, %v", c, err)
+			}
+			restarted, err := u.Update(context.Background(), c)
+			if restarted || err == nil || !strings.Contains(err.Error(), tc.says) {
+				t.Fatalf("Update = %v, %v; want it refused because it %s", restarted, err, tc.says)
+			}
+			t.Logf("refused: %v", err)
+			if got := r.exeSays(); got != oldSHA[:7] {
+				t.Errorf("the program says %q", got)
+			}
+			if got := r.read("dist/kamar-darwin-arm64"); got != "darwin "+oldSHA[:7] {
+				t.Errorf("dist changed: %q", got)
+			}
+			if len(r.restarted()) != 0 {
+				t.Error("it restarted")
+			}
+			if c, _ := u.Check(context.Background()); c != nil {
+				t.Errorf("it would try the same build again")
+			}
+			if n := r.gh.downloads(); n != 1 {
+				t.Errorf("%d downloads, want 1", n)
+			}
+		})
+	}
+}
+
+func TestLeavesAloneReleasesThatAreNotBuildsOfMain(t *testing.T) {
+	for name, add := range map[string]func(r *rig){
+		"a release of a version": func(r *rig) {
+			r.newRelease(buildZip(t, newSHA[:7], nil))
+			r.gh.releases[0].Prerelease = false
+		},
+		"a draft": func(r *rig) {
+			r.newRelease(buildZip(t, newSHA[:7], nil))
+			r.gh.releases[0].Draft = true
+		},
+		"another tag": func(r *rig) {
+			r.newRelease(buildZip(t, newSHA[:7], nil))
+			r.gh.releases[0].Tag = "v" + newSHA[:7]
+		},
+		"without its zip": func(r *rig) {
+			r.newRelease(nil)
+		},
+		"with the zip of another version": func(r *rig) {
+			r.gh.release(3, newSHA, newSHA[:7], "kamar-ccccccc.zip", buildZip(t, newSHA[:7], nil))
+			r.gh.compare[oldSHA[:7]+"..."+newSHA] = "ahead"
+		},
+		"of a commit its name does not start": func(r *rig) {
+			r.newRelease(buildZip(t, newSHA[:7], nil))
+			r.gh.releases[0].Target = "main"
+		},
+		"while following another branch": func(r *rig) {
+			r.newRelease(buildZip(t, newSHA[:7], nil))
+			r.settings.Branch = "feature"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			add(r)
+			u := r.updater(oldSHA[:7])
+			if c, err := u.Check(context.Background()); c != nil || err != nil {
+				t.Fatalf("Check = %+v, %v; want nothing to install", c, err)
+			}
+			if n := r.gh.downloads(); n != 0 {
+				t.Errorf("%d downloads", n)
+			}
+		})
 	}
 }
 

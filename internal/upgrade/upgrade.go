@@ -144,18 +144,31 @@ func (u *Updater) commit() string {
 // Platform is where the server's kamar of a build runs; tests set theirs.
 var Platform = "linux/amd64"
 
-// Candidate is a build of kamar newer than the one that runs.
+// Candidate is a build of kamar newer than the one that runs: a file of a prerelease of CI, or an artifact of a run of
+// it from before CI published its builds so.
 type Candidate struct {
 	Version  string
 	Commit   string
 	Run      int64
 	Artifact github.Artifact
+	Asset    github.Asset
 	repo     github.Repo
 }
 
-// Check looks for the newest build of the branch whose CI passed and kept kamar as an artifact, and returns it when
-// it comes after the commit that runs. It returns nothing while updates are off, when kamar cannot replace its own
-// program, and for a version that failed to start before.
+func (c *Candidate) name() string {
+	if c.Asset.URL != "" {
+		return c.Asset.Name
+	}
+	return c.Artifact.Name
+}
+
+// releasedBranch is the branch whose builds CI publishes as prereleases tagged build-<version>, with the zip
+// kamar-<version>.zip.
+const releasedBranch = "main"
+
+// Check looks for the newest build of the branch whose CI passed, and returns it when it comes after the commit that
+// runs. It returns nothing while updates are off, when kamar cannot replace its own program, and for a version that
+// failed to start before.
 func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	s := u.Settings()
 	if !s.On {
@@ -180,6 +193,59 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
+	b, err := latest(ctx, c, r, branch)
+	if err != nil || b == nil {
+		return nil, err
+	}
+	if b.Version == u.Version || b.Version == u.commit() {
+		return nil, nil
+	}
+	if !strings.HasPrefix(b.Commit, b.Version) {
+		u.sayOnce(fmt.Sprintf("the build %s of %s is of commit %s, which its name does not start: kamar does not install it", b.name(), r, b.Commit))
+		return nil, nil
+	}
+	st, err := loadState(u.Data)
+	if err != nil {
+		return nil, err
+	}
+	if why, ok := st.Failed[b.Version]; ok {
+		u.once(fmt.Sprintf("kamar does not install %s again: %s", b.Version, why), false)
+		return nil, nil
+	}
+	ahead, err := c.Compare(ctx, r, u.commit(), b.Commit)
+	if err != nil {
+		return nil, err
+	}
+	switch ahead {
+	case "ahead":
+		b.repo = r
+		return b, nil
+	case "":
+		u.sayOnce(fmt.Sprintf("%s has no commit %s, the one kamar runs, so kamar does not update itself from it", r, u.commit()))
+	}
+	return nil, nil
+}
+
+// latest is the newest build of branch in r: the newest prerelease of CI with its zip, or, when there is none, the
+// artifact of the newest of the last five green runs of CI that kept one.
+func latest(ctx context.Context, c github.Client, r github.Repo, branch string) (*Candidate, error) {
+	if branch == releasedBranch {
+		rels, err := c.Releases(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		for _, rel := range rels {
+			version, ok := strings.CutPrefix(rel.Tag, "build-")
+			if !ok || version == "" || !rel.Prerelease || rel.Draft {
+				continue
+			}
+			for _, a := range rel.Assets {
+				if a.Name == "kamar-"+version+".zip" && a.URL != "" {
+					return &Candidate{Version: version, Commit: rel.Target, Asset: a}, nil
+				}
+			}
+		}
+	}
 	runs, err := c.Runs(ctx, r, branch)
 	if err != nil {
 		return nil, err
@@ -196,43 +262,11 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 		if err != nil {
 			return nil, err
 		}
-		var art *github.Artifact
 		for _, a := range arts {
 			if strings.HasPrefix(a.Name, "kamar-") && !a.Expired && a.Download != "" {
-				art = &a
-				break
+				return &Candidate{Version: strings.TrimPrefix(a.Name, "kamar-"), Commit: run.SHA, Run: run.ID, Artifact: a}, nil
 			}
 		}
-		if art == nil {
-			continue
-		}
-		version := strings.TrimPrefix(art.Name, "kamar-")
-		if version == u.Version || version == u.commit() {
-			return nil, nil
-		}
-		if !strings.HasPrefix(run.SHA, version) {
-			u.sayOnce(fmt.Sprintf("the build %s of %s is of commit %s, which its name does not start: kamar does not install it", art.Name, r, run.SHA))
-			return nil, nil
-		}
-		st, err := loadState(u.Data)
-		if err != nil {
-			return nil, err
-		}
-		if why, ok := st.Failed[version]; ok {
-			u.once(fmt.Sprintf("kamar does not install %s again: %s", version, why), false)
-			return nil, nil
-		}
-		ahead, err := c.Compare(ctx, r, u.commit(), run.SHA)
-		if err != nil {
-			return nil, err
-		}
-		switch ahead {
-		case "ahead":
-			return &Candidate{Version: version, Commit: run.SHA, Run: run.ID, Artifact: *art, repo: r}, nil
-		case "":
-			u.sayOnce(fmt.Sprintf("%s has no commit %s, the one kamar runs, so kamar does not update itself from it", r, u.commit()))
-		}
-		return nil, nil
 	}
 	return nil, nil
 }
