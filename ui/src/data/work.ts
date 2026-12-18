@@ -787,8 +787,9 @@ export interface Settings {
   error_trackers: ErrorTracker[];
   tracker_kinds: string[];
   inbox_review: ReviewSettings;
-  // pull_decisions is whether kamar asks about the decisions of pull requests, and of which kinds, of all.
-  pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
+  // pull_decisions is what kamar does with the decisions of pull requests, of modes: asks, answers them alone with the
+  // recommended option or nothing; and of which kinds, of all.
+  pull_decisions: { on: boolean; kinds: string[]; all?: string[]; mode?: string; modes?: string[] };
   // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
   // MEMORY.md, which kamar writes from the notes, may take.
   brain: { on: boolean; fixes_per_day: number; index_kb: number; most_read: number };
