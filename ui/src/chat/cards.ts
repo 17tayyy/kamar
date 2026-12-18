@@ -79,7 +79,7 @@ export function viewPath(view: string, id: string): string {
     case "task":
       return "/tasks/" + encodeURIComponent(id);
     case "diff":
-      return "/tasks/" + encodeURIComponent(id) + "#changes";
+      return "/tasks/" + encodeURIComponent(id) + "?tab=changes";
     case "pull":
       return "/pulls/" + id.replace("#", "/");
     default:

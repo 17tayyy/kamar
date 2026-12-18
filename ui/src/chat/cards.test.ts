@@ -28,7 +28,7 @@ test("show opens a view or draws a visual, as soon as it is called", () => {
   expect(cardOf("mcp__kamar__show", { view: "section", id: "pulls" })).toMatchObject({ place: "panel" });
   expect(cardOf("mcp__kamar__show", { html: "<b>hi</b>", title: "Plan" })).toEqual({ type: "visual", html: "<b>hi</b>", title: "Plan" });
   expect(viewPath("pull", "o/r#7")).toBe("/pulls/o/r/7");
-  expect(viewPath("diff", "ab")).toBe("/tasks/ab#changes");
+  expect(viewPath("diff", "ab")).toBe("/tasks/ab?tab=changes");
   expect(viewPath("section", "guards")).toBe("/guards");
   expect(viewPath("section", "now")).toBe("/");
 });

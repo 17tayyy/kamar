@@ -29,11 +29,15 @@ test("a view opened in the main area moves there once a call, not each time the 
   localStorage.clear();
   const card = { type: "view", view: "section", id: "pulls", place: "main" } as const;
   history.replaceState(null, "", "/next/chat/c1");
-  await draw(<KamarCard call="toolu_1" card={card} live />);
+  const now = new Date().toISOString();
+  await draw(<KamarCard at={now} call="toolu_1" card={card} live />);
   expect(location.pathname).toMatch(/\/pulls$/);
   history.replaceState(null, "", "/next/chat/c1");
-  await draw(<KamarCard call="toolu_1" card={card} live />);
+  await draw(<KamarCard at={now} call="toolu_1" card={card} live />);
   expect(location.pathname).toBe("/next/chat/c1");
-  await draw(<KamarCard call="toolu_2" card={{ ...card, place: "panel" }} live />);
+  await draw(<KamarCard at={now} call="toolu_2" card={{ ...card, place: "panel" }} live />);
+  expect(location.pathname).toBe("/next/chat/c1");
+  // A call made before the page opened, as when the user comes back to a turn that waits for them, moves nothing.
+  await draw(<KamarCard at={new Date(Date.now() - 60_000).toISOString()} call="toolu_3" card={card} live />);
   expect(location.pathname).toBe("/next/chat/c1");
 });

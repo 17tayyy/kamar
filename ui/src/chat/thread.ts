@@ -34,6 +34,8 @@ export type Item =
       seconds?: number;
       // open says it has not ended, in a turn that goes on.
       open?: boolean;
+      // at is when it was called.
+      at?: string;
       answered?: Answered;
     }
   | { type: "notice"; key: string; code: string; text: string; branch?: string };
@@ -107,7 +109,7 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
         open(e).items.push({ type: "thinking", key, text: e.text || "", seconds: seconds(before || e.at, e.at) });
         break;
       case "tool_use": {
-        const item: ToolItem = { type: "tool", key, id: e.tool_id || key, tool: e.tool || "", kind: e.tool_kind || "other", input: record(e.input), open: true };
+        const item: ToolItem = { type: "tool", key, id: e.tool_id || key, tool: e.tool || "", kind: e.tool_kind || "other", input: record(e.input), open: true, at: e.at };
         tools.set(item.id, { item, at: e.at });
         open(e).items.push(item);
         break;

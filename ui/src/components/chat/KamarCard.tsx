@@ -17,7 +17,7 @@ const running = new Set<TaskState>(["queued", "running"]);
 
 // KamarCard is a call to one of kamar's tools as a card: what it is about, kept up to date, with what the user can do.
 // live says the call happens now, so a view it opens opens.
-export function KamarCard({ card, call, live }: { card: Card; call?: string; live?: boolean }) {
+export function KamarCard({ card, call, at, live }: { card: Card; call?: string; at?: string; live?: boolean }) {
   switch (card.type) {
     case "task":
       return <TaskCard id={card.id} />;
@@ -26,7 +26,7 @@ export function KamarCard({ card, call, live }: { card: Card; call?: string; liv
     case "waiting":
       return <WaitingCard tasks={card.tasks} />;
     case "view":
-      return <ViewCard call={call} card={card} live={live} />;
+      return <ViewCard at={at} call={call} card={card} live={live} />;
     case "visual":
       return <Visual html={card.html} title={card.title} />;
   }
@@ -128,12 +128,15 @@ export function firstShow(call: string): boolean {
   return true;
 }
 
-function ViewCard({ card, call, live }: { card: Extract<Card, { type: "view" }>; call?: string; live?: boolean }) {
+// opened is when this page started, give or take: a call made before it was not seen happen, and opens nothing.
+const opened = Date.now() - 10_000;
+
+function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view" }>; call?: string; at?: string; live?: boolean }) {
   const to = viewPath(card.view, card.id);
   useEffect(() => {
-    if (!live || !call || card.place !== "main" || !firstShow(call)) return;
+    if (!live || !call || !at || Date.parse(at) < opened || card.place !== "main" || !firstShow(call)) return;
     navigate(to);
-  }, [live, call, card.place, to]);
+  }, [live, call, at, card.place, to]);
   if (card.place === "panel" && card.view === "task") return <TaskCard id={card.id} />;
   if (card.place === "panel" && card.view === "pull") return <PullCard pull={card.id} />;
   return (
