@@ -159,7 +159,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
               <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
             ))}
             {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
-            {waits && <AskCard ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+            {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
           </div>
         </div>
         {bottom.away && (

@@ -156,6 +156,12 @@ test("a conversation with another agent names it in the box, and has no picker o
   expect(box.querySelector("[data-placeholder]")?.getAttribute("data-placeholder") || box.innerHTML).toContain(t("chat.placeholderAgent", { agent: "Codex" }));
   expect([...box.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === t("model.choose"))).toBe(false);
   expect(box.textContent).toContain("gpt-5-codex");
+  await say(
+    state({ state: "waiting", provider: "codex", model: "gpt-5-codex" }),
+    event({ kind: "user", text: "Make it" }),
+    event({ kind: "permission", request: "acp-1", tool: "touch made.txt", tool_kind: "execute", permission: { id: "acp-1", input: { command: ["touch", "made.txt"] } } }),
+  );
+  expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain(t("perm.asks", { agent: "Codex", tool: "touch made.txt" }));
   await say(state({ state: "idle", provider: "claude", model: "opus" }));
   expect(button(t("model.choose"))).toBeDefined();
 });
@@ -200,6 +206,7 @@ test("a permission and a question are answered from the thread", async () => {
     event({ kind: "permission", request: "p 1", tool: "Bash", tool_kind: "execute", permission: { id: "p 1", input, suggestions: [{}] } }),
   );
   expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain("touch made");
+  expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain(t("perm.asks", { agent: "Claude", tool: "Bash" }));
   await click(t("perm.always"));
   expect(told).toEqual([{ url: "/api/chats/listed/permissions/p%201", body: { decision: "allow_always" } }]);
   const questions = [{ question: "Which way?", options: [{ label: "Left (Recommended)" }, { label: "Right" }] }];

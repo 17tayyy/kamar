@@ -6,7 +6,7 @@ import { addStart, changeStart, dropStart, useStarts, type Choice } from "~/chat
 import type { Sending } from "~/chat/types";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DropArea } from "~/components/chat/DropArea";
-import { ModelPicker, ProviderPicker, providers } from "~/components/chat/ModelPicker";
+import { AgentModelPicker, ModelPicker, ProviderPicker, providers } from "~/components/chat/ModelPicker";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { Hint } from "~/components/ui/tooltip";
@@ -65,7 +65,7 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
       repo: choice.repo,
       worktree,
       provider: choice.provider || undefined,
-      model: choice.provider ? "" : choice.model,
+      model: choice.model,
       effort: choice.provider ? "" : choice.effort,
       text,
       files,
@@ -133,8 +133,12 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
                   </Button>
                 </Hint>
               )}
-              <ProviderPicker onPick={(provider) => choose({ provider })} provider={choice.provider} />
-              {!choice.provider && <ModelPicker effort={choice.effort} model={choice.model} onPick={choose} />}
+              <ProviderPicker onPick={(provider) => choose({ provider, model: "" })} provider={choice.provider} />
+              {choice.provider ? (
+                <AgentModelPicker model={choice.model} onPick={(model) => choose({ model })} provider={choice.provider} />
+              ) : (
+                <ModelPicker effort={choice.effort} model={choice.model} onPick={choose} />
+              )}
             </>
           }
         />

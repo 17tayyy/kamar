@@ -26,6 +26,7 @@ beforeEach(() => {
   navigate("/chat");
   localStorage.setItem("kamar.draft.new", JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Fix the cart" }] }] }));
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/chats/models?provider=codex")) return Response.json([{ id: "gpt-5-codex", name: "GPT-5 Codex" }, { id: "o3" }]);
     if (init?.method !== "POST") return Response.json([]);
     told.push({ url, body: JSON.parse(String(init.body)) });
     return Response.json({ id: "c1" }, { status: 201 });
@@ -54,13 +55,18 @@ test("a conversation starts where the user chose, with the model and the effort,
   expect(location.pathname).toMatch(/\/chat\/c1$/);
 });
 
-test("a conversation with another agent says it as its provider, and goes with that agent's own model", async () => {
-  store(newChatKey, JSON.stringify({ provider: "codex", model: "opus", effort: "high" }));
+test("a conversation with another agent says it as its provider, with one of the models that agent offers", async () => {
+  store(newChatKey, JSON.stringify({ provider: "codex", effort: "high" }));
   await act(async () => root.render(<Here />));
   expect(button(t("provider.choose"))?.textContent).toBe("Codex");
-  expect(button(t("model.choose"))).toBeUndefined();
+  expect(button(t("model.choose"))?.textContent).toBe(t("model.default"));
+  await click(t("model.choose"));
+  const offered = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+  expect(offered.map((i) => i.textContent)).toEqual([t("model.default"), "GPT-5 Codex", "o3"]);
+  await act(async () => offered[1].click());
+  expect(button(t("model.choose"))?.textContent).toBe("GPT-5 Codex");
   await click(t("chat.send"));
-  expect(told).toEqual([{ url: "/api/chats", body: { repo: "", worktree: false, provider: "codex", model: "", effort: "", text: "Fix the cart", files: [] } }]);
+  expect(told).toEqual([{ url: "/api/chats", body: { repo: "", worktree: false, provider: "codex", model: "gpt-5-codex", effort: "", text: "Fix the cart", files: [] } }]);
 });
 
 // Here is what the app shows of them where it is: the notice, the sidebar's rows and the page.
