@@ -18,6 +18,7 @@ export const en = {
   "pages.kept": "Kept: the agent reads it when it goes on",
   "pages.loading": "Loading the page",
   "pages.onAll": "On all of it",
+  "pages.commentOn": "On the page {title}",
 };
 
 export const es: Record<keyof typeof en, string> = {
@@ -38,4 +39,5 @@ export const es: Record<keyof typeof en, string> = {
   "pages.kept": "Guardado: el agente lo leerá al seguir",
   "pages.loading": "Cargando la página",
   "pages.onAll": "Sobre toda la página",
+  "pages.commentOn": "Sobre la página {title}",
 };

@@ -24,7 +24,7 @@ import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
-import { cardOf, noticeOf, repeated } from "~/chat/cards";
+import { cardOf, noticeOf, pageCommentOf, repeated } from "~/chat/cards";
 import { CardChat, KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
 
@@ -259,9 +259,26 @@ function KamarSaid({ notice }: { notice: NonNullable<ReturnType<typeof noticeOf>
   );
 }
 
+// CommentSaid is the user's comment on a page of the conversation's, which kamar passed on to its agent.
+function CommentSaid({ comment }: { comment: NonNullable<ReturnType<typeof pageCommentOf>> }) {
+  return (
+    <article aria-label={t("chat.you")} className="flex flex-col items-end gap-1" data-slot="page-comment">
+      <a className="flex max-w-full items-center gap-1.5 text-muted-foreground text-xs hover:text-foreground" {...link("/pages/" + encodeURIComponent(comment.page))}>
+        <FileText className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">
+          {t("pages.commentOn", { title: comment.title })} · {t("pages.version", { n: comment.version })} · {comment.spot || t("pages.onAll")}
+        </span>
+      </a>
+      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5 text-sm">{comment.text}</p>
+    </article>
+  );
+}
+
 function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }> }) {
   const notice = noticeOf(row.text);
   if (notice) return <KamarSaid notice={notice} />;
+  const comment = pageCommentOf(row.text);
+  if (comment) return <CommentSaid comment={comment} />;
   const { text, mentions } = splitMentions(row.text);
   return (
     <article aria-label={t("chat.you")} className="group/said flex flex-col items-end gap-1.5" data-slot="said">
