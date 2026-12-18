@@ -1068,3 +1068,104 @@ func TestTheCommandsAreThoseOfTheComputerAConversationRunsOn(t *testing.T) {
 		t.Error("the same commands said again count as a change")
 	}
 }
+
+func TestAForkGoesOnFromTheMessageChosen(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{"text":"Fix the login"}`)
+	k.waitChat(c.ID, "its first turn", turns(1))
+	k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"Now the signup"}`)
+	k.waitChat(c.ID, "its second turn", turns(2))
+	var first chat.Event
+	for _, e := range k.chatEventsOf(c.ID) {
+		if e.Kind == chat.User && e.Text == "Fix the login" {
+			first = e
+		}
+	}
+	if first.Seq == 0 {
+		t.Fatal("no first message")
+	}
+	code, body := k.do("POST", "/api/chats/"+c.ID+"/fork", fmt.Sprintf(`{"seq":%d}`, first.Seq))
+	var n store.ClaudeChat
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &n) != nil || n.ID == c.ID || n.Machine != "" || !strings.HasPrefix(n.Title, "Fork: ") {
+		t.Fatalf("fork = %d %s", code, body)
+	}
+	k.waitChat(n.ID, "its first turn", turns(1))
+	stdin := chattest.Read(t, dir, "stdin")
+	_, told, _ := strings.Cut(stdin, "is a fork of another one")
+	if !strings.Contains(told, "User: Fix the login") || strings.Contains(told, "Now the signup") {
+		t.Errorf("the fork was not told only what came until the message chosen:\n%s", stdin)
+	}
+	if code, _ := k.do("POST", "/api/chats/nope/fork", `{}`); code != http.StatusNotFound {
+		t.Errorf("a fork of a conversation that is not there = %d", code)
+	}
+}
+
+func TestUpToCutsAfterTheEventChosen(t *testing.T) {
+	evs := []chat.Event{{Seq: 1}, {Seq: 2}, {Seq: 3}}
+	if got := upTo(evs, 2); len(got) != 2 {
+		t.Errorf("up to 2: %+v", got)
+	}
+	if got := upTo(evs, 0); len(got) != 3 {
+		t.Errorf("up to 0: %+v", got)
+	}
+}
+
+func TestSearchingTheConversationsTakesToTheMessage(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"text":"Rename the checkout button"}`)
+	k.waitChat(c.ID, "its first turn", turns(1))
+	code, body := k.do("GET", "/api/chats/search?q=CHECKOUT", "")
+	var hits []store.ChatHit
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &hits) != nil || len(hits) != 1 || hits[0].Chat != c.ID || hits[0].Seq == 0 || hits[0].Kind != chat.User {
+		t.Fatalf("search = %d %s", code, body)
+	}
+	if code, body := k.do("GET", "/api/chats/search?q=", ""); code != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Errorf("an empty search = %d %s", code, body)
+	}
+}
+
+func TestTheListSaysWhenAConversationLastSettled(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"text":"LIST the files"}`)
+	k.waitChat(c.ID, "its first turn", turns(1))
+	settled := func() (time.Time, time.Time) {
+		_, body := k.do("GET", "/api/chats", "")
+		var list []struct {
+			ID      string    `json:"id"`
+			Updated time.Time `json:"updated"`
+			Settled time.Time `json:"settled"`
+		}
+		json.Unmarshal([]byte(body), &list)
+		for _, l := range list {
+			if l.ID == c.ID {
+				return l.Settled, l.Updated
+			}
+		}
+		t.Fatalf("not listed: %s", body)
+		return time.Time{}, time.Time{}
+	}
+	var end time.Time
+	for _, e := range k.chatEventsOf(c.ID) {
+		if e.Kind == chat.TurnEnd {
+			end = e.At
+		}
+	}
+	at, _ := settled()
+	if end.IsZero() || !at.Equal(end) {
+		t.Fatalf("settled %v, the turn ended %v", at, end)
+	}
+	// What kamar does to a conversation without a turn, as when it restarts, moves when it changed but not this.
+	time.Sleep(10 * time.Millisecond)
+	if err := k.s.Store.SetChatRunning(c.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if again, updated := settled(); !again.Equal(end) || !updated.After(end) {
+		t.Errorf("after it stopped running: settled %v, updated %v, the turn ended %v", again, updated, end)
+	}
+}

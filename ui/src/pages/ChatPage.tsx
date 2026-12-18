@@ -1,6 +1,9 @@
-import { ArrowDown, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { ArrowDown, FileDiff, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { openedNow } from "~/components/chat/KamarCard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { changedTurns, type PanelSource } from "~/chat/changes";
 import type { Command } from "~/chat/commands";
+import { findMessage, seqOf } from "~/chat/find";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
@@ -8,6 +11,7 @@ import { move } from "~/chat/outbox";
 import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
+import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
@@ -20,12 +24,14 @@ import type { Loaded } from "~/data/live";
 import { stateOf } from "~/data/sidebar";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
-import { navigate } from "~/router";
+import { cn } from "~/lib/utils";
+import { navigate, useHash } from "~/router";
 import { Message, NotFound } from "./Message";
 
 // ChatPage is the page of the conversation with this id, as the address writes it. The sidebar's list has only the
 // latest ones and none that was archived, so kamar is asked for one that is not there.
-export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
+// One open beside the page leaves the address to the page's own, and room in its header for the button that closes it.
+export function ChatPage({ id, chats, beside }: { id: string; chats: Loaded<Chat[]>; beside?: boolean }) {
   const listed = chats.data?.find((c) => encodeURIComponent(c.id) === id);
   const ask = !listed && !!(chats.data || chats.error);
   // No event of the conversation is after this one, and the page shows none yet.
@@ -35,7 +41,7 @@ export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
   const chat = listed || alone.data?.chat || (seen.current?.id === id ? seen.current.chat : undefined);
   if (chat) seen.current = { id, chat };
   if (ask && alone.status === 404) return <NotFound />;
-  if (chat) return <Conversation chat={chat} id={id} key={id} />;
+  if (chat) return <Conversation beside={beside} chat={chat} id={id} key={id} />;
   if (alone.error) return <Message icon={MessageCircleWarning} text={alone.error} title={t("chat.failed")} />;
   return <Loading />;
 }
@@ -73,12 +79,33 @@ function useBottom() {
   return { box, inside, away, go, onScroll };
 }
 
-function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
-  const { chat: live, thread, running, read, off } = useChat(id);
+function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; beside?: boolean }) {
+  // What the agent shows from now on opens; what it showed before, while the user was elsewhere, waits in the thread.
+  useState(openedNow);
+  const { chat: live, thread, running, read, off, events } = useChat(id);
+  const turns = useMemo(() => changedTurns(events), [events]);
+  const [panel, setPanel] = useState<PanelSource | null>(null);
+  usePanelOpener(setPanel);
   const chat: OpenChat = live || listed;
   const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
+  const address = useHash();
+  const hash = beside ? "" : address;
+  const shown = thread.rows.length > 0;
+  // A search takes the user to a message: the page goes to it once it has it, and marks it a moment.
+  useEffect(() => {
+    const seq = seqOf(hash);
+    if (!read || !seq) return;
+    const timer = window.setTimeout(() => {
+      const found = findMessage(bottom.inside.current, seq);
+      if (!found) return;
+      found.scrollIntoView({ block: "center" });
+      found.dataset.found = "";
+      window.setTimeout(() => delete found.dataset.found, 1600);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [hash, read, shown, bottom.inside]);
   const [failed, setFailed] = useState("");
   const [goingOn, setGoingOn] = useState(false);
   const here = useRef(true);
@@ -135,94 +162,112 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
+  const togglePanel = () => setPanel(panel ? null : { kind: "turn", chat: id, seq: 0 });
   return (
-    <DropArea className="flex min-h-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3">
-        <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
-        {state && (
-          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
-            <StateDot state={state} />
-            {closed ? t("chat.closedShort") : stateText({ ...chat, tool: chat.tool || listed.tool })}
-          </span>
-        )}
-        {chat.branch && (
-          <span className="ms-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs max-md:hidden" title={chat.branch}>
-            <GitBranch className="size-3.5 shrink-0" />
-            <span className="truncate font-mono text-2xs">{chat.branch}</span>
-          </span>
-        )}
-      </header>
-      <div className="relative min-h-0 flex-1">
-        <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
-          <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
-            {thread.rows.map((row, i) => (
-              <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
-            ))}
-            {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
-            {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
-          </div>
-        </div>
-        {bottom.away && (
-          <Button aria-label={t("chat.latest")} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md" onClick={bottom.go} size="icon-sm" variant="outline">
-            <ArrowDown />
-          </Button>
-        )}
-      </div>
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 max-md:px-3">
-        {off && (
-          <p className="pb-2 text-warning-foreground text-xs" role="status">
-            {t("chat.off")}
-          </p>
-        )}
-        {failed && (
-          <p className="pb-2 text-destructive-foreground text-xs" role="alert">
-            {failed}
-          </p>
-        )}
-        {chat.lost && (
-          <div className="mb-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-xs">
-            <span className="flex-1">{t("chat.lost")}</span>
-            <Button disabled={goingOn} onClick={goOnHere} size="sm" variant="outline">
-              {goingOn && <LoaderCircle className="motion-safe:animate-spin" />}
-              {t(goingOn ? "new.starting" : "chat.goOnHere")}
+    <div className="relative flex min-h-0 flex-1">
+      <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
+        <header className={cn("flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3", beside && "pe-12")}>
+          <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
+          {state && (
+            <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
+              <StateDot state={state} />
+              {closed ? t("chat.closedShort") : stateText({ ...chat, tool: chat.tool || listed.tool })}
+            </span>
+          )}
+          {chat.branch && (
+            <span className="ms-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs max-md:hidden" title={chat.branch}>
+              <GitBranch className="size-3.5 shrink-0" />
+              <span className="truncate font-mono text-2xs">{chat.branch}</span>
+            </span>
+          )}
+          {chat.branch && (
+            <Button aria-pressed={!!panel} onClick={togglePanel} size="sm" variant="ghost-muted">
+              <FileDiff />
+              {t("chat.changes")}
             </Button>
+          )}
+        </header>
+        <div className="relative min-h-0 flex-1">
+          <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
+            <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
+              {thread.rows.map((row, i) => (
+                <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+              ))}
+              {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
+              {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+            </div>
           </div>
-        )}
-        <Queue
-          agent={agent || undefined}
-          held={!!chat.queue_held}
-          onNow={(item) => void ask(`queue/${item}/send`)}
-          onRemove={(item) => void ask(`queue/${item}/remove`)}
-          queue={chat.queue || []}
-        />
-        {closed && !chat.lost && (
-          <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
-            {t("chat.closed")}
-          </p>
-        )}
-        {!closed && !chat.lost && (
-          <Composer
+          {bottom.away && (
+            <Button
+              aria-label={t("chat.latest")}
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+              onClick={bottom.go}
+              size="icon-sm"
+              variant="outline"
+            >
+              <ArrowDown />
+            </Button>
+          )}
+        </div>
+        <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 max-md:px-3">
+          {off && (
+            <p className="pb-2 text-warning-foreground text-xs" role="status">
+              {t("chat.off")}
+            </p>
+          )}
+          {failed && (
+            <p className="pb-2 text-destructive-foreground text-xs" role="alert">
+              {failed}
+            </p>
+          )}
+          {chat.lost && (
+            <div className="mb-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-xs">
+              <span className="flex-1">{t("chat.lost")}</span>
+              <Button disabled={goingOn} onClick={goOnHere} size="sm" variant="outline">
+                {goingOn && <LoaderCircle className="motion-safe:animate-spin" />}
+                {t(goingOn ? "new.starting" : "chat.goOnHere")}
+              </Button>
+            </div>
+          )}
+          <Queue
             agent={agent || undefined}
-            commands={commands || []}
-            draft={chat.id}
-            history={history}
-            onSend={send}
-            onStop={() => void ask("interrupt")}
-            placeholder={running ? t("chat.placeholderRunning") : agent ? t("chat.placeholderAgent", { agent }) : t("chat.placeholder")}
-            ref={composer}
-            running={running}
-            tools={
-              agent ? (
-                // Another agent goes on with the model its session started with: kamar cannot change it yet.
-                <span className="px-2 text-muted-foreground text-xs">{chat.model || agent}</span>
-              ) : (
-                <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
-              )
-            }
+            held={!!chat.queue_held}
+            onNow={(item) => void ask(`queue/${item}/send`)}
+            onRemove={(item) => void ask(`queue/${item}/remove`)}
+            queue={chat.queue || []}
           />
-        )}
-      </div>
-    </DropArea>
+          {closed && !chat.lost && (
+            <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
+              {t("chat.closed")}
+            </p>
+          )}
+          {!closed && !chat.lost && (
+            <Composer
+              agent={agent || undefined}
+              commands={commands || []}
+              draft={chat.id}
+              history={history}
+              onSend={send}
+              onStop={() => void ask("interrupt")}
+              placeholder={running ? t("chat.placeholderRunning") : agent ? t("chat.placeholderAgent", { agent }) : t("chat.placeholder")}
+              ref={composer}
+              running={running}
+              tools={
+                agent ? (
+                  // Another agent goes on with the model its session started with: kamar cannot change it yet.
+                  <span className="px-2 text-muted-foreground text-xs">{chat.model || agent}</span>
+                ) : (
+                  <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                )
+              }
+            />
+          )}
+        </div>
+      </DropArea>
+      {panel && (
+        <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turns={turns} />
+      )}
+    </div>
   );
 }
 

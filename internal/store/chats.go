@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ChatState is where a conversation with Claude Code stands.
@@ -553,4 +554,121 @@ func (s *Store) RunningHere() (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
 	return n, err
+}
+
+// ChatHit is a message of a conversation that has the words looked for.
+type ChatHit struct {
+	Chat  string    `json:"chat"`
+	Title string    `json:"title"`
+	Seq   int64     `json:"seq"`
+	Kind  string    `json:"kind"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
+}
+
+// SearchChats is the messages of the user and of the agent, in every conversation, whose text has q in it, whatever
+// its case, the newest first and up to limit.
+func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
+	q = strings.TrimSpace(q)
+	out := []ChatHit{}
+	if q == "" {
+		return out, nil
+	}
+	// SQLite's LIKE ignores the case of ASCII letters only: it looks for the longest run of them, and the check below for
+	// the rest.
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(longestASCII(q)) + "%"
+	rows, err := s.db.Query(`SELECT e.chat, c.title, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN chats c ON c.id = e.chat
+		WHERE e.kind IN ('user', 'text') AND CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.text') ELSE '' END LIKE ? ESCAPE '\'
+		ORDER BY e.at DESC, e.seq DESC`, like)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	lower := strings.ToLower(q)
+	for rows.Next() && len(out) < limit {
+		var h ChatHit
+		var data, at string
+		if err := rows.Scan(&h.Chat, &h.Title, &h.Seq, &h.Kind, &data, &at); err != nil {
+			return nil, err
+		}
+		var e struct {
+			Text   string `json:"text"`
+			Parent string `json:"parent"`
+		}
+		// LIKE may take what differs in case beyond ASCII, and the words of a subagent's message count for nothing.
+		if json.Unmarshal([]byte(data), &e) != nil || e.Parent != "" || !strings.Contains(strings.ToLower(e.Text), lower) {
+			continue
+		}
+		h.Text, h.At = around(e.Text, lower, 80), parseNano(at)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// longestASCII is the longest part of q without a character beyond ASCII.
+func longestASCII(q string) string {
+	parts := strings.FieldsFunc(q, func(r rune) bool { return r > unicode.MaxASCII })
+	longest := ""
+	for _, p := range parts {
+		if len(p) > len(longest) {
+			longest = p
+		}
+	}
+	return longest
+}
+
+// LastChatSettles is, for each conversation of ids that has one, its latest event that ended a turn or asked the user:
+// a turn_end, a permission, or a notice with one of the codes given.
+func (s *Store) LastChatSettles(ids []string, codes ...string) (map[string]ChatEvent, error) {
+	out := map[string]ChatEvent{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var args []any
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	in := "''"
+	for _, c := range codes {
+		args = append(args, c)
+	}
+	if len(codes) > 0 {
+		in = "?" + strings.Repeat(", ?", len(codes)-1)
+	}
+	rows, err := s.db.Query(`SELECT chat, MAX(seq), at FROM chat_events WHERE chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+		AND CASE kind WHEN 'turn_end' THEN 1 WHEN 'permission' THEN 1
+		WHEN 'notice' THEN CASE WHEN json_valid(data) THEN json_extract(data, '$.code') IN (`+in+`) ELSE 0 END ELSE 0 END
+		GROUP BY chat`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var chat, at string
+		var e ChatEvent
+		if err := rows.Scan(&chat, &e.Seq, &at); err != nil {
+			return nil, err
+		}
+		e.At = parseNano(at)
+		out[chat] = e
+	}
+	return out, rows.Err()
+}
+
+// around is the part of text around the first place it has q, lowered, with about n characters at each side.
+func around(text, q string, n int) string {
+	runes := []rune(text)
+	at := len([]rune(strings.ToLower(text)[:max(0, strings.Index(strings.ToLower(text), q))]))
+	if at > len(runes) {
+		at = 0
+	}
+	from, to := max(0, at-n), min(len(runes), at+len([]rune(q))+n)
+	part := strings.Join(strings.Fields(string(runes[from:to])), " ")
+	if from > 0 {
+		part = "…" + part
+	}
+	if to < len(runes) {
+		part += "…"
+	}
+	return part
 }

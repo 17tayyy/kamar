@@ -1,3 +1,4 @@
+import { cardOf } from "./cards";
 import type { ChatEvent, ChatFile, Draft } from "./types";
 
 // Ask is a permission or the questions Claude waits on the user for.
@@ -33,6 +34,8 @@ export type Item =
       seconds?: number;
       // open says it has not ended, in a turn that goes on.
       open?: boolean;
+      // at is when it was called.
+      at?: string;
       answered?: Answered;
     }
   | { type: "notice"; key: string; code: string; text: string; branch?: string };
@@ -50,7 +53,16 @@ export type Row =
       cost?: number;
       tokens?: number;
       seconds?: number;
+      // changed are the files the turn changed in the conversation's worktree, by the seq of its files_changed event.
+      changed?: Changed;
     };
+
+export interface Changed {
+  seq: number;
+  files: { path: string; additions: number; deletions: number }[];
+  more: number;
+  unread: boolean;
+}
 
 export interface Thread {
   rows: Row[];
@@ -106,7 +118,7 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
         open(e).items.push({ type: "thinking", key, text: e.text || "", seconds: seconds(before || e.at, e.at) });
         break;
       case "tool_use": {
-        const item: ToolItem = { type: "tool", key, id: e.tool_id || key, tool: e.tool || "", kind: e.tool_kind || "other", input: record(e.input), open: true };
+        const item: ToolItem = { type: "tool", key, id: e.tool_id || key, tool: e.tool || "", kind: e.tool_kind || "other", input: record(e.input), open: true, at: e.at };
         tools.set(item.id, { item, at: e.at });
         open(e).items.push(item);
         break;
@@ -160,6 +172,14 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
         t.tokens = (e.tokens?.input || 0) + (e.tokens?.output || 0) + (e.tokens?.cache_write || 0) + (e.tokens?.cache_read || 0);
         break;
       }
+      case "files_changed":
+        open(e).changed = {
+          seq: e.seq || 0,
+          files: (e.changes?.files || []).map((f) => ({ path: f.path, additions: f.additions || 0, deletions: f.deletions || 0 })),
+          more: e.changes?.more || 0,
+          unread: !!e.changes?.unread,
+        };
+        break;
       case "notice":
         open(e).items.push({ type: "notice", key, code: e.code || "", text: e.text || "", branch: e.worktree?.branch });
         break;
@@ -284,8 +304,8 @@ export function folded(items: Item[], running: boolean, most = 3): (Item | Work)
     run = [];
   };
   for (const item of items) {
-    // What the user answered stays in sight too.
-    if (item.type === "thinking" || (item.type === "tool" && item.tool !== askTool)) run.push(item);
+    // What the user answered stays in sight too, and so do the cards of kamar's tools.
+    if (item.type === "thinking" || (item.type === "tool" && item.tool !== askTool && !cardOf(item.tool, item.input, item.result, item.failed))) run.push(item);
     else {
       flush();
       out.push(item);

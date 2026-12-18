@@ -338,6 +338,41 @@ func TestCancellingAndPublishing(t *testing.T) {
 	}
 }
 
+// cancel_task drops a task that waits for a person or for the user's answer, as the decision's option to cancel it does,
+// and still refuses one that has ended.
+func TestCancellingATaskThatWaitsForAPerson(t *testing.T) {
+	s, ids := world(t)
+	ctx := AsUser(context.Background(), "phone")
+	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
+		task, _ := s.Store.Add(store.Task{Source: src, Text: "Make it " + string(state)})
+		s.Store.Start(task.ID)
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
+		if err := s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Call(ctx, "cancel_task", json.RawMessage(fmt.Sprintf(`{"id":%q,"reason":"not worth another round"}`, task.ID)))
+		if err != nil {
+			t.Fatalf("cancelling a task %s: %v", state, err)
+		}
+		if text := fmt.Sprint(out); !strings.Contains(text, "cancelled") {
+			t.Errorf("cancelling a task %s = %s", state, text)
+		}
+		got, _ := s.Store.Get(task.ID)
+		if got.State != store.Cancelled || got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "phone" ||
+			got.Stopped.Reason != "not worth another round" || got.Stopped.At.IsZero() || !strings.Contains(string(got.Report), `"Branch":"kamar/x"`) {
+			t.Errorf("a task %s cancelled = %+v, stopped by %+v", state, got, got.Stopped)
+		}
+	}
+	text, failed := call(t, s, "cancel_task", fmt.Sprintf(`{"id":%q}`, ids["done"]))
+	if !failed || !strings.Contains(text, "is done: it has ended") {
+		t.Errorf("cancelling a done task: %q", text)
+	}
+	if got, _ := s.Store.Get(ids["done"]); got.State != store.Done {
+		t.Errorf("a done task asked to cancel is %s", got.State)
+	}
+}
+
 func TestPullRequestsTheirBriefsAndReleases(t *testing.T) {
 	s, ids := world(t)
 	var pulls []pullLine

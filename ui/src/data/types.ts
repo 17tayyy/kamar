@@ -53,6 +53,8 @@ export interface Chat {
   tool?: string;
   asks?: { request?: string };
   updated: string;
+  // settled is when it last ended a turn or asked the user, missing from a kamar that does not tell it.
+  settled?: string;
 }
 
 export interface Machine {

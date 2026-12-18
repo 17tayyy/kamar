@@ -69,6 +69,9 @@ type Conversation struct {
 }
 
 // StartChat starts c with claude at bin, handing each line it writes to out.
+// InChat is set in the environment of the agent of a conversation of kamar's app, and so in its MCP servers'.
+const InChat = "KAMAR_CHAT"
+
 func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error) {
 	if bin == "" {
 		bin = "claude"
@@ -79,6 +82,8 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	// What a subagent writes comes too, besides what it does: as a variable and not its flag, which a Claude Code from
 	// before it would refuse to start with.
 	cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1")
+	// kamar mcp, under it, knows the conversation hears of its tasks from kamar itself.
+	cmd.Env = append(cmd.Env, InChat+"=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

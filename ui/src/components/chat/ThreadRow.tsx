@@ -1,9 +1,12 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import {
+  Bell,
   Brain,
   ChevronRight,
+  FileDiff,
   FilePen,
   FileText,
+  GitFork,
   Globe,
   Hammer,
   LoaderCircle,
@@ -18,12 +21,44 @@ import { memo, useState, type ReactNode } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { sizeText } from "~/chat/files";
 import { mentionName, mentionRef, splitMentions } from "~/chat/mention";
-import { answerText, askTool, changesOf, folded, questionsOf, subjectOf, toolName, type Item, type Row, type Work } from "~/chat/thread";
+import { answerText, askTool, changesOf, folded, questionsOf, subjectOf, toolName, type Changed, type Item, type Row, type Work } from "~/chat/thread";
 import type { ChatFile } from "~/chat/types";
-import { t } from "~/i18n";
+import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { cardOf, noticeOf, repeated } from "~/chat/cards";
+import { forkChat } from "~/components/ChatMenu";
+import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/tooltip";
+import { openPanel } from "./DiffPanel";
+import { CardChat, KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
+
+const shown = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100";
+
+// ForkButton starts a conversation that goes on from this one as it stood after the event seq.
+function ForkButton({ chat, seq, className }: { chat: string; seq: number; className?: string }) {
+  if (!seq) return null;
+  return (
+    <Hint label={t("chats.forkHere")}>
+      <Button aria-label={t("chats.forkHere")} className={className} data-fork={seq} onClick={() => forkChat(chat, seq)} size="icon-xs" variant="ghost-muted">
+        <GitFork />
+      </Button>
+    </Hint>
+  );
+}
+
+const seqs = (items: Item[]) => items.map((i) => Number(i.key)).filter((n) => Number.isFinite(n) && n > 0);
+
+// firstSeq is the earliest kept event of a turn.
+function firstSeq(items: Item[]): number {
+  return Math.min(...seqs(items), Number.MAX_SAFE_INTEGER);
+}
+
+// lastSeq is the latest kept event of a turn.
+function lastSeq(items: Item[]): number {
+  return Math.max(0, ...seqs(items));
+}
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
 
@@ -79,8 +114,10 @@ function Fold({
 
 const output = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-card px-3 py-2 font-mono text-2xs leading-4.5";
 
-function Tool({ item }: { item: Extract<Item, { type: "tool" }> }) {
+function Tool({ item, live }: { item: Extract<Item, { type: "tool" }>; live?: boolean }) {
   if (item.tool === askTool) return <Questions item={item} />;
+  const card = cardOf(item.tool, item.input, item.result, item.failed);
+  if (card) return <KamarCard at={item.at} call={item.id} card={card} live={live} />;
   const denied = item.answered?.decision === "deny";
   const changes = item.kind === "edit" ? changesOf(item.input) : [];
   const command = item.kind === "execute" && typeof item.input.command === "string" ? item.input.command : "";
@@ -148,7 +185,7 @@ function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {
   );
 }
 
-function Piece({ item }: { item: Item | Work }) {
+function Piece({ item, live, hide }: { item: Item | Work; live?: boolean; hide?: Set<string> }) {
   switch (item.type) {
     case "text":
       return <Markdown className="my-2" live={item.live} text={item.text} />;
@@ -164,7 +201,7 @@ function Piece({ item }: { item: Item | Work }) {
         </Fold>
       );
     case "tool":
-      return <Tool item={item} />;
+      return hide?.has(item.key) ? null : <Tool item={item} live={live} />;
     case "notice":
       return <Notice item={item} />;
     case "work":
@@ -178,7 +215,8 @@ function Piece({ item }: { item: Item | Work }) {
   }
 }
 
-function Turn({ row, waits, agent }: { row: Extract<Row, { type: "turn" }>; waits: boolean; agent: string }) {
+function Turn({ chat, row, waits, agent }: { chat: string; row: Extract<Row, { type: "turn" }>; waits: boolean; agent: string }) {
+  const hidden = repeated(row.items);
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
   const idle = row.running && !waits && !(last && "live" in last) && !(last?.type === "tool" && last.open);
@@ -188,9 +226,15 @@ function Turn({ row, waits, agent }: { row: Extract<Row, { type: "turn" }>; wait
     .join("\n\n");
   const facts = [row.seconds ? timeText(row.seconds) : "", row.cost ? costText(row.cost) : "", row.tokens ? t("chat.tokens", { n: tokensText(row.tokens) }) : ""].filter(Boolean);
   return (
-    <article aria-label={agent} className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
+    <article
+      aria-label={agent}
+      className="group/turn min-w-0 scroll-mt-6"
+      data-seq-from={firstSeq(row.items)}
+      data-seq-to={lastSeq(row.items)}
+      data-turn={row.running ? "running" : row.stop || "cut"}
+    >
       {folded(row.items, row.running).map((i) => (
-        <Piece item={i} key={i.key} />
+        <Piece item={i} key={i.key} live={row.running} hide={hidden} />
       ))}
       {idle && (
         <p className="flex items-center gap-2 py-1 text-muted-foreground text-xs" role="status">
@@ -206,13 +250,59 @@ function Turn({ row, waits, agent }: { row: Extract<Row, { type: "turn" }>; wait
       {row.stop && !["failed", "end_turn", "cancelled"].includes(row.stop) && (
         <p className="my-2 text-warning-foreground text-xs">{t(row.stop === "refusal" ? "chat.refused" : "chat.cut")}</p>
       )}
+      {row.changed && <TurnChanges chat={chat} changed={row.changed} />}
       {!row.running && (facts.length > 0 || said) && (
         <footer className="flex h-6 items-center gap-1 text-2xs text-muted-foreground tabular-nums">
           <span data-slot="cost">{facts.join(" · ")}</span>
           {said && <CopyButton className="opacity-0 focus-visible:opacity-100 group-hover/turn:opacity-100 pointer-coarse:opacity-100" text={said} />}
+          <ForkButton chat={chat} className={cn(shown, "group-hover/turn:opacity-100")} seq={lastSeq(row.items)} />
         </footer>
       )}
     </article>
+  );
+}
+
+// TurnChanges are the files a turn changed, at its end, which open the turn's diffs in the panel beside the thread.
+function TurnChanges({ chat, changed }: { chat: string; changed: Changed }) {
+  const shown = changed.files.slice(0, 6);
+  const more = changed.files.length - shown.length + changed.more;
+  const sum = (k: "additions" | "deletions") => changed.files.reduce((n, f) => n + f[k], 0);
+  return (
+    <button
+      className="my-2 block w-full overflow-hidden rounded-lg border bg-card text-left text-xs hover:bg-accent/40"
+      data-seq={changed.seq}
+      data-slot="turn-changes"
+      onClick={() => openPanel({ kind: "turn", chat, seq: changed.seq })}
+      type="button"
+    >
+      <span className="flex items-center gap-2 px-3 py-2">
+        <FileDiff className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="font-medium">{changed.unread && !changed.files.length ? t("chat.changesUnread") : tn("chat.filesChanged", changed.files.length + changed.more)}</span>
+        {changed.files.length > 0 && <Lines add={sum("additions")} className="" del={sum("deletions")} />}
+        <span className="ms-auto text-muted-foreground">{t("chat.seeChanges")}</span>
+      </span>
+      {shown.length > 0 && (
+        <span className="block border-t px-3 py-1.5">
+          {shown.map((f) => (
+            <span className="flex items-center gap-2 py-0.5" key={f.path}>
+              <span className="min-w-0 truncate font-mono text-2xs" title={f.path}>
+                {f.path}
+              </span>
+              <Lines add={f.additions} del={f.deletions} />
+            </span>
+          ))}
+          {more > 0 && <span className="block py-0.5 text-muted-foreground">{t("chat.moreFiles", { n: more })}</span>}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Lines({ add, del, className = "ms-auto" }: { add: number; del: number; className?: string }) {
+  return (
+    <span className={cn("shrink-0 tabular-nums", className)}>
+      <span className="text-success-foreground">+{add}</span> <span className="text-destructive-foreground">−{del}</span>
+    </span>
   );
 }
 
@@ -238,10 +328,27 @@ function FileChip({ chat, file }: { chat: string; file: ChatFile }) {
   );
 }
 
+// KamarSaid is what kamar told the conversation of a task it follows, which woke its agent.
+function KamarSaid({ notice }: { notice: NonNullable<ReturnType<typeof noticeOf>> }) {
+  return (
+    <a
+      className="mx-auto flex max-w-full items-center gap-2 rounded-full bg-muted px-3 py-1 text-muted-foreground text-xs hover:text-foreground"
+      data-slot="kamar-notice"
+      data-kind={notice.kind}
+      {...link("/tasks/" + encodeURIComponent(notice.task))}
+    >
+      <Bell className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{notice.text.split("\n")[0]}</span>
+    </a>
+  );
+}
+
 function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }> }) {
+  const notice = noticeOf(row.text);
+  if (notice) return <KamarSaid notice={notice} />;
   const { text, mentions } = splitMentions(row.text);
   return (
-    <article aria-label={t("chat.you")} className="group/said flex flex-col items-end gap-1.5" data-slot="said">
+    <article aria-label={t("chat.you")} className="group/said flex scroll-mt-6 flex-col items-end gap-1.5" data-seq={row.key.slice(1)} data-slot="said">
       {row.files.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
           {row.files.map((f, i) => (
@@ -251,6 +358,7 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
       )}
       {text && (
         <div className="flex max-w-[85%] items-end gap-1">
+          <ForkButton chat={chat} className={cn(shown, "mb-2 group-hover/said:opacity-100")} seq={Number(row.key.slice(1))} />
           <CopyButton className="mb-2 opacity-0 focus-visible:opacity-100 group-hover/said:opacity-100 pointer-coarse:opacity-100" text={text} />
           <div className="min-w-0 whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-sm leading-6">{text}</div>
         </div>
@@ -278,7 +386,13 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
 // drawn again only when a call it made, as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
   function ThreadRow({ chat, row, waits, agent = "Claude" }: { chat: string; row: Row; waits: boolean; agent?: string }) {
-    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn agent={agent} row={row} waits={waits} />;
+    return row.type === "user" ? (
+      <Said chat={chat} row={row} />
+    ) : (
+      <CardChat.Provider value={chat}>
+        <Turn agent={agent} chat={chat} row={row} waits={waits} />
+      </CardChat.Provider>
+    );
   },
   (a, b) => a.chat === b.chat && a.waits === b.waits && a.agent === b.agent && same(a.row, b.row),
 );
@@ -286,7 +400,15 @@ export const ThreadRow = memo(
 function same(a: Row, b: Row): boolean {
   if (a.key !== b.key) return false;
   if (a.type === "user" || b.type === "user") return a.type === b.type;
-  return !a.running && !b.running && a.stop === b.stop && a.cost === b.cost && a.items.length === b.items.length && a.items.every((item, i) => sameEnd(item, b.items[i]));
+  return (
+    !a.running &&
+    !b.running &&
+    a.stop === b.stop &&
+    a.cost === b.cost &&
+    a.changed?.seq === b.changed?.seq &&
+    a.items.length === b.items.length &&
+    a.items.every((item, i) => sameEnd(item, b.items[i]))
+  );
 }
 
 function sameEnd(a: Item, b: Item): boolean {
