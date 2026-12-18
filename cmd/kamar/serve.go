@@ -266,6 +266,7 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
 			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
+			apps.Tools.DecideAllAlone = apps.DecideAllAlone
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets

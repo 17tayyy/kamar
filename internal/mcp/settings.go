@@ -8,6 +8,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/settings"
 )
@@ -117,12 +118,16 @@ func setSetting(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return nil, errors.New("say the setting's new value")
 	}
 	key := strings.TrimSpace(a.Key)
-	indexWas := s.Config.Get().Brain.IndexBytes()
+	indexWas, decidedWas := s.Config.Get().Brain.IndexBytes(), s.Config.Get().PullDecisions.Decide()
 	before, after, err := settings.Set(s.Config, key, a.Value, s.Machine)
 	if err != nil {
 		return nil, err
 	}
 	c := s.Config.Get()
+	if decidedWas != config.DecideRecommended && c.PullDecisions.Decide() == config.DecideRecommended && s.DecideAllAlone != nil {
+		// The decisions that waited for the user are kamar's to answer from now on, as when the apps change it.
+		s.DecideAllAlone(context.WithoutCancel(ctx))
+	}
 	if size := c.Brain.IndexBytes(); size != indexWas {
 		machine, _ := ctx.Value(machineKey{}).(string)
 		if machine == "" {

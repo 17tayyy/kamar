@@ -85,6 +85,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 				Reach:   reachRepo, GitHub: github.Connected, Errors: k.errorTrackers(cfg)}
 			apps := &api.Server{Store: k.store, Strange: st, Config: cfg, Data: k.data, Tools: s}
 			s.PullQuestions, s.AnswerPull = apps.PullQuestions, apps.AnswerPull
+			s.DecideAllAlone = apps.DecideAllAlone
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}

@@ -159,6 +159,9 @@ type Server struct {
 	// AnswerPull does what the user answered to one of them, as the web does it.
 	PullQuestions func(ctx context.Context, p store.Pull) ([]watch.Question, error)
 	AnswerPull    func(ctx context.Context, repo string, number int, id string, option int, note string) (store.PullAnswer, error)
+	// DecideAllAlone, when set, answers with their recommended option the decisions of the open pull requests that
+	// wait for the user, as kamar does when the setting starts to say so.
+	DecideAllAlone func(ctx context.Context)
 
 	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
 	Pause plan.Limits
