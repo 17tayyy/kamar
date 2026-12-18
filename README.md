@@ -622,8 +622,9 @@ with its `dist/`, and is never installed again. The log says `updated itself to 
 back to …`; Settings, Server says the version that runs, the last one installed on its own and
 what went wrong. `update.json`, in the data folder, keeps the same.
 
-It needs a GitHub token that reaches the repository with Actions set to read, and to write
-where its program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
+It needs a GitHub token that reaches the repository with Contents set to read, for the
+prereleases (and Actions set to read while it still takes artifacts), and to write where its
+program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
 the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
 it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
 as tests do.

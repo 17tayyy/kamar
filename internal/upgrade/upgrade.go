@@ -193,47 +193,61 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := latest(ctx, c, r, branch)
-	if err != nil || b == nil {
+	bs, err := builds(ctx, c, r, branch)
+	if err != nil || len(bs) == 0 {
 		return nil, err
-	}
-	if b.Version == u.Version || b.Version == u.commit() {
-		return nil, nil
-	}
-	if !strings.HasPrefix(b.Commit, b.Version) {
-		u.sayOnce(fmt.Sprintf("the build %s of %s is of commit %s, which its name does not start: kamar does not install it", b.name(), r, b.Commit))
-		return nil, nil
 	}
 	st, err := loadState(u.Data)
 	if err != nil {
 		return nil, err
 	}
-	if why, ok := st.Failed[b.Version]; ok {
-		u.once(fmt.Sprintf("kamar does not install %s again: %s", b.Version, why), false)
-		return nil, nil
-	}
-	ahead, err := c.Compare(ctx, r, u.commit(), b.Commit)
-	if err != nil {
-		return nil, err
-	}
-	switch ahead {
-	case "ahead":
-		b.repo = r
-		return b, nil
-	case "":
-		u.sayOnce(fmt.Sprintf("%s has no commit %s, the one kamar runs, so kamar does not update itself from it", r, u.commit()))
-	}
-	return nil, nil
-}
-
-// latest is the newest build of branch in r: the newest prerelease of CI with its zip, or, when there is none, the
-// artifact of the newest of the last five green runs of CI that kept one.
-func latest(ctx context.Context, c github.Client, r github.Repo, branch string) (*Candidate, error) {
-	if branch == releasedBranch {
-		rels, err := c.Releases(ctx, r)
+	// A run again of CI on an older commit publishes its build as the newest: a build counts only when its commit comes
+	// after the best one so far.
+	var best *Candidate
+	for _, b := range bs {
+		if b.Version == u.Version || b.Version == u.commit() {
+			continue
+		}
+		if !strings.HasPrefix(b.Commit, b.Version) {
+			u.sayOnce(fmt.Sprintf("the build %s of %s is of commit %s, which its name does not start: kamar does not install it", b.name(), r, b.Commit))
+			continue
+		}
+		if why, ok := st.Failed[b.Version]; ok {
+			u.once(fmt.Sprintf("kamar does not install %s again: %s", b.Version, why), false)
+			continue
+		}
+		base := u.commit()
+		if best != nil {
+			base = best.Commit
+		}
+		ahead, err := c.Compare(ctx, r, base, b.Commit)
 		if err != nil {
 			return nil, err
 		}
+		switch {
+		case ahead == "ahead":
+			best = b
+		case ahead == "" && best == nil:
+			u.sayOnce(fmt.Sprintf("%s has no commit %s, the one kamar runs, so kamar does not update itself from it", r, u.commit()))
+		}
+	}
+	if best != nil {
+		best.repo = r
+	}
+	return best, nil
+}
+
+// maxBuilds is how many prereleases of CI kamar weighs at most.
+const maxBuilds = 10
+
+// builds lists the builds of branch in r, the newest first: the prereleases of CI with their zip, or, when there is
+// none or kamar cannot list them, the artifact of the newest of the last five green runs of CI that kept one.
+func builds(ctx context.Context, c github.Client, r github.Repo, branch string) ([]*Candidate, error) {
+	var listed error
+	if branch == releasedBranch {
+		rels, err := c.Releases(ctx, r)
+		listed = err
+		var out []*Candidate
 		for _, rel := range rels {
 			version, ok := strings.CutPrefix(rel.Tag, "build-")
 			if !ok || version == "" || !rel.Prerelease || rel.Draft {
@@ -241,11 +255,29 @@ func latest(ctx context.Context, c github.Client, r github.Repo, branch string) 
 			}
 			for _, a := range rel.Assets {
 				if a.Name == "kamar-"+version+".zip" && a.URL != "" {
-					return &Candidate{Version: version, Commit: rel.Target, Asset: a}, nil
+					out = append(out, &Candidate{Version: version, Commit: rel.Target, Asset: a})
+					break
 				}
 			}
+			if len(out) == maxBuilds {
+				break
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
 		}
 	}
+	b, err := newestArtifact(ctx, c, r, branch)
+	switch {
+	case b != nil:
+		return []*Candidate{b}, nil
+	case listed != nil:
+		return nil, listed
+	}
+	return nil, err
+}
+
+func newestArtifact(ctx context.Context, c github.Client, r github.Repo, branch string) (*Candidate, error) {
 	runs, err := c.Runs(ctx, r, branch)
 	if err != nil {
 		return nil, err

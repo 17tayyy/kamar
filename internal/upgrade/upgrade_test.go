@@ -39,9 +39,11 @@ type fakeGitHub struct {
 	runs      []github.Run
 	artifacts map[int64][]github.Artifact
 	releases  []github.Release
-	zips      map[string][]byte
-	compare   map[string]string
-	hits      []string
+	// releasesStatus, when set, is what GitHub answers to the listing of the releases.
+	releasesStatus int
+	zips           map[string][]byte
+	compare        map[string]string
+	hits           []string
 	// refuse, when set, takes tokens as GitHub does and answers 401 to a request with a token it refuses.
 	refuse func(path, token string) bool
 }
@@ -81,6 +83,8 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		fmt.Sscanf(strings.TrimPrefix(p, "/repos/17tayyy/kamar/actions/runs/"), "%d", &id)
 		json.NewEncoder(w).Encode(map[string]any{"artifacts": g.artifacts[id]})
+	case p == "/repos/17tayyy/kamar/releases" && g.releasesStatus != 0:
+		http.Error(w, `{"message":"Resource not accessible by personal access token"}`, g.releasesStatus)
 	case p == "/repos/17tayyy/kamar/releases":
 		releases := g.releases
 		if releases == nil {
@@ -648,6 +652,60 @@ func TestInstallsTheNewestPrereleaseOfMain(t *testing.T) {
 	}
 	if c, err := r.updater(newSHA[:7]).Check(context.Background()); c != nil || err != nil {
 		t.Errorf("the new kamar finds %v, %v to install", c, err)
+	}
+}
+
+func TestInstallsTheNewestCommitThoughAnOlderOneWasPublishedLater(t *testing.T) {
+	const midSHA = "ccccccc3333333333333333333333333333333333"
+	r := newRig(t)
+	r.gh.release(2, newSHA, newSHA[:7], "kamar-"+newSHA[:7]+".zip", buildZip(t, newSHA[:7], nil))
+	// CI ran again on an older commit after, and published its build as the newest.
+	r.gh.release(3, midSHA, midSHA[:7], "kamar-"+midSHA[:7]+".zip", buildZip(t, midSHA[:7], nil))
+	r.gh.compare[oldSHA[:7]+"..."+midSHA] = "ahead"
+	r.gh.compare[oldSHA[:7]+"..."+newSHA] = "ahead"
+	r.gh.compare[midSHA+"..."+newSHA] = "ahead"
+	r.gh.compare[midSHA[:7]+"..."+newSHA] = "ahead"
+	for _, running := range []string{oldSHA[:7], midSHA[:7]} {
+		c, err := r.updater(running).Check(context.Background())
+		if err != nil || c == nil || c.Version != newSHA[:7] || c.Commit != newSHA {
+			t.Errorf("the kamar of %s: Check = %+v, %v; want the build of %s", running, c, err, newSHA[:7])
+		}
+	}
+	if c, err := r.updater(newSHA[:7]).Check(context.Background()); c != nil || err != nil {
+		t.Errorf("the kamar of the newest commit finds %+v, %v to install", c, err)
+	}
+}
+
+func TestTakesTheArtifactsWhenItCannotListTheReleases(t *testing.T) {
+	r := newRig(t)
+	r.gh.releasesStatus = http.StatusForbidden
+	u := r.updater(oldSHA[:7])
+	// The newest artifact is the build that runs.
+	if c, err := u.Check(context.Background()); c != nil || err != nil {
+		t.Errorf("Check = %+v, %v; want nothing to install", c, err)
+	}
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	c, err := u.Check(context.Background())
+	if err != nil || c == nil || c.Artifact.Name != "kamar-"+newSHA[:7] {
+		t.Fatalf("Check = %+v, %v; want the artifact of %s", c, err, newSHA[:7])
+	}
+	if restarted, err := u.Update(context.Background(), c); !restarted || err != nil {
+		t.Fatalf("Update = %v, %v", restarted, err)
+	}
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Errorf("the program says kamar %q, want %s", got, newSHA[:7])
+	}
+}
+
+func TestSaysWhyItCannotListTheReleasesWithoutArtifacts(t *testing.T) {
+	r := newRig(t)
+	r.gh.releasesStatus = http.StatusForbidden
+	r.gh.mu.Lock()
+	clear(r.gh.artifacts)
+	r.gh.mu.Unlock()
+	c, err := r.updater(oldSHA[:7]).Check(context.Background())
+	if c != nil || err == nil || !strings.Contains(err.Error(), "listing the releases") {
+		t.Errorf("Check = %+v, %v; want the error of the releases", c, err)
 	}
 }
 
