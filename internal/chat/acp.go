@@ -59,8 +59,8 @@ func (rd *ACPReader) Update(u acp.Update) []Event {
 	return evs
 }
 
-// End reads the end of the turn, by the stop reason the agent gave, or StopFailed.
-func (rd *ACPReader) End(stop string) []Event {
+// End reads the end of the turn, by the stop reason the agent gave, or StopFailed, with why it failed when it did.
+func (rd *ACPReader) End(stop, why string) []Event {
 	var evs []Event
 	add := func(e Event) { evs = append(evs, e) }
 	rd.flush(add)
@@ -73,7 +73,11 @@ func (rd *ACPReader) End(stop string) []Event {
 	default:
 		stop = StopFailed
 	}
-	add(Event{Kind: TurnEnd, Stop: stop, IsError: stop == StopFailed})
+	end := Event{Kind: TurnEnd, Stop: stop, IsError: stop == StopFailed}
+	if end.IsError {
+		end.Text = clip(why, 4000)
+	}
+	add(end)
 	return evs
 }
 

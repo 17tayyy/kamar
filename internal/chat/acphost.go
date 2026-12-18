@@ -305,6 +305,16 @@ func (a *acpChat) events(evs []Event) {
 	}
 }
 
+// failed says why a prompt failed: what the agent answered, or, when it answered nothing, what it last wrote to stderr.
+func (a *acpChat) failed(err error) string {
+	why := err.Error()
+	var answered *acp.Error
+	if tail := strings.TrimSpace(a.stderr.String()); tail != "" && !errors.As(err, &answered) {
+		why += ": " + tail
+	}
+	return why
+}
+
 // run sends the prompts one turn at a time.
 func (a *acpChat) run() {
 	for _, line := range a.lines {
@@ -319,11 +329,12 @@ func (a *acpChat) run() {
 			init, _ := json.Marshal(map[string]string{"type": "system", "subtype": "init", "session_id": a.session, "model": a.model})
 			a.say(init)
 			stop, err := a.c.Prompt(context.Background(), a.session, text)
+			why := ""
 			if err != nil {
-				stop = StopFailed
+				stop, why = StopFailed, a.failed(err)
 			}
 			a.mu.Lock()
-			evs := a.rd.End(stop)
+			evs := a.rd.End(stop, why)
 			a.mu.Unlock()
 			a.events(evs)
 		}

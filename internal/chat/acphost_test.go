@@ -79,6 +79,10 @@ func TestFakeACPAgent(t *testing.T) {
 			send(map[string]any{"id": m.ID, "result": nil})
 		case "session/prompt":
 			text, _ := json.Marshal(m.Params["prompt"])
+			if strings.Contains(string(text), "LIMIT") {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "usage limit reached"}})
+				continue
+			}
 			if strings.Contains(string(text), "ASK") {
 				prompt = m.ID
 				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "c2", "title": "touch made.txt", "kind": "execute", "status": "pending"})
@@ -404,5 +408,21 @@ func TestAnACPAgentRunsWithoutTheAccountOfTheConversations(t *testing.T) {
 		if strings.Contains(string(line), accountLine) {
 			t.Errorf("it said an account: %s", line)
 		}
+	}
+}
+
+// A turn the agent fails says why, as one of Claude Code's does.
+func TestAnACPTurnThatFailsSaysWhy(t *testing.T) {
+	f := newFakeACP(t)
+	if err := f.h.Start("c1", Spec{Provider: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	defer f.h.Close("c1")
+	if err := f.h.Say("c1", Message{Text: "LIMIT"}); err != nil {
+		t.Fatal(err)
+	}
+	e := f.wait(TurnEnd)
+	if e.Stop != StopFailed || !e.IsError || e.Text != "acp: usage limit reached (-32603)" {
+		t.Fatalf("the turn ended %+v", e)
 	}
 }

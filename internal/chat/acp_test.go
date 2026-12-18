@@ -55,7 +55,7 @@ func TestACPReaderTurnsUpdatesIntoEvents(t *testing.T) {
 	} {
 		evs = append(evs, rd.Update(update(t, s))...)
 	}
-	evs = append(evs, rd.End("end_turn")...)
+	evs = append(evs, rd.End("end_turn", "")...)
 	want := strings.Join([]string{
 		"delta/thinking:Look at ",
 		"delta/thinking:the tasks",
@@ -78,12 +78,12 @@ func TestACPReaderEndsWhatWasLeftOpen(t *testing.T) {
 	var rd ACPReader
 	rd.Update(update(t, `{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Run tests","kind":"execute","status":"in_progress"}`))
 	rd.Update(update(t, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Running"}}`))
-	got := describe(rd.End("something new"))
+	got := describe(rd.End("something new", ""))
 	want := "text:Running\ntool_result:c1::true\nturn_end:failed:true"
 	if got != want {
 		t.Fatalf("events =\n%s\nwant\n%s", got, want)
 	}
-	if got := describe(rd.End(StopCancelled)); got != "turn_end:cancelled:false" {
+	if got := describe(rd.End(StopCancelled, "it was not asked")); got != "turn_end:cancelled:false" {
 		t.Fatalf("a second turn = %s", got)
 	}
 }
