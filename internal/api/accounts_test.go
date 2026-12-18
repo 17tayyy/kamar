@@ -1,0 +1,223 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// tell has the worker tell the server of its accounts, as its kamar worker does: its tasks run with the account in
+// tasks, and it knows those of known.
+func (w *worker) tell(tasks string, known ...account.Known) {
+	w.k.t.Helper()
+	data, _ := json.Marshal(account.Report{Accounts: &account.Accounts{Tasks: tasks, Known: known}})
+	if code, body := w.do("POST", "/api/worker/account", string(data)); code != http.StatusOK {
+		w.k.t.Fatalf("telling the accounts: %d %s", code, body)
+	}
+}
+
+// pollAccounts polls as a kamar worker that moves its tasks to another account, and says the folder Settings name for
+// them and what it is to do about signing in.
+func (w *worker) pollAccounts() (*string, []account.Order) {
+	w.k.t.Helper()
+	code, body := w.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["account","tasks"]}`)
+	var out struct {
+		Tasks  *string         `json:"tasks_folder"`
+		Orders []account.Order `json:"account_orders"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil {
+		w.k.t.Fatalf("poll = %d %s", code, body)
+	}
+	return out.Tasks, out.Orders
+}
+
+func used(week float64, resets time.Duration) *agent.Usage {
+	now := time.Now()
+	return &agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.1, ResetsAt: now.Add(time.Hour)},
+		SevenDay: agent.Window{Utilization: week, ResetsAt: now.Add(resets)}}
+}
+
+func signedIn(folder, email string, u *agent.Usage) account.Known {
+	return account.Known{Folder: folder, Identity: account.Identity{SignedIn: true, Email: email}, Usage: u}
+}
+
+func TestEachComputerWaitsForThePlanOfTheAccountItsTasksSpend(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	// The plan of the tasks as a whole, as kamar kept it before, says to wait: each computer goes by its own account.
+	k.s.Holding = func() bool { return true }
+	desk, lap := k.worker("workstation", 1), k.worker("laptop", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.95, 48*time.Hour)),
+		signedIn("~/.claude", "me@example.com", used(0.43, 20*time.Hour)))
+	// The laptop's account is the same as one of the workstation's: what the workstation read of it counts there too.
+	lap.tell("~/.claude", signedIn("~/.claude", "me@example.com", nil))
+	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+	b, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "b", Machine: "laptop"})
+
+	if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+		t.Errorf("the workstation started a task with its account at 95%% of its week: %s", body)
+	}
+	if body := lap.claim("laptop", 1, nil); !strings.Contains(body, b.ID) {
+		t.Errorf("the laptop waited for the plan of another account: %s", body)
+	}
+
+	// The user moves the workstation's tasks to the account with room left: its next task goes, with no restart.
+	code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude"}`)
+	if code != http.StatusOK || !strings.Contains(body, `"next":"~/.claude"`) {
+		t.Fatalf("moving the tasks: %d %s", code, body)
+	}
+	if tasks, _ := desk.pollAccounts(); tasks == nil || *tasks != "~/.claude" {
+		t.Errorf("the workstation was told its tasks go to %v", tasks)
+	}
+	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
+		t.Errorf("the workstation still waits once its tasks go to an account with room: %s", body)
+	}
+}
+
+func TestATaskAccountMustBeOneTheComputerHasSignedIn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", nil), account.Known{Folder: "~/.claude-old"})
+	for _, folder := range []string{"~/.claude-none", "~/.claude-old"} {
+		if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"`+folder+`"}`); code != http.StatusBadRequest {
+			t.Errorf("tasks to %s: %d %s", folder, code, body)
+		}
+	}
+	k.worker("laptop", 1)
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"laptop","tasks":"~/.claude"}`); code != http.StatusBadRequest ||
+		!strings.Contains(body, "update kamar") {
+		t.Errorf("a computer whose kamar cannot move its tasks: %d %s", code, body)
+	}
+}
+
+func TestTheAccountWithTheMostRoomTakesTheTasksOnItsOwn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.76, 48*time.Hour)),
+		signedIn("~/.claude", "me@example.com", used(0.43, 20*time.Hour)))
+	if tasks, _ := desk.pollAccounts(); tasks != nil {
+		t.Fatalf("with nothing chosen the tasks were sent to %s", *tasks)
+	}
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+		t.Fatalf("choosing the one with the most room: %d %s", code, body)
+	}
+	if tasks, _ := desk.pollAccounts(); tasks == nil || *tasks != "~/.claude" {
+		t.Errorf("the tasks went to %v, not to the account at 43%%", tasks)
+	}
+	// Once the other has more room, they go there.
+	desk.tell("~/.claude", signedIn("~/.claude-work", "work@example.com", used(0.10, 40*time.Hour)),
+		signedIn("~/.claude", "me@example.com", used(0.60, 20*time.Hour)))
+	if tasks, _ := desk.pollAccounts(); tasks == nil || *tasks != "~/.claude-work" {
+		t.Errorf("the tasks went to %v, not to the account at 10%%", tasks)
+	}
+	_, body := k.do("GET", "/api/machines", "")
+	var ms []machineView
+	if err := json.Unmarshal([]byte(body), &ms); err != nil || len(ms) != 1 || ms[0].Accounts == nil {
+		t.Fatalf("machines = %s", body)
+	}
+	got := ms[0].Accounts
+	if got.Tasks == nil || *got.Tasks != account.MostRoom || got.Next != "~/.claude-work" || got.InUse != "~/.claude" || len(got.Known) != 2 ||
+		got.Known[0].Usage == nil || got.Known[0].Usage.Week != 10 || got.Known[0].Usage.WeekPause != 90 {
+		t.Errorf("the accounts of the workstation: %+v", got)
+	}
+}
+
+func TestSigningInToAnotherAccountNamesItForNothing(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", nil))
+	if code, body := k.do("POST", "/api/machines/accounts/login", `{"name":"workstation","do":"start","folder":"~/.claude-2"}`); code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, body)
+	}
+	_, orders := desk.pollAccounts()
+	if len(orders) != 1 || orders[0].Do != "start" || orders[0].For != account.AddAccount || orders[0].Folder != "~/.claude-2" {
+		t.Fatalf("the workstation was told %+v", orders)
+	}
+	for _, l := range []account.Login{{Stage: account.Waiting, For: account.AddAccount, Folder: "~/.claude-2", URL: "https://claude.example.com/x"},
+		{Stage: account.Done, For: account.AddAccount, Folder: "~/.claude-2"}} {
+		data, _ := json.Marshal(account.Report{Login: &l})
+		if code, body := desk.do("POST", "/api/worker/account", string(data)); code != http.StatusOK {
+			t.Fatalf("telling how it goes: %d %s", code, body)
+		}
+	}
+	if a, err := k.s.Store.ChatAccountOf("workstation"); err != nil || a.Folder != nil {
+		t.Errorf("the new account went to the conversations: %+v", a)
+	}
+	if a, err := k.s.Store.MachineAccountsOf("workstation"); err != nil || a.Tasks != nil {
+		t.Errorf("the new account went to the tasks: %+v", a)
+	}
+}
+
+func TestThePlanOfTheTasksIsTheNewAccountsOnceTheyMove(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	// The plan holds the queue: a reading of the same account waits for its own, one of another account does not.
+	k.s.Holding = func() bool { return true }
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	full, roomy := used(0.95, 48*time.Hour), used(0.20, 48*time.Hour)
+	tell := func(tasks string, u *agent.Usage) {
+		t.Helper()
+		data, _ := json.Marshal(account.Report{TasksUsage: u, Accounts: &account.Accounts{Tasks: tasks,
+			Known: []account.Known{signedIn("~/.claude-work", "work@example.com", full), signedIn("~/.claude", "me@example.com", roomy)}}})
+		if code, body := desk.do("POST", "/api/worker/account", string(data)); code != http.StatusOK {
+			t.Fatalf("telling the accounts: %d %s", code, body)
+		}
+	}
+	week := func() float64 {
+		u, _, err := k.s.Store.Usage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.SevenDay.Utilization
+	}
+	tell("~/.claude-work", full)
+	if got := week(); got != 0.95 {
+		t.Fatalf("the plan of the tasks is at %v", got)
+	}
+	tell("~/.claude", roomy)
+	if whose, _ := k.s.Store.UsageAccount(); week() != 0.20 || whose != "me@example.com" {
+		t.Errorf("once the tasks moved, their plan is %s's at %v", whose, week())
+	}
+	tell("~/.claude", used(0.30, 48*time.Hour))
+	if got := week(); got != 0.20 {
+		t.Errorf("a reading of the same account while the plan holds the queue changed it to %v", got)
+	}
+}
+
+func TestKamarMCPOnTheServersComputerChoosesTheAccountOfAComputer(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", nil), signedIn("~/.claude-work", "work@example.com", nil))
+	// kamar mcp there opens the same store and kamar.yaml, with none of what kamar serve keeps in memory.
+	local := &Server{Store: k.s.Store, Config: k.s.Config}
+	work := "~/.claude-work"
+	if _, err := local.ChooseAccounts("workstation", &work, nil); err != nil {
+		t.Fatal(err)
+	}
+	if tasks, _ := desk.pollAccounts(); tasks == nil || *tasks != work {
+		t.Errorf("kamar serve sent the tasks of the workstation to %v", tasks)
+	}
+	auto := account.MostRoom
+	if _, err := local.ChooseAccounts("", &auto, nil); err != nil || k.s.Config.Get().ClaudeConfig != account.MostRoom {
+		t.Errorf("the server's tasks: %v, kamar.yaml says %q", err, k.s.Config.Get().ClaudeConfig)
+	}
+}

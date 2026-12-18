@@ -30,6 +30,7 @@ type Change struct {
 	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
 	Memory  *string                `json:"memory"`
+	Claude  *string                `json:"claude_config"`
 	Fold    *int                   `json:"fold_lines"`
 	Gen     *[]string              `json:"generated"`
 	Live    *LiveView              `json:"live_changes"`
@@ -134,6 +135,14 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			"its marks weigh half after 1 to %d weeks, the search moves it by %g to %g of its score, and it is ignored after 1 to %d tasks",
 			config.MaxUnusedWeeks, config.MinRepeatScore, config.MaxRepeatScore, config.MaxHalfLifeWeeks, config.MinSearchWeight,
 			config.MaxSearchWeight, config.MaxIgnoredAfter)
+	}
+	if f := in.Claude; f != nil {
+		*f = strings.TrimSpace(*f)
+		if *f != "" && *f != account.MostRoom {
+			if _, err := account.Dir(*f); err != nil {
+				return err
+			}
+		}
 	}
 	if m := in.Memory; m != nil {
 		*m = strings.ToUpper(strings.TrimSpace(*m))
@@ -302,6 +311,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if *in.BPerDay == config.DefaultBriefsPerDay {
 				c.BriefsPerDay = 0
 			}
+		}
+		if in.Claude != nil {
+			c.ClaudeConfig = *in.Claude
 		}
 		if in.Memory != nil {
 			c.Memory = *in.Memory

@@ -790,11 +790,13 @@ type keptUsage struct {
 // empty, read at at. A usage the plan's limit reported, which may know only the window that is full, keeps what the
 // store had of the other, unless that was another account's.
 func (s *Store) SetUsageOf(machine string, u agent.Usage, at time.Time) error {
-	a, err := s.ChatAccountOf(machine)
+	whose, err := s.TasksAccount(machine)
 	if err != nil {
 		return err
 	}
-	whose := a.State.Tasks.Email
+	if err := s.SetAccountUsage(whose, u, at); err != nil {
+		return err
+	}
 	if u.Status == "rejected" && (u.FiveHour == (agent.Window{}) || u.SevenDay == (agent.Window{})) {
 		if had, _, err := s.keptUsage(); err == nil && (had.Account == whose || had.Account == "" || whose == "") {
 			if u.FiveHour == (agent.Window{}) {
@@ -820,8 +822,7 @@ func (s *Store) Usage() (agent.Usage, time.Time, error) {
 	return u.Usage, at, err
 }
 
-// UsageAccount is whose plan Usage is of, empty while kamar does not know: a computer says whose the account of its
-// tasks is only when its conversations have another.
+// UsageAccount is whose plan Usage is of, empty while kamar does not know whose account the tasks spend.
 func (s *Store) UsageAccount() (string, error) {
 	u, _, err := s.keptUsage()
 	return u.Account, err

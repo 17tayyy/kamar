@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
 )
@@ -19,4 +20,17 @@ func chatAccounts(claude, data string, own func() string, tell func(context.Cont
 				say("the account of the conversations has no plugin of kamar's: " + err.Error())
 			}
 		}}
+}
+
+// keepTasksAccount has the tasks of kamar's server run with the account its Settings name for them, as they change and
+// as the account with the most room does, until ctx ends.
+func keepTasksAccount(ctx context.Context, accounts *account.Keeper, folder func() *string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+		accounts.SettleTasks(folder())
+	}
 }

@@ -168,6 +168,10 @@ type Server struct {
 	Update  func() upgrade.Status
 	Started time.Time
 
+	// Accounts, when set, has the tasks or the conversations of a computer of the user's, kamar's server when machine is
+	// empty, run with another of its Claude accounts, each when not nil, and says the accounts of that computer.
+	Accounts func(machine string, tasks, chats *string) (any, error)
+
 	// Reach, when set, checks that kamar's GitHub access reaches a repository add_repo is to add, saying what to give
 	// kamar when it does not, and says the login of the user's own account on GitHub, for the project it goes to.
 	Reach func(ctx context.Context, r github.Repo) (login string, err error)
