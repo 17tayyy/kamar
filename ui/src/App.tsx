@@ -1,4 +1,4 @@
-import { BookOpen, PanelLeft, PlugZap, WifiOff } from "lucide-react";
+import { PanelLeft, PlugZap, WifiOff } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
@@ -7,17 +7,20 @@ import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { ContextMenuHost } from "./components/work/ContextMenu";
-import { NewTask } from "./components/work/NewTask";
+import { NewTask, openNewTask } from "./components/work/NewTask";
+import { setPaused } from "./components/work/Queue";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
 import { isStart } from "./chat/starts";
-import { api, ApiError, startLive, useConnected, useEvents } from "./data/api";
+import { api, ApiError, often, startLive, useConnected, useEvents, useLive } from "./data/api";
 import type { Loaded } from "./data/live";
 import type { Chat, Repo } from "./data/types";
+import type { Status } from "./data/work";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
 import { useEscape } from "~/lib/escape";
+import { startDesktop, startTray, trayAsked } from "./lib/desktop";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
 import { GuardsPage } from "./pages/GuardsPage";
@@ -31,8 +34,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { TaskPage } from "./pages/TaskPage";
 import { TasksPage } from "./pages/TasksPage";
 import { Message, NotFound } from "./pages/Message";
-import { Soon } from "./pages/Soon";
-import { navigate, usePath } from "./router";
+import { notice, startNotices, type Notice } from "./notifications";
+import { moved, navigate, useAddress, usePath } from "./router";
 import { takeAgentEvent, type AgentEvent } from "./work/agents";
 import { reviewPath } from "./work/review";
 import { sections } from "./sections";
@@ -52,7 +55,6 @@ function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; rep
   if (path === "/tasks") return <TasksPage />;
   if (path === "/schedules") return <SchedulesPage />;
   if (path === "/guards") return <GuardsPage />;
-  if (path === "/memory") return <Soon icon={BookOpen} text={t("soon.memory")} title={t("nav.memory")} today="/memory" />;
   if (path === "/chat") return <NewChat repos={repos} />;
   const settings = /^\/settings(?:\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?)?$/.exec(path);
   if (settings) return <SettingsPage page={settings[1]} repo={settings[2] && decodeURIComponent(settings[2])} tab={settings[3]} />;
@@ -65,7 +67,20 @@ function Shell() {
   const path = usePath();
   const sidebar = useSidebar();
   const connected = useConnected();
-  useEvents((e) => takeAgentEvent(e as AgentEvent));
+  const address = useAddress();
+  useEvents((e) => (e.type === "notify" ? notice(e.data as Notice, path) : takeAgentEvent(e as AgentEvent)));
+  useEffect(startNotices, []);
+  useEffect(startDesktop, []);
+  // The desktop app's tray reaches the page through these, and opens its window with ?tray= when it had none.
+  const paused = !!useLive<Status>("/status", often).data?.queue_paused_since;
+  useEffect(() => startTray({ newTask: openNewTask, togglePause: () => void setPaused(!paused) }), [paused]);
+  useEffect(() => {
+    if (trayAsked() === "newTask") openNewTask();
+  }, []);
+  // A page opened by its address in the web at /, as that of a notification or an old link.
+  useEffect(() => {
+    if (moved(address) !== address) navigate(address, true);
+  }, [address]);
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
   const [shown, setShown] = useState(false);

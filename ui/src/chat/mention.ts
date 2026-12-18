@@ -1,6 +1,7 @@
 // A mention is something of kamar's the user points Claude at from the box with @: a task, a pull request, a release
 // or a note of the brain. It reaches Claude as a reference, with the tool of kamar's that reads it and its path, in a
 // block after the message, which the thread shows as a chip.
+import { notePath } from "../work/notes";
 
 export type MentionKind = "task" | "pull" | "release" | "note";
 
@@ -58,7 +59,7 @@ export function mentionRef(m: Mention): {
         tool: "read_note",
         args: { note: m.id },
         path: m.id,
-        link: "/memory?note=" + encodeURIComponent(m.id),
+        link: notePath(m.id),
       };
   }
 }

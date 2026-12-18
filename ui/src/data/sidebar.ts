@@ -84,6 +84,11 @@ function hasRepo(repos: Repo[]): (name: string) => boolean {
   return (name) => names.has(name.toLowerCase());
 }
 
+// asksUser says whether a proposal waits for the user: one that only has notes for the brain is kamar's to decide.
+export function asksUser(p: { items: { kind: string }[] }): boolean {
+  return p.items.some((i) => i.kind !== "note");
+}
+
 // waitingFor counts what waits for the user, but for the pull requests, which have a section of their own. The keys
 // are those the Inbox of web/ marks what the user took off with.
 export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: PullQuestions[]; suggestions?: Suggestion[]; marks?: Marks }): number {
@@ -94,7 +99,7 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
     ...status.waiting_for_user.filter((t) => t.state === "waiting" && kept(t)).map((t) => `ask:${t.id}:${t.question || t.secret || ""}`),
     ...status.ended_last_day.filter((t) => t.state === "needs_human" && kept(t)).map((t) => `task:${t.id}:${t.ended || ""}`),
     ...(status.asking_ok || []).filter(kept).map((t) => `scheduled:${t.id}`),
-    ...(status.proposals_waiting || []).map((p) => `proposal:${p.id}`),
+    ...(status.proposals_waiting || []).filter(asksUser).map((p) => `proposal:${p.id}`),
     ...(from.chats || []).filter((c) => stateOf(c) === "waits").map((c) => `chat:${c.id}:${c.asks?.request}`),
     ...(from.decisions || []).filter(kept).map((d) => `decisions:${d.pull}:${d.questions.map((q) => q.id).join(",")}`),
     ...(from.suggestions || []).filter((s) => (s.state === "ready" || (s.state === "failed" && s.blocked)) && kept(s)).map((s) => `setup:${s.source}:${s.at}`),
@@ -108,9 +113,4 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
 export function mergesWaiting(pulls: Pull[], repos: Repo[]): number {
   const has = hasRepo(repos);
   return pulls.filter((p) => p.state === "open" && has(p.pull.split("#")[0])).length;
-}
-
-// notesWaiting counts the proposals with a note for the brain, which wait for the user's OK.
-export function notesWaiting(status: Status): number {
-  return (status.proposals_waiting || []).filter((p) => p.items.some((i) => i.kind === "note")).length;
 }

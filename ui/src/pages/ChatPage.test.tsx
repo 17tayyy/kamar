@@ -165,7 +165,7 @@ test("what a subagent in the background did shows its result after its turn", as
   expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("made");
 });
 
-test("a mention opens its page in this app, or in the web while this one has none", async () => {
+test("a mention opens its page in this app", async () => {
   const page = location.pathname;
   await show("listed", list);
   const mentions: Mention[] = [
@@ -174,7 +174,7 @@ test("a mention opens its page in this app, or in the web while this one has non
   ];
   await say(state({}), event({ kind: "user", text: withMentions("Look", mentions) }));
   const chip = (kind: string) => box.querySelector<HTMLAnchorElement>(`[data-mention="${kind}"]`)!;
-  expect(chip("note").getAttribute("href")).toBe("/memory?note=me%2Fa.md");
+  expect(chip("note").getAttribute("href")).toBe("/settings/brain?view=notes&note=me%2Fa.md");
   await act(async () => chip("task").click());
   expect(location.pathname).toBe(chip("task").getAttribute("href"));
   expect(location.pathname).toMatch(/\/tasks\/ab12cd34$/);
