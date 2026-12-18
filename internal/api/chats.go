@@ -1900,8 +1900,10 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		Wait    int      `json:"wait"`
 		// Takes says what the computer's kamar worker takes besides what every one does, such as say.
 		Takes []string `json:"takes"`
-		// AccountFolder is the folder of the Claude account of its conversations it last heard Settings name.
+		// AccountFolder is the folder of the Claude account of its conversations it last heard Settings name, and
+		// TasksFolder that of its tasks.
 		AccountFolder *string `json:"account_folder"`
+		TasksFolder   *string `json:"tasks_folder"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -1972,8 +1974,15 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		if slices.Contains(in.Takes, "account") {
 			orders, moved = s.takeOrders(d.ID), !sameFolder(folder, in.AccountFolder)
 		}
+		var tasks *string
+		if slices.Contains(in.Takes, takesTasks) {
+			if machine, err := s.machineOf(d.ID); err == nil && machine != "" {
+				tasks = s.tasksFolderFor(machine)
+			}
+			moved = moved || !sameFolder(tasks, in.TasksFolder)
+		}
 		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
-			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders})
+			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks})
 			return
 		}
 		select {

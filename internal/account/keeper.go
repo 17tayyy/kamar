@@ -7,17 +7,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 )
 
-// ReadEvery is how often a computer whose conversations have an account of their own reads the plan's usage of both.
+// ReadEvery is how often a computer reads whose each of its accounts is and the plan's usage of each.
 const ReadEvery = 15 * time.Minute
 
-// Keeper keeps the conversations and Remote Control of this computer to the account its settings give them, tells
-// kamar's server whose it is and how much of its plan is used, and signs in to it when the user asks.
+// Keeper keeps the conversations and Remote Control of this computer to the account its settings give them, and its
+// tasks to the one kamar's Settings give them, tells kamar's server of every account it knows, whose it is and how
+// much of its plan is used, and signs in to one when the user asks.
 type Keeper struct {
 	// Bin is Claude Code's command, and Data kamar's data folder here.
 	Bin, Data string
@@ -25,6 +27,8 @@ type Keeper struct {
 	Own func() string
 	// Kept, when set, is the file that keeps what kamar's Settings said last, to go by it from the start the next time.
 	Kept string
+	// Extra, when set, are more folders of accounts to know of, such as those the settings here name.
+	Extra func() []string
 	// Tell takes each report to kamar's server.
 	Tell func(ctx context.Context, r Report) error
 	// SignedIn, when set, readies the folder of an account the user just signed in to.
@@ -39,6 +43,14 @@ type Keeper struct {
 
 	mu  sync.Mutex
 	set *string
+	// tasks is the folder kamar's Settings name for the tasks here, nil for none; own the one they ran with before any,
+	// once owned read it; and problem why they do not run with tasks.
+	tasks        *string
+	own, problem string
+	owned        bool
+	// added are the folders of the accounts signed in to from kamar's Settings, which Claude Code may leave without a
+	// file of its own on a computer that keeps the login elsewhere, as macOS does in its keychain.
+	added []string
 	// recalled says set was read from Kept, or tried to; stored, that Kept says what set does.
 	recalled, stored bool
 	signing          *signIn
@@ -48,6 +60,8 @@ type Keeper struct {
 	heard chan struct{}
 	// silent are the folders whose plan Claude Code said nothing kamar can read of, the last time; only Run uses it.
 	silent map[string]bool
+	// readings are the plan's usage last read of each account, by its folder and whose it is; only Run uses them.
+	readings map[string]reading
 }
 
 // Heard closes once kamar's Settings said which account the conversations here use, or that they name none.
@@ -89,9 +103,12 @@ func (k *Keeper) Settle(set *string) {
 	}
 }
 
-// settled is what Kept has: the folder kamar's Settings name for this computer, null when they leave it to its own.
+// settled is what Kept has: the folders kamar's Settings name for the conversations and the tasks of this computer,
+// null when they leave them to its own.
 type settled struct {
-	Folder *string `json:"folder"`
+	Folder *string  `json:"folder"`
+	Tasks  *string  `json:"tasks,omitempty"`
+	Added  []string `json:"added,omitempty"`
 }
 
 // recall has set be what kamar's Settings said the last time kamar ran here, until they say it again.
@@ -102,13 +119,83 @@ func (k *Keeper) recall() {
 	k.recalled = true
 	var was settled
 	if raw, err := os.ReadFile(k.Kept); err == nil && json.Unmarshal(raw, &was) == nil {
-		k.set, k.stored = was.Folder, true
+		k.set, k.tasks, k.added, k.stored = was.Folder, was.Tasks, was.Added, true
 	}
 }
 
+// ownTasks is the folder the tasks here ran with before kamar's Settings named any.
+func (k *Keeper) ownTasks() string {
+	if !k.owned {
+		k.own, k.owned = tasksDir(), true
+	}
+	return k.own
+}
+
+// SettleTasks has the tasks here run with the folder kamar's Settings name for them, from their next step, or with the
+// one they started with when folder is nil.
+func (k *Keeper) SettleTasks(folder *string) {
+	k.mu.Lock()
+	k.recall()
+	k.ownTasks()
+	same := sameFolder(folder, k.tasks)
+	k.tasks = folder
+	var err error
+	if k.Kept != "" && !same {
+		err = k.keep()
+		k.stored = true
+	}
+	k.mu.Unlock()
+	if err != nil {
+		k.say("keeping which Claude account the tasks use here: " + err.Error())
+	}
+	k.UseTasks()
+}
+
+// UseTasks has the tasks here run with the account kamar's Settings name for them, as they said last, even the last
+// time kamar ran here; a folder that is not here leaves them to the one they run with.
+func (k *Keeper) UseTasks() {
+	k.mu.Lock()
+	k.recall()
+	want, folder := k.ownTasks(), k.tasks
+	k.mu.Unlock()
+	problem := ""
+	if folder != nil {
+		dir, err := Dir(*folder)
+		if err == nil {
+			if st, serr := os.Stat(dir); serr != nil || !st.IsDir() {
+				err = fmt.Errorf("%s is not a folder here", *folder)
+			}
+		}
+		if err != nil {
+			problem = "the tasks cannot run with the Claude account kamar's Settings name: " + err.Error()
+		} else {
+			want = dir
+		}
+	}
+	changed, err := UseForTasks(want)
+	if err != nil {
+		problem = "the tasks cannot run with the Claude account in " + Fold(want) + ": " + err.Error()
+	}
+	k.mu.Lock()
+	was := k.problem
+	k.problem = problem
+	k.mu.Unlock()
+	if problem != "" && problem != was {
+		k.say(problem)
+	}
+	if changed {
+		k.say("the tasks here run with the Claude account in " + Fold(want) + " from their next step")
+	}
+	if changed || problem != was {
+		k.Wake()
+	}
+}
+
+func sameFolder(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
 // keep writes Kept whole or not at all, so that one cut short never leaves the conversations to the other account.
 func (k *Keeper) keep() error {
-	raw, err := json.Marshal(settled{Folder: k.set})
+	raw, err := json.Marshal(settled{Folder: k.set, Tasks: k.tasks, Added: k.added})
 	if err != nil {
 		return err
 	}
@@ -171,8 +258,7 @@ func (k *Keeper) Dir() (string, error) {
 	return dir, nil
 }
 
-// Run reads the accounts and tells kamar's server of them, as they change and every so often, until ctx ends. With no
-// account of their own for the conversations it asks Claude Code nothing, and says only that.
+// Run reads the accounts and tells kamar's server of them, as they change and every so often, until ctx ends.
 func (k *Keeper) Run(ctx context.Context) {
 	every, look := k.Every, k.Look
 	if every <= 0 {
@@ -184,12 +270,12 @@ func (k *Keeper) Run(ctx context.Context) {
 	wake := k.waker()
 	// One failure alone is not worth a word: a computer may tell before its first claim for work.
 	for failed := 0; ctx.Err() == nil; {
-		folder := k.Folder()
+		folder, tasks := k.Folder(), tasksDir()
 		k.moved("")
-		r := k.read(ctx, folder)
+		r := k.read(ctx, folder, every)
 		read, retry, told := time.Now(), look, false
 		var next time.Time
-		for again := false; !again && ctx.Err() == nil && k.Folder() == folder && (folder == "" || time.Since(read) < every); {
+		for again := false; !again && ctx.Err() == nil && k.Folder() == folder && tasksDir() == tasks && time.Since(read) < every; {
 			if !told && !time.Now().Before(next) {
 				err := k.Tell(ctx, r)
 				if told = err == nil; told {
@@ -212,26 +298,75 @@ func (k *Keeper) Run(ctx context.Context) {
 	}
 }
 
-func (k *Keeper) read(ctx context.Context, folder string) Report {
+// reading is the plan's usage of an account, read at at.
+type reading struct {
+	usage *agent.Usage
+	at    time.Time
+}
+
+// read is what this computer tells of its accounts, with the conversations' in folder. The plan's usage of an account
+// read less than every ago is not read again, as when only which account runs what changed.
+func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) Report {
 	st := &State{Folder: folder}
-	r := Report{State: st}
-	if folder == "" {
-		return r
-	}
+	tasks := tasksDir()
+	r := Report{State: st, Accounts: &Accounts{Tasks: Fold(tasks)}}
+	k.mu.Lock()
+	r.Accounts.Problem = k.problem
+	k.mu.Unlock()
 	dir, err := k.Dir()
-	if err == nil {
-		st.Chats, err = Identify(ctx, k.bin(), dir)
-	}
 	if err != nil {
 		st.Problem = err.Error()
-		return r
 	}
-	st.Tasks, _ = Identify(ctx, k.bin(), "")
-	if st.Chats.SignedIn {
-		r.ChatsUsage = k.usage(ctx, dir)
+	extra := []string{tasks}
+	if dir != "" {
+		extra = append(extra, dir)
 	}
-	if st.Tasks.SignedIn {
-		r.TasksUsage = k.usage(ctx, "")
+	if k.Extra != nil {
+		extra = append(extra, k.Extra()...)
+	}
+	k.mu.Lock()
+	k.recall()
+	extra = append(extra, k.added...)
+	k.mu.Unlock()
+	named := map[string]bool{}
+	for _, f := range extra {
+		if d, err := Dir(f); err == nil && f != "" {
+			named[d] = true
+		}
+	}
+	for _, d := range Discover(extra...) {
+		a := Known{Folder: Fold(d)}
+		id, err := Identify(ctx, k.bin(), d)
+		a.Identity = id
+		if err != nil {
+			a.Problem = err.Error()
+		}
+		if id.SignedIn {
+			key := d + "\n" + id.Email
+			if was, ok := k.readings[key]; ok && was.usage != nil && time.Since(was.at) < every {
+				a.Usage = was.usage
+			} else if a.Usage = k.usage(ctx, d); a.Usage != nil {
+				if k.readings == nil {
+					k.readings = map[string]reading{}
+				}
+				k.readings[key] = reading{a.Usage, time.Now()}
+			}
+		}
+		if d == tasks {
+			st.Tasks, r.TasksUsage = id, a.Usage
+		}
+		if d == dir && folder != "" {
+			st.Chats, r.ChatsUsage = id, a.Usage
+			if err != nil {
+				st.Problem = err.Error()
+			}
+		}
+		if id.SignedIn || named[d] {
+			r.Accounts.Known = append(r.Accounts.Known, a)
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
 	return r
 }
@@ -269,16 +404,19 @@ func (k *Keeper) Do(ctx context.Context, o Order) {
 	k.mu.Unlock()
 	switch o.Do {
 	case "start":
-		k.start(ctx, o.Folder, signing)
+		k.start(ctx, o, signing)
 	case "code":
-		folder := orDefault(o.Folder)
+		folder := o.Folder
+		if o.For != AddAccount {
+			folder = orDefault(folder)
+		}
 		if signing == nil {
-			k.tell(ctx, Login{Stage: Failed, Folder: folder, Error: "signing in is no longer under way here: start again"})
+			k.tell(ctx, Login{Stage: Failed, For: o.For, Folder: folder, Error: "signing in is no longer under way here: start again"})
 			return
 		}
-		k.tell(ctx, Login{Stage: Checking, Folder: folder})
+		k.tell(ctx, Login{Stage: Checking, For: o.For, Folder: folder})
 		if err := signing.give(o.Code); err != nil {
-			k.tell(ctx, Login{Stage: Failed, Folder: folder, Error: err.Error()})
+			k.tell(ctx, Login{Stage: Failed, For: o.For, Folder: folder, Error: err.Error()})
 		}
 	case "cancel":
 		k.mu.Lock()
@@ -297,8 +435,14 @@ func orDefault(folder string) string {
 	return folder
 }
 
-func (k *Keeper) start(ctx context.Context, folder string, before *signIn) {
-	folder = orDefault(folder)
+func (k *Keeper) start(ctx context.Context, o Order, before *signIn) {
+	folder := o.Folder
+	switch {
+	case o.For != AddAccount:
+		folder = orDefault(folder)
+	case folder == "":
+		folder = FreeFolder()
+	}
 	if before != nil {
 		before.cancel()
 	}
@@ -307,10 +451,14 @@ func (k *Keeper) start(ctx context.Context, folder string, before *signIn) {
 	turn, ended := k.turn, false
 	k.signing = nil
 	k.mu.Unlock()
-	fail := func(err error) { k.tell(ctx, Login{Stage: Failed, Folder: folder, Error: err.Error()}) }
+	fail := func(err error) { k.tell(ctx, Login{Stage: Failed, For: o.For, Folder: folder, Error: err.Error()}) }
 	dir, err := Dir(folder)
 	if err != nil {
 		fail(err)
+		return
+	}
+	if dir == tasksDir() && o.For == AddAccount {
+		fail(errors.New(folder + " holds the account the tasks use here: sign in to another folder"))
 		return
 	}
 	if dir == tasksDir() {
@@ -318,6 +466,7 @@ func (k *Keeper) start(ctx context.Context, folder string, before *signIn) {
 		return
 	}
 	s, err := startSignIn(ctx, k.bin(), dir, folder, func(l Login) {
+		l.For = o.For
 		k.mu.Lock()
 		old := k.turn != turn
 		if !old && (l.Stage == Done || l.Stage == Failed) {
@@ -329,6 +478,9 @@ func (k *Keeper) start(ctx context.Context, folder string, before *signIn) {
 		}
 		if l.Stage == Done && k.SignedIn != nil {
 			k.SignedIn(ctx, dir)
+		}
+		if l.Stage == Done && o.For == AddAccount {
+			k.add(folder)
 		}
 		k.tell(ctx, l)
 		if l.Stage == Done {
@@ -345,6 +497,24 @@ func (k *Keeper) start(ctx context.Context, folder string, before *signIn) {
 		k.signing = s
 	}
 	k.mu.Unlock()
+}
+
+// add has the account just signed in to in folder be one of those this computer knows, from now on.
+func (k *Keeper) add(folder string) {
+	k.mu.Lock()
+	k.recall()
+	var err error
+	if !slices.Contains(k.added, folder) {
+		k.added = append(k.added, folder)
+		if k.Kept != "" {
+			err = k.keep()
+			k.stored = true
+		}
+	}
+	k.mu.Unlock()
+	if err != nil {
+		k.say("keeping the Claude account just signed in to: " + err.Error())
+	}
 }
 
 func (k *Keeper) tell(ctx context.Context, l Login) {

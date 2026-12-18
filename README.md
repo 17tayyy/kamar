@@ -499,6 +499,17 @@ its name; only that of the tasks holds the queue. A conversation open when the a
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With
 no folder, everything runs with the one account.
 
+In the new interface, Settings, Computers lists the Claude accounts each computer and kamar's server
+have signed in to (`~/.claude` and each `~/.claude-*` folder with Claude Code's login), with how much
+of each plan is used and when it starts over. One click sends a computer's tasks to another of its
+accounts and another click its conversations, with no restart: a task's round in flight ends with the
+account it started with, and its next step runs with the new one, in the same session. "The one with
+the most room" has kamar move them on its own to the account with the most room left in its plan, and,
+on a tie, to the one that starts over first; "Sign in to another account" signs in there in a folder of
+its own, which nothing uses until you choose it. The MCP tool `set_account` does the same, and for the
+server so does `claude_config` in `kamar.yaml` (a folder, or `auto`). Each computer starts no new task
+while the plan of the account its tasks spend is at the limit, whatever the plans of the others.
+
 While a task runs, wherever it runs, its Changes tab shows what its worktree changes over its
 base, new files included, and updates itself: the computer looks every `live_changes.every`
 (5s) and sends it only when it changed, with at most `live_changes.max_mb` (2) MB of diffs,

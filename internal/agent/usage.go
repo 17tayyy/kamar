@@ -46,6 +46,7 @@ func (r Runner) AskUsage(ctx context.Context, dir string) (Usage, Result, error)
 		return Usage{}, res, err
 	}
 	if u, ok := parseUsage(res.Text, time.Now()); ok {
+		u.Folder = res.folder
 		return u, res, nil
 	}
 	if res.Usage.Status != "" {

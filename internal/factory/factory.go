@@ -22,6 +22,7 @@ import (
 
 	"github.com/17tayyy/wong/memory/hook"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -1559,6 +1560,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		}
 	}
 	budget(actx)
+	moved := f.carry(runner, s.Resume)
 	res, err := runner.Run(actx, s)
 	cancel()
 	// A run the plan's limit stopped is no failure: the task waits for the plan and the same run goes on in its session.
@@ -1571,7 +1573,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		t.planWait.limited(res, until)
 		line, _ := json.Marshal(map[string]any{"type": "kamar_plan", "until": until.UTC(), "at": time.Now().UTC()})
 		out.Write(append(line, '\n'))
-		if werr := f.waitPlan(ctx, until); werr != nil {
+		if werr := f.waitPlan(ctx, until, moved); werr != nil {
 			return res, path, werr
 		}
 		t.planWait.freed()
@@ -1581,6 +1583,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		prior := res
 		actx, cancel = context.WithTimeout(ctx, limit)
 		budget(actx)
+		moved = f.carry(runner, s.Resume)
 		res, err = runner.Run(actx, s)
 		cancel()
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
@@ -1677,8 +1680,9 @@ type planHook struct {
 	freed   func()
 }
 
-// waitPlan waits until the plan frees, at until by the wall clock, or until ctx ends.
-func (f Factory) waitPlan(ctx context.Context, until time.Time) error {
+// waitPlan waits until the plan frees, at until by the wall clock, until the tasks run with another account, as moved
+// says, or until ctx ends.
+func (f Factory) waitPlan(ctx context.Context, until time.Time, moved <-chan struct{}) error {
 	if f.WaitPlan != nil {
 		return f.WaitPlan(ctx, until)
 	}
@@ -1688,12 +1692,27 @@ func (f Factory) waitPlan(ctx context.Context, until time.Time) error {
 		timer := time.NewTimer(d)
 		select {
 		case <-timer.C:
+		case <-moved:
+			timer.Stop()
+			return nil
 		case <-ctx.Done():
 			timer.Stop()
 			return context.Cause(ctx)
 		}
 	}
 	return nil
+}
+
+// carry readies a run of the tasks' account: the session it goes on in, when it does, is brought to the folder of the
+// account the tasks run with now, which may be another than its run before had. It returns what closes once the tasks
+// run with another account.
+func (f Factory) carry(r agent.Runner, session string) <-chan struct{} {
+	moved := account.TasksMoved()
+	if r.ConfigDir == "" && f.Data != "" {
+		// One that cannot come says so as Claude Code fails to find it.
+		_ = account.CarrySession(f.Data, "", session)
+	}
+	return moved
 }
 
 // commitLeftovers commits what the agent left uncommitted, and reports whether there was anything.

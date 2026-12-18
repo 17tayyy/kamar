@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Device, Place, RepoSetting } from "~/data/work";
+import type { Accounts, Device, Place, RepoSetting } from "~/data/work";
 
 // kamar, as the settings see it, and what the pages sent it. refuses says which changes it does not take.
 let repos: RepoSetting[];
@@ -12,6 +12,7 @@ let paired: boolean;
 let problem: string | undefined;
 let places: Place[];
 let devices: Device[];
+let accounts: Accounts | undefined;
 let root: Root;
 let pages: typeof import("./SettingsPage") & typeof import("./PairPage") & typeof import("~/components/Toast");
 
@@ -72,6 +73,7 @@ function answer(path: string, body?: any): unknown {
         running: 1,
         waiting: 0,
         chats: { folder: "~/.claude-chats", signed_in: true, email: "chats@example.com", takes: true },
+        accounts,
       },
       { name: "laptop", slots: 1, online: true, worker: true, running: 0, waiting: 0, chats: { signed_in: false, takes: true } },
     ];
@@ -83,6 +85,11 @@ function answer(path: string, body?: any): unknown {
   const gone = /^\/devices\/(\w+)\/remove$/.exec(page);
   if (gone) return (devices = devices.filter((d) => d.id !== gone[1])) && {};
   if (page === "/machines/server") return { memory: {} };
+  if (page === "/machines/accounts" && accounts) {
+    if (body.tasks !== undefined) accounts = { ...accounts, tasks: body.tasks, next: body.tasks === "auto" ? "~/.claude" : body.tasks };
+    if (body.chats !== undefined) accounts = { ...accounts, chats: body.chats };
+    return accounts;
+  }
   if (page === "/machines/join") return { command: "curl -fsS https://kamar.example/join | sh" };
   if (page === "/pair") return { id: "p1", code: "ABCD-EFGH", approve: "kamar pair ABCD-EFGH", expires: new Date(Date.now() + 60_000).toISOString() };
   if (page === "/pair/p1") return { state: paired ? "paired" : "waiting" };
@@ -106,6 +113,7 @@ beforeEach(async () => {
     { name: "server", repos: null, names: null, any: false },
   ];
   const at = "2030-03-04T09:00:00Z";
+  accounts = undefined;
   devices = [
     { id: "d1", name: "Chrome · Linux", paired: at, seen: at, this: true, notified: false },
     { id: "d2", name: "iPhone", paired: at, seen: at, this: false, notified: true },
@@ -221,6 +229,45 @@ test("the Claude account of the chats has its place among the computers, with a 
     ["Chats: with the Claude account of chats@example.com~/.claude-chatsChange account", "/settings/computers"],
     ["Chats: with the Claude account of its tasksConnect an account for the chats", "/settings/computers"],
   ]);
+});
+
+test("a computer lists its Claude accounts, and a click sends its tasks or its chats to another", async () => {
+  const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const usage = (five: number, week: number) => ({ five_hour_used_percent: five, week_used_percent: week, week_resets: later(2), as_of: later(0), week_pause_percent: 90 });
+  accounts = {
+    in_use: "~/.claude-work",
+    takes: true,
+    known: [
+      { folder: "~/.claude-work", signed_in: true, email: "work@example.com", plan: "max", usage: usage(40, 95) },
+      { folder: "~/.claude", signed_in: true, email: "me@example.com", usage: usage(5, 20) },
+    ],
+  };
+  await show(<pages.SettingsPage page="computers" />);
+  const row = (folder: string) => document.querySelector(`[data-accounts="desk"] [data-account="${folder}"]`)!;
+  const chips = (folder: string) => [...row(folder).querySelectorAll("span.rounded-md")].map((c) => c.textContent);
+  const click = async (folder: string, name: string) => {
+    await act(async () => [...row(folder).querySelectorAll("button")].find((b) => b.textContent === name)!.click());
+    await wait(200);
+  };
+  // The laptop, whose kamar tells no accounts yet, still says the one of its chats.
+  expect(document.querySelectorAll("[data-chat-account]")).toHaveLength(1);
+  expect([chips("~/.claude-work"), chips("~/.claude")]).toEqual([["Tasks", "Chats"], []]);
+  expect(row("~/.claude").querySelectorAll('[role="meter"]')).toHaveLength(2);
+  expect(row("~/.claude").textContent).toContain("starts over in 2 days");
+
+  await click("~/.claude", "Use for the tasks");
+  expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", tasks: "~/.claude" }]);
+  expect(says()).toContain("The tasks go with me@example.com from their next step");
+  expect([chips("~/.claude-work"), chips("~/.claude")]).toEqual([[], ["Tasks", "Chats"]]);
+
+  await click("~/.claude-work", "Use for the chats");
+  expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", chats: "~/.claude-work" }]);
+  expect([chips("~/.claude-work"), chips("~/.claude")]).toEqual([["Chats"], ["Tasks"]]);
+
+  await act(async () => field("The one with the most room").click());
+  await wait(200);
+  expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", tasks: "auto" }]);
+  expect(field("The one with the most room").getAttribute("aria-checked")).toBe("true");
 });
 
 test("another computer connects with the command kamar gives for its name", async () => {
