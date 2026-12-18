@@ -24,7 +24,7 @@ export function ChatPages({ chat }: { chat: string }) {
     );
   }
   return (
-    <aside className="flex w-[46%] min-w-96 shrink-0 flex-col border-l max-lg:hidden" data-slot="chat-pages">
+    <aside className="flex w-[44%] min-w-80 max-w-3xl shrink-0 flex-col border-l max-lg:hidden" data-slot="chat-pages">
       <PageView id={open.id} key={open.id} onClose={() => setClosed(key)} />
     </aside>
   );

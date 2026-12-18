@@ -67,7 +67,9 @@ function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; rep
   if (chat && isStart(chat)) return <NewChat id={chat} key={chat} repos={repos} />;
   return chat ? (
     <div className="relative flex min-h-0 min-w-0 flex-1">
-      <ChatPage chats={chats} id={chat} />
+      <div className="flex min-w-0 flex-1">
+        <ChatPage chats={chats} id={chat} />
+      </div>
       <ChatPages chat={chat} key={chat} />
     </div>
   ) : (

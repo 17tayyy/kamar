@@ -28,8 +28,6 @@ interface Whole {
   comments: Comment[];
 }
 
-const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-
 // PageView is a page an agent published, in a sandboxed frame of its own, with its versions and the user's comments.
 export function PageView({ id, onClose, whole }: { id: string; onClose?: () => void; whole?: boolean }) {
   const loaded = useData<Whole>(`/pages/${id}`);
@@ -95,7 +93,7 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
         key={shown.frame}
         referrerPolicy="no-referrer"
         sandbox="allow-scripts allow-popups allow-modals"
-        src={base + shown.frame}
+        src={shown.frame}
         title={w.page.title}
       />
       <section className="max-h-72 shrink-0 overflow-y-auto border-t px-4 py-3 text-sm">
