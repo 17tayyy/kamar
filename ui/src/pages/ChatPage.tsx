@@ -9,7 +9,7 @@ import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DropArea } from "~/components/chat/DropArea";
-import { ModelPicker } from "~/components/chat/ModelPicker";
+import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
 import { StateDot, stateText } from "~/components/ChatList";
@@ -76,6 +76,7 @@ function useBottom() {
 function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const { chat: live, thread, running, read, off } = useChat(id);
   const chat: OpenChat = live || listed;
+  const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
   const [failed, setFailed] = useState("");
@@ -200,10 +201,17 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
             history={history}
             onSend={send}
             onStop={() => void ask("interrupt")}
-            placeholder={t(running ? "chat.placeholderRunning" : "chat.placeholder")}
+            placeholder={running ? t("chat.placeholderRunning") : agent ? t("chat.placeholderAgent", { agent }) : t("chat.placeholder")}
             ref={composer}
             running={running}
-            tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
+            tools={
+              agent ? (
+                // Another agent goes on with the model its session started with: kamar cannot change it yet.
+                <span className="px-2 text-muted-foreground text-xs">{chat.model || agent}</span>
+              ) : (
+                <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+              )
+            }
           />
         )}
       </div>

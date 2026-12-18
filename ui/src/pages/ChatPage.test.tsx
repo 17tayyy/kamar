@@ -150,6 +150,16 @@ test("the thread shows what the user said and what Claude thought, did and wrote
   expect(box.querySelector('[data-slot="cost"]')?.textContent).toBe("$0.25 · " + t("chat.tokens", { n: "2k" }));
 });
 
+test("a conversation with another agent names it in the box, and has no picker of Claude's models", async () => {
+  await show("listed", list);
+  await say(state({ state: "idle", provider: "codex", model: "gpt-5-codex" }));
+  expect(box.querySelector("[data-placeholder]")?.getAttribute("data-placeholder") || box.innerHTML).toContain(t("chat.placeholderAgent", { agent: "Codex" }));
+  expect([...box.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === t("model.choose"))).toBe(false);
+  expect(box.textContent).toContain("gpt-5-codex");
+  await say(state({ state: "idle", provider: "claude", model: "opus" }));
+  expect(button(t("model.choose"))).toBeDefined();
+});
+
 test("what a subagent in the background did shows its result after its turn", async () => {
   await show("listed", list);
   await say(

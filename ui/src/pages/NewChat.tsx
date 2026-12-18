@@ -95,7 +95,7 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
           history={[]}
           onSend={begin}
           own={id ? undefined : own}
-          placeholder={t("chat.placeholder")}
+          placeholder={choice.provider ? t("chat.placeholderAgent", { agent: providers[choice.provider] }) : t("chat.placeholder")}
           ref={composer}
           tools={
             <>
