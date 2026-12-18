@@ -235,13 +235,22 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		log.Printf("deciding alone on %s#%d: %v", repo, number, err)
 		return
 	}
-	for _, q := range s.questionsOf(ctx, p, answers[fmt.Sprintf("%s#%d", p.Repo, number)], s.publicFor(ctx)(p.Repo)).Questions {
-		if q.Answer != nil || q.Ask.Recommended == watch.OptionTalk {
+	mine := answers[fmt.Sprintf("%s#%d", p.Repo, number)]
+	// kamar has a task go on with another round once per pull request: a decision that comes back, or another, waits
+	// for the user, so that no round follows another with nobody to stop them.
+	rounds := false
+	for _, a := range mine {
+		rounds = rounds || a.Task != ""
+	}
+	for _, q := range s.questionsOf(ctx, p, mine, s.publicFor(ctx)(p.Repo)).Questions {
+		if q.Answer != nil || q.Ask.Recommended == watch.OptionTalk || q.Ask.Recommended == watch.OptionChange && p.TaskID != "" && rounds {
 			continue
 		}
-		if _, err := s.answerPull(ctx, p.Repo, number, q.ID, q.Ask.Recommended, "", true); err != nil {
+		a, err := s.answerPull(ctx, p.Repo, number, q.ID, q.Ask.Recommended, "", true)
+		if err != nil {
 			log.Printf("deciding alone %s of %s#%d: %v", q.ID, repo, number, err)
 		}
+		rounds = rounds || a.Task != ""
 	}
 }
 

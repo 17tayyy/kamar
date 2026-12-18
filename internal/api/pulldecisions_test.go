@@ -540,6 +540,23 @@ func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testi
 	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":2}`); code != http.StatusConflict {
 		t.Errorf("answering what the user answered = %d %s", code, body)
 	}
+
+	// A later brief that words the decision otherwise does not have kamar send the task to another round.
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	again, _ := json.Marshal(factory.Brief{SHA: "abc124", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is in capitals.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc124", again)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	if back, _ := k.s.Store.Get(task.ID); back.State != store.Done {
+		t.Errorf("a second round kamar sent alone: the task is %s, told %q", back.State, back.Reply)
+	}
+	var waiting []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
+		len(waiting[0].Questions) != 1 || waiting[0].Questions[0].Answer != nil {
+		t.Errorf("the decision that came back waits for the user = %s", body)
+	}
 }
 
 func TestKamarLeavesTheDraftOfSomeoneElsesPullRequestToTheUser(t *testing.T) {
