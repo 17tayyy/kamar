@@ -68,31 +68,52 @@ func ScanBranch(ctx context.Context, r *Report) error {
 		return err
 	}
 	scan := ScanPatch(diff)
-	scan.Secrets = mergeSecrets(scan.Secrets, commitSecrets(commits))
+	scan.Secrets = mergeSecrets(secretsIn(diff), commitSecrets(commits))
 	r.Scan = &scan
 	return nil
 }
 
+// secretAt is a credential a diff adds: where, as file:line (kind), and what tells it from another wherever its line
+// moves, its file, kind and line.
+type secretAt struct{ where, key string }
+
+// secretsIn are the credentials the added lines of a diff of no context have, by gitleaks' rules.
+func secretsIn(diff string) []secretAt {
+	var out []secretAt
+	for _, f := range parsePatch(diff) {
+		for _, found := range secrets.Scan([]byte(strings.Join(f.added, "\n"))) {
+			if found.Line >= 1 && found.Line <= len(f.numbers) {
+				out = append(out, secretAt{where: fmt.Sprintf("%s:%d (%s)", f.path, f.numbers[found.Line-1], found.Kind),
+					key: f.path + "\x00" + found.Kind + "\x00" + strings.TrimSpace(f.added[found.Line-1])})
+			}
+		}
+	}
+	return out
+}
+
 // commitSecrets are the credentials each commit of patches, as repo.Worktree.CommitPatches gives them, adds, by file,
 // line and commit.
-func commitSecrets(patches string) []string {
-	var found []string
+func commitSecrets(patches string) []secretAt {
+	var found []secretAt
 	for _, part := range strings.Split("\n"+patches, "\n"+repo.CommitMark)[1:] {
 		hash, diff, _ := strings.Cut(part, "\n")
-		for _, f := range ScanPatch(diff).Secrets {
-			found = append(found, f+" in commit "+strings.TrimSpace(hash))
+		for _, f := range secretsIn(diff) {
+			found = append(found, secretAt{where: f.where + " in commit " + strings.TrimSpace(hash), key: f.key})
 		}
 	}
 	return found
 }
 
-// mergeSecrets are the credentials each commit adds, and those of the whole diff that none of them shows at the same
-// file and line, once each.
-func mergeSecrets(whole, byCommit []string) []string {
-	found := slices.Clone(byCommit)
+// mergeSecrets are the credentials each commit adds, and those of the whole diff that none of them adds, in the same
+// file, of the same kind and on the same line wherever later commits moved it, once each.
+func mergeSecrets(whole, byCommit []secretAt) []string {
+	var found []string
+	for _, c := range byCommit {
+		found = append(found, c.where)
+	}
 	for _, w := range whole {
-		if !slices.ContainsFunc(byCommit, func(c string) bool { return strings.HasPrefix(c, w+" in commit ") }) {
-			found = append(found, w)
+		if !slices.ContainsFunc(byCommit, func(c secretAt) bool { return c.key == w.key }) {
+			found = append(found, w.where)
 		}
 	}
 	return found
@@ -169,6 +190,10 @@ const maxListed = 20
 // the files that declare dependencies; and the URLs it adds that none of its removed lines had.
 func ScanPatch(diff string) PatchScan {
 	var s PatchScan
+	// The list of secrets is not cut short: each is a reason not to push.
+	for _, f := range secretsIn(diff) {
+		s.Secrets = append(s.Secrets, f.where)
+	}
 	removedURLs := map[string]bool{}
 	files := parsePatch(diff)
 	for _, f := range files {
@@ -184,12 +209,6 @@ func ScanPatch(diff string) PatchScan {
 		}
 	}
 	for _, f := range files {
-		for _, found := range secrets.Scan([]byte(strings.Join(f.added, "\n"))) {
-			if found.Line >= 1 && found.Line <= len(f.numbers) {
-				// The list of secrets is not cut short: each is a reason not to push.
-				s.Secrets = append(s.Secrets, fmt.Sprintf("%s:%d (%s)", f.path, f.numbers[found.Line-1], found.Kind))
-			}
-		}
 		if isCI(f.path) {
 			add(&s.CI, f.path)
 		}

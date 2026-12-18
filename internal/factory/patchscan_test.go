@@ -209,9 +209,27 @@ func TestCheckPatchRefusesASecretAMergeBringsIn(t *testing.T) {
 }
 
 func TestEachSecretIsListedOnce(t *testing.T) {
-	got := mergeSecrets([]string{"a.go:3 (GitHub token)", "b.go:1 (Slack token)"}, []string{"a.go:3 (GitHub token) in commit abc1234"})
+	got := mergeSecrets([]secretAt{{"a.go:3 (GitHub token)", "a"}, {"b.go:1 (Slack token)", "b"}}, []secretAt{{"a.go:3 (GitHub token) in commit abc1234", "a"}})
 	if want := []string{"a.go:3 (GitHub token) in commit abc1234", "b.go:1 (Slack token)"}; !slices.Equal(got, want) {
 		t.Errorf("mergeSecrets = %q, want %q", got, want)
+	}
+
+	// A later commit that adds lines above it moves its line in the whole diff, and it is still listed once, by the
+	// commit that added it.
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "start")
+	git(t, dir, "checkout", "--quiet", "-b", "task")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add the config")
+	added := git(t, dir, "rev-parse", "--short", "HEAD")
+	writeFiles(t, dir, map[string]string{"config.go": "// Package config is the settings.\n\npackage config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
+	git(t, dir, "commit", "--quiet", "-am", "document the config")
+	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}}
+	var refused SecretInPatch
+	if err := CheckPatch(context.Background(), &r); !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token) in commit " + added}) {
+		t.Errorf("CheckPatch of a secret a later commit moved = %v", err)
 	}
 }
 
