@@ -1,5 +1,5 @@
 import { Bell, BellOff, ExternalLink, Hand, PanelRight } from "lucide-react";
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { viewPath, visualDoc, type Card } from "~/chat/cards";
 import { act } from "~/data/act";
 import { api, seldom, useData } from "~/data/api";
@@ -49,13 +49,20 @@ export const CardChat = createContext("");
 // Follow has the conversation hear of the task, as kamar tells it of those its agent queued, or stop.
 function Follow({ id }: { id: string }) {
   const chat = useContext(CardChat);
-  const { data, reload } = useData<{ tasks: string[] }>(chat ? `/chats/${encodeURIComponent(chat)}/follows` : null, seldom);
-  if (!chat || !data) return null;
-  const following = data.tasks.includes(id);
-  const flip = async () => {
-    await act(() => api(`/chats/${encodeURIComponent(chat)}/follow`, { task: id, follow: !following }), { says: t(following ? "card.unfollowed" : "card.followed") });
-    reload();
-  };
+  const { data } = useData<{ tasks: string[] }>(chat ? `/chats/${encodeURIComponent(chat)}/follows` : null, seldom);
+  // What kamar answered the user's click, ahead of the list, which is asked for again only now and then.
+  const [now, setNow] = useState<string[]>();
+  const tasks = now ?? data?.tasks;
+  if (!chat || !tasks) return null;
+  const following = tasks.includes(id);
+  const flip = () =>
+    act(
+      async () => {
+        const out = await api<{ tasks: string[] }>(`/chats/${encodeURIComponent(chat)}/follow`, { task: id, follow: !following });
+        setNow(out.tasks);
+      },
+      { says: t(following ? "card.unfollowed" : "card.followed") },
+    );
   return (
     <Button aria-pressed={following} data-action="follow" onClick={flip} size="sm" title={t(following ? "card.followingWhy" : "card.followWhy")} variant="ghost-muted">
       {following ? <Bell /> : <BellOff />}
