@@ -1,10 +1,12 @@
 import { useMemo } from "react";
 import { startsKey, store, stored, useStored } from "~/lib/stored";
 
-// Choice is where a conversation works and with which model and effort, as the user chose them for it.
+// Choice is where a conversation works, the agent it talks with, empty for Claude, and with which model and effort, as
+// the user chose them for it.
 export interface Choice {
   repo: string;
   worktree: boolean;
+  provider: string;
   model: string;
   effort: string;
 }

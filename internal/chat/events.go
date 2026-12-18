@@ -49,6 +49,11 @@ const (
 	NoticeWorktreeKept = "worktree_kept"
 	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
 	NoticeModelKept = "model_kept"
+	// NoticeModelRefused says an agent of the Agent Client Protocol did not take the model the conversation started with,
+	// and goes on with its own, with the model and why in Text.
+	NoticeModelRefused = "model_refused"
+	// NoticeNotResumed says the agent started a new session, as it could not go on with the one it had, with why in Text.
+	NoticeNotResumed = "not_resumed"
 )
 
 // Why a turn ended, as a turn_end's Stop says it: the stop reasons of the Agent Client Protocol, and StopFailed.
@@ -139,6 +144,8 @@ type Read struct {
 	Title string
 	// Commands are what the user can call with a slash, in the line that answers agent.CommandsLine.
 	Commands []Command
+	// Models are those an agent of the Agent Client Protocol offers, in the line of kamar's own that says them.
+	Models []AgentModel
 	// Answer is what Claude Code says to one of agent.ModelLines, or to agent.SettingsLine.
 	Answer *Answer
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
@@ -149,6 +156,12 @@ type Read struct {
 	Config *string
 	// Changes are what the turn, and the whole conversation, changed in its worktree, in the line the Host gives.
 	Changes *TurnChanges
+}
+
+// AgentModel is a model an agent of the Agent Client Protocol offers: its id, which a conversation names, and its name.
+type AgentModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 // Command is a command or a skill of Claude Code's the user calls with a slash: its name without it, what it does and
@@ -240,6 +253,19 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Events = append(r.Events, e)
 	}
 	switch head.Type {
+	case modelsLine:
+		var m struct {
+			Models []AgentModel `json:"models"`
+		}
+		_ = json.Unmarshal(line, &m)
+		r.Models = m.Models
+	case eventLine:
+		var e struct {
+			Event Event `json:"event"`
+		}
+		if json.Unmarshal(line, &e) == nil && e.Event.Kind != "" {
+			r.Events = append(r.Events, e.Event)
+		}
 	case worktreeLine:
 		_ = json.Unmarshal(head.Worktree, &r.Worktree)
 	case tidiedLine:

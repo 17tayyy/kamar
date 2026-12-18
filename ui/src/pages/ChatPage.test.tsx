@@ -150,6 +150,26 @@ test("the thread shows what the user said and what Claude thought, did and wrote
   expect(box.querySelector('[data-slot="cost"]')?.textContent).toBe("$0.25 · " + t("chat.tokens", { n: "2k" }));
 });
 
+test("a conversation with another agent names it in the box, and has no picker of Claude's models", async () => {
+  await show("listed", list);
+  await say(state({ state: "idle", provider: "codex", model: "gpt-5-codex" }));
+  expect(box.querySelector("[data-placeholder]")?.getAttribute("data-placeholder") || box.innerHTML).toContain(t("chat.placeholderAgent", { agent: "Codex" }));
+  expect([...box.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === t("model.choose"))).toBe(false);
+  expect(box.textContent).toContain("gpt-5-codex");
+  await say(
+    state({ state: "waiting", provider: "codex", model: "gpt-5-codex" }),
+    event({ kind: "user", text: "Make it" }),
+    event({ kind: "permission", request: "acp-1", tool: "touch made.txt", tool_kind: "execute", permission: { id: "acp-1", input: { command: ["touch", "made.txt"] } } }),
+  );
+  expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain(t("perm.asks", { agent: "Codex", tool: "touch made.txt" }));
+  expect(box.querySelector('[data-ask="permission"]')?.getAttribute("aria-label")).toBe(t("perm.title", { agent: "Codex" }));
+  expect(box.querySelector('[role="textbox"]')?.getAttribute("aria-label")).toBe(t("chat.box", { agent: "Codex" }));
+  expect(box.querySelector("article[data-turn]")?.getAttribute("aria-label")).toBe("Codex");
+  await say(state({ state: "idle", provider: "claude", model: "opus" }));
+  expect(button(t("model.choose"))).toBeDefined();
+  expect(box.querySelector('[role="textbox"]')?.getAttribute("aria-label")).toBe(t("chat.box", { agent: "Claude" }));
+});
+
 test("what a subagent in the background did shows its result after its turn", async () => {
   await show("listed", list);
   await say(
@@ -190,6 +210,7 @@ test("a permission and a question are answered from the thread", async () => {
     event({ kind: "permission", request: "p 1", tool: "Bash", tool_kind: "execute", permission: { id: "p 1", input, suggestions: [{}] } }),
   );
   expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain("touch made");
+  expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain(t("perm.asks", { agent: "Claude", tool: "Bash" }));
   await click(t("perm.always"));
   expect(told).toEqual([{ url: "/api/chats/listed/permissions/p%201", body: { decision: "allow_always" } }]);
   const questions = [{ question: "Which way?", options: [{ label: "Left (Recommended)" }, { label: "Right" }] }];
@@ -206,7 +227,7 @@ test("while Claude answers it can be stopped, and what waits in the queue taken 
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));
   expect(box.querySelector('[data-queued="7"]')?.textContent).toContain("And then the docs");
-  await click(t("queue.now"));
+  await click(t("queue.now", { agent: "Claude" }));
   await click(t("queue.remove"));
   await click(t("chat.stop"));
   expect(told.map((x) => x.url)).toEqual(["/api/chats/listed/queue/7/send", "/api/chats/listed/queue/7/remove", "/api/chats/listed/interrupt"]);

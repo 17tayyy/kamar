@@ -92,7 +92,7 @@ func (m Message) Line(dir string) ([]byte, error) {
 		if a.AsImage() {
 			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{"type": "base64", "media_type": a.Type,
 				"data": base64.StdEncoding.EncodeToString(a.Data)}})
-			what += "; also shown above as an image"
+			what += shownAsImage
 		}
 		listed = append(listed, fmt.Sprintf("- %s (%s)", path, what))
 	}
@@ -103,6 +103,9 @@ func (m Message) Line(dir string) ([]byte, error) {
 	text += "Files the user attached, saved where you can read them:\n" + strings.Join(listed, "\n")
 	return userLine(append(blocks, map[string]string{"type": "text", "text": text})), nil
 }
+
+// shownAsImage is what the list of the files says of one the user's line shows as an image too.
+const shownAsImage = "; also shown above as an image"
 
 func userLine(content []any) []byte {
 	line, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})

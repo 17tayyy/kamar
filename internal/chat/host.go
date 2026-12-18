@@ -34,6 +34,8 @@ type Spec struct {
 	// starts from, the default one when empty.
 	Worktree bool   `json:"worktree,omitempty"`
 	Base     string `json:"base,omitempty"`
+	// Provider is the agent it talks with: Claude Code when empty or claude, or one of ACPAgents.
+	Provider string `json:"provider,omitempty"`
 }
 
 // Why a conversation's Claude Code ended, besides failing.
@@ -89,7 +91,7 @@ func (h *Host) holdFolder(id string) func() {
 const leaveAfter = 2 * time.Second
 
 type running struct {
-	c    *agent.Conversation
+	c    session
 	idle time.Duration
 	// config is the folder of the account it runs with, as Account gave it, and moved says the conversations have
 	// another now: it stops as soon as it waits for the user, and goes on in its session with that one.
@@ -131,6 +133,9 @@ func (h *Host) Start(id string, spec Spec) error {
 	return h.run(id, spec, nil)
 }
 
+// claude says provider is Claude Code's, which the conversations run when they name none.
+func claude(provider string) bool { return provider == "" || provider == "claude" }
+
 // errClosedFirst is how run says the conversation was closed before it ran again.
 var errClosedFirst = errors.New("the conversation was closed")
 
@@ -146,13 +151,14 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 		return err
 	}
 	config := ""
-	if h.Account != nil {
+	// The account of the conversations is Claude Code's: another agent runs with its own login.
+	if h.Account != nil && claude(spec.Provider) {
 		if config, err = h.Account(); err != nil {
 			return err
 		}
-	}
-	if err := account.CarrySession(h.Data, config, spec.Resume); err != nil {
-		return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
+		if err := account.CarrySession(h.Data, config, spec.Resume); err != nil {
+			return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
+		}
 	}
 	r := &running{idle: spec.Idle, config: config, spec: spec, busy: was != nil, gone: make(chan struct{})}
 	if was != nil {
@@ -163,13 +169,19 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 		r.watch = &turnWatch{w: repo.Worktree{Dir: dir}, base: spec.Base, repo: sourceDir(h.Data, spec.Repo)}
 	}
 	ready := make(chan struct{})
-	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
-		AddDirs: []string{files}, ConfigDir: config},
-		func(line []byte) {
-			<-ready
-			h.saw(id, r, line)
-			h.say(id, line)
-		})
+	heard := func(line []byte) {
+		<-ready
+		h.saw(id, r, line)
+		h.say(id, line)
+	}
+	var c session
+	if claude(spec.Provider) {
+		c, err = agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
+			AddDirs: []string{files}, ConfigDir: config}, heard)
+	} else {
+		c, err = startACP(acpSpec{Provider: spec.Provider, Dir: dir, Model: spec.Model, Resume: spec.Resume, Permission: spec.Permission,
+			Data: h.Data, Chat: id, Env: h.Env}, heard)
+	}
 	if err != nil {
 		return err
 	}
@@ -199,7 +211,7 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 	h.convs[id] = r
 	h.arm(id, r)
 	h.mu.Unlock()
-	if line, err := json.Marshal(map[string]string{"type": accountLine, "claude_config": account.Named(config)}); err == nil {
+	if line, err := json.Marshal(map[string]string{"type": accountLine, "claude_config": account.Named(config)}); err == nil && claude(spec.Provider) {
 		h.say(id, line)
 	}
 	close(ready)
@@ -279,6 +291,10 @@ func (h *Host) saw(id string, r *running, line []byte) {
 		Request struct {
 			Subtype string `json:"subtype"`
 		} `json:"request"`
+		// Event is what a line of kamar's own carries of an agent of the Agent Client Protocol.
+		Event struct {
+			Kind string `json:"kind"`
+		} `json:"event"`
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return
@@ -286,7 +302,8 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	if head.Type != "stream_event" {
 		r.reads.Line(line)
 	}
-	if head.Type == "result" {
+	ends := head.Type == "result" || (head.Type == eventLine && head.Event.Kind == TurnEnd)
+	if ends {
 		h.say(id, r.watch.ends())
 	}
 	h.mu.Lock()
@@ -304,7 +321,7 @@ func (h *Host) saw(id string, r *running, line []byte) {
 			h.mu.Lock()
 		}
 		h.arm(id, r)
-	case head.Type == "result":
+	case ends:
 		r.busy, r.asking, r.left = false, false, r.reads.Background()
 		h.arm(id, r)
 	case head.Type == "control_request" && head.Request.Subtype == "can_use_tool":
@@ -349,7 +366,7 @@ func (h *Host) Moved(dir string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, r := range h.convs {
-		if !r.moved && (err != nil || r.config != now || dir != "" && r.config == dir) {
+		if !r.moved && claude(r.spec.Provider) && (err != nil || r.config != now || dir != "" && r.config == dir) {
 			r.moved = true
 			h.arm(id, r)
 		}

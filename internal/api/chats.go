@@ -384,6 +384,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	if len(r.Commands) > 0 {
 		s.keepCommands(id, r.Commands)
 	}
+	if len(r.Models) > 0 {
+		s.keepModels(id, r.Models)
+	}
 	if r.Answer != nil {
 		s.tookModel(id, *r.Answer)
 	}
@@ -584,7 +587,7 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 		return nil
 	}
 	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
-		Worktree: c.Worktree, Base: c.Base}
+		Worktree: c.Worktree, Base: c.Base, Provider: c.Provider}
 	if c.Machine == "" {
 		if err := s.serverRoom(); err != nil {
 			return err
@@ -884,8 +887,9 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if in.Provider != "" && in.Provider != store.DefaultProvider {
-		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s", in.Provider, store.DefaultProvider))
+	if _, acp := chat.ACPAgents[in.Provider]; in.Provider != "" && in.Provider != store.DefaultProvider && !acp {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s, or one of %s", in.Provider,
+			store.DefaultProvider, strings.Join(slices.Sorted(maps.Keys(chat.ACPAgents)), ", ")))
 		return
 	}
 	if err := s.checkFiles(in.Files); err != nil {
@@ -939,8 +943,14 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 			"error": fmt.Sprintf("%s cannot give a conversation a worktree like that: update kamar there", m.Name)})
 		return
 	}
+	if m.Device != "" && in.Provider != "" && in.Provider != store.DefaultProvider && !s.deviceTakes(m.Device, "acp") {
+		// A kamar worker from before would start Claude Code in its place.
+		reply(w, http.StatusConflict, map[string]string{"code": "old_worker",
+			"error": fmt.Sprintf("%s cannot talk with %s: update kamar there", m.Name, in.Provider)})
+		return
+	}
 	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80), Effort: effort,
-		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base})
+		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base, Provider: in.Provider})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -1450,9 +1460,51 @@ func (s *Server) keepCommands(id string, commands []chat.Command) {
 	}
 }
 
+// modelsFlag names the flag with the models an agent of the Agent Client Protocol last said it offers on a computer,
+// none for kamar's server: each has the agent's own version and account.
+func modelsFlag(machine, provider string) string { return "chat-models:" + machine + ":" + provider }
+
+// keepModels keeps the models the agent of the conversation id offers, for the apps to offer them before a conversation
+// with that agent starts.
+func (s *Server) keepModels(id string, models []chat.AgentModel) {
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(models)
+	if err != nil {
+		return
+	}
+	name := modelsFlag(c.Machine, c.Provider)
+	if was, _, err := s.Store.Flag(name); err == nil && was == string(data) {
+		return
+	}
+	if err := s.Store.SetFlag(name, string(data)); err != nil {
+		log.Printf("conversation %s: keeping its agent's models: %v", id, err)
+	}
+}
+
+// chatModels are the models the agent of provider last said it offers where a new conversation would start, or none
+// while it has said none there.
+func (s *Server) chatModels(w http.ResponseWriter, r *http.Request) {
+	provider := r.URL.Query().Get("provider")
+	if _, ok := chat.ACPAgents[provider]; !ok {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar knows the models of no provider %q", provider))
+		return
+	}
+	for _, machine := range s.chatPlaces() {
+		if said, _, err := s.Store.Flag(modelsFlag(machine, provider)); err == nil && said != "" {
+			reply(w, http.StatusOK, json.RawMessage(said))
+			return
+		}
+	}
+	reply(w, http.StatusOK, []chat.AgentModel{})
+}
+
 // chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or
 // else where a new one on the repository repo names would: those of no repository while it has said none in that one, and
-// none rather than another computer's, whose skills it may not have.
+// none rather than another computer's, whose skills it may not have. A conversation with another agent, or a new one
+// with the provider named, has none of them.
 func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 	var source string
 	var machines []string
@@ -1462,7 +1514,14 @@ func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 			chatFail(w, err)
 			return
 		}
+		if c.Provider != "" && c.Provider != store.DefaultProvider {
+			reply(w, http.StatusOK, []chat.Command{})
+			return
+		}
 		source, machines = c.Repo, []string{c.Machine}
+	} else if p := r.URL.Query().Get("provider"); p != "" && p != store.DefaultProvider {
+		reply(w, http.StatusOK, []chat.Command{})
+		return
 	} else {
 		var err error
 		if source, err = s.chatRepo(r.URL.Query().Get("repo")); err != nil {

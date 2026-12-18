@@ -6,7 +6,7 @@ import { addStart, changeStart, dropStart, useStarts, type Choice } from "~/chat
 import type { Sending } from "~/chat/types";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DropArea } from "~/components/chat/DropArea";
-import { ModelPicker } from "~/components/chat/ModelPicker";
+import { AgentModelPicker, ModelPicker, ProviderPicker, providers } from "~/components/chat/ModelPicker";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { Hint } from "~/components/ui/tooltip";
@@ -28,7 +28,8 @@ export function choiceOf(kept: string, repos: Repo[]): Choice {
   }
   const text = (v: unknown) => (typeof v === "string" ? v : "");
   const repo = repos.some((r) => r.source === was?.repo) ? text(was?.repo) : "";
-  return { repo, worktree: was?.worktree === true, model: text(was?.model), effort: text(was?.effort) };
+  const provider = text(was?.provider) in providers ? text(was?.provider) : "";
+  return { repo, worktree: was?.worktree === true, provider, model: text(was?.model), effort: text(was?.effort) };
 }
 
 const newDraft = "new";
@@ -50,7 +51,10 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
   useEffect(() => {
     if (failed && !seen) change(draft, { seen: true });
   }, [draft, failed, seen]);
-  const { data: commands } = useLive<Command[]>("/chats/commands?repo=" + encodeURIComponent(choice.repo), seldom);
+  const { data: commands } = useLive<Command[]>(
+    "/chats/commands?repo=" + encodeURIComponent(choice.repo) + (choice.provider ? "&provider=" + encodeURIComponent(choice.provider) : ""),
+    seldom,
+  );
   const always = !!choice.repo && !isFolder(choice.repo);
   const worktree = !!choice.repo && (always || choice.worktree);
 
@@ -60,7 +64,15 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
     return id;
   };
   const begin = async (text: string, files: Sending[], from: string) => {
-    const chat = await api<Chat>("/chats", { repo: choice.repo, worktree, model: choice.model, effort: choice.effort, text, files }).catch((e: Error) => {
+    const chat = await api<Chat>("/chats", {
+      repo: choice.repo,
+      worktree,
+      provider: choice.provider || undefined,
+      model: choice.model,
+      effort: choice.provider ? "" : choice.effort,
+      text,
+      files,
+    }).catch((e: Error) => {
       throw new Error(t("new.failed", { why: e.message }));
     });
     // The user may have gone elsewhere while it started, and finds it in the sidebar.
@@ -81,12 +93,13 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
         <h1 className="mb-5 text-center font-semibold text-xl">{t("new.title")}</h1>
         {start && !failed && <p className="pb-2 text-warning-foreground text-xs">{t("new.unknown")}</p>}
         <Composer
+          agent={providers[choice.provider] || undefined}
           commands={commands || []}
           draft={draft}
           history={[]}
           onSend={begin}
           own={id ? undefined : own}
-          placeholder={t("chat.placeholder")}
+          placeholder={choice.provider ? t("chat.placeholderAgent", { agent: providers[choice.provider] }) : t("chat.placeholder")}
           ref={composer}
           tools={
             <>
@@ -124,7 +137,12 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
                   </Button>
                 </Hint>
               )}
-              <ModelPicker effort={choice.effort} model={choice.model} onPick={choose} />
+              <ProviderPicker onPick={(provider) => choose({ provider, model: "" })} provider={choice.provider} />
+              {choice.provider ? (
+                <AgentModelPicker model={choice.model} onPick={(model) => choose({ model })} provider={choice.provider} />
+              ) : (
+                <ModelPicker effort={choice.effort} model={choice.model} onPick={choose} />
+              )}
             </>
           }
         />
