@@ -16,6 +16,21 @@ const asked = () => [
 ];
 
 describe("threadOf", () => {
+  test("a turn that changed files says which at its end, by the seq the panel asks its diffs with", () => {
+    const { rows } = threadOf([
+      event(0, { kind: "user", text: "Edit it" }),
+      event(1, { kind: "text", text: "Edited." }),
+      event(2, { kind: "files_changed", changes: { files: [{ path: "greet.sh", status: "modified", additions: 2, deletions: 1 }], more: 3 } }),
+      event(2, { kind: "turn_end", stop: "end_turn" }),
+      event(3, { kind: "user", text: "And now?" }),
+      event(4, { kind: "text", text: "Nothing to change." }),
+      event(4, { kind: "turn_end", stop: "end_turn" }),
+    ]);
+    const [first, second] = turns(rows);
+    expect(first).toMatchObject({ changed: { seq: seq - 4, files: [{ path: "greet.sh", additions: 2, deletions: 1 }], more: 3, unread: false } });
+    expect(second).not.toHaveProperty("changed");
+  });
+
   test("a turn has what Claude thought, did and wrote, and how long and how much it took", () => {
     const { rows, asks } = threadOf([
       ...asked(),
