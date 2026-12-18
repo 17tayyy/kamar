@@ -133,7 +133,7 @@ function Questions({ item }: { item: Extract<Item, { type: "tool" }> }) {
   );
 }
 
-const notices = ["ended", "restarted", "not_started", "lost", "interrupted", "no_files", "worktree_kept", "model_kept"] as const;
+const notices = ["ended", "restarted", "not_started", "lost", "interrupted", "no_files", "worktree_kept", "model_kept", "not_resumed"] as const;
 
 function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {
   const code = notices.find((n) => n === item.code);

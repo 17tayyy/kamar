@@ -9,12 +9,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
 )
 
 // TestFakeACPAgent is an agent of the Agent Client Protocol for the tests of Host, run as a process of its own.
 func TestFakeACPAgent(t *testing.T) {
 	if os.Getenv("KAMAR_FAKE_ACP") != "1" {
-		t.Skip("run by TestHostTalksWithAnACPAgent")
+		t.Skip("run by the tests of Host with an agent of the protocol")
 	}
 	in := bufio.NewScanner(os.Stdin)
 	send := func(m map[string]any) {
@@ -25,92 +27,249 @@ func TestFakeACPAgent(t *testing.T) {
 	update := func(u map[string]any) {
 		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "s1", "update": u}})
 	}
+	say := func(text string) {
+		update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}})
+	}
+	var prompt any
 	for in.Scan() {
 		var m struct {
-			ID     any            `json:"id"`
-			Method string         `json:"method"`
-			Params map[string]any `json:"params"`
+			ID     any             `json:"id"`
+			Method string          `json:"method"`
+			Params map[string]any  `json:"params"`
+			Result json.RawMessage `json:"result"`
 		}
 		_ = json.Unmarshal(in.Bytes(), &m)
 		switch m.Method {
 		case "initialize":
-			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1}})
+			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
+				"agentCapabilities": map[string]any{"loadSession": os.Getenv("KAMAR_FAKE_ACP_LOAD") == "1"}}})
 		case "session/new":
 			servers, _ := json.Marshal(m.Params["mcpServers"])
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": "s1",
 				"models": map[string]any{"currentModelId": "m1", "availableModels": []any{map[string]any{"modelId": "m1", "name": "M1"}}}}})
-			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "servers " + string(servers)}})
+			say("servers " + string(servers))
+		case "session/load":
+			say("what was said before")
+			send(map[string]any{"id": m.ID, "result": nil})
 		case "session/prompt":
-			prompt, _ := json.Marshal(m.Params["prompt"])
+			text, _ := json.Marshal(m.Params["prompt"])
+			if strings.Contains(string(text), "ASK") {
+				prompt = m.ID
+				update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "c2", "title": "touch made.txt", "kind": "execute", "status": "pending"})
+				send(map[string]any{"id": "p1", "method": "session/request_permission", "params": map[string]any{"sessionId": "s1",
+					"toolCall": map[string]any{"toolCallId": "c2", "title": "touch made.txt", "kind": "execute", "rawInput": map[string]any{"command": "touch made.txt"}},
+					"options": []any{
+						map[string]any{"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+						map[string]any{"optionId": "always", "name": "Always", "kind": "allow_always"},
+						map[string]any{"optionId": "no", "name": "Reject", "kind": "reject_once"},
+					}}})
+				continue
+			}
 			update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "kamar.list_tasks", "kind": "other", "status": "in_progress",
 				"rawInput": map[string]any{"server": "kamar", "tool": "list_tasks"}})
 			update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed",
 				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "no tasks"}}}})
-			update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "you said " + string(prompt)}})
+			say("you said " + string(text))
 			send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+		case "":
+			if m.ID == "p1" {
+				var r struct {
+					Outcome struct {
+						Outcome  string `json:"outcome"`
+						OptionID string `json:"optionId"`
+					} `json:"outcome"`
+				}
+				_ = json.Unmarshal(m.Result, &r)
+				update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "c2", "status": "completed"})
+				say("picked " + r.Outcome.Outcome + " " + r.Outcome.OptionID)
+				send(map[string]any{"id": prompt, "result": map[string]any{"stopReason": "end_turn"}})
+			}
 		}
 	}
 	os.Exit(0)
 }
 
-func TestHostTalksWithAnACPAgent(t *testing.T) {
+// fakeACP runs conversations of Host with TestFakeACPAgent, and keeps what they said.
+type fakeACP struct {
+	t     *testing.T
+	h     *Host
+	mu    sync.Mutex
+	rd    Reader
+	evs   []Event
+	lines [][]byte
+	reads []Read
+	ended chan string
+	seen  chan Event
+}
+
+func newFakeACP(t *testing.T, env ...string) *fakeACP {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	ACPAgents["fake"] = []string{os.Args[0], "-test.run=^TestFakeACPAgent$"}
 	t.Cleanup(func() { delete(ACPAgents, "fake") })
-	var mu sync.Mutex
-	var evs []Event
-	var rd Reader
-	starts, session, model := 0, "", ""
-	ended := make(chan struct{}, 1)
-	h := &Host{Data: t.TempDir(), Env: []string{"KAMAR_FAKE_ACP=1"}, OnLine: func(_ string, line []byte) {
-		mu.Lock()
-		defer mu.Unlock()
-		r := rd.Line(line)
-		if r.Starts {
-			starts++
-			session, model = r.SessionID, r.Model
-		}
+	f := &fakeACP{t: t, ended: make(chan string, 1), seen: make(chan Event, 64)}
+	f.h = &Host{Data: t.TempDir(), Env: append([]string{"KAMAR_FAKE_ACP=1"}, env...), OnLine: func(_ string, line []byte) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.lines = append(f.lines, line)
+		r := f.rd.Line(line)
+		f.reads = append(f.reads, r)
 		for _, e := range r.Events {
 			if e.Kind == Delta {
 				continue
 			}
-			evs = append(evs, e)
-			if e.Kind == TurnEnd {
-				ended <- struct{}{}
-			}
+			f.evs = append(f.evs, e)
+			f.seen <- e
 		}
-	}}
-	if err := h.Start("c1", Spec{Provider: "fake"}); err != nil {
+	}, OnEnd: func(_, why string, _ error) { f.ended <- why }}
+	return f
+}
+
+// wait waits for an event of the kind given.
+func (f *fakeACP) wait(kind string) Event {
+	f.t.Helper()
+	for {
+		select {
+		case e := <-f.seen:
+			if e.Kind == kind {
+				return e
+			}
+		case <-time.After(20 * time.Second):
+			f.t.Fatalf("no %s came", kind)
+		}
+	}
+}
+
+func (f *fakeACP) said() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var got []string
+	for _, e := range f.evs {
+		got = append(got, e.Kind+":"+e.ToolID+":"+e.Tool+":"+e.Code+":"+e.Text+":"+e.Stop)
+	}
+	return strings.Join(got, "\n")
+}
+
+func TestHostTalksWithAnACPAgentAndStopsOnceItIsQuiet(t *testing.T) {
+	f := newFakeACP(t)
+	if err := f.h.Start("c1", Spec{Provider: "fake", Idle: 300 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
-	defer h.Close("c1")
-	if err := h.Say("c1", Message{Text: "list my tasks"}); err != nil {
+	defer f.h.Close("c1")
+	if err := f.h.Say("c1", Message{Text: "list my tasks"}); err != nil {
 		t.Fatal(err)
+	}
+	f.wait(TurnEnd)
+	if f.h.InTurn("c1") {
+		t.Error("the conversation is still in its turn once it ended")
 	}
 	select {
-	case <-ended:
-	case <-time.After(20 * time.Second):
-		t.Fatal("the turn did not end")
+	case why := <-f.ended:
+		if why != EndIdle {
+			t.Errorf("it ended %s", why)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a quiet conversation did not stop")
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if starts != 1 || session != "s1" || model != "m1" {
-		t.Fatalf("starts %d, session %q, model %q", starts, session, model)
+	kamar, _ := json.Marshal([]any{map[string]any{"name": "kamar", "command": kamarBinary(), "args": []string{"mcp"}, "env": []any{}}})
+	want := strings.Join([]string{
+		"text::::servers " + string(kamar) + ":",
+		"tool_use:c1:mcp__kamar__list_tasks:::",
+		"tool_result:c1:::no tasks:",
+		`text::::you said [{"text":"list my tasks","type":"text"}]:`,
+		"turn_end:::::end_turn",
+	}, "\n")
+	if got := f.said(); got != want {
+		t.Fatalf("events =\n%s\nwant\n%s", got, want)
 	}
-	var got []string
-	for _, e := range evs {
-		got = append(got, e.Kind+":"+e.ToolID+":"+e.Tool+":"+e.Text+":"+e.Stop)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	starts := 0
+	for _, r := range f.reads {
+		if r.Starts {
+			starts++
+			if r.SessionID != "s1" || r.Model != "m1" {
+				t.Errorf("the turn started with session %q, model %q", r.SessionID, r.Model)
+			}
+		}
 	}
-	self, _ := os.Executable()
-	servers, _ := json.Marshal([]any{map[string]any{"name": "kamar", "command": self, "args": []string{"mcp"}, "env": []any{}}})
-	want := []string{
-		"text:::servers " + string(servers) + ":",
-		"tool_use:c1:mcp__kamar__list_tasks::",
-		"tool_result:c1::no tasks:",
-		`text:::you said [{"text":"list my tasks","type":"text"}]:`,
-		"turn_end::::end_turn",
+	if starts != 1 {
+		t.Errorf("%d turns started", starts)
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("events =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+}
+
+func TestTheUserAnswersWhatAnACPAgentAsks(t *testing.T) {
+	for decision, want := range map[string]string{agent.Allow: "picked selected yes", agent.AllowAlways: "picked selected always", agent.Deny: "picked selected no"} {
+		t.Run(decision, func(t *testing.T) {
+			f := newFakeACP(t)
+			if err := f.h.Start("c1", Spec{Provider: "fake", Idle: time.Minute}); err != nil {
+				t.Fatal(err)
+			}
+			defer f.h.Close("c1")
+			if err := f.h.Say("c1", Message{Text: "ASK to touch it"}); err != nil {
+				t.Fatal(err)
+			}
+			e := f.wait(Permission)
+			if e.Permission == nil || e.Permission.Tool != "touch made.txt" || string(e.Permission.Input) != `{"command":"touch made.txt"}` || e.Permission.ToolUseID != "c2" {
+				t.Fatalf("permission = %+v", e.Permission)
+			}
+			f.h.mu.Lock()
+			asking := f.h.convs["c1"].asking
+			f.h.mu.Unlock()
+			if !asking {
+				t.Error("the conversation does not say it waits for the user")
+			}
+			if err := f.h.Write("c1", agent.PermissionLine(*e.Permission, decision, "")); err != nil {
+				t.Fatal(err)
+			}
+			f.wait(TurnEnd)
+			if got := f.said(); !strings.Contains(got, "text::::"+want+":") {
+				t.Fatalf("events =\n%s", got)
+			}
+		})
+	}
+}
+
+func TestAnACPAgentGoesOnWithItsSessionOrSaysItCannot(t *testing.T) {
+	f := newFakeACP(t, "KAMAR_FAKE_ACP_LOAD=1")
+	if err := f.h.Start("c1", Spec{Provider: "fake", Resume: "s0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.h.Say("c1", Message{Text: "and now?"}); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(TurnEnd)
+	f.h.Close("c1")
+	got := f.said()
+	if strings.Contains(got, "what was said before") || strings.Contains(got, "servers ") || strings.Contains(got, NoticeNotResumed) {
+		t.Fatalf("going on with its session, it said\n%s", got)
+	}
+	f.mu.Lock()
+	for _, r := range f.reads {
+		if r.Starts && r.SessionID != "s0" {
+			t.Errorf("it went on in session %q", r.SessionID)
+		}
+	}
+	f.mu.Unlock()
+
+	g := newFakeACP(t)
+	if err := g.h.Start("c2", Spec{Provider: "fake", Resume: "s0"}); err != nil {
+		t.Fatal(err)
+	}
+	defer g.h.Close("c2")
+	n := g.wait(Notice)
+	if n.Code != NoticeNotResumed || n.Text == "" {
+		t.Fatalf("notice = %+v", n)
+	}
+}
+
+func TestAnACPAgentThatFailsSaysWhy(t *testing.T) {
+	ACPAgents["broken"] = []string{"sh", "-c", "echo no account here >&2; exit 3"}
+	t.Cleanup(func() { delete(ACPAgents, "broken") })
+	t.Setenv("HOME", t.TempDir())
+	h := &Host{Data: t.TempDir()}
+	err := h.Start("c1", Spec{Provider: "broken"})
+	if err == nil || !strings.Contains(err.Error(), "no account here") {
+		t.Fatalf("err = %v", err)
 	}
 }

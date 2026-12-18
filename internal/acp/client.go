@@ -311,12 +311,17 @@ func (c *Client) NewSession(ctx context.Context, cwd string, servers []MCPServer
 	return s, err
 }
 
-// LoadSession opens a session the agent had, which sends its history again as updates.
+// LoadSession opens a session the agent had, which sends its history again as updates: they reach Handlers.Update
+// before it returns.
 func (c *Client) LoadSession(ctx context.Context, id, cwd string, servers []MCPServer) error {
 	if servers == nil {
 		servers = []MCPServer{}
 	}
-	return c.Call(ctx, "session/load", map[string]any{"sessionId": id, "cwd": cwd, "mcpServers": servers}, nil)
+	if err := c.Call(ctx, "session/load", map[string]any{"sessionId": id, "cwd": cwd, "mcpServers": servers}, nil); err != nil {
+		return err
+	}
+	c.flush()
+	return nil
 }
 
 // SetModel picks the model of a session, by one of the ids it offered.

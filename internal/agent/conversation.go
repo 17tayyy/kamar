@@ -118,6 +118,9 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	return v, nil
 }
 
+// ChatEnv is what any agent of a conversation of the user's gets of kamar's environment, as chatEnv.
+func ChatEnv() []string { return chatEnv() }
+
 // chatEnv is what a conversation gets of kamar's environment: what ClaudeEnv keeps, and what the user's tools may need
 // besides, such as the shell and the SSH agent; never the variables of a Claude Code session that started kamar.
 func chatEnv() []string {

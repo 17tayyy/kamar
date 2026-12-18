@@ -133,7 +133,7 @@ func (h *Host) Start(id string, spec Spec) error {
 		c, err = agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
 			AddDirs: []string{files}}, heard)
 	} else {
-		c, err = startACP(spec.Provider, dir, spec.Model, h.Env, heard)
+		c, err = startACP(acpSpec{Provider: spec.Provider, Dir: dir, Model: spec.Model, Resume: spec.Resume, Permission: spec.Permission, Env: h.Env}, heard)
 	}
 	if err != nil {
 		return err
@@ -196,6 +196,10 @@ func (h *Host) saw(id string, r *running, line []byte) {
 		Request struct {
 			Subtype string `json:"subtype"`
 		} `json:"request"`
+		// Event is what a line of kamar's own carries of an agent of the Agent Client Protocol.
+		Event struct {
+			Kind string `json:"kind"`
+		} `json:"event"`
 	}
 	if json.Unmarshal(line, &head) != nil {
 		return
@@ -203,7 +207,8 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	if r.watch != nil && head.Type != "stream_event" {
 		r.reads.Line(line)
 	}
-	if head.Type == "result" {
+	ends := head.Type == "result" || (head.Type == eventLine && head.Event.Kind == TurnEnd)
+	if ends {
 		h.say(id, r.watch.ends())
 	}
 	h.mu.Lock()
@@ -218,7 +223,7 @@ func (h *Host) saw(id string, r *running, line []byte) {
 			h.mu.Lock()
 		}
 		h.arm(id, r)
-	case head.Type == "result":
+	case ends:
 		r.busy, r.asking, r.left = false, false, r.reads.Background()
 		h.arm(id, r)
 	case head.Type == "control_request" && head.Request.Subtype == "can_use_tool":

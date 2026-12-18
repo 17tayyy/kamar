@@ -49,6 +49,8 @@ const (
 	NoticeWorktreeKept = "worktree_kept"
 	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
 	NoticeModelKept = "model_kept"
+	// NoticeNotResumed says the agent started a new session, as it could not go on with the one it had, with why in Text.
+	NoticeNotResumed = "not_resumed"
 )
 
 // Why a turn ended, as a turn_end's Stop says it: the stop reasons of the Agent Client Protocol, and StopFailed.
