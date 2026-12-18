@@ -8,7 +8,7 @@ name: release
 # tag it is given, at the commit of main it runs on, to try this workflow without pushing a tag; it runs on main only,
 # the one branch install.sh takes a signature from.
 #
-# The server's own updates do not come from here: they keep taking the artifacts of ci.yml's build on main.
+# The server's own updates do not come from here: they take the prereleases build-<version> of ci.yml's build on main.
 
 on:
   push:
