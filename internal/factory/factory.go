@@ -255,8 +255,8 @@ type Round struct {
 	// Cut says the round was cut short before it ended, as when the kamar running it stopped; its agent goes on in
 	// its session.
 	Cut bool `json:",omitempty"`
-	// Minors says the round was the agent's one turn at the minor findings of a review that approved the change, and
-	// Left is what of them the agent says it leaves unfixed as of this round, each with why.
+	// Minors says the round was one of the agent's turns at the minor findings of a review that approved the change,
+	// and Left is what of them the agent says it leaves unfixed as of this round, each with why.
 	Minors bool     `json:",omitempty"`
 	Left   []string `json:",omitempty"`
 	// Proofs is the agent's evidence map, each point of when the task is done with the files of the round's evidence
@@ -408,30 +408,51 @@ func (r Report) Last() Round {
 }
 
 // Verified is what the agent says it ran to try the change end to end and what it saw, as of the task's last round.
-// When that round is the one at the minor findings, which does not try the change again, it is what the agent said in
-// the round the reviewer approved, and minors is what it says of the round at the minor findings, when it says
-// something else.
+// When that round is one at the minor findings, which do not try the change again, it is what the agent said in the
+// round the reviewer approved, and minors is what it says of the rounds at the minor findings since, when it says
+// something else, a line for each.
 func (r Report) Verified() (verified, minors string) {
-	last, n := r.Last(), len(r.Rounds)
-	if !last.Minors || n < 2 || r.Rounds[n-2].Verified == "" {
-		return last.Verified, ""
+	i := r.approvedRound()
+	if i < 0 || r.Rounds[i].Verified == "" {
+		return r.Last().Verified, ""
 	}
-	verified = r.Rounds[n-2].Verified
-	if last.Verified != verified {
-		minors = last.Verified
+	verified = r.Rounds[i].Verified
+	var said []string
+	for _, rd := range r.Rounds[i+1:] {
+		if rd.Verified != "" && rd.Verified != verified && !slices.Contains(said, rd.Verified) {
+			said = append(said, rd.Verified)
+		}
 	}
-	return verified, minors
+	return verified, strings.Join(said, "\n")
 }
 
 // Proven is the round whose evidence map stands for the change as of the task's last round: that round, or, when it is
-// the one at the minor findings, which neither gives a map nor has one checked, the round the reviewer approved.
+// one at the minor findings, which neither give a map nor have one checked, the round the reviewer approved.
 func (r Report) Proven() Round {
-	last, n := r.Last(), len(r.Rounds)
-	if last.Minors && n >= 2 {
-		return r.Rounds[n-2]
+	if i := r.approvedRound(); i >= 0 {
+		return r.Rounds[i]
 	}
-	return last
+	return r.Last()
 }
+
+// approvedRound is the index of the round the reviewer approved when the task's last rounds are at its minor findings:
+// the last round before them; -1 when the last round is not at them, or no round is before them.
+func (r Report) approvedRound() int {
+	n := len(r.Rounds)
+	if n == 0 || !r.Rounds[n-1].Minors {
+		return -1
+	}
+	for i := n - 2; i >= 0; i-- {
+		if !r.Rounds[i].Minors {
+			return i
+		}
+	}
+	return -1
+}
+
+// MinorRounds is the most rounds at the minor findings of an approved change a task has in a run, outside its limit:
+// the reviewer reads each, and what it still finds goes back to the agent while the round before changed something.
+const MinorRounds = 3
 
 // minorsStand tells the agent at the minor findings of an approved change that the trial, the evidence and the maps
 // of the change the reviewer approved stand.
@@ -502,8 +523,9 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 // Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
 // uncommitted, the gates judge the branch, and a reviewer reads it. When a gate fails or the reviewer asks for
 // changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. When the
-// reviewer approves with minor findings, the agent has one more round, once per task and outside the limit, to fix
-// them or say why not. When the agent asks the user something, the task stops there and waits for the answer, which
+// reviewer approves with minor findings, the agent has a round outside the limit to fix them or say why not, which
+// the reviewer reads too: what it still finds goes back again, up to MinorRounds in a run, unless the round at them
+// changed nothing. When the agent asks the user something, the task stops there and waits for the answer, which
 // goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
@@ -555,9 +577,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	var again string
 	// movedNote is what the agent of a task that goes on on another computer is told besides the task.
 	var movedNote string
-	// extra counts the rounds outside the limit: the one at the minor findings of an approved change, which minors
-	// says comes next and minorsHad that the task already had, and the one that fixes what it broke or left undone.
-	extra, minors, minorsHad := 0, false, false
+	// extra counts the rounds outside the limit: those at the minor findings of an approved change, which minors says
+	// comes next, minorsRun counts in this run and minorsHad says the task had, in it or before, and the one that fixes
+	// what one of them broke or left undone.
+	extra, minors, minorsHad, minorsRun := 0, false, false, 0
 	// closingRetried says the agent of an error's investigation was sent back once to write anew the decision its report
 	// ends with, which kamar could not read: a second one it cannot read gives way to kamar's own.
 	closingRetried := false
@@ -864,8 +887,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			said = append(said, again)
 			heardMu.Unlock()
 		}
-		if minorsHad && !round.Minors {
-			prompt += minorsReminder(minorFindings(r.Rounds))
+		if earlier := minorFindings(r.Rounds); len(earlier) > 0 {
+			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
+			prompt += minorsReminder(earlier)
 		}
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
@@ -928,7 +952,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			return r, err
 		}
+		// changed says the round's agent changed the branch, as a round at the minor findings that left them all may not.
+		changed := false
 		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" && ended != started {
+			changed = true
 			round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
 		}
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
@@ -1153,8 +1180,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		} else {
 			var approved string
 			if round.Minors {
-				// The round before is the one whose review approved the change.
-				approved = r.Last().Verified
+				// How the agent tried the change the reviewer approved, before its rounds at the minor findings.
+				approved, _ = r.Verified()
 			}
 			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round, approved)
 		}
@@ -1193,10 +1220,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			continue
-		case !minorsHad && len(review.Findings) > 0 && !t.ReportOnly:
-			// The minor findings go back to the agent once, in a round of their own that does not count.
+		case len(review.Findings) > 0 && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
+			// The minor findings go back to the agent, in a round of their own that does not count, as long as the
+			// reviewer finds some, up to MinorRounds in a run: once a round at them changes nothing, another would not
+			// either. Those the task ends with are still open, and say so on the task and in its pull request.
 			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
 			minors, minorsHad = true, true
+			minorsRun++
 			extra++
 			n--
 			continue
@@ -1678,13 +1708,20 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
 }
 
-// minorFindings are the minor findings that went back to the agent in the task's round at them, or none.
+// minorFindings are the minor findings that went back to the agent in the task's rounds at them, each once, or none.
 func minorFindings(rounds []Round) []Finding {
-	i := slices.IndexFunc(rounds, func(rd Round) bool { return rd.Minors })
-	if i < 1 || rounds[i-1].Review == nil {
-		return nil
+	var fs []Finding
+	for i, rd := range rounds {
+		if !rd.Minors || i == 0 || rounds[i-1].Review == nil {
+			continue
+		}
+		for _, f := range rounds[i-1].Review.Findings {
+			if !slices.Contains(fs, f) {
+				fs = append(fs, f)
+			}
+		}
 	}
-	return rounds[i-1].Review.Findings
+	return fs
 }
 
 // stillLeft is what the agent says it leaves unfixed of the minor findings, as of the last round since its round at

@@ -401,17 +401,24 @@ func publicBody(r Report) string {
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
 	flaky, verified, page, notFixed, skipped, task, afterMinors                              string
+	// stillOpen says the minor findings of an approved change that it ends with are still open, and stillOpenAfter
+	// after how many rounds at them.
+	stillOpen, stillOpenAfter string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
 	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix",
-	"skipped: the change touches none of %s", "The task, as it was asked", "After the minor findings of the review:"}
+	"skipped: the change touches none of %s", "The task, as it was asked", "After the minor findings of the review:",
+	"Still open: the reviewer approved the change with these minor findings.",
+	"Still open after %s at the minor findings: the reviewer approved the change with these."}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
 	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar",
-	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió", "Tras los hallazgos menores de la revisión:"}
+	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió", "Tras los hallazgos menores de la revisión:",
+	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
+	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos."}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -484,6 +491,10 @@ func prBody(r Report, t Task, language, address string) string {
 			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
+			if v.Approved() {
+				// kamar sent them back to the agent no more: they are still open, for the user to see before merging.
+				b.WriteString(stillOpen(w, r.Rounds) + "\n\n")
+			}
 			b.WriteString(listFindings(v.Findings))
 		} else {
 			b.WriteString(w.noFindings + "\n")
@@ -512,6 +523,24 @@ func prBody(r Report, t Task, language, address string) string {
 		fmt.Fprintf(&b, "\n"+w.page+"\n", address+"/tasks/"+r.ID)
 	}
 	return b.String()
+}
+
+// stillOpen says, in the words w, that the minor findings an approved change ends with are still open, and after how
+// many of the task's rounds at them, when it had any.
+func stillOpen(w prWords, rounds []Round) string {
+	n := 0
+	for _, rd := range rounds {
+		if rd.Minors {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return w.stillOpen
+	case 1:
+		return fmt.Sprintf(w.stillOpenAfter, w.round)
+	}
+	return fmt.Sprintf(w.stillOpenAfter, fmt.Sprintf(w.rounds, n))
 }
 
 // Undone is a pull request kamar merged by itself that the user undoes: its number, its title, its task and why the
