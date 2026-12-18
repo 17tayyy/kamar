@@ -89,7 +89,7 @@ func TestTheConversationsOfBeforeHaveAProviderAndAWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := slices.IndexFunc(migrations, func(m string) bool { return strings.Contains(m, "CREATE TABLE chat_queue") })
+	step := slices.IndexFunc(migrations, func(m migration) bool { return strings.Contains(m.sql, "CREATE TABLE chat_queue") })
 	if err := migrateTo(db, step); err != nil {
 		t.Fatal(err)
 	}

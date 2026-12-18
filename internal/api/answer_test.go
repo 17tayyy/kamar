@@ -321,3 +321,36 @@ func TestCancellingATaskInItsDecisionFromTheAppKeepsTheDevice(t *testing.T) {
 		t.Errorf("the task keeps %+v", got.Stopped)
 	}
 }
+
+// The app's cancel button cancels a task that waits for a person or for the user's answer, as the option to cancel it
+// in its decision does, and a task that has ended still cannot be cancelled.
+func TestCancellingATaskThatWaitsForAPersonFromTheApp(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, state := range []store.State{store.NeedsHuman, store.Waiting} {
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+		k.s.Store.Start(task.ID)
+		d, _ := json.Marshal(factory.ReviewerStop(4, "A reviewer found these problems:\n- [major] a.go:1: x\n"))
+		report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"NeedsHuman":true,"Why":"the reviewer still finds problems after 4 rounds","Decision":` + string(d) + `}`
+		if err := k.s.Store.Finish(task.ID, state, json.RawMessage(report), ""); err != nil {
+			t.Fatal(err)
+		}
+		if code, body := k.do("POST", "/api/tasks/"+task.ID+"/cancel", `{"reason":"not worth another round"}`); code != http.StatusOK || !strings.Contains(body, `"cancelled"`) {
+			t.Fatalf("cancelling a task %s = %d %s", state, code, body)
+		}
+		got, _ := k.s.Store.Get(task.ID)
+		if got.State != store.Cancelled || got.Stopped == nil || got.Stopped.By != store.StopByUser || got.Stopped.Name != "test" ||
+			got.Stopped.Reason != "not worth another round" || got.Stopped.At.IsZero() || !strings.Contains(string(got.Report), `"Branch":"kamar/x"`) {
+			t.Errorf("a task %s cancelled = %+v, stopped by %+v", state, got, got.Stopped)
+		}
+	}
+	done, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add a flag"})
+	k.s.Store.Start(done.ID)
+	k.s.Store.Finish(done.ID, store.Done, nil, "")
+	if code, body := k.do("POST", "/api/tasks/"+done.ID+"/cancel", `{}`); code == http.StatusOK || !strings.Contains(body, "it has ended") {
+		t.Errorf("cancelling a done task = %d %s", code, body)
+	}
+	if got, _ := k.s.Store.Get(done.ID); got.State != store.Done {
+		t.Errorf("a done task asked to cancel is %s", got.State)
+	}
+}

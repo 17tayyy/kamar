@@ -1,0 +1,2 @@
+
+ALTER TABLE tasks ADD COLUMN stop_asked TEXT NOT NULL DEFAULT '';

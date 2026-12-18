@@ -1,0 +1,2 @@
+
+ALTER TABLE releases ADD COLUMN notes TEXT NOT NULL DEFAULT '';

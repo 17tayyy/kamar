@@ -105,6 +105,45 @@ func TestCancellingTakesAQueuedTaskOutAndAsksARunningOneToStop(t *testing.T) {
 	}
 }
 
+// A task that waits for a person or for the user's answer is cancelled at once, as when the user picks to cancel it in
+// its decision: it keeps who, when and why, and its worktree stays where it is.
+func TestCancellingATaskThatWaitsForAPerson(t *testing.T) {
+	s, _ := open(t)
+	for _, state := range []State{NeedsHuman, Waiting} {
+		task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "desk"})
+		if err := s.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Finish(task.ID, state, json.RawMessage(`{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"}}`), ""); err != nil {
+			t.Fatal(err)
+		}
+		if stopping, err := s.Cancel(task.ID, Stop{By: StopByUser, Name: "phone", Reason: "not worth it"}); stopping || err != nil {
+			t.Fatalf("Cancel of a task %s = %v, %v", state, stopping, err)
+		}
+		got, _ := s.Get(task.ID)
+		if got.State != Cancelled || got.Finished.IsZero() || got.Machine != "desk" || !strings.Contains(string(got.Report), "/w/x") {
+			t.Errorf("a task %s cancelled = %+v", state, got)
+		}
+		if got.Stopped == nil || got.Stopped.By != StopByUser || got.Stopped.Name != "phone" || got.Stopped.Reason != "not worth it" || got.Stopped.At.IsZero() {
+			t.Errorf("a task %s cancelled keeps %+v", state, got.Stopped)
+		}
+	}
+	for _, state := range []State{Done, NotDone, Failed} {
+		task, _ := s.Add(Task{Source: "a", Text: "y"})
+		s.Start(task.ID)
+		if err := s.Finish(task.ID, state, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Cancel(task.ID, Stop{By: StopByUser})
+		if err == nil || !strings.Contains(err.Error(), "it has ended") {
+			t.Errorf("cancelling a task %s: %v", state, err)
+		}
+		if got, _ := s.Get(task.ID); got.State != state || got.Stopped != nil && got.Stopped.By == StopByUser {
+			t.Errorf("a task %s that could not be cancelled = %+v", state, got)
+		}
+	}
+}
+
 func TestOnlyTasksOfAGoneProcessAreAbandoned(t *testing.T) {
 	s, _ := open(t)
 	a, _ := s.Add(Task{Source: "a", Text: "x"})

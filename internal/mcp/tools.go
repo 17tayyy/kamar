@@ -300,8 +300,9 @@ var tools = []tool{
 	{
 		Name:  "cancel_task",
 		Title: "Cancel or stop a task",
-		Description: "Take a queued task out of the queue, or stop a running one: its agent is stopped within seconds " +
-			"and the task ends cancelled, with what it did so far left in its worktree. The task keeps who stopped it, when, and the reason, if given.",
+		Description: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person or for the user's answer: " +
+			"a running task's agent is stopped within seconds, and the task ends cancelled, with what it did so far left in its worktree and branch. " +
+			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
 			"reason": str("Why it is stopped, in the user's words, when they said; optional."),
@@ -1476,7 +1477,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
-	v.Unpushed = r.Unpushed != nil
+	// A task cancelled after its push failed has no branch to push again.
+	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
