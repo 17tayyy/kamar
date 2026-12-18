@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ChatState is where a conversation with Claude Code stands.
@@ -571,9 +572,14 @@ func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
 	if q == "" {
 		return out, nil
 	}
-	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+	// SQLite's LIKE ignores the case of ASCII letters only: words with others are left to the check below.
+	like := "%"
+	if !strings.ContainsFunc(q, func(r rune) bool { return r > unicode.MaxASCII }) {
+		like = "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+	}
 	rows, err := s.db.Query(`SELECT e.chat, c.title, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN chats c ON c.id = e.chat
-		WHERE e.kind IN ('user', 'text') AND e.data LIKE ? ESCAPE '\' ORDER BY e.at DESC, e.seq DESC`, like)
+		WHERE e.kind IN ('user', 'text') AND CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.text') ELSE '' END LIKE ? ESCAPE '\'
+		ORDER BY e.at DESC, e.seq DESC`, like)
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +595,7 @@ func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
 			Text   string `json:"text"`
 			Parent string `json:"parent"`
 		}
-		// The words may be in the event's other fields, or its text escaped: only those in the text count.
+		// LIKE may take what differs in case beyond ASCII, and the words of a subagent's message count for nothing.
 		if json.Unmarshal([]byte(data), &e) != nil || e.Parent != "" || !strings.Contains(strings.ToLower(e.Text), lower) {
 			continue
 		}

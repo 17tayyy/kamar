@@ -38,6 +38,16 @@ func TestSearchingTheConversationsFindsTheirMessages(t *testing.T) {
 	if hits, _ := s.SearchChats("login page", 1); len(hits) != 1 {
 		t.Errorf("past the limit: %+v", hits)
 	}
+	arrow := add(b.ID, "user", map[string]string{"text": "Use a -> b in <Button> and \"quotes\""}, 5)
+	for _, q := range []string{"a -> b", "<Button>", `"quotes"`} {
+		if hits, _ := s.SearchChats(q, 10); len(hits) != 1 || hits[0].Seq != arrow {
+			t.Errorf("a search for %s, which JSON escapes: %+v", q, hits)
+		}
+	}
+	tree := add(a.ID, "text", map[string]string{"text": "El árbol del repositorio"}, 6)
+	if hits, _ := s.SearchChats("ÁRBOL", 10); len(hits) != 1 || hits[0].Seq != tree {
+		t.Errorf("a search whatever the case of a letter beyond ASCII: %+v", hits)
+	}
 	if hits, _ := s.SearchChats("  ", 10); len(hits) != 0 {
 		t.Errorf("an empty search: %+v", hits)
 	}

@@ -286,6 +286,8 @@ type chatItem struct {
 	Tool   string      `json:"tool,omitempty"`
 	Failed bool        `json:"failed,omitempty"`
 	Asks   *chat.Event `json:"asks,omitempty"`
+	// Settled is when its latest turn ended or it last asked the user, for the apps to tell what they have not seen.
+	Settled time.Time `json:"settled,omitzero"`
 }
 
 // failed says whether the latest end of a conversation's turn, its turn_end or a notice, says it went wrong: an error
@@ -773,17 +775,6 @@ func chatFail(w http.ResponseWriter, err error) {
 
 // listChats lists the conversations, the pinned first and then the latest changed, leaving out the archived ones, or
 // only those with archived=1; with state, every one in it, archived or not, as the inbox asks for the ones that wait.
-// searchChats is the messages of every conversation that have the words of q in them, for the app to take the user to
-// them.
-func (s *Server) searchChats(w http.ResponseWriter, r *http.Request) {
-	hits, err := s.Store.SearchChats(clip(r.URL.Query().Get("q"), 200), 30)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	reply(w, http.StatusOK, hits)
-}
-
 func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 500 {
@@ -813,6 +804,11 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	settled, err := s.Store.LastChatEnds(ids, "", chat.TurnEnd, chat.Permission)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	queues, err := s.Store.ChatQueues()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -821,7 +817,7 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	s.drafts.mu.Lock()
 	out := make([]chatItem, len(cs))
 	for i, c := range cs {
-		out[i] = chatItem{chatView: viewWith(c, queues[c.ID]), Tool: s.toolNow(c.ID)}
+		out[i] = chatItem{chatView: viewWith(c, queues[c.ID]), Tool: s.toolNow(c.ID), Settled: settled[c.ID].At}
 		if end, ok := ends[c.ID]; ok && c.State != store.ChatAnswering && c.State != store.ChatWaiting {
 			out[i].Failed = failed(end)
 		}
@@ -836,6 +832,17 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// searchChats is the messages of every conversation that have the words of q in them, for the app to take the user to
+// them.
+func (s *Server) searchChats(w http.ResponseWriter, r *http.Request) {
+	hits, err := s.Store.SearchChats(clip(r.URL.Query().Get("q"), 200), 30)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, hits)
 }
 
 // chatRepo is the source of the repository a conversation is to run in, by its source or its name, or empty for the
