@@ -1,6 +1,7 @@
 import { ArrowDown, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Command } from "~/chat/commands";
+import { findMessage, seqOf } from "~/chat/find";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
@@ -20,7 +21,7 @@ import type { Loaded } from "~/data/live";
 import { stateOf } from "~/data/sidebar";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
-import { navigate } from "~/router";
+import { navigate, useHash } from "~/router";
 import { Message, NotFound } from "./Message";
 
 // ChatPage is the page of the conversation with this id, as the address writes it. The sidebar's list has only the
@@ -78,6 +79,21 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const chat: OpenChat = live || listed;
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
+  const hash = useHash();
+  const shown = thread.rows.length > 0;
+  // A search takes the user to a message: the page goes to it once it has it, and marks it a moment.
+  useEffect(() => {
+    const seq = seqOf(hash);
+    if (!read || !seq) return;
+    const timer = window.setTimeout(() => {
+      const found = findMessage(bottom.inside.current, seq);
+      if (!found) return;
+      found.scrollIntoView({ block: "center" });
+      found.dataset.found = "";
+      window.setTimeout(() => delete found.dataset.found, 1600);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [hash, read, shown, bottom.inside]);
   const [failed, setFailed] = useState("");
   const [goingOn, setGoingOn] = useState(false);
   const here = useRef(true);

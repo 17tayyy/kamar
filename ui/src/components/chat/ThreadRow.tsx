@@ -43,9 +43,16 @@ function ForkButton({ chat, seq, className }: { chat: string; seq: number; class
   );
 }
 
+const seqs = (items: Item[]) => items.map((i) => Number(i.key)).filter((n) => Number.isFinite(n) && n > 0);
+
+// firstSeq is the earliest kept event of a turn.
+function firstSeq(items: Item[]): number {
+  return Math.min(...seqs(items), Number.MAX_SAFE_INTEGER);
+}
+
 // lastSeq is the latest kept event of a turn.
 function lastSeq(items: Item[]): number {
-  return Math.max(0, ...items.map((i) => Number(i.key)).filter(Number.isFinite));
+  return Math.max(0, ...seqs(items));
 }
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
@@ -211,7 +218,13 @@ function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "t
     .join("\n\n");
   const facts = [row.seconds ? timeText(row.seconds) : "", row.cost ? costText(row.cost) : "", row.tokens ? t("chat.tokens", { n: tokensText(row.tokens) }) : ""].filter(Boolean);
   return (
-    <article aria-label="Claude" className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
+    <article
+      aria-label="Claude"
+      className="group/turn min-w-0 scroll-mt-6"
+      data-seq-from={firstSeq(row.items)}
+      data-seq-to={lastSeq(row.items)}
+      data-turn={row.running ? "running" : row.stop || "cut"}
+    >
       {folded(row.items, row.running).map((i) => (
         <Piece item={i} key={i.key} />
       ))}
@@ -265,7 +278,7 @@ function FileChip({ chat, file }: { chat: string; file: ChatFile }) {
 function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }> }) {
   const { text, mentions } = splitMentions(row.text);
   return (
-    <article aria-label={t("chat.you")} className="group/said flex flex-col items-end gap-1.5" data-slot="said">
+    <article aria-label={t("chat.you")} className="group/said flex scroll-mt-6 flex-col items-end gap-1.5" data-seq={row.key.slice(1)} data-slot="said">
       {row.files.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
           {row.files.map((f, i) => (
