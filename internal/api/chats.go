@@ -286,7 +286,8 @@ type chatItem struct {
 	Tool   string      `json:"tool,omitempty"`
 	Failed bool        `json:"failed,omitempty"`
 	Asks   *chat.Event `json:"asks,omitempty"`
-	// Settled is when its latest turn ended or it last asked the user, for the apps to tell what they have not seen.
+	// Settled is when its latest turn ended, also when kamar cut it, or it last asked the user, for the apps to tell what
+	// they have not seen.
 	Settled time.Time `json:"settled,omitzero"`
 }
 
@@ -804,7 +805,7 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	settled, err := s.Store.LastChatEnds(ids, "", chat.TurnEnd, chat.Permission)
+	settled, err := s.Store.LastChatSettles(ids, chat.NoticeEnded, chat.NoticeRestarted, chat.NoticeNotStarted, chat.NoticeLost)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

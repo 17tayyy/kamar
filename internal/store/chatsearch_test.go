@@ -61,3 +61,57 @@ func TestAroundKeepsThePartOfTheTextWithTheWords(t *testing.T) {
 		t.Errorf("around = %q", got)
 	}
 }
+
+func TestLongestASCIIIsWhatLikeLooksFor(t *testing.T) {
+	for q, want := range map[string]string{"migración": "migraci", "migración de datos": "n de datos", "año": "a", "plain": "plain", "ñ": ""} {
+		if got := longestASCII(q); got != want {
+			t.Errorf("longestASCII(%q) = %q, want %q", q, got, want)
+		}
+	}
+}
+
+func TestSearchingWithAccentsFindsTheMessages(t *testing.T) {
+	s, _ := open(t)
+	c, _ := s.AddChat(ClaudeChat{Title: "Datos"})
+	raw, _ := json.Marshal(map[string]string{"text": "Prepara la MIGRACIÓN de datos"})
+	seq, _ := s.AddChatEvent(c.ID, "user", raw, time.Now())
+	other, _ := json.Marshal(map[string]string{"text": "La migracion sin tilde"})
+	s.AddChatEvent(c.ID, "text", other, time.Now())
+	if hits, err := s.SearchChats("migración", 10); err != nil || len(hits) != 1 || hits[0].Seq != seq {
+		t.Errorf("hits = %+v, %v", hits, err)
+	}
+}
+
+func TestWhenAConversationLastSettled(t *testing.T) {
+	s, _ := open(t)
+	c, _ := s.AddChat(ClaudeChat{Title: "a"})
+	quiet, _ := s.AddChat(ClaudeChat{Title: "b"})
+	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	add := func(id, kind string, data map[string]string, minutes int) int64 {
+		raw, _ := json.Marshal(data)
+		seq, err := s.AddChatEvent(id, kind, raw, at.Add(time.Duration(minutes)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+	add(c.ID, "user", map[string]string{"text": "hi"}, 0)
+	add(c.ID, "turn_end", map[string]string{}, 1)
+	ended := add(c.ID, "notice", map[string]string{"code": "ended"}, 2)
+	add(c.ID, "notice", map[string]string{"code": "model_kept"}, 3)
+	add(quiet.ID, "user", map[string]string{"text": "hi"}, 0)
+	got, err := s.LastChatSettles([]string{c.ID, quiet.ID}, "ended", "lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := got[c.ID]; !ok || e.Seq != ended || !e.At.Equal(at.Add(2*time.Minute)) {
+		t.Errorf("a turn kamar cut: %+v", got)
+	}
+	if _, ok := got[quiet.ID]; ok {
+		t.Errorf("one that never settled: %+v", got)
+	}
+	asked := add(quiet.ID, "permission", map[string]string{"request": "r"}, 4)
+	if got, _ := s.LastChatSettles([]string{quiet.ID}); got[quiet.ID].Seq != asked {
+		t.Errorf("one that asks: %+v", got)
+	}
+}

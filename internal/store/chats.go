@@ -572,11 +572,9 @@ func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
 	if q == "" {
 		return out, nil
 	}
-	// SQLite's LIKE ignores the case of ASCII letters only: words with others are left to the check below.
-	like := "%"
-	if !strings.ContainsFunc(q, func(r rune) bool { return r > unicode.MaxASCII }) {
-		like = "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
-	}
+	// SQLite's LIKE ignores the case of ASCII letters only: it looks for the longest run of them, and the check below for
+	// the rest.
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(longestASCII(q)) + "%"
 	rows, err := s.db.Query(`SELECT e.chat, c.title, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN chats c ON c.id = e.chat
 		WHERE e.kind IN ('user', 'text') AND CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.text') ELSE '' END LIKE ? ESCAPE '\'
 		ORDER BY e.at DESC, e.seq DESC`, like)
@@ -601,6 +599,56 @@ func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
 		}
 		h.Text, h.At = around(e.Text, lower, 80), parseNano(at)
 		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// longestASCII is the longest part of q without a character beyond ASCII.
+func longestASCII(q string) string {
+	parts := strings.FieldsFunc(q, func(r rune) bool { return r > unicode.MaxASCII })
+	longest := ""
+	for _, p := range parts {
+		if len(p) > len(longest) {
+			longest = p
+		}
+	}
+	return longest
+}
+
+// LastChatSettles is, for each conversation of ids that has one, its latest event that ended a turn or asked the user:
+// a turn_end, a permission, or a notice with one of the codes given.
+func (s *Store) LastChatSettles(ids []string, codes ...string) (map[string]ChatEvent, error) {
+	out := map[string]ChatEvent{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var args []any
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	in := "''"
+	for _, c := range codes {
+		args = append(args, c)
+	}
+	if len(codes) > 0 {
+		in = "?" + strings.Repeat(", ?", len(codes)-1)
+	}
+	rows, err := s.db.Query(`SELECT chat, MAX(seq), at FROM chat_events WHERE chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+		AND CASE kind WHEN 'turn_end' THEN 1 WHEN 'permission' THEN 1
+		WHEN 'notice' THEN CASE WHEN json_valid(data) THEN json_extract(data, '$.code') IN (`+in+`) ELSE 0 END ELSE 0 END
+		GROUP BY chat`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var chat, at string
+		var e ChatEvent
+		if err := rows.Scan(&chat, &e.Seq, &at); err != nil {
+			return nil, err
+		}
+		e.At = parseNano(at)
+		out[chat] = e
 	}
 	return out, rows.Err()
 }
