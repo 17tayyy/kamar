@@ -56,8 +56,13 @@ func TestFakeACPAgent(t *testing.T) {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": os.Getenv("KAMAR_FAKE_ACP_LOAD") == "1"}}})
+				"agentCapabilities": map[string]any{"loadSession": os.Getenv("KAMAR_FAKE_ACP_LOAD") == "1"},
+				"authMethods":       []any{map[string]any{"id": "chat-gpt", "name": "Login with ChatGPT"}, map[string]any{"id": "api-key", "name": "Use OPENAI_API_KEY"}}}})
 		case "session/new":
+			if os.Getenv("KAMAR_FAKE_ACP_AUTH") == "1" {
+				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
+				continue
+			}
 			servers, _ := json.Marshal(m.Params["mcpServers"])
 			send(map[string]any{"id": m.ID, "result": map[string]any{"sessionId": "s1",
 				"models": map[string]any{"currentModelId": "m1", "availableModels": []any{map[string]any{"modelId": "m1", "name": "M1"}}}}})
@@ -334,4 +339,13 @@ func closingStops(t *testing.T, output string) {
 	}
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 	t.Fatal("the agent's child outlived the conversation")
+}
+
+func TestAnACPAgentWithNoLoginSaysHowToLogIn(t *testing.T) {
+	f := newFakeACP(t, "KAMAR_FAKE_ACP_AUTH=1")
+	err := f.h.Start("c1", Spec{Provider: "fake"})
+	if err == nil || !strings.Contains(err.Error(), "fake needs a login on this computer, as its own command does (Login with ChatGPT; Use OPENAI_API_KEY)") ||
+		!strings.Contains(err.Error(), "Authentication required") {
+		t.Fatalf("err = %v", err)
+	}
 }

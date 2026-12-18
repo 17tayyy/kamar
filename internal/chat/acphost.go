@@ -17,7 +17,7 @@ import (
 
 // ACPAgents are the commands that run the providers kamar talks with over the Agent Client Protocol, by provider.
 var ACPAgents = map[string][]string{
-	"codex":    {"npx", "-y", "@zed-industries/codex-acp@0.16.0"},
+	"codex":    {"npx", "-y", "@agentclientprotocol/codex-acp@2.16.1"},
 	"opencode": {"opencode", "acp"},
 	"gemini":   {"gemini", "--experimental-acp"},
 }
@@ -196,7 +196,7 @@ func (a *acpChat) open(spec acpSpec) error {
 	}
 	s, err := a.c.NewSession(ctx, spec.Dir, servers())
 	if err != nil {
-		return err
+		return loginNeeded(spec.Provider, init, err)
 	}
 	a.session = s.ID
 	if s.Models != nil {
@@ -264,6 +264,23 @@ func (a *acpChat) ask(ctx context.Context, r acp.PermissionRequest) (string, err
 	case <-a.done:
 		return "", nil
 	}
+}
+
+// loginNeeded says how to log in to the agent when it refused a session for want of it, which the protocol says with the
+// code -32000, or else returns err as it is.
+func loginNeeded(provider string, init acp.InitializeResult, err error) error {
+	var e *acp.Error
+	if !errors.As(err, &e) || e.Code != -32000 {
+		return err
+	}
+	var ways []string
+	for _, m := range init.AuthMethods {
+		ways = append(ways, m.Name)
+	}
+	if len(ways) == 0 {
+		return fmt.Errorf("%s needs a login on this computer: %w", provider, err)
+	}
+	return fmt.Errorf("%s needs a login on this computer, as its own command does (%s): %w", provider, strings.Join(ways, "; "), err)
 }
 
 func orEmpty(raw json.RawMessage) json.RawMessage {
