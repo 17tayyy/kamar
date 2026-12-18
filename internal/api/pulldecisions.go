@@ -340,7 +340,7 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 		}
 	}
 	prior := q.Answer
-	if prior != nil && prior.ByKamar && prior.Task != "" && prior.Choice == store.AnswerChange && a.Choice != store.AnswerChange {
+	if prior != nil && prior.ByKamar && prior.Task != "" && prior.Choice == store.AnswerChange && a.Choice == store.AnswerKeep {
 		say := "On reviewing the pull request, kamar asked you to change a decision it made, and the user wants it left as it was.\nIt decided: " +
 			d.What + "\nkamar asked to change it to: " + d.Instead
 		if note != "" {
@@ -349,7 +349,10 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 		say += "\nLeave it, or put it back, as it was before kamar asked, and leave the rest of the change as it is."
 		args, _ := json.Marshal(map[string]string{"id": prior.Task, "answer": say})
 		if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
-			return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("the round kamar had the task of %s go on with to change it has not ended: answer again once it does: %w", k, err)}
+			if t, gerr := s.Store.Get(prior.Task); gerr == nil && (t.State == store.Queued || t.State == store.Running) {
+				return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("the round kamar had the task of %s go on with to change it has not ended: answer again once it does", k)}
+			}
+			return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot put it back: %w", k, err)}
 		}
 		a.Task = prior.Task
 	}
@@ -358,12 +361,6 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			return store.PullAnswer{}, answerError{http.StatusConflict, err}
 		}
 		return store.PullAnswer{}, err
-	}
-	if prior != nil && prior.ByKamar && prior.Proposal != "" {
-		// What kamar proposed for the brain no longer holds once the user answers otherwise.
-		if err := s.Store.Decide(prior.Proposal, store.Rejected); err != nil && !errors.Is(err, store.ErrDecided) {
-			log.Printf("withdrawing kamar's proposal of the decision %s of %s: %v", q.ID, k, err)
-		}
 	}
 	if a.Choice != store.AnswerTalk && s.Strange != nil {
 		kept, rejected := d.What, d.Instead
@@ -376,6 +373,15 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
 		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {
 			log.Printf("keeping the proposal of the decision %s of %s", q.ID, k)
+		}
+	}
+	// What kamar proposed for the brain no longer holds once the user answers otherwise: the user's proposal takes its
+	// place when it is about the same note, and it is withdrawn when it still waits, as when they talk it over.
+	if prior != nil && prior.ByKamar && prior.Proposal != "" {
+		if old, err := s.Store.GetProposal(prior.Proposal); err == nil && old.State == store.Pending {
+			if err := s.Store.Decide(prior.Proposal, store.Rejected); err != nil && !errors.Is(err, store.ErrDecided) {
+				log.Printf("withdrawing kamar's proposal of the decision %s of %s: %v", q.ID, k, err)
+			}
 		}
 	}
 	s.Hub.Publish(Event{Type: "changed"})

@@ -521,7 +521,7 @@ func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testi
 	if pq.Questions[0].Decision.Kind == "design" {
 		changed = pq.Questions[1]
 	}
-	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":1}`); code != http.StatusConflict {
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":1}`); code != http.StatusConflict || !strings.Contains(body, "has not ended") {
 		t.Errorf("leaving it while the round kamar started waits = %d %s", code, body)
 	}
 	k.s.Store.Start(task.ID)
@@ -534,11 +534,25 @@ func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testi
 	if back, _ := k.s.Store.Get(task.ID); back.State != store.Queued || !strings.Contains(back.Reply, "left as it was") || !strings.Contains(back.Reply, "Shouting is fine here.") {
 		t.Errorf("the task = %s, told %q", back.State, back.Reply)
 	}
-	if p, _ := k.s.Store.GetProposal(changed.Answer.Proposal); p.State != store.Rejected {
-		t.Errorf("kamar's proposal once the user answered otherwise = %s", p.State)
+	if p, _ := k.s.Store.GetProposal(changed.Answer.Proposal); p.State != store.Superseded || p.ReplacedBy != a.Proposal || a.Proposal == "" {
+		t.Errorf("kamar's proposal once the user answered otherwise = %s, replaced by %q, not %q", p.State, p.ReplacedBy, a.Proposal)
 	}
 	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":2}`); code != http.StatusConflict {
 		t.Errorf("answering what the user answered = %d %s", code, body)
+	}
+	kept := pq.Questions[0]
+	if kept.ID == changed.ID {
+		kept = pq.Questions[1]
+	}
+	before, _ := k.s.Store.Get(task.ID)
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+kept.ID, `{"option":3}`); code != http.StatusOK {
+		t.Errorf("talking over what kamar left = %d %s", code, body)
+	}
+	if after, _ := k.s.Store.Get(task.ID); after.Reply != before.Reply {
+		t.Errorf("talking it over told the task %q", after.Reply)
+	}
+	if p, _ := k.s.Store.GetProposal(kept.Answer.Proposal); p.State != store.Rejected {
+		t.Errorf("kamar's proposal once the user talks it over = %s", p.State)
 	}
 
 	// A later brief that words the decision otherwise does not have kamar send the task to another round.
