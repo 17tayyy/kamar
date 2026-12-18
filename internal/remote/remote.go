@@ -387,6 +387,15 @@ func (c Client) GitHubToken(ctx context.Context, task string) (string, error) {
 	return out.Token, err
 }
 
+// TaskPages are the pages the agent of a task published on the server, the most recently published first.
+func (c Client) TaskPages(ctx context.Context, task string) ([]store.Page, error) {
+	var out struct {
+		Pages []store.Page `json:"pages"`
+	}
+	_, err := c.do(ctx, http.MethodGet, "/api/pages?task="+url.QueryEscape(task), "", nil, &out)
+	return out.Pages, err
+}
+
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
 func (c Client) Download(ctx context.Context, path string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/kamar?platform="+

@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -545,6 +546,21 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 		exec.Factory.Language = func() string { return language }
 	}
 	exec.Factory.Address = func() string { return w.address(ct) }
+	// The pages its agent published are on the server, which its pull request links to.
+	exec.Factory.Pages = func(id string) []factory.PageLink {
+		address := strings.TrimRight(w.address(ct), "/")
+		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		pages, err := w.Client.TaskPages(pctx, id)
+		if err != nil || address == "" {
+			return nil
+		}
+		links := make([]factory.PageLink, len(pages))
+		for i, p := range pages {
+			links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+		}
+		return links
+	}
 	exec.FixesFor = func(string) bool { return !ct.NoFixes }
 	exec.PublicFor = func(string) bool { return ct.Public }
 	if token != "" {
