@@ -1,0 +1,179 @@
+package api
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	pathpkg "path"
+	"strconv"
+	"strings"
+
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// pageCSP is the policy a published page runs under, in a frame or on its own: a sandbox without allow-same-origin
+// gives it an origin of its own, so it sends no cookie of kamar's and reads nothing of the app, and connect-src
+// 'none' keeps it from reaching any address, kamar's API or another.
+const pageCSP = "sandbox allow-scripts allow-popups allow-modals; default-src 'self' data: blob:; " +
+	"script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; " +
+	"connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+
+// pageKey is what signs the addresses of the pages' files, for this run of kamar: the app asks for them anew.
+func (s *Server) pageKey() []byte {
+	s.pageKeyOnce.Do(func() {
+		s.pageSecret = make([]byte, 32)
+		_, _ = rand.Read(s.pageSecret)
+	})
+	return s.pageSecret
+}
+
+// pageSeal is the part of the address of a version of a page that says kamar gave it to someone signed in.
+func (s *Server) pageSeal(id string, version int) string {
+	m := hmac.New(sha256.New, s.pageKey())
+	fmt.Fprintf(m, "%s/%d", id, version)
+	return hex.EncodeToString(m.Sum(nil))[:32]
+}
+
+// pageFrame is where a version of a page is served, outside /api/ and with no session: the frame of the app opens
+// it, and the page's own relative paths stay within it.
+func (s *Server) pageFrame(id string, version int) string {
+	return fmt.Sprintf("/p/%s/%d/%s/", id, version, s.pageSeal(id, version))
+}
+
+type pageVersion struct {
+	Version int      `json:"version"`
+	Frame   string   `json:"frame"`
+	Files   []string `json:"files"`
+}
+
+// page is a page whole, for the app: its versions with where each is served, and what the user said of it.
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Store.GetPage(r.PathValue("id"))
+	if err != nil {
+		failPage(w, err)
+		return
+	}
+	versions := make([]pageVersion, 0, p.Version)
+	for v := p.Version; v >= 1; v-- {
+		files, err := s.Store.PageFiles(p.ID, v)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		versions = append(versions, pageVersion{Version: v, Frame: s.pageFrame(p.ID, v), Files: files})
+	}
+	comments, err := s.Store.PageComments(p.ID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"page": p, "versions": versions, "comments": comments})
+}
+
+// commentPage keeps what the user said of a version of a page and tells it to the conversation or the task that
+// published it, with the version and the spot.
+func (s *Server) commentPage(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Version int    `json:"version"`
+		Spot    string `json:"spot"`
+		Text    string `json:"text"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := s.Store.GetPage(r.PathValue("id"))
+	if err != nil {
+		failPage(w, err)
+		return
+	}
+	if in.Version == 0 {
+		in.Version = p.Version
+	}
+	c, err := s.Store.CommentPage(p.ID, in.Version, in.Spot, in.Text)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	told := ""
+	switch {
+	case p.Chat != "":
+		if err := s.sayToChat(r.Context(), p.Chat, pageCommentMessage(p, c), nil); err != nil {
+			told = err.Error()
+		}
+	case p.Task != "":
+		if _, err := s.Store.SayToTask(p.Task, pageCommentMessage(p, c)); err != nil {
+			told = err.Error()
+		}
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	reply(w, http.StatusCreated, map[string]any{"comment": c, "not_told": told})
+}
+
+// pageCommentMessage is how a comment reaches the agent that published the page.
+func pageCommentMessage(p store.Page, c store.PageComment) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "<kamar-page-comment page=%q version=\"%d\"", p.ID, c.Version)
+	if c.Spot != "" {
+		fmt.Fprintf(&b, " spot=%q", c.Spot)
+	}
+	fmt.Fprintf(&b, ">\nThe user commented on version %d of the page %q", c.Version, p.Title)
+	if c.Spot != "" {
+		fmt.Fprintf(&b, ", at %s", c.Spot)
+	} else {
+		b.WriteString(", on all of it")
+	}
+	fmt.Fprintf(&b, ":\n%s\n</kamar-page-comment>\n", c.Text)
+	b.WriteString("Publish its next version with publish_page and the page's id when the comment asks for a change; " +
+		"get_page_comments reads them all.")
+	return b.String()
+}
+
+// pageFile serves a file of a version of a page to whoever has the sealed address the app got for it, isolated from
+// kamar by pageCSP.
+func (s *Server) pageFile(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || !hmac.Equal([]byte(r.PathValue("seal")), []byte(s.pageSeal(id, version))) {
+		http.NotFound(w, r)
+		return
+	}
+	name := r.PathValue("file")
+	if name == "" {
+		name = store.PageIndex
+	}
+	name, err = store.CleanPagePath(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := s.Store.PageFile(id, version, name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctype := mime.TypeByExtension(pathpkg.Ext(name))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	h := w.Header()
+	h.Set("Content-Type", ctype)
+	h.Set("Content-Security-Policy", pageCSP)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cache-Control", "private, max-age=3600")
+	_, _ = w.Write(b)
+}
+
+func failPage(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNoPage) {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	fail(w, http.StatusInternalServerError, err)
+}

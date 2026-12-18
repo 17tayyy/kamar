@@ -44,6 +44,9 @@ import (
 // which the apps change in their settings, and Keys the keys they may save, such as the GitHub token. PushKeys,
 // when set, sign the notifications sent to the devices that take them, through PushClient or the default client.
 type Server struct {
+	pageKeyOnce sync.Once
+	pageSecret  []byte
+
 	Store   *store.Store
 	Tools   *mcp.Server
 	Strange *strange.Strange
@@ -422,6 +425,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/github/created", s.createdGitHub)
 	mux.HandleFunc("GET /api/github/callback", s.callbackGitHub)
 	paired("GET /api/devices", s.devices)
+	paired("GET /api/pages", s.tool("list_pages", query("chat", "task")))
+	paired("GET /api/pages/{id}", s.page)
+	paired("POST /api/pages/{id}/comments", s.commentPage)
+	mux.HandleFunc("GET /p/{id}/{version}/{seal}/{file...}", s.pageFile)
 	paired("POST /api/devices/{id}/remove", s.removeDevice)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
