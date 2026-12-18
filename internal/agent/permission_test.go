@@ -317,7 +317,9 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 		}
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	for _, d := range []string{filepath.Join(home, ".claude", "skills", "s"), filepath.Join(home, ".claude", "plugins"),
+	for _, d := range []string{filepath.Join(home, ".claude", "skills", "s"), filepath.Join(home, ".claude", "plugins", "cache"),
+		filepath.Join(home, ".claude", "plugins", "marketplaces"), filepath.Join(home, ".claude", "plugins", "data"),
+		filepath.Join(home, ".agents", "skills", "linked"), filepath.Join(home, ".agents", "skills", "other"),
 		filepath.Join(home, ".claude", "projects", "-elsewhere"), filepath.Join(home, ".claude", "projects",
 			strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -325,6 +327,9 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 		}
 	}
 	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".agents", "skills", "linked"), filepath.Join(home, ".claude", "skills", "linked")); err != nil {
 		t.Fatal(err)
 	}
 	const tasks = 5000
@@ -383,11 +388,18 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 			t.Errorf("the settings do not deny %s", want)
 		}
 	}
-	// The user's skills and plugins, whose files a skill has the agent read, stay readable too.
-	for _, d := range []string{"skills", "plugins"} {
-		rule := "Read(/" + filepath.Join(home, ".claude", d) + "/**)"
+	// The user's skills, those linked from another folder where they are, and the plugins' code, whose files a skill
+	// has the agent read, stay readable too; the plugins' data, and the rest of the folder skills are linked from, not.
+	for _, d := range []string{filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".agents", "skills", "linked"),
+		filepath.Join(home, ".claude", "plugins", "cache"), filepath.Join(home, ".claude", "plugins", "marketplaces")} {
+		rule := "Read(/" + d + "/**)"
 		if got := args[slices.Index(args, "--allowedTools")+1]; !strings.Contains(got, rule) || slices.Contains(settings.Permissions.Deny, rule) {
 			t.Errorf("%s is not readable: --allowedTools = %q", d, got)
+		}
+	}
+	for _, want := range []string{"Read(/" + filepath.Join(home, ".claude", "plugins", "data") + "/**)", "Read(/" + filepath.Join(home, ".agents", "skills", "other") + "/**)"} {
+		if !slices.Contains(settings.Permissions.Deny, want) {
+			t.Errorf("the settings do not deny %s", want)
 		}
 	}
 
@@ -498,7 +510,7 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	// and Go's only when it is in the home.
 	gitDeps, gradle, goroot := filepath.Join(home, ".cargo", "git"), filepath.Join(home, ".gradle", "caches"), filepath.Join(home, ".local", "go")
 	rust, python := filepath.Join(home, ".rustup", "toolchains"), filepath.Join(home, ".local", "share", "uv", "python")
-	for _, d := range []string{gitDeps, gradle, goroot, rust, python} {
+	for _, d := range []string{gitDeps, gradle, filepath.Join(goroot, "src", "runtime"), rust, python} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -510,6 +522,51 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	t.Setenv("GOROOT", t.TempDir())
 	if got := DependencyCaches(); slices.Contains(got, goroot) || len(got) != 6 {
 		t.Errorf("the caches with Go outside the home = %q", got)
+	}
+
+	// A go on PATH that is a shim, a link to a version manager in ~/.local/bin, does not make ~/.local Go's folder:
+	// that would let kamar's data in it be read. Go's folder is what go env says, when it has Go's sources.
+	t.Setenv("GOROOT", "")
+	bin, installed := filepath.Join(home, ".local", "bin"), filepath.Join(home, ".local", "share", "manager", "go", "1.27")
+	for _, d := range []string{bin, filepath.Join(installed, "src", "runtime"), filepath.Join(home, ".local", "share", "kamar")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".local", "share", "kamar", "vault.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shim := func(says string) {
+		t.Helper()
+		script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] && echo '" + says + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(bin, "manager"), filepath.Join(bin, "go")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	shim(installed)
+	if got := DependencyCaches(); !slices.Contains(got, installed) || slices.Contains(got, filepath.Join(home, ".local")) {
+		t.Errorf("the caches with a shim of go = %q, want %s and not ~/.local", got, installed)
+	}
+	for _, says := range []string{filepath.Join(home, ".local"), ""} {
+		shim(says)
+		if got := DependencyCaches(); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(filepath.Join(home, ".local", "share"), c) }) {
+			t.Errorf("with a shim of go that says %q, the caches = %q", says, got)
+		}
+		if denied := (Spec{Dir: work, Tools: []string{"Read"}}).readDenied(); !slices.Contains(denied, file(filepath.Join(home, ".local", "share", "kamar", "vault.key"))) {
+			t.Errorf("with a shim of go that says %q, kamar's vault.key is not denied: %q", says, denied)
+		}
+	}
+	// Whatever finds a folder to read, one that holds kamar's data or the home is not let back.
+	for _, f := range []string{filepath.Join(home, ".local"), home} {
+		s := Spec{Dir: work, Tools: []string{"Read"}, Allowed: []string{"Read"}, readOnly: []string{f}}
+		if denied := s.readDenied(); !slices.Contains(denied, file(filepath.Join(home, ".local", "share", "kamar", "vault.key"))) ||
+			slices.Contains(s.allowed(), dir(f)) {
+			t.Errorf("a folder to read at %s lets kamar's data be read: %q", f, denied)
+		}
 	}
 	if denied := (Spec{Dir: work, Tools: []string{"Read"}}).readDenied(); slices.ContainsFunc(denied, func(r string) bool {
 		return strings.Contains(r, "/.gradle/caches") || strings.Contains(r, "/.cargo/git") || strings.Contains(r, "/.rustup/toolchains")

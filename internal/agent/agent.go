@@ -404,7 +404,7 @@ func (s Spec) allowed() []string {
 	for _, a := range s.Allowed {
 		switch a {
 		case "Read", "Grep", "Glob":
-			add(rules("Read", slices.Concat(folders, s.readOnly, DependencyCaches()))...)
+			add(rules("Read", slices.Concat(folders, s.readable()))...)
 		case "Edit", "Write":
 			add(rules("Edit", folders)...)
 		default:
@@ -412,6 +412,15 @@ func (s Spec) allowed() []string {
 		}
 	}
 	return out
+}
+
+// readable are the folders the run reads but does not work in: its readOnly ones and the dependency caches. None is
+// the home or kamar's data folder, nor holds them, whatever found it: such a one would let all they hold be read.
+func (s Spec) readable() []string {
+	private := privateFolders()
+	return slices.DeleteFunc(slices.Concat(s.readOnly, DependencyCaches()), func(f string) bool {
+		return slices.ContainsFunc(private, func(p string) bool { return p == f || strings.HasPrefix(p, f+string(filepath.Separator)) })
+	})
 }
 
 // folders are the folders the run works in, Dir and Dirs, by their absolute paths, once each.
@@ -441,7 +450,7 @@ func (s Spec) readDenied() []string {
 	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
 		return out
 	}
-	folders, roots := slices.Concat(s.folders(), s.readOnly, DependencyCaches()), privateFolders()
+	folders, roots := slices.Concat(s.folders(), s.readable()), privateFolders()
 	for _, root := range roots {
 		if slices.ContainsFunc(roots, func(r string) bool { return strings.HasPrefix(root, r+string(filepath.Separator)) }) {
 			// The other holds it, and its rules deny what this one holds already.
@@ -569,10 +578,26 @@ func ClaudeProject(configDir, dir string) string {
 // The rest, the login with it, stays denied.
 func ClaudeReadable(configDir, dir string) []string {
 	out := []string{ClaudeProject(configDir, dir)}
-	for _, d := range []string{"skills", "plugins"} {
-		if p := filepath.Join(claudeConfig(configDir), d); isDir(p) {
+	add := func(p string) {
+		if isDir(p) && !slices.Contains(out, p) {
 			out = append(out, p)
 		}
+	}
+	skills := filepath.Join(claudeConfig(configDir), "skills")
+	add(skills)
+	// A skill linked from another folder is read where it is, which Claude Code checks too.
+	if real, err := filepath.EvalSymlinks(skills); err == nil {
+		add(real)
+	}
+	entries, _ := os.ReadDir(skills)
+	for _, e := range entries {
+		if real, err := filepath.EvalSymlinks(filepath.Join(skills, e.Name())); err == nil {
+			add(real)
+		}
+	}
+	// The plugins' code, and not their data, where they keep their state.
+	for _, d := range []string{"cache", "marketplaces"} {
+		add(filepath.Join(claudeConfig(configDir), "plugins", d))
 	}
 	return out
 }
@@ -599,10 +624,15 @@ func isDir(p string) bool {
 
 var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
-// goRoot is where the Go on PATH lives, as GOROOT says, or else the folder that holds its bin/go.
+// goRoot is where the Go on PATH lives: GOROOT, or else the folder that holds its bin/go, or else what go env says,
+// for a go that is a shim of a version manager or a script. Only a folder with Go's sources counts.
 func goRoot() string {
+	isRoot := func(root string) bool { return root != "" && isDir(filepath.Join(root, "src", "runtime")) }
 	if root := os.Getenv("GOROOT"); root != "" {
-		return root
+		if isRoot(root) {
+			return root
+		}
+		return ""
 	}
 	bin, err := exec.LookPath("go")
 	if err != nil {
@@ -614,7 +644,13 @@ func goRoot() string {
 	if abs, err := filepath.Abs(bin); err == nil {
 		bin = abs
 	}
-	return filepath.Dir(filepath.Dir(bin))
+	if root := filepath.Dir(filepath.Dir(bin)); isRoot(root) {
+		return root
+	}
+	if root := goEnv("GOROOT"); isRoot(root) {
+		return root
+	}
+	return ""
 }
 
 // goEnv is the variable as the environment has it, or else what go env says of it, which also holds what go env -w
