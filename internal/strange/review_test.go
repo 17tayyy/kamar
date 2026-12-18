@@ -455,6 +455,63 @@ func TestAPreferenceOnTheSubjectOfANoteGoesIntoIt(t *testing.T) {
 	}
 }
 
+func TestTwoNotesOnTheSubjectOfOneOfTheBrainGoIntoItOneAfterTheOther(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	putNote(t, s.Store, "me/brief-answers.md", strings.ReplaceAll(likeNote, "short-answers", "brief-answers"))
+	for _, add := range []string{"Short answers, and no tables.", "Short answers, and no emojis."} {
+		s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me",
+			Note: strings.Replace(likeNote, "Short answers.", add, 1), Task: "short-answers: short"}}})
+	}
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 2 || err != nil {
+		t.Fatalf("ReviewWaiting = %d, %v", n, err)
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 1 {
+		t.Fatalf("the note written in the same pass did not leave the other for the next one: %+v", ps)
+	}
+	// The next pass judges it at once, against the note as the first left it.
+	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
+		t.Fatalf("the next pass: ReviewWaiting = %d, %v", n, err)
+	}
+	if n := parsed(t, s.Store, "me/brief-answers.md"); !strings.Contains(n.Body, "no tables") || !strings.Contains(n.Body, "no emojis") {
+		t.Errorf("the note = %+v", n)
+	}
+	ps, _ := s.Store.Proposals("", false, 10)
+	for _, p := range ps {
+		for _, it := range p.Items {
+			if !it.Kept {
+				t.Errorf("dropped: %+v", it)
+			}
+		}
+	}
+	if prompt, _ := promptOf(t, state, "review"); strings.Count(prompt, "<change n=") != 2 {
+		t.Errorf("the first pass did not judge both:\n%s", prompt)
+	}
+}
+
+func TestAPreferenceGoesOnlyIntoAPreferenceOfTheUser(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	approving(t, state)
+	mine := strings.Replace(reviewNote, "kind: pitfall", "kind: decision", 1)
+	putNote(t, s.Store, "me/queue-limits.md", mine)
+	pref := strings.NewReplacer("name: queue-limits", "name: queue-size", "kind: decision", "kind: preference",
+		"The queue takes 100 jobs at most.\n", "The queue takes 100 jobs at most, as the user likes it.\n").Replace(mine)
+	if _, _, err := (memory.Brain{Store: s.Store}).Vet("me", []byte(pref)); !errors.Is(err, memory.ErrSimilar) {
+		t.Fatalf("the preference is not on the subject of the decision: %v", err)
+	}
+	s.Store.Propose(store.Proposal{Why: "what a task learned", Items: []store.Item{{Kind: store.ItemNote, Shelf: "me", Note: pref, Task: "queue-size: 100"}}})
+	if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+		t.Fatal(err)
+	}
+	prompt, _ := promptOf(t, state, "review")
+	if strings.Contains(prompt, "The note at me/queue-limits.md written again") || !strings.Contains(prompt, "A new note at") {
+		t.Errorf("the preference went into a decision of the user's:\n%s", prompt)
+	}
+	if f, _ := s.Store.BrainFile("me/queue-limits.md"); string(f.Content) != mine {
+		t.Errorf("the decision changed:\n%s", f.Content)
+	}
+}
+
 func TestAPreferenceOnTheSubjectOfANoteTheReviewerDropsLeavesThatNote(t *testing.T) {
 	s, state := librarianFixture(t, config.Config{})
 	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "contradicts", "why": "it says the opposite"}}})

@@ -217,6 +217,10 @@ type judged struct {
 	reason string
 	why    string
 	ops    []string
+	// later is a change left for the next pass, not judged, as the note it goes into was written by another of this one.
+	later bool
+	// similar says that keeping it failed for a note on its subject.
+	similar bool
 }
 
 // reviewBatch is how many changes the reviewer of the notes judges in one run.
@@ -227,11 +231,9 @@ const reviewBatch = 10
 // notes go in runs of their own, which read no repository.
 func (s *Strange) judge(ctx context.Context, changes [][]store.Item) ([]judged, error) {
 	out := make([]judged, len(changes))
-	changes = slices.Clone(changes)
 	var rest, own []int
 	for i, c := range changes {
 		out[i].items = c
-		changes[i] = s.ontoSimilar(c)
 		if onMe(c) {
 			own = append(own, i)
 		} else {
@@ -242,17 +244,39 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item) ([]judged, 
 		if ctx.Err() != nil || s.held() != "" {
 			break
 		}
-		var batch [][]store.Item
-		for _, i := range at {
-			batch = append(batch, changes[i])
+		// A new note goes to the reviewer as what it adds to the note on its subject as that note is now. When another
+		// change of this pass writes that note first, or a note on its subject, it waits for the next pass, which
+		// judges it against the note as it was written.
+		batch := make([][]store.Item, len(at))
+		alike := make([]bool, len(at))
+		for k, i := range at {
+			batch[k], alike[k] = s.ontoSimilar(changes[i])
 		}
 		verdicts, err := s.reviewChanges(ctx, batch)
 		if err != nil {
 			return out, fmt.Errorf("the reviewer of the notes: %w", err)
 		}
+		written := map[string]bool{}
 		for k, i := range at {
-			if v, ok := verdicts[k+1]; ok {
-				out[i] = s.carryOut(changes[i], v)
+			v, ok := verdicts[k+1]
+			if !ok {
+				continue
+			}
+			c := batch[k]
+			if folded := changes[i][0].Path == "" && c[0].Path != ""; folded && written[c[0].Path] {
+				out[i].later = true
+				continue
+			}
+			j := s.carryOut(c, v)
+			if j.similar && !alike[k] {
+				out[i].later = true
+				continue
+			}
+			out[i] = j
+			for _, it := range j.items {
+				if j.kept && it.Path != "" {
+					written[it.Path] = true
+				}
 			}
 		}
 	}
@@ -267,7 +291,7 @@ func (s *Strange) carryOut(c []store.Item, v verdict) judged {
 		done, ops, err := s.keepChange(c)
 		j.items, j.ops = done, ops
 		if j.kept = err == nil; !j.kept {
-			j.reason, j.why = store.FailsChecks, err.Error()
+			j.reason, j.why, j.similar = store.FailsChecks, err.Error(), c[0].Path == "" && errors.Is(err, memory.ErrSimilar)
 		}
 	}
 	if !j.kept {
@@ -309,27 +333,37 @@ func (s *Strange) settle(ctx context.Context, items []store.Item) (left []store.
 }
 
 // ontoSimilar has a new note on the subject of one the brain has proposed as what it adds to that note, as a task's
-// learning does, so that the reviewer of the notes judges the note as it would be written.
-func (s *Strange) ontoSimilar(c []store.Item) []store.Item {
+// learning does, so that the reviewer of the notes judges the note as it would be written, and says whether the brain
+// has a note on its subject. On the user's own shelf it goes only into a preference: the reviewer of those reads no
+// other of their notes.
+func (s *Strange) ontoSimilar(c []store.Item) ([]store.Item, bool) {
 	head := c[0]
 	if head.Kind != store.ItemNote || head.Path != "" || head.Archive {
-		return c
+		return c, false
 	}
 	_, similar, err := (memory.Brain{Store: s.Store}).Vet(head.Shelf, []byte(head.Note))
-	if !errors.Is(err, memory.ErrSimilar) || len(similar) == 0 {
-		return c
+	if !errors.Is(err, memory.ErrSimilar) {
+		return c, false
 	}
-	f, err := s.Store.BrainFile(similar[0])
-	if err != nil {
-		return c
+	for _, p := range similar {
+		f, err := s.Store.BrainFile(p)
+		if err != nil {
+			continue
+		}
+		if shelf, _ := memory.ShelfOf(p); shelf == "me" {
+			if n, err := note.Parse(f.Content); err != nil || kindOf(n) != note.Preference {
+				continue
+			}
+		}
+		folded, err := memory.Fold(f.Content, []byte(head.Note))
+		if err != nil {
+			continue
+		}
+		out := slices.Clone(c)
+		out[0].Path, out[0].Sha, out[0].Note = f.Path, f.Sha, string(folded)
+		return out, true
 	}
-	folded, err := memory.Fold(f.Content, []byte(head.Note))
-	if err != nil {
-		return c
-	}
-	out := slices.Clone(c)
-	out[0].Path, out[0].Sha, out[0].Note = f.Path, f.Sha, string(folded)
-	return out
+	return c, true
 }
 
 // keepChange writes a change the reviewer of the notes approved, as operations of the brain's history that undo it, and
@@ -639,7 +673,9 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	byProposal := map[string][]judged{}
 	for i, j := range got {
 		if !j.judged {
-			s.unanswered[key(from[i], asked[i][0])] = now
+			if !j.later {
+				s.unanswered[key(from[i], asked[i][0])] = now
+			}
 			continue
 		}
 		for k, it := range asked[i] {
