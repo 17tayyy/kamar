@@ -26,6 +26,8 @@ export interface OpenChat extends Chat {
   effort?: string;
   // permission is the permission mode it goes on in.
   permission?: string;
+  // fast is how its Claude Code's fast mode stands, on, off or cooldown, when it runs and has one.
+  fast?: string;
   branch?: string;
   worktree?: boolean;
   running?: boolean;

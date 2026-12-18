@@ -40,7 +40,7 @@ done
 emit() { printf '%s\n' "$1"; }
 delta() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'; }
 text() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
-init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"'$model'"}'; }
+init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"'$model'","fast_mode_state":"off"}'; }
 answer() { emit '{"type":"control_response","response":{"subtype":"'$1'","request_id":"'$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')'",'"$2"'}}'; }
 slow() {
   delta "Working"
@@ -92,6 +92,7 @@ while IFS= read -r line; do
     continue ;;
   *'"apply_flag_settings"'*)
     case "$line" in
+    *'"fastMode"'*) ;;
     *'"effortLevel":null'*) effort=medium ;;
     *'"xhigh"'*) ;;
     *) effort=$(printf '%s' "$line" | sed 's/.*"effortLevel":"\([^"]*\)".*/\1/') ;;

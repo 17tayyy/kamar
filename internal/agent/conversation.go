@@ -244,6 +244,13 @@ func ModeLine(id, mode string) []byte {
 	return line
 }
 
+// FastLine asks Claude Code, as id, to turn its fast mode on or off.
+func FastLine(id string, on bool) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+		"request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"fastMode": on}}})
+	return line
+}
+
 // SettingsLine asks Claude Code, as id, which model and effort it goes on with: it answers well also to an effort it does
 // not take. It does several requests at once, so this one goes once it answered those of ModelLines.
 func SettingsLine(id string) []byte {

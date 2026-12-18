@@ -14,7 +14,7 @@ import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
-import { ModePicker } from "~/components/chat/ModePicker";
+import { FastToggle, ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
@@ -285,6 +285,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
                   <>
                     <ModePicker mode={chat.permission || ""} onPick={(mode) => void ask("mode", { mode })} />
                     <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                    {chat.fast && <FastToggle fast={chat.fast} onChange={(on) => void ask("fast", { on })} />}
                   </>
                 )
               }

@@ -376,6 +376,11 @@ func (s *Server) chatLine(id string, line []byte) {
 			s.chatChanged(id)
 		}
 	}
+	if r.Fast != "" {
+		if was, _ := s.fast.Swap(id, r.Fast); was != r.Fast {
+			s.chatChanged(id)
+		}
+	}
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
@@ -1378,6 +1383,44 @@ func (s *Server) modeChat(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, err)
 		return
 	}
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// fastChat turns the fast mode of the conversation's Claude Code on or off, when it has one.
+func (s *Server) fastChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	id := r.PathValue("id")
+	defer s.lockChat(id)()
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	if !c.Running {
+		chatFail(w, chat.ErrNotRunning)
+		return
+	}
+	if _, ok := s.fast.Load(id); !ok {
+		reply(w, http.StatusConflict, map[string]string{"code": "no_fast_mode", "error": "this conversation's Claude Code has no fast mode"})
+		return
+	}
+	if err := s.writeChat(c, agent.FastLine("kamar-"+randomID()+"-fast", in.On)); err != nil {
+		chatFail(w, err)
+		return
+	}
+	// Claude Code says how it stands at the end of each turn, which corrects this.
+	state := "off"
+	if in.On {
+		state = "on"
+	}
+	s.fast.Store(id, state)
 	s.chatChanged(id)
 	reply(w, http.StatusOK, s.chatOrZero(id))
 }

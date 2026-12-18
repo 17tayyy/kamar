@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Zap } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { t } from "~/i18n";
@@ -37,5 +37,25 @@ export function ModePicker({ mode, onPick }: { mode: string; onPick: (mode: Mode
         </MenuGroup>
       </MenuPopup>
     </Menu>
+  );
+}
+
+// FastToggle turns the fast mode of the conversation's Claude Code on or off: fast says how it stands, cooldown while
+// Claude Code waits to use it again.
+export function FastToggle({ fast, onChange }: { fast: string; onChange: (on: boolean) => void }) {
+  const on = fast === "on" || fast === "cooldown";
+  return (
+    <Button
+      aria-label={t("fast.toggle")}
+      aria-pressed={on}
+      className={on ? "text-foreground" : undefined}
+      onClick={() => onChange(!on)}
+      size="sm"
+      title={fast === "cooldown" ? t("fast.cooldown") : t("fast.toggle")}
+      variant="ghost-muted"
+    >
+      <Zap className={on ? "fill-current" : undefined} />
+      {t("fast.name")}
+    </Button>
   );
 }

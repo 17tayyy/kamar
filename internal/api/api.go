@@ -151,6 +151,8 @@ type Server struct {
 	drafts drafts
 	// modes are the changes of permission mode Claude Code has not answered yet, by the id of the request.
 	modes sync.Map
+	// fast is how the fast mode of each running conversation's Claude Code stands, by conversation, for those that have one.
+	fast sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.
@@ -358,6 +360,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats/{id}/title", s.renameChat)
 	paired("POST /api/chats/{id}/model", s.modelChat)
 	paired("POST /api/chats/{id}/mode", s.modeChat)
+	paired("POST /api/chats/{id}/fast", s.fastChat)
 	paired("POST /api/chats/{id}/pin", s.pinChat)
 	paired("POST /api/chats/{id}/archive", s.archiveChat)
 	paired("GET /api/chats/{id}/follows", s.chatFollows)

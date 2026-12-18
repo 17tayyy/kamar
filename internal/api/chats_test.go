@@ -876,6 +876,32 @@ func TestAnApprovedPlanLeavesPlanMode(t *testing.T) {
 	}
 }
 
+func TestAConversationTurnsItsFastModeOn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{"text":"hi"}`)
+	k.waitChat(c.ID, "the turn", turns(1))
+	fast := func() string {
+		_, out := k.do("GET", "/api/chats/"+c.ID, "")
+		var v struct{ Chat chatView }
+		_ = json.Unmarshal([]byte(out), &v)
+		return v.Chat.Fast
+	}
+	if got := fast(); got != "off" {
+		t.Errorf("fast mode Claude Code said = %q", got)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/fast", `{"on":true}`); code != http.StatusOK {
+		t.Fatalf("turning it on = %d %s", code, out)
+	}
+	chattest.Eventually(t, "Claude Code to hear of it", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "stdin"), `"settings":{"fastMode":true},"subtype":"apply_flag_settings"`)
+	})
+	if got := fast(); got != "on" {
+		t.Errorf("fast mode after turning it on = %q", got)
+	}
+}
+
 func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 	k := setup(t)
 	k.pair()

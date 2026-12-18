@@ -293,6 +293,18 @@ test("a plan is approved from its card, or sent back with what to change, and th
   expect(box.querySelector('[data-slot="thread"]')?.textContent).toContain(t("notice.mode_kept"));
 });
 
+test("the fast mode shows beside the model only when Claude Code has one, and turns on with a click", async () => {
+  await show("listed", list);
+  await say(state({ state: "idle" }), event({ kind: "user", text: "Hi" }));
+  expect(box.querySelector(`[aria-label="${t("fast.toggle")}"]`)).toBeNull();
+  await say(state({ state: "idle", fast: "off" }));
+  expect(button(t("fast.toggle")).getAttribute("aria-pressed")).toBe("false");
+  await click(t("fast.toggle"));
+  expect(told).toEqual([{ url: "/api/chats/listed/fast", body: { on: true } }]);
+  await say(state({ state: "idle", fast: "on" }));
+  expect(button(t("fast.toggle")).getAttribute("aria-pressed")).toBe("true");
+});
+
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));
