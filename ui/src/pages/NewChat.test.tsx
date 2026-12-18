@@ -172,9 +172,11 @@ test("a repository that is no folder always has a worktree, and no repository ha
 });
 
 test("the last choice is kept only as far as it can still be", () => {
-  const nothing = { repo: "", worktree: false, model: "", effort: "" };
+  const nothing = { repo: "", worktree: false, provider: "", model: "", effort: "" };
   expect(choiceOf("", repos)).toEqual(nothing);
   expect(choiceOf("{broken", repos)).toEqual(nothing);
   expect(choiceOf("null", repos)).toEqual(nothing);
   expect(choiceOf(JSON.stringify({ repo: "/src/gone", worktree: true, model: "opus" }), repos)).toEqual({ ...nothing, worktree: true, model: "opus" });
+  expect(choiceOf(JSON.stringify({ provider: "codex" }), repos)).toEqual({ ...nothing, provider: "codex" });
+  expect(choiceOf(JSON.stringify({ provider: "gone" }), repos)).toEqual(nothing);
 });

@@ -15,6 +15,31 @@ export function modelName(model: string): string {
   return models.includes(model) ? model[0].toUpperCase() + model.slice(1) : model;
 }
 
+// The agents kamar talks with besides Claude, by provider: they pick their own model.
+export const providers: Record<string, string> = { codex: "Codex", opencode: "OpenCode", gemini: "Gemini" };
+
+// ProviderPicker chooses the agent a new conversation talks with: Claude, or one of providers.
+export function ProviderPicker({ provider, onPick }: { provider: string; onPick: (provider: string) => void }) {
+  return (
+    <Menu>
+      <MenuTrigger aria-label={t("provider.choose")} render={<Button className="gap-1.5" size="sm" variant="ghost-muted" />}>
+        <span>{providers[provider] || "Claude"}</span>
+        <ChevronDown className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup>
+        <MenuRadioGroup onValueChange={(next: string) => onPick(next)} value={provider in providers ? provider : ""}>
+          <MenuRadioItem value="">Claude</MenuRadioItem>
+          {Object.entries(providers).map(([id, name]) => (
+            <MenuRadioItem key={id} value={id}>
+              {name}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 const effortName = (effort: string) => (efforts.includes(effort as Effort) ? t(`effort.${effort as Effort}`) : effort);
 
 // ModelPicker chooses the model and the effort Claude goes on with, and says the one that changes. Empty ones are Claude
