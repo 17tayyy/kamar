@@ -16,13 +16,15 @@ var showTool = tool{
 	Title: "Show something in kamar's app",
 	Description: "Show the user something in kamar's app, in the conversation they hold with you there: open a view, " +
 		"a task (view task, id its id), a pull request (view pull, id owner/name#number), a task's changes (view diff, id the task's id) " +
-		"or a section of the app (view section, id one of now, tasks, pulls, schedules, guards, settings), in the side panel " +
-		"or in the main area; or draw a visual of your own, HTML in html, inside the thread, isolated, without scripts reaching the app. " +
+		"or a section of the app (view section, id one of now, tasks, pulls, schedules, guards, settings): with place main the app moves " +
+		"to it; with place panel, the default, it shows as a card in the conversation with a button to open it, since the app has no side panel yet. " +
+		"Or draw a visual of your own, HTML in html, inside the thread, isolated, without scripts reaching the app. Tell the user what you showed as it is: " +
+		"in the conversation, or opened. " +
 		"It does nothing outside the app, and changes nothing in kamar.",
 	InputSchema: object(nil, map[string]any{
 		"view":  enum("What to open. Leave it out to draw html.", "task", "pull", "diff", "section"),
 		"id":    str("What of the view to open: a task's id, a pull request as owner/name#number, or a section's name."),
-		"place": enum("Where to open it: the side panel, by default, or the main area.", "panel", "main"),
+		"place": enum("Where to open it: panel, the default, shows it in the conversation for now; main moves the app to it.", "panel", "main"),
 		"html":  str("A visual to draw in the thread, as a whole HTML document or a fragment of it."),
 		"title": str("A short title for it."),
 	}),

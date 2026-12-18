@@ -1,9 +1,9 @@
 import { ExternalLink, Hand, PanelRight } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { viewPath, visualDoc, type Card } from "~/chat/cards";
 import { useData } from "~/data/api";
 import type { PullQuestions, PullView, TaskState, TaskView } from "~/data/work";
-import { GoOn } from "~/components/work/GoOn";
+import { GoOn, Reply } from "~/components/work/GoOn";
 import { PullDecisions } from "~/components/work/PullDecision";
 import { PullIcon, StatusIcon, stateName } from "~/components/work/Status";
 import { Button } from "~/components/ui/button";
@@ -13,10 +13,11 @@ import { pullPath } from "~/work/review";
 
 const box = "my-2 flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-sm";
 const ended = new Set<TaskState>(["waiting", "done", "not_done", "needs_human", "failed"]);
+const running = new Set<TaskState>(["queued", "running"]);
 
 // KamarCard is a call to one of kamar's tools as a card: what it is about, kept up to date, with what the user can do.
 // live says the call happens now, so a view it opens opens.
-export function KamarCard({ card, live }: { card: Card; live?: boolean }) {
+export function KamarCard({ card, call, live }: { card: Card; call?: string; live?: boolean }) {
   switch (card.type) {
     case "task":
       return <TaskCard id={card.id} />;
@@ -25,7 +26,7 @@ export function KamarCard({ card, live }: { card: Card; live?: boolean }) {
     case "waiting":
       return <WaitingCard tasks={card.tasks} />;
     case "view":
-      return <ViewCard card={card} live={live} />;
+      return <ViewCard call={call} card={card} live={live} />;
     case "visual":
       return <Visual html={card.html} title={card.title} />;
   }
@@ -59,6 +60,7 @@ function TaskCard({ id }: { id: string }) {
       </div>
       {task.state === "waiting" && task.question && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{task.question}</p>}
       {ended.has(task.state) && <GoOn task={task} />}
+      {running.has(task.state) && <Reply label={t("card.tell")} placeholder={t("card.tellWhat")} task={task} />}
     </div>
   );
 }
@@ -106,21 +108,39 @@ function WaitingCard({ tasks }: { tasks: { id: string; state: string; repo: stri
   );
 }
 
-function ViewCard({ card, live }: { card: Extract<Card, { type: "view" }>; live?: boolean }) {
+const shownKey = "kamar.shown";
+
+// firstShow says whether the call to show has not moved the app yet, and remembers that it has: the view opens once,
+// not each time the thread is drawn again while its turn goes on or waits for the user.
+export function firstShow(call: string): boolean {
+  let shown: string[] = [];
+  try {
+    shown = JSON.parse(localStorage.getItem(shownKey) || "[]");
+  } catch {
+    shown = [];
+  }
+  if (shown.includes(call)) return false;
+  try {
+    localStorage.setItem(shownKey, JSON.stringify([...shown, call].slice(-200)));
+  } catch {
+    // Without storage the view still opens, once for this page.
+  }
+  return true;
+}
+
+function ViewCard({ card, call, live }: { card: Extract<Card, { type: "view" }>; call?: string; live?: boolean }) {
   const to = viewPath(card.view, card.id);
-  const opened = useRef(false);
   useEffect(() => {
-    if (!live || opened.current || card.place !== "main") return;
-    opened.current = true;
+    if (!live || !call || card.place !== "main" || !firstShow(call)) return;
     navigate(to);
-  }, [live, card.place, to]);
+  }, [live, call, card.place, to]);
   if (card.place === "panel" && card.view === "task") return <TaskCard id={card.id} />;
   if (card.place === "panel" && card.view === "pull") return <PullCard pull={card.id} />;
   return (
     <div className={box} data-card="view">
       <div className="flex items-center gap-2">
         <PanelRight className="size-4 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{card.title || t("card.view", { what: card.id })}</span>
+        <span className="min-w-0 flex-1 truncate">{card.title || card.id}</span>
         <Open to={to} />
       </div>
     </div>

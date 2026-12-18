@@ -85,7 +85,7 @@ const output = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-l
 function Tool({ item, live }: { item: Extract<Item, { type: "tool" }>; live?: boolean }) {
   if (item.tool === askTool) return <Questions item={item} />;
   const card = cardOf(item.tool, item.input, item.result, item.failed);
-  if (card) return <KamarCard card={card} live={live} />;
+  if (card) return <KamarCard call={item.id} card={card} live={live} />;
   const denied = item.answered?.decision === "deny";
   const changes = item.kind === "edit" ? changesOf(item.input) : [];
   const command = item.kind === "execute" && typeof item.input.command === "string" ? item.input.command : "";

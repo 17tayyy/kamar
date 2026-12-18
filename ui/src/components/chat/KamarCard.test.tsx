@@ -25,8 +25,15 @@ test("what waits for the user lists its tasks, each linking to its page", async 
   expect(a.getAttribute("href")).toMatch(/\/tasks\/t1$/);
 });
 
-test("a view of a section opened in the main area moves there while the call is live", async () => {
+test("a view opened in the main area moves there once a call, not each time the thread is drawn again", async () => {
+  localStorage.clear();
+  const card = { type: "view", view: "section", id: "pulls", place: "main" } as const;
   history.replaceState(null, "", "/next/chat/c1");
-  await draw(<KamarCard card={{ type: "view", view: "section", id: "pulls", place: "main" }} live />);
+  await draw(<KamarCard call="toolu_1" card={card} live />);
   expect(location.pathname).toMatch(/\/pulls$/);
+  history.replaceState(null, "", "/next/chat/c1");
+  await draw(<KamarCard call="toolu_1" card={card} live />);
+  expect(location.pathname).toBe("/next/chat/c1");
+  await draw(<KamarCard call="toolu_2" card={{ ...card, place: "panel" }} live />);
+  expect(location.pathname).toBe("/next/chat/c1");
 });
