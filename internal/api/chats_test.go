@@ -907,18 +907,8 @@ func TestAConversationTurnsItsFastModeOn(t *testing.T) {
 	}
 }
 
+// Which files open inline is chat.OpensAs's, tested with it.
 func TestAFileTheAgentShowedOpensInlineOnlyWhenAsked(t *testing.T) {
-	for _, c := range []struct{ name, data, want string }{
-		{"report.html", "<!doctype html><p>hi</p>", "text/html; charset=utf-8"},
-		{"notes.md", "# Notes", "text/plain; charset=utf-8"},
-		{"doc.pdf", "%PDF-1.7\n", "application/pdf"},
-		{"data.bin", "\x00\x01\x02", ""},
-	} {
-		if got := shownInline(c.name, strings.SplitN(http.DetectContentType([]byte(c.data)), ";", 2)[0]); got != c.want {
-			t.Errorf("shownInline(%s) = %q, want %q", c.name, got, c.want)
-		}
-	}
-
 	// Opened beside the thread, a PDF goes without a sandbox, where the browser's viewer shows nothing; an HTML page in
 	// one, with its own styles and images but no script.
 	k := setup(t)

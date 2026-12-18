@@ -43,6 +43,8 @@ type ShownFile struct {
 	Type  string `json:"type"`
 	Size  int    `json:"size"`
 	Title string `json:"title,omitempty"`
+	// Opens says the browser shows it beside the thread, as kamar's server serves it; otherwise it only downloads.
+	Opens bool `json:"opens"`
 }
 
 type fileArgs struct {
@@ -146,7 +148,10 @@ func showFile(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	if err := os.WriteFile(filepath.Join(dir, fid), data, 0o600); err != nil {
 		return nil, err
 	}
-	return ShownFile{File: fid, Name: name, Type: typeOf(name, data), Size: len(data), Title: strings.TrimSpace(a.Title)}, nil
+	sniffed, _, _ := strings.Cut(http.DetectContentType(data), ";")
+	shown := ShownFile{File: fid, Name: name, Type: typeOf(name, data), Size: len(data), Title: strings.TrimSpace(a.Title)}
+	shown.Opens = chat.OpensAs(name, sniffed) != ""
+	return shown, nil
 }
 
 // typeOf is a file's type as its bytes say, or as its name does when they say only that it is text or bytes.

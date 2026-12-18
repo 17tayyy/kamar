@@ -124,7 +124,7 @@ func (s *Server) chatFile(w http.ResponseWriter, r *http.Request) {
 	if ctype == "image/png" || ctype == "image/jpeg" || ctype == "image/gif" || ctype == "image/webp" {
 		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
-	} else if shown := shownInline(name, ctype); shown != "" && r.URL.Query().Get("inline") == "1" {
+	} else if shown := chat.OpensAs(name, ctype); shown != "" && r.URL.Query().Get("inline") == "1" {
 		// A file the agent showed, opened beside the thread: in the sandbox below, where no script of it runs.
 		w.Header().Set("Content-Type", shown)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
@@ -158,19 +158,4 @@ func filePolicy(ctype string) string {
 		return "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; sandbox"
 	}
 	return "default-src 'none'; sandbox"
-}
-
-// shownInline is the type a file opens beside the thread with, as its name and its first bytes say: an HTML page, text
-// or a PDF; empty for one that only downloads.
-func shownInline(name, sniffed string) string {
-	byName, _, _ := strings.Cut(mime.TypeByExtension(strings.ToLower(filepath.Ext(name))), ";")
-	switch {
-	case sniffed == "application/pdf" || byName == "application/pdf":
-		return "application/pdf"
-	case sniffed == "text/html" || byName == "text/html":
-		return "text/html; charset=utf-8"
-	case sniffed == "text/plain" || strings.HasPrefix(byName, "text/"):
-		return "text/plain; charset=utf-8"
-	}
-	return ""
 }

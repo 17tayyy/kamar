@@ -313,7 +313,7 @@ test("the fast mode shows beside the model only when Claude Code has one, and tu
 
 test("a file the agent showed is a card that opens beside the thread or downloads", async () => {
   await show("listed", list);
-  const kept = { file: "ab12-report.html", name: "report.html", type: "text/html", size: 2048 };
+  const kept = { file: "ab12-report.html", name: "report.html", type: "text/html", size: 2048, opens: true };
   await say(
     event({ kind: "user", text: "Show me" }),
     event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f1", input: { path: "/w/report.html" } }),
@@ -329,7 +329,7 @@ test("a file the agent showed is a card that opens beside the thread or download
   expect(box.querySelector('[data-slot="chat-file"]')).toBeNull();
 
   // The browser shows a PDF in no sandbox.
-  const pdf = { file: "cd34-plan.pdf", name: "plan.pdf", type: "application/pdf", size: 4096 };
+  const pdf = { file: "cd34-plan.pdf", name: "plan.pdf", type: "application/pdf", size: 4096, opens: true };
   await say(
     event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f2", input: { path: "/w/plan.pdf" } }),
     event({ kind: "tool_result", tool_id: "f2", text: JSON.stringify(pdf) }),
@@ -341,7 +341,7 @@ test("a file the agent showed is a card that opens beside the thread or download
   expect(frame?.hasAttribute("sandbox")).toBe(false);
 
   // One the browser cannot show only downloads.
-  const zip = { file: "ef56-build.zip", name: "build.zip", type: "application/zip", size: 9000 };
+  const zip = { file: "ef56-build.zip", name: "build.zip", type: "application/zip", size: 9000, opens: false };
   await say(
     event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f3", input: { path: "/w/build.zip" } }),
     event({ kind: "tool_result", tool_id: "f3", text: JSON.stringify(zip) }),

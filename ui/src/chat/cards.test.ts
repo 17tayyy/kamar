@@ -75,15 +75,19 @@ test("a chapter is a heading with its title, and one without a title is none", (
 });
 
 test("a file the agent showed is a card once kamar kept it, and none while it keeps it or when it failed", () => {
-  const kept = JSON.stringify({ file: "ab12-chart.png", name: "chart.png", type: "image/png", size: 2048, title: "The chart" });
+  const kept = JSON.stringify({ file: "ab12-chart.png", name: "chart.png", type: "image/png", size: 2048, title: "The chart", opens: true });
   expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.png" }, kept)).toEqual({
     type: "file",
     file: "ab12-chart.png",
     name: "chart.png",
     mime: "image/png",
     size: 2048,
+    opens: true,
     title: "The chart",
   });
+  // Whether it opens beside the thread is the server's to say: an SVG that starts as XML only downloads.
+  const svg = JSON.stringify({ file: "cd34-chart.svg", name: "chart.svg", type: "text/xml", size: 90 });
+  expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.svg" }, svg)).toMatchObject({ mime: "text/xml", opens: false });
   expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.png" })).toBeNull();
   expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.png" }, "no such file", true)).toBeNull();
 });

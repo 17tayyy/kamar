@@ -14,9 +14,6 @@ export const fileURL = (chat: string, file: string) => `/api/chats/${encodeURICo
 const isImage = (type: string) => /^image\/(png|jpeg|gif|webp)$/.test(type);
 // isPDF says the server serves the file as a PDF, as it does by its type or its name.
 const isPDF = (type: string, name: string) => type === "application/pdf" || /\.pdf$/i.test(name);
-// opens says the server shows the file beside the thread, as it does an image, a PDF, an HTML page or text; any other
-// only downloads.
-const opens = (type: string, name: string) => isImage(type) || isPDF(type, name) || type.startsWith("text/") || /\.html?$/i.test(name);
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
 const opening = "kamar:open-file";
@@ -50,7 +47,7 @@ export function FileCard({ card }: { card: Shown }) {
           {card.title || card.name}
           <span className="text-muted-foreground text-xs"> · {sizeText(card.size)}</span>
         </span>
-        {opens(card.mime, card.name) && (
+        {card.opens && (
           <Button onClick={open} size="sm" variant="outline">
             <PanelRight />
             {t("file.open")}

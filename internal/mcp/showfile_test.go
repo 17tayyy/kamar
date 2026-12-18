@@ -35,7 +35,7 @@ func TestShowFileKeepsTheFileWithTheConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown := got.(ShownFile)
-	if shown.Name != "chart.html" || shown.Type != "text/html" || shown.Size != 24 || shown.Title != "The chart" || !strings.HasSuffix(shown.File, "-chart.html") {
+	if shown.Name != "chart.html" || shown.Type != "text/html" || shown.Size != 24 || shown.Title != "The chart" || !strings.HasSuffix(shown.File, "-chart.html") || !shown.Opens {
 		t.Errorf("shown = %+v", shown)
 	}
 	if kept, err := os.ReadFile(filepath.Join(s.Data, "chat-attachments", c.ID, shown.File)); err != nil || string(kept) != "<!doctype html><p>hi</p>" {
@@ -48,6 +48,14 @@ func TestShowFileKeepsTheFileWithTheConversation(t *testing.T) {
 	}
 	if _, err := showFile(context.Background(), &Server{Store: st, Data: s.Data}, json.RawMessage(`{"path":"`+made+`"}`)); err == nil {
 		t.Error("show_file took a file outside a conversation")
+	}
+	// A file the browser cannot show beside the thread only downloads, as kamar's server serves it.
+	svg := filepath.Join(t.TempDir(), "chart.svg")
+	if err := os.WriteFile(svg, []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := showFile(context.Background(), s, json.RawMessage(`{"path":"`+svg+`"}`)); err != nil || got.(ShownFile).Opens {
+		t.Errorf("show_file of an SVG = %+v, %v", got, err)
 	}
 	// From another computer, a path without its file is that computer's: this one's file of the same path is not shown.
 	remote := WithMachine(context.Background(), "laptop")

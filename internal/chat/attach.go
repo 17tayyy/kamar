@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,23 @@ var imageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/g
 
 // AsImage says whether Claude is shown the attachment as an image, besides reading it from its folder.
 func (a Attachment) AsImage() bool { return imageTypes[a.Type] && len(a.Data) <= maxImage }
+
+// OpensAs is the type a file of a conversation opens with in the browser, as its name and the type its first bytes
+// sniff as say: an image as itself, a PDF, an HTML page or text; empty for one that only downloads.
+func OpensAs(name, sniffed string) string {
+	byName, _, _ := strings.Cut(mime.TypeByExtension(strings.ToLower(filepath.Ext(name))), ";")
+	switch {
+	case imageTypes[sniffed]:
+		return sniffed
+	case sniffed == "application/pdf" || byName == "application/pdf":
+		return "application/pdf"
+	case sniffed == "text/html" || byName == "text/html":
+		return "text/html; charset=utf-8"
+	case sniffed == "text/plain" || strings.HasPrefix(byName, "text/"):
+		return "text/plain; charset=utf-8"
+	}
+	return ""
+}
 
 // FilesDir is the folder where the attachments of the conversation id are on the computer that runs it, outside its
 // worktree so that they never reach the repository.
