@@ -1,6 +1,7 @@
 import { en as brainEn, es as brainEs } from "./strings/brain";
 import { en as connectionsEn, es as connectionsEs } from "./strings/connections";
 import { en as performanceEn, es as performanceEs } from "./strings/performance";
+import { en as pagesEn, es as pagesEs } from "./strings/pages";
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
@@ -14,12 +15,14 @@ const en = {
   ...pullsEn,
   ...schedulesEn,
   ...settingsEn,
+  ...pagesEn,
   "web.open": "Open in the current web",
   "nav.now": "Now",
   "nav.tasks": "Work",
   "nav.pulls": "Pull requests",
   "nav.schedules": "Scheduled",
   "nav.guards": "Guards",
+  "nav.pages": "Pages",
   "nav.memory": "Brain",
   "nav.settings": "Settings",
   "nav.search": "Search",
@@ -30,6 +33,7 @@ const en = {
   "count.pulls": "{n} waiting for a merge",
   "count.schedules": "{n} on",
   "count.guards": "{n} on",
+  "count.pages": "{n} pages",
   "project.all": "All projects",
   "project.choose": "Project",
   "chats.title": "Chats",
@@ -212,12 +216,14 @@ const es: Record<Key, string> = {
   ...pullsEs,
   ...schedulesEs,
   ...settingsEs,
+  ...pagesEs,
   "web.open": "Abrir en la web actual",
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",
   "nav.pulls": "PRs",
   "nav.schedules": "Programadas",
   "nav.guards": "Guardias",
+  "nav.pages": "Páginas",
   "nav.memory": "Cerebro",
   "nav.settings": "Ajustes",
   "nav.search": "Buscar",
@@ -228,6 +234,7 @@ const es: Record<Key, string> = {
   "count.pulls": "{n} esperan merge",
   "count.schedules": "{n} activas",
   "count.guards": "{n} activas",
+  "count.pages": "{n} páginas",
   "project.all": "Todos los proyectos",
   "project.choose": "Proyecto",
   "chats.title": "Chats",
