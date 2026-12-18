@@ -296,3 +296,61 @@ func TestRealClaudeReadsItsOwnLongOutput(t *testing.T) {
 		t.Error("Read did not read the end of the long output Claude Code kept")
 	}
 }
+
+// TestRealClaudeReadsALinkedSkillWhereItIs runs the claude on PATH as kamar runs a task's agent, in a home of its own
+// whose Claude Code folder has a skill linked from another folder of the home, and spends a little of its plan: Read
+// reaches the skill's reference file through the link, as ClaudeReadable lets its real folder be read. It runs only
+// with KAMAR_REAL_CLAUDE=1, first without the real folder readable, to log what Claude Code does then.
+func TestRealClaudeReadsALinkedSkillWhereItIs(t *testing.T) {
+	if os.Getenv("KAMAR_REAL_CLAUDE") != "1" {
+		t.Skip("set KAMAR_REAL_CLAUDE=1 to run the real claude")
+	}
+	if os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+		home, _ := os.UserHomeDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	work := filepath.Join(home, ".local", "share", "kamar", "worktrees", "t1")
+	real := filepath.Join(home, ".agents", "skills", "linked")
+	for path, content := range map[string]string{filepath.Join(work, "main.go"): "package main\n",
+		filepath.Join(real, "SKILL.md"): "---\nname: linked\n---\n", filepath.Join(real, "reference.md"): "skill-word-kiwi\n"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(filepath.Join(config, "skills"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(config, "skills", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	ref := filepath.Join(config, "skills", "linked", "reference.md")
+	for _, c := range []struct {
+		name     string
+		readOnly []string
+	}{{"without its real folder", []string{filepath.Join(config, "skills")}}, {"with its real folder", ClaudeReadable(config, work)}} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		var log bytes.Buffer
+		tools := []string{"Read", "Bash"}
+		res, err := Runner{}.Run(ctx, Spec{Dir: work, Prompt: "With the Read tool, read " + ref + ", once. Do not retry. Say what it says, or that Read was denied.",
+			Tools: tools, Allowed: tools, Denied: []string{"Bash(git push *)"}, Writable: []string{".claude/skills"}, Trusted: true,
+			Model: "haiku", MaxTurns: 4, Log: &log, readOnly: c.readOnly})
+		cancel()
+		results := toolResults(log.String())["Read"]
+		t.Logf("%s: readable %q; Read gave %q; the agent says: %s", c.name, c.readOnly, results, res.Text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := slices.ContainsFunc(results, func(r string) bool { return strings.Contains(r, "skill-word-kiwi") })
+		if c.name == "with its real folder" && !read {
+			t.Error("Read did not read the linked skill's reference file with its real folder readable")
+		}
+	}
+}
