@@ -7,13 +7,14 @@ import { GoOn, Reply } from "~/components/work/GoOn";
 import { PullDecisions } from "~/components/work/PullDecision";
 import { PullIcon, StatusIcon, stateName } from "~/components/work/Status";
 import { Button } from "~/components/ui/button";
-import { t } from "~/i18n";
+import { t, type Key } from "~/i18n";
 import { link, navigate } from "~/router";
 import { pullPath } from "~/work/review";
 
 const box = "my-2 flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-sm";
 const ended = new Set<TaskState>(["waiting", "done", "not_done", "needs_human", "failed"]);
-const running = new Set<TaskState>(["queued", "running"]);
+// running are the states in which its agent hears what the user tells it, without stopping.
+const running = new Set<TaskState>(["running"]);
 
 // KamarCard is a call to one of kamar's tools as a card: what it is about, kept up to date, with what the user can do.
 // live says the call happens now, so a view it opens opens.
@@ -127,13 +128,42 @@ export function firstShow(call: string): boolean {
   return true;
 }
 
-// opened is when this page started, give or take: a call made before it was not seen happen, and opens nothing.
-const opened = Date.now() - 1_000;
+let opened = Date.now();
+
+// openedNow marks when the page of a conversation opened: a call made before it, as one made while the user looked
+// at another page, was not seen happen, and opens nothing when they come back.
+export function openedNow(): number {
+  opened = Date.now();
+  return opened;
+}
+
+const sectionNames: Record<string, Key> = {
+  now: "nav.now",
+  tasks: "nav.tasks",
+  pulls: "nav.pulls",
+  schedules: "nav.schedules",
+  guards: "nav.guards",
+  settings: "nav.settings",
+};
+
+// viewName says what a view is, as a card names it.
+export function viewName(view: string, id: string): string {
+  switch (view) {
+    case "task":
+      return t("card.viewTask", { id });
+    case "diff":
+      return t("card.viewDiff", { id });
+    case "pull":
+      return t("card.viewPull", { id });
+    default:
+      return t("card.viewSection", { name: sectionNames[id] ? t(sectionNames[id]) : id });
+  }
+}
 
 function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view" }>; call?: string; at?: string; live?: boolean }) {
   const to = viewPath(card.view, card.id);
   useEffect(() => {
-    if (!live || !call || !at || Date.parse(at) < opened || card.place !== "main" || !firstShow(call)) return;
+    if (!live || !call || !at || Date.parse(at) < opened - 1_000 || card.place !== "main" || !firstShow(call)) return;
     navigate(to);
   }, [live, call, at, card.place, to]);
   if (card.place === "panel" && card.view === "task") return <TaskCard id={card.id} />;
@@ -142,7 +172,7 @@ function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view"
     <div className={box} data-card="view">
       <div className="flex items-center gap-2">
         <PanelRight className="size-4 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{card.title || card.id}</span>
+        <span className="min-w-0 flex-1 truncate">{viewName(card.view, card.id)}</span>
         <Open to={to} />
       </div>
     </div>

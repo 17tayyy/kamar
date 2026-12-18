@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
-import { KamarCard } from "./KamarCard";
+import { KamarCard, openedNow, viewName } from "./KamarCard";
 
 async function draw(node: React.ReactNode): Promise<HTMLElement> {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,4 +40,22 @@ test("a view opened in the main area moves there once a call, not each time the 
   // A call made before the page opened, as when the user comes back to a turn that waits for them, moves nothing.
   await draw(<KamarCard at={new Date(Date.now() - 60_000).toISOString()} call="toolu_3" card={card} live />);
   expect(location.pathname).toBe("/next/chat/c1");
+});
+
+test("a view shown while the user was on another page waits in the thread when they come back", async () => {
+  localStorage.clear();
+  const card = { type: "view", view: "diff", id: "t9", place: "main" } as const;
+  // The app was open all along: the call came while the user was elsewhere, and the conversation's page opened after.
+  const at = new Date().toISOString();
+  await new Promise((r) => setTimeout(r, 1_200));
+  history.replaceState(null, "", "/next/chat/c1");
+  openedNow();
+  await draw(<KamarCard at={at} call="toolu_9" card={card} live />);
+  expect(location.pathname).toBe("/next/chat/c1");
+});
+
+test("a view's card says what view it is", () => {
+  expect(viewName("diff", "t9")).toBe("Changes of t9");
+  expect(viewName("pull", "o/r#7")).toBe("Pull request o/r#7");
+  expect(viewName("section", "guards")).toBe("Guards");
 });
