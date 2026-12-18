@@ -1,6 +1,6 @@
 import { ArrowDown, FileDiff, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { lastTurn, type PanelSource } from "~/chat/changes";
+import { changedTurns, type PanelSource } from "~/chat/changes";
 import type { Command } from "~/chat/commands";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
@@ -77,7 +77,7 @@ function useBottom() {
 
 function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const { chat: live, thread, running, read, off, events } = useChat(id);
-  const turn = useMemo(() => lastTurn(events), [events]);
+  const turns = useMemo(() => changedTurns(events), [events]);
   const [panel, setPanel] = useState<PanelSource | null>(null);
   usePanelOpener(setPanel);
   const chat: OpenChat = live || listed;
@@ -139,7 +139,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
-  const togglePanel = () => setPanel(panel ? null : turn ? { kind: "turn", chat: id, seq: turn } : { kind: "chat", chat: id });
+  const togglePanel = () => setPanel(panel ? null : turns.length ? { kind: "turn", chat: id, seq: 0 } : { kind: "chat", chat: id });
   return (
     <div className="relative flex min-h-0 flex-1">
       <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
@@ -227,7 +227,9 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
           )}
         </div>
       </DropArea>
-      {panel && <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turn={turn} />}
+      {panel && (
+        <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turns={turns} />
+      )}
     </div>
   );
 }

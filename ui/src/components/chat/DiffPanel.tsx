@@ -1,12 +1,14 @@
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { PatchDiff } from "@pierre/diffs/react";
 import { ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { changesPath, commentText, fullPatch, type ChangesReply, type FileChange, type PanelSource } from "~/chat/changes";
+import { useEffect, useMemo, useState } from "react";
+import { changesPath, commentText, foldedAtFirst, fullPatch, type ChangedTurn, type ChangesReply, type FileChange, type PanelSource } from "~/chat/changes";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { useData } from "~/data/api";
 import { t, tn } from "~/i18n";
 import { useTheme } from "~/theme";
+import { globs } from "~/work/glob";
 
 // matchKamar has the diff take the background and the monospace font of the page around it.
 const matchKamar = ":host, * { --diffs-light-bg: var(--background) !important; --diffs-dark-bg: var(--background) !important; --diffs-font-family: var(--font-mono) !important; }";
@@ -14,24 +16,29 @@ const matchKamar = ":host, * { --diffs-light-bg: var(--background) !important; -
 type Commenting = { path: string; line: number; side: "additions" | "deletions" };
 
 // DiffPanel is the right panel of a conversation: the diffs of what a turn, the whole conversation, a task or a pull
-// request changed, where a line takes a comment that goes to the conversation as a message.
+// request changed, where a line takes a comment that goes to the conversation as a message. turns are the
+// conversation's turns that changed files, the latest first.
 export function DiffPanel({
   source,
-  turn,
+  turns,
   onSource,
   onClose,
   onComment,
 }: {
   source: PanelSource;
-  turn: number;
+  turns: ChangedTurn[];
   onSource: (s: PanelSource) => void;
   onClose: () => void;
   onComment?: (text: string) => Promise<void>;
 }) {
-  const { data, error } = useData<ChangesReply>(changesPath(source));
-  const files = data?.files || [];
+  const latest = turns[0]?.seq || 0;
+  const shown = source.kind === "turn" && !source.seq ? { ...source, seq: latest } : source;
+  const path = shown.kind === "turn" && !shown.seq ? null : changesPath(shown);
+  const { data, error } = useData<ChangesReply>(path);
+  const files = path ? data?.files || [] : [];
   const inChat = source.kind === "turn" || source.kind === "chat";
   const chat = inChat ? source.chat : "";
+  const generated = useMemo(() => globs(data?.generated || []), [(data?.generated || []).join("\n")]);
   return (
     <aside
       aria-label={t("diff.panel")}
@@ -41,15 +48,17 @@ export function DiffPanel({
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         {inChat ? (
           <div className="flex items-center gap-0.5 rounded-md bg-muted p-0.5 text-xs" role="tablist">
-            <Tab disabled={!turn} on={source.kind === "turn"} onClick={() => turn && onSource({ kind: "turn", chat, seq: turn })} text={t("diff.turn")} />
+            <Tab disabled={!latest} on={source.kind === "turn"} onClick={() => source.kind !== "turn" && onSource({ kind: "turn", chat, seq: 0 })} text={t("diff.turn")} />
             <Tab on={source.kind === "chat"} onClick={() => onSource({ kind: "chat", chat })} text={t("diff.chat")} />
           </div>
-        ) : (
+        ) : null}
+        {source.kind === "turn" && turns.length > 0 && <TurnPicker onPick={(seq) => onSource({ kind: "turn", chat, seq })} seq={source.seq} turns={turns} />}
+        {inChat ? null : (
           <span className="truncate font-medium text-sm">
             {source.kind === "task" ? t("diff.task", { id: source.id }) : t("diff.pull", { repo: source.repo, number: source.number })}
           </span>
         )}
-        {data && files.length > 0 && (
+        {path && data && files.length > 0 && (
           <span className="text-muted-foreground text-xs tabular-nums">
             {tn("diff.files", files.length + (data.more || 0))} <span className="text-success-foreground">+{data.additions ?? sum(files, "additions")}</span>{" "}
             <span className="text-destructive-foreground">−{data.deletions ?? sum(files, "deletions")}</span>
@@ -65,18 +74,18 @@ export function DiffPanel({
             {error}
           </p>
         )}
-        {!data && !error && (
+        {path && !data && !error && (
           <p className="flex items-center gap-2 p-4 text-muted-foreground text-xs" role="status">
             <LoaderCircle className="size-3.5 motion-safe:animate-spin" />
             {t("diff.loading")}
           </p>
         )}
-        {data?.unread && <p className="px-4 pt-3 text-warning-foreground text-xs">{t("diff.unread")}</p>}
-        {data && !files.length && !data.unread && <p className="p-6 text-center text-muted-foreground text-sm">{t("diff.none")}</p>}
+        {path && data?.unread && <p className="px-4 pt-3 text-warning-foreground text-xs">{t("diff.unread")}</p>}
+        {(!path || (data && !files.length && !data.unread)) && <p className="p-6 text-center text-muted-foreground text-sm">{t("diff.none")}</p>}
         {files.map((f) => (
-          <FileDiffView file={f} key={f.path} onComment={onComment} />
+          <FileDiffView file={f} folded={foldedAtFirst(f, generated, data?.fold_lines ?? 0)} key={path + " " + f.path} onComment={onComment} source={shown} />
         ))}
-        {!!data?.more && <p className="p-4 text-muted-foreground text-xs">{t("diff.more", { n: data.more })}</p>}
+        {path && !!data?.more && <p className="p-4 text-muted-foreground text-xs">{t("diff.more", { n: data.more })}</p>}
       </div>
     </aside>
   );
@@ -101,8 +110,42 @@ function Tab({ on, disabled, onClick, text }: { on: boolean; disabled?: boolean;
   );
 }
 
-function FileDiffView({ file, onComment }: { file: FileChange; onComment?: (text: string) => Promise<void> }) {
-  const [open, setOpen] = useState(true);
+// TurnPicker picks which turn the panel shows: the latest, which goes on to each new one, or any that changed files.
+function TurnPicker({ turns, seq, onPick }: { turns: ChangedTurn[]; seq: number; onPick: (seq: number) => void }) {
+  const picked = turns.find((x) => x.seq === seq);
+  return (
+    <Menu>
+      <MenuTrigger aria-label={t("diff.pickTurn")} render={<Button className="gap-1 px-2" size="sm" variant="ghost-muted" />}>
+        {picked ? t("diff.turnN", { n: picked.n }) : t("diff.latest")}
+        <ChevronDown className="size-3.5" />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuRadioGroup onValueChange={(v: string) => onPick(Number(v))} value={String(picked ? seq : 0)}>
+          <MenuRadioItem value="0">{t("diff.latestFollows")}</MenuRadioItem>
+          {turns.map((x) => (
+            <MenuRadioItem key={x.seq} value={String(x.seq)}>
+              {t("diff.turnN", { n: x.n })}
+              <span className="ms-auto ps-3 text-muted-foreground tabular-nums">{tn("diff.files", x.files)}</span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function FileDiffView({
+  file,
+  folded,
+  source,
+  onComment,
+}: {
+  file: FileChange;
+  folded: "generated" | "long" | "";
+  source: PanelSource;
+  onComment?: (text: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(!folded);
   const [commenting, setCommenting] = useState<Commenting | null>(null);
   const themeType = useTheme();
   const annotations: DiffLineAnnotation<Commenting>[] = commenting ? [{ side: commenting.side, lineNumber: commenting.line, metadata: commenting }] : [];
@@ -114,6 +157,7 @@ function FileDiffView({ file, onComment }: { file: FileChange; onComment?: (text
         <span className="min-w-0 truncate font-mono" title={file.path}>
           {file.previous ? `${file.previous} → ${file.path}` : file.path}
         </span>
+        {folded && !open && <span className="shrink-0 text-muted-foreground">{folded === "generated" ? t("diff.isGenerated") : t("diff.long")}</span>}
         <span className="ms-auto shrink-0 tabular-nums">
           <span className="text-success-foreground">+{file.additions}</span> <span className="text-destructive-foreground">−{file.deletions}</span>
         </span>
@@ -136,7 +180,7 @@ function FileDiffView({ file, onComment }: { file: FileChange; onComment?: (text
             patch={fullPatch(file)}
             renderAnnotation={(a) =>
               a.metadata && onComment ? (
-                <CommentBox at={a.metadata} onCancel={() => setCommenting(null)} onSend={(text) => onComment(text).then(() => setCommenting(null))} />
+                <CommentBox at={a.metadata} source={source} onCancel={() => setCommenting(null)} onSend={(text) => onComment(text).then(() => setCommenting(null))} />
               ) : null
             }
             selectedLines={selected}
@@ -148,7 +192,7 @@ function FileDiffView({ file, onComment }: { file: FileChange; onComment?: (text
   );
 }
 
-function CommentBox({ at, onCancel, onSend }: { at: Commenting; onCancel: () => void; onSend: (text: string) => Promise<void> }) {
+function CommentBox({ at, source, onCancel, onSend }: { at: Commenting; source: PanelSource; onCancel: () => void; onSend: (text: string) => Promise<void> }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState("");
@@ -156,7 +200,7 @@ function CommentBox({ at, onCancel, onSend }: { at: Commenting; onCancel: () => 
     if (!text.trim() || sending) return;
     setSending(true);
     setFailed("");
-    onSend(commentText(at.path, at.line, at.side, text)).catch((e: Error) => {
+    onSend(commentText(at.path, at.line, at.side, text, source)).catch((e: Error) => {
       setSending(false);
       setFailed(e.message);
     });

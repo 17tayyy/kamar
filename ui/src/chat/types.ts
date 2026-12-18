@@ -56,6 +56,8 @@ export interface ChatEvent {
   stop?: string;
   code?: string;
   worktree?: { branch?: string; folder?: string };
+  // changes are the files a turn changed, without their diffs, in its files_changed event.
+  changes?: { files?: { path: string }[]; more?: number; unread?: boolean };
 }
 
 // Draft is what Claude writes now, after the kept event after.
