@@ -67,7 +67,8 @@ export function CerebroNav({ view }: { view: string }) {
   const old = notes.filter(mayBeOld).length;
   const release = notes.filter(forRelease).length;
   const items = [
-    { to: "/memory/waiting", icon: CircleHelp, label: t("cb.waiting"), n: lib?.waiting || 0, on: view === "waiting", hot: true, tone: "orange" },
+    // Nothing waits for the user while the reviewer of the notes settles it.
+    ...(lib?.waiting ? [{ to: "/memory/waiting", icon: CircleHelp, label: t("cb.waiting"), n: lib.waiting, on: view === "waiting", hot: true, tone: "orange" }] : []),
     { to: "/memory/corrections", icon: CircleDashed, label: t("cb.mayBeOld"), n: old, on: view === "corrections", tone: "orange" },
     { to: listPath({ show: "release" }), icon: Rocket, label: t("cb.forRelease"), n: release, on: list && here.show === "release" && !here.shelf, tone: "blue" },
     { to: "/memory/history", icon: History, label: t("wong.history"), on: view === "history" || view === "changes" },
@@ -301,9 +302,11 @@ export function ShelfList({ lib, error }: { lib?: Library; error?: string }) {
           </div>
           {filters && <div className="cb-filters">{filters}</div>}
           <div className="cb-phone-views">
-            <a {...link("/memory/waiting")}>
-              {t("cb.waiting")} <span className="n">{lib?.waiting || 0}</span>
-            </a>
+            {!!lib?.waiting && (
+              <a {...link("/memory/waiting")}>
+                {t("cb.waiting")} <span className="n">{lib.waiting}</span>
+              </a>
+            )}
             <a {...link("/memory/corrections")}>
               {t("cb.mayBeOld")} <span className="n">{live(lib).filter(mayBeOld).length}</span>
             </a>

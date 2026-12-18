@@ -217,9 +217,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 		if _, err := time.Parse("15:04", l.At); l.At != "" && err != nil {
 			return fmt.Errorf("the librarian's time %q: write a time of day as 04:00", l.At)
 		}
-		if l.NotesPerDay < 0 || l.NotesPerDay > config.MaxLibrarianNotes {
-			return fmt.Errorf("the librarian looks at 1 to %d notes a day, or 0 for the default", config.MaxLibrarianNotes)
-		}
 		if l.IdleWeeks != 0 && (l.IdleWeeks < config.MinIdleWeeks || l.IdleWeeks > config.MaxIdleWeeks) {
 			return fmt.Errorf("the librarian archives after %d to %d weeks unused, or 0 for the default", config.MinIdleWeeks, config.MaxIdleWeeks)
 		}
@@ -373,9 +370,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if l.At != config.DefaultLibrarianAt {
 				c.Librarian.At = l.At
 			}
-			if l.NotesPerDay != config.DefaultLibrarianNotes {
-				c.Librarian.NotesPerDay = l.NotesPerDay
-			}
 			if l.IdleWeeks != config.DefaultIdleWeeks {
 				c.Librarian.IdleWeeks = l.IdleWeeks
 			}
@@ -488,10 +482,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			case in.Brain.IndexKB > 0:
 				kb = in.Brain.IndexKB
 			}
-			fixes := min(max(in.Brain.FixesPerDay, 0), 50)
-			if fixes == config.DefaultFixesPerDay {
-				fixes = 0
-			}
 			most := c.Brain.MostRead
 			switch {
 			case in.Brain.MostRead == config.DefaultMostRead:
@@ -499,7 +489,7 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			case in.Brain.MostRead > 0:
 				most = in.Brain.MostRead
 			}
-			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, FixesPerDay: fixes, IndexKB: kb, MostRead: most}
+			c.Brain = config.BrainUpkeep{Off: !in.Brain.On, IndexKB: kb, MostRead: most}
 		}
 		return nil
 	})

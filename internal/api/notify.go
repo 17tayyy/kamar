@@ -307,7 +307,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 		log.Printf("notifications: %v", err)
 	}
 	for _, p := range props {
-		if p.State == store.Pending {
+		if p.State == store.Pending && s.waitsForUser(p) {
 			found = append(found, proposalNews(p))
 		}
 	}

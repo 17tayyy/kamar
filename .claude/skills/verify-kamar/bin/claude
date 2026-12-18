@@ -4,6 +4,7 @@
 # As the implementer it leaves the output of test.sh in KAMAR_EVIDENCE and commits a line to double.txt, or, when the task says [ask] and it has not asked in that
 # worktree yet, asks the user instead. As the reviewer (a call with --json-schema) it approves; told "The work is
 # over", it learned nothing, or, when the task said [learn], two notes for the project, in the JSON block learn reads,
+# or, when it said [learn-preference], a preference of the user's for all their projects,
 # and when it said [notes-used], that a note it was given whose name says useful helped, one that says misleading
 # confused it, and the rest went unused; told [repeat-note], its first review finds what the useful note, or else the
 # first it was given, already said, and names it;
@@ -279,12 +280,16 @@ if grep -q "usage limit stopped your last run" "$S/prompt-$n" && [ -f "$S/limite
 fi
 result() { printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"double-%s","num_turns":1%s}\n' "$1" "$(basename "$PWD")" "$2"; }
 grep -q '\[learn\]' "$S/prompt-$n" && touch "$S/learn-$wt"
+grep -q '\[learn-preference\]' "$S/prompt-$n" && touch "$S/prefers-$wt"
 grep -q '\[notes-used\]' "$S/prompt-$n" && touch "$S/notes-used-$wt"
 if grep -q "The work is over" "$S/prompt-$n"; then
 	learned='[]'
 	if [ -f "$S/learn-$wt" ]; then
 		learned='[{\"name\":\"greet-says-hello-twice\",\"description\":\"greet.sh says hello twice, with a blank line between\",\"kind\":\"pitfall\",\"body\":\"A test that counts the lines of greet.sh must expect three.\",\"sources\":[\"file:demo/greet.sh\"]},'
 		learned="$learned"'{\"name\":\"test-runs-greet\",\"description\":\"test.sh runs greet.sh\",\"kind\":\"reference\",\"body\":\"The gate is sh test.sh.\",\"sources\":[\"file:demo/test.sh\"]}]'
+	fi
+	if [ -f "$S/prefers-$wt" ]; then
+		learned='[{\"name\":\"answers-without-tables\",\"description\":\"The user wants answers in prose, without tables\",\"kind\":\"preference\",\"everywhere\":true,\"body\":\"Write prose: the user reads on the phone, where a table does not fit.\"}]'
 	fi
 	notes='{\"notes\":'"$learned"'}'
 	if [ -f "$S/notes-used-$wt" ]; then
@@ -312,6 +317,19 @@ if grep -q "write the pull request's description" "$S/prompt-$n"; then
 fi
 if grep -q "Kamar keeps on its own the ones you approve" "$S/prompt-$n"; then
 	result "judged" ',"structured_output":{"verdicts":[{"name":"greet-says-hello-twice","keep":true,"why":"greet.sh prints three lines and nothing says so."},{"name":"test-runs-greet","keep":false,"reason":"ya-en-docs","why":"test.sh says it in its one line."}]}'
+	exit 0
+fi
+# As the reviewer of the changes to the brain that wait, it approves each but those that say [drop].
+if grep -q "Kamar proposes the changes below for the user's brain" "$S/prompt-$n"; then
+	verdicts=$(awk '
+	/^<change n="[0-9]+">$/ { c = $0; gsub(/[^0-9]/, "", c); drop = 0; next }
+	c && /\[drop\]/ { drop = 1 }
+	/^<\/change>$/ && c {
+		out = out (out ? "," : "") "{\"n\":" c (drop ? ",\"keep\":false,\"reason\":\"trivial\",\"why\":\"The reviewer double drops what says so.\"}" : ",\"keep\":true,\"why\":\"The reviewer double approves.\"}")
+		c = ""
+	}
+	END { printf "%s", out }' "$S/prompt-$n")
+	result "judged" ',"structured_output":{"verdicts":['"$verdicts"']}'
 	exit 0
 fi
 if grep -q "you turn the issue into its task" "$S/prompt-$n" || grep -q "The user answered your questions" "$S/prompt-$n"; then

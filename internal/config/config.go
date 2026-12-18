@@ -42,7 +42,7 @@ type Config struct {
 	// MaxLearnNotes.
 	LearnNotes int `yaml:"learn_notes,omitempty" json:"learn_notes"`
 	// ReviewNotes, when false, leaves every note kamar proposes waiting for the user; otherwise a reviewer checks each
-	// one that is not the user's own against the code and the brain, and kamar keeps on its own those it approves.
+	// one against the code and the brain, and kamar keeps on its own those it approves.
 	ReviewNotes *bool `yaml:"review_notes,omitempty" json:"review_notes"`
 	// CIFix, when false, keeps kamar from having a task's agent fix the CI of its pull request when it fails, or bring it
 	// up to date when it conflicts with its base.
@@ -698,8 +698,8 @@ func (c Config) LearnsNotes() int {
 	return min(c.LearnNotes, MaxLearnNotes)
 }
 
-// ReviewsNotes says whether a reviewer judges what kamar proposes for the brain but the user's own notes, which kamar
-// keeps on its own when it approves it, as it does unless told not to.
+// ReviewsNotes says whether a reviewer judges what kamar proposes for the brain, the user's own notes included, which
+// kamar keeps on its own when it approves it, as it does unless told not to.
 func (c Config) ReviewsNotes() bool { return c.ReviewNotes == nil || *c.ReviewNotes }
 
 // FixesCI says whether kamar has a task's agent fix its pull request's failing CI, and its conflicts with its base, on
@@ -708,14 +708,13 @@ func (c Config) FixesCI() bool { return c.CIFix == nil || *c.CIFix }
 
 // BrainUpkeep is how kamar keeps the user's brain true: whether it checks each note against what it cites on its
 // own and has an agent draft the fix of one that no longer holds, which the reviewer of the notes or the user approves;
-// how many fixes a day at most, and as many changes that wait for the user the reviewer looks at, 5 unless set; how
-// many KB each shelf's MEMORY.md, which kamar writes from the notes, may take; and how many of the notes the sessions
-// read most it lists at most.
+// how many KB each shelf's MEMORY.md, which kamar writes from the notes, may take; and how many of the notes the
+// sessions read most it lists at most. OldFixes is a cap kamar.yaml had before, which kamar reads and drops.
 type BrainUpkeep struct {
-	Off         bool `yaml:"off,omitempty" json:"off,omitempty"`
-	FixesPerDay int  `yaml:"fixes_per_day,omitempty" json:"fixes_per_day,omitempty"`
-	IndexKB     int  `yaml:"index_kb,omitempty" json:"index_kb,omitempty"`
-	MostRead    int  `yaml:"most_read,omitempty" json:"most_read,omitempty"`
+	Off      bool `yaml:"off,omitempty" json:"off,omitempty"`
+	IndexKB  int  `yaml:"index_kb,omitempty" json:"index_kb,omitempty"`
+	MostRead int  `yaml:"most_read,omitempty" json:"most_read,omitempty"`
+	OldFixes int  `yaml:"fixes_per_day,omitempty" json:"-"`
 }
 
 // How many of the notes the sessions read most a shelf's MEMORY.md lists unless kamar.yaml says otherwise, and the
@@ -748,40 +747,24 @@ func (b BrainUpkeep) IndexBytes() int {
 	return min(max(b.IndexKB, MinIndexKB), MaxIndexKB) << 10
 }
 
-// Fixes is how many fixes of notes an agent drafts a day at most; 0 when kamar keeps no watch on the brain.
-func (b BrainUpkeep) Fixes() int {
-	switch {
-	case b.Off:
-		return 0
-	case b.FixesPerDay > 0:
-		return min(b.FixesPerDay, 50)
-	}
-	return DefaultFixesPerDay
-}
-
-// DefaultFixesPerDay is how many fixes of notes an agent drafts a day unless kamar.yaml says otherwise.
-const DefaultFixesPerDay = 5
-
 // Librarian is how kamar's librarian keeps each shelf of the brain, once a day at At in the user's time zone: on its own
 // it fills the notes' keys, rewrites the descriptions of the notes given often and never used, archives what nobody
 // used in IdleWeeks and writes the shelf's map; it proposes merging duplicates, fixing the notes to review and
-// rewriting the notes of state, which the reviewer of the notes settles. NotesPerDay is how many notes an agent looks
-// at each day, on each shelf.
+// rewriting the notes of state, which the reviewer of the notes settles. Its agents go through all there is to do while
+// the plan lets them start. OldNotes is a cap kamar.yaml had before, which kamar reads and drops.
 type Librarian struct {
-	Off         bool   `yaml:"off,omitempty" json:"off,omitempty"`
-	At          string `yaml:"at,omitempty" json:"at,omitempty"`
-	NotesPerDay int    `yaml:"notes_per_day,omitempty" json:"notes_per_day,omitempty"`
-	IdleWeeks   int    `yaml:"idle_weeks,omitempty" json:"idle_weeks,omitempty"`
+	Off       bool   `yaml:"off,omitempty" json:"off,omitempty"`
+	At        string `yaml:"at,omitempty" json:"at,omitempty"`
+	IdleWeeks int    `yaml:"idle_weeks,omitempty" json:"idle_weeks,omitempty"`
+	OldNotes  int    `yaml:"notes_per_day,omitempty" json:"-"`
 }
 
 // What Librarian is unless kamar.yaml says otherwise, and its bounds.
 const (
-	DefaultLibrarianAt    = "04:00"
-	DefaultLibrarianNotes = 20
-	MaxLibrarianNotes     = 200
-	DefaultIdleWeeks      = 8
-	MinIdleWeeks          = 2
-	MaxIdleWeeks          = 104
+	DefaultLibrarianAt = "04:00"
+	DefaultIdleWeeks   = 8
+	MinIdleWeeks       = 2
+	MaxIdleWeeks       = 104
 )
 
 // Time is the time of day the librarian comes due, as 04:00.
@@ -795,14 +778,6 @@ func (l Librarian) Time() string {
 // When is the librarian's time as a scheduled task's: every day at Time.
 func (l Librarian) When() When {
 	return When{Kind: WhenWeek, Days: slices.Clone(Weekdays), At: l.Time()}
-}
-
-// Notes is how many notes an agent of the librarian looks at a day, on each shelf.
-func (l Librarian) Notes() int {
-	if l.NotesPerDay <= 0 {
-		return DefaultLibrarianNotes
-	}
-	return min(l.NotesPerDay, MaxLibrarianNotes)
 }
 
 // Idle is how many weeks nobody has to use a note for the librarian to archive it.
@@ -1384,8 +1359,10 @@ func LoadFile(path string) (Config, error) {
 	return c, nil
 }
 
-// normalize writes a source in the home folder as a full path, and gives the label its default.
+// normalize writes a source in the home folder as a full path, gives the label its default and drops the caps on
+// keeping the brain that kamar.yaml no longer has.
 func (c *Config) normalize() error {
+	c.Brain.OldFixes, c.Librarian.OldNotes = 0, 0
 	for i, r := range c.Repos {
 		c.Repos[i].Source = strings.TrimSpace(r.Source)
 		if rest, ok := strings.CutPrefix(c.Repos[i].Source, "~/"); ok {

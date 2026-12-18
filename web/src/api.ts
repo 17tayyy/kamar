@@ -829,7 +829,7 @@ export interface Settings {
   pull_decisions: { on: boolean; kinds: string[]; all?: string[] };
   // brain is whether kamar keeps the brain true on its own, with how many fixes a day, and how many KB each shelf's
   // MEMORY.md, which kamar writes from the notes, may take.
-  brain: { on: boolean; fixes_per_day: number; index_kb: number; most_read: number };
+  brain: { on: boolean; index_kb: number; most_read: number };
   // librarian is how the librarian keeps the brain each day: at what time, how many notes an agent looks at on each
   // shelf, and after how many weeks unused it archives a note.
   librarian: LibrarianSettings;
@@ -957,7 +957,6 @@ export interface ServerUpdate {
 export interface LibrarianSettings {
   on: boolean;
   at: string;
-  notes_per_day: number;
   idle_weeks: number;
 }
 
@@ -1004,8 +1003,6 @@ export interface Upkeep {
   notes: number;
   skipped?: string[];
   items: UpkeepNote[];
-  fixes_left: number;
-  fixes_per_day: number;
   off: boolean;
 }
 
@@ -1015,7 +1012,7 @@ export interface UpkeepNote {
   shelf: string;
   stale: boolean;
   findings: { severity: "stale" | "review"; ref: string; message: string; deploy?: boolean }[];
-  fix?: { at: string; outcome: "proposed" | "holds" | "unclear" | "failed"; proposal?: string; why?: string };
+  fix?: { at: string; outcome: "proposed" | "kept" | "dropped" | "holds" | "unclear" | "failed"; proposal?: string; why?: string };
   // waiting says the card with the note's fix still waits for the user.
   waiting?: boolean;
 }

@@ -367,6 +367,11 @@ func newServeCmd() *cobra.Command {
 				defer close(kept)
 				st.KeepBrain(ctx, 30*time.Minute)
 			}()
+			reviewed := make(chan struct{})
+			go func() {
+				defer close(reviewed)
+				st.KeepReviewed(ctx, 2*time.Minute, time.Minute)
+			}()
 			shelved := make(chan struct{})
 			go func() {
 				defer close(shelved)
@@ -408,6 +413,7 @@ func newServeCmd() *cobra.Command {
 			// The checks of pull requests on their moved base end with ctx: wait for them before the store closes.
 			wt.Wait()
 			<-kept
+			<-reviewed
 			<-shelved
 			<-readied
 			<-alone

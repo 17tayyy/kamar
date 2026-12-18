@@ -80,7 +80,7 @@ type Decided struct {
 func (d Decided) Contradicts() bool { return d.Cites != nil && d.Against != d.Changed }
 
 // ProposeDecision proposes what the user decided of a decision of a pull request as a note of kind decision of the
-// project's shelf, with the pull request as its source, for them to approve as they do the notes tasks learn. When the
+// project's shelf, with the pull request as its source, for the reviewer of the notes to settle soon. When the
 // question cited a decision of the brain, it proposes rewriting that note rather than writing a second one: with what
 // they decided now when it goes against it, or with the pull request among its sources when it keeps to it. A new
 // note is named after what the decision is about; when the shelf has one of that name, it proposes rewriting it. It
@@ -107,6 +107,7 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 	if err != nil {
 		return "", err
 	}
+	s.reviewSoon()
 	return made.ID, nil
 }
 

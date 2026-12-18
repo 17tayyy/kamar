@@ -14,10 +14,10 @@ func TestTheLibrarianIsSetInSettingsAndRunsWhenTheUserAsks(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	if code, body := k.do("GET", "/api/settings", ""); code != http.StatusOK ||
-		!strings.Contains(body, `"librarian":{"on":true,"at":"04:00","notes_per_day":20,"idle_weeks":8}`) {
+		!strings.Contains(body, `"librarian":{"on":true,"at":"04:00","idle_weeks":8}`) {
 		t.Fatalf("the defaults: %d %s", code, body)
 	}
-	for _, bad := range []string{`"at":"25:00"`, `"notes_per_day":500`, `"idle_weeks":1`} {
+	for _, bad := range []string{`"at":"25:00"`, `"idle_weeks":1`} {
 		if code, body := k.do("POST", "/api/settings", `{"librarian":{"on":true,`+bad+`}}`); code != http.StatusBadRequest {
 			t.Errorf("%s = %d %s", bad, code, body)
 		}
@@ -31,7 +31,7 @@ func TestTheLibrarianIsSetInSettingsAndRunsWhenTheUserAsks(t *testing.T) {
 	if code, body := k.do("POST", "/api/settings", `{"librarian":{"on":false,"at":"06:30","notes_per_day":5,"idle_weeks":12}}`); code != http.StatusOK {
 		t.Fatalf("saving: %d %s", code, body)
 	}
-	if l := k.s.Config.Get().Librarian; l != (config.Librarian{Off: true, At: "06:30", NotesPerDay: 5, IdleWeeks: 12}) {
+	if l := k.s.Config.Get().Librarian; l != (config.Librarian{Off: true, At: "06:30", IdleWeeks: 12}) {
 		t.Errorf("kamar.yaml has %+v", l)
 	}
 	if code, body := k.do("GET", "/api/brain/librarian", ""); code != http.StatusOK || !strings.Contains(body, `"on":false,"at":"06:30"`) ||

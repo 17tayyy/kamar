@@ -80,14 +80,18 @@ func (s *Server) learnedBy() map[string]*learnedBy {
 	return out
 }
 
-// notesWaiting is how many notes the proposals that wait for the user would write in the brain.
+// notesWaiting is how many notes the proposals that wait for the user would write in the brain: none while the reviewer
+// of the notes settles them.
 func (s *Server) notesWaiting() int {
-	ps, err := s.Store.Proposals("", true, 100)
+	ps, err := s.Store.Proposals("", true, 100000)
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, p := range ps {
+		if !s.waitsForUser(p) {
+			continue
+		}
 		for _, it := range p.Items {
 			if it.Kind == store.ItemNote {
 				n++
