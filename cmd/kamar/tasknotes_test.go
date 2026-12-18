@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"go/build"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +20,9 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-// TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it.
+// TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it. The tests run with a home
+// folder of their own: kamar serve looks there for the Claude accounts of the computer, and those of whoever runs the
+// tests are none of theirs.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && (os.Args[1] == "hook" || os.Args[1] == "note") {
 		cmd := newRootCmd()
@@ -28,7 +32,26 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	home, err := os.MkdirTemp("", "kamar-home-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	// go, which some tests run, keeps its modules, builds and settings under the home folder: they stay where they were.
+	if os.Getenv("GOPATH") == "" {
+		os.Setenv("GOPATH", build.Default.GOPATH)
+	}
+	if c, err := os.UserCacheDir(); err == nil && os.Getenv("GOCACHE") == "" {
+		os.Setenv("GOCACHE", filepath.Join(c, "go-build"))
+	}
+	if c, err := os.UserConfigDir(); err == nil && os.Getenv("GOENV") == "" {
+		os.Setenv("GOENV", filepath.Join(c, "go", "env"))
+	}
+	os.Setenv("HOME", home)
+	os.Unsetenv("CLAUDE_CONFIG_DIR")
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
 }
 
 // hookAgent is a claude that, as the implementer, runs the PreToolUse hook its --settings give it as Claude Code would,
@@ -37,7 +60,7 @@ func TestMain(m *testing.M) {
 const hookAgent = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-printf '%s\n' "$@" > "$S/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "$S/prompt-$n" ;; *) cat > /dev/null ;; esac
 case " $* " in
 *" --json-schema "*)
@@ -48,6 +71,7 @@ case " $* " in
 esac
 settings=""; prev=""
 for a in "$@"; do if [ "$prev" = "--settings" ]; then settings=$a; fi; prev=$a; done
+if [ -f "$settings" ]; then settings=$(cat "$settings"); fi
 hook=$(printf '%s' "$settings" | sed -n 's/.*"command":"\([^"]*\)".*/\1/p')
 for k in 1 2; do
 	if [ -n "$hook" ]; then

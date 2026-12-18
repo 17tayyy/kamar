@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
@@ -33,6 +34,20 @@ func flag(args []string, name string) string {
 	return ""
 }
 
+// taskFileRules are the rules a task's agent of its first round gets for its file tools: Read and Edit in its worktree
+// and its evidence folder, with Read in what it reads of Claude Code's folder and in the dependency caches too.
+func taskFileRules(f Factory, r Report) string {
+	evidence := filepath.Join(f.Data, "evidence", r.ID, "1")
+	read := "Read(/" + r.Worktree.Dir + "/**),Read(/" + evidence + "/**)"
+	for _, c := range agent.ClaudeReadable("", r.Worktree.Dir) {
+		read += ",Read(/" + c + "/**)"
+	}
+	for _, c := range agent.DependencyCaches(r.Worktree.Dir) {
+		read += ",Read(/" + c + "/**)"
+	}
+	return read + ",Edit(/" + r.Worktree.Dir + "/**),Edit(/" + evidence + "/**)"
+}
+
 func TestWithoutMCPServersTheAgentsArgumentsStayTheSame(t *testing.T) {
 	s := workSpec(Task{}, "s1", "/evidence")
 	if s.MCPConfig != "" || !slices.Equal(s.Allowed, implementTools) {
@@ -46,7 +61,7 @@ func TestWithoutMCPServersTheAgentsArgumentsStayTheSame(t *testing.T) {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
 	args := argsOf(t, fk, "1")
-	if slices.Contains(args, "--mcp-config") || flag(args, "--allowedTools") != "Read,Edit,Write,Bash" || !slices.Contains(args, "--strict-mcp-config") {
+	if slices.Contains(args, "--mcp-config") || flag(args, "--allowedTools") != taskFileRules(f, r)+",Bash" || !slices.Contains(args, "--strict-mcp-config") {
 		t.Errorf("the agent's arguments without MCP servers = %q", args)
 	}
 	if _, err := os.Stat(filepath.Join(f.Data, "mcp")); !os.IsNotExist(err) {
@@ -72,7 +87,7 @@ func TestTheAgentGetsItsRepositorysMCPServersWithTheirSecrets(t *testing.T) {
 	if flag(args, "--mcp-config") != path || !slices.Contains(args, "--strict-mcp-config") {
 		t.Errorf("the agent's arguments = %q", args)
 	}
-	if got := flag(args, "--allowedTools"); got != "Read,Edit,Write,Bash,mcp__errors,mcp__local" {
+	if got := flag(args, "--allowedTools"); got != taskFileRules(f, r)+",Bash,mcp__errors,mcp__local" {
 		t.Errorf("--allowedTools = %q", got)
 	}
 	if strings.Contains(strings.Join(args, " "), "s3cret") {

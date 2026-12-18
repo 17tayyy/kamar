@@ -40,7 +40,7 @@ When you finish, reply with a short summary: at most three points, of one line e
 
 var minorTemplate = template.Must(template.New("minor").Parse(`A reviewer read your change on {{.Branch}} and approved it, with these minor findings:
 {{.Findings}}
-You have one round for them, and no more after it: fix each one, or leave it when you have a good reason. Run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must.
+Fix each one now, or leave it when you have a good reason: the reviewer reads what you change, and what it still finds comes back to you. Run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must.
 
 When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each finding you left, a line that starts with "{{.Marker}}", in these words whatever language you write in, and says the finding in a few words and why you left it; the user reads those lines in the pull request. End with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
@@ -151,10 +151,10 @@ func notFixedLine(line string) string {
 	return strings.TrimSpace(strings.Trim(line[len(notFixedMarker):], " *_"))
 }
 
-// minorsReminder has an agent that went on after its round at the minor findings say again which of them it still
+// minorsReminder has an agent that goes on after its rounds at the minor findings say again which of them it still
 // leaves, for the pull request to list only those.
 func minorsReminder(findings []Finding) string {
-	return "\nA reviewer's minor findings came back to you once, for you to fix each or say why not:\n" + listFindings(findings) +
+	return "\nA reviewer's minor findings came back to you before, for you to fix each or say why not:\n" + listFindings(findings) +
 		"In your summary, give again a line that starts with \"" + notFixedMarker + "\" for each of them you still leave, with why, " +
 		"even if you said so before, and none for those that are fixed: only those lines reach the pull request.\n"
 }

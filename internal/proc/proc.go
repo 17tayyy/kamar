@@ -30,6 +30,37 @@ func ClaudeEnv() []string {
 	return env
 }
 
+// ClaudeFolder is the folder of the configuration and login a Claude Code started with env runs with, as Fold gives
+// it: CLAUDE_CONFIG_DIR's, or Claude Code's own ~/.claude without it.
+func ClaudeFolder(env []string) string {
+	dir := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
+			dir = v
+		}
+	}
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".claude")
+	}
+	return Fold(filepath.Clean(dir))
+}
+
+// Fold is dir as ~/… when it is in the home folder, as kamar names the folders of Claude Code's configuration.
+func Fold(dir string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return dir
+	}
+	if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		return "~/" + filepath.ToSlash(rel)
+	}
+	return dir
+}
+
 // ClaudeEnvIn is ClaudeEnv with the configuration and login in dir instead of those kamar runs with, when dir is set.
 func ClaudeEnvIn(dir string) []string {
 	if dir == "" {

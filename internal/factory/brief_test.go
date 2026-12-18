@@ -28,7 +28,7 @@ func pullSource(t *testing.T) (dir, head, base string) {
 func TestABriefIsWrittenAtThePullRequestsHead(t *testing.T) {
 	src, head, base := pullSource(t)
 	state := t.TempDir()
-	bin := writeScript(t, `cat > "`+state+`/prompt"; printf '%s\n' "$@" > "`+state+`/args"; ls > "`+state+`/files"
+	bin := writeScript(t, `cat > "`+state+`/prompt"; for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+state+`/args"; ls > "`+state+`/files"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"b","num_turns":3,"structured_output":{"summary":"Retries webhooks.","why":"ENG-1 asks for it.","changes":[{"area":"webhooks","what":"retry three times"}],"decisions":["three tries"],"risks":[{"level":"medium","what":"duplicate events"}],"check":["the backoff"],"beyond":"","mixed":""}}'`)
 	f := Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin}}
 	b, err := f.Brief(context.Background(), PullRequest{Source: src, FetchURL: src, Number: 7, Title: "Retry webhooks", Body: "Fixes ENG-1",

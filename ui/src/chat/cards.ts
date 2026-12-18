@@ -109,6 +109,28 @@ export function noticeOf(text: string): KamarNotice | null {
   return m ? { task: m[1], kind: m[2], text: m[3] } : null;
 }
 
+// PageCommentSaid is a comment of the user's on a page the conversation's agent published, as kamar passes it on.
+export interface PageCommentSaid {
+  page: string;
+  version: number;
+  spot: string;
+  title: string;
+  text: string;
+}
+
+const quoted = '"((?:[^"\\\\]|\\\\.)*)"';
+const pageComment = new RegExp(
+  `^<kamar-page-comment page=${quoted} version="(\\d+)"(?: spot=${quoted})?>\\nThe user commented on version \\d+ of the page ${quoted}, [^\\n]*:\\n([\\s\\S]*?)\\n<\\/kamar-page-comment>`,
+);
+
+const unquote = (s: string) => s.replace(/\\(.)/g, "$1");
+
+// pageCommentOf is the comment on a page a message of the user's row carries, or null when it is not one.
+export function pageCommentOf(text: string): PageCommentSaid | null {
+  const m = pageComment.exec(text);
+  return m ? { page: unquote(m[1]), version: Number(m[2]), spot: unquote(m[3] || ""), title: unquote(m[4]), text: m[5] } : null;
+}
+
 // cardSubject is what a card shows the live state of, a task or a pull request, or "" for one of something else.
 function cardSubject(card: Card | null): string {
   if (!card) return "";

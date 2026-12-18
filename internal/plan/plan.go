@@ -32,3 +32,61 @@ func (l Limits) Wait(u agent.Usage, now time.Time) (time.Time, string) {
 	}
 	return time.Time{}, ""
 }
+
+// Even is how close the room of two accounts is for Roomiest to take them as equal.
+const Even = 0.05
+
+// Room is how much of the plan of u is left before kamar waits for it, the least of its two windows, and when that
+// window starts over. A window whose reset is past is unused; a limit of 0 counts as the whole window.
+func (l Limits) Room(u agent.Usage, now time.Time) (float64, time.Time) {
+	room, resets := 2.0, time.Time{}
+	for _, c := range []struct {
+		limit float64
+		win   agent.Window
+	}{{l.FiveHour, u.FiveHour}, {l.SevenDay, u.SevenDay}} {
+		limit, used := c.limit, c.win.Utilization
+		if limit <= 0 {
+			limit = 1
+		}
+		if !now.Before(c.win.ResetsAt) {
+			used = 0
+		}
+		if left := limit - used; left < room {
+			room, resets = left, c.win.ResetsAt
+		}
+	}
+	return room, resets
+}
+
+// Roomiest is which of us has the most room before kamar waits for its plan, -1 when there are none. Those within Even
+// of the most count as equal, and of them it is the one whose tightest window starts over first.
+func (l Limits) Roomiest(us []agent.Usage, now time.Time) int {
+	best := -1
+	rooms := make([]float64, len(us))
+	resets := make([]time.Time, len(us))
+	most := -2.0
+	for i, u := range us {
+		rooms[i], resets[i] = l.Room(u, now)
+		most = max(most, rooms[i])
+	}
+	for i := range us {
+		if rooms[i] < most-Even {
+			continue
+		}
+		if best < 0 || sooner(resets[i], resets[best]) {
+			best = i
+		}
+	}
+	return best
+}
+
+// sooner says a starts over before b; a time not known is never sooner.
+func sooner(a, b time.Time) bool {
+	switch {
+	case a.IsZero():
+		return false
+	case b.IsZero():
+		return true
+	}
+	return a.Before(b)
+}

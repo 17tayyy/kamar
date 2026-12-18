@@ -36,10 +36,16 @@ func mcpMissing(t Task) (name, question string) {
 // mcp/ in the factory's data, outside every worktree, named by this process and the task, for SweepMCP to tell those
 // a process that died left. It is the file's path, or "" when the repository has no servers.
 func (f Factory) writeMCP(id string, t Task) (string, error) {
-	if len(t.MCP) == 0 {
+	if len(t.MCP) == 0 && f.Kamar == "" {
 		return "", nil
 	}
 	servers := map[string]any{}
+	if f.Kamar != "" {
+		// kamar's own, with the tools of the task's pages alone, for its agent to publish pages and read what the
+		// user says of them.
+		servers[kamarMCP] = map[string]any{"type": "stdio", "command": f.Kamar, "args": []string{"mcp", "--task", id},
+			"env": f.kamarEnv()}
+	}
 	for _, m := range t.MCP {
 		s, err := m.Resolved(t.Secrets)
 		if err != nil {
@@ -78,9 +84,38 @@ func (f Factory) writeMCP(id string, t Task) (string, error) {
 	return path, os.Rename(tmp.Name(), path)
 }
 
-// mcpAllowed are the rules that let the task's agent use every tool of its MCP servers without asking.
-func mcpAllowed(servers []config.MCPServer) []string {
+// kamarEnv is what kamar's MCP server of a task's agent needs beyond the agent's clean environment to be this kamar:
+// its data folder and the folders it reads its configuration and its brain from, when this process names them, so
+// that it opens this kamar's store, or reaches this computer's server as kamar worker does, and not another.
+func (f Factory) kamarEnv() map[string]string {
+	env := map[string]string{}
+	for _, k := range []string{"KAMAR_DATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "WONG_BRAIN"} {
+		if v := os.Getenv(k); v != "" {
+			env[k] = v
+		}
+	}
+	if f.Data != "" {
+		env["KAMAR_DATA"] = f.Data
+	}
+	return env
+}
+
+// kamarMCP is the name of kamar's own MCP server among those of a task's agent.
+const kamarMCP = "kamar"
+
+// pagesNote tells the task's agent it may publish pages, when it has kamar's MCP server.
+const pagesNote = "\nTo show the user something better seen than read, such as a mockup, a chart or a report, publish it " +
+	"as a page in kamar with the publish_page tool of kamar's MCP server: it gives back its address, which the task's " +
+	"pull request links, and what the user comments on it reaches you as what they tell the task. Publish its next " +
+	"version with the page's id; get_page_comments reads the comments.\n"
+
+// mcpAllowed are the rules that let the task's agent use every tool of its MCP servers without asking, and the tools of
+// its pages on kamar's when it has it.
+func mcpAllowed(servers []config.MCPServer, kamar bool) []string {
 	var out []string
+	if kamar {
+		out = append(out, "mcp__"+kamarMCP+"__publish_page", "mcp__"+kamarMCP+"__get_page_comments")
+	}
 	for _, m := range servers {
 		out = append(out, "mcp__"+m.Name)
 	}

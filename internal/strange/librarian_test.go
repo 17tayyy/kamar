@@ -25,7 +25,7 @@ import (
 const librarianDouble = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
+cat > "$S/prompt-$n"; for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 [ -d brain ] && (cd brain && find . -type f | sort) > "$S/files-$n"
 kind=none
 grep -q "each with what to give it" "$S/prompt-$n" && kind=heads

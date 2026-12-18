@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,5 +125,145 @@ func TestTheRoundAfterAMinorRoundThatBrokeTheGatesIsTried(t *testing.T) {
 	}
 	if rd := r.Rounds[2]; !rd.Tried || rd.Review == nil || !rd.Review.Approved() {
 		t.Errorf("the round after it = %+v", rd)
+	}
+}
+
+func TestMinorFindingsGoBackUntilTheReviewerFindsNone(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "says-1", `Did it.\nVerified: ran it first.`)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "says-3", `Fixed the name.\n- **Not fixed:** the minor problem, since the task wants it so.\nVerified: checked the name.`)
+	// The reviewer of the round at the minor findings finds one still.
+	fk.set(t, "verdict-2", "minor")
+	fk.set(t, "says-5", `Fixed it after all.\nVerified: checked again.`)
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 3 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if r.Rounds[0].Minors || !r.Rounds[1].Minors || !r.Rounds[2].Minors || r.Rounds[2].Number != 3 {
+		t.Errorf("the rounds at the minor findings = %v, %v, %v", r.Rounds[0].Minors, r.Rounds[1].Minors, r.Rounds[2].Minors)
+	}
+	if v := r.Last().Review; v == nil || !v.Approved() || len(v.Findings) != 0 {
+		t.Errorf("the task ended with the review %+v", v)
+	}
+	again := fk.get(t, "prompt-5")
+	if !strings.Contains(again, "approved it, with these minor findings") || !strings.Contains(again, "[minor] work.txt:1: the minor problem Fix: do it right") ||
+		!strings.Contains(again, "came back to you before") || !strings.Contains(again, `"Not fixed:"`) {
+		t.Errorf("the second round at the minor findings was asked as:\n%s", again)
+	}
+	if review := fk.get(t, "prompt-6"); !strings.Contains(review, "that trial stands for what changed since: ran it first.") ||
+		!strings.Contains(review, "Of what it changed since, the agent says: checked again.") {
+		t.Errorf("the review of the second round at the minor findings was asked as:\n%s", review)
+	}
+	// Three rounds with their reviews, and the pull request's title and description.
+	if n := strings.TrimSpace(fk.get(t, "count")); n != "7" {
+		t.Errorf("%s runs", n)
+	}
+	if v, m := r.Verified(); v != "ran it first." || m != "checked the name.\nchecked again." {
+		t.Errorf("verified = %q, %q", v, m)
+	}
+	body := f.PullRequest(r, task, false).Body
+	if strings.Contains(body, "Still open") || strings.Contains(body, "chose not to fix") || !strings.Contains(body, "## Review\n\nLooks right.\n\nNo findings.\n") {
+		t.Errorf("the body of a change with no finding left:\n%s", body)
+	}
+}
+
+func TestMinorFindingsGoBackAtMostMinorRoundsTimesAndStayInSight(t *testing.T) {
+	fk := newFake(t)
+	for i := 1; i <= MinorRounds+1; i++ {
+		fk.set(t, fmt.Sprintf("verdict-%d", i), "minor")
+	}
+	f := fk.factory(t, true)
+	f.Limits.Rounds = 1
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || r.NeedsHuman || len(r.Rounds) != 1+MinorRounds {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	for i, rd := range r.Rounds[1:] {
+		if !rd.Minors {
+			t.Errorf("round %d is not at the minor findings", i+2)
+		}
+	}
+	if v := r.Last().Review; v == nil || !v.Approved() || len(v.Findings) != 1 {
+		t.Errorf("the task ended with the review %+v", v)
+	}
+	// Each round with its review, and the pull request's title and description: no round after the top.
+	if n, want := strings.TrimSpace(fk.get(t, "count")), fmt.Sprint(2*(1+MinorRounds)+1); n != want {
+		t.Errorf("%s runs, not %s", n, want)
+	}
+	body := f.PullRequest(r, task, false).Body
+	if want := fmt.Sprintf("## Review\n\nOne problem.\n\nStill open after %d rounds at the minor findings: the reviewer approved the change with these.\n\n"+
+		"- [minor] work.txt:1: the minor problem Fix: do it right\n", MinorRounds); !strings.Contains(body, want) {
+		t.Errorf("the body does not say what is still open:\n%s", body)
+	}
+	f.Language = func() string { return "es" }
+	if body := f.PullRequest(r, task, false).Body; !strings.Contains(body, fmt.Sprintf("Siguen abiertos tras %d rondas con los hallazgos menores", MinorRounds)) {
+		t.Errorf("the body in Spanish does not say what is still open:\n%s", body)
+	}
+
+	// Going on, as with the user's word, the minor findings go back again: the top is per run.
+	fk.set(t, fmt.Sprintf("verdict-%d", MinorRounds+2), "minor")
+	task.Prior, task.Reply = &r, "Also add a second line."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 3+MinorRounds {
+		t.Fatalf("after going on: %+v, %v", r2, err)
+	}
+	if goOn, minor := r2.Rounds[1+MinorRounds], r2.Last(); goOn.Minors || goOn.Told == "" || !minor.Minors || minor.Review == nil || len(minor.Review.Findings) != 0 {
+		t.Errorf("after going on, the rounds = %+v and %+v", goOn, minor)
+	}
+	if body := f.PullRequest(r2, task, false).Body; strings.Contains(body, "Siguen abiertos") {
+		t.Errorf("the body says findings are open once none is:\n%s", body)
+	}
+}
+
+func TestARoundAtTheMinorFindingsThatChangesNothingIsTheLast(t *testing.T) {
+	fk := newFake(t)
+	// The agent commits a change but in its round at the minor findings, the third call.
+	fk.set(t, "implementer", "S=\""+fk.state+"\"\n"+`if [ "$(cat "$S/count")" != 3 ]; then echo change >> work.txt && git add work.txt && git commit --quiet -m work; fi`)
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "says-3", `Left it.\nNot fixed: the minor problem, since the task wants it so.\nVerified: nothing to run.`)
+	fk.set(t, "verdict-2", "minor")
+	f := fk.factory(t, true)
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Rounds) != 2 || !r.Rounds[1].Minors || len(r.Rounds[1].Changes) != 0 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	// The round, its review, the round at the minor findings, its review, and the pull request's title and description.
+	if n := strings.TrimSpace(fk.get(t, "count")); n != "5" {
+		t.Errorf("%s runs", n)
+	}
+	body := f.PullRequest(r, task, false).Body
+	if !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, since the task wants it so.\n") ||
+		!strings.Contains(body, "Still open after 1 round at the minor findings") {
+		t.Errorf("the body does not say what is left and why:\n%s", body)
+	}
+}
+
+func TestTheApprovedRoundStandsForEveryRoundAtTheMinorFindingsAfterIt(t *testing.T) {
+	approved := Round{Number: 2, Verified: "paged to page 2.", Proofs: []Proof{{Point: "it pages", Files: []string{"log.md"}}}}
+	r := Report{Rounds: []Round{
+		{Number: 1, Verified: "an older trial."},
+		approved,
+		{Number: 3, Minors: true, Verified: "ran go test."},
+		{Number: 4, Minors: true, Verified: "ran go test."},
+		{Number: 5, Minors: true, Verified: "ran go vet."},
+	}}
+	if got := r.Proven(); got.Number != 2 {
+		t.Errorf("proven = round %d", got.Number)
+	}
+	if v, m := r.Verified(); v != "paged to page 2." || m != "ran go test.\nran go vet." {
+		t.Errorf("verified = %q, %q", v, m)
+	}
+	r.Rounds = r.Rounds[:2]
+	if got := r.Proven(); got.Number != 2 {
+		t.Errorf("with no round at the minor findings, proven = round %d", got.Number)
+	}
+	if v, m := r.Verified(); v != "paged to page 2." || m != "" {
+		t.Errorf("with no round at the minor findings, verified = %q, %q", v, m)
 	}
 }

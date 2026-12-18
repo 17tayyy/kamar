@@ -44,6 +44,8 @@ type Client struct {
 	Session string
 	// Chat says that session is the agent of a conversation of kamar's app.
 	Chat bool
+	// ForTask, when set, is the task whose agent makes the requests, which gets the tools of its pages alone.
+	ForTask string
 }
 
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
@@ -165,6 +167,9 @@ func (c Client) sign(req *http.Request) {
 	}
 	if c.Chat {
 		req.Header.Set(mcp.ChatHeader, "1")
+	}
+	if c.ForTask != "" {
+		req.Header.Set(mcp.TaskHeader, c.ForTask)
 	}
 }
 
@@ -380,6 +385,15 @@ func (c Client) GitHubToken(ctx context.Context, task string) (string, error) {
 	}
 	_, err := c.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(task)+"/github", "", nil, &out)
 	return out.Token, err
+}
+
+// TaskPages are the pages the agent of a task published on the server, the most recently published first.
+func (c Client) TaskPages(ctx context.Context, task string) ([]store.Page, error) {
+	var out struct {
+		Pages []store.Page `json:"pages"`
+	}
+	_, err := c.do(ctx, http.MethodGet, "/api/pages?task="+url.QueryEscape(task), "", nil, &out)
+	return out.Pages, err
 }
 
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.

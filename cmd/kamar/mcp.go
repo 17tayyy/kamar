@@ -27,6 +27,7 @@ import (
 
 func newMCPCmd() *cobra.Command {
 	var local bool
+	var task string
 	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve kamar to any coding agent over MCP, on standard input and output",
@@ -50,6 +51,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 					session := mcp.CleanSession(os.Getenv("CLAUDE_CODE_SESSION_ID"))
 					c.Session = cmp.Or(session, mcp.ConnectionSession())
 					c.Chat = inChat
+					c.ForTask = task
 					var client atomic.Value
 					client.Store("")
 					return bridge(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), func(ctx context.Context, line []byte) ([]byte, error) {
@@ -78,7 +80,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			if err != nil {
 				return err
 			}
-			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), InChat: inChat,
+			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), InChat: inChat, Task: task,
 				Watching: func(session string) bool { return watchRunning(session, time.Now()) },
 				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
@@ -86,10 +88,13 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			apps := &api.Server{Store: k.store, Strange: st, Config: cfg, Data: k.data, Tools: s}
 			s.PullQuestions, s.AnswerPull = apps.PullQuestions, apps.AnswerPull
 			s.DecideAllAlone = apps.DecideAllAlone
+			// What it chooses goes to the store and kamar.yaml, which kamar serve reads at each computer's next call.
+			s.Accounts = apps.ChooseAccounts
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().BoolVar(&local, "local", false, "serve this computer's kamar, even when it is connected to a server")
+	cmd.Flags().StringVar(&task, "task", "", "serve the agent of this task, with the tools of its own pages alone")
 	return cmd
 }
 

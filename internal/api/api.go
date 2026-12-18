@@ -44,6 +44,9 @@ import (
 // which the apps change in their settings, and Keys the keys they may save, such as the GitHub token. PushKeys,
 // when set, sign the notifications sent to the devices that take them, through PushClient or the default client.
 type Server struct {
+	pageKeyOnce sync.Once
+	pageSecret  []byte
+
 	Store   *store.Store
 	Tools   *mcp.Server
 	Strange *strange.Strange
@@ -139,6 +142,8 @@ type Server struct {
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
 	logins map[string]account.Login
+	// addLogins are how the last signing in of each computer to another account of its own went.
+	addLogins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
 	chatTurns map[string]*sync.Mutex
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
@@ -300,6 +305,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/chats", s.setChatAccount)
 	paired("POST /api/machines/chats/login", s.loginChatAccount)
+	paired("POST /api/machines/accounts", s.setAccounts)
+	paired("POST /api/machines/accounts/login", s.loginAccount)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)
@@ -425,6 +432,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/github/created", s.createdGitHub)
 	mux.HandleFunc("GET /api/github/callback", s.callbackGitHub)
 	paired("GET /api/devices", s.devices)
+	paired("GET /api/pages", s.tool("list_pages", query("chat", "task")))
+	paired("GET /api/pages/{id}", s.page)
+	paired("POST /api/pages/{id}/comments", s.commentPage)
+	mux.HandleFunc("GET /p/{id}/{version}/{seal}/{file...}", s.pageFile)
 	paired("POST /api/devices/{id}/remove", s.removeDevice)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

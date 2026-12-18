@@ -61,7 +61,7 @@ func newFake(t *testing.T) fake {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-printf '%s\n' "$@" > "$S/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 ` + takePrompt(`"$S/prompt-$n"`) + `
 if grep -q "Before kamar keeps the notes you proposed" "$S/prompt-$n"; then
 	out=$( (cat "$S/consolidated" 2>/dev/null || echo '{"decisions":[]}') | sed 's/\\/\\\\/g; s/"/\\"/g'); f=$(printf '\140\140\140')
@@ -249,51 +249,6 @@ func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
 	}
 	if !r.Publishable() {
 		t.Error("a task that needs a human cannot be published for one to look at")
-	}
-}
-
-func TestMinorFindingsGoBackToTheAgentOnce(t *testing.T) {
-	fk := newFake(t)
-	fk.set(t, "verdict-1", "minor")
-	fk.set(t, "verdict-2", "minor")
-	fk.set(t, "says-3", `Fixed the name.\n- **Not fixed:** the minor problem, since the task wants it so.\nVerified: ran it.`)
-	f := fk.factory(t, true)
-	f.Limits.Rounds = 1
-	task := Task{Source: source(t), Text: "Add work.txt"}
-	r, err := f.Run(context.Background(), task)
-	if err != nil || !r.Done() || len(r.Rounds) != 2 || len(r.Commits) != 2 {
-		t.Fatalf("report = %+v, %v", r, err)
-	}
-	if rd := r.Rounds[1]; !rd.Minors || rd.Number != 2 || !slices.Equal(rd.Left, []string{"the minor problem, since the task wants it so."}) ||
-		rd.Review == nil || !rd.Review.Approved() || r.Rounds[0].Minors {
-		t.Errorf("the round at the minor findings = %+v", rd)
-	}
-	minor := fk.get(t, "prompt-3")
-	if !strings.Contains(minor, "approved it, with these minor findings") || !strings.Contains(minor, "[minor] work.txt:1: the minor problem Fix: do it right") ||
-		!strings.Contains(minor, `"Not fixed:"`) {
-		t.Errorf("the minor findings went back as:\n%s", minor)
-	}
-	if again := fk.get(t, "prompt-4"); !strings.Contains(again, "already read this change") || !strings.Contains(again, "..HEAD") {
-		t.Errorf("the review after the minor round was asked as:\n%s", again)
-	}
-	// Two rounds with their reviews, and the pull request's title and description.
-	if n := strings.TrimSpace(fk.get(t, "count")); n != "5" {
-		t.Errorf("the minor findings of the second review opened another round: %s runs", n)
-	}
-
-	body := f.PullRequest(r, task, false).Body
-	if !strings.Contains(body, "## What the agent chose not to fix\n\n- the minor problem, since the task wants it so.\n") {
-		t.Errorf("the body does not say what the agent left:\n%s", body)
-	}
-	if !strings.Contains(body, "## What the agent says\n\nFixed the name.\n") {
-		t.Errorf("the body repeats what the agent left in its summary:\n%s", body)
-	}
-
-	fk.set(t, "verdict-3", "minor")
-	task.Prior, task.Reply = &r, "Also add a second line."
-	r2, err := f.Run(context.Background(), task)
-	if err != nil || !r2.Done() || len(r2.Rounds) != 3 || r2.Rounds[2].Minors {
-		t.Fatalf("after going on, the minor findings went back again: %+v, %v", r2, err)
 	}
 }
 

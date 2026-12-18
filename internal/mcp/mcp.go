@@ -73,7 +73,10 @@ const watchClaudeCode = `kamar watch prints a line each time one of them ends, w
 
 // watchChat is how the agent of a conversation of kamar's app hears of its tasks.
 const watchChat = `In this conversation of kamar's app, kamar itself tells you each time one of them ends, waits for the user ` +
-	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. `
+	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. ` +
+	`To show the user something better seen than read, such as a mockup, a chart or a report, publish it as a page ` +
+	`with publish_page: it opens beside this conversation, and what the user comments on it comes back here as a ` +
+	`message, with its version and spot, for you to publish its next version. `
 
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +
@@ -140,6 +143,8 @@ type Server struct {
 	Session string
 	// InChat says the agent talks with the user in a conversation of kamar's app, which kamar tells of its tasks.
 	InChat bool
+	// Task, when set, is the task whose agent this server answers, which gets the tools of its own pages alone.
+	Task string
 	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
 	// remind it to start one when it has none.
 	Watching func(session string) bool
@@ -170,6 +175,10 @@ type Server struct {
 	// started; they say what runs of the repository kamar updates itself from.
 	Update  func() upgrade.Status
 	Started time.Time
+
+	// Accounts, when set, has the tasks or the conversations of a computer of the user's, kamar's server when machine is
+	// empty, run with another of its Claude accounts, each when not nil, and says the accounts of that computer.
+	Accounts func(machine string, tasks, chats *string) (any, error)
 
 	// Reach, when set, checks that kamar's GitHub access reaches a repository add_repo is to add, saying what to give
 	// kamar when it does not, and says the login of the user's own account on GitHub, for the project it goes to.
@@ -273,7 +282,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
-			result = map[string]any{"tools": s.tools()}
+			result = map[string]any{"tools": s.offered(ctx)}
 		case "tools/call":
 			result = s.call(ctx, p)
 		default:
@@ -296,7 +305,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
-		r.Result = map[string]any{"tools": s.tools()}
+		r.Result = map[string]any{"tools": s.offered(ctx)}
 	case "tools/call":
 		r.Result = s.call(ctx, p)
 	default:
@@ -369,9 +378,26 @@ func (s *Server) tools() []tool {
 	return tools
 }
 
+// taskTools are the only tools the agent of a task gets, for the pages it publishes: of its own task alone.
+var taskTools = []string{"publish_page", "get_page_comments"}
+
+// offered are the tools a request may call: those of the pages alone for the agent of a task.
+func (s *Server) offered(ctx context.Context) []tool {
+	if s.task(ctx) == "" {
+		return s.tools()
+	}
+	var out []tool
+	for _, t := range s.tools() {
+		if slices.Contains(taskTools, t.Name) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // sessionTools are the tools that act as a session, and take the agent's own id for it in session.
 var sessionTools = []string{"status", "list_tasks", "add_task", "follow", "unfollow", "following", "investigate_error",
-	"get_next_release", "take_release", "drop_release", "check_release_item"}
+	"get_next_release", "take_release", "drop_release", "check_release_item", "publish_page"}
 
 var sessionOnce sync.Once
 
@@ -418,7 +444,7 @@ var ErrUnknownTool = errors.New("unknown tool")
 // Call runs one of this server's tools with its arguments as JSON, and returns what the tool gives back.
 func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (any, error) {
 	i := slices.IndexFunc(s.tools(), func(t tool) bool { return t.Name == name })
-	if i < 0 {
+	if i < 0 || s.task(ctx) != "" && !slices.Contains(taskTools, name) {
 		return nil, fmt.Errorf("%w %s", ErrUnknownTool, name)
 	}
 	if len(args) == 0 || string(args) == "null" {
@@ -520,6 +546,24 @@ const SessionHeader = "Kamar-Session"
 const ChatHeader = "Kamar-Chat"
 
 type chatKey struct{}
+
+type taskKey struct{}
+
+// TaskHeader names, from kamar mcp --task on a connected computer, the task whose agent makes the request.
+const TaskHeader = "Kamar-Task"
+
+// WithTask says the request comes from the agent of the task id names, which gets the tools of its pages alone.
+func WithTask(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, taskKey{}, strings.TrimSpace(id))
+}
+
+// task is the task whose agent makes a request, or empty when it comes from anyone else.
+func (s *Server) task(ctx context.Context) string {
+	if id, _ := ctx.Value(taskKey{}).(string); id != "" {
+		return id
+	}
+	return s.Task
+}
 
 // WithChat says the request comes from the agent of a conversation of kamar's app, which kamar tells of its tasks.
 func WithChat(ctx context.Context) context.Context {

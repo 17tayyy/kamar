@@ -275,6 +275,9 @@ func newWorkerCmd() *cobra.Command {
 			}
 			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
 			accounts.Kept = filepath.Join(data, "chat-folder.json")
+			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
+			// The tasks go by the account kamar's Settings named for them the last time, until they say it again.
+			accounts.UseTasks()
 			if folder := accounts.Folder(); folder != "" {
 				say("the conversations and Remote Control run here with the Claude account in " + folder)
 			}

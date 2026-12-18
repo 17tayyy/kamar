@@ -3,8 +3,11 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -193,4 +196,420 @@ func TestWithoutWritableFoldersNothingIsAsked(t *testing.T) {
 			t.Errorf("args:\n%s", a)
 		}
 	}
+}
+
+// TestTheFileToolsReachOnlyTheRunsFolders has the file tools allowed bare become rules on the run's folders, Dir and
+// Dirs, so that no agent reads or writes a file of the user's outside them, such as a key in the home or another
+// task's log; the other tools stay as they were given.
+func TestTheFileToolsReachOnlyTheRunsFolders(t *testing.T) {
+	noDependencyCaches(t)
+	work, evidence := t.TempDir(), t.TempDir()
+	args := Spec{Dir: work, Tools: []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob"},
+		Allowed: []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob", "mcp__errors"}, Dirs: []string{evidence, work}}.args()
+	i := slices.Index(args, "--allowedTools")
+	if i < 0 {
+		t.Fatalf("no --allowedTools in %q", args)
+	}
+	want := []string{"Read(/" + work + "/**)", "Read(/" + evidence + "/**)", "Edit(/" + work + "/**)", "Edit(/" + evidence + "/**)", "Bash", "mcp__errors"}
+	if got := strings.Split(args[i+1], ","); !slices.Equal(got, want) {
+		t.Errorf("--allowedTools = %q, want %q", got, want)
+	}
+	if j := slices.Index(args, "--tools"); args[j+1] != "Read,Edit,Write,Bash,Grep,Glob" {
+		t.Errorf("--tools = %q: the agent still has every tool, only where they reach changes", args[j+1])
+	}
+
+	// A folder given relative to where kamar runs is named by its absolute path.
+	wd, _ := os.Getwd()
+	args = Spec{Dir: "work", Tools: []string{"Read"}, Allowed: []string{"Read"}}.args()
+	if got := args[slices.Index(args, "--allowedTools")+1]; got != "Read(/"+filepath.Join(wd, "work")+"/**)" {
+		t.Errorf("--allowedTools of a relative folder = %q", got)
+	}
+
+	// Bash limited to some commands, as the readers have it, stays as it is.
+	args = Spec{Dir: work, Tools: []string{"Read", "Bash"}, Allowed: []string{"Read", "Bash(git diff *)"}}.args()
+	if got := args[slices.Index(args, "--allowedTools")+1]; got != "Read(/"+work+"/**),Bash(git diff *)" {
+		t.Errorf("--allowedTools of a reader = %q", got)
+	}
+}
+
+// TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders has a run whose tools read files denied Read of every
+// entry of the user's home and of kamar's data folder that is not one of the run's folders nor holds one, down to
+// them: the keys in the home and the other tasks' worktrees, logs and evidence, with the run's own left alone.
+func TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, ".local", "share", "kamar")
+	t.Setenv("HOME", home)
+	t.Setenv("GOMODCACHE", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("KAMAR_DATA", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	work, evidence := filepath.Join(data, "worktrees", "t1"), filepath.Join(data, "evidence", "t1", "1")
+	for _, d := range []string{work, evidence, filepath.Join(data, "worktrees", "t2"), filepath.Join(data, "evidence", "t2", "1"),
+		filepath.Join(data, "evidence", "t1", "2"), filepath.Join(data, "runs", "t2"), filepath.Join(home, ".ssh"), filepath.Join(home, ".local", "bin")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(home, ".netrc"), filepath.Join(data, "kamar.db")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The run's own rules go on the command line, and those of the home and kamar's data in its settings: see
+	// TestTheReadRulesGoInTheRunsSettingsFile.
+	denied := func(s Spec) []string {
+		var out []string
+		args := s.args()
+		if i := slices.Index(args, "--disallowedTools"); i >= 0 {
+			out = strings.Split(args[i+1], ",")
+		}
+		if slices.ContainsFunc(out, func(r string) bool { return strings.HasPrefix(r, "Read(") }) {
+			t.Errorf("--disallowedTools has the rules of the home: %q", out)
+		}
+		return append(out, s.readDenied()...)
+	}
+	rule := func(p string) string { return "Read(/" + filepath.ToSlash(p) + ")" }
+	want := []string{"Bash(git push *)", rule(filepath.Join(home, ".netrc")), rule(filepath.Join(home, ".local", "bin") + "/**"),
+		rule(filepath.Join(data, "evidence", "t1", "2") + "/**"), rule(filepath.Join(data, "evidence", "t2") + "/**"),
+		rule(filepath.Join(data, "kamar.db")), rule(filepath.Join(data, "runs") + "/**"), rule(filepath.Join(data, "worktrees", "t2") + "/**"),
+		rule(filepath.Join(home, ".ssh") + "/**")}
+	task := Spec{Dir: work, Dirs: []string{evidence}, Tools: []string{"Read", "Edit", "Write", "Bash"}, Allowed: []string{"Read", "Bash"},
+		Denied: []string{"Bash(git push *)"}}
+	got := denied(task)
+	if !slices.Equal(got[:1], want[:1]) || !sameSet(got, want) {
+		t.Errorf("--disallowedTools =\n%q\nwant, in any order after the run's own,\n%q", got, want)
+	}
+
+	// A reader, with Bash only to read, has the same; a run with no tool that reads, and one with bypass permissions,
+	// the user's own, have only theirs.
+	if got := denied(Spec{Dir: work, Dirs: []string{evidence}, Tools: []string{"Read", "Bash"}, Allowed: []string{"Read", "Bash(cat *)"}}); !sameSet(got, want[1:]) {
+		t.Errorf("the reader's --disallowedTools = %q", got)
+	}
+	if got := denied(Spec{Dir: work, Tools: []string{"Edit"}, Denied: []string{"Bash(git push *)"}}); !slices.Equal(got, want[:1]) {
+		t.Errorf("--disallowedTools of a run that reads nothing = %q", got)
+	}
+	if got := denied(Spec{Dir: work, Tools: []string{"Read"}, Bypass: true}); got != nil {
+		t.Errorf("--disallowedTools with bypass permissions = %q", got)
+	}
+
+	// A run whose folders are all outside them has both denied whole, and kamar's data folder only through the home
+	// that holds it.
+	if got := denied(Spec{Dir: t.TempDir(), Tools: []string{"Read"}}); !slices.Equal(got, []string{rule(home + "/**")}) {
+		t.Errorf("--disallowedTools of a run outside the home = %q", got)
+	}
+}
+
+// TestTheReadRulesGoInTheRunsSettingsFile has the rules that deny Read in the home and kamar's data reach Claude Code
+// in a settings file of the run's, with the run's own settings, and not on its command line: there is one for each
+// task kamar keeps evidence of, and thousands of them do not fit in one argument of a command, which Linux cuts at
+// 128 KiB. The file goes once the run ends.
+func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, ".local", "share", "kamar")
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", "")
+	work, evidence := filepath.Join(data, "worktrees", "t0"), filepath.Join(data, "evidence", "t0", "1")
+	for _, d := range []string{work, evidence} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	for _, d := range []string{filepath.Join(home, ".claude", "skills", "s"), filepath.Join(home, ".claude", "plugins", "cache"),
+		filepath.Join(home, ".claude", "plugins", "marketplaces"), filepath.Join(home, ".claude", "plugins", "data"),
+		filepath.Join(home, ".agents", "skills", "linked"), filepath.Join(home, ".agents", "skills", "other"),
+		filepath.Join(home, ".claude", "projects", "-elsewhere"), filepath.Join(home, ".claude", "projects",
+			strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".agents", "skills", "linked"), filepath.Join(home, ".claude", "skills", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	const tasks = 5000
+	for i := 1; i < tasks; i++ {
+		if err := os.MkdirAll(filepath.Join(data, "evidence", fmt.Sprintf("task-%08d", i), "1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin, dir := fakeClaude(t, keepSettings+`cat "$(dirname "$0")/stream"`)
+	spec := Spec{Dir: work, Dirs: []string{evidence}, Prompt: "Read hello.txt", Tools: []string{"Read", "Edit", "Bash"},
+		Allowed: []string{"Read", "Edit", "Bash"}, Denied: []string{"Bash(git push *)"}, Settings: `{"autoMemoryEnabled":false}`}
+	if _, err := (Runner{Binary: bin}).Run(context.Background(), spec); err != nil {
+		t.Fatalf("the run with %d tasks' evidence: %v", tasks, err)
+	}
+	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
+	longest := slices.MaxFunc(args, func(a, b string) int { return len(a) - len(b) })
+	if len(longest) > 4096 {
+		t.Errorf("an argument of %d bytes: %.200s…", len(longest), longest)
+	}
+	if got := args[slices.Index(args, "--disallowedTools")+1]; got != "Bash(git push *)" {
+		t.Errorf("--disallowedTools = %q", got)
+	}
+	file := args[slices.Index(args, "--settings")+1]
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Errorf("the run's settings file %s is still there: %v", file, err)
+	}
+	var settings struct {
+		AutoMemoryEnabled *bool `json:"autoMemoryEnabled"`
+		Permissions       struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "settings"))), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.AutoMemoryEnabled == nil || *settings.AutoMemoryEnabled {
+		t.Errorf("the run's own settings were lost: %+v", settings)
+	}
+	if got := len(settings.Permissions.Deny); got < tasks-1 {
+		t.Errorf("the settings deny Read on %d entries, want one for each of the other %d tasks' evidence", got, tasks-1)
+	}
+	if want := "Read(/" + filepath.Join(data, "evidence", "task-00004999") + "/**)"; !slices.Contains(settings.Permissions.Deny, want) {
+		t.Errorf("the settings do not deny %s", want)
+	}
+	if slices.ContainsFunc(settings.Permissions.Deny, func(r string) bool { return strings.Contains(r, "/t0") }) {
+		t.Errorf("the settings deny the run's own folders: %q", settings.Permissions.Deny)
+	}
+	// Claude Code's folder stays denied but for the run's own project in it, where an output too long to show goes
+	// for the agent to read.
+	project := filepath.Join(home, ".claude", "projects", strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))
+	if got := args[slices.Index(args, "--allowedTools")+1]; !strings.Contains(got, "Read(/"+project+"/**)") {
+		t.Errorf("--allowedTools = %q, without the run's project in Claude Code's folder, %s", got, project)
+	}
+	for _, want := range []string{"Read(/" + filepath.Join(home, ".claude", ".credentials.json") + ")", "Read(/" + filepath.Join(home, ".claude", "projects", "-elsewhere") + "/**)"} {
+		if !slices.Contains(settings.Permissions.Deny, want) {
+			t.Errorf("the settings do not deny %s", want)
+		}
+	}
+	// The user's skills, those linked from another folder where they are, and the plugins' code, whose files a skill
+	// has the agent read, stay readable too; the plugins' data, and the rest of the folder skills are linked from, not.
+	for _, d := range []string{filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".agents", "skills", "linked"),
+		filepath.Join(home, ".claude", "plugins", "cache"), filepath.Join(home, ".claude", "plugins", "marketplaces")} {
+		rule := "Read(/" + d + "/**)"
+		if got := args[slices.Index(args, "--allowedTools")+1]; !strings.Contains(got, rule) || slices.Contains(settings.Permissions.Deny, rule) {
+			t.Errorf("%s is not readable: --allowedTools = %q", d, got)
+		}
+	}
+	for _, want := range []string{"Read(/" + filepath.Join(home, ".claude", "plugins", "data") + "/**)", "Read(/" + filepath.Join(home, ".agents", "skills", "other") + "/**)"} {
+		if !slices.Contains(settings.Permissions.Deny, want) {
+			t.Errorf("the settings do not deny %s", want)
+		}
+	}
+
+	// Settings given as a file are read from it, and a run that reads nothing keeps them as they were given.
+	given := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(given, []byte(`{"permissions":{"deny":["WebFetch"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec.Settings = given
+	got, remove, err := spec.withReadDenied()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remove()
+	if !strings.Contains(read(t, got.Settings), `{"permissions":{"deny":["WebFetch","Read(/`) {
+		t.Errorf("the settings from a file = %.200s", read(t, got.Settings))
+	}
+	if got, _, _ := (Spec{Dir: work, Tools: []string{"Edit"}, Settings: given}).withReadDenied(); got.Settings != given {
+		t.Errorf("the settings of a run that reads nothing = %s", got.Settings)
+	}
+	if _, _, err := (Spec{Dir: work, Tools: []string{"Read"}, Settings: "{not json"}).withReadDenied(); err == nil {
+		t.Error("settings that are not JSON gave no error")
+	}
+}
+
+// TestTheDependencyCachesStayReadable has every run that reads files read the code of the dependencies the toolchains
+// keep in the home, with the files beside them, such as Cargo's and Maven's credentials, denied as the rest of the home.
+func TestTheDependencyCachesStayReadable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", filepath.Join(home, ".local", "share", "kamar"))
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", "")
+	mod, cargo, maven := filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".m2", "repository")
+	work := filepath.Join(home, ".local", "share", "kamar", "worktrees", "t1")
+	for _, d := range []string{mod, filepath.Join(home, "go", "pkg", "sumdb"), cargo, maven, work, filepath.Join(home, ".ssh")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(home, ".cargo", "credentials.toml"), filepath.Join(home, ".m2", "settings.xml")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	flagOf := func(args []string, name string) []string {
+		if i := slices.Index(args, name); i >= 0 {
+			return strings.Split(args[i+1], ",")
+		}
+		return nil
+	}
+	dir := func(p string) string { return "Read(/" + filepath.ToSlash(p) + "/**)" }
+	file := func(p string) string { return "Read(/" + filepath.ToSlash(p) + ")" }
+
+	args := Spec{Dir: work, Tools: []string{"Read", "Edit", "Bash"}, Allowed: []string{"Read", "Edit", "Bash"}}.args()
+	if got, want := flagOf(args, "--allowedTools"), []string{dir(work), dir(mod), dir(cargo), dir(maven), "Edit(/" + work + "/**)", "Bash"}; !slices.Equal(got, want) {
+		t.Errorf("--allowedTools = %q, want %q", got, want)
+	}
+	denied := Spec{Dir: work, Tools: []string{"Read", "Edit", "Bash"}}.readDenied()
+	for _, cache := range []string{mod, cargo, maven} {
+		if slices.ContainsFunc(denied, func(r string) bool { return strings.HasPrefix(dir(cache), strings.TrimSuffix(r, "/**)")) }) {
+			t.Errorf("--disallowedTools denies %s, or a folder that holds it: %q", cache, denied)
+		}
+	}
+	for _, want := range []string{dir(filepath.Join(home, "go", "pkg", "sumdb")), file(filepath.Join(home, ".cargo", "credentials.toml")),
+		file(filepath.Join(home, ".m2", "settings.xml")), dir(filepath.Join(home, ".ssh"))} {
+		if !slices.Contains(denied, want) {
+			t.Errorf("--disallowedTools = %q, without %s", denied, want)
+		}
+	}
+
+	// GOMODCACHE, or else the first folder of GOPATH, says where Go keeps its modules; a cache that is not there is
+	// left out.
+	elsewhere := t.TempDir()
+	t.Setenv("GOPATH", elsewhere+string(filepath.ListSeparator)+t.TempDir())
+	if err := os.MkdirAll(filepath.Join(elsewhere, "pkg", "mod"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(maven); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := DependencyCaches(work), []string{filepath.Join(elsewhere, "pkg", "mod"), cargo}; !slices.Equal(got, want) {
+		t.Errorf("the caches with GOPATH = %q, want %q", got, want)
+	}
+	t.Setenv("GOMODCACHE", mod)
+	if got, want := DependencyCaches(work), []string{mod, cargo}; !slices.Equal(got, want) {
+		t.Errorf("the caches with GOMODCACHE = %q, want %q", got, want)
+	}
+
+	// A GOMODCACHE set with go env -w, in go's own settings, counts too.
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go to ask")
+	}
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOENV", filepath.Join(home, "go.env"))
+	written := filepath.Join(home, "written", "mod")
+	if err := os.MkdirAll(written, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("go", "env", "-w", "GOMODCACHE="+written).CombinedOutput(); err != nil {
+		t.Fatalf("go env -w: %v: %s", err, out)
+	}
+	if got, want := DependencyCaches(work), []string{written, cargo}; !slices.Equal(got, want) {
+		t.Errorf("the caches with GOMODCACHE set by go env -w = %q, want %q", got, want)
+	}
+
+	// Cargo's git dependencies, Gradle's caches and the standard libraries of the toolchains in the home count too,
+	// and Go's only when it is in the home.
+	gitDeps, gradle, goroot := filepath.Join(home, ".cargo", "git"), filepath.Join(home, ".gradle", "caches"), filepath.Join(home, ".local", "go")
+	rust, python := filepath.Join(home, ".rustup", "toolchains"), filepath.Join(home, ".local", "share", "uv", "python")
+	for _, d := range []string{gitDeps, gradle, filepath.Join(goroot, "src", "runtime"), rust, python} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GOROOT", goroot)
+	if got, want := DependencyCaches(work), []string{written, cargo, gitDeps, gradle, goroot, rust, python}; !slices.Equal(got, want) {
+		t.Errorf("the caches = %q, want %q", got, want)
+	}
+	outsideGo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outsideGo, "src", "runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOROOT", outsideGo)
+	if got := DependencyCaches(work); slices.Contains(got, goroot) || slices.Contains(got, outsideGo) || len(got) != 6 {
+		t.Errorf("the caches with Go outside the home = %q", got)
+	}
+
+	// A go on PATH that is a shim, a link to a version manager in ~/.local/bin, does not make ~/.local Go's folder:
+	// that would let kamar's data in it be read. Go's folder is what go env says, when it has Go's sources.
+	t.Setenv("GOROOT", "")
+	bin, installed := filepath.Join(home, ".local", "bin"), filepath.Join(home, ".local", "share", "manager", "go", "1.27")
+	for _, d := range []string{bin, filepath.Join(installed, "src", "runtime"), filepath.Join(home, ".local", "share", "kamar")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".local", "share", "kamar", "vault.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shim := func(says string) {
+		t.Helper()
+		script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] && echo '" + says + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(bin, "manager"), filepath.Join(bin, "go")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	shim(installed)
+	if got := DependencyCaches(work); !slices.Contains(got, installed) || slices.Contains(got, filepath.Join(home, ".local")) {
+		t.Errorf("the caches with a shim of go = %q, want %s and not ~/.local", got, installed)
+	}
+	// The manager answers as it would in the run's folder, where the repository may pin another version of Go.
+	pinned := filepath.Join(home, ".local", "share", "manager", "go", "1.26")
+	if err := os.MkdirAll(filepath.Join(pinned, "src", "runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// It answers only when it may not fetch another toolchain, as go would otherwise for a go.mod that asks for one.
+	script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] && [ \"$GOTOOLCHAIN\" = local ] || exit 1\n" +
+		"if [ -f .go-version ]; then echo '" + pinned + "'; else echo '" + installed + "'; fi\n"
+	if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".go-version"), []byte("1.26\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DependencyCaches(work); !slices.Contains(got, pinned) || slices.Contains(got, installed) {
+		t.Errorf("the caches of a run whose folder pins Go 1.26 = %q, want %s", got, pinned)
+	}
+	if allowed := (Spec{Dir: work, Tools: []string{"Read"}, Allowed: []string{"Read"}}).allowed(); !slices.Contains(allowed, dir(pinned)) {
+		t.Errorf("--allowedTools of a run whose folder pins Go 1.26 = %q", allowed)
+	}
+	if err := os.Remove(filepath.Join(work, ".go-version")); err != nil {
+		t.Fatal(err)
+	}
+	for _, says := range []string{filepath.Join(home, ".local"), ""} {
+		shim(says)
+		if got := DependencyCaches(work); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(filepath.Join(home, ".local", "share"), c) }) {
+			t.Errorf("with a shim of go that says %q, the caches = %q", says, got)
+		}
+		if denied := (Spec{Dir: work, Tools: []string{"Read"}}).readDenied(); !slices.Contains(denied, file(filepath.Join(home, ".local", "share", "kamar", "vault.key"))) {
+			t.Errorf("with a shim of go that says %q, kamar's vault.key is not denied: %q", says, denied)
+		}
+	}
+	// Whatever finds a folder to read, one that holds kamar's data or the home is not let back.
+	for _, f := range []string{filepath.Join(home, ".local"), home} {
+		s := Spec{Dir: work, Tools: []string{"Read"}, Allowed: []string{"Read"}, readOnly: []string{f}}
+		if denied := s.readDenied(); !slices.Contains(denied, file(filepath.Join(home, ".local", "share", "kamar", "vault.key"))) ||
+			slices.Contains(s.allowed(), dir(f)) {
+			t.Errorf("a folder to read at %s lets kamar's data be read: %q", f, denied)
+		}
+	}
+	if denied := (Spec{Dir: work, Tools: []string{"Read"}}).readDenied(); slices.ContainsFunc(denied, func(r string) bool {
+		return strings.Contains(r, "/.gradle/caches") || strings.Contains(r, "/.cargo/git") || strings.Contains(r, "/.rustup/toolchains")
+	}) || !slices.Contains(denied, file(filepath.Join(home, ".cargo", "credentials.toml"))) {
+		t.Errorf("the rules deny a cache, or not Cargo's credentials: %q", denied)
+	}
+}
+
+// noDependencyCaches leaves the run of a test with no dependency cache to read, so that its rules are only those of
+// its folders.
+func noDependencyCaches(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOPATH", "")
+}
+
+func sameSet(a, b []string) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(x string) bool { return !slices.Contains(b, x) })
 }

@@ -58,8 +58,13 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 			return err
 		}
 	}
-	// While the plan holds the queue, its own readings say when it goes on.
-	if r.TasksUsage != nil && !s.holding() {
+	if r.Accounts != nil {
+		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
+			return err
+		}
+	}
+	// While the plan holds the queue, its own readings say when it goes on, unless the tasks moved to another account.
+	if r.TasksUsage != nil && (!s.holding() || s.tasksMoved(machine)) {
 		spends, err := s.spendsForTasks(machine)
 		if err != nil {
 			return err
@@ -76,6 +81,11 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if l.Stage == account.Waiting && !strings.HasPrefix(l.URL, "https://") {
 			return fmt.Errorf("%q is no page of Claude's", l.URL)
 		}
+		if l.For == account.AddAccount {
+			s.setAddLogin(machine, &l)
+			s.Hub.Publish(Event{Type: "changed"})
+			return nil
+		}
 		s.setLogin(machine, &l)
 		if l.Stage == account.Done && l.Folder != "" {
 			if err := s.nameChatFolder(machine, &l.Folder); err != nil {
@@ -85,6 +95,17 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	return nil
+}
+
+// tasksMoved says whether the tasks of the computer called machine, kamar's server when empty, now spend another account
+// than the one whose plan kamar keeps for the tasks.
+func (s *Server) tasksMoved(machine string) bool {
+	whose, err := s.Store.TasksAccount(machine)
+	if err != nil || whose == "" {
+		return false
+	}
+	had, err := s.Store.UsageAccount()
+	return err == nil && whose != had
 }
 
 // spendsForTasks says whether the account of the tasks on the computer called machine, kamar's server when empty, is the

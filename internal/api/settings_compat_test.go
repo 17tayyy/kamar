@@ -197,6 +197,8 @@ var oldValues = map[string]any{
 	"brief_wait": 30, "briefs_per_day": 3,
 	// Nor a memory limit for the server's tasks: they run with none, as they did.
 	"memory": "",
+	// Nor an account of the server's tasks: they run with the one kamar serve started with.
+	"claude_config": "",
 	// Nor an account of the server's conversations: they run with that of its tasks.
 	"chat.claude_config": "",
 }
@@ -254,7 +256,7 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, block := range []string{"strange", "linear", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
-		"oom_score_adj", "memory", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
+		"oom_score_adj", "memory", "claude_config", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
 		"inbox_review", "autostart", "error_trackers", "agents"} {
 		if view[block] == nil {
 			t.Fatalf("/api/settings has no %s", block)

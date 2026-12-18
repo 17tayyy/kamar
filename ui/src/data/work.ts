@@ -305,6 +305,45 @@ export interface Machine {
   settings?: { slots: number; memory: string };
   // chats is the Claude account its conversations run with; folder is empty while it is that of its tasks.
   chats?: { folder?: string; signed_in: boolean; email?: string; problem?: string; takes: boolean };
+  // accounts are the Claude accounts it has signed in to, and which its tasks and conversations run with.
+  accounts?: Accounts;
+}
+
+// Accounts are the Claude accounts of a computer, or of kamar's server: tasks is what Settings name for its tasks, a
+// folder or "auto" for the one with the most room, none when they leave them to the computer; chats the folder they
+// name for its conversations, empty while they go with the account of the tasks; next the folder its tasks go to from
+// their next step, and in_use the one they run with now. takes says kamar there can be told to move them, and login
+// is how signing in to another account goes there.
+export interface Accounts {
+  tasks?: string;
+  chats?: string;
+  next?: string;
+  in_use?: string;
+  known: KnownAccount[];
+  problem?: string;
+  takes: boolean;
+  login?: AccountLogin;
+  told?: string;
+}
+
+// KnownAccount is one Claude account a computer has, kept in folder, with its plan's usage by kamar's latest reading.
+export interface KnownAccount {
+  folder: string;
+  signed_in: boolean;
+  email?: string;
+  plan?: string;
+  problem?: string;
+  usage?: Plan;
+}
+
+// AccountLogin is how signing in to an account goes: kamar asks Claude Code for its page, waits for the code that page
+// gives, checks it, and ends done or failed, with why.
+export interface AccountLogin {
+  stage: "opening" | "code" | "checking" | "done" | "failed";
+  folder?: string;
+  url?: string;
+  error?: string;
+  at: string;
 }
 
 // MemoryState is how a computer, or kamar's server, holds the processes of its tasks to a memory limit: limit is the
