@@ -1,4 +1,4 @@
-import { ArrowDown, FileDiff, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { ArrowDown, FileDiff, FileText, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
 import { openedNow } from "~/components/chat/KamarCard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { changedTurns, type PanelSource } from "~/chat/changes";
@@ -17,6 +17,7 @@ import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
 import { StateDot, stateText } from "~/components/ChatList";
+import { PagePanel, useChatPages, type PageSource } from "~/components/pages/ChatPages";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { api, seldom, useData, useLive } from "~/data/api";
@@ -84,8 +85,10 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   useState(openedNow);
   const { chat: live, thread, running, read, off, events } = useChat(id);
   const turns = useMemo(() => changedTurns(events), [events]);
-  const [panel, setPanel] = useState<PanelSource | null>(null);
+  const [panel, setPanel] = useState<PanelSource | PageSource | null>(null);
   usePanelOpener(setPanel);
+  // A page the agent publishes takes the panel, unless the user reads a diff there.
+  const pages = useChatPages(id, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
   const chat: OpenChat = live || listed;
   const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
@@ -162,7 +165,9 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
-  const togglePanel = () => setPanel(panel ? null : { kind: "turn", chat: id, seq: 0 });
+  const diffing = !!panel && panel.kind !== "page";
+  const togglePanel = () => setPanel(diffing ? null : { kind: "turn", chat: id, seq: 0 });
+  const togglePage = () => setPanel(panel?.kind === "page" || !pages.shown ? null : { kind: "page", id: pages.shown.id });
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
@@ -180,8 +185,14 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
               <span className="truncate font-mono text-2xs">{chat.branch}</span>
             </span>
           )}
+          {pages.shown && (
+            <Button aria-pressed={panel?.kind === "page"} className={cn(!chat.branch && "ms-auto")} onClick={togglePage} size="sm" variant="ghost-muted">
+              <FileText />
+              {t("pages.title")}
+            </Button>
+          )}
           {chat.branch && (
-            <Button aria-pressed={!!panel} onClick={togglePanel} size="sm" variant="ghost-muted">
+            <Button aria-pressed={diffing} onClick={togglePanel} size="sm" variant="ghost-muted">
               <FileDiff />
               {t("chat.changes")}
             </Button>
@@ -264,8 +275,12 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
           )}
         </div>
       </DropArea>
-      {panel && (
-        <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turns={turns} />
+      {panel?.kind === "page" ? (
+        <PagePanel id={panel.id} key={panel.id} onClose={() => setPanel(null)} />
+      ) : (
+        panel && (
+          <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turns={turns} />
+        )
       )}
     </div>
   );

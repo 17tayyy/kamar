@@ -5,9 +5,14 @@ import type { Loaded } from "~/data/live";
 import { withMentions, type Mention } from "~/chat/mention";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
+import { openPanel } from "~/components/chat/DiffPanel";
 import { ChatPage } from "./ChatPage";
 
 const chat = (id: string, title: string): Chat => ({ id, title, repo: "", state: "idle", updated: "2026-12-17T12:00:00Z" });
+
+// The pages the agent of each conversation published, and the one page kamar has whole.
+const published: Record<string, unknown[]> = {};
+const plan = { id: "p1", title: "Plan", version: 1, updated: "2026-12-17T12:00:00Z" };
 
 // kamar has one conversation the list leaves out, as an archived one, and fails with another.
 const asked: string[] = [];
@@ -18,8 +23,11 @@ async function kamar(url: string, init?: RequestInit): Promise<Response> {
     return Response.json({});
   }
   if (url.startsWith("/api/chats/commands")) return Response.json([{ name: "compact", description: "Free up context" }]);
+  if (url.startsWith("/api/pages?")) return Response.json({ pages: published[new URLSearchParams(url.split("?")[1]).get("chat") || ""] || [] });
+  if (url.startsWith("/api/pages/p1")) return Response.json({ page: plan, versions: [{ version: 1, frame: "/p/p1/1/x-y/", files: ["index.html"] }], comments: [] });
   asked.push(url);
   if (url.startsWith("/api/chats/archived?")) return Response.json({ chat: chat("archived", "Name the release"), events: [] });
+  if (url.startsWith("/api/chats/drawn?")) return Response.json({ chat: chat("drawn", "Draw the plan"), events: [] });
   if (url.startsWith("/api/chats/broken?")) return Response.json({ error: "the disk is full" }, { status: 500 });
   return Response.json({ error: "there is no such conversation" }, { status: 404 });
 }
@@ -58,6 +66,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   asked.length = 0;
   told.length = 0;
+  for (const chat in published) delete published[chat];
   localStorage.clear();
   Stream.open = [];
   vi.stubGlobal("fetch", kamar);
@@ -318,4 +327,31 @@ test("the stream closes with the page, and opens again from the latest event aft
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("a page its agent published opens in the conversation's one right panel, which a diff takes in its turn", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  published.drawn = [{ ...plan, chat: "drawn" }];
+  await show("drawn", list);
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  // On a narrow screen the panel would cover the thread: the header opens it.
+  expect(box.querySelector("[data-slot=chat-pages]")).toBeNull();
+  const button = [...box.querySelectorAll("header button")].find((b) => b.textContent === t("pages.title")) as HTMLButtonElement;
+  await act(async () => button.click());
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  expect(box.querySelector("[data-slot=chat-pages] iframe")?.getAttribute("src")).toBe("/p/p1/1/x-y/");
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => openPanel({ kind: "task", id: "t1" }));
+  expect(box.querySelector("[data-slot=chat-pages]")).toBeNull();
+  expect(box.querySelectorAll("aside")).toHaveLength(1);
+  expect(box.querySelector("[data-slot=diff-panel]")).not.toBeNull();
+
+  // Where it fits beside the thread, the latest page opens with the conversation.
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  published.listed = [{ ...plan, chat: "listed" }];
+  await show("listed", list);
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  expect(box.querySelector("[data-slot=chat-pages] iframe")).not.toBeNull();
+  expect(box.querySelectorAll("aside")).toHaveLength(1);
 });

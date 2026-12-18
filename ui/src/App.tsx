@@ -27,7 +27,6 @@ import { cn } from "./lib/utils";
 import { GuardsPage } from "./pages/GuardsPage";
 import { NowPage } from "./pages/NowPage";
 import { PagesPage, PageWhole } from "./pages/PagesPage";
-import { ChatPages } from "./components/pages/ChatPages";
 import { PairPage } from "./pages/PairPage";
 import { PullPage } from "./pages/PullPage";
 import { PullsPage } from "./pages/PullsPage";
@@ -66,16 +65,7 @@ function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; rep
   if (settings) return <SettingsPage page={settings[1]} repo={settings[2] && decodeURIComponent(settings[2])} tab={settings[3]} />;
   const chat = /^\/chat\/([^/]+)$/.exec(path)?.[1];
   if (chat && isStart(chat)) return <NewChat id={chat} key={chat} repos={repos} />;
-  return chat ? (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1">
-        <ChatPage chats={chats} id={chat} />
-      </div>
-      <ChatPages chat={chat} key={chat} />
-    </div>
-  ) : (
-    <NotFound />
-  );
+  return chat ? <ChatPage chats={chats} id={chat} /> : <NotFound />;
 }
 
 function Shell() {
