@@ -1,0 +1,2 @@
+
+ALTER TABLE devices ADD COLUMN version TEXT NOT NULL DEFAULT '';
