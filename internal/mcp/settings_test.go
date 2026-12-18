@@ -86,6 +86,26 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 	if p := live.Get().PromptNotes; p.Max != 7 || p.Off || p.MinScore != 0 {
 		t.Errorf("the rest of prompt_notes changed: %+v", p)
 	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.on","value":false}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideOff {
+		t.Errorf("pull_decisions.on turned off = %+v", d)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.on","value":true}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideRecommended {
+		t.Errorf("pull_decisions.on turned on = %+v", d)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.mode","value":"ask"}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideAsk || got.Before != "recommended" || got.After != "ask" {
+		t.Errorf("pull_decisions.mode to ask = %+v %+v", d, got)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.mode","value":"off"}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideOff {
+		t.Errorf("pull_decisions.mode to off = %+v", d)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.mode","value":"recommended"}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideRecommended {
+		t.Errorf("pull_decisions.mode back to recommended = %+v", d)
+	}
 	callOK(t, s, "set_setting", `{"key":"learn","value":false}`, &got)
 	callOK(t, s, "set_setting", `{"key":"notify.release.day","value":"fri"}`, &got)
 	if got.Before != "mon" || got.After != "fri" {

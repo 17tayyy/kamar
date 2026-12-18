@@ -553,6 +553,12 @@ func TestKamarAsksWhenTheModeSaysSo(t *testing.T) {
 	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 || len(waiting[0].Questions) != 2 {
 		t.Errorf("decisions that wait for the user = %s", body)
 	}
+	// An app that only knows the switch sends the mode it read with it.
+	k.do("POST", "/api/settings", `{"pull_decisions":{"on":false,"mode":"ask","kinds":["product","design"]}}`)
+	if d := k.s.Config.Get().PullDecisions; d.Decide() != config.DecideOff {
+		t.Errorf("turned off by the switch = %+v", d)
+	}
+	k.do("POST", "/api/settings", `{"pull_decisions":{"on":true,"mode":"ask","kinds":["product","design"]}}`)
 	if code, _ := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"sometimes","kinds":["product"]}}`); code != http.StatusBadRequest {
 		t.Errorf("a mode there is not = %d", code)
 	}
