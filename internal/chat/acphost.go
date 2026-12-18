@@ -29,9 +29,13 @@ var kamarBinary = func() string {
 }
 
 // kamarEnv is what kamar's MCP server needs to be this kamar's, as an agent starts it with little of its own environment:
-// the data folder, and the folders its configuration, such as a worker's, is in when they are not the default ones.
-func kamarEnv(data string) []acp.EnvVariable {
+// the data folder, and the folders its configuration, such as a worker's, is in when they are not the default ones. Its
+// session is the conversation chat, which stays as the agent starts again, for the tasks it made and follows to stay its.
+func kamarEnv(data, chat string) []acp.EnvVariable {
 	var env []acp.EnvVariable
+	if chat != "" {
+		env = append(env, acp.EnvVariable{Name: "CLAUDE_CODE_SESSION_ID", Value: chat})
+	}
 	if data != "" {
 		env = append(env, acp.EnvVariable{Name: "KAMAR_DATA", Value: data})
 	}
@@ -68,9 +72,9 @@ type session interface {
 // conversation's permission mode and the environment kamar adds.
 type acpSpec struct {
 	Provider, Dir, Model, Resume, Permission string
-	// Data is kamar's data folder, which its MCP server reads.
-	Data string
-	Env  []string
+	// Data is kamar's data folder, which its MCP server reads, and Chat the conversation's id.
+	Data, Chat string
+	Env        []string
 }
 
 // acpChat runs a conversation with an agent of the Agent Client Protocol, taking the lines Host writes to Claude Code
@@ -170,7 +174,7 @@ func (a *acpChat) open(spec acpSpec) error {
 		return err
 	}
 	servers := func() []acp.MCPServer {
-		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}, Env: kamarEnv(spec.Data)}}
+		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}, Env: kamarEnv(spec.Data, spec.Chat)}}
 	}
 	if spec.Resume != "" {
 		var caps struct {

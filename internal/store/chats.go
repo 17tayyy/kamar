@@ -141,13 +141,15 @@ func (s *Store) GetChat(id string) (ClaudeChat, error) {
 	return scanChat(s.db.QueryRow(`SELECT `+chatColumns+` FROM chats WHERE id = ?`, id))
 }
 
-// ChatOfSession is the conversation that goes on in the agent's session, or empty when none does.
+// ChatOfSession is the conversation that goes on in the agent's session, or empty when none does. An agent of the Agent
+// Client Protocol names its conversation by its id, as its session may change while the conversation does not.
 func (s *Store) ChatOfSession(session string) (string, error) {
 	if session == "" {
 		return "", nil
 	}
 	var id string
-	err := s.db.QueryRow(`SELECT id FROM chats WHERE session = ? ORDER BY created_at DESC LIMIT 1`, session).Scan(&id)
+	err := s.db.QueryRow(`SELECT id FROM chats WHERE session = ? OR (id = ? AND provider NOT IN ('', 'claude'))
+		ORDER BY session = ? DESC, created_at DESC LIMIT 1`, session, session, session).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

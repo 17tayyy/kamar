@@ -180,7 +180,7 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 			AddDirs: []string{files}, ConfigDir: config}, heard)
 	} else {
 		c, err = startACP(acpSpec{Provider: spec.Provider, Dir: dir, Model: spec.Model, Resume: spec.Resume, Permission: spec.Permission,
-			Data: h.Data, Env: h.Env}, heard)
+			Data: h.Data, Chat: id, Env: h.Env}, heard)
 	}
 	if err != nil {
 		return err

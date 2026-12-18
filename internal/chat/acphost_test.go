@@ -205,7 +205,8 @@ func TestHostTalksWithAnACPAgentAndStopsOnceItIsQuiet(t *testing.T) {
 		t.Fatal("a quiet conversation did not stop")
 	}
 	kamar, _ := json.Marshal([]any{map[string]any{"name": "kamar", "command": kamarBinary(), "args": []string{"mcp"},
-		"env": []any{map[string]string{"name": "KAMAR_DATA", "value": f.h.Data}, map[string]string{"name": "XDG_CONFIG_HOME", "value": "/srv/conf"}}}})
+		"env": []any{map[string]string{"name": "CLAUDE_CODE_SESSION_ID", "value": "c1"}, map[string]string{"name": "KAMAR_DATA", "value": f.h.Data},
+			map[string]string{"name": "XDG_CONFIG_HOME", "value": "/srv/conf"}}}})
 	want := strings.Join([]string{
 		"text::::servers " + string(kamar) + ":",
 		"tool_use:c1:mcp__kamar__list_tasks:::",
