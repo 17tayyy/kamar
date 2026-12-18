@@ -552,3 +552,67 @@ func (s *Store) RunningHere() (int, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
 	return n, err
 }
+
+// ChatHit is a message of a conversation that has the words looked for.
+type ChatHit struct {
+	Chat  string    `json:"chat"`
+	Title string    `json:"title"`
+	Seq   int64     `json:"seq"`
+	Kind  string    `json:"kind"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
+}
+
+// SearchChats is the messages of the user and of the agent, in every conversation, whose text has q in it, whatever
+// its case, the newest first and up to limit.
+func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
+	q = strings.TrimSpace(q)
+	out := []ChatHit{}
+	if q == "" {
+		return out, nil
+	}
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+	rows, err := s.db.Query(`SELECT e.chat, c.title, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN chats c ON c.id = e.chat
+		WHERE e.kind IN ('user', 'text') AND e.data LIKE ? ESCAPE '\' ORDER BY e.at DESC, e.seq DESC`, like)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	lower := strings.ToLower(q)
+	for rows.Next() && len(out) < limit {
+		var h ChatHit
+		var data, at string
+		if err := rows.Scan(&h.Chat, &h.Title, &h.Seq, &h.Kind, &data, &at); err != nil {
+			return nil, err
+		}
+		var e struct {
+			Text   string `json:"text"`
+			Parent string `json:"parent"`
+		}
+		// The words may be in the event's other fields, or its text escaped: only those in the text count.
+		if json.Unmarshal([]byte(data), &e) != nil || e.Parent != "" || !strings.Contains(strings.ToLower(e.Text), lower) {
+			continue
+		}
+		h.Text, h.At = around(e.Text, lower, 80), parseNano(at)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// around is the part of text around the first place it has q, lowered, with about n characters at each side.
+func around(text, q string, n int) string {
+	runes := []rune(text)
+	at := len([]rune(strings.ToLower(text)[:max(0, strings.Index(strings.ToLower(text), q))]))
+	if at > len(runes) {
+		at = 0
+	}
+	from, to := max(0, at-n), min(len(runes), at+len([]rune(q))+n)
+	part := strings.Join(strings.Fields(string(runes[from:to])), " ")
+	if from > 0 {
+		part = "…" + part
+	}
+	if to < len(runes) {
+		part += "…"
+	}
+	return part
+}

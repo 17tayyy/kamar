@@ -330,6 +330,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/chats", s.listChats)
 	paired("POST /api/chats", s.createChat)
 	paired("GET /api/chats/commands", s.chatCommands)
+	paired("GET /api/chats/search", s.searchChats)
 	paired("GET /api/chats/{id}", s.getChat)
 	paired("GET /api/chats/{id}/events", s.chatStream)
 	paired("GET /api/chats/{id}/files/{file}", s.chatFile)

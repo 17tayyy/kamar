@@ -773,6 +773,17 @@ func chatFail(w http.ResponseWriter, err error) {
 
 // listChats lists the conversations, the pinned first and then the latest changed, leaving out the archived ones, or
 // only those with archived=1; with state, every one in it, archived or not, as the inbox asks for the ones that wait.
+// searchChats is the messages of every conversation that have the words of q in them, for the app to take the user to
+// them.
+func (s *Server) searchChats(w http.ResponseWriter, r *http.Request) {
+	hits, err := s.Store.SearchChats(clip(r.URL.Query().Get("q"), 200), 30)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, hits)
+}
+
 func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 500 {

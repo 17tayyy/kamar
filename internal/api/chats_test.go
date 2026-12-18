@@ -1111,3 +1111,19 @@ func TestUpToCutsAfterTheEventChosen(t *testing.T) {
 		t.Errorf("up to 0: %+v", got)
 	}
 }
+
+func TestSearchingTheConversationsTakesToTheMessage(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"text":"Rename the checkout button"}`)
+	k.waitChat(c.ID, "its first turn", turns(1))
+	code, body := k.do("GET", "/api/chats/search?q=CHECKOUT", "")
+	var hits []store.ChatHit
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &hits) != nil || len(hits) != 1 || hits[0].Chat != c.ID || hits[0].Seq == 0 || hits[0].Kind != chat.User {
+		t.Fatalf("search = %d %s", code, body)
+	}
+	if code, body := k.do("GET", "/api/chats/search?q=", ""); code != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Errorf("an empty search = %d %s", code, body)
+	}
+}
