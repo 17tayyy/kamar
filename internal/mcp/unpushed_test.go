@@ -38,3 +38,30 @@ func TestATaskWhoseBranchWasNotPushedSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// A task whose push failed and that the user cancelled has no branch to push again: it no longer says unpushed, and
+// its page offers to try it again instead.
+func TestACancelledTaskWhoseBranchWasNotPushedNoLongerSaysSo(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	s := &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}
+	task, _ := st.Add(store.Task{Source: src, Text: "Retry webhooks"})
+	st.Start(task.ID)
+	r := factory.Report{Commits: []string{"c"}, Rounds: []factory.Round{{Number: 1}}}
+	r.MarkUnpushed("publishing: pushing kamar/x: refused")
+	data, _ := json.Marshal(r)
+	st.Finish(task.ID, store.NeedsHuman, data, r.Why)
+	var cancelled map[string]any
+	callOK(t, s, "cancel_task", `{"id":"`+task.ID+`"}`, &cancelled)
+	var v struct {
+		State    string `json:"state"`
+		Unpushed bool   `json:"unpushed"`
+	}
+	callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &v)
+	if v.State != string(store.Cancelled) || v.Unpushed {
+		t.Errorf("a task whose push failed, cancelled, = %+v", v)
+	}
+}

@@ -570,9 +570,9 @@ func (s *Store) SetPR(id string, number int, url string) error {
 	return affected(res, err, ErrNotFound)
 }
 
-// Cancel takes a queued task out of the queue, or asks the kamar that runs a running one to stop it, and reports
-// whether the task is stopping rather than cancelled already; the task keeps who stopped it, now, and why. A task that
-// has ended cannot be cancelled.
+// Cancel takes a queued task out of the queue, asks the kamar that runs a running one to stop it, or drops one that
+// waits for a person, as Drop does, and reports whether the task is stopping rather than cancelled already; the task
+// keeps who stopped it, now, and why. A task that has ended cannot be cancelled.
 func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	at := time.Now()
 	now, stop := stamp(at), by.json(at)
@@ -584,6 +584,9 @@ func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return n > 0, err
 	}
+	if n, err := rows(s.drop(id, now, stop)); err != nil || n > 0 {
+		return false, err
+	}
 	var state State
 	err = s.db.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
 	switch {
@@ -592,7 +595,7 @@ func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	case err != nil:
 		return false, err
 	}
-	return false, fmt.Errorf("task %s is %s: only a task in the backlog, queued or running can be cancelled", id, strings.ReplaceAll(string(state), "_", " "))
+	return false, fmt.Errorf("task %s is %s: it has ended, and only a task that has not can be cancelled", id, strings.ReplaceAll(string(state), "_", " "))
 }
 
 func rows(res sql.Result, err error) (int64, error) {
@@ -606,9 +609,13 @@ func rows(res sql.Result, err error) (int64, error) {
 // keeps who did, now, and why. Its worktree and branch are left as they are.
 func (s *Store) Drop(id string, by Stop) error {
 	at := time.Now()
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?)`,
-		Cancelled, stamp(at), by.json(at), id, Waiting, NeedsHuman)
+	res, err := s.drop(id, stamp(at), by.json(at))
 	return affected(res, err, fmt.Errorf("task %s does not wait for a person", id))
+}
+
+func (s *Store) drop(id, now, stop string) (sql.Result, error) {
+	return s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?)`,
+		Cancelled, now, stop, id, Waiting, NeedsHuman)
 }
 
 // StopAsked reports whether someone asked to stop a task.
