@@ -28,11 +28,20 @@ var kamarBinary = func() string {
 	return self
 }
 
-// kamarEnv is what kamar's MCP server needs of this kamar's environment, which the agent does not get: the data folder
-// it reads, when it is not the default one.
-func kamarEnv() []acp.EnvVariable {
-	if data := os.Getenv("KAMAR_DATA"); data != "" {
-		return []acp.EnvVariable{{Name: "KAMAR_DATA", Value: data}}
+// kamarEnv is what kamar's MCP server needs to be this kamar's, as an agent starts it with little of its own environment:
+// the data folder, and the folders its configuration, such as a worker's, is in when they are not the default ones.
+func kamarEnv(data string) []acp.EnvVariable {
+	var env []acp.EnvVariable
+	if data != "" {
+		env = append(env, acp.EnvVariable{Name: "KAMAR_DATA", Value: data})
+	}
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME"} {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, acp.EnvVariable{Name: k, Value: v})
+		}
+	}
+	if len(env) > 0 {
+		return env
 	}
 	return nil
 }
@@ -55,7 +64,9 @@ type session interface {
 // conversation's permission mode and the environment kamar adds.
 type acpSpec struct {
 	Provider, Dir, Model, Resume, Permission string
-	Env                                      []string
+	// Data is kamar's data folder, which its MCP server reads.
+	Data string
+	Env  []string
 }
 
 // acpChat runs a conversation with an agent of the Agent Client Protocol, taking the lines Host writes to Claude Code
@@ -150,7 +161,7 @@ func (a *acpChat) open(spec acpSpec) error {
 		return err
 	}
 	servers := func() []acp.MCPServer {
-		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}, Env: kamarEnv()}}
+		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}, Env: kamarEnv(spec.Data)}}
 	}
 	if spec.Resume != "" {
 		var caps struct {

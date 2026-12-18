@@ -162,7 +162,9 @@ func (f *fakeACP) said() string {
 }
 
 func TestHostTalksWithAnACPAgentAndStopsOnceItIsQuiet(t *testing.T) {
-	t.Setenv("KAMAR_DATA", "/srv/kamar")
+	t.Setenv("KAMAR_DATA", "")
+	t.Setenv("XDG_CONFIG_HOME", "/srv/conf")
+	t.Setenv("XDG_DATA_HOME", "")
 	f := newFakeACP(t)
 	if err := f.h.Start("c1", Spec{Provider: "fake", Idle: 300 * time.Millisecond}); err != nil {
 		t.Fatal(err)
@@ -184,7 +186,7 @@ func TestHostTalksWithAnACPAgentAndStopsOnceItIsQuiet(t *testing.T) {
 		t.Fatal("a quiet conversation did not stop")
 	}
 	kamar, _ := json.Marshal([]any{map[string]any{"name": "kamar", "command": kamarBinary(), "args": []string{"mcp"},
-		"env": []any{map[string]string{"name": "KAMAR_DATA", "value": "/srv/kamar"}}}})
+		"env": []any{map[string]string{"name": "KAMAR_DATA", "value": f.h.Data}, map[string]string{"name": "XDG_CONFIG_HOME", "value": "/srv/conf"}}}})
 	want := strings.Join([]string{
 		"text::::servers " + string(kamar) + ":",
 		"tool_use:c1:mcp__kamar__list_tasks:::",

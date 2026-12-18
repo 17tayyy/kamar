@@ -133,7 +133,8 @@ func (h *Host) Start(id string, spec Spec) error {
 		c, err = agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
 			AddDirs: []string{files}}, heard)
 	} else {
-		c, err = startACP(acpSpec{Provider: spec.Provider, Dir: dir, Model: spec.Model, Resume: spec.Resume, Permission: spec.Permission, Env: h.Env}, heard)
+		c, err = startACP(acpSpec{Provider: spec.Provider, Dir: dir, Model: spec.Model, Resume: spec.Resume, Permission: spec.Permission,
+			Data: h.Data, Env: h.Env}, heard)
 	}
 	if err != nil {
 		return err
