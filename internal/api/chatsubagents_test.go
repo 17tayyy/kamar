@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -52,6 +53,14 @@ func TestASubagentInTheBackgroundEndsWithItsClaudeCode(t *testing.T) {
 			if code, out := k.do("POST", "/api/chats/"+id+"/close", `{}`); code != http.StatusOK {
 				k.t.Fatalf("closing it = %d %s", code, out)
 			}
+			// Its worktree goes in the background, with git at work in the repository until its branch is gone and the
+			// repository let go: the test's folders go only after it.
+			c, err := k.s.Store.GetChat(id)
+			if err != nil {
+				k.t.Fatal(err)
+			}
+			chattest.Eventually(k.t, "its branch to go", func() bool { return !strings.Contains(branchesOf(k.t, c.Repo), chat.Branch(id)) })
+			repo.Locked(c.Repo, func() {})
 		},
 		"cut by a server that starts again": func(k *kit, id string) { k.s.settleChats() },
 	} {
