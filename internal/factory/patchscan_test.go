@@ -118,6 +118,32 @@ func TestCheckPatchRefusesABranchWithASecret(t *testing.T) {
 	}
 }
 
+// TestCheckPatchScansTheBranchItPushes has the scan look at the branch a push sends, not at where the worktree's HEAD
+// was left: an agent that leaves HEAD detached, or on another branch, does not hide a secret its branch has.
+func TestCheckPatchScansTheBranchItPushes(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "--quiet", "--initial-branch=main")
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "start")
+	git(t, dir, "checkout", "--quiet", "-b", "task")
+	writeFiles(t, dir, map[string]string{"config.go": "package config\n\nconst token = \"gh" + "p_" + tokenTail + "\"\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "--quiet", "-m", "add the config")
+	added := git(t, dir, "rev-parse", "--short", "HEAD")
+	r := Report{Worktree: repo.Worktree{Dir: dir, Branch: "task", Base: "main"}, Commits: []string{"add the config"}}
+	for _, leave := range [][]string{{"checkout", "--quiet", "--detach", "main"}, {"checkout", "--quiet", "-b", "elsewhere", "main"}} {
+		git(t, dir, leave...)
+		err := CheckPatch(context.Background(), &r)
+		var refused SecretInPatch
+		if !errors.As(err, &refused) || !slices.Equal(refused.Found, []string{"config.go:3 (GitHub token) in commit " + added}) {
+			t.Errorf("after git %s, CheckPatch = %v", strings.Join(leave, " "), err)
+		}
+		p := &fakePublisher{}
+		if _, err := (Factory{}).Publish(context.Background(), doneReportIn(r), Task{Text: "Add the config"}, p); !errors.As(err, &refused) || p.pushed != "" {
+			t.Errorf("after git %s, Publish = %v, pushed %q", strings.Join(leave, " "), err, p.pushed)
+		}
+	}
+}
+
 func TestCheckPatchRefusesASecretOneCommitAddsAndTheNextTakesOut(t *testing.T) {
 	dir := t.TempDir()
 	git(t, dir, "init", "--quiet", "--initial-branch=main")

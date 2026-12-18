@@ -818,9 +818,17 @@ func (w Worktree) Changes(ctx context.Context, limit int) ([]Change, error) {
 }
 
 // Patch is the branch's diff over its base with no lines of context, with the paths as they are, unquoted: what the
-// branch adds and removes, line by line.
+// branch adds and removes, line by line. It is the branch's, as Push sends it, wherever the worktree's HEAD is.
 func (w Worktree) Patch(ctx context.Context) (string, error) {
-	return git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"...HEAD")
+	return git(ctx, w.Dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", w.Base+"..."+w.tip())
+}
+
+// tip is the branch as Push sends it, or HEAD for a worktree with no branch.
+func (w Worktree) tip() string {
+	if w.Branch == "" {
+		return "HEAD"
+	}
+	return "refs/heads/" + w.Branch
 }
 
 // CommitMark starts, in CommitPatches, the diff of each commit, followed by its short hash.
@@ -830,10 +838,10 @@ const CommitMark = "kamar-commit "
 // the paths unquoted, each after a line of CommitMark and the commit's short hash: what a push of the branch takes to
 // the remote's history, line added by line added, even what a later commit took out again. Merges show no diff,
 // whatever the version of git or its settings, as log.diffMerges, would show by default: the branch's whole diff has
-// what a merge brings in.
+// what a merge brings in. They are the branch's, as Push sends it, wherever the worktree's HEAD is.
 func (w Worktree) CommitPatches(ctx context.Context) (string, error) {
 	return git(ctx, w.Dir, "-c", "core.quotePath=false", "log", "--reverse", "-p", "--diff-merges=off", "--unified=0", "--no-color",
-		"--no-ext-diff", "-M", "--format="+CommitMark+"%h", w.Base+"..HEAD")
+		"--no-ext-diff", "-M", "--format="+CommitMark+"%h", w.Base+".."+w.tip())
 }
 
 // Lines is a run of lines of a file, from First to Last. A run with Last before First is a place where the branch
