@@ -26,3 +26,15 @@ func TestAConversationOfTheAppIsToldToProposeTheNextStep(t *testing.T) {
 		t.Errorf("a conversation of the app is not told of next_step:\n%s", got)
 	}
 }
+
+func TestChapter(t *testing.T) {
+	got, err := chapter(context.Background(), nil, json.RawMessage(`{"title":" Testing "}`))
+	if err != nil || !reflect.DeepEqual(got, map[string]string{"chapter": "Testing"}) {
+		t.Errorf("chapter = %+v, %v", got, err)
+	}
+	for _, args := range []string{`{}`, `{"title":" "}`, `{"title":"` + strings.Repeat("x", maxChapter+1) + `"}`} {
+		if _, err := chapter(context.Background(), nil, json.RawMessage(args)); err == nil {
+			t.Errorf("chapter(%s) took it", args)
+		}
+	}
+}

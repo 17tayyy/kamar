@@ -100,3 +100,19 @@ export function nextStepOf(events: ChatEvent[]): NextStep | null {
   }
   return null;
 }
+
+export interface Chapter {
+  // call is the id of the call that started it, which its heading in the thread carries.
+  call: string;
+  title: string;
+}
+
+// chaptersOf are the phases of the work the agent marked with chapter, in order.
+export function chaptersOf(events: ChatEvent[]): Chapter[] {
+  const failed = new Set(events.filter((e) => e.kind === "tool_result" && e.is_error).map((e) => e.tool_id));
+  return events.flatMap((e) => {
+    if (e.kind !== "tool_use" || e.parent || !e.tool_id || failed.has(e.tool_id) || kamarTool(e.tool || "") !== "chapter") return [];
+    const title = text(record(e.input).title);
+    return title ? [{ call: e.tool_id, title }] : [];
+  });
+}

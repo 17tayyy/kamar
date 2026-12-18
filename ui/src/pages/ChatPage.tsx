@@ -8,7 +8,7 @@ import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
 import { move } from "~/chat/outbox";
-import { nextStepOf, stepsOf } from "~/chat/turn";
+import { chaptersOf, nextStepOf, stepsOf } from "~/chat/turn";
 import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
@@ -18,7 +18,7 @@ import { ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
-import { NextStepBox, Steps } from "~/components/chat/TurnExtras";
+import { Chapters, NextStepBox, Steps } from "~/components/chat/TurnExtras";
 import { StateDot, stateText } from "~/components/ChatList";
 import { PagePanel, useChatPages, type PageSource } from "~/components/pages/ChatPages";
 import { Button } from "~/components/ui/button";
@@ -90,6 +90,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const turns = useMemo(() => changedTurns(events), [events]);
   const steps = useMemo(() => stepsOf(events), [events]);
   const next = useMemo(() => nextStepOf(events), [events]);
+  const chapters = useMemo(() => chaptersOf(events), [events]);
   const [panel, setPanel] = useState<PanelSource | PageSource | null>(null);
   usePanelOpener(setPanel);
   // A page the agent publishes takes the panel, unless the user reads a diff there.
@@ -191,8 +192,13 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
               <span className="truncate font-mono text-2xs">{chat.branch}</span>
             </span>
           )}
+          {chapters.length > 0 && (
+            <span className={cn(!chat.branch && "ms-auto")}>
+              <Chapters chapters={chapters} thread={() => bottom.inside.current} />
+            </span>
+          )}
           {pages.shown && (
-            <Button aria-pressed={panel?.kind === "page"} className={cn(!chat.branch && "ms-auto")} onClick={togglePage} size="sm" variant="ghost-muted">
+            <Button aria-pressed={panel?.kind === "page"} className={cn(!chat.branch && !chapters.length && "ms-auto")} onClick={togglePage} size="sm" variant="ghost-muted">
               <FileText />
               {t("pages.title")}
             </Button>

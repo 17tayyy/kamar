@@ -68,3 +68,8 @@ test("a comment on a page reads as what the user said of it", () => {
   expect(pageCommentOf(all)).toMatchObject({ spot: "", version: 2, text: "Good." });
   expect(pageCommentOf("Make it green.")).toBeNull();
 });
+
+test("a chapter is a heading with its title, and one without a title is none", () => {
+  expect(cardOf("mcp__kamar__chapter", { title: " Testing " })).toEqual({ type: "chapter", title: "Testing" });
+  expect(cardOf("mcp__kamar__chapter", { title: "" })).toBeNull();
+});

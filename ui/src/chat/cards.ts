@@ -12,7 +12,8 @@ export type Card =
   | { type: "pull"; pull: string }
   | { type: "waiting"; tasks: Waiting[] }
   | { type: "view"; view: string; id: string; place: "panel" | "main"; title?: string }
-  | { type: "visual"; html: string; title?: string };
+  | { type: "visual"; html: string; title?: string }
+  | { type: "chapter"; title: string };
 
 const taskTools = new Set(["get_task", "add_task", "start_task", "answer_task", "set_machine", "follow"]);
 const pullTools = new Set(["get_pull", "answer_pull_decision"]);
@@ -46,6 +47,10 @@ export function cardOf(tool: string, input: Record<string, unknown>, result?: st
     const id = text(input.id);
     if (!view || !id) return null;
     return { type: "view", view, id, place: input.place === "main" ? "main" : "panel", title };
+  }
+  if (name === "chapter") {
+    const title = text(input.title);
+    return title ? { type: "chapter", title } : null;
   }
   if (result === undefined) return null;
   const out = parsed(result);

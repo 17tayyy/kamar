@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { nextStepOf, stepsOf } from "./turn";
+import { chaptersOf, nextStepOf, stepsOf } from "./turn";
 import type { ChatEvent } from "./types";
 
 let seq = 0;
@@ -52,4 +52,17 @@ test("the next step shows until the user writes, with two buttons at most", () =
   expect(nextStepOf([...events, event({ kind: "user", text: "Go on" })])).toBeNull();
   expect(nextStepOf([...events, event({ kind: "tool_result", tool_id: "n1", text: "bad", is_error: true })])).toBeNull();
   expect(nextStepOf([event({ kind: "tool_use", tool: "mcp__other__next_step", input: { summary: "x" } })])).toBeNull();
+});
+
+test("the chapters are the phases the agent marked, without those whose call failed", () => {
+  const events = [
+    event({ kind: "tool_use", tool: "mcp__kamar__chapter", tool_id: "c1", input: { title: "Reading" } }),
+    event({ kind: "tool_use", tool: "mcp__kamar__chapter", tool_id: "c2", input: { title: "Bad" } }),
+    event({ kind: "tool_result", tool_id: "c2", text: "no", is_error: true }),
+    event({ kind: "tool_use", tool: "mcp__plugin_kamar_kamar__chapter", tool_id: "c3", input: { title: " Testing " } }),
+  ];
+  expect(chaptersOf(events)).toEqual([
+    { call: "c1", title: "Reading" },
+    { call: "c3", title: "Testing" },
+  ]);
 });

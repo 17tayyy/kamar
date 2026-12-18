@@ -31,6 +31,13 @@ export function KamarCard({ card, call, at, live }: { card: Card; call?: string;
       return <ViewCard at={at} call={call} card={card} live={live} />;
     case "visual":
       return <Visual html={card.html} title={card.title} />;
+    case "chapter":
+      return (
+        <h2 className="mt-4 mb-1 flex scroll-mt-4 items-center gap-3 font-medium text-muted-foreground text-xs" data-chapter={call}>
+          <span className="shrink-0">{card.title}</span>
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+        </h2>
+      );
   }
 }
 

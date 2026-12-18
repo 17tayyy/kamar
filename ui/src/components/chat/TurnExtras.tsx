@@ -1,7 +1,8 @@
-import { Check, Circle, LoaderCircle } from "lucide-react";
+import { Check, Circle, ListTree, LoaderCircle } from "lucide-react";
 import { useState } from "react";
-import type { NextStep, Step } from "~/chat/turn";
+import type { Chapter, NextStep, Step } from "~/chat/turn";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 
@@ -58,5 +59,32 @@ export function NextStepBox({ step, onSend }: { step: NextStep; onSend?: (text: 
         </div>
       )}
     </section>
+  );
+}
+
+// Chapters is the index of the phases the agent marked: picking one takes the thread to its heading.
+export function Chapters({ chapters, thread }: { chapters: Chapter[]; thread: () => HTMLElement | null }) {
+  const go = (call: string) =>
+    thread()
+      ?.querySelector(`[data-chapter="${CSS.escape(call)}"]`)
+      ?.scrollIntoView({ block: "start" });
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" variant="ghost-muted" />}>
+        <ListTree />
+        <span className="max-md:sr-only">{t("turn.chapters")}</span>
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuGroup>
+          <MenuGroupLabel>{t("turn.chapters")}</MenuGroupLabel>
+          {chapters.map((c, i) => (
+            <MenuItem key={c.call} onClick={() => go(c.call)}>
+              <span className="w-4 shrink-0 text-muted-foreground text-xs tabular-nums">{i + 1}</span>
+              <span className="min-w-0 truncate">{c.title}</span>
+            </MenuItem>
+          ))}
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
   );
 }
