@@ -331,6 +331,9 @@ func (s *Server) lookForNews(ctx context.Context) {
 	s.news.mu.Unlock()
 	for _, h := range fresh {
 		s.tell(ctx, h)
+	}
+	// Waking a conversation may start its agent, which the notifications do not wait for.
+	for _, h := range fresh {
 		s.wakeChats(ctx, h)
 	}
 }
