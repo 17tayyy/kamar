@@ -168,6 +168,8 @@ type Factory struct {
 	// OnEvidence, when set, gets the folder of a round's evidence once its trial ends and kamar kept in it only what
 	// may be evidence, as a worker does to send it to kamar's server, and says what of it was not kept there and why.
 	OnEvidence func(id string, round int, dir string) []string
+	// Pages, when set, are the pages a task's agent published in kamar, for its pull request to link them.
+	Pages func(id string) []PageLink
 	// Kamar, when set, is the kamar binary the hook of a task's agent runs to tell it the notes of the task's brain on
 	// the files it reads or changes.
 	Kamar string

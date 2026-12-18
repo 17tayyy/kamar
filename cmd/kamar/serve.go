@@ -128,6 +128,18 @@ func newServeCmd() *cobra.Command {
 			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
 			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
 			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
+			f.Pages = func(id string) []factory.PageLink {
+				address := strings.TrimRight(f.Address(), "/")
+				ps, err := k.store.Pages("", id)
+				if err != nil || address == "" {
+					return nil
+				}
+				links := make([]factory.PageLink, len(ps))
+				for i, p := range ps {
+					links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+				}
+				return links
+			}
 			e := k.exec(f)
 			e.Steer = true
 			e.Live = func() (time.Duration, int) {

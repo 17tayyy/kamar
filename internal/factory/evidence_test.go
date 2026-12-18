@@ -284,7 +284,7 @@ func TestThePullRequestSaysWhatWasVerifiedAndLinksTheTask(t *testing.T) {
 	if body := (Factory{}).PullRequest(r, Task{Text: "Add x"}, false).Body; strings.Contains(body, "/tasks/") {
 		t.Errorf("without an address, the body links:\n%s", body)
 	}
-	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example")
+	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example", nil)
 	if !strings.Contains(es, "## Verificado") || !strings.Contains(es, "en kamar: https://k.example/tasks/ab12") {
 		t.Errorf("in Spanish:\n%s", es)
 	}
@@ -556,5 +556,23 @@ func TestWhatIsInAHiddenFolderIsNotKept(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("the folder keeps %d entries", len(entries))
+	}
+}
+
+func TestThePullRequestLinksThePagesTheTaskPublished(t *testing.T) {
+	r := Report{ID: "ab12", Rounds: []Round{{Number: 1}}}
+	f := Factory{Address: func() string { return "https://k.example" }, Pages: func(id string) []PageLink {
+		if id != "ab12" {
+			return nil
+		}
+		return []PageLink{{Title: "The [plan]", URL: "https://k.example/next/pages/p1"}, {Title: "Chart", URL: "https://k.example/next/pages/p2"}}
+	}}
+	body := f.PullRequest(r, Task{Text: "Draw the plan"}, false).Body
+	line := "The pages it published, in kamar: [The plan](https://k.example/next/pages/p1), [Chart](https://k.example/next/pages/p2)"
+	if !strings.Contains(body, line) || !kamarFooter(line) {
+		t.Errorf("the body:\n%s", body)
+	}
+	if body := (Factory{}).PullRequest(r, Task{Text: "Draw the plan"}, false).Body; strings.Contains(body, "pages it published") {
+		t.Errorf("a task with no pages links some:\n%s", body)
 	}
 }
