@@ -613,7 +613,11 @@ func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.Store.SetUsage(u); err != nil {
+	machine, err := s.machineOf(r.Context().Value(deviceKey{}).(store.Device).ID)
+	if err == nil {
+		err = s.Store.SetUsageOf(machine, u, time.Now())
+	}
+	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -863,6 +867,8 @@ type machineView struct {
 	// it runs tasks, when they say anything.
 	Memory   *MemoryState           `json:"memory,omitempty"`
 	Settings *store.MachineSettings `json:"settings,omitempty"`
+	// Chats is the Claude account its conversations run with.
+	Chats *chatAccountView `json:"chats,omitempty"`
 }
 
 type machineTask struct {
@@ -903,6 +909,7 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 		if ms, ok, err := s.Store.MachineSettingsOf(m.Name); err == nil && ok {
 			v.Settings = &ms
 		}
+		v.Chats = s.chatAccountOf(m.Name, m.Device)
 		for _, t := range tasks {
 			if t.Machine != m.Name {
 				continue
@@ -987,13 +994,14 @@ func (s *Server) forgetMachine(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{})
 }
 
-// serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give.
+// serverMemory says how kamar's server holds the processes of its tasks to the memory limit its settings give, and the
+// Claude account its conversations run with.
 func (s *Server) serverMemory(w http.ResponseWriter, r *http.Request) {
 	var ms MemoryState
 	if s.Memory != nil {
 		ms = s.Memory()
 	}
-	reply(w, http.StatusOK, map[string]any{"memory": ms})
+	reply(w, http.StatusOK, map[string]any{"memory": ms, "chats": s.chatAccountOf("", "")})
 }
 
 // connectMachine pairs kamar on the computer of the device that asks, such as the desktop app, so that the computer

@@ -109,12 +109,14 @@ type NoteUseView struct {
 
 // ChatView is how the conversations with Claude Code run, and the permission modes there are.
 type ChatView struct {
-	ServerSlots int      `json:"server_slots"`
-	Permission  string   `json:"permission"`
-	Idle        string   `json:"idle"`
-	AttachMB    int      `json:"attach_mb"`
-	Dictation   *bool    `json:"dictation"`
-	Modes       []string `json:"modes"`
+	ServerSlots int    `json:"server_slots"`
+	Permission  string `json:"permission"`
+	Idle        string `json:"idle"`
+	AttachMB    int    `json:"attach_mb"`
+	Dictation   *bool  `json:"dictation"`
+	// ClaudeConfig is the folder of the Claude account of the server's conversations, empty for that of its tasks.
+	ClaudeConfig *string  `json:"claude_config"`
+	Modes        []string `json:"modes"`
 }
 
 // LibrarianView is how the librarian keeps the brain each day.
@@ -181,7 +183,7 @@ func Of(c config.Config) Values {
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
-			Dictation: new(c.Chat.Dictates()), Modes: config.PermissionModes},
+			Dictation: new(c.Chat.Dictates()), ClaudeConfig: new(c.Chat.ClaudeConfig), Modes: config.PermissionModes},
 		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},

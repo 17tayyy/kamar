@@ -722,9 +722,12 @@ type statusView struct {
 	Releases  []releaseLine  `json:"latest_releases"`
 	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
-	Repos     []repoView     `json:"repos"`
-	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
-	PausedWhy string         `json:"queue_paused_why,omitempty"`
+	// ChatPlans are the plans of the accounts the user's conversations run with, when they are not that of the tasks,
+	// which is Plan, the only one that holds the queue.
+	ChatPlans []*planView `json:"chat_plans,omitempty"`
+	Repos     []repoView  `json:"repos"`
+	Paused    *time.Time  `json:"queue_paused_since,omitempty"`
+	PausedWhy string      `json:"queue_paused_why,omitempty"`
 	// Update is the new version of kamar that waits for what runs on its server to end, while it does.
 	Update *updateView `json:"update,omitempty"`
 	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in,
@@ -837,6 +840,10 @@ type heldLine struct {
 }
 
 type planView struct {
+	// Account is whose plan it is, when the conversations have an account of their own.
+	Account string `json:"account,omitempty"`
+	// NoData says kamar could not read how much of it is used, so that its percents say nothing.
+	NoData         bool       `json:"no_data,omitempty"`
 	FiveHour       int        `json:"five_hour_used_percent"`
 	FiveHourResets *time.Time `json:"five_hour_resets,omitempty"`
 	Week           int        `json:"week_used_percent"`
@@ -861,11 +868,12 @@ type planView struct {
 // StaleAfter is how old the plan's usage kamar keeps may be before status says it is old.
 const StaleAfter = time.Hour
 
-func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+// usageView is where a plan stands, whatever holds the queue.
+func (s *Server) usageView(u agent.Usage, read time.Time) *planView {
 	now := s.clock()
 	v := &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 		Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read),
-		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay), Stale: now.Sub(read) > StaleAfter}
+		Stale: now.Sub(read) > StaleAfter}
 	// A window whose reset is past no longer holds what it had used: it says it started over until the next reading.
 	if startedOver(u.FiveHour, now) {
 		v.FiveHour, v.FiveHourResets, v.FiveHourStartedOver = 0, nil, true
@@ -873,6 +881,13 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	if startedOver(u.SevenDay, now) {
 		v.Week, v.WeekResets, v.WeekStartedOver = 0, nil, true
 	}
+	return v
+}
+
+// planView is where the plan of the tasks stands, and whether it holds the queue.
+func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+	now, v := s.clock(), s.usageView(u, read)
+	v.FiveHourPause, v.WeekPause = percent(s.Pause.FiveHour), percent(s.Pause.SevenDay)
 	if until, why := s.Pause.Wait(u, now); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
@@ -884,6 +899,37 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 		}
 	}
 	return v
+}
+
+// chatPlans are the plans of the accounts of the conversations, each once though several computers use it, by its latest
+// reading, and whether the conversations have an account of their own anywhere.
+func (s *Server) chatPlans() ([]*planView, bool) {
+	as, err := s.Store.ChatAccounts()
+	if err != nil {
+		return nil, false
+	}
+	slices.SortStableFunc(as, func(a, b store.ChatAccount) int { return b.Read.Compare(a.Read) })
+	var out []*planView
+	apart, seen := false, map[string]bool{}
+	for _, a := range as {
+		if a.State.Folder == "" {
+			continue
+		}
+		apart = true
+		who := a.State.Chats.Email
+		read := a.Usage.Status != ""
+		if !read && !a.State.Chats.SignedIn || seen[who] {
+			continue
+		}
+		seen[who] = true
+		v := &planView{NoData: true}
+		if read {
+			v = s.usageView(a.Usage, a.Read)
+		}
+		v.Account = who
+		out = append(out, v)
+	}
+	return out, apart
 }
 
 // startedOver says a window's reset, which kamar knew, is past at now.
@@ -1035,6 +1081,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
 		v.Plan = s.planView(u, read)
+	}
+	apart := false
+	if v.ChatPlans, apart = s.chatPlans(); apart && v.Plan != nil {
+		if v.Plan.Account, err = s.Store.UsageAccount(); err != nil {
+			return nil, err
+		}
 	}
 	for _, r := range s.repos() {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}

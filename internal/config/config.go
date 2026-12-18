@@ -553,6 +553,9 @@ type Chat struct {
 	Idle        string `yaml:"idle,omitempty" json:"idle"`
 	AttachMB    int    `yaml:"attach_mb,omitempty" json:"attach_mb"`
 	Dictation   *bool  `yaml:"dictation,omitempty" json:"dictation"`
+	// ClaudeConfig is the folder of the Claude Code configuration and login the conversations of kamar's server run with;
+	// empty for those of its tasks.
+	ClaudeConfig string `yaml:"claude_config,omitempty" json:"claude_config"`
 }
 
 // What conversations keep to unless kamar.yaml says otherwise.

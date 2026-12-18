@@ -9003,6 +9003,47 @@ tr.ctx-on > td {
   margin-top: 4px;
 }
 
+.chat-account {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  white-space: normal;
+}
+
+.set-fields > .chat-account {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+
+.chat-account-line,
+.chat-account-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-account-now {
+  flex: 1;
+  min-width: 160px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.chat-account-now .mono {
+  display: block;
+  font-size: 11px;
+}
+
+.chat-account-steps {
+  margin-top: 4px;
+}
+
+.chat-account-steps .input {
+  flex: 1;
+  min-width: 160px;
+}
+
 .mem-detail {
   font-size: 11px;
   overflow-wrap: anywhere;
