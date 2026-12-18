@@ -819,10 +819,11 @@ func TestAConversationChangesItsPermissionMode(t *testing.T) {
 	dir := k.chats()
 	c := k.newChat(`{}`)
 	chattest.Eventually(t, "claude to start", func() bool { return chattest.Read(t, dir, "args") != "" })
-	// Its list of tasks, which the app shows as steps, needs this under -p.
-	if env := chattest.Read(t, dir, "env"); !strings.Contains(env, "CLAUDE_CODE_ENABLE_TODO_TOOLS=1") {
-		t.Errorf("claude's environment:\n%s", env)
-	}
+	// Its list of tasks, which the app shows as steps, needs this under -p. The double writes its environment after
+	// its arguments.
+	chattest.Eventually(t, "claude's environment to turn on its list of tasks", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "env"), "CLAUDE_CODE_ENABLE_TODO_TOOLS=1")
+	})
 	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"yolo"}`); code != http.StatusBadRequest {
 		t.Errorf("a mode Claude Code does not have = %d %s", code, out)
 	}
