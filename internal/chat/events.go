@@ -141,6 +141,8 @@ type Read struct {
 	Title string
 	// Commands are what the user can call with a slash, in the line that answers agent.CommandsLine.
 	Commands []Command
+	// Models are those an agent of the Agent Client Protocol offers, in the line of kamar's own that says them.
+	Models []AgentModel
 	// Answer is what Claude Code says to one of agent.ModelLines, or to agent.SettingsLine.
 	Answer *Answer
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
@@ -148,6 +150,12 @@ type Read struct {
 	Tidied   bool
 	// Changes are what the turn, and the whole conversation, changed in its worktree, in the line the Host gives.
 	Changes *TurnChanges
+}
+
+// AgentModel is a model an agent of the Agent Client Protocol offers: its id, which a conversation names, and its name.
+type AgentModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 // Command is a command or a skill of Claude Code's the user calls with a slash: its name without it, what it does and
@@ -237,6 +245,12 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Events = append(r.Events, e)
 	}
 	switch head.Type {
+	case modelsLine:
+		var m struct {
+			Models []AgentModel `json:"models"`
+		}
+		_ = json.Unmarshal(line, &m)
+		r.Models = m.Models
 	case eventLine:
 		var e struct {
 			Event Event `json:"event"`

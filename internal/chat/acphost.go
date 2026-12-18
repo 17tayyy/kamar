@@ -49,8 +49,12 @@ func kamarEnv(data string) []acp.EnvVariable {
 // acpGrace is how long an agent has to end once its input closes, and then once it is asked to stop, before it is killed.
 var acpGrace = 10 * time.Second
 
-// eventLine is a line of kamar's own that carries an event read from a provider other than Claude Code.
-const eventLine = "kamar_event"
+// eventLine is a line of kamar's own that carries an event read from a provider other than Claude Code, and modelsLine
+// one that says the models its session offers.
+const (
+	eventLine  = "kamar_event"
+	modelsLine = "kamar_models"
+)
 
 // session is a conversation's agent as Host runs it: Claude Code, or an agent of the Agent Client Protocol.
 type session interface {
@@ -88,6 +92,7 @@ type acpChat struct {
 	asked   int
 	turns   chan string
 	first   []Event
+	lines   [][]byte
 	err     error
 	closed  bool
 	done    chan struct{}
@@ -193,6 +198,13 @@ func (a *acpChat) open(spec acpSpec) error {
 	}
 	a.session = s.ID
 	if s.Models != nil {
+		var offered []AgentModel
+		for _, m := range s.Models.Available {
+			offered = append(offered, AgentModel{ID: m.ID, Name: m.Name})
+		}
+		if line, err := json.Marshal(map[string]any{"type": modelsLine, "models": offered}); err == nil && len(offered) > 0 {
+			a.lines = append(a.lines, line)
+		}
 		if spec.Model != "" && spec.Model != s.Models.Current && a.c.SetModel(ctx, s.ID, spec.Model) == nil {
 			a.model = spec.Model
 		} else {
@@ -271,6 +283,9 @@ func (a *acpChat) events(evs []Event) {
 
 // run sends the prompts one turn at a time.
 func (a *acpChat) run() {
+	for _, line := range a.lines {
+		a.say(line)
+	}
 	a.events(a.first)
 	for {
 		select {

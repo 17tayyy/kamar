@@ -454,6 +454,16 @@ func TestAConversationWithAnotherAgentNeedsAKamarWorkerThatTalksWithIt(t *testin
 	if got := k.chatState(c.ID); got.Provider != "codex" {
 		t.Errorf("the conversation's provider is %q", got.Provider)
 	}
+	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
+		t.Errorf("before the agent said its models = %d %s", code, out)
+	}
+	w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"kamar_models","models":[{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}]}]}`)
+	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || !strings.Contains(out, `{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}`) {
+		t.Errorf("the models the agent said = %d %s", code, out)
+	}
+	if code, _ := k.do("GET", "/api/chats/models?provider=claude", ""); code != http.StatusBadRequest {
+		t.Errorf("the models of Claude Code through the agents' = %d", code)
+	}
 }
 
 // What the user says while the Claude Code of an archived conversation ends with its worktree is neither refused nor

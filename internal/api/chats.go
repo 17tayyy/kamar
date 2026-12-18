@@ -372,6 +372,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	if len(r.Commands) > 0 {
 		s.keepCommands(id, r.Commands)
 	}
+	if len(r.Models) > 0 {
+		s.keepModels(id, r.Models)
+	}
 	if r.Answer != nil {
 		s.tookModel(id, *r.Answer)
 	}
@@ -1420,6 +1423,43 @@ func (s *Server) keepCommands(id string, commands []chat.Command) {
 	if err := s.Store.SetFlag(name, string(data)); err != nil {
 		log.Printf("conversation %s: keeping its commands: %v", id, err)
 	}
+}
+
+// modelsFlag names the flag with the models an agent of the Agent Client Protocol last said it offers, by provider.
+func modelsFlag(provider string) string { return "chat-models:" + provider }
+
+// keepModels keeps the models the agent of the conversation id offers, for the apps to offer them before a conversation
+// with that agent starts.
+func (s *Server) keepModels(id string, models []chat.AgentModel) {
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(models)
+	if err != nil {
+		return
+	}
+	name := modelsFlag(c.Provider)
+	if was, _, err := s.Store.Flag(name); err == nil && was == string(data) {
+		return
+	}
+	if err := s.Store.SetFlag(name, string(data)); err != nil {
+		log.Printf("conversation %s: keeping its agent's models: %v", id, err)
+	}
+}
+
+// chatModels are the models the agent of provider last said it offers, or none while it has said none.
+func (s *Server) chatModels(w http.ResponseWriter, r *http.Request) {
+	provider := r.URL.Query().Get("provider")
+	if _, ok := chat.ACPAgents[provider]; !ok {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar knows the models of no provider %q", provider))
+		return
+	}
+	if said, _, err := s.Store.Flag(modelsFlag(provider)); err == nil && said != "" {
+		reply(w, http.StatusOK, json.RawMessage(said))
+		return
+	}
+	reply(w, http.StatusOK, []chat.AgentModel{})
 }
 
 // chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or

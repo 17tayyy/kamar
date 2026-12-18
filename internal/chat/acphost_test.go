@@ -199,8 +199,12 @@ func TestHostTalksWithAnACPAgentAndStopsOnceItIsQuiet(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	starts := 0
+	starts, offered := 0, ""
 	for _, r := range f.reads {
+		if len(r.Models) > 0 {
+			b, _ := json.Marshal(r.Models)
+			offered = string(b)
+		}
 		if r.Starts {
 			starts++
 			if r.SessionID != "s1" || r.Model != "m1" {
@@ -210,6 +214,9 @@ func TestHostTalksWithAnACPAgentAndStopsOnceItIsQuiet(t *testing.T) {
 	}
 	if starts != 1 {
 		t.Errorf("%d turns started", starts)
+	}
+	if offered != `[{"id":"m1","name":"M1"}]` {
+		t.Errorf("the models it offers = %s", offered)
 	}
 }
 
