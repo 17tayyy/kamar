@@ -316,6 +316,16 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	for _, d := range []string{filepath.Join(home, ".claude", "projects", "-elsewhere"), filepath.Join(home, ".claude", "projects",
+		strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	const tasks = 5000
 	for i := 1; i < tasks; i++ {
 		if err := os.MkdirAll(filepath.Join(data, "evidence", fmt.Sprintf("task-%08d", i), "1"), 0o700); err != nil {
@@ -360,6 +370,17 @@ func TestTheReadRulesGoInTheRunsSettingsFile(t *testing.T) {
 	}
 	if slices.ContainsFunc(settings.Permissions.Deny, func(r string) bool { return strings.Contains(r, "/t0") }) {
 		t.Errorf("the settings deny the run's own folders: %q", settings.Permissions.Deny)
+	}
+	// Claude Code's folder stays denied but for the run's own project in it, where an output too long to show goes
+	// for the agent to read.
+	project := filepath.Join(home, ".claude", "projects", strings.ReplaceAll(strings.ReplaceAll(work, "/", "-"), ".", "-"))
+	if got := args[slices.Index(args, "--allowedTools")+1]; !strings.Contains(got, "Read(/"+project+"/**)") {
+		t.Errorf("--allowedTools = %q, without the run's project in Claude Code's folder, %s", got, project)
+	}
+	for _, want := range []string{"Read(/" + filepath.Join(home, ".claude", ".credentials.json") + ")", "Read(/" + filepath.Join(home, ".claude", "projects", "-elsewhere") + "/**)"} {
+		if !slices.Contains(settings.Permissions.Deny, want) {
+			t.Errorf("the settings do not deny %s", want)
+		}
 	}
 
 	// Settings given as a file are read from it, and a run that reads nothing keeps them as they were given.
@@ -463,6 +484,29 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	}
 	if got, want := DependencyCaches(), []string{written, cargo}; !slices.Equal(got, want) {
 		t.Errorf("the caches with GOMODCACHE set by go env -w = %q, want %q", got, want)
+	}
+
+	// Cargo's git dependencies, Gradle's caches and the standard libraries of the toolchains in the home count too,
+	// and Go's only when it is in the home.
+	gitDeps, gradle, goroot := filepath.Join(home, ".cargo", "git"), filepath.Join(home, ".gradle", "caches"), filepath.Join(home, ".local", "go")
+	rust, python := filepath.Join(home, ".rustup", "toolchains"), filepath.Join(home, ".local", "share", "uv", "python")
+	for _, d := range []string{gitDeps, gradle, goroot, rust, python} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GOROOT", goroot)
+	if got, want := DependencyCaches(), []string{written, cargo, gitDeps, gradle, goroot, rust, python}; !slices.Equal(got, want) {
+		t.Errorf("the caches = %q, want %q", got, want)
+	}
+	t.Setenv("GOROOT", t.TempDir())
+	if got := DependencyCaches(); slices.Contains(got, goroot) || len(got) != 6 {
+		t.Errorf("the caches with Go outside the home = %q", got)
+	}
+	if denied := (Spec{Dir: work, Tools: []string{"Read"}}).readDenied(); slices.ContainsFunc(denied, func(r string) bool {
+		return strings.Contains(r, "/.gradle/caches") || strings.Contains(r, "/.cargo/git") || strings.Contains(r, "/.rustup/toolchains")
+	}) || !slices.Contains(denied, file(filepath.Join(home, ".cargo", "credentials.toml"))) {
+		t.Errorf("the rules deny a cache, or not Cargo's credentials: %q", denied)
 	}
 }
 

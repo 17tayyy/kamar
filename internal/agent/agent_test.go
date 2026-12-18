@@ -88,7 +88,7 @@ func TestRunReportsTheResultAndEveryEvent(t *testing.T) {
 	}
 	args := strings.Split(strings.TrimSpace(read(t, filepath.Join(dir, "args"))), "\n")
 	for _, pair := range [][2]string{{"--output-format", "stream-json"}, {"--setting-sources", "project"}, {"--permission-mode", "dontAsk"},
-		{"--tools", "Read,Grep"}, {"--allowedTools", "Read(/" + work + "/**)"}, {"--disallowedTools", "Bash(git push *)"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
+		{"--tools", "Read,Grep"}, {"--allowedTools", "Read(/" + work + "/**),Read(/" + ClaudeProject("", work) + "/**)"}, {"--disallowedTools", "Bash(git push *)"}, {"--model", "claude-opus-5-5"}, {"--max-turns", "3"}} {
 		if i := slices.Index(args, pair[0]); i < 0 || i+1 >= len(args) || args[i+1] != pair[1] {
 			t.Errorf("args lack %s %s: %v", pair[0], pair[1], args)
 		}

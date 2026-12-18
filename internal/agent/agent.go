@@ -49,7 +49,9 @@ type Spec struct {
 	Env          []string
 	// Dirs are folders outside Dir the agent's tools may reach too.
 	Dirs []string
-	Log  io.Writer
+	// readOnly are folders the agent's file tools may read but not change, as Run finds them: see ClaudeProject.
+	readOnly []string
+	Log      io.Writer
 	// Trusted says the run works on code the user chose to have kamar work on, such as the task's own worktree, and
 	// so loads the project's own Claude Code settings, which that code carries, hooks and env with them. A run not
 	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
@@ -207,6 +209,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
+	s.readOnly = append(s.readOnly, ClaudeProject(r.ConfigDir, s.Dir))
 	s, removeSettings, err := s.withReadDenied()
 	if err != nil {
 		return Result{}, err
@@ -401,7 +404,7 @@ func (s Spec) allowed() []string {
 	for _, a := range s.Allowed {
 		switch a {
 		case "Read", "Grep", "Glob":
-			add(rules("Read", slices.Concat(folders, DependencyCaches()))...)
+			add(rules("Read", slices.Concat(folders, s.readOnly, DependencyCaches()))...)
 		case "Edit", "Write":
 			add(rules("Edit", folders)...)
 		default:
@@ -438,7 +441,7 @@ func (s Spec) readDenied() []string {
 	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
 		return out
 	}
-	folders, roots := slices.Concat(s.folders(), DependencyCaches()), privateFolders()
+	folders, roots := slices.Concat(s.folders(), s.readOnly, DependencyCaches()), privateFolders()
 	for _, root := range roots {
 		if slices.ContainsFunc(roots, func(r string) bool { return strings.HasPrefix(root, r+string(filepath.Separator)) }) {
 			// The other holds it, and its rules deny what this one holds already.
@@ -508,7 +511,9 @@ func (s Spec) withReadDenied() (Spec, func(), error) {
 }
 
 // DependencyCaches are the folders, of those that are there, where the toolchains keep the code of the dependencies
-// they fetch, and no credential: Go's module cache, Cargo's registry and Maven's repository.
+// they fetch, and no credential: Go's module cache, Cargo's registry and git dependencies, Maven's repository and
+// Gradle's caches; and the standard libraries of the toolchains installed in the home: Go's, rustup's and the Pythons
+// of uv. The credentials beside them, such as Cargo's credentials.toml or Gradle's gradle.properties, stay out.
 func DependencyCaches() []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -522,8 +527,22 @@ func DependencyCaches() []string {
 		}
 		goMod = filepath.Join(gopath, "pkg", "mod")
 	}
+	inHome := func(env string, under ...string) string {
+		if v := os.Getenv(env); v != "" {
+			return v
+		}
+		return filepath.Join(append([]string{home}, under...)...)
+	}
+	cargo, rustup, gradle := inHome("CARGO_HOME", ".cargo"), inHome("RUSTUP_HOME", ".rustup"), inHome("GRADLE_USER_HOME", ".gradle")
+	folders := []string{goMod, filepath.Join(cargo, "registry"), filepath.Join(cargo, "git"), filepath.Join(home, ".m2", "repository"),
+		filepath.Join(gradle, "caches")}
+	// A toolchain outside the home is not denied, and only one inside it needs its library let back.
+	if root := goRoot(); root != "" && strings.HasPrefix(root, home+string(filepath.Separator)) {
+		folders = append(folders, root)
+	}
+	folders = append(folders, filepath.Join(rustup, "toolchains"), inHome("UV_PYTHON_INSTALL_DIR", ".local", "share", "uv", "python"))
 	var out []string
-	for _, d := range []string{goMod, filepath.Join(home, ".cargo", "registry"), filepath.Join(home, ".m2", "repository")} {
+	for _, d := range folders {
 		abs, err := filepath.Abs(d)
 		if err != nil || slices.Contains(out, abs) {
 			continue
@@ -533,6 +552,43 @@ func DependencyCaches() []string {
 		}
 	}
 	return out
+}
+
+// ClaudeProject is the folder where Claude Code, with its configuration in configDir, or else where its environment
+// says, keeps the sessions of a run in dir: an output too long to show goes in a file there, which the agent reads
+// with Read. It holds only the sessions run in dir, the task's own, and none of the configuration's credentials.
+func ClaudeProject(configDir, dir string) string {
+	if configDir == "" {
+		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
+	if configDir == "" {
+		home, _ := os.UserHomeDir()
+		configDir = filepath.Join(home, ".claude")
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return filepath.Join(configDir, "projects", notAlphanumeric.ReplaceAllString(dir, "-"))
+}
+
+var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
+// goRoot is where the Go on PATH lives, as GOROOT says, or else the folder that holds its bin/go.
+func goRoot() string {
+	if root := os.Getenv("GOROOT"); root != "" {
+		return root
+	}
+	bin, err := exec.LookPath("go")
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = real
+	}
+	if abs, err := filepath.Abs(bin); err == nil {
+		bin = abs
+	}
+	return filepath.Dir(filepath.Dir(bin))
 }
 
 // goEnv is the variable as the environment has it, or else what go env says of it, which also holds what go env -w

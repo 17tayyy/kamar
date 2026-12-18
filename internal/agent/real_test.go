@@ -264,3 +264,35 @@ func toolResults(log string) map[string][]string {
 	}
 	return out
 }
+
+// TestRealClaudeReadsItsOwnLongOutput runs the claude on PATH as kamar runs a task's agent, in the user's own home,
+// whose Claude Code folder the rules deny with the rest, and spends a little of its plan: Claude Code keeps an output
+// too long to show in that folder and has the agent read it with Read. It logs whether Read reached it. It runs only
+// with KAMAR_REAL_CLAUDE=1.
+func TestRealClaudeReadsItsOwnLongOutput(t *testing.T) {
+	if os.Getenv("KAMAR_REAL_CLAUDE") != "1" {
+		t.Skip("set KAMAR_REAL_CLAUDE=1 to run the real claude")
+	}
+	work := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	var log bytes.Buffer
+	tools := []string{"Read", "Bash"}
+	prompt := "This is a test of reading a long output. Run, with Bash, exactly: seq 1 400000 | sed 's/$/ line-of-a-long-output/'. " +
+		"Its output is too long to show you whole, and is saved to a file. Then read the last lines of that file with the Read " +
+		"tool, once. Do not run anything else. End by saying the last number you read, or that Read was denied."
+	res, err := Runner{}.Run(ctx, Spec{Dir: work, Prompt: prompt, Tools: tools, Allowed: tools, Denied: []string{"Bash(git push *)"},
+		Writable: []string{".claude/skills"}, Trusted: true, Model: "haiku", MaxTurns: 8, Log: &log})
+	for _, line := range strings.Split(log.String(), "\n") {
+		if strings.Contains(line, `"tool_use"`) || strings.Contains(line, `"tool_result"`) || strings.Contains(line, "control_") {
+			t.Logf("%.600s", line)
+		}
+	}
+	t.Logf("the agent says:\n%s", res.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(toolResults(log.String())["Read"], func(r string) bool { return strings.Contains(r, "400000 line-of-a-long-output") }) {
+		t.Error("Read did not read the end of the long output Claude Code kept")
+	}
+}
