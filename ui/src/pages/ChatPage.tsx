@@ -138,7 +138,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
   return (
-    <DropArea className="flex min-h-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
+    <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
       <header className="flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3">
         <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
         {state && (
