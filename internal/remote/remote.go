@@ -42,6 +42,8 @@ type Client struct {
 	HTTP         *http.Client
 	// Session is the Claude Code session the requests come from, when they do.
 	Session string
+	// Chat says that session is the agent of a conversation of kamar's app.
+	Chat bool
 }
 
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
@@ -160,6 +162,9 @@ func (c Client) sign(req *http.Request) {
 	}
 	if c.Session != "" {
 		req.Header.Set(mcp.SessionHeader, c.Session)
+	}
+	if c.Chat {
+		req.Header.Set(mcp.ChatHeader, "1")
 	}
 }
 

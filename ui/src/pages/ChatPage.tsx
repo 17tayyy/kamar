@@ -1,4 +1,5 @@
 import { ArrowDown, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { openedNow } from "~/components/chat/KamarCard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Command } from "~/chat/commands";
 import { historyOf } from "~/chat/history";
@@ -74,6 +75,8 @@ function useBottom() {
 }
 
 function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
+  // What the agent shows from now on opens; what it showed before, while the user was elsewhere, waits in the thread.
+  useState(openedNow);
   const { chat: live, thread, running, read, off } = useChat(id);
   const chat: OpenChat = live || listed;
   const composer = useRef<ComposerHandle>(null);

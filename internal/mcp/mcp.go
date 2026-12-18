@@ -62,13 +62,18 @@ Look before you answer: status for what is going on and what waits for the user,
 	`list_schedules shows them. What kamar does on its own when something happens, the CI of main going red, a new error in an error tracker or someone else's pull request sitting idle, goes in a guard with add_guard, also only when the user asks; list_guards shows them. get_settings lists kamar's own settings, what each changes, its value and its default; change one with set_setting only once you showed the user the change and they agreed. list_repos lists kamar's repositories with their setup, gates and the proposal for them waiting for the user; add one with add_repo, or change its gates, setup, base branch, project or whether it is marked public with edit_repo, also only once you showed the user the repository and the change and they agreed. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
 	`it yourself; pass their answer with answer_task. When it waits on a decision, show its question and options as ` +
 	`they are, the recommended one first and marked so, and pass the option the user picks with answer_task; never pick for them. What the user wants to tell a task while it runs also goes with answer_task, which does not stop it. The decisions of a pull request's brief that get_pull lists wait for the user the same way: show them as they are and pass what the user picks with answer_pull_decision. Each session hears of the tasks it queued or follows: follow and ` +
-	`unfollow choose which. `
+	`unfollow choose which. In a conversation of kamar's app, show opens a task, a pull request, a task's changes or a section of the app ` +
+	`for the user, or draws a visual of yours in the conversation. `
 
 // watchClaudeCode is how a Claude Code session hears of its tasks: kamar watch, which runs only there with Monitor.
 const watchClaudeCode = `kamar watch prints a line each time one of them ends, waits or stops. After add_task, ` +
 	`start_task, answer_task or follow, start kamar watch with the Monitor tool, unless this session has one running ` +
 	`already: with the longest timeout Monitor allows, and again whenever it times out; their result says so when the ` +
 	`session has none. `
+
+// watchChat is how the agent of a conversation of kamar's app hears of its tasks.
+const watchChat = `In this conversation of kamar's app, kamar itself tells you each time one of them ends, waits for the user ` +
+	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. `
 
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +
@@ -133,6 +138,8 @@ type Server struct {
 	// Session is the agent's session this server answers, when it serves only one; WithSession names it for each
 	// request instead. Serve knows a session that names none by one of its connection's own.
 	Session string
+	// InChat says the agent talks with the user in a conversation of kamar's app, which kamar tells of its tasks.
+	InChat bool
 	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
 	// remind it to start one when it has none.
 	Watching func(session string) bool
@@ -259,7 +266,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		switch msg.Method {
 		case "server/discover":
 			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
-				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": instructionsFor(clientName(p))}
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(ctx, clientName(p))}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
@@ -282,7 +289,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 			version = p.Version
 		}
 		r.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": s.info(), "instructions": instructionsFor(clientName(p))}
+			"serverInfo": s.info(), "instructions": s.instructionsFor(ctx, clientName(p))}
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
@@ -301,6 +308,13 @@ func (s *Server) info() map[string]string {
 
 // instructionsFor are the instructions for a client by the name its clientInfo gives: only Claude Code has Monitor
 // to run kamar watch with.
+func (s *Server) instructionsFor(ctx context.Context, client string) string {
+	if s.inChat(ctx) {
+		return instructionsHead + watchChat + instructionsTail
+	}
+	return instructionsFor(client)
+}
+
 func instructionsFor(client string) string {
 	if client == ClaudeCode {
 		return instructionsHead + watchClaudeCode + instructionsTail
@@ -468,6 +482,9 @@ func (s *Server) call(ctx context.Context, p params) map[string]any {
 		return result
 	}
 	session := s.named(ctx)
+	if s.inChat(ctx) || s.chat(ctx) != "" {
+		return result
+	}
 	return withReminder(p.Name, result, func() bool { return session == "" || s.Watching(session) })
 }
 
@@ -495,6 +512,21 @@ func WithSession(ctx context.Context, session string) context.Context {
 
 // SessionHeader carries an agent's session's id from kamar mcp on a connected computer to kamar's server.
 const SessionHeader = "Kamar-Session"
+
+// ChatHeader says, from kamar mcp on a connected computer, that the agent is that of a conversation of kamar's app.
+const ChatHeader = "Kamar-Chat"
+
+type chatKey struct{}
+
+// WithChat says the request comes from the agent of a conversation of kamar's app, which kamar tells of its tasks.
+func WithChat(ctx context.Context) context.Context {
+	return context.WithValue(ctx, chatKey{}, true)
+}
+
+func (s *Server) inChat(ctx context.Context) bool {
+	in, _ := ctx.Value(chatKey{}).(bool)
+	return s.InChat || in
+}
 
 // session is the agent's session a request comes from, or empty when it names none.
 func (s *Server) session(ctx context.Context) string {
