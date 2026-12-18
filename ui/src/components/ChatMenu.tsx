@@ -1,0 +1,100 @@
+import { Archive, ArchiveRestore, Circle, CircleCheck, Download, ExternalLink, Pin, PinOff } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { download, fileName, toMarkdown } from "~/chat/export";
+import type { ChatEvent } from "~/chat/types";
+import { act } from "~/data/act";
+import { api } from "~/data/api";
+import type { Chat } from "~/data/types";
+import { isUnread, markSeen, markUnread, prune, readSeen, type Seen } from "~/data/unread";
+import { t } from "~/i18n";
+import { chatsSeenKey, chatsSinceKey, store, stored, useStored } from "~/lib/stored";
+import { navigate } from "~/router";
+import { toast } from "./Toast";
+
+const keep = (seen: Seen) => store(chatsSeenKey, JSON.stringify(seen));
+
+// useUnread tells which conversations the user has not seen as they are now, and marks the open one seen each time it
+// changes, which leaves one they mark unread by hand marked until it changes again.
+export function useUnread(chats: Chat[] | undefined, open: string): (chat: Chat) => boolean {
+  const seen = readSeen(useStored(chatsSeenKey));
+  const since = useStored(chatsSinceKey);
+  const marked = useRef("");
+  useEffect(() => {
+    if (!stored(chatsSinceKey)) store(chatsSinceKey, new Date().toISOString());
+  }, []);
+  const current = chats?.find((c) => c.id === open);
+  useEffect(() => {
+    if (!current || marked.current === current.id + "@" + current.updated) return;
+    marked.current = current.id + "@" + current.updated;
+    const now = readSeen(stored(chatsSeenKey));
+    if (now[current.id] !== current.updated) keep(markSeen(now, current));
+  }, [current]);
+  useEffect(() => {
+    if (!chats?.length) return;
+    const now = readSeen(stored(chatsSeenKey));
+    const left = prune(now, chats);
+    if (Object.keys(left).length !== Object.keys(now).length) keep(left);
+  }, [chats]);
+  return (chat) => !!since && chat.id !== open && isUnread(chat, seen, since);
+}
+
+const listPath = "/chats?limit=100";
+export const archivedPath = "/chats?archived=1&limit=100";
+
+// exportChat downloads a conversation in Markdown.
+export async function exportChat(chat: Chat) {
+  try {
+    const got = await api<{ chat: Chat; events: ChatEvent[] }>(`/chats/${encodeURIComponent(chat.id)}`);
+    const title = got.chat.title || chat.title || t("chats.untitled");
+    download(fileName(title), toMarkdown(title, got.events || []));
+  } catch (e) {
+    toast(t("chats.exportFailed", { why: (e as Error).message }), { kind: "error" });
+  }
+}
+
+// archiveChat takes a conversation out of the list, or puts it back; kamar decides what happens to its worktree.
+export function archiveChat(chat: Chat, archived: boolean) {
+  return act(() => api(`/chats/${encodeURIComponent(chat.id)}/archive`, { archived }), {
+    says: archived ? t("chats.archived") : t("chats.unarchived"),
+    change: (path, data) => (path === (archived ? listPath : archivedPath) && Array.isArray(data) ? data.filter((c: Chat) => c.id !== chat.id) : data),
+  });
+}
+
+function pinChat(chat: Chat) {
+  const pinned = !chat.pinned;
+  return act(() => api(`/chats/${encodeURIComponent(chat.id)}/pin`, { pinned }), {
+    change: (path, data) => (path === listPath && Array.isArray(data) ? data.map((c: Chat) => (c.id === chat.id ? { ...c, pinned } : c)) : data),
+  });
+}
+
+// ChatItems is what a conversation of the sidebar can do, in its right-click menu.
+export function ChatItems({ chat, unread, archived, close }: { chat: Chat; unread: boolean; archived?: boolean; close: () => void }) {
+  const run = (f: () => unknown) => () => {
+    close();
+    f();
+  };
+  return (
+    <>
+      <button onClick={run(() => navigate("/chat/" + encodeURIComponent(chat.id)))} role="menuitem">
+        <ExternalLink size={13} /> {t("ctx.open")}
+      </button>
+      {!archived && (
+        <button onClick={run(() => keep(unread ? markSeen(readSeen(stored(chatsSeenKey)), chat) : markUnread(readSeen(stored(chatsSeenKey)), chat.id)))} role="menuitem">
+          {unread ? <CircleCheck size={13} /> : <Circle size={13} />} {unread ? t("chats.markRead") : t("chats.markUnread")}
+        </button>
+      )}
+      {!archived && (
+        <button onClick={run(() => pinChat(chat))} role="menuitem">
+          {chat.pinned ? <PinOff size={13} /> : <Pin size={13} />} {chat.pinned ? t("chats.unpin") : t("chats.pin")}
+        </button>
+      )}
+      <button onClick={run(() => exportChat(chat))} role="menuitem">
+        <Download size={13} /> {t("chats.export")}
+      </button>
+      <div className="mx-2 my-1 h-px bg-border" />
+      <button onClick={run(() => archiveChat(chat, !archived))} role="menuitem">
+        {archived ? <ArchiveRestore size={13} /> : <Archive size={13} />} {archived ? t("chats.unarchive") : t("chats.archive")}
+      </button>
+    </>
+  );
+}
