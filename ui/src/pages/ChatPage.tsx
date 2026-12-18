@@ -1,5 +1,6 @@
-import { ArrowDown, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { ArrowDown, FileDiff, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lastTurn, type PanelSource } from "~/chat/changes";
 import type { Command } from "~/chat/commands";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
@@ -8,6 +9,7 @@ import { move } from "~/chat/outbox";
 import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
+import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
 import { ModelPicker } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
@@ -74,7 +76,10 @@ function useBottom() {
 }
 
 function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
-  const { chat: live, thread, running, read, off } = useChat(id);
+  const { chat: live, thread, running, read, off, events } = useChat(id);
+  const turn = useMemo(() => lastTurn(events), [events]);
+  const [panel, setPanel] = useState<PanelSource | null>(null);
+  usePanelOpener(setPanel);
   const chat: OpenChat = live || listed;
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
@@ -134,80 +139,96 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
+  const togglePanel = () => setPanel(panel ? null : turn ? { kind: "turn", chat: id, seq: turn } : { kind: "chat", chat: id });
   return (
-    <DropArea className="flex min-h-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3">
-        <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
-        {state && (
-          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
-            <StateDot state={state} />
-            {closed ? t("chat.closedShort") : stateText({ ...chat, tool: chat.tool || listed.tool })}
-          </span>
-        )}
-        {chat.branch && (
-          <span className="ms-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs max-md:hidden" title={chat.branch}>
-            <GitBranch className="size-3.5 shrink-0" />
-            <span className="truncate font-mono text-2xs">{chat.branch}</span>
-          </span>
-        )}
-      </header>
-      <div className="relative min-h-0 flex-1">
-        <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
-          <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
-            {thread.rows.map((row, i) => (
-              <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
-            ))}
-            {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
-            {waits && <AskCard ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
-          </div>
-        </div>
-        {bottom.away && (
-          <Button aria-label={t("chat.latest")} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md" onClick={bottom.go} size="icon-sm" variant="outline">
-            <ArrowDown />
-          </Button>
-        )}
-      </div>
-      <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 max-md:px-3">
-        {off && (
-          <p className="pb-2 text-warning-foreground text-xs" role="status">
-            {t("chat.off")}
-          </p>
-        )}
-        {failed && (
-          <p className="pb-2 text-destructive-foreground text-xs" role="alert">
-            {failed}
-          </p>
-        )}
-        {chat.lost && (
-          <div className="mb-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-xs">
-            <span className="flex-1">{t("chat.lost")}</span>
-            <Button disabled={goingOn} onClick={goOnHere} size="sm" variant="outline">
-              {goingOn && <LoaderCircle className="motion-safe:animate-spin" />}
-              {t(goingOn ? "new.starting" : "chat.goOnHere")}
+    <div className="relative flex min-h-0 flex-1">
+      <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3">
+          <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
+          {state && (
+            <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
+              <StateDot state={state} />
+              {closed ? t("chat.closedShort") : stateText({ ...chat, tool: chat.tool || listed.tool })}
+            </span>
+          )}
+          {chat.branch && (
+            <span className="ms-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs max-md:hidden" title={chat.branch}>
+              <GitBranch className="size-3.5 shrink-0" />
+              <span className="truncate font-mono text-2xs">{chat.branch}</span>
+            </span>
+          )}
+          {chat.branch && (
+            <Button aria-pressed={!!panel} onClick={togglePanel} size="sm" variant="ghost-muted">
+              <FileDiff />
+              {t("chat.changes")}
             </Button>
+          )}
+        </header>
+        <div className="relative min-h-0 flex-1">
+          <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
+            <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
+              {thread.rows.map((row, i) => (
+                <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+              ))}
+              {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
+              {waits && <AskCard ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+            </div>
           </div>
-        )}
-        <Queue held={!!chat.queue_held} onNow={(item) => void ask(`queue/${item}/send`)} onRemove={(item) => void ask(`queue/${item}/remove`)} queue={chat.queue || []} />
-        {closed && !chat.lost && (
-          <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
-            {t("chat.closed")}
-          </p>
-        )}
-        {!closed && !chat.lost && (
-          <Composer
-            commands={commands || []}
-            draft={chat.id}
-            history={history}
-            onSend={send}
-            onStop={() => void ask("interrupt")}
-            placeholder={t(running ? "chat.placeholderRunning" : "chat.placeholder")}
-            ref={composer}
-            running={running}
-            tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
-          />
-        )}
-      </div>
-    </DropArea>
+          {bottom.away && (
+            <Button
+              aria-label={t("chat.latest")}
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+              onClick={bottom.go}
+              size="icon-sm"
+              variant="outline"
+            >
+              <ArrowDown />
+            </Button>
+          )}
+        </div>
+        <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 max-md:px-3">
+          {off && (
+            <p className="pb-2 text-warning-foreground text-xs" role="status">
+              {t("chat.off")}
+            </p>
+          )}
+          {failed && (
+            <p className="pb-2 text-destructive-foreground text-xs" role="alert">
+              {failed}
+            </p>
+          )}
+          {chat.lost && (
+            <div className="mb-2 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-xs">
+              <span className="flex-1">{t("chat.lost")}</span>
+              <Button disabled={goingOn} onClick={goOnHere} size="sm" variant="outline">
+                {goingOn && <LoaderCircle className="motion-safe:animate-spin" />}
+                {t(goingOn ? "new.starting" : "chat.goOnHere")}
+              </Button>
+            </div>
+          )}
+          <Queue held={!!chat.queue_held} onNow={(item) => void ask(`queue/${item}/send`)} onRemove={(item) => void ask(`queue/${item}/remove`)} queue={chat.queue || []} />
+          {closed && !chat.lost && (
+            <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
+              {t("chat.closed")}
+            </p>
+          )}
+          {!closed && !chat.lost && (
+            <Composer
+              commands={commands || []}
+              draft={chat.id}
+              history={history}
+              onSend={send}
+              onStop={() => void ask("interrupt")}
+              placeholder={t(running ? "chat.placeholderRunning" : "chat.placeholder")}
+              ref={composer}
+              running={running}
+              tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
+            />
+          )}
+        </div>
+      </DropArea>
+      {panel && <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turn={turn} />}
+    </div>
   );
 }
 
