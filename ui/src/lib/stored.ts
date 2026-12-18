@@ -43,6 +43,11 @@ export function useStored(key: string): string {
 export const projectKey = "kamar.project";
 export const chatsViewKey = "kamar.chats.view";
 export const chatsFoldedKey = "kamar.chats.folded";
+// When the user last saw each conversation on this device, and since when this device keeps it.
+export const chatsSeenKey = "kamar.chats.seen";
+export const chatsSinceKey = "kamar.chats.since";
+// The conversation open beside the page.
+export const besideKey = "kamar.chats.beside";
 // What the user chose for their last new conversation.
 export const newChatKey = "kamar.chats.new";
 // The conversations kamar is starting, or did not start.

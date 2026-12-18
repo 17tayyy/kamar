@@ -3,6 +3,7 @@ import { openedNow } from "~/components/chat/KamarCard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { changedTurns, type PanelSource } from "~/chat/changes";
 import type { Command } from "~/chat/commands";
+import { findMessage, seqOf } from "~/chat/find";
 import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
@@ -23,12 +24,14 @@ import type { Loaded } from "~/data/live";
 import { stateOf } from "~/data/sidebar";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
-import { navigate } from "~/router";
+import { cn } from "~/lib/utils";
+import { navigate, useHash } from "~/router";
 import { Message, NotFound } from "./Message";
 
 // ChatPage is the page of the conversation with this id, as the address writes it. The sidebar's list has only the
 // latest ones and none that was archived, so kamar is asked for one that is not there.
-export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
+// One open beside the page leaves the address to the page's own, and room in its header for the button that closes it.
+export function ChatPage({ id, chats, beside }: { id: string; chats: Loaded<Chat[]>; beside?: boolean }) {
   const listed = chats.data?.find((c) => encodeURIComponent(c.id) === id);
   const ask = !listed && !!(chats.data || chats.error);
   // No event of the conversation is after this one, and the page shows none yet.
@@ -38,7 +41,7 @@ export function ChatPage({ id, chats }: { id: string; chats: Loaded<Chat[]> }) {
   const chat = listed || alone.data?.chat || (seen.current?.id === id ? seen.current.chat : undefined);
   if (chat) seen.current = { id, chat };
   if (ask && alone.status === 404) return <NotFound />;
-  if (chat) return <Conversation chat={chat} id={id} key={id} />;
+  if (chat) return <Conversation beside={beside} chat={chat} id={id} key={id} />;
   if (alone.error) return <Message icon={MessageCircleWarning} text={alone.error} title={t("chat.failed")} />;
   return <Loading />;
 }
@@ -76,7 +79,7 @@ function useBottom() {
   return { box, inside, away, go, onScroll };
 }
 
-function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
+function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; beside?: boolean }) {
   // What the agent shows from now on opens; what it showed before, while the user was elsewhere, waits in the thread.
   useState(openedNow);
   const { chat: live, thread, running, read, off, events } = useChat(id);
@@ -86,6 +89,22 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const chat: OpenChat = live || listed;
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
+  const address = useHash();
+  const hash = beside ? "" : address;
+  const shown = thread.rows.length > 0;
+  // A search takes the user to a message: the page goes to it once it has it, and marks it a moment.
+  useEffect(() => {
+    const seq = seqOf(hash);
+    if (!read || !seq) return;
+    const timer = window.setTimeout(() => {
+      const found = findMessage(bottom.inside.current, seq);
+      if (!found) return;
+      found.scrollIntoView({ block: "center" });
+      found.dataset.found = "";
+      window.setTimeout(() => delete found.dataset.found, 1600);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [hash, read, shown, bottom.inside]);
   const [failed, setFailed] = useState("");
   const [goingOn, setGoingOn] = useState(false);
   const here = useRef(true);
@@ -146,7 +165,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   return (
     <div className="relative flex min-h-0 flex-1">
       <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3">
+        <header className={cn("flex h-12 shrink-0 items-center gap-3 border-b px-5 max-md:px-3", beside && "pe-12")}>
           <h1 className="min-w-0 truncate font-medium text-sm">{chat.title || t("chats.untitled")}</h1>
           {state && (
             <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs" data-slot="chat-state">
