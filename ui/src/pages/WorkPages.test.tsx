@@ -184,6 +184,40 @@ test("Stop in a row asks about its task and stays on the list, and Escape closes
   history.replaceState(null, "", "/");
 });
 
+test("a task that waits for a person or for an answer can be cancelled from its page, and one that has ended cannot", async () => {
+  const { StopTask } = await import("~/components/work/StopTask");
+  for (const state of ["needs_human", "waiting"]) {
+    const cancelled: string[] = [];
+    answers = (path, sent) => {
+      if (path === `/tasks/${state}/cancel`) {
+        cancelled.push(sent.reason);
+        return { id: state, state: "cancelled" };
+      }
+      return path === `/tasks/${state}` ? task(state, state, { asked: "A or B?" }) : work(path);
+    };
+    await show(
+      <>
+        <pages.TaskPage id={state} />
+        <StopTask />
+      </>,
+    );
+    const open = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Cancel the task");
+    expect(open, state).toBeDefined();
+    await act(async () => open!.click());
+    const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
+    expect(dialog.getAttribute("aria-label")).toBe("Cancel the task");
+    await type(dialog.querySelector("textarea")!, "not worth it");
+    await act(async () => {
+      [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Cancel the task")!.click();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(cancelled, state).toEqual(["not worth it"]);
+  }
+  answers = (path) => (path === "/tasks/t1" ? task("t1", "done", { ended: "2026-01-02T10:00:00Z", asked: "A or B?" }) : work(path));
+  await show(<pages.TaskPage id="t1" />);
+  expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Cancel the task")).toBe(false);
+});
+
 const press = (name: string) =>
   act(async () => {
     [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === name)!.click();
