@@ -42,7 +42,7 @@ func taskFileRules(f Factory, r Report) string {
 	for _, c := range agent.ClaudeReadable("", r.Worktree.Dir) {
 		read += ",Read(/" + c + "/**)"
 	}
-	for _, c := range agent.DependencyCaches() {
+	for _, c := range agent.DependencyCaches(r.Worktree.Dir) {
 		read += ",Read(/" + c + "/**)"
 	}
 	return read + ",Edit(/" + r.Worktree.Dir + "/**),Edit(/" + evidence + "/**)"

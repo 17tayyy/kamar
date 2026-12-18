@@ -481,11 +481,11 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	if err := os.RemoveAll(maven); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := DependencyCaches(), []string{filepath.Join(elsewhere, "pkg", "mod"), cargo}; !slices.Equal(got, want) {
+	if got, want := DependencyCaches(work), []string{filepath.Join(elsewhere, "pkg", "mod"), cargo}; !slices.Equal(got, want) {
 		t.Errorf("the caches with GOPATH = %q, want %q", got, want)
 	}
 	t.Setenv("GOMODCACHE", mod)
-	if got, want := DependencyCaches(), []string{mod, cargo}; !slices.Equal(got, want) {
+	if got, want := DependencyCaches(work), []string{mod, cargo}; !slices.Equal(got, want) {
 		t.Errorf("the caches with GOMODCACHE = %q, want %q", got, want)
 	}
 
@@ -502,7 +502,7 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	if out, err := exec.Command("go", "env", "-w", "GOMODCACHE="+written).CombinedOutput(); err != nil {
 		t.Fatalf("go env -w: %v: %s", err, out)
 	}
-	if got, want := DependencyCaches(), []string{written, cargo}; !slices.Equal(got, want) {
+	if got, want := DependencyCaches(work), []string{written, cargo}; !slices.Equal(got, want) {
 		t.Errorf("the caches with GOMODCACHE set by go env -w = %q, want %q", got, want)
 	}
 
@@ -516,11 +516,15 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 		}
 	}
 	t.Setenv("GOROOT", goroot)
-	if got, want := DependencyCaches(), []string{written, cargo, gitDeps, gradle, goroot, rust, python}; !slices.Equal(got, want) {
+	if got, want := DependencyCaches(work), []string{written, cargo, gitDeps, gradle, goroot, rust, python}; !slices.Equal(got, want) {
 		t.Errorf("the caches = %q, want %q", got, want)
 	}
-	t.Setenv("GOROOT", t.TempDir())
-	if got := DependencyCaches(); slices.Contains(got, goroot) || len(got) != 6 {
+	outsideGo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outsideGo, "src", "runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOROOT", outsideGo)
+	if got := DependencyCaches(work); slices.Contains(got, goroot) || slices.Contains(got, outsideGo) || len(got) != 6 {
 		t.Errorf("the caches with Go outside the home = %q", got)
 	}
 
@@ -548,12 +552,33 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	shim(installed)
-	if got := DependencyCaches(); !slices.Contains(got, installed) || slices.Contains(got, filepath.Join(home, ".local")) {
+	if got := DependencyCaches(work); !slices.Contains(got, installed) || slices.Contains(got, filepath.Join(home, ".local")) {
 		t.Errorf("the caches with a shim of go = %q, want %s and not ~/.local", got, installed)
+	}
+	// The manager answers as it would in the run's folder, where the repository may pin another version of Go.
+	pinned := filepath.Join(home, ".local", "share", "manager", "go", "1.26")
+	if err := os.MkdirAll(filepath.Join(pinned, "src", "runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] || exit 1\nif [ -f .go-version ]; then echo '" + pinned + "'; else echo '" + installed + "'; fi\n"
+	if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".go-version"), []byte("1.26\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DependencyCaches(work); !slices.Contains(got, pinned) || slices.Contains(got, installed) {
+		t.Errorf("the caches of a run whose folder pins Go 1.26 = %q, want %s", got, pinned)
+	}
+	if allowed := (Spec{Dir: work, Tools: []string{"Read"}, Allowed: []string{"Read"}}).allowed(); !slices.Contains(allowed, dir(pinned)) {
+		t.Errorf("--allowedTools of a run whose folder pins Go 1.26 = %q", allowed)
+	}
+	if err := os.Remove(filepath.Join(work, ".go-version")); err != nil {
+		t.Fatal(err)
 	}
 	for _, says := range []string{filepath.Join(home, ".local"), ""} {
 		shim(says)
-		if got := DependencyCaches(); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(filepath.Join(home, ".local", "share"), c) }) {
+		if got := DependencyCaches(work); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(filepath.Join(home, ".local", "share"), c) }) {
 			t.Errorf("with a shim of go that says %q, the caches = %q", says, got)
 		}
 		if denied := (Spec{Dir: work, Tools: []string{"Read"}}).readDenied(); !slices.Contains(denied, file(filepath.Join(home, ".local", "share", "kamar", "vault.key"))) {

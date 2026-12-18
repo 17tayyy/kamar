@@ -418,7 +418,7 @@ func (s Spec) allowed() []string {
 // the home or kamar's data folder, nor holds them, whatever found it: such a one would let all they hold be read.
 func (s Spec) readable() []string {
 	private := privateFolders()
-	return slices.DeleteFunc(slices.Concat(s.readOnly, DependencyCaches()), func(f string) bool {
+	return slices.DeleteFunc(slices.Concat(s.readOnly, DependencyCaches(s.Dir)), func(f string) bool {
 		return slices.ContainsFunc(private, func(p string) bool { return p == f || strings.HasPrefix(p, f+string(filepath.Separator)) })
 	})
 }
@@ -522,13 +522,14 @@ func (s Spec) withReadDenied() (Spec, func(), error) {
 // DependencyCaches are the folders, of those that are there, where the toolchains keep the code of the dependencies
 // they fetch, and no credential: Go's module cache, Cargo's registry and git dependencies, Maven's repository and
 // Gradle's caches; and the standard libraries of the toolchains installed in the home: Go's, rustup's and the Pythons
-// of uv. The credentials beside them, such as Cargo's credentials.toml or Gradle's gradle.properties, stay out.
-func DependencyCaches() []string {
+// of uv. The credentials beside them, such as Cargo's credentials.toml or Gradle's gradle.properties, stay out. Go
+// answers as it would in dir, the run's folder, where a version manager may pin another version of it.
+func DependencyCaches(dir string) []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
 	}
-	goMod := goEnv("GOMODCACHE")
+	goMod := goEnv(dir, "GOMODCACHE")
 	if goMod == "" {
 		gopath := filepath.Join(home, "go")
 		if p := filepath.SplitList(os.Getenv("GOPATH")); len(p) > 0 && p[0] != "" {
@@ -546,7 +547,7 @@ func DependencyCaches() []string {
 	folders := []string{goMod, filepath.Join(cargo, "registry"), filepath.Join(cargo, "git"), filepath.Join(home, ".m2", "repository"),
 		filepath.Join(gradle, "caches")}
 	// A toolchain outside the home is not denied, and only one inside it needs its library let back.
-	if root := goRoot(); root != "" && strings.HasPrefix(root, home+string(filepath.Separator)) {
+	if root := goRoot(dir); root != "" && strings.HasPrefix(root, home+string(filepath.Separator)) {
 		folders = append(folders, root)
 	}
 	folders = append(folders, filepath.Join(rustup, "toolchains"), inHome("UV_PYTHON_INSTALL_DIR", ".local", "share", "uv", "python"))
@@ -625,8 +626,8 @@ func isDir(p string) bool {
 var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
 // goRoot is where the Go on PATH lives: GOROOT, or else the folder that holds its bin/go, or else what go env says,
-// for a go that is a shim of a version manager or a script. Only a folder with Go's sources counts.
-func goRoot() string {
+// for a go that is a shim of a version manager or a script, as it says in dir. Only a folder with Go's sources counts.
+func goRoot(dir string) string {
 	isRoot := func(root string) bool { return root != "" && isDir(filepath.Join(root, "src", "runtime")) }
 	if root := os.Getenv("GOROOT"); root != "" {
 		if isRoot(root) {
@@ -647,21 +648,23 @@ func goRoot() string {
 	if root := filepath.Dir(filepath.Dir(bin)); isRoot(root) {
 		return root
 	}
-	if root := goEnv("GOROOT"); isRoot(root) {
+	if root := goEnv(dir, "GOROOT"); isRoot(root) {
 		return root
 	}
 	return ""
 }
 
-// goEnv is the variable as the environment has it, or else what go env says of it, which also holds what go env -w
-// set.
-func goEnv(name string) string {
+// goEnv is the variable as the environment has it, or else what go env says of it in dir, which also holds what go
+// env -w set.
+func goEnv(dir, name string) string {
 	if v := os.Getenv(name); v != "" {
 		return v
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, "go", "env", name).Output()
+	cmd := exec.CommandContext(ctx, "go", "env", name)
+	cmd.Dir = dir
+	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
 }
 
