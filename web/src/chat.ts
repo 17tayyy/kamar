@@ -13,6 +13,8 @@ export interface ClaudeChat {
   model: string;
   permission: string;
   session?: string;
+  // claude_config is the folder of the Claude Code configuration its session is in, when it is not Claude Code's own.
+  claude_config?: string;
   state: ChatState;
   running: boolean;
   lost?: boolean;

@@ -47,3 +47,16 @@ export function roomState(m: RoomMachine, words: { off: string; updating: (n: nu
   if (!m.online) return words.off;
   return words.used(m.used, m.slots);
 }
+
+// chatPlan is the plan a new conversation spends where it runs, by the account its conversations have there: the plan
+// of the tasks where they have none of their own, as everywhere when nowhere does, and none while kamar cannot tell,
+// as before it picks the computer.
+export function chatPlan<P extends { account?: string; no_data?: boolean }>(
+  plans: { plan?: P; chat_plans?: P[] },
+  account: { folder?: string; email?: string } | undefined,
+): P | undefined {
+  if (!plans.chat_plans?.length) return plans.plan;
+  if (!account) return undefined;
+  if (!account.folder) return plans.plan;
+  return plans.chat_plans.find((p) => p.account === account.email && !p.no_data);
+}

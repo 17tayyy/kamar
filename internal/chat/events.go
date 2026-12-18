@@ -151,6 +151,9 @@ type Read struct {
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
 	Tidied   bool
+	// Config is the folder of the Claude Code configuration the conversation runs with, empty for Claude Code's own, in
+	// the line Start gives.
+	Config *string
 	// Changes are what the turn, and the whole conversation, changed in its worktree, in the line the Host gives.
 	Changes *TurnChanges
 }
@@ -222,6 +225,8 @@ func (rd *Reader) Line(line []byte) Read {
 		Meta      bool `json:"isMeta"`
 		// Worktree comes in the line of kamar's own that says what the conversation's worktree holds.
 		Worktree json.RawMessage `json:"worktree"`
+		// Config comes in the one that says the configuration it runs with.
+		Config string `json:"claude_config"`
 		// Parent is the call to Agent whose subagent wrote the line.
 		Parent string `json:"parent_tool_use_id"`
 		// These come in what Claude Code says of a task it runs apart, by the call that started it.
@@ -265,6 +270,8 @@ func (rd *Reader) Line(line []byte) Read {
 		_ = json.Unmarshal(head.Worktree, &r.Worktree)
 	case tidiedLine:
 		r.Tidied = true
+	case accountLine:
+		r.Config = &head.Config
 	case changesLine:
 		_ = json.Unmarshal(line, &r.Changes)
 	case "system":

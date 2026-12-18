@@ -46,6 +46,9 @@ type workerConfig struct {
 	// ClaudeConfig is the folder of the Claude Code configuration and login that kamar worker's agents, conversations
 	// and Remote Control use, as CLAUDE_CONFIG_DIR; empty for Claude Code's own.
 	ClaudeConfig string `yaml:"claude_config,omitempty"`
+	// ChatClaudeConfig is the folder the conversations and Remote Control use instead, for them to spend another account
+	// than the tasks; empty for ClaudeConfig's. kamar's Settings may name another.
+	ChatClaudeConfig string `yaml:"chat_claude_config,omitempty"`
 }
 
 // useClaudeConfig has every Claude Code this process starts from now on use the configuration and login in folder.
@@ -270,7 +273,12 @@ func newWorkerCmd() *cobra.Command {
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
-			rc := &remoteControl{say: say}
+			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
+			accounts.Kept = filepath.Join(data, "chat-folder.json")
+			if folder := accounts.Folder(); folder != "" {
+				say("the conversations and Remote Control run here with the Claude account in " + folder)
+			}
+			rc := &remoteControl{say: say, account: accounts.Dir, heard: accounts.Heard()}
 			// When memory runs out, the kernel kills the agents, gates and conversations before kamar worker.
 			proc.SetOOMScore(func() int { return config.DefaultOOMScore })
 			if wc.Memory != "" {
@@ -315,7 +323,12 @@ func newWorkerCmd() *cobra.Command {
 			go keepBrain(ctx, wc, say)
 			go showNotices(ctx, wc.client(), say)
 			go mem.keep(ctx, nil)
-			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data}, Say: say}
+			talks := &remote.Chats{Client: wc.client(), Host: &chat.Host{Binary: af.claude, Data: data, Account: accounts.Dir}, Say: say, Account: accounts}
+			accounts.Moved = func(dir string) {
+				talks.Host.Moved(dir)
+				rc.moved(dir)
+			}
+			go accounts.Run(ctx)
 			talked := make(chan struct{})
 			go func() {
 				defer close(talked)
@@ -458,7 +471,7 @@ func newWorkerJoinCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(out, "kamar: this computer is %q on kamar at %s\n", wc.Machine, server)
-			if err := installPlugin(cmd.Context(), out); err != nil {
+			if err := installPlugin(cmd.Context(), out, ""); err != nil {
 				fmt.Fprintln(out, "kamar:", err)
 			}
 			if exe, err := os.Executable(); err == nil {

@@ -62,7 +62,19 @@ function answer(path: string, body?: any): unknown {
     return { name: body.name };
   }
   if (page === "/secrets") return secrets;
-  if (page === "/machines") return [{ name: "desk", slots: 2, online: true, worker: true, running: 1, waiting: 0 }];
+  if (page === "/machines")
+    return [
+      {
+        name: "desk",
+        slots: 2,
+        online: true,
+        worker: true,
+        running: 1,
+        waiting: 0,
+        chats: { folder: "~/.claude-chats", signed_in: true, email: "chats@example.com", takes: true },
+      },
+      { name: "laptop", slots: 1, online: true, worker: true, running: 0, waiting: 0, chats: { signed_in: false, takes: true } },
+    ];
   if (page === "/machines/order") return (places = body.names.map((name: string) => places.find((p) => p.name === name)));
   if (page === "/machines/repos")
     return (places = places.map((p) => (p.name === body.name ? { ...p, repos: body.repos, names: body.repos, any: p.name !== "server" || !!body.repos || !!body.any } : p)));
@@ -199,6 +211,16 @@ test("each page of the settings opens from the menu, and each setting from the s
   expect([to("Scheduled"), to("Guards")]).toEqual(["/schedules", "/guards"]);
   await write(field("Search settings"), "memory");
   expect(to("Memory of the server's tasks")).toBe("/settings/computers#opt-memory");
+});
+
+test("the Claude account of the chats has its place among the computers, with a link to the web of today", async () => {
+  await show(<pages.SettingsPage page="computers" />);
+  expect(document.querySelector("#opt-chat-claude_config a")!.getAttribute("href")).toBe("/settings/computers#opt-chat-claude_config");
+  const rows = [...document.querySelectorAll("[data-chat-account]")].map((r) => [r.textContent, r.querySelector("a")!.getAttribute("href")]);
+  expect(rows).toEqual([
+    ["Chats: with the Claude account of chats@example.com~/.claude-chatsChange account", "/settings/computers"],
+    ["Chats: with the Claude account of its tasksConnect an account for the chats", "/settings/computers"],
+  ]);
 });
 
 test("another computer connects with the command kamar gives for its name", async () => {

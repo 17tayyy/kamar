@@ -12,6 +12,7 @@ export interface Sidebar {
   repos: Repo[];
   computers: Computer[];
   plan?: Plan;
+  chatPlans?: Plan[];
 }
 
 // useSidebar gathers what the sidebar shows. Only the status and the chats follow every change closely; without a
@@ -49,5 +50,6 @@ export function useSidebar(): Sidebar {
     repos: all?.repos || [],
     computers: all ? computersOf(all.running, machines || []) : [],
     plan: all?.plan,
+    chatPlans: all?.chat_plans,
   };
 }

@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -343,6 +345,152 @@ func TestAConversationThatWaitsForTheUserStopsAfterAWhile(t *testing.T) {
 	chattest.Eventually(t, "it stops once it waits with nothing asked", func() bool { why, ok := hd.end("q"); return ok && why == EndIdle })
 	if h.Len() != 0 {
 		t.Errorf("still running: %v", h.Running())
+	}
+}
+
+func TestAConversationLeavesAnAccountThatIsNoLongerItsOwn(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	for _, id := range []string{"waits", "asks"} {
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = h.Write("asks", agent.UserLine("ASK"))
+	chattest.Eventually(t, "the permission asked", func() bool { return hd.count("asks", "can_use_tool") == 1 })
+	h.Moved("")
+	now.Store(other)
+	h.Moved("")
+	if err := h.Start("new", Spec{Idle: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	chattest.Eventually(t, "the one that waits for the user to stop", func() bool { why, ok := hd.end("waits"); return ok && why == EndIdle })
+	if got := h.Running(); !slices.Equal(got, []string{"asks", "new"}) {
+		t.Fatalf("running: %v, not the one in a turn and the one with the new account", got)
+	}
+	hd.mu.Lock()
+	p, _ := agent.AskedPermission([]byte(hd.lines["asks"][len(hd.lines["asks"])-1]))
+	hd.mu.Unlock()
+	_ = h.Write("asks", agent.PermissionLine(p, agent.Allow, ""))
+	chattest.Eventually(t, "the one in a turn to stop once it ends", func() bool { why, ok := hd.end("asks"); return ok && why == EndIdle })
+	// Signing in again in its own folder is another account too.
+	h.Moved(old)
+	h.Moved(other)
+	chattest.Eventually(t, "the one whose folder has another account", func() bool { why, ok := hd.end("new"); return ok && why == EndIdle })
+}
+
+func TestAConversationThatStopsTakesWhatTheUserSaysThen(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	stopping := func(id string) {
+		t.Helper()
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine("first"))
+		chattest.Eventually(t, "its first answer", func() bool { return hd.count(id, `"type":"result"`) == 1 })
+		// As the timer leaves it, with its Claude Code yet to end.
+		h.mu.Lock()
+		h.convs[id].why = EndIdle
+		h.mu.Unlock()
+	}
+	stopping("x")
+	now.Store(other)
+	h.mu.Lock()
+	was := h.convs["x"]
+	h.mu.Unlock()
+	if err := h.Write("x", agent.UserLine("second")); err != nil {
+		t.Fatal(err)
+	}
+	was.c.Close()
+	chattest.Eventually(t, "the answer to what was said while it stopped", func() bool { return hd.count("x", `"type":"result"`) == 2 })
+	if why, ok := hd.end("x"); ok {
+		t.Errorf("it ended, %q, though the user had said something", why)
+	}
+	h.mu.Lock()
+	is := h.convs["x"]
+	h.mu.Unlock()
+	if n := hd.count("x", `"claude_config":"`+old+`"`) + hd.count("x", `"claude_config":"`+other+`"`); n != 2 {
+		t.Errorf("it said %d times which account it runs with, not once in each", n)
+	}
+	if is == was || is.config != other || is.spec.Resume == "" || is.spec.Resume != was.session {
+		t.Errorf("it runs with %q in the session %q, not with %q in %q", is.config, is.spec.Resume, other, was.session)
+	}
+
+	// One closed before it runs again stays closed.
+	stopping("y")
+	if err := h.Write("y", agent.UserLine("second")); err != nil {
+		t.Fatal(err)
+	}
+	h.Close("y")
+	if why, ok := hd.end("y"); !ok || why != EndClosed || slices.Contains(h.Running(), "y") {
+		t.Errorf("closed while it stopped: ended %q, %v, and runs %v", why, ok, h.Running())
+	}
+}
+
+// A subagent in the background goes on until it ends, though the account of its conversation changed.
+func TestAConversationWithASubagentInTheBackgroundDoesNotLeaveItsAccountYet(t *testing.T) {
+	h, hd, _ := newHost(t)
+	old, other := t.TempDir(), t.TempDir()
+	var now atomic.Value
+	now.Store(old)
+	h.Account = func() (string, error) { return now.Load().(string), nil }
+	for id, text := range map[string]string{"apart": "APART", "waits": "hi"} {
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Write(id, agent.UserLine(text))
+		chattest.Eventually(t, "its answer", func() bool { return hd.count(id, `"type":"result"`) == 1 })
+	}
+	now.Store(other)
+	h.Moved("")
+	chattest.Eventually(t, "the one with nothing in the background to stop", func() bool { _, ok := hd.end("waits"); return ok })
+	time.Sleep(200 * time.Millisecond)
+	if why, ok := hd.end("apart"); ok {
+		t.Errorf("the one with a subagent in the background ended, %q", why)
+	}
+}
+
+// What Write takes as the conversation ends is answered, and it refuses the rest: nothing falls in between.
+func TestNothingTakenAsAConversationEndsIsLost(t *testing.T) {
+	h, hd, _ := newHost(t)
+	for i := range 10 {
+		id := "c" + strconv.Itoa(i)
+		if err := h.Start(id, Spec{Idle: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		// The answer to the commands it is asked for as it starts comes first: held by the lock below, it would keep its
+		// Claude Code from ending.
+		chattest.Eventually(t, "its commands", func() bool { return hd.count(id, "kamar-commands") > 0 })
+		// As the timer leaves it. Its end waits for the lock first and what the user says next; letting go of the lock
+		// and taking it back has Go hand it over in that order from then on, so that the message comes as soon as the
+		// end lets go of it.
+		h.mu.Lock()
+		r := h.convs[id]
+		r.why = EndIdle
+		r.c.Close()
+		<-r.c.Done()
+		time.Sleep(5 * time.Millisecond)
+		said := make(chan error, 1)
+		go func() { said <- h.Write(id, agent.UserLine("hi")) }()
+		time.Sleep(5 * time.Millisecond)
+		h.mu.Unlock()
+		h.mu.Lock()
+		time.Sleep(2 * time.Millisecond)
+		h.mu.Unlock()
+		switch err := <-said; {
+		case err == nil:
+			chattest.Eventually(t, "the answer to what it took as it ended", func() bool { return hd.count(id, `"type":"result"`) > 0 })
+		case !errors.Is(err, ErrNotRunning):
+			t.Fatal(err)
+		}
+		h.Close(id)
 	}
 }
 

@@ -35,6 +35,13 @@ test("the resume command is the session's, and nothing without one", () => {
   assert.equal(resumeCommand(chat()), "");
 });
 
+test("the resume command names the Claude Code configuration the session is in", () => {
+  const at = (claude_config: string) => resumeCommand(chat({ session: "abc-1", claude_config }));
+  assert.equal(at("/home/me/.claude-chats"), "CLAUDE_CONFIG_DIR=/home/me/.claude-chats claude --resume abc-1");
+  assert.equal(at("/home/me/it's mine"), "CLAUDE_CONFIG_DIR='/home/me/it'\\''s mine' claude --resume abc-1");
+  assert.equal(resumeCommand(chat({ claude_config: "/home/me/.claude-chats" })), "");
+});
+
 test("the pinned conversations go apart, each part in the order it came", () => {
   const { pinned, rest } = byPlace([chat({ id: "a" }), chat({ id: "b", pinned: true }), chat({ id: "c" }), chat({ id: "d", pinned: true })]);
   assert.deepEqual(

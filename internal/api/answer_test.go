@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -111,16 +112,16 @@ func TestTheComputerThatAskedGetsTheAnswer(t *testing.T) {
 func TestTheBrainsUpkeepAndItsSettings(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if code, body := k.do("GET", "/api/brain/upkeep", ""); code != http.StatusOK || !strings.Contains(body, `"items":[]`) || !strings.Contains(body, `"fixes_per_day":5`) {
+	if code, body := k.do("GET", "/api/brain/upkeep", ""); code != http.StatusOK || !strings.Contains(body, `"items":[]`) {
 		t.Errorf("upkeep = %d %s", code, body)
 	}
 	if code, body := k.do("POST", "/api/brain/fix", `{"path":"me/none.md"}`); code != http.StatusNotFound {
 		t.Errorf("fixing a note with nothing wrong = %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"fixes_per_day":2,"index_kb":6,"most_read":50}`) {
+	if code, body := k.do("POST", "/api/settings", `{"brain":{"on":false,"fixes_per_day":2}}`); code != http.StatusOK || !strings.Contains(body, `"brain":{"on":false,"index_kb":6,"most_read":50}`) {
 		t.Errorf("turning it off = %d %s", code, body)
 	}
-	if c := k.s.Config.Get().Brain; !c.Off || c.Fixes() != 0 {
+	if c := k.s.Config.Get().Brain; c != (config.BrainUpkeep{Off: true}) {
 		t.Errorf("the setting = %+v", c)
 	}
 	if code, body := k.do("POST", "/api/brain/check", `{}`); code != http.StatusOK || !strings.Contains(body, `"off":true`) {

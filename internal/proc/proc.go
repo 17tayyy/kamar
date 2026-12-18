@@ -1,7 +1,11 @@
 // Package proc starts the processes kamar runs for its agents and gates, and stops them with all they started.
 package proc
 
-import "os"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // CleanEnv is the little of kamar's environment a process it starts for an agent gets, so the variables of the
 // session that started kamar, such as Claude Code's own, never reach it.
@@ -24,4 +28,33 @@ func ClaudeEnv() []string {
 		env = append(env, "CLAUDE_CONFIG_DIR="+v)
 	}
 	return env
+}
+
+// ClaudeEnvIn is ClaudeEnv with the configuration and login in dir instead of those kamar runs with, when dir is set.
+func ClaudeEnvIn(dir string) []string {
+	if dir == "" {
+		return ClaudeEnv()
+	}
+	return WithClaudeConfig(CleanEnv(), dir)
+}
+
+// WithClaudeConfig is env for a Claude Code that uses the configuration and login in dir. Claude Code's own folder,
+// ~/.claude, goes without the variable: with it, Claude Code would look for ~/.claude.json inside the folder.
+func WithClaudeConfig(env []string, dir string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") {
+			out = append(out, kv)
+		}
+	}
+	if OwnClaudeConfig(dir) {
+		return out
+	}
+	return append(out, "CLAUDE_CONFIG_DIR="+dir)
+}
+
+// OwnClaudeConfig says whether dir is the folder Claude Code uses when nobody names another.
+func OwnClaudeConfig(dir string) bool {
+	home, err := os.UserHomeDir()
+	return err == nil && filepath.Clean(dir) == filepath.Join(home, ".claude")
 }

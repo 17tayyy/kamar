@@ -166,13 +166,21 @@ func (s *Server) sendQueued(ctx context.Context, id string, q store.QueuedChat) 
 		code = chat.NoticeEnded
 	}
 	if room := (errNoRoom{}); !errors.As(err, &room) {
-		_ = s.Store.HoldChatQueue(id, true)
-		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: code, Text: clip(err.Error(), 4000)})
-	}
-	if !s.setChatState(id, store.ChatIdle) {
+		s.turnNotStarted(id, code, err)
+	} else if !s.setChatState(id, store.ChatIdle) {
 		s.chatChanged(id)
 	}
 	return err
+}
+
+// turnNotStarted has a conversation whose turn could not start wait for the user again, and its queue too, saying why
+// with the notice code. The caller holds the conversation's lock.
+func (s *Server) turnNotStarted(id, code string, err error) {
+	_ = s.Store.HoldChatQueue(id, true)
+	s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: code, Text: clip(err.Error(), 4000)})
+	if !s.setChatState(id, store.ChatIdle) {
+		s.chatChanged(id)
+	}
 }
 
 // goOnWithQueues sends the next message of each conversation whose queue waits only for a place to run: there was no

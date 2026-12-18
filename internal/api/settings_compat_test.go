@@ -169,8 +169,8 @@ var oldValues = map[string]any{
 	"update.max_hold": "20m", "update.machine_hold": "2h",
 	"chat.server_slots": 4.0, "chat.permission": "plan", "chat.idle": "45m", "chat.attach_mb": 10.0, "chat.dictation": false,
 	"learn": false, "learn_notes": 6.0, "review_notes": false,
-	"brain.on": false, "brain.fixes_per_day": 10.0, "brain.index_kb": 8.0, "brain.most_read": 20.0,
-	"librarian.on": false, "librarian.at": "03:15", "librarian.notes_per_day": 40.0, "librarian.idle_weeks": 12.0,
+	"brain.on": false, "brain.index_kb": 8.0, "brain.most_read": 20.0,
+	"librarian.on": false, "librarian.at": "03:15", "librarian.idle_weeks": 12.0,
 	"prompt_notes.on": true, "prompt_notes.max": 3.0, "prompt_notes.min_score": 8.5, "prompt_notes.best_share": 0.6,
 	"note_use.search_off": true, "note_use.search_weight": 0.3, "note_use.unused_weeks": 6.0, "note_use.repeat_score": 150.0,
 	"note_use.half_life_weeks": 12.0, "note_use.ignored_after": 5.0,
@@ -197,6 +197,8 @@ var oldValues = map[string]any{
 	"brief_wait": 30, "briefs_per_day": 3,
 	// Nor a memory limit for the server's tasks: they run with none, as they did.
 	"memory": "",
+	// Nor an account of the server's conversations: they run with that of its tasks.
+	"chat.claude_config": "",
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {

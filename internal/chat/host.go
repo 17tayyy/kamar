@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -54,10 +56,13 @@ var (
 type Host struct {
 	Binary string
 	// Data is kamar's data folder here, where the clones of its repositories are.
-	Data   string
-	Env    []string
-	OnLine func(id string, line []byte)
-	OnEnd  func(id, why string, err error)
+	Data string
+	Env  []string
+	// Account, when set, is the folder of the Claude Code configuration and login the conversations run with; empty for
+	// those kamar runs with.
+	Account func() (string, error)
+	OnLine  func(id string, line []byte)
+	OnEnd   func(id, why string, err error)
 
 	mu    sync.Mutex
 	convs map[string]*running
@@ -81,18 +86,33 @@ func (h *Host) holdFolder(id string) func() {
 	return f.Unlock
 }
 
+// leaveAfter is how long a conversation whose account is no longer its own waits for the user before it stops: enough
+// for the next message of its queue to come.
+const leaveAfter = 2 * time.Second
+
 type running struct {
-	c      session
-	idle   time.Duration
+	c    session
+	idle time.Duration
+	// config is the folder of the account it runs with, as Account gave it, and moved says the conversations have
+	// another now: it stops as soon as it waits for the user, and goes on in its session with that one.
+	config string
+	moved  bool
 	timer  *time.Timer
 	busy   bool
 	asking bool
 	why    string
 	// leaving says closeQuiet ends it, so that nothing more is written to it.
 	leaving bool
+	// spec is how it started and session the one Claude Code said it is in, to go on in it. held is what was written to
+	// it once it was stopping for having waited too long, and again says that has something of the user's: it starts
+	// again with that, and nobody hears it stopped.
+	spec    Spec
+	session string
+	held    [][]byte
+	again   bool
 	// watch follows what each turn changes in the conversation's worktree; nil when it has none.
 	watch *turnWatch
-	// reads follows the subagents Claude Code has in the background, for watch; left says one was as the latest turn ended.
+	// reads follows the subagents Claude Code has in the background; left says one was as the latest turn ended.
 	reads Reader
 	left  bool
 	// writing is held while a line is written, with what goes before it, so that the lines go in the order they came.
@@ -110,6 +130,18 @@ func (h *Host) Start(id string, spec Spec) error {
 		return ErrRunning
 	}
 	h.mu.Unlock()
+	return h.run(id, spec, nil)
+}
+
+// claude says provider is Claude Code's, which the conversations run when they name none.
+func claude(provider string) bool { return provider == "" || provider == "claude" }
+
+// errClosedFirst is how run says the conversation was closed before it ran again.
+var errClosedFirst = errors.New("the conversation was closed")
+
+// run starts the conversation id's Claude Code as spec says, in the place of was, when not nil, which stopped while the
+// user said something more: what was holds is written to the new one, before anything else.
+func (h *Host) run(id string, spec Spec, was *running) error {
 	dir, err := Dir(h.Data, id, spec)
 	if err != nil {
 		return err
@@ -118,8 +150,22 @@ func (h *Host) Start(id string, spec Spec) error {
 	if err := os.MkdirAll(files, 0o700); err != nil {
 		return err
 	}
-	r := &running{idle: spec.Idle, gone: make(chan struct{})}
-	if dir == worktreeDir(h.Data, id) {
+	config := ""
+	// The account of the conversations is Claude Code's: another agent runs with its own login.
+	if h.Account != nil && claude(spec.Provider) {
+		if config, err = h.Account(); err != nil {
+			return err
+		}
+		if err := account.CarrySession(h.Data, config, spec.Resume); err != nil {
+			return fmt.Errorf("taking the conversation to the account of the conversations: %w", err)
+		}
+	}
+	r := &running{idle: spec.Idle, config: config, spec: spec, busy: was != nil, gone: make(chan struct{})}
+	if was != nil {
+		// The turn what was holds starts is seen from here on.
+		r.watch = was.watch
+		r.watch.starts(was.left)
+	} else if dir == worktreeDir(h.Data, id) {
 		r.watch = &turnWatch{w: repo.Worktree{Dir: dir}, base: spec.Base, repo: sourceDir(h.Data, spec.Repo)}
 	}
 	ready := make(chan struct{})
@@ -129,9 +175,9 @@ func (h *Host) Start(id string, spec Spec) error {
 		h.say(id, line)
 	}
 	var c session
-	if spec.Provider == "" || spec.Provider == "claude" {
+	if claude(spec.Provider) {
 		c, err = agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
-			AddDirs: []string{files}}, heard)
+			AddDirs: []string{files}, ConfigDir: config}, heard)
 	} else {
 		c, err = startACP(acpSpec{Provider: spec.Provider, Dir: dir, Model: spec.Model, Resume: spec.Resume, Permission: spec.Permission,
 			Data: h.Data, Env: h.Env}, heard)
@@ -141,44 +187,91 @@ func (h *Host) Start(id string, spec Spec) error {
 	}
 	r.c = c
 	h.mu.Lock()
+	for was != nil && was.why == EndIdle && len(was.held) > 0 {
+		lines := was.held
+		was.held = nil
+		h.mu.Unlock()
+		for _, line := range lines {
+			if err := c.Write(line); err != nil {
+				log.Printf("conversation %s: writing what was said while it stopped: %v", id, err)
+			}
+		}
+		h.mu.Lock()
+	}
+	if was != nil && was.why != EndIdle {
+		h.mu.Unlock()
+		close(ready)
+		c.Close()
+		<-c.Done()
+		return errClosedFirst
+	}
 	if h.convs == nil {
 		h.convs = map[string]*running{}
 	}
 	h.convs[id] = r
 	h.arm(id, r)
 	h.mu.Unlock()
+	if line, err := json.Marshal(map[string]string{"type": accountLine, "claude_config": account.Named(config)}); err == nil && claude(spec.Provider) {
+		h.say(id, line)
+	}
 	close(ready)
 	_ = c.Write(agent.CommandsLine("kamar-commands"))
-	go func() {
-		<-c.Done()
-		h.mu.Lock()
-		if r.timer != nil {
-			r.timer.Stop()
-		}
-		why := r.why
-		cut := r.busy
+	// The account may have changed since it was asked for.
+	h.Moved("")
+	go h.follow(id, r)
+	return nil
+}
+
+// follow waits for the conversation's Claude Code to end and says so, with what the turn it cut had changed, unless the
+// user said something while it stopped: then it starts again, in its session and with the account the conversations have
+// now. One that does not start again is no longer here from the moment that is decided, so that Write takes nothing more
+// for it.
+func (h *Host) follow(id string, r *running) {
+	<-r.c.Done()
+	h.mu.Lock()
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	if r.busy && !r.again {
 		h.mu.Unlock()
-		if cut {
-			h.say(id, r.watch.ends())
-		}
+		h.say(id, r.watch.ends())
 		h.mu.Lock()
-		if h.convs[id] == r {
-			delete(h.convs, id)
+	}
+	err := r.c.Err()
+	if r.again && r.why == EndIdle {
+		spec := r.spec
+		if r.session != "" {
+			spec.Resume = r.session
 		}
 		h.mu.Unlock()
-		err := c.Err()
-		if why == "" {
-			why = EndFailed
-			if err == nil {
-				why = EndClosed
+		e := h.run(id, spec, r)
+		if e == nil {
+			close(r.gone)
+			return
+		}
+		h.mu.Lock()
+		if !errors.Is(e, errClosedFirst) {
+			err = e
+			if r.why == EndIdle {
+				r.why = EndFailed
 			}
 		}
-		if h.OnEnd != nil {
-			h.OnEnd(id, why, err)
+	}
+	why := r.why
+	if h.convs[id] == r {
+		delete(h.convs, id)
+	}
+	h.mu.Unlock()
+	if why == "" {
+		why = EndFailed
+		if err == nil {
+			why = EndClosed
 		}
-		close(r.gone)
-	}()
-	return nil
+	}
+	if h.OnEnd != nil {
+		h.OnEnd(id, why, err)
+	}
+	close(r.gone)
 }
 
 // say has OnLine hear a line of the conversation's, when there is one.
@@ -194,6 +287,7 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	var head struct {
 		Type    string `json:"type"`
 		Subtype string `json:"subtype"`
+		Session string `json:"session_id"`
 		Request struct {
 			Subtype string `json:"subtype"`
 		} `json:"request"`
@@ -205,7 +299,7 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	if json.Unmarshal(line, &head) != nil {
 		return
 	}
-	if r.watch != nil && head.Type != "stream_event" {
+	if head.Type != "stream_event" {
 		r.reads.Line(line)
 	}
 	ends := head.Type == "result" || (head.Type == eventLine && head.Event.Kind == TurnEnd)
@@ -216,6 +310,9 @@ func (h *Host) saw(id string, r *running, line []byte) {
 	defer h.mu.Unlock()
 	switch {
 	case head.Type == "system" && head.Subtype == "init":
+		if head.Session != "" {
+			r.session = head.Session
+		}
 		if !r.busy {
 			// The lock is not held while git reads the worktree: busy keeps anybody else from taking it away.
 			r.busy = true
@@ -238,12 +335,17 @@ func (h *Host) arm(id string, r *running) {
 		r.timer.Stop()
 		r.timer = nil
 	}
-	if r.idle <= 0 || r.busy || r.asking {
+	idle := r.idle
+	// A subagent left in the background would go with it: once that ends Claude Code starts a turn, and this comes again.
+	if r.moved && !r.left && (idle <= 0 || idle > leaveAfter) {
+		idle = leaveAfter
+	}
+	if idle <= 0 || r.busy || r.asking {
 		return
 	}
-	r.timer = time.AfterFunc(r.idle, func() {
+	r.timer = time.AfterFunc(idle, func() {
 		h.mu.Lock()
-		if h.convs[id] != r || r.busy || r.asking {
+		if h.convs[id] != r || r.busy || r.asking || r.why != "" {
 			h.mu.Unlock()
 			return
 		}
@@ -253,38 +355,76 @@ func (h *Host) arm(id string, r *running) {
 	})
 }
 
-// Write sends line to the conversation's Claude Code, after those of the calls before it.
-func (h *Host) Write(id string, line []byte) error {
-	h.mu.Lock()
-	r, ok := h.convs[id]
-	h.mu.Unlock()
-	if !ok {
-		return ErrNotRunning
+// Moved has the conversations that run with another account than the one they have now stop once they wait for the
+// user, so that the next message goes on with it. Those that run with dir, when not empty, do too: the user signed in
+// there again.
+func (h *Host) Moved(dir string) {
+	if h.Account == nil {
+		return
 	}
+	now, err := h.Account()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, r := range h.convs {
+		if !r.moved && claude(r.spec.Provider) && (err != nil || r.config != now || dir != "" && r.config == dir) {
+			r.moved = true
+			h.arm(id, r)
+		}
+	}
+}
+
+// Write sends line to the conversation's Claude Code, after those of the calls before it. One that is stopping for having
+// waited too long keeps it, and starts again with it when the user says something.
+func (h *Host) Write(id string, line []byte) error {
+	for {
+		h.mu.Lock()
+		r, ok := h.convs[id]
+		h.mu.Unlock()
+		if !ok {
+			return ErrNotRunning
+		}
+		if here, err := h.writeTo(id, r, line); here {
+			return err
+		}
+	}
+}
+
+// writeTo is Write for r, which it says is no longer the conversation's when it ended, or started again, meanwhile.
+func (h *Host) writeTo(id string, r *running, line []byte) (here bool, err error) {
 	r.writing.Lock()
 	defer r.writing.Unlock()
 	h.mu.Lock()
-	starts, left := false, r.left
-	if ok = h.convs[id] == r && !r.leaving; ok {
+	if h.convs[id] != r {
+		h.mu.Unlock()
+		return false, nil
+	}
+	starts, left, ok := false, r.left, !r.leaving
+	if ok {
 		var head struct {
 			Type string `json:"type"`
 		}
 		if json.Unmarshal(line, &head) == nil && head.Type == "user" {
 			starts, r.busy = !r.busy, true
+			r.again = r.why == EndIdle
 		}
 		if head.Type == "control_response" {
 			r.asking = false
+		}
+		if r.why == EndIdle {
+			r.held = append(r.held, line)
+			h.mu.Unlock()
+			return true, nil
 		}
 		h.arm(id, r)
 	}
 	h.mu.Unlock()
 	if !ok {
-		return ErrNotRunning
+		return true, ErrNotRunning
 	}
 	if starts {
 		r.watch.starts(left)
 	}
-	return r.c.Write(line)
+	return true, r.c.Write(line)
 }
 
 // Say sends Claude Code what the user says, with the files attached to it, which it writes to the conversation's
@@ -308,7 +448,7 @@ func (h *Host) Say(id string, m Message) error {
 func (h *Host) Close(id string) {
 	h.mu.Lock()
 	r, ok := h.convs[id]
-	if ok && r.why == "" {
+	if ok {
 		r.why = EndClosed
 	}
 	h.mu.Unlock()

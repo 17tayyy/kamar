@@ -91,6 +91,23 @@ func TestASubagentInTheBackgroundOfAComputerThatWentOffEnds(t *testing.T) {
 	}
 }
 
+// A computer starts a conversation again by itself when the user says something while it stops, and no end is heard of.
+func TestASubagentInTheBackgroundEndsWhenItsClaudeCodeStartsAgain(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 1)
+	c := k.newChat(`{"text":"hi"}`)
+	w.poll()
+	w.lines(c.ID, `{"type":"kamar_account","claude_config":""},`+apart)
+	if got := ends(k.chatEventsOf(c.ID)); got != "" {
+		t.Errorf("while it goes on, its subagents ended: %s", got)
+	}
+	w.lines(c.ID, `{"type":"kamar_account","claude_config":"/home/me/.claude-chats"}`)
+	if got := ends(k.chatEventsOf(c.ID)); got != cutShort || !k.chatState(c.ID).Running {
+		t.Errorf("its subagents ended: %s", got)
+	}
+}
+
 // The server that starts again has read none of the lines before, and the subagent goes on at the user's computer.
 func TestAServerThatStartsAgainHearsTheSubagentsOfAComputerEnd(t *testing.T) {
 	k := setup(t)

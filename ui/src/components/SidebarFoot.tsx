@@ -7,14 +7,14 @@ import { link } from "~/router";
 import { sidebarRow } from "./ui/sidebar";
 
 // Meter is one window of the plan: its name, a bar and the share used, which warns as it nears where kamar stops.
-function Meter({ label, percent, pause }: { label: string; percent: number; pause?: number }) {
+function Meter({ label, percent, pause, of }: { label: string; percent: number; pause?: number; of?: string }) {
   const stop = pause || 100;
   const tone = percent >= stop ? "bg-destructive" : percent >= stop - 15 ? "bg-warning" : "bg-foreground/45";
   return (
     <div className="flex items-center gap-2 text-sidebar-muted-foreground text-xs">
       <span className="w-14 shrink-0 truncate">{label}</span>
       <span
-        aria-label={`${t("plan.title")}: ${label}`}
+        aria-label={[t("plan.title"), of, label].filter(Boolean).join(": ")}
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={percent}
@@ -28,8 +28,32 @@ function Meter({ label, percent, pause }: { label: string; percent: number; paus
   );
 }
 
-// SidebarFoot is what kamar runs on and how much of the plan is used, with the settings below.
-export function SidebarFoot({ computers, plan, path }: { computers: Computer[]; plan?: Plan; path: string }) {
+// PlanOf is how much of one account's plan is used, under what spends it and whose it is once there is more than one;
+// missing is what it says in place of the meters when kamar has nothing to fill them with.
+function PlanOf({ plan, name, missing }: { plan: Plan; name?: string; missing?: string }) {
+  const of = [name, plan.account].filter(Boolean).join(" · ");
+  return (
+    <div aria-label={[t("plan.title"), name && of].filter(Boolean).join(": ")} className="flex flex-col gap-1 px-2.5" data-plan={name} role="group">
+      {name && (
+        <div className="flex items-baseline gap-2 text-xs" title={of}>
+          <span className="shrink-0 text-sidebar-foreground/85">{name}</span>
+          {plan.account && <span className="min-w-0 flex-1 truncate text-end text-sidebar-muted-foreground">{plan.account}</span>}
+        </div>
+      )}
+      {missing ? (
+        <span className="text-sidebar-muted-foreground text-xs">{missing}</span>
+      ) : (
+        <>
+          <Meter label={t("plan.fiveHours")} of={name} pause={plan.five_hour_pause_percent} percent={plan.five_hour_used_percent} />
+          <Meter label={t("plan.week")} of={name} pause={plan.week_pause_percent} percent={plan.week_used_percent} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// SidebarFoot is what kamar runs on and how much of each account's plan is used, with the settings below.
+export function SidebarFoot({ computers, plan, chatPlans = [], path }: { computers: Computer[]; plan?: Plan; chatPlans?: Plan[]; path: string }) {
   return (
     <div className="flex shrink-0 flex-col gap-2 border-sidebar-border border-t px-2 py-2">
       {computers.length > 0 && (
@@ -48,12 +72,10 @@ export function SidebarFoot({ computers, plan, path }: { computers: Computer[]; 
           ))}
         </ul>
       )}
-      {plan && (
-        <div aria-label={t("plan.title")} className="flex flex-col gap-1 px-2.5" role="group">
-          <Meter label={t("plan.fiveHours")} pause={plan.five_hour_pause_percent} percent={plan.five_hour_used_percent} />
-          <Meter label={t("plan.week")} pause={plan.week_pause_percent} percent={plan.week_used_percent} />
-        </div>
-      )}
+      {plan && <PlanOf name={chatPlans.length ? t("plan.tasks") : undefined} plan={plan} />}
+      {chatPlans.map((p) => (
+        <PlanOf key={p.account || ""} missing={p.no_data ? t("plan.noData") : p.stale ? t("plan.old") : undefined} name={t("plan.chats")} plan={p} />
+      ))}
       <a aria-current={path === "/settings" ? "page" : undefined} className={sidebarRow()} {...link("/settings")}>
         <Settings />
         {t("nav.settings")}
