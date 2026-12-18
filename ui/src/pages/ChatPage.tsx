@@ -1,4 +1,5 @@
 import { ArrowDown, FileDiff, GitBranch, LoaderCircle, MessageCircleWarning } from "lucide-react";
+import { openedNow } from "~/components/chat/KamarCard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { changedTurns, type PanelSource } from "~/chat/changes";
 import type { Command } from "~/chat/commands";
@@ -76,6 +77,8 @@ function useBottom() {
 }
 
 function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
+  // What the agent shows from now on opens; what it showed before, while the user was elsewhere, waits in the thread.
+  useState(openedNow);
   const { chat: live, thread, running, read, off, events } = useChat(id);
   const turns = useMemo(() => changedTurns(events), [events]);
   const [panel, setPanel] = useState<PanelSource | null>(null);

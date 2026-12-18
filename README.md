@@ -352,8 +352,8 @@ notify:
   edits that file. `brain.index_kb` (6) caps it, and the hooks load no more of `me/MEMORY.md`
   than that either.
 - The librarian keeps every shelf of the brain once a day, at `librarian.at` (04:00) in your time
-  zone, once the plan lets agents start, its agents looking at up to `librarian.notes_per_day`
-  (20) notes of each shelf. On its own, each kind as one change of the brain's history, it fills
+  zone. Its agents go through all there is to do while the plan is under the limits that pause
+  the queue, and go on once it is again. On its own, each kind as one change of the brain's history, it fills
   the `keys` of the notes with none and brings them up to date when a note changed; rewrites the
   description of the notes given to `note_use.ignored_after` (3) tasks that nobody read or used;
   archives the notes no task was given and no session read in `librarian.idle_weeks` (8) weeks,
@@ -361,23 +361,25 @@ notify:
   the core of the shelf's `MEMORY.md` by each preference's utility and lists there the notes the
   sessions read most; and writes the shelf's map,
   its subjects with how many notes each, between marks of its own in that `MEMORY.md`. What changes what a note says it
-  puts to the reviewer of the notes, and proposes on one card per shelf what that leaves: merging
+  puts to the reviewer of the notes: merging
   the notes on one subject (the one that stays supersedes the others, which go to the archive),
   fixing the notes the last check found to review, and rewriting a note of state as a pitfall
-  or a decision, or archiving it. It tells what it did in the Inbox; the brain's Corrections
+  or a decision, or archiving it. The brain's Corrections
   page runs it now and undoes what one of its runs wrote, as one change. `librarian.off: true`,
   or Settings, turns it off.
 - What kamar proposes on its own waits for you in the app, or with `kamar proposals`,
-  `kamar approve` and `kamar reject`. What it proposes for the brain is the exception: the
-  notes a task learned and its changes to notes you have, and the fixes and rewrites of the
-  librarian and of the check. A reviewer that only reads checks each one against the code, the
-  repository's docs and the brain, and kamar keeps those it approves, as changes of the brain's
-  history you can undo, and drops the rest, showing on the task why. Your preferences, a note
-  that takes the name of one you have, and what you decided on pull requests still wait for
-  you; `review_notes: false` in kamar.yaml has everything wait. Each note has one change waiting
-  at most, the newest, whatever proposed it: a newer one supersedes it. On starting, kamar
-  serve leaves one per note of those that waited, and the reviewer looks at those that are not
-  yours to decide, as many a day as `brain.fixes_per_day`, until none is left.
+  `kamar approve` and `kamar reject`. The brain is the exception: it is for kamar's agents, and
+  nothing of it waits for you, nor is in the Inbox, the notices, the daily summary or what
+  `status` says waits. A reviewer that only reads settles all that is proposed for it: the notes
+  a task learned and its changes to notes you have, your preferences and what you decided on
+  pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
+  one against the code, the repository's docs and the brain, and kamar keeps those it approves,
+  as changes of the brain's history you can undo, and drops the rest, keeping why with the
+  proposal. It looks at what waits as soon as it is proposed and for as long as the plan is
+  under the limits that pause the queue, the oldest first, until none is left. Each note has one
+  change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
+  waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
+  wait for you.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
   keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
   closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
@@ -487,6 +489,15 @@ they run with none, and Settings, Computers says why and how to fix it; kamar tr
 minute. With `claude_config: ~/.claude-agents`, its agents, conversations and Remote Control
 run with the Claude Code configuration and login in that folder, as `CLAUDE_CONFIG_DIR`, so
 they can spend another account's plan than the one you use yourself on that computer.
+With `chat_claude_config: ~/.claude-chats` besides, its conversations and Remote Control run with
+the account in that folder and its tasks with the other, so that each spends its own plan;
+`~/.claude` is Claude Code's own. Settings, Computers sets that folder for each computer, over its
+`worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its button signs in to
+the account there: it opens Claude's page and takes the code the page gives, with no terminal.
+kamar reads the plan's usage of both accounts every 15 minutes, and the new interface shows each by
+its name; only that of the tasks holds the queue. A conversation open when the account changes goes
+over to the new one, in its session, once its turn ends and no subagent goes on in its background. With
+no folder, everything runs with the one account.
 
 While a task runs, wherever it runs, its Changes tab shows what its worktree changes over its
 base, new files included, and updates itself: the computer looks every `live_changes.every`
@@ -541,7 +552,7 @@ A pull request merged on its own (`automerge: safe`) may not touch the files of 
 repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**` and
 `scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces
 those. A kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its
-secrets and its Access and the sums of its published migrations:
+secrets and its Access and the sums of its published migrations, one file each:
 
 ```yaml
 repos:
@@ -552,7 +563,7 @@ repos:
       - scripts/deploy*
       - internal/vault/**
       - internal/access/**
-      - internal/store/testdata/migrations.sha256
+      - internal/store/testdata/migrations/**
 ```
 
 ### Deploying the server
@@ -664,6 +675,14 @@ chmod +x kamar-linux-amd64 dist/*
 ```
 
 The download is a zip, which loses the binaries' executable bit.
+
+A change to the database is a new file `internal/store/migrations/<YYYYMMDDhhmm>-<what>.sql`,
+named after the time it is written, whatever the last one is: kamar applies the ones a
+database lacks, in the order of their names, and records each in its `schema_migrations`.
+`go test ./internal/store` fails while it has no fingerprint, and on a published one that
+changed; `KAMAR_RECORD_MIGRATIONS=1 go test ./internal/store -run
+TestPublishedMigrationsAreNotEdited` records it in `internal/store/testdata/migrations/`. A
+published step is never edited: what changes goes in a new file.
 
 ## How it is meant to work
 

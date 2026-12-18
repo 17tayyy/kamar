@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -52,6 +53,14 @@ func TestASubagentInTheBackgroundEndsWithItsClaudeCode(t *testing.T) {
 			if code, out := k.do("POST", "/api/chats/"+id+"/close", `{}`); code != http.StatusOK {
 				k.t.Fatalf("closing it = %d %s", code, out)
 			}
+			// Its worktree goes in the background, with git at work in the repository until its branch is gone and the
+			// repository let go: the test's folders go only after it.
+			c, err := k.s.Store.GetChat(id)
+			if err != nil {
+				k.t.Fatal(err)
+			}
+			chattest.Eventually(k.t, "its branch to go", func() bool { return !strings.Contains(branchesOf(k.t, c.Repo), chat.Branch(id)) })
+			repo.Locked(c.Repo, func() {})
 		},
 		"cut by a server that starts again": func(k *kit, id string) { k.s.settleChats() },
 	} {
@@ -88,6 +97,23 @@ func TestASubagentInTheBackgroundOfAComputerThatWentOffEnds(t *testing.T) {
 	evs := k.chatEventsOf(c.ID)
 	if got := ends(evs); got != cutShort || evs[len(evs)-1].Code != chat.NoticeLost {
 		t.Errorf("its subagents ended: %s: %v", got, eventKinds(evs))
+	}
+}
+
+// A computer starts a conversation again by itself when the user says something while it stops, and no end is heard of.
+func TestASubagentInTheBackgroundEndsWhenItsClaudeCodeStartsAgain(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 1)
+	c := k.newChat(`{"text":"hi"}`)
+	w.poll()
+	w.lines(c.ID, `{"type":"kamar_account","claude_config":""},`+apart)
+	if got := ends(k.chatEventsOf(c.ID)); got != "" {
+		t.Errorf("while it goes on, its subagents ended: %s", got)
+	}
+	w.lines(c.ID, `{"type":"kamar_account","claude_config":"/home/me/.claude-chats"}`)
+	if got := ends(k.chatEventsOf(c.ID)); got != cutShort || !k.chatState(c.ID).Running {
+		t.Errorf("its subagents ended: %s", got)
 	}
 }
 

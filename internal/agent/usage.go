@@ -18,21 +18,12 @@ var ErrNoUsage = errors.New("claude said nothing of the plan's usage")
 // first with its /usage command, which spends nothing; when its answer cannot be read, with the smallest run that
 // reports a rate limit event. The result is that of the run that said the usage, for what it cost.
 func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return Usage{}, Result{}, err
+	u, res, err := r.AskUsage(ctx, dir)
+	if !errors.Is(err, ErrNoUsage) {
+		return u, res, err
 	}
 	r.OnEvent = nil
-	spec := Spec{Dir: dir, Prompt: "/usage", Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1}
-	res, err := r.Run(ctx, spec)
-	if err != nil {
-		return Usage{}, res, err
-	}
-	if u, ok := parseUsage(res.Text, time.Now()); ok {
-		return u, res, nil
-	}
-	if res.Usage.Status != "" {
-		return res.Usage, res, nil
-	}
+	spec := usageSpec(dir)
 	spec.Prompt, spec.Model, spec.System = "ok", "haiku", "Answer with the single word ok."
 	res, err = r.Run(ctx, spec)
 	if err != nil {
@@ -42,6 +33,29 @@ func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error
 		return Usage{}, res, ErrNoUsage
 	}
 	return res.Usage, res, nil
+}
+
+// AskUsage is ReadUsage with the /usage command alone, which spends nothing: ErrNoUsage when its answer cannot be read.
+func (r Runner) AskUsage(ctx context.Context, dir string) (Usage, Result, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Usage{}, Result{}, err
+	}
+	r.OnEvent = nil
+	res, err := r.Run(ctx, usageSpec(dir))
+	if err != nil {
+		return Usage{}, res, err
+	}
+	if u, ok := parseUsage(res.Text, time.Now()); ok {
+		return u, res, nil
+	}
+	if res.Usage.Status != "" {
+		return res.Usage, res, nil
+	}
+	return Usage{}, res, ErrNoUsage
+}
+
+func usageSpec(dir string) Spec {
+	return Spec{Dir: dir, Prompt: "/usage", Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1}
 }
 
 // usageLine is a window in what /usage says, such as "Current week (all models): 9% used · resets Nov 28, 1:59am

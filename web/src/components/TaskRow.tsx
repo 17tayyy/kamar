@@ -77,7 +77,7 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
           <Monitor size={13} /> {t("move.open")}
         </button>
       )}
-      {(task.state === "queued" || task.state === "running") && (
+      {(task.state === "queued" || task.state === "running" || task.state === "waiting" || task.state === "needs_human") && (
         <button
           role="menuitem"
           className="danger"
@@ -86,7 +86,7 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
             stopTask(task);
           }}
         >
-          <Square size={12} /> {task.state === "running" ? t("task.stop") : t("task.cancel")}
+          <Square size={12} /> {task.state === "running" ? t("task.stop") : task.state === "queued" ? t("task.cancel") : t("task.cancelWaiting")}
         </button>
       )}
       {ended(task.state) && (

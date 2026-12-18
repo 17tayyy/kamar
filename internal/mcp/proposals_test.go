@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -19,8 +21,61 @@ func learnedNote(t *testing.T, name, desc, body string) store.Item {
 	return store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: name + ": " + desc}
 }
 
+// leavesNotes has the server's kamar.yaml leave what kamar proposes for the brain to the user.
+func leavesNotes(s *Server) {
+	c, no := s.Config.Get(), false
+	c.ReviewNotes = &no
+	s.Config = config.Fixed(c)
+}
+
+func TestWhatWaitsForTheReviewerOfTheNotesDoesNotWaitForTheUser(t *testing.T) {
+	s, ids := world(t)
+	st := &strange.Strange{Store: s.Store, Config: s.Config}
+	s.Decide = st.Decide
+	issue, err := s.Store.Propose(store.Proposal{Why: "What a report proposes", Items: []store.Item{{Kind: store.ItemIssue, Target: ids["done"], Title: "Cap the retries"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var brain store.Proposal
+	for i := range 60 {
+		name := fmt.Sprintf("trap-%d", i)
+		if brain, err = s.Store.Propose(store.Proposal{Why: "A fix", Items: []store.Item{learnedNote(t, name, "A trap", "Mind it.")}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tool := range []string{"status", "what_happened"} {
+		for _, args := range []string{`"whole":true`, `"whole":false`} {
+			if tool == "what_happened" {
+				args += `,"since":"1h"`
+			}
+			var v struct {
+				Proposals []proposalLine `json:"proposals_waiting"`
+			}
+			callOK(t, s, tool, "{"+args+"}", &v)
+			if len(v.Proposals) != 1 || v.Proposals[0].ID != issue.ID {
+				t.Errorf("%s {%s} says these wait for the user: %+v", tool, args, v.Proposals)
+			}
+		}
+	}
+
+	// It can still be decided by hand.
+	var got proposalView
+	callOK(t, s, "decide_proposal", `{"id":"`+brain.ID+`","decision":"approve"}`, &got)
+	if got.State != "approved" || !strings.HasPrefix(got.Items[0].Outcome, "wrote the note ") {
+		t.Errorf("decided by hand = %+v", got)
+	}
+
+	leavesNotes(s)
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	if len(v.Proposals) != 50 {
+		t.Errorf("with review_notes off %d wait for the user, not the latest 50", len(v.Proposals))
+	}
+}
+
 func TestProposalsAreShortInTheStatusAndDecidedOnlyAsTold(t *testing.T) {
 	s, ids := world(t)
+	leavesNotes(s)
 	st := &strange.Strange{Store: s.Store, Config: s.Config}
 	s.Decide = st.Decide
 	items := []store.Item{

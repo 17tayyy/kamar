@@ -307,7 +307,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 		log.Printf("notifications: %v", err)
 	}
 	for _, p := range props {
-		if p.State == store.Pending {
+		if p.State == store.Pending && s.waitsForUser(p) {
 			found = append(found, proposalNews(p))
 		}
 	}
@@ -331,6 +331,10 @@ func (s *Server) lookForNews(ctx context.Context) {
 	s.news.mu.Unlock()
 	for _, h := range fresh {
 		s.tell(ctx, h)
+	}
+	// Waking a conversation may start its agent, which the notifications do not wait for.
+	for _, h := range fresh {
+		s.wakeChats(ctx, h)
 	}
 }
 

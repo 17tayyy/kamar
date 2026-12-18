@@ -1,8 +1,9 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import {
-  FileDiff,
+  Bell,
   Brain,
   ChevronRight,
+  FileDiff,
   FilePen,
   FileText,
   Globe,
@@ -24,7 +25,9 @@ import type { ChatFile } from "~/chat/types";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { cardOf, noticeOf, repeated } from "~/chat/cards";
 import { openPanel } from "./DiffPanel";
+import { CardChat, KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
@@ -81,8 +84,10 @@ function Fold({
 
 const output = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-card px-3 py-2 font-mono text-2xs leading-4.5";
 
-function Tool({ item }: { item: Extract<Item, { type: "tool" }> }) {
+function Tool({ item, live }: { item: Extract<Item, { type: "tool" }>; live?: boolean }) {
   if (item.tool === askTool) return <Questions item={item} />;
+  const card = cardOf(item.tool, item.input, item.result, item.failed);
+  if (card) return <KamarCard at={item.at} call={item.id} card={card} live={live} />;
   const denied = item.answered?.decision === "deny";
   const changes = item.kind === "edit" ? changesOf(item.input) : [];
   const command = item.kind === "execute" && typeof item.input.command === "string" ? item.input.command : "";
@@ -150,7 +155,7 @@ function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {
   );
 }
 
-function Piece({ item }: { item: Item | Work }) {
+function Piece({ item, live, hide }: { item: Item | Work; live?: boolean; hide?: Set<string> }) {
   switch (item.type) {
     case "text":
       return <Markdown className="my-2" live={item.live} text={item.text} />;
@@ -166,7 +171,7 @@ function Piece({ item }: { item: Item | Work }) {
         </Fold>
       );
     case "tool":
-      return <Tool item={item} />;
+      return hide?.has(item.key) ? null : <Tool item={item} live={live} />;
     case "notice":
       return <Notice item={item} />;
     case "work":
@@ -181,6 +186,7 @@ function Piece({ item }: { item: Item | Work }) {
 }
 
 function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "turn" }>; waits: boolean }) {
+  const hidden = repeated(row.items);
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
   const idle = row.running && !waits && !(last && "live" in last) && !(last?.type === "tool" && last.open);
@@ -192,7 +198,7 @@ function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "t
   return (
     <article aria-label="Claude" className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
       {folded(row.items, row.running).map((i) => (
-        <Piece item={i} key={i.key} />
+        <Piece item={i} key={i.key} live={row.running} hide={hidden} />
       ))}
       {idle && (
         <p className="flex items-center gap-2 py-1 text-muted-foreground text-xs" role="status">
@@ -285,7 +291,24 @@ function FileChip({ chat, file }: { chat: string; file: ChatFile }) {
   );
 }
 
+// KamarSaid is what kamar told the conversation of a task it follows, which woke its agent.
+function KamarSaid({ notice }: { notice: NonNullable<ReturnType<typeof noticeOf>> }) {
+  return (
+    <a
+      className="mx-auto flex max-w-full items-center gap-2 rounded-full bg-muted px-3 py-1 text-muted-foreground text-xs hover:text-foreground"
+      data-slot="kamar-notice"
+      data-kind={notice.kind}
+      {...link("/tasks/" + encodeURIComponent(notice.task))}
+    >
+      <Bell className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{notice.text.split("\n")[0]}</span>
+    </a>
+  );
+}
+
 function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }> }) {
+  const notice = noticeOf(row.text);
+  if (notice) return <KamarSaid notice={notice} />;
   const { text, mentions } = splitMentions(row.text);
   return (
     <article aria-label={t("chat.you")} className="group/said flex flex-col items-end gap-1.5" data-slot="said">
@@ -325,7 +348,13 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
 // as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
   function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
-    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn chat={chat} row={row} waits={waits} />;
+    return row.type === "user" ? (
+      <Said chat={chat} row={row} />
+    ) : (
+      <CardChat.Provider value={chat}>
+        <Turn chat={chat} row={row} waits={waits} />
+      </CardChat.Provider>
+    );
   },
   (a, b) => a.chat === b.chat && a.waits === b.waits && same(a.row, b.row),
 );

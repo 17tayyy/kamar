@@ -1,4 +1,4 @@
-import { Copy, Monitor, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Copy, MessageCircle, Monitor, Pencil, Plus, RotateCcw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
@@ -14,6 +14,7 @@ import { t, tn } from "~/i18n";
 import { desktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { ago } from "~/work/format";
+import { anchor } from "~/work/options";
 import { Advanced, Opt } from "./Opt";
 import { Places } from "./Places";
 import { onSettings } from "./save";
@@ -77,6 +78,25 @@ function stateOf(m: Machine): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+// ChatsOf says which Claude account the conversations of a computer run with, and leads to the web at /, where it is
+// connected or changed.
+function ChatsOf({ a }: { a: NonNullable<Machine["chats"]> }) {
+  const now = !a.folder ? t("acct.same") : a.signed_in ? t("acct.as", { who: a.email || t("acct.someone") }) : a.problem ? t("acct.broken") : t("acct.nobody");
+  return (
+    <div className="mt-2 flex items-center gap-2 text-muted-foreground text-xs" data-chat-account="">
+      <MessageCircle className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        {now}
+        {a.folder && <span className="ms-1.5 font-mono">{a.folder}</span>}
+      </span>
+      <Button render={<a href="/settings/computers" />} size="sm" title={t("web.open")} variant="outline">
+        {t(a.signed_in && a.folder ? "acct.change" : "acct.connect")}
+        <ArrowUpRight />
+      </Button>
+    </div>
+  );
 }
 
 // Computer is one of the user's computers: whether it is on, what it runs, how its tasks are held to a memory limit,
@@ -151,6 +171,7 @@ function Computer({ m }: { m: Machine }) {
       )}
     >
       {m.memory && <MemoryProblem m={m.memory} who={m.name} />}
+      {runs && m.chats && <ChatsOf a={m.chats} />}
       {editing && (
         <form
           className="mt-3 flex flex-col gap-2.5"
@@ -240,7 +261,8 @@ function Connect() {
 }
 
 // Computers are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is always
-// on, or one of them, which runs them while it is on.
+// on, or one of them, which runs them while it is on. Connecting the Claude account of the conversations of each is
+// still in the web at /, which its row says and links to.
 export function Computers({ s }: { s: Settings }) {
   const { data, error } = useData<Machine[]>("/machines");
   const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
@@ -271,6 +293,12 @@ export function Computers({ s }: { s: Settings }) {
             <MemoryProblem m={server.memory} who={t("mem.theServer")} />
           </div>
         )}
+        <Opt k="chat.claude_config">
+          <Button render={<a href={"/settings/computers#" + anchor("chat.claude_config")} />} variant="outline">
+            {t("web.open")}
+            <ArrowUpRight />
+          </Button>
+        </Opt>
       </Box>
       {desktop && <ThisComputer machines={data} />}
       {error && !data && <Failure>{t("common.error", { why: error })}</Failure>}

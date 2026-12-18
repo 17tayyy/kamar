@@ -114,7 +114,8 @@ var tools = []tool{
 			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
-			"repository was last read from GitHub, and what the librarian did on each shelf of the brain in the last week. " +
+			"repository was last read from GitHub. What kamar keeps in the user's brain never waits for them while " +
+			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
 			"It is short, to fit the answer of a tool: the proposals waiting for the user by the names of their items, the " +
@@ -136,9 +137,9 @@ var tools = []tool{
 			"requests opened, merged or closed without merging, each once with its state and when it came to it; of both, the " +
 			"latest " + strconv.Itoa(shortTasks) + " tasks and " + strconv.Itoa(shortPulls) + " pull requests, with how many there were in all, and list_tasks and list_pulls for the older; the releases and the pull requests each was the first to carry, with why each was made; and as it " +
 			"stands now, what runs, what is queued, the proposals waiting for the user, by the names of their items, the pull " +
-			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: whole " +
-			"those waiting for the user, and of the rest how many kamar kept on its own and how many the reviewer of the notes " +
-			"dropped; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
+			"requests waiting for a merge, the longest waiting first, and the plan; the notes the tasks that ended learned: how " +
+			"many kamar kept on its own, how many the reviewer of the notes dropped and how many wait for it, or, with " +
+			"review_notes off, whole those waiting for the user; and, in next_releases, what main has that is not deployed of each repository with releases: how many pull " +
 			"requests since its latest release and since when, their medium and high risks, what is left to do on deploying and " +
 			"the page of the next release. It is short, to fit a busy week: get_task gives a task whole, with its review and its " +
 			"notes, get_pull a pull request with its brief, and get_proposal a proposal with its items.",
@@ -299,8 +300,9 @@ var tools = []tool{
 	{
 		Name:  "cancel_task",
 		Title: "Cancel or stop a task",
-		Description: "Take a queued task out of the queue, or stop a running one: its agent is stopped within seconds " +
-			"and the task ends cancelled, with what it did so far left in its worktree. The task keeps who stopped it, when, and the reason, if given.",
+		Description: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person or for the user's answer: " +
+			"a running task's agent is stopped within seconds, and the task ends cancelled, with what it did so far left in its worktree and branch. " +
+			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
 			"reason": str("Why it is stopped, in the user's words, when they said; optional."),
@@ -354,7 +356,8 @@ var tools = []tool{
 		Name:  "get_proposal",
 		Title: "Read a proposal",
 		Description: "A proposal whole, as status lists it short: why it was made, the task it comes from, where it stands, " +
-			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain. " +
+			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain, or, once " +
+			"settled, what came of it and why. " +
 			"Show the user what they decide on before decide_proposal.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str("The proposal's id, or the start of it.")}),
 		Annotations: readOnly,
@@ -720,12 +723,16 @@ type statusView struct {
 	Releases  []releaseLine  `json:"latest_releases"`
 	Held      []heldLine     `json:"releases_held,omitempty"`
 	Plan      *planView      `json:"plan,omitempty"`
-	Repos     []repoView     `json:"repos"`
-	Paused    *time.Time     `json:"queue_paused_since,omitempty"`
-	PausedWhy string         `json:"queue_paused_why,omitempty"`
+	// ChatPlans are the plans of the accounts the user's conversations run with, when they are not that of the tasks,
+	// which is Plan, the only one that holds the queue.
+	ChatPlans []*planView `json:"chat_plans,omitempty"`
+	Repos     []repoView  `json:"repos"`
+	Paused    *time.Time  `json:"queue_paused_since,omitempty"`
+	PausedWhy string      `json:"queue_paused_why,omitempty"`
 	// Update is the new version of kamar that waits for what runs on its server to end, while it does.
 	Update *updateView `json:"update,omitempty"`
-	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in.
+	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in,
+	// while review_notes leaves the brain to the user.
 	Librarian []strange.LibrarianRun `json:"librarian_runs,omitempty"`
 }
 
@@ -774,11 +781,16 @@ func shortItem(i int, it store.Item) itemLine {
 	return l
 }
 
+// waiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the notes
+// settles, unless kamar.yaml leaves them to the user.
 func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
-	ps, err := s.Store.Proposals("", true, 50)
+	ps, err := s.Store.Proposals("", true, 100000)
 	var out []proposalLine
 	for _, p := range ps {
-		if !s.proposalInScope(ctx, p) {
+		if len(out) == 50 {
+			break
+		}
+		if !strange.WaitsForUser(s.Config.Get(), p) || !s.proposalInScope(ctx, p) {
 			continue
 		}
 		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
@@ -829,6 +841,10 @@ type heldLine struct {
 }
 
 type planView struct {
+	// Account is whose plan it is, when the conversations have an account of their own.
+	Account string `json:"account,omitempty"`
+	// NoData says kamar could not read how much of it is used, so that its percents say nothing.
+	NoData         bool       `json:"no_data,omitempty"`
 	FiveHour       int        `json:"five_hour_used_percent"`
 	FiveHourResets *time.Time `json:"five_hour_resets,omitempty"`
 	Week           int        `json:"week_used_percent"`
@@ -853,11 +869,12 @@ type planView struct {
 // StaleAfter is how old the plan's usage kamar keeps may be before status says it is old.
 const StaleAfter = time.Hour
 
-func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+// usageView is where a plan stands, whatever holds the queue.
+func (s *Server) usageView(u agent.Usage, read time.Time) *planView {
 	now := s.clock()
 	v := &planView{FiveHour: percent(u.FiveHour.Utilization), FiveHourResets: at(u.FiveHour.ResetsAt),
 		Week: percent(u.SevenDay.Utilization), WeekResets: at(u.SevenDay.ResetsAt), AsOf: at(read),
-		FiveHourPause: percent(s.Pause.FiveHour), WeekPause: percent(s.Pause.SevenDay), Stale: now.Sub(read) > StaleAfter}
+		Stale: now.Sub(read) > StaleAfter}
 	// A window whose reset is past no longer holds what it had used: it says it started over until the next reading.
 	if startedOver(u.FiveHour, now) {
 		v.FiveHour, v.FiveHourResets, v.FiveHourStartedOver = 0, nil, true
@@ -865,6 +882,13 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	if startedOver(u.SevenDay, now) {
 		v.Week, v.WeekResets, v.WeekStartedOver = 0, nil, true
 	}
+	return v
+}
+
+// planView is where the plan of the tasks stands, and whether it holds the queue.
+func (s *Server) planView(u agent.Usage, read time.Time) *planView {
+	now, v := s.clock(), s.usageView(u, read)
+	v.FiveHourPause, v.WeekPause = percent(s.Pause.FiveHour), percent(s.Pause.SevenDay)
 	if until, why := s.Pause.Wait(u, now); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
@@ -876,6 +900,37 @@ func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 		}
 	}
 	return v
+}
+
+// chatPlans are the plans of the accounts of the conversations, each once though several computers use it, by its latest
+// reading, and whether the conversations have an account of their own anywhere.
+func (s *Server) chatPlans() ([]*planView, bool) {
+	as, err := s.Store.ChatAccounts()
+	if err != nil {
+		return nil, false
+	}
+	slices.SortStableFunc(as, func(a, b store.ChatAccount) int { return b.Read.Compare(a.Read) })
+	var out []*planView
+	apart, seen := false, map[string]bool{}
+	for _, a := range as {
+		if a.State.Folder == "" {
+			continue
+		}
+		apart = true
+		who := a.State.Chats.Email
+		read := a.Usage.Status != ""
+		if !read && !a.State.Chats.SignedIn || seen[who] {
+			continue
+		}
+		seen[who] = true
+		v := &planView{NoData: true}
+		if read {
+			v = s.usageView(a.Usage, a.Read)
+		}
+		v.Account = who
+		out = append(out, v)
+	}
+	return out, apart
 }
 
 // startedOver says a window's reset, which kamar knew, is past at now.
@@ -969,7 +1024,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	shelves := s.shelves(ctx)
-	for _, r := range strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour)) {
+	// What the librarian did is news for the user only while the brain is theirs to settle.
+	var runs []strange.LibrarianRun
+	if !s.Config.Get().ReviewsNotes() {
+		runs = strange.LibrarianRuns(s.Store, now.Add(-7*24*time.Hour))
+	}
+	for _, r := range runs {
 		if shelves != nil {
 			r.Shelves = slices.DeleteFunc(slices.Clone(r.Shelves), func(k strange.ShelfKept) bool { return !slices.Contains(shelves, k.Shelf) })
 		}
@@ -1022,6 +1082,12 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	}
 	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
 		v.Plan = s.planView(u, read)
+	}
+	apart := false
+	if v.ChatPlans, apart = s.chatPlans(); apart && v.Plan != nil {
+		if v.Plan.Account, err = s.Store.UsageAccount(); err != nil {
+			return nil, err
+		}
 	}
 	for _, r := range s.repos() {
 		rv := repoView{Repo: s.repoOf(ctx, r.Source), Source: r.Source, Project: r.InProject()}
@@ -1231,9 +1297,9 @@ type taskView struct {
 }
 
 // learnedView is a note a task learned and what came of it: kept, written in the brain at path by kamar on its own
-// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting for the user on proposal,
-// reason saying why, and then accepted or rejected by the user; or, before kamar settled it, approved by the reviewer
-// or proposed.
+// once the reviewer of the notes approved it; dropped by that reviewer for reason; waiting on proposal, reason saying
+// why, for that reviewer or, with review_notes off, for the user, who then accepted or rejected it; or, before kamar
+// settled it, approved by the reviewer or proposed.
 type learnedView struct {
 	Task        string `json:"task,omitempty"`
 	Name        string `json:"name"`
@@ -1246,6 +1312,8 @@ type learnedView struct {
 	Proposal    string `json:"proposal,omitempty"`
 	// Stale says kamar's check of the brain found the note it kept out of date since.
 	Stale bool `json:"stale,omitempty"`
+	// forUser says the note, when it waits, waits for the user rather than for the reviewer of the notes.
+	forUser bool
 }
 
 // learned is what came of the notes a task learned, as kamar settled them, or as its report has them before.
@@ -1256,7 +1324,7 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 	for _, n := range settled {
 		seen[n.Name] = true
 		out = append(out, learnedView{Name: n.Name, Description: n.Description, Shelf: n.Shelf, Outcome: n.Outcome, Reason: n.Reason,
-			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero()})
+			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero(), forUser: !s.Config.Get().ReviewsNotes()})
 	}
 	for _, l := range r.Learned {
 		stem, err := memory.Stem(strings.TrimSpace(l.Name))
@@ -1409,7 +1477,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
-	v.Unpushed = r.Unpushed != nil
+	// A task cancelled after its push failed has no branch to push again.
+	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
@@ -2789,7 +2858,7 @@ func (v happenedView) short() happenedShort {
 	}
 	out.Proposals = shortProposals(v.Proposals)
 	for _, n := range v.Notes {
-		if n.Outcome == store.NoteWaiting {
+		if n.Outcome == store.NoteWaiting && n.forUser {
 			out.Notes = append(out.Notes, n)
 			continue
 		}

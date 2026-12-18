@@ -3,18 +3,21 @@
 When a task ends, its agent proposes notes for the user's brain with what it learned. A reviewer of the notes, in a
 session of its own that only reads, judges each note of the project against the task's worktree and the brain: kamar
 writes the ones it keeps in the brain on its own, and the ones it drops show their reason on the task's page. The
-user's preferences for all their projects and a note that takes the name of one the brain has still wait for the user
-on a card. A change to a note the brain has that the reviewer approves is kept too, as a change of the brain's history
-by `reviewer` that Historial undoes.
+user's preferences for all their projects, what they decided on pull requests and a note that takes the name of one the
+brain has go on a proposal that the same reviewer settles within a minute, while the plan is under the limits that pause
+the queue: none of it reaches the Inbox, the notices, the daily summary or `status`. What it approves is a change of the
+brain's history by `reviewer` that Historial undoes. With `review_notes: false` all of it waits for the user on a card.
 
 ## Sub-features
 
 - The setting: Settings, "Learn from each task" and, under it, "Keep what tasks learn without asking you" (`review_notes` in
   kamar.yaml, on unless false).
 - The task's page, in its Session tab: the block "What it learned", each note with "Kept in your brain" (a link to the note in Wong),
-  "Dropped" with "Why: …", or "Waiting for you".
+  "Dropped" with "Why: …", or "Waiting for approval".
 - The brain: the kept note on the project's shelf, with no proposal waiting for it.
-- The MCP tools: `get_task`'s `notes`, `what_happened`'s `notes_learned` (those waiting for the user, or all with `whole`) and `notes_learned_by_outcome`, `get_metrics`' `notes_kept` and `notes_stale`.
+- The proposals: `GET /proposals` has those that wait for the user, and `GET /proposals?all=1` every one, with those that
+  wait for the reviewer and those it settled, each item with what came of it.
+- The MCP tools: `get_task`'s `notes`, `what_happened`'s `notes_learned` (with `review_notes` off those waiting for the user, or all with `whole`) and `notes_learned_by_outcome`, `get_metrics`' `notes_kept` and `notes_stale`.
 - Settings › Performance: the figure "Notes kept by kamar".
 
 ## How to get to it (user POV)
@@ -41,11 +44,20 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   (`reason` `ya-en-docs`), `what_happened` counts them in `notes_learned_by_outcome` (`kept` 1, `dropped` 1) and
   has them whole in `notes_learned` with `"whole":true`, and `get_metrics '{"weeks":1}'` says
   `notes_kept` 1.
+- A preference: queue a task that says `[learn-preference]`. The reviewer starts two minutes after the server does and
+  then looks every minute and as soon as something is proposed, so once it is done
+  `$V api GET '/memory/note?path=me/answers-without-tables.md'` answers the note in a couple of minutes at most.
+  Meanwhile `$V api GET /proposals` is `[]`. `$V api GET /wong/changes` has it `created` by `reviewer`, with its `seq`:
+  `$V api POST /wong/changes/<seq>/undo '{}'`, or "Undo" in `/memory/history`, takes it out of the brain again.
+- What waits and the plan: put proposals in the server's store with `python3 -I`, rows of `proposals` with `state`
+  `pending` and an `items` of one `{"kind":"note","shelf":"demo","note":"…","task":"…"}` each, on subjects that differ
+  (one whose note says `[drop]` is dropped). With the plan's usage over its limits, sent as the worker does to
+  `/api/worker/usage`, `GET /proposals?all=1` keeps them all `pending`; once it is under, they go 10 a run until none is.
 - Performance: `$V browse trust goto=/settings/performance 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas
 
-- The double proposes notes only for a task whose text says `[learn]`, and judges them the same way every time: it
+- The double proposes notes only for a task whose text says `[learn]` or `[learn-preference]`, and judges them the same way every time: it
   proves kamar's path from the learn run to the brain, not what a real reviewer would judge.
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.

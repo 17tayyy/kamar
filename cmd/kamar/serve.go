@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/busy"
@@ -239,7 +240,11 @@ func newServeCmd() *cobra.Command {
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
 			apps.ShelfNotesFor = st.ShelfNotesFor
-			chats := &chat.Host{Binary: af.claude, Data: k.data}
+			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
+				func(_ context.Context, r account.Report) error { return apps.KeepAccount("", r) }, say)
+			apps.Accounts = accounts
+			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir}
+			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
@@ -367,6 +372,11 @@ func newServeCmd() *cobra.Command {
 				defer close(kept)
 				st.KeepBrain(ctx, 30*time.Minute)
 			}()
+			reviewed := make(chan struct{})
+			go func() {
+				defer close(reviewed)
+				st.KeepReviewed(ctx, 2*time.Minute, time.Minute)
+			}()
 			shelved := make(chan struct{})
 			go func() {
 				defer close(shelved)
@@ -391,6 +401,11 @@ func newServeCmd() *cobra.Command {
 				defer close(scheduled)
 				(&queue.Schedules{Store: k.store, Config: cfg.Get, Say: say}).Run(ctx)
 			}()
+			accounted := make(chan struct{})
+			go func() {
+				defer close(accounted)
+				accounts.Run(ctx)
+			}()
 			guarded := make(chan struct{})
 			go func() {
 				defer close(guarded)
@@ -408,11 +423,13 @@ func newServeCmd() *cobra.Command {
 			// The checks of pull requests on their moved base end with ctx: wait for them before the store closes.
 			wt.Wait()
 			<-kept
+			<-reviewed
 			<-shelved
 			<-readied
 			<-alone
 			<-scheduled
 			<-guarded
+			<-accounted
 			if serr := <-served; err == nil {
 				err = serr
 			}

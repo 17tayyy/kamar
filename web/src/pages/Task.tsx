@@ -1178,6 +1178,11 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
   const asked =
     task.can_go_on && changes ? <Reply task={task} placeholder={t("goOn.donePlaceholder")} label={t("goOn.doneSend")} focus onCancel={() => setChanges(false)} /> : undefined;
   const band = { facts, below: asked };
+  const cancel = (task.state === "waiting" || task.state === "needs_human") && (
+    <button className="btn quiet danger" disabled={busy} onClick={() => stopTask(task)}>
+      <Square size={12} /> {t("task.cancelWaiting")}
+    </button>
+  );
 
   switch (task.state) {
     case "backlog":
@@ -1199,7 +1204,11 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
         </Band>
       );
     case "waiting":
-      return <Band facts={facts} icon={MessageCircleQuestionMark} tone="accent" title={stateName(task.state)} below={<GoOn task={task} canGoOn={!!task.can_go_on} />} />;
+      return (
+        <Band facts={facts} icon={MessageCircleQuestionMark} tone="accent" title={stateName(task.state)} below={<GoOn task={task} canGoOn={!!task.can_go_on} />}>
+          {cancel}
+        </Band>
+      );
     case "done": {
       if (task.report_only)
         return (
@@ -1289,6 +1298,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
       if (task.can_go_on)
         return (
           <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={task.unpushed ? againWhat : undefined} below={<GoOn task={task} why={why} />}>
+            {cancel}
             {task.unpushed && again}
           </Band>
         );
@@ -1296,6 +1306,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
       if (task.decision && task.state === "needs_human")
         return (
           <Band facts={facts} icon={icon} tone={tone} title={stateName(task.state)} what={againWhat} below={<GoOn task={task} why={why} canGoOn={false} />}>
+            {cancel}
             {again}
           </Band>
         );
@@ -1312,6 +1323,7 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
             </>
           }
         >
+          {cancel}
           {again}
         </Band>
       );

@@ -15,6 +15,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // remoteControl keeps Claude Code's Remote Control running in the folder worker.yaml names, while kamar worker runs,
@@ -22,33 +25,65 @@ import (
 // the setting as it changes, and stops it as Ctrl-C would, when kamar worker stops or updates itself.
 type remoteControl struct {
 	say func(string)
+	// account, when set, is the folder of the Claude account it runs with, that of the conversations; empty for the one
+	// kamar worker runs with.
+	account func() (string, error)
+	// heard, when set, closes once kamar's Settings said which that is: it waits for it a little before it starts, and
+	// then goes by what they said the last time.
+	heard <-chan struct{}
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
 	dir     string
+	config  string
 	exited  chan struct{}
 	warned  bool
 	stopped bool
+	// again says the account in the folder it runs with is another now, so that it starts again with it.
+	again bool
 }
 
 // run follows the setting until ctx ends, then stops Remote Control.
 func (rc *remoteControl) run(ctx context.Context) {
+	if rc.heard != nil {
+		select {
+		case <-rc.heard:
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
+	problem := ""
 	for {
-		want := ""
+		want, config := "", ""
 		if wc, err := loadWorker(); err == nil {
 			want = expandHome(wc.RemoteControl)
 		}
+		said := ""
+		if rc.account != nil && want != "" {
+			var err error
+			if config, err = rc.account(); err != nil {
+				want, said = "", "Remote Control does not run: "+err.Error()
+			}
+		}
+		if said != "" && said != problem {
+			rc.say(said)
+		}
+		problem = said
 		rc.mu.Lock()
-		running, dir, paused := rc.cmd != nil, rc.dir, rc.stopped
+		running, dir, with, paused, again := rc.cmd != nil, rc.dir, rc.config, rc.stopped, rc.again
+		rc.again = false
 		rc.mu.Unlock()
 		switch {
 		case paused:
 		case want == "" && running:
 			rc.stop()
-			rc.say("Remote Control stopped: it is off in worker.yaml")
-		case want != "" && (!running || dir != want):
+			if problem == "" {
+				rc.say("Remote Control stopped: it is off in worker.yaml")
+			}
+		case want != "" && (!running || dir != want || with != config || again):
 			rc.stop()
-			rc.start(want)
+			rc.start(want, config)
 		}
 		select {
 		case <-ctx.Done():
@@ -59,7 +94,7 @@ func (rc *remoteControl) run(ctx context.Context) {
 	}
 }
 
-func (rc *remoteControl) start(dir string) {
+func (rc *remoteControl) start(dir, config string) {
 	claude := claudeCommand()
 	if claude == "" {
 		rc.mu.Lock()
@@ -72,11 +107,14 @@ func (rc *remoteControl) start(dir string) {
 		return
 	}
 	stopLeftover()
-	if err := trustFolder(dir); err != nil {
+	if err := trustFolder(dir, config); err != nil {
 		rc.say("marking " + dir + " as trusted in Claude Code: " + err.Error())
 	}
 	cmd := exec.Command(claude, "remote-control", "--spawn", "same-dir", "--no-create-session-in-dir")
 	cmd.Dir = dir
+	if config != "" {
+		cmd.Env = proc.WithClaudeConfig(os.Environ(), config)
+	}
 	cmd.SysProcAttr = groupAttr()
 	// Its screen redraws every second: only what goes wrong is kept, in kamar's state folder.
 	if state, err := brainStateDir(); err == nil {
@@ -94,7 +132,7 @@ func (rc *remoteControl) start(dir string) {
 	}
 	exited := make(chan struct{})
 	rc.mu.Lock()
-	rc.cmd, rc.dir, rc.exited = cmd, dir, exited
+	rc.cmd, rc.dir, rc.config, rc.exited = cmd, dir, config, exited
 	rc.mu.Unlock()
 	rc.say("Remote Control runs in " + dir + ": the Claude app can open sessions on this computer")
 	go func() {
@@ -173,6 +211,15 @@ func stopLeftover() {
 	_ = os.Remove(path)
 }
 
+// moved has it start again when it runs with the account in dir, where the user just signed in.
+func (rc *remoteControl) moved(dir string) {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if dir != "" && rc.cmd != nil && rc.config == dir {
+		rc.again = true
+	}
+}
+
 // pause stops Remote Control and keeps it stopped, as before kamar worker replaces itself with a new version, which
 // starts it again; resume undoes it when the update fails.
 func (rc *remoteControl) pause() {
@@ -232,7 +279,13 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 						return err
 					}
 				}
-				if err := trustFolder(abs); err != nil {
+				config := ""
+				if wc.ChatClaudeConfig != "" {
+					if config, err = account.Dir(wc.ChatClaudeConfig); err != nil {
+						return fmt.Errorf("chat_claude_config in worker.yaml: %w", err)
+					}
+				}
+				if err := trustFolder(abs, config); err != nil {
 					return fmt.Errorf("marking %s as trusted in Claude Code: %w", abs, err)
 				}
 				wc.RemoteControl = abs
@@ -275,9 +328,10 @@ func newWorkerRemoteControlCmd() *cobra.Command {
 	}
 }
 
-// trustFolder marks a folder as one Claude Code trusts in its .claude.json, as accepting its trust dialog would.
-func trustFolder(dir string) error {
-	path, err := claudeJSON()
+// trustFolder marks a folder as one Claude Code trusts in its .claude.json, as accepting its trust dialog would, for the
+// Claude Code that uses the configuration in config, or the one kamar runs with when empty.
+func trustFolder(dir, config string) error {
+	path, err := claudeJSON(config)
 	if err != nil {
 		return err
 	}
@@ -316,10 +370,16 @@ func trustFolder(dir string) error {
 	return os.Rename(tmp, path)
 }
 
-// claudeJSON is the file Claude Code keeps its trusted folders in: in CLAUDE_CONFIG_DIR when set, else ~/.claude.json.
-func claudeJSON() (string, error) {
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, ".claude.json"), nil
+// claudeJSON is the file Claude Code keeps its trusted folders in: in config, or CLAUDE_CONFIG_DIR when empty, else
+// ~/.claude.json.
+func claudeJSON(config string) (string, error) {
+	if config == "" {
+		config = os.Getenv("CLAUDE_CONFIG_DIR")
+	} else if proc.OwnClaudeConfig(config) {
+		config = ""
+	}
+	if config != "" {
+		return filepath.Join(config, ".claude.json"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

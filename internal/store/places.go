@@ -29,6 +29,16 @@ func machineOfKey(key string) string {
 	return key
 }
 
+// LastRanOn is where the task that started last ran, ServerMachine for kamar's server; empty before any.
+func (s *Store) LastRanOn() (string, error) {
+	var on string
+	err := s.db.QueryRow(`SELECT ran_on FROM tasks WHERE started_at != '' AND ran_on != '' ORDER BY started_at DESC, rowid DESC LIMIT 1`).Scan(&on)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return on, err
+}
+
 // Place is kamar's server or one of the user's computers as somewhere to run tasks, in the user's order.
 type Place struct {
 	Name string

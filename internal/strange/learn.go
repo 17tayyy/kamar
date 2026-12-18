@@ -24,7 +24,7 @@ import (
 )
 
 // The user's brain around kamar's tasks: what it says for each, which its agents read, and what each learned, which
-// kamar keeps on its own once a reviewer approves it, or the user approves into it.
+// kamar keeps on its own once a reviewer approves it, or the user when kamar.yaml leaves it to them.
 
 // shelvesOf are the brain's shelves for the projects of the repositories at these sources, as its remotes.yaml maps
 // them by owner/name.
@@ -160,8 +160,9 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // one that does not pass the checks are not written. One that rewrites a note of the brain, as learning decided or
 // because it is on the subject of one, is a change to that note. When kamar.yaml has a reviewer judge them and it
 // judged a new note of the project, or a change learning decided or that adds to a note on its subject, worth keeping,
-// kamar writes it in the brain on its own; one it dropped is not written. The rest wait for the user on a card on
-// kamar's home page: the user's preferences, a note that takes the name of one the brain has, and what nobody reviewed.
+// kamar writes it in the brain on its own; one it dropped is not written. The rest go on a proposal, which the
+// reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note that
+// takes the name of one the brain has, and what nobody reviewed.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
 // newer text of those named the same. What came of each note is kept, for the task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
@@ -275,7 +276,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			}
 		}
 		if change {
-			if judged && !s.mine(it) {
+			if judged {
 				s.keepLearned(it, &ln, v.Why)
 			} else {
 				items = append(items, it)
@@ -353,6 +354,7 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []stor
 		}
 		if err == nil {
 			s.supersede(made)
+			s.reviewSoon()
 			return made.ID
 		}
 		if !errors.Is(err, store.ErrStale) {
