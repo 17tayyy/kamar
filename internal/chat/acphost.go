@@ -28,6 +28,15 @@ var kamarBinary = func() string {
 	return self
 }
 
+// kamarEnv is what kamar's MCP server needs of this kamar's environment, which the agent does not get: the data folder
+// it reads, when it is not the default one.
+func kamarEnv() []acp.EnvVariable {
+	if data := os.Getenv("KAMAR_DATA"); data != "" {
+		return []acp.EnvVariable{{Name: "KAMAR_DATA", Value: data}}
+	}
+	return nil
+}
+
 // eventLine is a line of kamar's own that carries an event read from a provider other than Claude Code.
 const eventLine = "kamar_event"
 
@@ -138,7 +147,7 @@ func (a *acpChat) open(spec acpSpec) error {
 		return err
 	}
 	servers := func() []acp.MCPServer {
-		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}}}
+		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}, Env: kamarEnv()}}
 	}
 	if spec.Resume != "" {
 		var caps struct {
