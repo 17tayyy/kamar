@@ -40,6 +40,20 @@ func TestUsageIsReadFromWhatSlashUsageSays(t *testing.T) {
 	if u, _ := parseUsage(strings.ReplaceAll(usageText, "Nov 28", "Jan 2"), time.Date(2026, 12, 30, 9, 0, 0, 0, madrid)); u.SevenDay.ResetsAt.Year() != 2027 {
 		t.Errorf("a reset in January read as %s", u.SevenDay.ResetsAt)
 	}
+	// Claude Code 2.1.347 says how far into each window it is before when it resets.
+	later := "Current session: 6% used · 3h 46m of 5h · resets Dec 18, 9:20pm (Europe/Madrid)\n" +
+		"Current week (all models): 48% used · day 7 of 7 · resets Dec 19, 2am (Europe/Madrid)\n" +
+		"Current week (Fable): 0% used · resets Dec 19, 2am (Europe/Madrid)\n"
+	u, ok = parseUsage(later, time.Date(2026, 12, 18, 19, 0, 0, 0, madrid))
+	if !ok || u.FiveHour.Utilization != 0.06 || u.SevenDay.Utilization != 0.48 {
+		t.Fatalf("what Claude Code 2.1.347 says read as %+v, %v", u, ok)
+	}
+	if want := time.Date(2026, 12, 18, 21, 20, 0, 0, madrid); !u.FiveHour.ResetsAt.Equal(want) {
+		t.Errorf("the session resets at %s, not %s", u.FiveHour.ResetsAt, want)
+	}
+	if want := time.Date(2026, 12, 19, 2, 0, 0, 0, madrid); !u.SevenDay.ResetsAt.Equal(want) {
+		t.Errorf("the week resets at %s, not %s", u.SevenDay.ResetsAt, want)
+	}
 	if _, ok := parseUsage("Current session: 5% used\n", now); ok {
 		t.Error("a text without the week read as the usage")
 	}
