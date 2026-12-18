@@ -232,6 +232,34 @@ test("a permission and a question are answered from the thread", async () => {
   expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/q1", body: { decision: "answer", answers: { "Which way?": "Left (Recommended)" } } });
 });
 
+test("the agent's steps show under its last message as they advance, and a button of its next step sends its text", async () => {
+  await show("listed", list);
+  const todos = (first: string, second: string) => ({
+    todos: [
+      { content: "Read the cart", activeForm: "Reading the cart", status: first },
+      { content: "Fix the total", activeForm: "Fixing the total", status: second },
+    ],
+  });
+  await say(event({ kind: "user", text: "Fix it" }), event({ kind: "tool_use", tool: "TodoWrite", tool_id: "w1", input: todos("in_progress", "pending") }));
+  const steps = () => box.querySelector('[data-slot="steps"]')?.textContent;
+  expect(steps()).toContain("Reading the cart");
+  await say(event({ kind: "tool_use", tool: "TodoWrite", tool_id: "w2", input: todos("completed", "in_progress") }));
+  expect(steps()).toContain("Fixing the total");
+  expect(steps()).toContain(t("turn.stepsDone", { done: 1, all: 2 }));
+  const next = { summary: "The total is right now.", question: "Open a pull request?", buttons: ["Open it", "Not yet"] };
+  await say(
+    event({ kind: "tool_use", tool: "mcp__kamar__next_step", tool_id: "n1", input: next }),
+    event({ kind: "tool_result", tool_id: "n1", text: "{}" }),
+    event({ kind: "turn_end", stop: "end_turn" }),
+    state({ state: "idle" }),
+  );
+  expect(box.querySelector('[data-slot="next-step"]')?.textContent).toContain("Open a pull request?");
+  await click("Open it");
+  expect(told).toEqual([{ url: "/api/chats/listed/messages", body: { text: "Open it", files: [] } }]);
+  await say(event({ kind: "user", text: "Open it" }));
+  expect(box.querySelector('[data-slot="next-step"]')).toBeNull();
+});
+
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));

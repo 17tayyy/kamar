@@ -5,6 +5,7 @@ import { en as pagesEn, es as pagesEs } from "./strings/pages";
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
+import { en as turnEn, es as turnEs } from "./strings/turn";
 import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
@@ -16,6 +17,7 @@ const en = {
   ...schedulesEn,
   ...settingsEn,
   ...pagesEn,
+  ...turnEn,
   "web.open": "Open in the current web",
   "nav.now": "Now",
   "nav.tasks": "Work",
@@ -272,6 +274,7 @@ const es: Record<Key, string> = {
   ...schedulesEs,
   ...settingsEs,
   ...pagesEs,
+  ...turnEs,
   "web.open": "Abrir en la web actual",
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",

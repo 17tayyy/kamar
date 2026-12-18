@@ -8,6 +8,7 @@ import { historyOf } from "~/chat/history";
 import { useChat } from "~/chat/live";
 import { splitMentions } from "~/chat/mention";
 import { move } from "~/chat/outbox";
+import { nextStepOf, stepsOf } from "~/chat/turn";
 import type { OpenChat, Sending } from "~/chat/types";
 import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
@@ -16,6 +17,7 @@ import { DropArea } from "~/components/chat/DropArea";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
+import { NextStepBox, Steps } from "~/components/chat/TurnExtras";
 import { StateDot, stateText } from "~/components/ChatList";
 import { PagePanel, useChatPages, type PageSource } from "~/components/pages/ChatPages";
 import { Button } from "~/components/ui/button";
@@ -85,6 +87,8 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   useState(openedNow);
   const { chat: live, thread, running, read, off, events } = useChat(id);
   const turns = useMemo(() => changedTurns(events), [events]);
+  const steps = useMemo(() => stepsOf(events), [events]);
+  const next = useMemo(() => nextStepOf(events), [events]);
   const [panel, setPanel] = useState<PanelSource | PageSource | null>(null);
   usePanelOpener(setPanel);
   // A page the agent publishes takes the panel, unless the user reads a diff there.
@@ -206,6 +210,8 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
                 <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
               ))}
               {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
+              {steps.length > 0 && (running || steps.some((s) => s.status !== "completed")) && <Steps steps={steps} />}
+              {next && !running && <NextStepBox key={next.key} onSend={closed || chat.lost ? undefined : (text) => send(text, [])} step={next} />}
               {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
             </div>
           </div>
