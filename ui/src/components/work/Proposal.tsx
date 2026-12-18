@@ -61,9 +61,7 @@ function Receipt({ id, outcome, url, tasks }: { id?: string; outcome?: string; u
   return <div className="flex items-center gap-[7px] mt-2 text-xs text-muted-foreground">{outcome}</div>;
 }
 
-// ProposalCard shows what Strange proposes; the user keeps the items they want and approves them, or turns it down,
-// with a few seconds to take that back.
-// NoteText is a note Strange proposes: what it is in a line, and the note whole, folded.
+// NoteText is a note Strange proposed: what it is in a line, and the note whole, folded.
 function NoteText({ note, summary }: { note: string; summary: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -80,6 +78,8 @@ function NoteText({ note, summary }: { note: string; summary: string }) {
   );
 }
 
+// ProposalCard shows what Strange proposes; the user keeps the items they want and approves them, or turns it down,
+// with a few seconds to take that back. The notes for the brain go with what they keep: they are not theirs to review.
 export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDecided?: () => void }) {
   const [keep, setKeep] = useState<number[]>(proposal.items.map((_, i) => i + 1));
   const [decided, setDecided] = useState<Proposal>();
@@ -90,12 +90,14 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
   const { data: tasks } = useData<TaskLine[]>(queued ? "/tasks?limit=300" : null);
   const allTasks = p.items.every((it) => it.kind === "task");
 
+  const notes = proposal.items.flatMap((it, i) => (it.kind === "note" ? [i + 1] : []));
+  const kept = keep.filter((n) => !notes.includes(n));
   const hasTasks = p.items.some((it, i) => it.kind === "task" && keep.includes(i + 1));
 
   async function approve(start: boolean) {
     setDecided({ ...proposal, state: "approved", items: proposal.items.map((it, i) => ({ ...it, kept: keep.includes(i + 1) })) });
     const took = await act(async () => setDecided(await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep, start })), {
-      says: allTasks ? tn(start ? "toast.queued" : "toast.backlog", keep.length) : t("toast.approved"),
+      says: allTasks ? tn(start ? "toast.queued" : "toast.backlog", kept.length) : t("toast.approved"),
       sub: p.why,
     });
     if (took) onDecided?.();
@@ -141,6 +143,7 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
       <div className="flex flex-col gap-1.5 px-2.5 pt-1 pb-3">
         {p.items.map((it, i) => {
           const n = i + 1;
+          if (open && it.kind === "note") return null;
           const on = open ? keep.includes(n) : !!it.kept;
           const cls = open ? (on ? "border-solid border-warning/50 bg-warning/5" : "") : cn("cursor-default border-solid border-border", !it.kept && "opacity-50");
           return (
@@ -223,6 +226,7 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
           );
         })}
       </div>
+      {open && notes.length > 0 && <p className="px-3.5 pb-3 text-muted-foreground text-xs">{tn("proposal.withNotes", notes.length)}</p>}
       {open && (
         <div className="flex items-center gap-1.5 px-3 py-2.5 border-t bg-muted/60 max-md:flex-wrap">
           <span className="flex-1 max-md:basis-full max-md:h-0" />
@@ -230,13 +234,13 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
             {t("proposal.notNow")}
           </Button>
           {hasTasks && (
-            <Button variant="outline" disabled={keep.length === 0} onClick={() => approve(true)}>
+            <Button variant="outline" disabled={kept.length === 0} onClick={() => approve(true)}>
               {t("proposal.start")}
             </Button>
           )}
-          <Button disabled={keep.length === 0} onClick={() => approve(false)}>
+          <Button disabled={kept.length === 0} onClick={() => approve(false)}>
             <Check size={13} />
-            {allTasks ? tn("proposal.queue", keep.length) : tn("proposal.approveN", keep.length)}
+            {allTasks ? tn("proposal.queue", kept.length) : tn("proposal.approveN", kept.length)}
           </Button>
         </div>
       )}

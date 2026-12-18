@@ -11,12 +11,14 @@ import { act } from "~/data/act";
 import { api, useData } from "~/data/api";
 import type { Machine, MemoryState, Settings } from "~/data/work";
 import { t, tn } from "~/i18n";
+import { desktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { ago } from "~/work/format";
 import { anchor } from "~/work/options";
 import { Advanced, Opt } from "./Opt";
 import { Places } from "./Places";
 import { onSettings } from "./save";
+import { ThisComputer } from "./ThisComputer";
 
 // memoryOK says whether v is an amount of memory kamar takes, such as 10G or 512M: at least 512M.
 function memoryOK(v: string): boolean {
@@ -259,9 +261,8 @@ function Connect() {
 }
 
 // Computers are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is always
-// on, or one of them, which runs them while it is on. The card the desktop app has to run tasks on the computer it is on
-// is still in the web at /, which is the one that app opens, and so is connecting the Claude account of the conversations
-// of each, which its row says and links to.
+// on, or one of them, which runs them while it is on. Connecting the Claude account of the conversations of each is
+// still in the web at /, which its row says and links to.
 export function Computers({ s }: { s: Settings }) {
   const { data, error } = useData<Machine[]>("/machines");
   const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
@@ -299,6 +300,7 @@ export function Computers({ s }: { s: Settings }) {
           </Button>
         </Opt>
       </Box>
+      {desktop && <ThisComputer machines={data} />}
       {error && !data && <Failure>{t("common.error", { why: error })}</Failure>}
       <Box>
         {!data && !error && <Skeleton rows={1} />}

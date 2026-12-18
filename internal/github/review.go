@@ -234,9 +234,16 @@ func (c Client) Merge(ctx context.Context, r Repo, number int, method, sha strin
 	if sha != "" {
 		in["sha"] = sha
 	}
-	status, body, err := c.call(ctx, http.MethodPut, fmt.Sprintf("/repos/%s/pulls/%d/merge", r, number), in, nil)
+	status, body, tries, err := c.ask(ctx, http.MethodPut, fmt.Sprintf("/repos/%s/pulls/%d/merge", r, number), in, nil, networkFailed)
 	if err != nil {
 		return err
+	}
+	if status == http.StatusMethodNotAllowed && tries > 1 {
+		// A merge whose answer the network lost was done all the same, and GitHub refuses the next try; one refused at
+		// the first try was not kamar's, even when somebody else merged it meanwhile.
+		if st, serr := c.PullState(ctx, r, number); serr == nil && st.Merged {
+			return nil
+		}
 	}
 	if status != http.StatusOK {
 		return fmt.Errorf("github: merging %s#%d: %d %s", r, number, status, message(body))
@@ -288,7 +295,7 @@ func (c Client) ReviewPull(ctx context.Context, r Repo, number int, event, text 
 	if text != "" {
 		in["body"] = text
 	}
-	status, body, err := c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/reviews", r, number), in, nil)
+	status, body, err := c.callOnce(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/reviews", r, number), in, nil)
 	if err != nil {
 		return err
 	}
@@ -300,7 +307,7 @@ func (c Client) ReviewPull(ctx context.Context, r Repo, number int, event, text 
 
 // Comment leaves a comment on a pull request or issue.
 func (c Client) Comment(ctx context.Context, r Repo, number int, text string) error {
-	status, body, err := c.call(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", r, number), map[string]string{"body": text}, nil)
+	status, body, err := c.callOnce(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", r, number), map[string]string{"body": text}, nil)
 	if err != nil {
 		return err
 	}

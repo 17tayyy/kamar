@@ -6,11 +6,14 @@ settings. Each section and each conversation has its address, which says for now
 
 ## Sub-features
 
-- `next-counts`: the sections' counts, from the same API as the web's: Now, Work, Pull requests, Scheduled, Guards and
-  Brain. Now leaves out the pull requests, which have their own, and that one leaves out the drafts and the repositories
-  kamar no longer has: 5 in the seed, of the 9 `/pulls?state=open` lists.
+- `next-counts`: the sections' counts, from the same API as the web's: Now, Work, Pull requests, Scheduled and Guards.
+  Now leaves out the pull requests, which have their own, and what the brain proposes for itself, and Pull requests
+  leaves out the drafts and the repositories kamar no longer has: 5 in the seed, of the 9 `/pulls?state=open` lists.
+- `next-brain`: Settings → Brain has what the brain does and its settings, its history with undo, how sound it is, and
+  a search to read a note. Nothing of it waits for the user, in any page.
 - `next-chat-page`: the address of any conversation, also of one the sidebar does not list, such as an archived one.
-- `next-notification`: a notification pressed with this app as the open window takes it to its page of the web at `/`.
+- `next-notification`: a push notification, also on a phone with the app installed, opens its page in this app.
+- `next-old-addresses`: an address of the web at `/` with `/next` before it opens the page that has its things now.
 - `next-chats`: the conversations as "Pinned and recent" or "By project", a choice the device remembers, with how each
   stands: running, waits for the user, or quiet.
 - `next-keys`: G and a letter to each section, C for a new conversation, Ctrl K or / to search, Ctrl , for the settings.
@@ -19,11 +22,13 @@ settings. Each section and each conversation has its address, which says for now
 
 ## How to get to it (user POV)
 
-- `/next/`, `/next/tasks`, `/next/pulls`, `/next/schedules`, `/next/guards`, `/next/memory`, `/next/chat`,
-  `/next/chat/<id>`, `/next/settings`. `/` is still the web.
-- `/next/schedules?open=<id|new>` and `/next/guards?open=<id|new>` open the editor beside the list, and
-  `/next/settings/repos`, `/secrets`, `/computers`, `/devices` and `/appearance` the settings that are here. The others
-  are in the menu with an arrow, and open in the web at `/`.
+- `/next/`, `/next/tasks`, `/next/pulls`, `/next/schedules`, `/next/guards`, `/next/chat`, `/next/chat/<id>`,
+  `/next/settings`. `/` is still the web.
+- `/next/schedules?open=<id|new>` and `/next/guards?open=<id|new>` open the editor beside the list.
+- `/next/settings/<page>`: every page of the settings is here, also `performance` and `agents`, which were `/metrics`
+  and `/agents`. `/next/settings/brain` takes `?view=history`, `health` or `notes`, and `&change=<seq>` or
+  `&note=<path>` with them.
+- `/next/tasks/<id>?tab=proofs`: the evidence of a task, whose page a pull request links to.
 
 ## Driving it with verify-kamar
 
@@ -57,6 +62,10 @@ Preconditions:
 - **A secret.** `goto=/next/settings/secrets fill='[aria-label="NAME"]::DEPLOY_KEY' fill='[aria-label="Value"]::x'
   click='role=button[name="Add a secret"]' wait='code:text-is("DEPLOY_KEY")'`: the list shows its
   name only. `text=DEPLOY_KEY` would pass on the notice alone.
+- **The brain.** With a note changed in the isolated brain, `goto='/next/settings/brain?view=history'
+  click='[aria-label^="Undo the change of"]' wait='text=Undone'`: the undo is a change of its own, the first of the list.
+  A note just created has no undo in its row; its page has it.
+- **The phone.** `VK_SIZE=390x844 VK_TOUCH=1` before any of these.
 - **The keys.** `goto=/next/ press=g press=p url=/next/pulls press=Control+k fill='[data-slot=command-input]::guards'
   press=Enter url=/next/guards`.
 - **Live.** With a page open in a journey that waits, `$V api POST /chats …` adds its row within about two seconds.
@@ -65,7 +74,12 @@ Preconditions:
 
 - `launch --no-web` serves what `internal/web/next` holds: after changing `ui/`, launch without it.
 - A conversation on `verify-worker` takes its one slot: close it before a task is to run there.
-- No step presses a notification: with a page at `/next/` that has registered `/sw.js`, dispatch a `notificationclick`
-  in that service worker from playwright, standing in for `WindowClient.prototype.focus`, which needs a real press.
+- No step presses a notification: with a page at `/next/`, which registers `/next/sw.js` by itself, send the push with
+  `ServiceWorker.deliverPushMessage` of CDP, its `data` as `internal/api/notify.go` writes it, and dispatch a
+  `notificationclick` in that service worker from playwright, standing in for `WindowClient.prototype.focus`, which needs
+  a real press. The web at `/` has its own worker, `/sw.js`: take the one whose address ends in `/next/sw.js`.
+- The run's Chromium has no push service. To have kamar serve send for real, give the page a subscription to an https
+  server of this computer by standing in for `PushManager.prototype.subscribe` and `getSubscription`, and start kamar
+  serve again with `SSL_CERT_FILE` at its certificate. kamar sends nothing while a page is looked at: hide it first.
 - The classes are Tailwind's and say nothing: use `data-section`, `data-chat`, `data-project`, `data-computer`,
   `data-state` and `data-view`, roles and text.

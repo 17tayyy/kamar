@@ -40,6 +40,7 @@ import { Chip, toneDot, toneText, type Tone } from "~/components/work/Chip";
 import { Decide } from "~/components/work/Decision";
 import { alertSays, guardNoticeText, tryAgain } from "~/work/notices";
 import { librarianWords } from "~/work/notices";
+import { brainPath } from "~/work/notes";
 import { DoneWhen } from "~/components/work/DoneWhen";
 import { Reply } from "~/components/work/GoOn";
 import { Kbd } from "~/components/work/Kbd";
@@ -61,7 +62,8 @@ import { toast } from "~/components/Toast";
 import { Undo } from "~/components/work/Undo";
 import { at as clockAt, short, shortRepo, stopText, usd, whyText } from "~/work/format";
 import { locale, t, tn, type Key } from "~/i18n";
-import { runSays } from "~/work/librarian";
+import { asksUser } from "~/data/sidebar";
+import { applied, runSays } from "~/work/librarian";
 import { scoped, useProject } from "~/work/project";
 import { link, navigate, useAddress } from "~/router";
 import { pullPath, reviewPath } from "~/work/review";
@@ -217,7 +219,7 @@ export function useInbox(): InboxData {
         all.push({ key: `task:${task.id}:${task.ended || ""}`, type: "questions", repo: task.repo, kind: "task", at: task.ended || task.created, task });
       for (const task of (status.asking_ok || []).filter((x) => kept(x.repo)))
         all.push({ key: `scheduled:${task.id}`, type: "questions", repo: task.repo, kind: "scheduled", at: task.created, task });
-      for (const p of status.proposals_waiting || []) {
+      for (const p of (status.proposals_waiting || []).filter(asksUser)) {
         const proposal = whole?.find((w) => w.id === p.id) || p;
         all.push({ key: `proposal:${p.id}`, type: "questions", kind: "proposal", at: p.created, proposal });
       }
@@ -358,7 +360,7 @@ function noticesOf(
     });
   }
   // What the librarian did with the brain, once a run.
-  for (const r of status.librarian_runs || []) {
+  for (const r of (status.librarian_runs || []).filter(applied)) {
     const said = runSays(r, librarianWords);
     out.push({
       key: "notice:librarian:" + r.at,
@@ -370,7 +372,7 @@ function noticesOf(
       detail: said.detail,
       place: t("inbox.librarian"),
       at: r.at,
-      to: "/memory/corrections",
+      to: brainPath + "?view=health",
     });
   }
   // An automatic task whose task before it ended without getting in waits for the user again.

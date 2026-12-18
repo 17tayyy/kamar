@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -193,10 +194,13 @@ func wasOrigins(ctx context.Context, dir, local, origin string) bool {
 func fetch(ctx context.Context, dir, branch string) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
-	cmd.Dir, cmd.WaitDelay = dir, time.Second
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	_ = cmd.Run()
+	network.Retry(ctx, func() bool {
+		cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+		cmd.Dir, cmd.WaitDelay = dir, time.Second
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+		out, err := cmd.CombinedOutput()
+		return err != nil && network.FailedGit(string(out))
+	})
 }
 
 // changes are the files of the worktree at dir that are not as committed, one a line, whatever the user's git is set to

@@ -204,7 +204,7 @@ test("a change of a repository shows at once, and one kamar does not take goes w
   expect(says()).toContain("Not saved");
 });
 
-test("a page that is not here yet opens in the web of today, also from the search", async () => {
+test("each page of the settings opens from the menu, and each setting from the search", async () => {
   await show(<pages.SettingsPage page="computers" />);
   const to = (text: string) => [...document.querySelectorAll("nav a")].find((a) => a.textContent!.includes(text))!.getAttribute("href");
   expect(to("Linear")).toBe("/settings/linear");
