@@ -8,6 +8,7 @@ import { ago, t } from "~/i18n";
 import { chatsFoldedKey, chatsViewKey, names, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { dragChat } from "./Beside";
 import { archivedPath, ChatItems, useUnread } from "./ChatMenu";
 import { Button } from "./ui/button";
 import { contextMenu } from "./work/ContextMenu";
@@ -74,6 +75,7 @@ function ChatRow({ chat, path, now, states, pin, unread, archived }: { chat: Cha
       data-unread={fresh || undefined}
       title={[title, says].filter(Boolean).join(" · ")}
       {...link(to)}
+      {...dragChat(chat.id)}
       {...contextMenu((close) => <ChatItems archived={archived} chat={chat} close={close} unread={fresh} />)}
     >
       {states && <span className="flex w-4 shrink-0 justify-center">{state && <StateDot state={state} />}</span>}

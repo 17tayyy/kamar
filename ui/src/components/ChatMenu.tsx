@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Circle, CircleCheck, Download, ExternalLink, GitFork, Pin, PinOff } from "lucide-react";
+import { Archive, ArchiveRestore, Circle, CircleCheck, Columns2, Download, ExternalLink, GitFork, Pin, PinOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { download, fileName, toMarkdown } from "~/chat/export";
 import type { ChatEvent } from "~/chat/types";
@@ -9,6 +9,8 @@ import { isUnread, markSeen, markUnread, prune, readSeen, type Seen } from "~/da
 import { t } from "~/i18n";
 import { chatsSeenKey, chatsSinceKey, store, stored, useStored } from "~/lib/stored";
 import { navigate } from "~/router";
+import { usePhone } from "~/work/phone";
+import { openBeside } from "./Beside";
 import { dismiss, toast } from "./Toast";
 
 const keep = (seen: Seen) => store(chatsSeenKey, JSON.stringify(seen));
@@ -83,6 +85,7 @@ function pinChat(chat: Chat) {
 
 // ChatItems is what a conversation of the sidebar can do, in its right-click menu.
 export function ChatItems({ chat, unread, archived, close }: { chat: Chat; unread: boolean; archived?: boolean; close: () => void }) {
+  const phone = usePhone();
   const run = (f: () => unknown) => () => {
     close();
     f();
@@ -92,6 +95,11 @@ export function ChatItems({ chat, unread, archived, close }: { chat: Chat; unrea
       <button onClick={run(() => navigate("/chat/" + encodeURIComponent(chat.id)))} role="menuitem">
         <ExternalLink size={13} /> {t("ctx.open")}
       </button>
+      {!phone && (
+        <button onClick={run(() => openBeside(chat.id))} role="menuitem">
+          <Columns2 size={13} /> {t("chats.openBeside")}
+        </button>
+      )}
       {!archived && (
         <button onClick={run(() => keep(unread ? markSeen(readSeen(stored(chatsSeenKey)), chat) : markUnread(readSeen(stored(chatsSeenKey)), chat.id)))} role="menuitem">
           {unread ? <CircleCheck size={13} /> : <Circle size={13} />} {unread ? t("chats.markRead") : t("chats.markUnread")}
