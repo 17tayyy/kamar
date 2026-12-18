@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { api, useData } from "~/data/api";
 import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 
 export interface Page {
@@ -40,7 +41,9 @@ export function sealEnds(frame: string): number {
 }
 
 // PageView is a page an agent published, in a sandboxed frame of its own, with its versions and the user's comments.
-export function PageView({ id, onClose, whole }: { id: string; onClose?: () => void; whole?: boolean }) {
+// beside says it is in the panel of a conversation shown beside another, whose button that closes the split takes the
+// top right.
+export function PageView({ id, onClose, whole, beside }: { id: string; onClose?: () => void; whole?: boolean; beside?: boolean }) {
   const loaded = useData<Whole>(`/pages/${id}`);
   const [picked, setPicked] = useState(0);
   const [spot, setSpot] = useState("");
@@ -97,7 +100,7 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-slot="page-view">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b px-4", beside && "pe-12")}>
         <h2 className="min-w-0 flex-1 truncate font-medium text-sm">{w.page.title}</h2>
         <select
           aria-label={t("pages.version", { n: shown.version })}

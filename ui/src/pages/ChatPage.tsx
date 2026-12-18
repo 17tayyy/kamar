@@ -277,10 +277,17 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
         </div>
       </DropArea>
       {panel?.kind === "page" ? (
-        <PagePanel id={panel.id} key={panel.id} onClose={() => setPanel(null)} />
+        <PagePanel beside={beside} id={panel.id} key={panel.id} onClose={() => setPanel(null)} />
       ) : (
         panel && (
-          <DiffPanel onClose={() => setPanel(null)} onComment={closed || chat.lost ? undefined : (text) => send(text, [])} onSource={setPanel} source={panel} turns={turns} />
+          <DiffPanel
+            beside={beside}
+            onClose={() => setPanel(null)}
+            onComment={closed || chat.lost ? undefined : (text) => send(text, [])}
+            onSource={setPanel}
+            source={panel}
+            turns={turns}
+          />
         )
       )}
     </div>

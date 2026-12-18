@@ -354,4 +354,10 @@ test("a page its agent published opens in the conversation's one right panel, wh
   await act(() => new Promise((shown) => setTimeout(shown, 50)));
   expect(box.querySelector("[data-slot=chat-pages] iframe")).not.toBeNull();
   expect(box.querySelectorAll("aside")).toHaveLength(1);
+  expect(box.querySelector("[data-slot=chat-pages] header")?.classList.contains("pe-12")).toBe(false);
+
+  // Beside another conversation, the panel leaves the top right to the button that closes the split.
+  await act(async () => root.render(<ChatPage beside chats={list} id="listed" />));
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  expect(box.querySelector("[data-slot=chat-pages] header")?.classList.contains("pe-12")).toBe(true);
 });

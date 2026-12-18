@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { useData } from "~/data/api";
 import { locale, t, tn } from "~/i18n";
+import { cn } from "~/lib/utils";
 import { useTheme } from "~/theme";
 import { globs } from "~/work/glob";
 
@@ -17,12 +18,13 @@ type Commenting = { path: string; line: number; side: "additions" | "deletions";
 
 // rightPanel is the place of the right panel of a conversation, beside the thread when the conversation is wide and
 // over it when it is narrow, on a small screen or beside another conversation: a diff or a page its agent published
-// takes it, one at a time. The conversation's box is the container it measures.
+// takes it, one at a time. The conversation's box is the container it measures, for where it goes and how wide it is,
+// so that beside it the thread keeps more than half the box.
 export const rightPanel =
-  "flex min-h-0 w-[min(46rem,42vw)] shrink-0 flex-col border-l bg-background @max-3xl:absolute @max-3xl:inset-y-0 @max-3xl:right-0 @max-3xl:z-20 @max-3xl:w-full @max-3xl:shadow-lg";
+  "flex min-h-0 w-[min(46rem,45cqw)] shrink-0 flex-col border-l bg-background @max-4xl:absolute @max-4xl:inset-y-0 @max-4xl:right-0 @max-4xl:z-20 @max-4xl:w-full @max-4xl:shadow-lg";
 
 // besideThread says a conversation's box has room for its right panel beside the thread, as rightPanel measures it.
-export const besideThread = (box: HTMLElement | null) => (box?.clientWidth || 0) >= 48 * 16;
+export const besideThread = (box: HTMLElement | null) => (box?.clientWidth || 0) >= 56 * 16;
 
 // DiffPanel is the right panel of a conversation: the diffs of what a turn, the whole conversation, a task or a pull
 // request changed, where a line takes a comment that goes to the conversation as a message. turns are the
@@ -33,12 +35,15 @@ export function DiffPanel({
   onSource,
   onClose,
   onComment,
+  beside,
 }: {
   source: PanelSource;
   turns: ChangedTurn[];
   onSource: (s: PanelSource) => void;
   onClose: () => void;
   onComment?: (text: string) => Promise<void>;
+  // beside says the conversation is shown beside another, whose button that closes the split takes the top right.
+  beside?: boolean;
 }) {
   const latest = turns[0]?.seq || 0;
   // A turn before the latest is named in a comment on it, as its lines may have moved since.
@@ -52,7 +57,7 @@ export function DiffPanel({
   const generated = useMemo(() => globs(data?.generated || []), [(data?.generated || []).join("\n")]);
   return (
     <aside aria-label={t("diff.panel")} className={rightPanel} data-slot="diff-panel">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b px-3", beside && "pe-12")}>
         {inChat ? (
           <div className="flex items-center gap-0.5 rounded-md bg-muted p-0.5 text-xs" role="tablist">
             <Tab on={source.kind === "turn"} onClick={() => source.kind !== "turn" && onSource({ kind: "turn", chat, seq: 0 })} text={t("diff.turn")} />

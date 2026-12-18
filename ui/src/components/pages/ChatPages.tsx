@@ -26,11 +26,11 @@ export function useChatPages(chat: string, box: RefObject<HTMLElement | null>, o
   return { pages: pages || [], shown };
 }
 
-// PagePanel is a page in the right panel of a conversation.
-export function PagePanel({ id, onClose }: { id: string; onClose: () => void }) {
+// PagePanel is a page in the right panel of a conversation, beside another one when beside says so.
+export function PagePanel({ id, onClose, beside }: { id: string; onClose: () => void; beside?: boolean }) {
   return (
     <aside aria-label={t("pages.title")} className={rightPanel} data-slot="chat-pages">
-      <PageView id={id} key={id} onClose={onClose} />
+      <PageView beside={beside} id={id} key={id} onClose={onClose} />
     </aside>
   );
 }
