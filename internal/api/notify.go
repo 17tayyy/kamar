@@ -332,6 +332,10 @@ func (s *Server) lookForNews(ctx context.Context) {
 	for _, h := range fresh {
 		s.tell(ctx, h)
 	}
+	// Waking a conversation may start its agent, which the notifications do not wait for.
+	for _, h := range fresh {
+		s.wakeChats(ctx, h)
+	}
 }
 
 // taskNews is what to tell about a task that finished, if anything: not a task the user stopped, nor one whose pull
