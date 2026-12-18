@@ -23,6 +23,7 @@ func TestFakeACPAgent(t *testing.T) {
 		t.Skip("run by the tests of Host with an agent of the protocol")
 	}
 	in := bufio.NewScanner(os.Stdin)
+	fmt.Fprintln(os.Stderr, "npm notice: a new version of npm is out")
 	send := func(m map[string]any) {
 		m["jsonrpc"] = "2.0"
 		b, _ := json.Marshal(m)
@@ -351,7 +352,7 @@ func TestAnACPAgentWithNoLoginSaysHowToLogIn(t *testing.T) {
 	f := newFakeACP(t, "KAMAR_FAKE_ACP_AUTH=1")
 	err := f.h.Start("c1", Spec{Provider: "fake"})
 	if err == nil || !strings.Contains(err.Error(), "fake needs a login on this computer, as its own command does (Login with ChatGPT; Use OPENAI_API_KEY)") ||
-		!strings.Contains(err.Error(), "Authentication required") {
+		!strings.Contains(err.Error(), "Authentication required") || strings.Contains(err.Error(), "npm notice") {
 		t.Fatalf("err = %v", err)
 	}
 }

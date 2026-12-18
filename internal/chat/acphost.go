@@ -151,7 +151,9 @@ func startACP(spec acpSpec, say func([]byte)) (*acpChat, error) {
 	}()
 	if err := a.open(spec); err != nil {
 		a.Close()
-		if tail := strings.TrimSpace(a.stderr.String()); tail != "" {
+		// What the agent wrote apart says why it failed, unless it answered why itself.
+		var answered *acp.Error
+		if tail := strings.TrimSpace(a.stderr.String()); tail != "" && !errors.As(err, &answered) {
 			err = errors.New(err.Error() + ": " + tail)
 		}
 		return nil, err
