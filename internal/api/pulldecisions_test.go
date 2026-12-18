@@ -517,16 +517,27 @@ func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testi
 	if again, _ := k.s.Store.Get(task.ID); again.Reply != got.Reply || again.State != store.Queued {
 		t.Errorf("deciding again told the task %q", again.Reply)
 	}
-	changed := pq.Questions[0].ID
+	changed := pq.Questions[0]
 	if pq.Questions[0].Decision.Kind == "design" {
-		changed = pq.Questions[1].ID
+		changed = pq.Questions[1]
 	}
-	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed, `{"option":1,"note":"Shouting is fine here."}`)
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":1}`); code != http.StatusConflict {
+		t.Errorf("leaving it while the round kamar started waits = %d %s", code, body)
+	}
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":1,"note":"Shouting is fine here."}`)
 	var a store.PullAnswer
-	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.ByKamar || a.Choice != store.AnswerKeep {
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.ByKamar || a.Choice != store.AnswerKeep || a.Task != task.ID {
 		t.Errorf("the user changing what kamar decided = %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed, `{"option":2}`); code != http.StatusConflict {
+	if back, _ := k.s.Store.Get(task.ID); back.State != store.Queued || !strings.Contains(back.Reply, "left as it was") || !strings.Contains(back.Reply, "Shouting is fine here.") {
+		t.Errorf("the task = %s, told %q", back.State, back.Reply)
+	}
+	if p, _ := k.s.Store.GetProposal(changed.Answer.Proposal); p.State != store.Rejected {
+		t.Errorf("kamar's proposal once the user answered otherwise = %s", p.State)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":2}`); code != http.StatusConflict {
 		t.Errorf("answering what the user answered = %d %s", code, body)
 	}
 }

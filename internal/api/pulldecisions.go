@@ -330,11 +330,31 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
+	prior := q.Answer
+	if prior != nil && prior.ByKamar && prior.Task != "" && prior.Choice == store.AnswerChange && a.Choice != store.AnswerChange {
+		say := "On reviewing the pull request, kamar asked you to change a decision it made, and the user wants it left as it was.\nIt decided: " +
+			d.What + "\nkamar asked to change it to: " + d.Instead
+		if note != "" {
+			say += "\nWhy: " + note
+		}
+		say += "\nLeave it, or put it back, as it was before kamar asked, and leave the rest of the change as it is."
+		args, _ := json.Marshal(map[string]string{"id": prior.Task, "answer": say})
+		if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+			return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("the round kamar had the task of %s go on with to change it has not ended: answer again once it does: %w", k, err)}
+		}
+		a.Task = prior.Task
+	}
 	if err := s.Store.AnswerPull(a); err != nil {
 		if errors.Is(err, store.ErrAnswered) {
 			return store.PullAnswer{}, answerError{http.StatusConflict, err}
 		}
 		return store.PullAnswer{}, err
+	}
+	if prior != nil && prior.ByKamar && prior.Proposal != "" {
+		// What kamar proposed for the brain no longer holds once the user answers otherwise.
+		if err := s.Store.Decide(prior.Proposal, store.Rejected); err != nil && !errors.Is(err, store.ErrDecided) {
+			log.Printf("withdrawing kamar's proposal of the decision %s of %s: %v", q.ID, k, err)
+		}
 	}
 	if a.Choice != store.AnswerTalk && s.Strange != nil {
 		kept, rejected := d.What, d.Instead
