@@ -94,13 +94,15 @@ type acpChat struct {
 	rd      ACPReader
 	asks    map[string]chan string
 	asked   int
-	turns   chan string
-	first   []Event
-	lines   [][]byte
-	err     error
-	closed  bool
-	done    chan struct{}
-	ended   sync.Once
+	turns   chan []acp.ContentBlock
+	// images says the agent takes images in a prompt.
+	images bool
+	first  []Event
+	lines  [][]byte
+	err    error
+	closed bool
+	done   chan struct{}
+	ended  sync.Once
 }
 
 // startACP starts the provider's agent in dir, with kamar's MCP server, and the session of the conversation: the one it
@@ -113,7 +115,7 @@ func startACP(spec acpSpec, say func([]byte)) (*acpChat, error) {
 	cmd := proc.Command(argv[0], argv[1:]...)
 	cmd.Dir = spec.Dir
 	cmd.Env = append(agent.ChatEnv(), proc.WithoutClaudeAccount(spec.Env)...)
-	a := &acpChat{say: say, model: spec.Model, permission: spec.Permission, turns: make(chan string, 64), done: make(chan struct{}),
+	a := &acpChat{say: say, model: spec.Model, permission: spec.Permission, turns: make(chan []acp.ContentBlock, 64), done: make(chan struct{}),
 		asks: map[string]chan string{}, grace: acpGrace}
 	cmd.Stderr = &a.stderr
 	stdin, err := cmd.StdinPipe()
@@ -173,6 +175,15 @@ func (a *acpChat) open(spec acpSpec) error {
 	if err != nil {
 		return err
 	}
+	var prompts struct {
+		Prompt struct {
+			Image bool `json:"image"`
+		} `json:"promptCapabilities"`
+	}
+	_ = json.Unmarshal(init.AgentCapabilities, &prompts)
+	a.mu.Lock()
+	a.images = prompts.Prompt.Image
+	a.mu.Unlock()
 	servers := func() []acp.MCPServer {
 		return []acp.MCPServer{{Name: "kamar", Command: kamarBinary(), Args: []string{"mcp"}, Env: kamarEnv(spec.Data, spec.Chat)}}
 	}
@@ -329,10 +340,10 @@ func (a *acpChat) run() {
 		select {
 		case <-a.done:
 			return
-		case text := <-a.turns:
+		case blocks := <-a.turns:
 			init, _ := json.Marshal(map[string]string{"type": "system", "subtype": "init", "session_id": a.session, "model": a.model})
 			a.say(init)
-			stop, err := a.c.Prompt(context.Background(), a.session, text)
+			stop, err := a.c.PromptBlocks(context.Background(), a.session, blocks)
 			why := ""
 			if err != nil {
 				stop, why = StopFailed, a.failed(err)
@@ -353,8 +364,12 @@ func (a *acpChat) Write(line []byte) error {
 		Type    string `json:"type"`
 		Message struct {
 			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type   string `json:"type"`
+				Text   string `json:"text"`
+				Source struct {
+					MediaType string `json:"media_type"`
+					Data      string `json:"data"`
+				} `json:"source"`
 			} `json:"content"`
 		} `json:"message"`
 		Request struct {
@@ -373,14 +388,26 @@ func (a *acpChat) Write(line []byte) error {
 	}
 	switch {
 	case in.Type == "user":
+		a.mu.Lock()
+		images := a.images
+		a.mu.Unlock()
 		var text []string
+		var blocks []acp.ContentBlock
 		for _, b := range in.Message.Content {
-			if b.Type == "text" {
+			switch {
+			case b.Type == "text":
 				text = append(text, b.Text)
+			case b.Type == "image" && images:
+				blocks = append(blocks, acp.ContentBlock{Type: "image", MimeType: b.Source.MediaType, Data: b.Source.Data})
 			}
 		}
+		said := strings.Join(text, "\n\n")
+		if !images {
+			// The agent sees no image: the files are on the disk, and the list does not say it sees them.
+			said = strings.ReplaceAll(said, shownAsImage, "")
+		}
 		select {
-		case a.turns <- strings.Join(text, "\n\n"):
+		case a.turns <- append(blocks, acp.ContentBlock{Type: "text", Text: said}):
 		case <-a.done:
 			return ErrNotRunning
 		}

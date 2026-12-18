@@ -332,12 +332,18 @@ func (c *Client) SetModel(ctx context.Context, session, model string) error {
 // Prompt sends what the user says and waits for the turn to end, with the reason it ended. The updates of the turn
 // reach Handlers.Update before Prompt returns.
 func (c *Client) Prompt(ctx context.Context, session, text string) (string, error) {
+	return c.PromptBlocks(ctx, session, []ContentBlock{{Type: "text", Text: text}})
+}
+
+// PromptBlocks is Prompt with what the user says in blocks, such as images besides the text, when the agent said in its
+// promptCapabilities that it takes them.
+func (c *Client) PromptBlocks(ctx context.Context, session string, blocks []ContentBlock) (string, error) {
 	var r struct {
 		StopReason string `json:"stopReason"`
 	}
 	err := c.Call(ctx, "session/prompt", map[string]any{
 		"sessionId": session,
-		"prompt":    []ContentBlock{{Type: "text", Text: text}},
+		"prompt":    blocks,
 	}, &r)
 	if err != nil {
 		return "", err

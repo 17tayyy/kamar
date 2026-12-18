@@ -57,8 +57,9 @@ func TestFakeACPAgent(t *testing.T) {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": os.Getenv("KAMAR_FAKE_ACP_LOAD") == "1"},
-				"authMethods":       []any{map[string]any{"id": "chat-gpt", "name": "Login with ChatGPT"}, map[string]any{"id": "api-key", "name": "Use OPENAI_API_KEY"}}}})
+				"agentCapabilities": map[string]any{"loadSession": os.Getenv("KAMAR_FAKE_ACP_LOAD") == "1",
+					"promptCapabilities": map[string]any{"image": os.Getenv("KAMAR_FAKE_ACP_IMAGES") == "1"}},
+				"authMethods": []any{map[string]any{"id": "chat-gpt", "name": "Login with ChatGPT"}, map[string]any{"id": "api-key", "name": "Use OPENAI_API_KEY"}}}})
 		case "session/new":
 			if os.Getenv("KAMAR_FAKE_ACP_AUTH") == "1" {
 				send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})
@@ -425,5 +426,37 @@ func TestAnACPTurnThatFailsSaysWhy(t *testing.T) {
 	e := f.wait(TurnEnd)
 	if e.Stop != StopFailed || !e.IsError || e.Text != "acp: usage limit reached (-32603)" {
 		t.Fatalf("the turn ended %+v", e)
+	}
+}
+
+// An image the user attaches goes to an agent that takes images as one; one that does not reads only that the file is on
+// the disk, not that it is shown.
+func TestAnACPAgentSeesTheImagesItTakes(t *testing.T) {
+	for _, images := range []bool{true, false} {
+		t.Run(map[bool]string{true: "takes_them", false: "takes_none"}[images], func(t *testing.T) {
+			var env []string
+			if images {
+				env = append(env, "KAMAR_FAKE_ACP_IMAGES=1")
+			}
+			f := newFakeACP(t, env...)
+			if err := f.h.Start("c1", Spec{Provider: "fake"}); err != nil {
+				t.Fatal(err)
+			}
+			defer f.h.Close("c1")
+			if err := f.h.Say("c1", Message{Text: "look", Files: []Attachment{{Name: "dot.png", Type: "image/png", Data: []byte("png")}}}); err != nil {
+				t.Fatal(err)
+			}
+			f.wait(TurnEnd)
+			said := f.said()
+			if got := strings.Contains(said, `{"data":"cG5n","mimeType":"image/png","type":"image"}`); got != images {
+				t.Errorf("the image went as one: %v\n%s", got, said)
+			}
+			if got := strings.Contains(said, shownAsImage); got != images {
+				t.Errorf("the text says it is shown: %v\n%s", got, said)
+			}
+			if !strings.Contains(said, "dot.png (image/png, ") {
+				t.Errorf("the text does not list the file\n%s", said)
+			}
+		})
 	}
 }

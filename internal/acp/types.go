@@ -49,10 +49,13 @@ type EnvVariable struct {
 	Value string `json:"value"`
 }
 
-// ContentBlock is a piece of what the user or the agent says. kamar reads its text and leaves the rest.
+// ContentBlock is a piece of what the user or the agent says: text, or an image, as base64 data of its MIME type. kamar
+// reads the text the agent says and leaves the rest.
 type ContentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
+	Data     string `json:"data,omitempty"`
 }
 
 // ToolCallContent is a piece of what a tool call produced: content, a diff or a terminal.
