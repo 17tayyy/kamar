@@ -328,13 +328,18 @@ func TestADetectionThePlansLimitStopsDoesNotWait(t *testing.T) {
 
 func TestWaitingForThePlanEndsOnceItsTimeComes(t *testing.T) {
 	until := time.Now().Add(300 * time.Millisecond)
-	if err := (Factory{}).waitPlan(context.Background(), until); err != nil || time.Now().Before(until) {
+	if err := (Factory{}).waitPlan(context.Background(), until, nil); err != nil || time.Now().Before(until) {
 		t.Errorf("err = %v, now %v, until %v", err, time.Now(), until)
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	cancel(ErrCut)
-	if err := (Factory{}).waitPlan(ctx, time.Now().Add(time.Hour)); !errors.Is(err, ErrCut) {
+	if err := (Factory{}).waitPlan(ctx, time.Now().Add(time.Hour), nil); !errors.Is(err, ErrCut) {
 		t.Errorf("a wait cut short = %v", err)
+	}
+	moved := make(chan struct{})
+	close(moved)
+	if err := (Factory{}).waitPlan(context.Background(), time.Now().Add(time.Hour), moved); err != nil {
+		t.Errorf("a wait the tasks' account ended = %v", err)
 	}
 }
 

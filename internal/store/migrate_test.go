@@ -70,8 +70,9 @@ func TestTwoBranchesThatAddAMigrationEachMergeAndBothApply(t *testing.T) {
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-q", "-m", "the steps of main")
 
-	// Each branch names its step after the time it was written, without looking at the other's.
-	const widgets, gadgets = "202612181030-create-widgets", "202612180915-create-gadgets"
+	// Each branch names its step after the time it was written, without looking at the other's: later than any step of
+	// main's, whenever this runs.
+	const widgets, gadgets = "209912181030-create-widgets", "209912180915-create-gadgets"
 	gitIn(t, repo, "checkout", "-q", "-b", "widgets", "main")
 	addStep(t, repo, widgets, "\nCREATE TABLE widgets (id TEXT PRIMARY KEY);\nINSERT INTO widgets VALUES ('w1');\n")
 	gitIn(t, repo, "checkout", "-q", "-b", "gadgets", "main")

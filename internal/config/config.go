@@ -35,6 +35,9 @@ type Config struct {
 	// Machine is where new tasks run unless someone says otherwise: on kamar's server when empty, or on the user's
 	// computer of that name.
 	Machine string `yaml:"machine,omitempty" json:"machine"`
+	// ClaudeConfig is the folder of the Claude Code configuration and login the tasks of kamar's server run with, or
+	// auto for whichever of its accounts has the most room left in its plan; empty for the one kamar serve started with.
+	ClaudeConfig string `yaml:"claude_config,omitempty" json:"claude_config"`
 	// Learn says whether the agent of a task says at the end what it learned, as notes for the user's brain that the
 	// user approves; it does unless this is false.
 	Learn *bool `yaml:"learn,omitempty" json:"learn"`

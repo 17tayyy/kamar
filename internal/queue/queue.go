@@ -539,6 +539,9 @@ type Worker struct {
 	// over sooner than kamar knew lets the queue go on.
 	ReadUsage func(ctx context.Context) (agent.Usage, agent.Result, error)
 	ReadEvery time.Duration
+	// Usage, when set, is the plan's usage the queue holds by, and when it was read: that of the account its tasks go
+	// to. The store's usage of the tasks otherwise.
+	Usage func() (agent.Usage, time.Time, error)
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	// Restarted, when set, is why kamar stopped before it started again, as when it updated itself: the tasks it left
@@ -720,7 +723,11 @@ func (w *Worker) paused() (time.Time, string) {
 
 // hold is paused, with when the usage that holds the queue was read.
 func (w *Worker) hold() (time.Time, string, time.Time) {
-	u, read, err := w.Exec.Store.Usage()
+	usage := w.Exec.Store.Usage
+	if w.Usage != nil {
+		usage = w.Usage
+	}
+	u, read, err := usage()
 	if err != nil {
 		return time.Time{}, "", time.Time{}
 	}

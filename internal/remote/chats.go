@@ -16,22 +16,24 @@ import (
 )
 
 // ChatOrders are what this computer is to do with its conversations, the folder kamar's Settings name for the Claude
-// account they run with, nil when they name none, and what to do about signing in to it.
+// account they run with, nil when they name none, and what to do about signing in to it; and the folder they name for
+// the account of its tasks, nil for none, as from a server of before.
 type ChatOrders struct {
 	Commands []store.ChatCommand `json:"commands"`
 	Folder   *string             `json:"account_folder"`
 	Account  []account.Order     `json:"account_orders"`
+	Tasks    *string             `json:"tasks_folder"`
 }
 
-// ChatPoll asks the server what this computer is to do with its conversations, saying which run here and the folder it
-// last heard Settings name for their account, and waits up to wait for something.
-func (c Client) ChatPoll(ctx context.Context, running []string, folder *string, wait time.Duration) (ChatOrders, error) {
+// ChatPoll asks the server what this computer is to do with its conversations, saying which run here and the folders it
+// last heard Settings name for their account and that of its tasks, and waits up to wait for something.
+func (c Client) ChatPoll(ctx context.Context, running []string, folder, tasks *string, wait time.Duration) (ChatOrders, error) {
 	if running == nil {
 		running = []string{}
 	}
 	var out ChatOrders
 	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()),
-		"takes": []string{"say", "worktree", "account", "acp"}, "account_folder": folder}, &out)
+		"takes": []string{"say", "worktree", "account", "acp", "tasks"}, "account_folder": folder, "tasks_folder": tasks}, &out)
 	return out, err
 }
 
@@ -92,11 +94,11 @@ func (c *Chats) Run(ctx context.Context) error {
 		wait = 25 * time.Second
 	}
 	backoff, failing := time.Second, false
-	var folder *string
+	var folder, tasks *string
 	// The first answer comes at once, for what waits to know the account of the conversations.
 	next := time.Duration(0)
 	for ctx.Err() == nil {
-		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, next)
+		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, tasks, next)
 		if ctx.Err() != nil {
 			break
 		}
@@ -113,8 +115,9 @@ func (c *Chats) Run(ctx context.Context) error {
 			continue
 		}
 		failing, backoff, next = false, time.Second, wait
-		if folder = got.Folder; c.Account != nil {
+		if folder, tasks = got.Folder, got.Tasks; c.Account != nil {
 			c.Account.Settle(got.Folder)
+			c.Account.SettleTasks(got.Tasks)
 			for _, o := range got.Account {
 				c.Account.Do(ctx, o)
 			}

@@ -40,11 +40,12 @@ type State struct {
 }
 
 // Report is what a computer tells kamar's server of its accounts: how they are, with the plan's usage of each when it
-// could read it, or how signing in goes.
+// could read it, every account it knows, or how signing in goes.
 type Report struct {
 	State      *State       `json:"state,omitempty"`
 	ChatsUsage *agent.Usage `json:"chats_usage,omitempty"`
 	TasksUsage *agent.Usage `json:"tasks_usage,omitempty"`
+	Accounts   *Accounts    `json:"accounts,omitempty"`
 	Login      *Login       `json:"login,omitempty"`
 }
 
@@ -134,10 +135,10 @@ func remember(data, dir string) ([]string, error) {
 	return append(used, dir), errors.Join(err, f.Close())
 }
 
-// CarrySession has the session a conversation goes on in, empty for a new one, be in the folder it now runs with, dir,
-// empty for the one kamar runs with: Claude Code keeps sessions in that folder, so one from before the account changed
-// is copied over from the folder that has the latest of it, of all those the conversations ran with here, which it
-// keeps in data, kamar's data folder.
+// CarrySession has the session a conversation or a task goes on in, empty for a new one, be in the folder it now runs
+// with, dir, empty for the one kamar's tasks run with: Claude Code keeps sessions in that folder, so one from before the
+// account changed is copied over from the folder that has the latest of it, of all those they ran with here, which it
+// keeps in data, kamar's data folder, and those of Claude Code in the home folder.
 func CarrySession(data, dir, session string) error {
 	if dir == "" {
 		dir = tasksDir()
@@ -155,6 +156,7 @@ func CarrySession(data, dir, session string) error {
 			from = append(from, d)
 		}
 	}
+	from = append(from, Discover()...)
 	var latest, at string
 	var when time.Time
 	for _, f := range from {

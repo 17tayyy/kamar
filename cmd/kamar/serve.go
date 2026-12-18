@@ -128,6 +128,18 @@ func newServeCmd() *cobra.Command {
 			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
 			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
 			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
+			f.Pages = func(id string) []factory.PageLink {
+				address := strings.TrimRight(f.Address(), "/")
+				ps, err := k.store.Pages("", id)
+				if err != nil || address == "" {
+					return nil
+				}
+				links := make([]factory.PageLink, len(ps))
+				for i, p := range ps {
+					links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+				}
+				return links
+			}
 			e := k.exec(f)
 			e.Steer = true
 			e.Live = func() (time.Duration, int) {
@@ -242,7 +254,15 @@ func newServeCmd() *cobra.Command {
 			apps.ShelfNotesFor = st.ShelfNotesFor
 			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
 				func(_ context.Context, r account.Report) error { return apps.KeepAccount("", r) }, say)
+			accounts.Extra = func() []string {
+				if f := cfg.Get().ClaudeConfig; f != account.MostRoom {
+					return []string{f}
+				}
+				return nil
+			}
 			apps.Accounts = accounts
+			accounts.SettleTasks(apps.TasksFolder())
+			w.Usage = apps.TasksUsage
 			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir}
 			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
@@ -265,6 +285,7 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
+			apps.Tools.Accounts = apps.ChooseAccounts
 			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
@@ -404,6 +425,7 @@ func newServeCmd() *cobra.Command {
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
+				go keepTasksAccount(ctx, accounts, apps.TasksFolder)
 				accounts.Run(ctx)
 			}()
 			guarded := make(chan struct{})

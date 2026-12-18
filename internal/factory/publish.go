@@ -184,7 +184,7 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-		Body:  prBody(r, t, f.language(), f.address()),
+		Body:  prBody(r, t, f.language(), f.address(), f.pages(r.ID)),
 		Draft: true,
 	}
 }
@@ -324,10 +324,10 @@ func kamarHeading(line string) bool {
 }
 
 // kamarFooter says whether a line is one of kamar's footer of a pull request: the task, its branch and its rounds, or
-// the link to its page in kamar.
+// the links to its page and to the pages it published in kamar.
 func kamarFooter(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		for _, format := range []string{w.footer, w.page} {
+		for _, format := range []string{w.footer, w.page, w.pages} {
 			if prefix, _, _ := strings.Cut(format, "%"); strings.HasPrefix(line, prefix) {
 				return true
 			}
@@ -412,10 +412,24 @@ func publicBody(r Report) string {
 	return b.String()
 }
 
+// PageLink is a page a task's agent published in kamar, as its pull request links it.
+type PageLink struct{ Title, URL string }
+
+// pages are the pages the task published, for its pull request to link them.
+func (f *Factory) pages(id string) []PageLink {
+	if f.Pages == nil {
+		return nil
+	}
+	return f.Pages(id)
+}
+
 // prWords are the words of the text kamar adds to a pull request, in one language.
 type prWords struct {
 	needsHuman, agentSays, review, noFindings, checks, passed, failed, round, rounds, footer string
-	flaky, verified, page, notFixed, skipped, task, afterMinors                              string
+	flaky, verified, page, notFixed, skipped, task, afterMinors, pages                       string
+	// stillOpen says the minor findings of an approved change that it ends with are still open, and stillOpenAfter
+	// after how many rounds at them.
+	stillOpen, stillOpenAfter string
 	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
 	lookAt, ci, dependencies, urls string
 }
@@ -424,12 +438,18 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"1 round", "%d rounds", "kamar task %s, branch %s from %s, in %s.", "flaky: it failed once and passed when run again",
 	"Verified", "The evidence of the trial and the whole task, in kamar: %s", "What the agent chose not to fix",
 	"skipped: the change touches none of %s", "The task, as it was asked", "After the minor findings of the review:",
+	"The pages it published, in kamar: %s",
+	"Still open: the reviewer approved the change with these minor findings.",
+	"Still open after %s at the minor findings: the reviewer approved the change with these.",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
 	"Verificado", "La evidencia de la prueba y la tarea entera, en kamar: %s", "Lo que el agente decidió no arreglar",
 	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió", "Tras los hallazgos menores de la revisión:",
+	"Las páginas que publicó, en kamar: %s",
+	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
+	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
@@ -449,7 +469,7 @@ var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 // agent wrote none, as for a task done before kamar asked for one; and, unless its repository says not to, the line
 // that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the
 // pull request carries only what the agent says it verified.
-func prBody(r Report, t Task, language, address string) string {
+func prBody(r Report, t Task, language, address string, pages []PageLink) string {
 	w := wordsFor(language)
 	var b strings.Builder
 	task := strings.TrimSpace(t.Text)
@@ -504,6 +524,10 @@ func prBody(r Report, t Task, language, address string) string {
 			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
+			if v.Approved() {
+				// kamar sent them back to the agent no more: they are still open, for the user to see before merging.
+				b.WriteString(stillOpen(w, r.Rounds) + "\n\n")
+			}
 			b.WriteString(listFindings(v.Findings))
 		} else {
 			b.WriteString(w.noFindings + "\n")
@@ -531,7 +555,32 @@ func prBody(r Report, t Task, language, address string) string {
 	if address != "" {
 		fmt.Fprintf(&b, "\n"+w.page+"\n", address+"/tasks/"+r.ID)
 	}
+	if len(pages) > 0 {
+		links := make([]string, len(pages))
+		for i, p := range pages {
+			links[i] = fmt.Sprintf("[%s](%s)", strings.NewReplacer("[", "", "]", "", "\n", " ").Replace(p.Title), p.URL)
+		}
+		fmt.Fprintf(&b, "\n"+w.pages+"\n", strings.Join(links, ", "))
+	}
 	return b.String()
+}
+
+// stillOpen says, in the words w, that the minor findings an approved change ends with are still open, and after how
+// many of the task's rounds at them, when it had any.
+func stillOpen(w prWords, rounds []Round) string {
+	n := 0
+	for _, rd := range rounds {
+		if rd.Minors {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return w.stillOpen
+	case 1:
+		return fmt.Sprintf(w.stillOpenAfter, w.round)
+	}
+	return fmt.Sprintf(w.stillOpenAfter, fmt.Sprintf(w.rounds, n))
 }
 
 // Undone is a pull request kamar merged by itself that the user undoes: its number, its title, its task and why the

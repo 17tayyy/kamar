@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cardOf, kamarTool, noticeOf, repeated, viewPath, visualDoc } from "./cards";
+import { cardOf, kamarTool, noticeOf, pageCommentOf, repeated, viewPath, visualDoc } from "./cards";
 
 test("kamarTool names kamar's own tools, by any server name they come with", () => {
   expect(kamarTool("mcp__kamar__get_task")).toBe("get_task");
@@ -58,4 +58,13 @@ test("a task shown again in the same turn is drawn once, as the latest call show
     call("f", "get_task", { id: "t1" }, "{}"),
   ];
   expect([...repeated(items)].sort()).toEqual(["a", "c"]);
+});
+
+test("a comment on a page reads as what the user said of it", () => {
+  const text =
+    '<kamar-page-comment page="88c00ef6" version="1" spot="#total">\nThe user commented on version 1 of the page "Release \\"plan\\"", at #total:\nMake it green.\nAnd bigger.\n</kamar-page-comment>\nPublish its next version with publish_page.';
+  expect(pageCommentOf(text)).toEqual({ page: "88c00ef6", version: 1, spot: "#total", title: 'Release "plan"', text: "Make it green.\nAnd bigger." });
+  const all = '<kamar-page-comment page="p1" version="2">\nThe user commented on version 2 of the page "Plan", on all of it:\nGood.\n</kamar-page-comment>\n';
+  expect(pageCommentOf(all)).toMatchObject({ spot: "", version: 2, text: "Good." });
+  expect(pageCommentOf("Make it green.")).toBeNull();
 });
