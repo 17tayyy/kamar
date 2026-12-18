@@ -580,6 +580,10 @@ func TestThePullRequestLinksThePagesTheTaskPublished(t *testing.T) {
 }
 
 func TestATasksAgentGetsKamarsMCPForItsPages(t *testing.T) {
+	for _, k := range []string{"KAMAR_DATA", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "WONG_BRAIN"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("XDG_CONFIG_HOME", "/home/u/conf")
 	f := Factory{Data: t.TempDir(), Kamar: "/bin/kamar"}
 	path, err := f.writeMCP("ab12", Task{})
 	if err != nil || path == "" {
@@ -590,6 +594,7 @@ func TestATasksAgentGetsKamarsMCPForItsPages(t *testing.T) {
 		MCPServers map[string]struct {
 			Command string
 			Args    []string
+			Env     map[string]string
 		}
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
@@ -598,6 +603,10 @@ func TestATasksAgentGetsKamarsMCPForItsPages(t *testing.T) {
 	k := cfg.MCPServers[kamarMCP]
 	if k.Command != "/bin/kamar" || strings.Join(k.Args, " ") != "mcp --task ab12" {
 		t.Errorf("kamar's server = %+v", cfg)
+	}
+	// The agent starts it with its clean environment: these say which kamar it is.
+	if k.Env["KAMAR_DATA"] != f.Data || k.Env["XDG_CONFIG_HOME"] != "/home/u/conf" || k.Env["WONG_BRAIN"] != "" || len(k.Env) != 2 {
+		t.Errorf("kamar's server's environment = %v", k.Env)
 	}
 	allowed := mcpAllowed(nil, true)
 	if !slices.Contains(allowed, "mcp__kamar__publish_page") || !slices.Contains(allowed, "mcp__kamar__get_page_comments") || len(allowed) != 2 {

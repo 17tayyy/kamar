@@ -43,7 +43,8 @@ func (f Factory) writeMCP(id string, t Task) (string, error) {
 	if f.Kamar != "" {
 		// kamar's own, with the tools of the task's pages alone, for its agent to publish pages and read what the
 		// user says of them.
-		servers[kamarMCP] = map[string]any{"type": "stdio", "command": f.Kamar, "args": []string{"mcp", "--task", id}}
+		servers[kamarMCP] = map[string]any{"type": "stdio", "command": f.Kamar, "args": []string{"mcp", "--task", id},
+			"env": f.kamarEnv()}
 	}
 	for _, m := range t.MCP {
 		s, err := m.Resolved(t.Secrets)
@@ -81,6 +82,22 @@ func (f Factory) writeMCP(id string, t Task) (string, error) {
 		return "", err
 	}
 	return path, os.Rename(tmp.Name(), path)
+}
+
+// kamarEnv is what kamar's MCP server of a task's agent needs beyond the agent's clean environment to be this kamar:
+// its data folder and the folders it reads its configuration and its brain from, when this process names them, so
+// that it opens this kamar's store, or reaches this computer's server as kamar worker does, and not another.
+func (f Factory) kamarEnv() map[string]string {
+	env := map[string]string{}
+	for _, k := range []string{"KAMAR_DATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "WONG_BRAIN"} {
+		if v := os.Getenv(k); v != "" {
+			env[k] = v
+		}
+	}
+	if f.Data != "" {
+		env["KAMAR_DATA"] = f.Data
+	}
+	return env
 }
 
 // kamarMCP is the name of kamar's own MCP server among those of a task's agent.
