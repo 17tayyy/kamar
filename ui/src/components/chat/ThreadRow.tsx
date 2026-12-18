@@ -4,6 +4,7 @@ import {
   ChevronRight,
   FilePen,
   FileText,
+  GitFork,
   Globe,
   Hammer,
   LoaderCircle,
@@ -23,7 +24,29 @@ import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { forkChat } from "~/components/ChatMenu";
+import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/tooltip";
 import { CopyButton, Markdown } from "./Markdown";
+
+const shown = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100";
+
+// ForkButton starts a conversation that goes on from this one as it stood after the event seq.
+function ForkButton({ chat, seq, className }: { chat: string; seq: number; className?: string }) {
+  if (!seq) return null;
+  return (
+    <Hint label={t("chats.forkHere")}>
+      <Button aria-label={t("chats.forkHere")} className={className} data-fork={seq} onClick={() => forkChat(chat, seq)} size="icon-xs" variant="ghost-muted">
+        <GitFork />
+      </Button>
+    </Hint>
+  );
+}
+
+// lastSeq is the latest kept event of a turn.
+function lastSeq(items: Item[]): number {
+  return Math.max(0, ...items.map((i) => Number(i.key)).filter(Number.isFinite));
+}
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
 
@@ -178,7 +201,7 @@ function Piece({ item }: { item: Item | Work }) {
   }
 }
 
-function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: boolean }) {
+function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "turn" }>; waits: boolean }) {
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
   const idle = row.running && !waits && !(last && "live" in last) && !(last?.type === "tool" && last.open);
@@ -210,6 +233,7 @@ function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: bool
         <footer className="flex h-6 items-center gap-1 text-2xs text-muted-foreground tabular-nums">
           <span data-slot="cost">{facts.join(" · ")}</span>
           {said && <CopyButton className="opacity-0 focus-visible:opacity-100 group-hover/turn:opacity-100 pointer-coarse:opacity-100" text={said} />}
+          <ForkButton chat={chat} className={cn(shown, "group-hover/turn:opacity-100")} seq={lastSeq(row.items)} />
         </footer>
       )}
     </article>
@@ -251,6 +275,7 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
       )}
       {text && (
         <div className="flex max-w-[85%] items-end gap-1">
+          <ForkButton chat={chat} className={cn(shown, "mb-2 group-hover/said:opacity-100")} seq={Number(row.key.slice(1))} />
           <CopyButton className="mb-2 opacity-0 focus-visible:opacity-100 group-hover/said:opacity-100 pointer-coarse:opacity-100" text={text} />
           <div className="min-w-0 whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-sm leading-6">{text}</div>
         </div>
@@ -278,7 +303,7 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
 // as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
   function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
-    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn row={row} waits={waits} />;
+    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn chat={chat} row={row} waits={waits} />;
   },
   (a, b) => a.chat === b.chat && a.waits === b.waits && same(a.row, b.row),
 );

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Circle, CircleCheck, Download, ExternalLink, Pin, PinOff } from "lucide-react";
+import { Archive, ArchiveRestore, Circle, CircleCheck, Download, ExternalLink, GitFork, Pin, PinOff } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { download, fileName, toMarkdown } from "~/chat/export";
 import type { ChatEvent } from "~/chat/types";
@@ -9,7 +9,7 @@ import { isUnread, markSeen, markUnread, prune, readSeen, type Seen } from "~/da
 import { t } from "~/i18n";
 import { chatsSeenKey, chatsSinceKey, store, stored, useStored } from "~/lib/stored";
 import { navigate } from "~/router";
-import { toast } from "./Toast";
+import { dismiss, toast } from "./Toast";
 
 const keep = (seen: Seen) => store(chatsSeenKey, JSON.stringify(seen));
 
@@ -60,6 +60,20 @@ export function archiveChat(chat: Chat, archived: boolean) {
   });
 }
 
+// forkChat starts a conversation that goes on from this one as it stood after the event seq, or as it stands with 0,
+// and opens it.
+export async function forkChat(id: string, seq = 0) {
+  const said = toast(t("chats.forking"));
+  try {
+    const fork = await api<Chat>(`/chats/${encodeURIComponent(id)}/fork`, { seq });
+    dismiss(said);
+    navigate("/chat/" + encodeURIComponent(fork.id));
+  } catch (e) {
+    dismiss(said);
+    toast(t("chats.forkFailed", { why: (e as Error).message }), { kind: "error" });
+  }
+}
+
 function pinChat(chat: Chat) {
   const pinned = !chat.pinned;
   return act(() => api(`/chats/${encodeURIComponent(chat.id)}/pin`, { pinned }), {
@@ -88,6 +102,9 @@ export function ChatItems({ chat, unread, archived, close }: { chat: Chat; unrea
           {chat.pinned ? <PinOff size={13} /> : <Pin size={13} />} {chat.pinned ? t("chats.unpin") : t("chats.pin")}
         </button>
       )}
+      <button onClick={run(() => forkChat(chat.id))} role="menuitem">
+        <GitFork size={13} /> {t("chats.fork")}
+      </button>
       <button onClick={run(() => exportChat(chat))} role="menuitem">
         <Download size={13} /> {t("chats.export")}
       </button>

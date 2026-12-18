@@ -1581,9 +1581,85 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, s.chatOrZero(n.ID))
 }
 
+// forkChat starts a conversation that goes on from another one as it stood after the event seq, or as it stands when
+// seq is 0: on the same computer, with the same repository and model, and told what was said until then.
+func (s *Server) forkChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Seq int64 `json:"seq"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, err := s.Store.GetChat(r.PathValue("id"))
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	events, err := s.chatEvents(c.ID, 0, 100000)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	events = upTo(events, in.Seq)
+	if len(events) == 0 {
+		fail(w, http.StatusBadRequest, errors.New("the conversation has nothing to go on from up to there"))
+		return
+	}
+	where := c.Machine
+	if where == "" {
+		where = "server"
+	}
+	m, err := s.placeChat(where)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	n, err := s.Store.AddChat(store.ClaudeChat{Title: clip("Fork: "+c.Title, 200), Machine: m.Name, Device: m.Device, Repo: c.Repo, Model: c.Model,
+		Effort: c.Effort, Permission: c.Permission, Provider: c.Provider, Worktree: c.Worktree, Base: c.Base})
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.startChat(r.Context(), n); err != nil {
+		s.forgetChat(n)
+		chatFail(w, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	said := "This conversation is a fork of another one, from a point the user chose: what came after it is not here, " +
+		"and the files are as the repository has them now. Below is what was said and done until then, the oldest first. " +
+		"Read it, say in a line where it stands, and wait for the user.\n" + transcript(events)
+	if err := s.sayToChat(r.Context(), n.ID, said, nil); err != nil {
+		chatFail(w, err)
+		return
+	}
+	reply(w, http.StatusCreated, s.chatOrZero(n.ID))
+}
+
+// upTo is the events of a conversation until seq, all of them when seq is 0.
+func upTo(events []chat.Event, seq int64) []chat.Event {
+	if seq <= 0 {
+		return events
+	}
+	for i, e := range events {
+		if e.Seq > seq {
+			return events[:i]
+		}
+	}
+	return events
+}
+
 // summarize is what the conversation that goes on from c is told of it: what was said and done in it, the latest
 // part when it is long.
 func summarize(c store.ClaudeChat, events []chat.Event) string {
+	return fmt.Sprintf("This conversation goes on from another one, which ran on the computer %s and cannot go on there: "+
+		"that computer went off or is out of reach, and what it changed on its disk is not here. Below is what was said "+
+		"and done in it, the oldest first. Read it, say in a few lines where it stands, and wait for the user.\n%s", c.Machine, transcript(events))
+}
+
+// transcript is what was said and done in a conversation, in plain text, the latest part when it is long.
+func transcript(events []chat.Event) string {
 	var b strings.Builder
 	for _, e := range events {
 		if e.Parent != "" {
@@ -1605,13 +1681,11 @@ func summarize(c store.ClaudeChat, events []chat.Event) string {
 			}
 		}
 	}
-	transcript := b.String()
-	if r := []rune(transcript); len(r) > 20000 {
-		transcript = "…" + string(r[len(r)-20000:])
+	said := b.String()
+	if r := []rune(said); len(r) > 20000 {
+		said = "…" + string(r[len(r)-20000:])
 	}
-	return fmt.Sprintf("This conversation goes on from another one, which ran on the computer %s and cannot go on there: "+
-		"that computer went off or is out of reach, and what it changed on its disk is not here. Below is what was said "+
-		"and done in it, the oldest first. Read it, say in a few lines where it stands, and wait for the user.\n%s", c.Machine, transcript)
+	return said
 }
 
 // chatStream streams a conversation's events after the seq asked for, as they happen: each event as event, the

@@ -1068,3 +1068,46 @@ func TestTheCommandsAreThoseOfTheComputerAConversationRunsOn(t *testing.T) {
 		t.Error("the same commands said again count as a change")
 	}
 }
+
+func TestAForkGoesOnFromTheMessageChosen(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{"text":"Fix the login"}`)
+	k.waitChat(c.ID, "its first turn", turns(1))
+	k.do("POST", "/api/chats/"+c.ID+"/messages", `{"text":"Now the signup"}`)
+	k.waitChat(c.ID, "its second turn", turns(2))
+	var first chat.Event
+	for _, e := range k.chatEventsOf(c.ID) {
+		if e.Kind == chat.User && e.Text == "Fix the login" {
+			first = e
+		}
+	}
+	if first.Seq == 0 {
+		t.Fatal("no first message")
+	}
+	code, body := k.do("POST", "/api/chats/"+c.ID+"/fork", fmt.Sprintf(`{"seq":%d}`, first.Seq))
+	var n store.ClaudeChat
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &n) != nil || n.ID == c.ID || n.Machine != "" || !strings.HasPrefix(n.Title, "Fork: ") {
+		t.Fatalf("fork = %d %s", code, body)
+	}
+	k.waitChat(n.ID, "its first turn", turns(1))
+	stdin := chattest.Read(t, dir, "stdin")
+	_, told, _ := strings.Cut(stdin, "is a fork of another one")
+	if !strings.Contains(told, "User: Fix the login") || strings.Contains(told, "Now the signup") {
+		t.Errorf("the fork was not told only what came until the message chosen:\n%s", stdin)
+	}
+	if code, _ := k.do("POST", "/api/chats/nope/fork", `{}`); code != http.StatusNotFound {
+		t.Errorf("a fork of a conversation that is not there = %d", code)
+	}
+}
+
+func TestUpToCutsAfterTheEventChosen(t *testing.T) {
+	evs := []chat.Event{{Seq: 1}, {Seq: 2}, {Seq: 3}}
+	if got := upTo(evs, 2); len(got) != 2 {
+		t.Errorf("up to 2: %+v", got)
+	}
+	if got := upTo(evs, 0); len(got) != 3 {
+		t.Errorf("up to 0: %+v", got)
+	}
+}
