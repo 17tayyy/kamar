@@ -18,7 +18,8 @@ let asked: Asked | null = null;
 const watchers = new Set<() => void>();
 const emit = () => watchers.forEach((w) => w());
 
-// stopTask asks why before it stops a running task or takes a queued one out of the queue; the reason may stay empty.
+// stopTask asks why before it stops a running task, takes a queued one out of the queue or cancels one that waits for a
+// person; the reason may stay empty.
 export function stopTask(task: Stoppable) {
   stopTasks([task]);
 }
@@ -54,7 +55,8 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const running = many || task.state === "running";
-  const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : t("task.cancel");
+  const waits = !many && (task.state === "waiting" || task.state === "needs_human");
+  const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : waits ? t("task.cancelWaiting") : t("task.cancel");
   const title = many ? t("stop.titleMany", { n: tasks.length }) : running ? t("stop.title") : t("stop.titleQueued");
 
   function stop() {
@@ -65,7 +67,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
         tasks.map((x) => x.id),
         (x) => ({ ...x, state: x.state === "running" ? "stopping" : "cancelled" }),
       ),
-      says: many ? tn("select.stopping", tasks.length) : running ? t("toast.stopping") : t("toast.cancelled"),
+      says: many ? tn("select.stopping", tasks.length) : running ? t("toast.stopping") : waits ? t("toast.cancelledWaiting") : t("toast.cancelled"),
       sub: many ? undefined : task.task,
     });
   }
@@ -109,7 +111,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
           </span>
           <div className="ms-auto flex items-center gap-2">
             <Button variant="ghost-muted" onClick={close}>
-              {t("common.cancel")}
+              {waits ? t("stop.keep") : t("common.cancel")}
             </Button>
             <Button variant="destructive-outline" onClick={stop}>
               <Square size={12} /> {label}
