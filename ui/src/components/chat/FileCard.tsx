@@ -14,6 +14,9 @@ export const fileURL = (chat: string, file: string) => `/api/chats/${encodeURICo
 const isImage = (type: string) => /^image\/(png|jpeg|gif|webp)$/.test(type);
 // isPDF says the server serves the file as a PDF, as it does by its type or its name.
 const isPDF = (type: string, name: string) => type === "application/pdf" || /\.pdf$/i.test(name);
+// opens says the server shows the file beside the thread, as it does an image, a PDF, an HTML page or text; any other
+// only downloads.
+const opens = (type: string, name: string) => isImage(type) || isPDF(type, name) || type.startsWith("text/") || /\.html?$/i.test(name);
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
 const opening = "kamar:open-file";
@@ -27,7 +30,8 @@ export function useFileOpener(open: (s: FileSource) => void) {
   }, [open]);
 }
 
-// FileCard is a file the agent showed the user: an image shows in it, and any file opens beside the thread or downloads.
+// FileCard is a file the agent showed the user: an image shows in it, one the browser can show opens beside the thread,
+// and any downloads.
 export function FileCard({ card }: { card: Shown }) {
   const chat = useContext(CardChat);
   if (!chat) return null;
@@ -46,10 +50,12 @@ export function FileCard({ card }: { card: Shown }) {
           {card.title || card.name}
           <span className="text-muted-foreground text-xs"> · {sizeText(card.size)}</span>
         </span>
-        <Button onClick={open} size="sm" variant="outline">
-          <PanelRight />
-          {t("file.open")}
-        </Button>
+        {opens(card.mime, card.name) && (
+          <Button onClick={open} size="sm" variant="outline">
+            <PanelRight />
+            {t("file.open")}
+          </Button>
+        )}
         <Button aria-label={t("file.download")} render={<a download={card.name} href={url} />} size="icon-sm" variant="ghost-muted">
           <Download />
         </Button>

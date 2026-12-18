@@ -254,7 +254,13 @@ test("the agent's steps show under its last message as they advance, and a butto
     state({ state: "idle" }),
   );
   expect(box.querySelector('[data-slot="next-step"]')?.textContent).toContain("Open a pull request?");
+  // A message that did not go says so in the box, and the button can be pressed again.
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (init?.method === "POST" ? Promise.resolve(Response.json({ error: "no room" }, { status: 409 })) : kamar(url, init)));
   await click("Open it");
+  expect(box.querySelector('[data-slot="next-step"] [role="alert"]')?.textContent).toContain(t("chat.notSent", { why: "no room" }));
+  vi.stubGlobal("fetch", kamar);
+  await click("Open it");
+  expect(box.querySelector('[data-slot="next-step"] [role="alert"]')).toBeNull();
   expect(told).toEqual([{ url: "/api/chats/listed/messages", body: { text: "Open it", files: [] } }]);
   await say(event({ kind: "user", text: "Open it" }));
   expect(box.querySelector('[data-slot="next-step"]')).toBeNull();
@@ -333,6 +339,16 @@ test("a file the agent showed is a card that opens beside the thread or download
   const frame = box.querySelector('[data-slot="chat-file"] iframe');
   expect(frame?.getAttribute("src")).toBe("/api/chats/listed/files/cd34-plan.pdf?inline=1");
   expect(frame?.hasAttribute("sandbox")).toBe(false);
+
+  // One the browser cannot show only downloads.
+  const zip = { file: "ef56-build.zip", name: "build.zip", type: "application/zip", size: 9000 };
+  await say(
+    event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f3", input: { path: "/w/build.zip" } }),
+    event({ kind: "tool_result", tool_id: "f3", text: JSON.stringify(zip) }),
+  );
+  const zipCard = [...box.querySelectorAll('[data-card="file"]')].find((c) => c.textContent?.includes("build.zip"))!;
+  expect([...zipCard.querySelectorAll("button")].some((b) => b.textContent === t("file.open"))).toBe(false);
+  expect(zipCard.querySelector("a[download]")?.getAttribute("href")).toBe("/api/chats/listed/files/ef56-build.zip");
 });
 
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {

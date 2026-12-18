@@ -38,10 +38,15 @@ export function Steps({ steps }: { steps: Step[] }) {
 // NextStepBox is the next step the agent proposed at the foot of the thread: a button sends its text as the user's message.
 export function NextStepBox({ step, onSend }: { step: NextStep; onSend?: (text: string) => Promise<void> }) {
   const [sending, setSending] = useState("");
+  const [failed, setFailed] = useState("");
   const press = (text: string) => {
     if (!onSend || sending) return;
     setSending(text);
-    onSend(text).catch(() => setSending(""));
+    setFailed("");
+    onSend(text).catch((e: Error) => {
+      setSending("");
+      setFailed(e.message);
+    });
   };
   return (
     <section aria-label={t("turn.next")} className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3 text-sm" data-slot="next-step">
@@ -57,6 +62,11 @@ export function NextStepBox({ step, onSend }: { step: NextStep; onSend?: (text: 
             </Button>
           ))}
         </div>
+      )}
+      {failed && (
+        <p className="text-destructive text-xs" role="alert">
+          {failed}
+        </p>
       )}
     </section>
   );
