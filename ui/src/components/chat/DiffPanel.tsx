@@ -8,6 +8,9 @@ import { useData } from "~/data/api";
 import { t, tn } from "~/i18n";
 import { useTheme } from "~/theme";
 
+// matchKamar has the diff take the background and the monospace font of the page around it.
+const matchKamar = ":host, * { --diffs-light-bg: var(--background) !important; --diffs-dark-bg: var(--background) !important; --diffs-font-family: var(--font-mono) !important; }";
+
 type Commenting = { path: string; line: number; side: "additions" | "deletions" };
 
 // DiffPanel is the right panel of a conversation: the diffs of what a turn, the whole conversation, a task or a pull
@@ -101,8 +104,7 @@ function Tab({ on, disabled, onClick, text }: { on: boolean; disabled?: boolean;
 function FileDiffView({ file, onComment }: { file: FileChange; onComment?: (text: string) => Promise<void> }) {
   const [open, setOpen] = useState(true);
   const [commenting, setCommenting] = useState<Commenting | null>(null);
-  const theme = useTheme();
-  const themeType = theme === "system" ? (document.documentElement.dataset.theme === "dark" ? "dark" : "light") : theme;
+  const themeType = useTheme();
   const annotations: DiffLineAnnotation<Commenting>[] = commenting ? [{ side: commenting.side, lineNumber: commenting.line, metadata: commenting }] : [];
   const selected: SelectedLineRange | null = commenting ? { start: commenting.line, end: commenting.line, side: commenting.side } : null;
   return (
@@ -129,6 +131,7 @@ function FileDiffView({ file, onComment }: { file: FileChange; onComment?: (text
               overflow: "wrap",
               theme: { dark: "github-dark", light: "github-light" },
               themeType,
+              unsafeCSS: matchKamar,
             }}
             patch={fullPatch(file)}
             renderAnnotation={(a) =>
