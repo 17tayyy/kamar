@@ -2,9 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
+
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // noticeTag opens what kamar tells a conversation of a task it follows, which the apps show as a notice of kamar's
@@ -66,4 +70,64 @@ func (s *Server) wakeChats(ctx context.Context, h happening) {
 			log.Printf("notifications: telling conversation %s of task %s: %v", id, h.Task, err)
 		}
 	}
+}
+
+// chatFollows are the tasks a conversation follows, by its agent's session, which hears of each as it ends, waits or
+// stops.
+func (s *Server) chatFollows(w http.ResponseWriter, r *http.Request) {
+	c, err := s.Store.GetChat(r.PathValue("id"))
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	tasks := []string{}
+	if c.Session != "" {
+		follows, err := s.Store.Follows(c.Session)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		for _, f := range follows {
+			if f.Kind == store.FollowTask {
+				tasks = append(tasks, f.Target)
+			}
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+// followFromChat has a conversation follow a task, or stop, as the user picks on its card: kamar tells it of the task
+// from then on, as it does of those its agent queued.
+func (s *Server) followFromChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Task   string `json:"task"`
+		Follow bool   `json:"follow"`
+	}
+	if err := read(r, &in); err != nil || in.Task == "" {
+		fail(w, http.StatusBadRequest, errors.Join(err, errors.New("task is required")))
+		return
+	}
+	c, err := s.Store.GetChat(r.PathValue("id"))
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	if c.Session == "" {
+		fail(w, http.StatusConflict, errors.New("this conversation has not started yet"))
+		return
+	}
+	if _, err := s.Store.Get(in.Task); err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	if in.Follow {
+		err = s.Store.Follow(c.Session, store.FollowTask, in.Task)
+	} else {
+		_, err = s.Store.Unfollow(c.Session, store.FollowTask, in.Task)
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.chatFollows(w, r)
 }

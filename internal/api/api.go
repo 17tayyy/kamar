@@ -336,6 +336,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats/{id}/model", s.modelChat)
 	paired("POST /api/chats/{id}/pin", s.pinChat)
 	paired("POST /api/chats/{id}/archive", s.archiveChat)
+	paired("GET /api/chats/{id}/follows", s.chatFollows)
+	paired("POST /api/chats/{id}/follow", s.followFromChat)
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)

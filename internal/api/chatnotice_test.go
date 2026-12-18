@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -52,5 +53,41 @@ func TestTheBridgeOfAConversationGetsItsInstructions(t *testing.T) {
 	}
 	if _, out := k.do("POST", "/api/mcp", init); !strings.Contains(out, "start kamar watch with the Monitor tool") {
 		t.Errorf("a session of Claude Code is no longer told to watch: %s", out)
+	}
+}
+
+func TestAConversationFollowsATaskFromItsCard(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.slow(dir)
+	task, err := k.s.Store.Add(store.Task{Source: "app", Text: "Fix the login"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.SetChatSession(c.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/follow", `{"task":"`+task.ID+`","follow":true}`); code != http.StatusConflict {
+		t.Errorf("following before the conversation has a session = %d %s", code, out)
+	}
+	if err := k.s.Store.SetChatSession(c.ID, "sess-card", ""); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/follow", `{"task":"`+task.ID+`","follow":true}`); code != http.StatusOK || !strings.Contains(out, task.ID) {
+		t.Fatalf("following = %d %s", code, out)
+	}
+	k.s.wakeChats(context.Background(), happening{Kind: hDone, Task: task.ID, Repo: "app", Subject: "Fix the login"})
+	if q := k.viewOf(c.ID).queued(); !strings.Contains(q, `<kamar-notice task="`+task.ID+`"`) {
+		t.Errorf("the conversation that follows the task from its card heard %q", q)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/follow", `{"task":"`+task.ID+`","follow":false}`); code != http.StatusOK || strings.Contains(out, task.ID) {
+		t.Errorf("unfollowing = %d %s", code, out)
+	}
+	if code, out := k.do("GET", "/api/chats/"+c.ID+"/follows", ""); code != http.StatusOK || out != `{"tasks":[]}`+"\n" && out != `{"tasks":[]}` {
+		t.Errorf("what it follows after = %d %q", code, out)
+	}
+	if code, _ := k.do("POST", "/api/chats/"+c.ID+"/follow", `{"task":"nope","follow":true}`); code != http.StatusNotFound {
+		t.Errorf("following a task kamar does not have = %d", code)
 	}
 }
