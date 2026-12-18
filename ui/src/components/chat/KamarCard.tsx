@@ -1,0 +1,138 @@
+import { ExternalLink, Hand, PanelRight } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { viewPath, visualDoc, type Card } from "~/chat/cards";
+import { useData } from "~/data/api";
+import type { PullQuestions, PullView, TaskState, TaskView } from "~/data/work";
+import { GoOn } from "~/components/work/GoOn";
+import { PullDecisions } from "~/components/work/PullDecision";
+import { PullIcon, StatusIcon, stateName } from "~/components/work/Status";
+import { Button } from "~/components/ui/button";
+import { t } from "~/i18n";
+import { link, navigate } from "~/router";
+import { pullPath } from "~/work/review";
+
+const box = "flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-sm";
+const ended = new Set<TaskState>(["waiting", "done", "not_done", "needs_human", "failed"]);
+
+// KamarCard is a call to one of kamar's tools as a card: what it is about, kept up to date, with what the user can do.
+// live says the call happens now, so a view it opens opens.
+export function KamarCard({ card, live }: { card: Card; live?: boolean }) {
+  switch (card.type) {
+    case "task":
+      return <TaskCard id={card.id} />;
+    case "pull":
+      return <PullCard pull={card.pull} />;
+    case "waiting":
+      return <WaitingCard tasks={card.tasks} />;
+    case "view":
+      return <ViewCard card={card} live={live} />;
+    case "visual":
+      return <Visual html={card.html} title={card.title} />;
+  }
+}
+
+function Open({ to }: { to: string }) {
+  return (
+    <Button render={<a {...link(to)} />} size="sm" variant="outline">
+      <ExternalLink />
+      {t("card.open")}
+    </Button>
+  );
+}
+
+function TaskCard({ id }: { id: string }) {
+  const { data: task, error } = useData<TaskView>("/tasks/" + encodeURIComponent(id));
+  if (!task) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id })}</p> : <div className={box} data-card="task" aria-busy="true" />;
+  return (
+    <div className={box} data-card="task" data-state={task.state}>
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="mt-0.5">
+          <StatusIcon state={task.state} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 font-medium">{task.task}</p>
+          <p className="text-muted-foreground text-xs">
+            {stateName(task.state)} · {task.repo} · {task.id}
+          </p>
+        </div>
+        <Open to={"/tasks/" + encodeURIComponent(task.id)} />
+      </div>
+      {task.state === "waiting" && task.question && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{task.question}</p>}
+      {ended.has(task.state) && <GoOn task={task} />}
+    </div>
+  );
+}
+
+function PullCard({ pull }: { pull: string }) {
+  const here = pullPath(pull);
+  const { data: p, error } = useData<PullView>(here);
+  const { data: decided } = useData<PullQuestions>(p ? here + "/decisions" : null);
+  if (!p) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id: pull })}</p> : <div className={box} data-card="pull" aria-busy="true" />;
+  return (
+    <div className={box} data-card="pull" data-state={p.state}>
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="mt-0.5">
+          <PullIcon state={p.state} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 font-medium">{p.title}</p>
+          <p className="text-muted-foreground text-xs">
+            {p.pull} · +{p.additions} −{p.deletions}
+          </p>
+        </div>
+        <Open to={here} />
+      </div>
+      {p.brief?.summary && <p className="text-muted-foreground text-xs leading-5">{p.brief.summary}</p>}
+      {decided && decided.questions.length > 0 && <PullDecisions pq={decided} />}
+    </div>
+  );
+}
+
+function WaitingCard({ tasks }: { tasks: { id: string; state: string; repo: string; task: string }[] }) {
+  return (
+    <div className={box} data-card="waiting">
+      <p className="flex items-center gap-2 font-medium">
+        <Hand className="size-4 text-muted-foreground" />
+        {tasks.length ? t("card.waiting", { n: tasks.length }) : t("card.nothingWaits")}
+      </p>
+      {tasks.map((w) => (
+        <a className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60" key={w.id} {...link("/tasks/" + encodeURIComponent(w.id))}>
+          <StatusIcon state={w.state as TaskState} />
+          <span className="min-w-0 flex-1 truncate">{w.task}</span>
+          <span className="shrink-0 text-muted-foreground text-xs">{w.repo}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function ViewCard({ card, live }: { card: Extract<Card, { type: "view" }>; live?: boolean }) {
+  const to = viewPath(card.view, card.id);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!live || opened.current || card.place !== "main") return;
+    opened.current = true;
+    navigate(to);
+  }, [live, card.place, to]);
+  if (card.place === "panel" && card.view === "task") return <TaskCard id={card.id} />;
+  if (card.place === "panel" && card.view === "pull") return <PullCard pull={card.id} />;
+  return (
+    <div className={box} data-card="view">
+      <div className="flex items-center gap-2">
+        <PanelRight className="size-4 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{card.title || t("card.view", { what: card.id })}</span>
+        <Open to={to} />
+      </div>
+    </div>
+  );
+}
+
+// Visual is HTML Claude drew, in a frame of its own that runs no script and reaches nothing of the app.
+function Visual({ html, title }: { html: string; title?: string }) {
+  return (
+    <figure className="flex flex-col gap-1.5" data-card="visual">
+      {title && <figcaption className="text-muted-foreground text-xs">{title}</figcaption>}
+      <iframe className="h-80 w-full rounded-xl border bg-white" referrerPolicy="no-referrer" sandbox="" srcDoc={visualDoc(html)} title={title || t("card.visual")} />
+    </figure>
+  );
+}

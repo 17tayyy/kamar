@@ -1,3 +1,4 @@
+import { cardOf } from "./cards";
 import type { ChatEvent, ChatFile, Draft } from "./types";
 
 // Ask is a permission or the questions Claude waits on the user for.
@@ -284,8 +285,8 @@ export function folded(items: Item[], running: boolean, most = 3): (Item | Work)
     run = [];
   };
   for (const item of items) {
-    // What the user answered stays in sight too.
-    if (item.type === "thinking" || (item.type === "tool" && item.tool !== askTool)) run.push(item);
+    // What the user answered stays in sight too, and so do the cards of kamar's tools.
+    if (item.type === "thinking" || (item.type === "tool" && item.tool !== askTool && !cardOf(item.tool, item.input, item.result, item.failed))) run.push(item);
     else {
       flush();
       out.push(item);

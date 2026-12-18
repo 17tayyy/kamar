@@ -23,6 +23,8 @@ import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
+import { cardOf } from "~/chat/cards";
+import { KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
@@ -79,8 +81,10 @@ function Fold({
 
 const output = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-card px-3 py-2 font-mono text-2xs leading-4.5";
 
-function Tool({ item }: { item: Extract<Item, { type: "tool" }> }) {
+function Tool({ item, live }: { item: Extract<Item, { type: "tool" }>; live?: boolean }) {
   if (item.tool === askTool) return <Questions item={item} />;
+  const card = cardOf(item.tool, item.input, item.result, item.failed);
+  if (card) return <KamarCard card={card} live={live} />;
   const denied = item.answered?.decision === "deny";
   const changes = item.kind === "edit" ? changesOf(item.input) : [];
   const command = item.kind === "execute" && typeof item.input.command === "string" ? item.input.command : "";
@@ -148,7 +152,7 @@ function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {
   );
 }
 
-function Piece({ item }: { item: Item | Work }) {
+function Piece({ item, live }: { item: Item | Work; live?: boolean }) {
   switch (item.type) {
     case "text":
       return <Markdown className="my-2" live={item.live} text={item.text} />;
@@ -164,7 +168,7 @@ function Piece({ item }: { item: Item | Work }) {
         </Fold>
       );
     case "tool":
-      return <Tool item={item} />;
+      return <Tool item={item} live={live} />;
     case "notice":
       return <Notice item={item} />;
     case "work":
@@ -190,7 +194,7 @@ function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: bool
   return (
     <article aria-label="Claude" className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
       {folded(row.items, row.running).map((i) => (
-        <Piece item={i} key={i.key} />
+        <Piece item={i} key={i.key} live={row.running} />
       ))}
       {idle && (
         <p className="flex items-center gap-2 py-1 text-muted-foreground text-xs" role="status">

@@ -1,0 +1,41 @@
+import { expect, test } from "vitest";
+import { cardOf, kamarTool, viewPath, visualDoc } from "./cards";
+
+test("kamarTool names kamar's own tools, by any server name they come with", () => {
+  expect(kamarTool("mcp__kamar__get_task")).toBe("get_task");
+  expect(kamarTool("mcp__plugin_kamar_kamar__status")).toBe("status");
+  expect(kamarTool("mcp__github__get_pull")).toBe("");
+  expect(kamarTool("Bash")).toBe("");
+});
+
+test("a task's tools show the task, by the id they return or were given", () => {
+  expect(cardOf("mcp__kamar__add_task", { repo: "r", task: "x" }, JSON.stringify({ id: "ab12cd34", state: "queued" }))).toEqual({ type: "task", id: "ab12cd34" });
+  expect(cardOf("mcp__kamar__get_task", { id: "ab12cd34" }, "not json")).toEqual({ type: "task", id: "ab12cd34" });
+  expect(cardOf("mcp__kamar__get_task", { id: "ab12cd34" }, undefined)).toBeNull();
+  expect(cardOf("mcp__kamar__get_task", { id: "ab12cd34" }, "no such task", true)).toBeNull();
+});
+
+test("a pull request's tools show it, and status what waits for the user", () => {
+  expect(cardOf("mcp__kamar__get_pull", { repo: "o/r", number: 7 }, "{}")).toEqual({ type: "pull", pull: "o/r#7" });
+  expect(cardOf("mcp__kamar__get_pull", { number: 7 }, JSON.stringify({ pull: "o/r#7" }))).toEqual({ type: "pull", pull: "o/r#7" });
+  const waiting = [{ id: "a", state: "waiting", repo: "o/r", task: "Fix it" }];
+  expect(cardOf("mcp__kamar__status", {}, JSON.stringify({ waiting_for_user: waiting, running: [] }))).toEqual({ type: "waiting", tasks: waiting });
+  expect(cardOf("mcp__kamar__list_repos", {}, "[]")).toBeNull();
+});
+
+test("show opens a view or draws a visual, as soon as it is called", () => {
+  expect(cardOf("mcp__kamar__show", { view: "pull", id: "o/r#7", place: "main" })).toEqual({ type: "view", view: "pull", id: "o/r#7", place: "main", title: undefined });
+  expect(cardOf("mcp__kamar__show", { view: "section", id: "pulls" })).toMatchObject({ place: "panel" });
+  expect(cardOf("mcp__kamar__show", { html: "<b>hi</b>", title: "Plan" })).toEqual({ type: "visual", html: "<b>hi</b>", title: "Plan" });
+  expect(viewPath("pull", "o/r#7")).toBe("/pulls/o/r/7");
+  expect(viewPath("diff", "ab")).toBe("/tasks/ab#changes");
+  expect(viewPath("section", "guards")).toBe("/guards");
+  expect(viewPath("section", "now")).toBe("/");
+});
+
+test("a visual loads nothing from outside", () => {
+  for (const html of ["<b>hi</b>", "<html><head><title>x</title></head><body>x</body></html>", "<html><body>x</body></html>"]) {
+    expect(visualDoc(html)).toContain("Content-Security-Policy");
+    expect(visualDoc(html)).toContain("default-src 'none'");
+  }
+});
