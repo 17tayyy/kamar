@@ -2058,7 +2058,7 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 	case store.Done:
 		// A done task goes on with the user's review until its pull request is merged or closed.
 		if prState == "merged" || prState == "closed" {
-			return fmt.Errorf("task %s is done and its pull request is %s: more work on it is a new task", t.ID, prState)
+			return newTask(fmt.Errorf("task %s is done and its pull request is %s: more work on it is a new task", t.ID, prState))
 		}
 	default:
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
@@ -2068,12 +2068,12 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// The user moved it: a new agent goes on there, from what it published.
 		return nil
 	case r.Lost != "":
-		return fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost)
+		return newTask(fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost))
 	case t.Plan && len(r.Rounds) == 0 && !r.Plan.Ready():
 		// Its planner makes the task again with what the user says.
 		return nil
 	case r.Worktree.Dir == "":
-		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID)
+		return newTask(fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID))
 	case r.NeedsHuman && agent.Said(r.Why):
 		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
 		// worktree, or goes on in the session a round before left.
@@ -2082,10 +2082,20 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// Its new agent goes on in its session, or starts again when it left none.
 		return nil
 	case r.Session() == "":
-		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
+		return newTask(fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID))
 	}
 	return nil
 }
+
+// ErrNewTask is what canGoOn says when no waiting lets the task go on, as when its worktree is gone: more work on it
+// is a new task.
+var ErrNewTask = errors.New("more work on the task is a new task")
+
+type newTaskError struct{ error }
+
+func (e newTaskError) Unwrap() []error { return []error{e.error, ErrNewTask} }
+
+func newTask(err error) error { return newTaskError{err} }
 
 type proposalView struct {
 	ID           string       `json:"id"`
@@ -2534,10 +2544,12 @@ type pullDecisionView struct {
 	Proposal    string       `json:"proposal,omitempty"`
 	Draft       string       `json:"draft_comment,omitempty"`
 	ByKamar     bool         `json:"by_kamar,omitempty"`
+	// Stuck is why kamar could not have the task change it alone: changing it takes a new task.
+	Stuck string `json:"kamar_could_not_change_it,omitempty"`
 }
 
 func pullDecisionOf(q watch.Question) pullDecisionView {
-	v := pullDecisionView{ID: q.ID, What: q.Decision.What, Instead: q.Decision.Instead, Kind: q.Decision.Kind,
+	v := pullDecisionView{ID: q.ID, What: q.Decision.What, Instead: q.Decision.Instead, Kind: q.Decision.Kind, Stuck: q.Stuck,
 		Question: q.Ask.Question, Recommended: q.Ask.Recommended, Open: q.Open(), Options: []optionView{}}
 	for i, o := range q.Ask.Options {
 		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})

@@ -627,6 +627,8 @@ export interface PullQuestion {
   cites?: { path: string; name: string; description: string; applies_to?: string[] };
   against?: boolean;
   answer?: PullAnswer;
+  // stuck is why kamar could not have the task change it alone, when no waiting fixes it: changing it takes a new task.
+  stuck?: string;
 }
 
 export interface PullQuestions {

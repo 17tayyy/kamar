@@ -150,7 +150,7 @@ type Server struct {
 	tidies map[string]tidies
 	drafts drafts
 	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
-	// so that trying it again on each pass says it once.
+	// so that trying it again on each pass says it once, and its questions say why when no waiting fixes it.
 	untold sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter

@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -44,10 +45,23 @@ func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[stri
 	if qs := watch.Questions(b, kinds, s.decisionNotes(ctx, p.Repo), answers, p.TaskID != ""); qs != nil {
 		out.Questions = qs
 	}
+	if u, ok := s.untold.Load(out.Pull); ok && u.(untold).lasting {
+		for i, q := range out.Questions {
+			if q.Answer == nil && q.Ask.Recommended == watch.OptionChange {
+				out.Questions[i].Stuck = u.(untold).why
+			}
+		}
+	}
 	for _, a := range answers {
 		out.Updated = later(out.Updated, a.At)
 	}
 	return out
+}
+
+// untold is why kamar could not have a pull request's task change what it decided alone, and whether no waiting fixes it.
+type untold struct {
+	why     string
+	lasting bool
 }
 
 func later(a, b time.Time) time.Time {
@@ -279,9 +293,11 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 	args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
 	key := fmt.Sprintf("%s#%d", p.Repo, number)
 	if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
-		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI.
-		if last, _ := s.untold.Swap(key, err.Error()); last != err.Error() {
-			log.Printf("deciding alone on %s: the task cannot change it yet: %v", key, err)
+		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI; when no
+		// waiting fixes it, their questions say why.
+		now := untold{why: err.Error(), lasting: errors.Is(err, mcp.ErrNewTask)}
+		if last, _ := s.untold.Swap(key, now); last != now {
+			log.Printf("deciding alone on %s: the task cannot change it: %v", key, err)
 		}
 		return
 	}

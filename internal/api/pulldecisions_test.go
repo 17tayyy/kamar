@@ -738,8 +738,8 @@ func TestKamarTriesAgainTheChangesItsTaskCouldNotTake(t *testing.T) {
 	for _, q := range pq.Questions {
 		switch q.Decision.Kind {
 		case "product":
-			if q.Answer != nil {
-				t.Errorf("the change its task could not take was answered %+v", q.Answer)
+			if q.Answer != nil || q.Stuck != "" {
+				t.Errorf("the change its task could not take yet was answered %+v, stuck %q", q.Answer, q.Stuck)
 			}
 		case "design":
 			if q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerKeep {
@@ -763,5 +763,35 @@ func TestKamarTriesAgainTheChangesItsTaskCouldNotTake(t *testing.T) {
 	}
 	if got, _ := k.s.Store.Get(task.ID); got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") {
 		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+}
+
+func TestADecisionWhoseTaskCannotGoOnSaysWhyKamarDidNotChangeIt(t *testing.T) {
+	k, _ := decisionsKit(t)
+	// It ended before it had a worktree: no waiting lets it go on.
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Failed, json.RawMessage(`{}`), "it failed")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		switch q.Decision.Kind {
+		case "product":
+			if q.Answer != nil || !strings.Contains(q.Stuck, "a new task is the way") {
+				t.Errorf("the change its task cannot take was answered %+v, stuck %q", q.Answer, q.Stuck)
+			}
+		case "design":
+			if q.Answer == nil || !q.Answer.ByKamar || q.Stuck != "" {
+				t.Errorf("the decision to leave was answered %+v, stuck %q", q.Answer, q.Stuck)
+			}
+		}
+	}
+	k.s.Tools.PullQuestions = k.s.PullQuestions
+	if text, failed := k.mcpCall("get_pull", `{"repo":"acme/web","number":4}`); failed || !strings.Contains(text, `"kamar_could_not_change_it":"task `+task.ID) {
+		t.Errorf("get_pull = %s", text)
 	}
 }
