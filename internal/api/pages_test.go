@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -57,8 +59,10 @@ func TestAPageIsServedApartFromKamarAndItsCommentsReachItsTask(t *testing.T) {
 			t.Errorf("%q = %d %v", file, res.StatusCode, res.Header)
 		}
 	}
-	for _, bad := range []string{"/p/" + p.ID + "/1/" + strings.Repeat("0", 32) + "/", "/p/" + p.ID + "/2/" + frame[len(frame)-33:],
-		frame + "../../../api/me", frame + "nope.html"} {
+	seal := strings.Split(frame, "/")[4]
+	expired := fmt.Sprintf("/p/%s/1/%s/", p.ID, k.s.pageSeal(p.ID, 1, time.Now().Add(-time.Minute)))
+	for _, bad := range []string{"/p/" + p.ID + "/1/" + strings.Repeat("0", 32) + "/", "/p/" + p.ID + "/2/" + seal + "/",
+		frame + "../../../api/me", frame + "nope.html", expired} {
 		if code, _ := k.do("GET", bad, ""); code == http.StatusOK {
 			t.Errorf("%s was served", bad)
 		}

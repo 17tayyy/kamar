@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
@@ -12,6 +13,7 @@ import (
 	pathpkg "path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -32,17 +34,33 @@ func (s *Server) pageKey() []byte {
 	return s.pageSecret
 }
 
-// pageSeal is the part of the address of a version of a page that says kamar gave it to someone signed in.
-func (s *Server) pageSeal(id string, version int) string {
+// pageLife is how long the address of a page's version the app gets serves it: the app asks for it anew, and one that
+// ends up in a history or a log stops serving it.
+const pageLife = 6 * time.Hour
+
+// pageSeal is the part of the address of a version of a page that says kamar gave it to someone signed in, until then.
+func (s *Server) pageSeal(id string, version int, until time.Time) string {
 	m := hmac.New(sha256.New, s.pageKey())
-	fmt.Fprintf(m, "%s/%d", id, version)
-	return hex.EncodeToString(m.Sum(nil))[:32]
+	fmt.Fprintf(m, "%s/%d/%d", id, version, until.Unix())
+	return strconv.FormatInt(until.Unix(), 36) + "-" + hex.EncodeToString(m.Sum(nil))[:32]
 }
 
-// pageFrame is where a version of a page is served, outside /api/ and with no session: the frame of the app opens
-// it, and the page's own relative paths stay within it.
+// sealed says whether a seal is one pageSeal made for a version of a page and still serves it.
+func (s *Server) sealed(id string, version int, seal string) bool {
+	when, _, ok := strings.Cut(seal, "-")
+	unix, err := strconv.ParseInt(when, 36, 64)
+	if !ok || err != nil || time.Now().Unix() > unix {
+		return false
+	}
+	return hmac.Equal([]byte(seal), []byte(s.pageSeal(id, version, time.Unix(unix, 0))))
+}
+
+// pageFrame is where a version of a page is served, outside /api/ and with no session, until a while from now: the
+// frame of the app opens it, and the page's own relative paths stay within it. The hour it starts from keeps the
+// address the same while the app reads the page again.
 func (s *Server) pageFrame(id string, version int) string {
-	return fmt.Sprintf("/p/%s/%d/%s/", id, version, s.pageSeal(id, version))
+	until := time.Now().Truncate(time.Hour).Add(pageLife)
+	return fmt.Sprintf("/p/%s/%d/%s/", id, version, s.pageSeal(id, version, until))
 }
 
 type pageVersion struct {
@@ -107,7 +125,10 @@ func (s *Server) commentPage(w http.ResponseWriter, r *http.Request) {
 			told = err.Error()
 		}
 	case p.Task != "":
-		if _, err := s.Store.SayToTask(p.Task, pageCommentMessage(p, c)); err != nil {
+		// The task hears it as what the user tells it with answer_task: while it runs, its agent reads it; otherwise
+		// it goes on with it, when it can.
+		args, _ := json.Marshal(map[string]string{"id": p.Task, "answer": pageCommentMessage(p, c)})
+		if _, err := s.Tools.Call(asUser(r), "answer_task", args); err != nil {
 			told = err.Error()
 		}
 	}
@@ -139,7 +160,7 @@ func pageCommentMessage(p store.Page, c store.PageComment) string {
 func (s *Server) pageFile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	version, err := strconv.Atoi(r.PathValue("version"))
-	if err != nil || !hmac.Equal([]byte(r.PathValue("seal")), []byte(s.pageSeal(id, version))) {
+	if err != nil || !s.sealed(id, version, r.PathValue("seal")) {
 		http.NotFound(w, r)
 		return
 	}
