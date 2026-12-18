@@ -342,7 +342,7 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			kept, rejected = d.Instead, d.What
 		}
 		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Subject: d.What, Kept: kept, Rejected: rejected,
-			Changed: a.Choice == store.AnswerChange, Why: note, Files: d.Files, Cites: q.Cites, Against: q.Against})
+			Changed: a.Choice == store.AnswerChange, Why: note, Files: d.Files, Cites: q.Cites, Against: q.Against, ByKamar: byKamar})
 		if err != nil {
 			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
 		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {

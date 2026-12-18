@@ -499,7 +499,8 @@ func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testi
 			if q.Answer.Choice != store.AnswerKeep || q.Answer.Task != "" {
 				t.Errorf("the decision to leave was answered %+v", q.Answer)
 			}
-			if p, _ := k.s.Store.GetProposal(q.Answer.Proposal); len(p.Items) != 1 || !strings.Contains(p.Items[0].Note, "The greeting goes on its own line.") {
+			if p, _ := k.s.Store.GetProposal(q.Answer.Proposal); len(p.Items) != 1 || !strings.Contains(p.Items[0].Note, "The greeting goes on its own line.") ||
+				!strings.Contains(p.Items[0].Note, "kamar decided it alone with the recommended option") || !strings.Contains(p.Why, "kamar decided alone") {
 				t.Errorf("the note it proposes = %+v", p)
 			}
 		}
