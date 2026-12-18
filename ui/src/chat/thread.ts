@@ -53,7 +53,16 @@ export type Row =
       cost?: number;
       tokens?: number;
       seconds?: number;
+      // changed are the files the turn changed in the conversation's worktree, by the seq of its files_changed event.
+      changed?: Changed;
     };
+
+export interface Changed {
+  seq: number;
+  files: { path: string; additions: number; deletions: number }[];
+  more: number;
+  unread: boolean;
+}
 
 export interface Thread {
   rows: Row[];
@@ -163,6 +172,14 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
         t.tokens = (e.tokens?.input || 0) + (e.tokens?.output || 0) + (e.tokens?.cache_write || 0) + (e.tokens?.cache_read || 0);
         break;
       }
+      case "files_changed":
+        open(e).changed = {
+          seq: e.seq || 0,
+          files: (e.changes?.files || []).map((f) => ({ path: f.path, additions: f.additions || 0, deletions: f.deletions || 0 })),
+          more: e.changes?.more || 0,
+          unread: !!e.changes?.unread,
+        };
+        break;
       case "notice":
         open(e).items.push({ type: "notice", key, code: e.code || "", text: e.text || "", branch: e.worktree?.branch });
         break;
