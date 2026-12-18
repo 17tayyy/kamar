@@ -139,7 +139,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
-  const togglePanel = () => setPanel(panel ? null : turns.length ? { kind: "turn", chat: id, seq: 0 } : { kind: "chat", chat: id });
+  const togglePanel = () => setPanel(panel ? null : { kind: "turn", chat: id, seq: 0 });
   return (
     <div className="relative flex min-h-0 flex-1">
       <DropArea className="flex min-h-0 min-w-0 flex-1 flex-col" onFiles={(files) => composer.current?.attach(files)}>

@@ -119,6 +119,18 @@ test("the panel shows the diff of the latest turn, and a comment on a line goes 
   expect(box.textContent).toContain(t("diff.none"));
 });
 
+test("opened before any turn is known, the panel waits for the latest and shows it once it comes", async () => {
+  const draw = (turns: ChangedTurn[]) => root.render(<DiffPanel onClose={() => {}} onSource={() => {}} source={{ kind: "turn", chat: "c1", seq: 0 }} turns={turns} />);
+  await act(async () => draw([]));
+  await settle();
+  expect(asked).toEqual([]);
+  expect(box.textContent).toContain(t("diff.none"));
+  await act(async () => draw(two));
+  await settle();
+  expect(asked).toEqual(["/api/chats/c1/changes/7"]);
+  expect(box.querySelector("[data-slot=diff-file]")?.getAttribute("data-path")).toBe("cart.go");
+});
+
 test("a comment on a task's diff says which task it is of", async () => {
   const sent: string[] = [];
   await act(async () =>

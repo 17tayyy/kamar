@@ -48,7 +48,7 @@ export function DiffPanel({
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         {inChat ? (
           <div className="flex items-center gap-0.5 rounded-md bg-muted p-0.5 text-xs" role="tablist">
-            <Tab disabled={!latest} on={source.kind === "turn"} onClick={() => source.kind !== "turn" && onSource({ kind: "turn", chat, seq: 0 })} text={t("diff.turn")} />
+            <Tab on={source.kind === "turn"} onClick={() => source.kind !== "turn" && onSource({ kind: "turn", chat, seq: 0 })} text={t("diff.turn")} />
             <Tab on={source.kind === "chat"} onClick={() => onSource({ kind: "chat", chat })} text={t("diff.chat")} />
           </div>
         ) : null}
@@ -95,12 +95,11 @@ function sum(files: FileChange[], k: "additions" | "deletions") {
   return files.reduce((n, f) => n + f[k], 0);
 }
 
-function Tab({ on, disabled, onClick, text }: { on: boolean; disabled?: boolean; onClick: () => void; text: string }) {
+function Tab({ on, onClick, text }: { on: boolean; onClick: () => void; text: string }) {
   return (
     <button
       aria-selected={on}
-      className="rounded px-2 py-1 font-medium text-muted-foreground disabled:opacity-50 aria-selected:bg-background aria-selected:text-foreground aria-selected:shadow-xs"
-      disabled={disabled}
+      className="rounded px-2 py-1 font-medium text-muted-foreground aria-selected:bg-background aria-selected:text-foreground aria-selected:shadow-xs"
       onClick={onClick}
       role="tab"
       type="button"
