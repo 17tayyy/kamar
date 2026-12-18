@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/plugin"
 )
 
@@ -30,7 +31,7 @@ func newPluginCmd() *cobra.Command {
 			"kamar's data folder and has Claude Code take it, when Claude Code's command is here.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return installPlugin(cmd.Context(), cmd.OutOrStdout())
+			return installPlugin(cmd.Context(), cmd.OutOrStdout(), "")
 		},
 	})
 	return cmd
@@ -116,8 +117,9 @@ func fileExists(path string) bool {
 }
 
 // installPlugin writes kamar's plugin and has Claude Code take it: it adds kamar's marketplace unless one by that
-// name is there already, as in a clone of kamar's repository, and installs or updates the plugin.
-func installPlugin(ctx context.Context, out io.Writer) error {
+// name is there already, as in a clone of kamar's repository, and installs or updates the plugin. It goes to the Claude
+// Code configuration in configDir, or to the one kamar runs with when empty.
+func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	dir, err := pluginHome()
 	if err != nil {
 		return err
@@ -134,7 +136,11 @@ func installPlugin(ctx context.Context, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	run := func(args ...string) (string, error) {
-		b, err := exec.CommandContext(ctx, claude, args...).CombinedOutput()
+		cmd := exec.CommandContext(ctx, claude, args...)
+		if configDir != "" {
+			cmd.Env = proc.WithClaudeConfig(os.Environ(), configDir)
+		}
+		b, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(b)), err
 	}
 	var markets []struct {

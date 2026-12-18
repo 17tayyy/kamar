@@ -32,7 +32,7 @@ bubblewrap directly where the model would not run the command.
 | What | Today | Where |
 | --- | --- | --- |
 | Unix user | The user who runs `kamar serve` or `kamar worker` | `agent.Runner.Run` (`internal/agent/agent.go`) starts `claude` with `proc.Command`, with no other user |
-| Environment | `HOME`, `PATH`, `LANG`, `TMPDIR`, `USER`, and `CLAUDE_CONFIG_DIR` | `proc.CleanEnv` and `proc.ClaudeEnv` (`internal/proc/proc.go`), used by `agent.Runner.Run` |
+| Environment | `HOME`, `PATH`, `LANG`, `TMPDIR`, `USER`, and `CLAUDE_CONFIG_DIR` | `proc.CleanEnv` and `proc.ClaudeEnvIn` (`internal/proc/proc.go`), used by `agent.Runner.Run` |
 | Environment of a task's runs | The above, plus `Factory.Env`, the commit identity and the task's secrets | `Factory.run` (`internal/factory/factory.go`): `slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)` |
 | Files | Everything the user may read and write | No sandbox nor path rules: `agentSettings` and `untrustedSettings` (`internal/factory/factory.go`) carry no `sandbox` key |
 | Network | Any host | Same: no `sandbox.network` anywhere |
@@ -51,7 +51,7 @@ What sits in files that every agent can read today:
   server reads both.
 - Kamar's data folder (`dataDir`, `cmd/kamar/main.go`, `~/.local/share/kamar` by default): the logs of every run of
   every task (`runs/<id>/`, written by `Factory.run`), the other tasks' worktrees and evidence, and the brain.
-- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose.
+- The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose; a conversation gets its own account's instead when it has one.
 - Whatever the user keeps: `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.docker/config.json`, `~/.gitconfig`.
 
 On this computer, from this very task's agent (`00-baseline-today.txt`, `02-check-without-sandbox.txt`):

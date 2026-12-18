@@ -276,6 +276,22 @@ export interface Machine {
   memory?: MemoryState;
   // settings are how many tasks it runs at once and the most memory they take, as Settings say over its worker.yaml.
   settings?: { slots: number; memory: string };
+  // chats is the Claude account its conversations run with; an older kamar does not say.
+  chats?: ChatAccount;
+}
+
+// ChatAccount is the Claude account the conversations and Remote Control of a computer, or of kamar's server, run with:
+// named is the folder Settings name, and folder the one in use, none while it is that of the tasks. takes says kamar
+// there can be told to use or sign in to another.
+export interface ChatAccount {
+  named?: string;
+  folder?: string;
+  signed_in: boolean;
+  email?: string;
+  plan?: string;
+  problem?: string;
+  takes: boolean;
+  login?: { stage: "opening" | "code" | "checking" | "failed"; url?: string; error?: string };
 }
 
 // Place is kamar's server, "server", or one of the user's computers, in the order they take the tasks of any computer:
@@ -699,11 +715,17 @@ export interface Plan {
   held_until?: string;
   held_why?: string;
   next_read?: string;
+  // account is whose plan it is, when the conversations have an account of their own; no_data says kamar could not read
+  // how much of it is used.
+  account?: string;
+  no_data?: boolean;
 }
 
 export interface Status {
   now: string;
   running: TaskLine[];
+  // chat_plans are the plans of the accounts the conversations run with, where they are not that of the tasks.
+  chat_plans?: Plan[];
   queued: TaskLine[];
   waiting_for_user: TaskLine[];
   backlog: number;
@@ -879,6 +901,7 @@ export interface ChatSettings {
   idle: string;
   attach_mb: number;
   dictation: boolean;
+  claude_config: string;
   modes: string[];
 }
 

@@ -122,6 +122,31 @@ func TestATurnClaudeCodeStartsByItselfHasWhatChangedSinceTheOneBefore(t *testing
 	}
 }
 
+// The turn of what the user says while the conversation stops has what it changed too, in the Claude Code that starts.
+func TestATurnSaidWhileItStopsSaysWhatItChanged(t *testing.T) {
+	h, hd, _ := newHost(t)
+	if err := h.Start("a", Spec{Repo: folderWithOrigin(t), Worktree: true, Idle: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.Write("a", agent.UserLine("DELEGATE it"))
+	chattest.Eventually(t, "its first turn", func() bool { return hd.count("a", `"type":"result"`) == 1 })
+	// As the timer leaves it, with its Claude Code yet to end.
+	h.mu.Lock()
+	was := h.convs["a"]
+	was.why = EndIdle
+	h.mu.Unlock()
+	write(t, filepath.Join(worktreeDir(h.Data, "a"), "mine.txt"), "mine\n")
+	if err := h.Write("a", agent.UserLine("DELEGATE more")); err != nil {
+		t.Fatal(err)
+	}
+	was.c.Close()
+	chattest.Eventually(t, "the turn said while it stopped", func() bool { return hd.count("a", `"type":"result"`) == 2 })
+	all, _ := hd.changed(t, "a")
+	if len(all) != 2 || all[1].Turn.Unread || brief(all[1].Turn) != "plan.txt modified +1-0" {
+		t.Errorf("its turns changed %+v", all)
+	}
+}
+
 // What a subagent in the background changed before the user wrote again is of the turn that starts then: no other says it.
 func TestATurnOfTheUsersHasWhatASubagentInTheBackgroundChangedBefore(t *testing.T) {
 	h, hd, _ := newHost(t)

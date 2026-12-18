@@ -197,6 +197,8 @@ var oldValues = map[string]any{
 	"brief_wait": 30, "briefs_per_day": 3,
 	// Nor a memory limit for the server's tasks: they run with none, as they did.
 	"memory": "",
+	// Nor an account of the server's conversations: they run with that of its tasks.
+	"chat.claude_config": "",
 }
 
 func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {

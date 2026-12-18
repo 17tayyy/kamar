@@ -60,6 +60,10 @@ const worktreeLine = "kamar_worktree"
 // tidiedLine is the type of the line of kamar's own that says Tidy is over, whatever it did.
 const tidiedLine = "kamar_tidied"
 
+// accountLine is the type of the line of kamar's own that says, as the conversation starts, the folder of the Claude
+// Code configuration it runs with, empty for Claude Code's own.
+const accountLine = "kamar_account"
+
 // ErrNoBranch marks a base branch the repository does not have.
 var ErrNoBranch = errors.New("no such branch")
 

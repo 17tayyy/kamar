@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
@@ -355,6 +356,14 @@ func (s *Server) chatLine(id string, line []byte) {
 	if r.Tidied {
 		s.tidyEnded(id)
 	}
+	if r.Config != nil {
+		// A Claude Code starts: the one before is gone, though nobody heard it end when the Host started it again itself.
+		s.subagentsCut(id)
+		if c, err := s.Store.GetChat(id); err == nil && c.ClaudeConfig != *r.Config {
+			_ = s.Store.SetChatConfig(id, *r.Config)
+			s.chatChanged(id)
+		}
+	}
 	if r.Changes != nil {
 		s.chatChanges(id, *r.Changes)
 	}
@@ -653,7 +662,14 @@ func (s *Server) sayToChat(ctx context.Context, id, text string, files []chat.At
 	if c, err = s.readyChat(ctx, c); err != nil {
 		return err
 	}
-	return s.tellChat(c, m)
+	err = s.tellChat(c, m)
+	if err != nil {
+		// Its Claude Code may end just before the message reaches it: the turn never started.
+		if is, gerr := s.Store.GetChat(id); gerr == nil && is.State.InTurn() {
+			s.turnNotStarted(id, chat.NoticeEnded, err)
+		}
+	}
+	return err
 }
 
 // readyChat has a conversation's Claude Code run, for a new turn, and returns the conversation as it is then.
@@ -1732,6 +1748,8 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		Wait    int      `json:"wait"`
 		// Takes says what the computer's kamar worker takes besides what every one does, such as say.
 		Takes []string `json:"takes"`
+		// AccountFolder is the folder of the Claude account of its conversations it last heard Settings name.
+		AccountFolder *string `json:"account_folder"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -1792,8 +1810,18 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		}
 		cmds = append(strays, cmds...)
 		s.lendGitHub(r.Context(), cmds)
-		if len(cmds) > 0 || !time.Now().Before(deadline) {
-			reply(w, http.StatusOK, map[string]any{"commands": cmds})
+		folder, err := s.chatFolderFor(d.ID)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		var orders []account.Order
+		moved := false
+		if slices.Contains(in.Takes, "account") {
+			orders, moved = s.takeOrders(d.ID), !sameFolder(folder, in.AccountFolder)
+		}
+		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
+			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders})
 			return
 		}
 		select {

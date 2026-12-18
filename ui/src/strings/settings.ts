@@ -1,6 +1,13 @@
 // The words of the settings and of pairing a device.
 
 export const en = {
+  "acct.same": "Chats: with the Claude account of its tasks",
+  "acct.as": "Chats: with the Claude account of {who}",
+  "acct.someone": "another login",
+  "acct.nobody": "Chats: nobody signed in to their Claude account",
+  "acct.broken": "Chats: their Claude account does not work",
+  "acct.connect": "Connect an account for the chats",
+  "acct.change": "Change account",
   "app.title": "Desktop app",
   "common.remove": "Remove",
   "inboxReview.settings": "Inbox review",
@@ -247,6 +254,13 @@ export const en = {
 };
 
 export const es: Record<keyof typeof en, string> = {
+  "acct.same": "Chats: con la cuenta de Claude de sus tareas",
+  "acct.as": "Chats: con la cuenta de Claude de {who}",
+  "acct.someone": "otro usuario",
+  "acct.nobody": "Chats: nadie ha entrado en su cuenta de Claude",
+  "acct.broken": "Chats: su cuenta de Claude no funciona",
+  "acct.connect": "Conectar una cuenta para los chats",
+  "acct.change": "Cambiar de cuenta",
   "app.title": "App de escritorio",
   "common.remove": "Quitar",
   "inboxReview.settings": "Repaso de la Bandeja",

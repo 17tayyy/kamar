@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/proc"
 )
@@ -110,6 +111,11 @@ func Save(live *config.Live, in Change, machine Machines) error {
 		}
 		if in.Chat.AttachMB < 0 || in.Chat.AttachMB > config.MaxChatAttachMB {
 			return fmt.Errorf("a message carries 1 to %d MB of files", config.MaxChatAttachMB)
+		}
+		if f := in.Chat.ClaudeConfig; f != nil && strings.TrimSpace(*f) != "" {
+			if _, err := account.Dir(*f); err != nil {
+				return err
+			}
 		}
 	}
 	if l := in.Live; l != nil && (time.Duration(l.Every)*time.Second < config.MinLiveEvery || time.Duration(l.Every)*time.Second > config.MaxLiveEvery || l.MaxMB < 1 || l.MaxMB > config.MaxLiveMB) {
@@ -262,6 +268,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 				c.Chat.Dictation = was.Dictation
 			case !*in.Chat.Dictation:
 				c.Chat.Dictation = in.Chat.Dictation
+			}
+			if c.Chat.ClaudeConfig = was.ClaudeConfig; in.Chat.ClaudeConfig != nil {
+				c.Chat.ClaudeConfig = strings.TrimSpace(*in.Chat.ClaudeConfig)
 			}
 		}
 		if u := in.Update; u != nil && u.MaxHold != nil {

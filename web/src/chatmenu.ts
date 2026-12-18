@@ -18,7 +18,14 @@ export function closeAsks(c: ClaudeChat): boolean {
   return c.state === "answering" || c.state === "waiting";
 }
 
-export const resumeCommand = (c: ClaudeChat) => (c.session ? `claude --resume ${c.session}` : "");
+// resumeCommand goes on with the conversation in a terminal of its computer, with the Claude Code configuration its
+// session is in.
+export function resumeCommand(c: ClaudeChat): string {
+  if (!c.session) return "";
+  const dir = c.claude_config;
+  const named = dir ? `CLAUDE_CONFIG_DIR=${/^[\w@%+:,./-]+$/.test(dir) ? dir : `'${dir.replaceAll("'", `'\\''`)}'`} ` : "";
+  return `${named}claude --resume ${c.session}`;
+}
 
 // toolsOf is the tool each conversation of the lists given uses now, as the lists bring it: those of the list and of
 // the archived ones, which may still run.
