@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,6 +87,26 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 	if p := live.Get().PromptNotes; p.Max != 7 || p.Off || p.MinScore != 0 {
 		t.Errorf("the rest of prompt_notes changed: %+v", p)
 	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.on","value":false}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideOff {
+		t.Errorf("pull_decisions.on turned off = %+v", d)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.on","value":true}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideRecommended {
+		t.Errorf("pull_decisions.on turned on = %+v", d)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.mode","value":"ask"}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideAsk || got.Before != "recommended" || got.After != "ask" {
+		t.Errorf("pull_decisions.mode to ask = %+v %+v", d, got)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.mode","value":"off"}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideOff {
+		t.Errorf("pull_decisions.mode to off = %+v", d)
+	}
+	callOK(t, s, "set_setting", `{"key":"pull_decisions.mode","value":"recommended"}`, &got)
+	if d := live.Get().PullDecisions; d.Decide() != config.DecideRecommended {
+		t.Errorf("pull_decisions.mode back to recommended = %+v", d)
+	}
 	callOK(t, s, "set_setting", `{"key":"learn","value":false}`, &got)
 	callOK(t, s, "set_setting", `{"key":"notify.release.day","value":"fri"}`, &got)
 	if got.Before != "mon" || got.After != "fri" {
@@ -147,6 +168,38 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.Name == "set_setting" })
 	if d := tools[i].Description; !strings.Contains(d, "show the user") || !strings.Contains(d, "once they agree") {
 		t.Errorf("set_setting does not say to show the user the change first: %s", d)
+	}
+}
+
+func TestSetSettingHandsKamarTheDecisionsThatWaitedWhenItTurnsToRecommended(t *testing.T) {
+	s, _ := world(t)
+	live, err := config.Open(filepath.Join(t.TempDir(), "kamar.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Config = live
+	calls := 0
+	s.DecideAllAlone = func(context.Context) { calls++ }
+
+	steps := []struct {
+		args  string
+		calls int
+	}{
+		{`{"key":"pull_decisions.kinds","value":["product"]}`, 0}, // already recommended
+		{`{"key":"pull_decisions.mode","value":"ask"}`, 0},
+		{`{"key":"pull_decisions.kinds","value":["product","design"]}`, 0},
+		{`{"key":"pull_decisions.mode","value":"recommended"}`, 1},
+		{`{"key":"pull_decisions.mode","value":"recommended"}`, 1}, // it was so already
+		{`{"key":"pull_decisions.on","value":false}`, 1},
+		{`{"key":"pull_decisions.on","value":true}`, 2},
+		{`{"key":"rounds","value":3}`, 2},
+	}
+	for _, step := range steps {
+		var got any
+		callOK(t, s, "set_setting", step.args, &got)
+		if calls != step.calls {
+			t.Errorf("after %s kamar decided alone %d times, want %d", step.args, calls, step.calls)
+		}
 	}
 }
 

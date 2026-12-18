@@ -12,6 +12,14 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
+// PullDecisionsChange is a change of what kamar does with the decisions of pull requests: the mode, or, for an app
+// that only knows whether kamar asks, On, which wins when the two disagree.
+type PullDecisionsChange struct {
+	On    *bool    `json:"on"`
+	Kinds []string `json:"kinds"`
+	Mode  string   `json:"mode"`
+}
+
 // Change is a change of kamar's own settings, as POST /api/settings takes it: each block or setting it carries
 // replaces the one kamar.yaml has, and what it leaves out stays.
 type Change struct {
@@ -38,7 +46,7 @@ type Change struct {
 	Use     *config.NoteUse        `json:"note_use"`
 	Library *LibrarianView         `json:"librarian"`
 	Ready   *int                   `json:"ready_every"`
-	Decide  *PullDecisionsView     `json:"pull_decisions"`
+	Decide  *PullDecisionsChange   `json:"pull_decisions"`
 	Inbox   *config.InboxReview    `json:"inbox_review"`
 	Alone   *config.Autostart      `json:"autostart"`
 	Errors  *[]config.ErrorTracker `json:"error_trackers"`
@@ -170,7 +178,10 @@ func Save(live *config.Live, in Change, machine Machines) error {
 				return fmt.Errorf("%q is no kind of decision: say %s", k, strings.Join(config.DecisionKinds, ", "))
 			}
 		}
-		if d.On && len(d.Kinds) == 0 {
+		if d.Mode != "" && !slices.Contains(config.DecideModes, d.Mode) {
+			return fmt.Errorf("%q is no mode of the decisions of pull requests: say %s", d.Mode, strings.Join(config.DecideModes, ", "))
+		}
+		if (d.On != nil && *d.On || d.Mode != "" && d.Mode != config.DecideOff) && len(d.Kinds) == 0 {
 			return errors.New("say at least one kind of decision to ask about, or turn it off")
 		}
 	}
@@ -396,7 +407,24 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			}
 		}
 		if d := in.Decide; d != nil {
-			c.PullDecisions = config.PullDecisions{Off: !d.On}
+			mode := d.Mode
+			if mode == "" {
+				mode = c.PullDecisions.Decide()
+			}
+			// An app that only knows whether kamar asks sends the mode it read with the switch it changed: the
+			// switch wins.
+			if on := d.On; on != nil && (d.Mode == "" || (mode == config.DecideOff) == *on) {
+				switch {
+				case !*on:
+					mode = config.DecideOff
+				case mode == config.DecideOff:
+					mode = config.DecideRecommended
+				}
+			}
+			c.PullDecisions = config.PullDecisions{Off: mode == config.DecideOff}
+			if mode == config.DecideAsk {
+				c.PullDecisions.Mode = mode
+			}
 			if kinds := slices.Compact(slices.Sorted(slices.Values(d.Kinds))); len(kinds) > 0 && !slices.Equal(kinds, slices.Sorted(slices.Values(config.DefaultDecisionKinds))) {
 				c.PullDecisions.Kinds = kinds
 			}

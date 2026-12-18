@@ -91,10 +91,11 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
                 <Sparkle size={12} /> {t("pd.proposal")}
               </span>
             )}
-            {a.task && <a {...link(`/tasks/${a.task}`)}>{t("pd.task", { id: a.task })}</a>}
+            {a.task && <a {...link(`/tasks/${a.task}`)}>{t(a.choice === "keep" ? "pd.taskBack" : "pd.task", { id: a.task })}</a>}
           </div>
         )}
         {a.note && <div className="mt-[-4px] text-muted-foreground text-sm leading-normal wrap-anywhere">{a.note}</div>}
+        {a.by_kamar && <ByKamar pq={pq} q={q} base={base} />}
         {a.draft && <Draft pq={pq} q={q} base={base} />}
       </div>
     );
@@ -108,6 +109,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
         {a?.choice === "talk" && <Chip tone="orange">{t("pd.talking")}</Chip>}
       </div>
       {cites}
+      {q.stuck && <div className="mt-[-4px] text-muted-foreground text-sm leading-normal wrap-anywhere">{t(`pd.stuck.${q.stuck}`)}</div>}
       <div className="flex flex-col gap-1.5" role="group" aria-label={q.decision.what}>
         {q.ask.options.map((o, i) => {
           const n = i + 1;
@@ -165,6 +167,30 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
             </span>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+// ByKamar says kamar answered a decision alone with the recommended option, and lets the user take the other one.
+function ByKamar({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
+  const [busy, setBusy] = useState(false);
+  const n = q.ask.options.findIndex((o) => o.do !== "talk" && o.do !== q.answer?.choice) + 1;
+  const o = q.ask.options[n - 1];
+  return (
+    <div className="flex flex-wrap items-center gap-y-1 gap-x-2.5 mt-[-4px] text-muted-foreground text-sm">
+      <span>{t("pd.byKamar")}</span>
+      {o && (
+        <button
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            undoable(t("pd.chose", { label: labelOf(o.do, q) }), () => api(base, { option: n }), { sub: pq.title, undone: () => setBusy(false) });
+          }}
+        >
+          {labelOf(o.do, q)}
+        </button>
       )}
     </div>
   );

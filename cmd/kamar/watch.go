@@ -83,13 +83,15 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 // watchEvery syncs and briefs every interval until ctx ends, briefing at most a few at a time and none while the plan
 // is at its limits.
 // watchEvery follows the pull requests every so often, and at once when woken, as when the user asks for a brief.
-func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string), wake <-chan struct{}, work *busy.Work) {
+// decide, at the start of each pass, answers the decisions of briefs that wait, as those kamar sync wrote.
+func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string), wake <-chan struct{}, work *busy.Work, decide func(context.Context)) {
 	doing := func(kind string, do func() error) error {
 		defer work.Start(kind)()
 		return do()
 	}
 	var unconnected saidOnce
 	for {
+		decide(ctx)
 		if err := unconnected.filter(w.Sync(ctx), say); err != nil && ctx.Err() == nil {
 			say("watching: " + err.Error())
 		}
@@ -113,6 +115,18 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 			return
 		case <-time.After(every):
 		case <-wake:
+		}
+	}
+}
+
+// decideEvery calls decide every interval until ctx ends, for a kamar serve that does not follow pull requests itself.
+func decideEvery(ctx context.Context, every time.Duration, decide func(context.Context)) {
+	for {
+		decide(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
 		}
 	}
 }

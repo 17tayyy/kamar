@@ -73,6 +73,8 @@ type Decided struct {
 	Files    []string
 	Cites    *memory.DecisionNote
 	Against  bool
+	// ByKamar says kamar answered it alone with the recommended option.
+	ByKamar bool
 }
 
 // Contradicts says whether what the user decided goes against the decision of their brain the question cited: they
@@ -88,6 +90,14 @@ func (d Decided) Contradicts() bool { return d.Cites != nil && d.Against != d.Ch
 func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error) {
 	p := d.Pull
 	es := s.speaksSpanish()
+	if d.ByKamar {
+		// Only what stays true: the note lives on after the user looks at it and leaves it, and nothing rewrites it.
+		alone := "kamar decided it alone with the recommended option."
+		if es {
+			alone = "Lo decidió kamar sola con la opción recomendada."
+		}
+		d.Why = strings.TrimSpace(alone + " " + d.Why)
+	}
 	var it store.Item
 	var err error
 	if d.Cites != nil && !d.Contradicts() {
@@ -101,6 +111,12 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 	why := fmt.Sprintf("What you decided on pull request %s#%d (%s), to keep in your brain.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
 	if es {
 		why = fmt.Sprintf("Lo que decidiste en el PR %s#%d (%s), para guardarlo en tu cerebro.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
+	}
+	if d.ByKamar {
+		why = fmt.Sprintf("What kamar decided alone, with the recommended option, on pull request %s#%d (%s); you can change it there.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
+		if es {
+			why = fmt.Sprintf("Lo que kamar decidió sola, con la opción recomendada, en el PR %s#%d (%s); puedes cambiarlo allí.", p.Repo, p.Pull.Number, clip(p.Pull.Title, 80))
+		}
 	}
 	it.Mine = true
 	made, err := s.propose(store.Proposal{Why: why, Items: []store.Item{it}})

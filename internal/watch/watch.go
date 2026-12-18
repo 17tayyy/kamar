@@ -40,6 +40,8 @@ type Watcher struct {
 	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
 	// briefer compares a change's decisions with.
 	Decisions func(ctx context.Context, repo string) []memory.DecisionNote
+	// Briefed, when set, hears of each brief written of a pull request, by "owner/name" and number.
+	Briefed func(ctx context.Context, repo string, number int)
 	// Secrets, when set, are the secrets of a repository, by its source, which the setup and the gates get when kamar
 	// runs them on a pull request merged into its base.
 	Secrets func(source string) map[string]string
@@ -364,6 +366,9 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 		}
 		if err := w.Store.SetBrief(p.Repo, p.Pull.Number, p.Pull.HeadSHA, data); err != nil {
 			return done, err
+		}
+		if err == nil && w.Briefed != nil {
+			w.Briefed(ctx, p.Repo, p.Pull.Number)
 		}
 		if err == nil && !asked && !mine {
 			if err := w.countBrief(p, day); err != nil {

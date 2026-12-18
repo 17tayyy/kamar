@@ -191,8 +191,10 @@ var tools = []tool{
 		Title: "Queue a task",
 		Description: "Queue work for kamar's agents on one of its repositories, with that repository's gates; kamar " +
 			"serve takes it when an agent is free. Write the task as you would for a developer who knows the code but " +
-			"not the conversation: what to change, why, and how to tell it is done. Only when the user asked for this " +
-			"work: each task runs agents on their Claude plan.",
+			"not the conversation: what to change, why, and how to tell it is done. Before adding it, ask the user the " +
+			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
+			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
+			"its agent follows. Only when the user asked for this work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
@@ -341,7 +343,8 @@ var tools = []tool{
 			"changing it has the agent of the pull request's task change it, or, on someone else's pull request, drafts a " +
 			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
 			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
-			"pass them on: never pick for the user, not even the recommended option.",
+			"pass them on: never pick for the user, not even the recommended option. A decision kamar answered alone " +
+			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says.",
 		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -2055,7 +2058,7 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 	case store.Done:
 		// A done task goes on with the user's review until its pull request is merged or closed.
 		if prState == "merged" || prState == "closed" {
-			return fmt.Errorf("task %s is done and its pull request is %s: more work on it is a new task", t.ID, prState)
+			return newTask(NewTaskClosed, fmt.Errorf("task %s is done and its pull request is %s: more work on it is a new task", t.ID, prState))
 		}
 	default:
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or ended short can go on", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
@@ -2065,12 +2068,12 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// The user moved it: a new agent goes on there, from what it published.
 		return nil
 	case r.Lost != "":
-		return fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost)
+		return newTask(NewTaskLost, fmt.Errorf("task %s cannot go on: %s, so a new task is the way", t.ID, r.Lost))
 	case t.Plan && len(r.Rounds) == 0 && !r.Plan.Ready():
 		// Its planner makes the task again with what the user says.
 		return nil
 	case r.Worktree.Dir == "":
-		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID)
+		return newTask(NewTaskNoWorktree, fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before it had a worktree, so a new task is the way", t.ID))
 	case r.NeedsHuman && agent.Said(r.Why):
 		// Claude Code could not run, missing or signed out: once the user fixed it, the task starts again in its
 		// worktree, or goes on in the session a round before left.
@@ -2079,9 +2082,49 @@ func canGoOn(t store.Task, r factory.Report, prState string) error {
 		// Its new agent goes on in its session, or starts again when it left none.
 		return nil
 	case r.Session() == "":
-		return fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID)
+		return newTask(NewTaskNoSession, fmt.Errorf("task %s has no agent to go on: it never got to work, as it ended before its agent started in its worktree, so a new task is the way", t.ID))
 	}
 	return nil
+}
+
+// ErrNewTask is what canGoOn says when no waiting lets the task go on, as when its worktree is gone: more work on it
+// is a new task.
+var ErrNewTask = errors.New("more work on the task is a new task")
+
+// Why no waiting lets a task go on, as NewTaskWhy says it for the apps to word.
+const (
+	NewTaskClosed     = "closed"      // it is done and its pull request is merged or closed
+	NewTaskLost       = "lost"        // it can no longer go on where it ran, as when its worktree is gone
+	NewTaskNoWorktree = "no_worktree" // it ended before it had a worktree
+	NewTaskNoSession  = "no_session"  // it ended before its agent started in its worktree
+)
+
+type newTaskError struct {
+	error
+	why string
+}
+
+func (e newTaskError) Unwrap() []error { return []error{e.error, ErrNewTask} }
+
+func newTask(why string, err error) error { return newTaskError{err, why} }
+
+// NewTaskWhy says why no waiting lets task t go on with what it is told, as one of the NewTask codes, or nothing when
+// it can go on, or will once it ends.
+func (s *Server) NewTaskWhy(t store.Task) string {
+	r, _ := report(t)
+	var e newTaskError
+	if errors.As(canGoOn(t, r, s.prState(t)), &e) {
+		return e.why
+	}
+	return ""
+}
+
+// newTaskWords say each NewTask code in words, for get_pull.
+var newTaskWords = map[string]string{
+	NewTaskClosed:     "its task is done and its pull request closed",
+	NewTaskLost:       "its task can no longer go on where it ran, as when its worktree is gone",
+	NewTaskNoWorktree: "its task ended before it had a worktree",
+	NewTaskNoSession:  "its task ended before its agent started in its worktree",
 }
 
 type proposalView struct {
@@ -2530,10 +2573,13 @@ type pullDecisionView struct {
 	Note        string       `json:"note,omitempty"`
 	Proposal    string       `json:"proposal,omitempty"`
 	Draft       string       `json:"draft_comment,omitempty"`
+	ByKamar     bool         `json:"by_kamar,omitempty"`
+	// NewTask is why the task cannot change it, when no waiting fixes it: changing it takes a new task.
+	NewTask string `json:"takes_a_new_task,omitempty"`
 }
 
 func pullDecisionOf(q watch.Question) pullDecisionView {
-	v := pullDecisionView{ID: q.ID, What: q.Decision.What, Instead: q.Decision.Instead, Kind: q.Decision.Kind,
+	v := pullDecisionView{ID: q.ID, What: q.Decision.What, Instead: q.Decision.Instead, Kind: q.Decision.Kind, NewTask: newTaskWords[q.Stuck],
 		Question: q.Ask.Question, Recommended: q.Ask.Recommended, Open: q.Open(), Options: []optionView{}}
 	for i, o := range q.Ask.Options {
 		v.Options = append(v.Options, optionView{Option: i + 1, Label: o.Label, Effect: o.Effect})
@@ -2542,7 +2588,7 @@ func pullDecisionOf(q watch.Question) pullDecisionView {
 		v.Cites = q.Cites.Name
 	}
 	if a := q.Answer; a != nil {
-		v.Answered, v.Note, v.Proposal = string(a.Choice), a.Note, a.Proposal
+		v.Answered, v.Note, v.Proposal, v.ByKamar = string(a.Choice), a.Note, a.Proposal, a.ByKamar
 		if a.Drafted() {
 			v.Draft = a.Draft
 		}
