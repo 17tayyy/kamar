@@ -25,7 +25,7 @@ import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { cardOf, noticeOf, repeated } from "~/chat/cards";
-import { KamarCard } from "./KamarCard";
+import { CardChat, KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
@@ -301,7 +301,13 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
 // as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
   function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
-    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn row={row} waits={waits} />;
+    return row.type === "user" ? (
+      <Said chat={chat} row={row} />
+    ) : (
+      <CardChat.Provider value={chat}>
+        <Turn row={row} waits={waits} />
+      </CardChat.Provider>
+    );
   },
   (a, b) => a.chat === b.chat && a.waits === b.waits && same(a.row, b.row),
 );

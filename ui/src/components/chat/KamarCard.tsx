@@ -1,7 +1,8 @@
-import { ExternalLink, Hand, PanelRight } from "lucide-react";
-import { useEffect } from "react";
+import { Bell, BellOff, ExternalLink, Hand, PanelRight } from "lucide-react";
+import { createContext, useContext, useEffect } from "react";
 import { viewPath, visualDoc, type Card } from "~/chat/cards";
-import { useData } from "~/data/api";
+import { act } from "~/data/act";
+import { api, seldom, useData } from "~/data/api";
 import type { PullQuestions, PullView, TaskState, TaskView } from "~/data/work";
 import { GoOn, Reply } from "~/components/work/GoOn";
 import { PullDecisions } from "~/components/work/PullDecision";
@@ -42,6 +43,27 @@ function Open({ to }: { to: string }) {
   );
 }
 
+// CardChat is the conversation the cards are in, which a task's card can have follow it.
+export const CardChat = createContext("");
+
+// Follow has the conversation hear of the task, as kamar tells it of those its agent queued, or stop.
+function Follow({ id }: { id: string }) {
+  const chat = useContext(CardChat);
+  const { data, reload } = useData<{ tasks: string[] }>(chat ? `/chats/${encodeURIComponent(chat)}/follows` : null, seldom);
+  if (!chat || !data) return null;
+  const following = data.tasks.includes(id);
+  const flip = async () => {
+    await act(() => api(`/chats/${encodeURIComponent(chat)}/follow`, { task: id, follow: !following }), { says: t(following ? "card.unfollowed" : "card.followed") });
+    reload();
+  };
+  return (
+    <Button aria-pressed={following} data-action="follow" onClick={flip} size="sm" title={t(following ? "card.followingWhy" : "card.followWhy")} variant="ghost-muted">
+      {following ? <Bell /> : <BellOff />}
+      {t(following ? "card.following" : "card.follow")}
+    </Button>
+  );
+}
+
 function TaskCard({ id }: { id: string }) {
   const { data: task, error } = useData<TaskView>("/tasks/" + encodeURIComponent(id));
   if (!task) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id })}</p> : <div className={box} data-card="task" aria-busy="true" />;
@@ -57,6 +79,7 @@ function TaskCard({ id }: { id: string }) {
             {stateName(task.state)} · {task.repo} · {task.id}
           </p>
         </div>
+        <Follow id={task.id} />
         <Open to={"/tasks/" + encodeURIComponent(task.id)} />
       </div>
       {ended.has(task.state) && <GoOn task={task} />}
