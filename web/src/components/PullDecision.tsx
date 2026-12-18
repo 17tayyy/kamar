@@ -93,6 +93,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
           </div>
         )}
         {a.note && <div className="dc-ctx">{a.note}</div>}
+        {a.by_kamar && <ByKamar pq={pq} q={q} base={base} />}
         {a.draft && <Draft pq={pq} q={q} base={base} />}
       </div>
     );
@@ -160,6 +161,42 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
 
 // Draft is the review comment kamar drafted for a decision of someone else's pull request: it goes to GitHub only
 // when the user publishes it, as they leave it.
+// ByKamar says kamar answered a decision alone with the recommended option, and lets the user take the other one.
+function ByKamar({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
+  const [busy, setBusy] = useState(false);
+  const n = q.ask.options.findIndex((o) => o.do !== "talk" && o.do !== q.answer?.choice) + 1;
+  const o = q.ask.options[n - 1];
+  return (
+    <div className="dc-ctx">
+      {t("pd.byKamar")}{" "}
+      {o && (
+        <button
+          className="btn quiet"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            later(
+              t("pd.chose", { label: labelOf(o.do, q) }),
+              async () => {
+                try {
+                  await api(base, { option: n });
+                } catch (e) {
+                  setBusy(false);
+                  throw e;
+                }
+                changed();
+              },
+              { sub: pq.title, onUndo: () => setBusy(false) },
+            );
+          }}
+        >
+          {labelOf(o.do, q)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Draft({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
   const a = q.answer!;
   const [body, setBody] = useState(a.draft || "");

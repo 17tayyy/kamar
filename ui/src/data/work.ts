@@ -574,6 +574,8 @@ export interface PullAnswer {
   draft?: string;
   posted?: string;
   dropped?: boolean;
+  // by_kamar says kamar answered it alone with the recommended option.
+  by_kamar?: boolean;
   at: string;
 }
 
