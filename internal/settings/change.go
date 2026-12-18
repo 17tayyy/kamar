@@ -161,7 +161,10 @@ func Save(live *config.Live, in Change, machine Machines) error {
 				return fmt.Errorf("%q is no kind of decision: say %s", k, strings.Join(config.DecisionKinds, ", "))
 			}
 		}
-		if d.On && len(d.Kinds) == 0 {
+		if d.Mode != "" && !slices.Contains(config.DecideModes, d.Mode) {
+			return fmt.Errorf("%q is no mode of the decisions of pull requests: say %s", d.Mode, strings.Join(config.DecideModes, ", "))
+		}
+		if (d.On || d.Mode != "" && d.Mode != config.DecideOff) && len(d.Kinds) == 0 {
 			return errors.New("say at least one kind of decision to ask about, or turn it off")
 		}
 	}
@@ -384,7 +387,19 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			}
 		}
 		if d := in.Decide; d != nil {
-			c.PullDecisions = config.PullDecisions{Off: !d.On}
+			mode := d.Mode
+			if mode == "" {
+				mode = c.PullDecisions.Decide()
+				if !d.On {
+					mode = config.DecideOff
+				} else if mode == config.DecideOff {
+					mode = config.DecideRecommended
+				}
+			}
+			c.PullDecisions = config.PullDecisions{Off: mode == config.DecideOff}
+			if mode == config.DecideAsk {
+				c.PullDecisions.Mode = mode
+			}
 			if kinds := slices.Compact(slices.Sorted(slices.Values(d.Kinds))); len(kinds) > 0 && !slices.Equal(kinds, slices.Sorted(slices.Values(config.DefaultDecisionKinds))) {
 				c.PullDecisions.Kinds = kinds
 			}

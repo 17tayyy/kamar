@@ -54,7 +54,7 @@ type Values struct {
 	Librarian LibrarianView `json:"librarian"`
 	// InboxReview is how the review of the inbox puts alike things together.
 	InboxReview config.InboxReview `json:"inbox_review"`
-	// PullDecisions is which decisions of pull requests kamar asks about, of all the kinds there are.
+	// PullDecisions is what kamar does with the decisions of pull requests, and of which kinds, of all there are.
 	PullDecisions PullDecisionsView `json:"pull_decisions"`
 	// Autostart is whether the factory works alone, which tasks it starts on its own and where while their computer is off.
 	Autostart config.Autostart `json:"autostart"`
@@ -73,11 +73,15 @@ type LinearView struct {
 	Plan  bool   `json:"plan"`
 }
 
-// PullDecisionsView is whether kamar asks about the decisions of pull requests, and of which kinds, of All.
+// PullDecisionsView is what kamar does with the decisions of pull requests, of Modes: asks about them, answers them
+// alone with the recommended option, or nothing; and of which kinds, of All. On is whether it does something, for those
+// that only know whether it asks.
 type PullDecisionsView struct {
 	On    bool     `json:"on"`
 	Kinds []string `json:"kinds"`
 	All   []string `json:"all,omitempty"`
+	Mode  string   `json:"mode,omitempty"`
+	Modes []string `json:"modes,omitempty"`
 }
 
 // LiveView is how often, in seconds, the worktree of a running task is read for its Changes, and the most megabytes
@@ -192,8 +196,9 @@ func Of(c config.Config) Values {
 		Live:        LiveView{On: !c.Live.Off, Every: int(config.LiveChanges{Every: c.Live.Every}.Interval() / time.Second), MaxMB: c.Live.Limit() >> 20},
 		Librarian:   LibrarianView{On: !c.Librarian.Off, At: c.Librarian.Time(), IdleWeeks: c.Librarian.Idle()},
 		InboxReview: c.Review.Filled(), Autostart: c.Autostart, ErrorTrackers: slices.Clone(c.Errors), TrackerKinds: config.TrackerKinds,
-		PullDecisions: PullDecisionsView{On: !c.PullDecisions.Off, Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds},
-		Agents:        c.AgentRuns()}
+		PullDecisions: PullDecisionsView{Mode: c.PullDecisions.Decide(), On: c.PullDecisions.Decide() != config.DecideOff,
+			Kinds: config.PullDecisions{Kinds: c.PullDecisions.Kinds}.Asked(), All: config.DecisionKinds, Modes: config.DecideModes},
+		Agents: c.AgentRuns()}
 	if v.Notify.Off == nil {
 		v.Notify.Off = []string{}
 	}

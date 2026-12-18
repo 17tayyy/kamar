@@ -1,0 +1,1 @@
+ALTER TABLE pull_answers ADD COLUMN by_kamar INTEGER NOT NULL DEFAULT 0;

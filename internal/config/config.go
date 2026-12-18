@@ -358,11 +358,34 @@ func (r InboxReview) Filled() InboxReview {
 		Max: fill(r.Max, DefaultReviewMax, 1, MaxReviewMax), Notices: fill(r.Notices, DefaultReviewNotes, 1, MaxReviewNotes)}
 }
 
-// PullDecisions is which decisions a pull request's brief finds kamar asks the user about, to leave or to change: those
-// of the kinds in Kinds, product and design unless set; none when Off.
+// PullDecisions is what kamar does with the decisions a pull request's brief finds, of the kinds in Kinds, product and
+// design unless set: Mode says whether it asks the user, answers each alone with its recommended option, or leaves them.
+// Off, from before there were modes, is DecideOff.
 type PullDecisions struct {
+	Mode  string   `yaml:"mode,omitempty" json:"mode,omitempty"`
 	Off   bool     `yaml:"off,omitempty" json:"off,omitempty"`
 	Kinds []string `yaml:"kinds,omitempty" json:"kinds,omitempty"`
+}
+
+// The modes of PullDecisions: kamar asks the user, answers alone with the recommended option, or does nothing.
+const (
+	DecideAsk         = "ask"
+	DecideRecommended = "recommended"
+	DecideOff         = "off"
+)
+
+// DecideModes are the modes PullDecisions may have.
+var DecideModes = []string{DecideRecommended, DecideAsk, DecideOff}
+
+// Decide is the mode of PullDecisions: DecideRecommended unless set, and DecideOff when Off.
+func (p PullDecisions) Decide() string {
+	switch {
+	case p.Off || p.Mode == DecideOff:
+		return DecideOff
+	case p.Mode == DecideAsk:
+		return DecideAsk
+	}
+	return DecideRecommended
 }
 
 // DecisionKinds are the kinds a decision of a pull request may have, and DefaultDecisionKinds those kamar asks about
@@ -372,9 +395,9 @@ var (
 	DefaultDecisionKinds = []string{"product", "design"}
 )
 
-// Asked are the kinds of decisions kamar asks about, none when off.
+// Asked are the kinds of decisions kamar asks about or answers alone, none when off.
 func (p PullDecisions) Asked() []string {
-	if p.Off {
+	if p.Decide() == DecideOff {
 		return nil
 	}
 	var out []string
