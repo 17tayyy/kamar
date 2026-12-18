@@ -159,8 +159,6 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
   );
 }
 
-// Draft is the review comment kamar drafted for a decision of someone else's pull request: it goes to GitHub only
-// when the user publishes it, as they leave it.
 // ByKamar says kamar answered a decision alone with the recommended option, and lets the user take the other one.
 function ByKamar({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
   const [busy, setBusy] = useState(false);
@@ -197,6 +195,8 @@ function ByKamar({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: st
   );
 }
 
+// Draft is the review comment kamar drafted for a decision of someone else's pull request: it goes to GitHub only
+// when the user publishes it, as they leave it.
 function Draft({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
   const a = q.answer!;
   const [body, setBody] = useState(a.draft || "");

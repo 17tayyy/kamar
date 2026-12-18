@@ -73,7 +73,7 @@ type Decided struct {
 	Files    []string
 	Cites    *memory.DecisionNote
 	Against  bool
-	// ByKamar says kamar answered it alone with the recommended option, and the user has not looked at it.
+	// ByKamar says kamar answered it alone with the recommended option.
 	ByKamar bool
 }
 
@@ -91,9 +91,10 @@ func (s *Strange) ProposeDecision(ctx context.Context, d Decided) (string, error
 	p := d.Pull
 	es := s.speaksSpanish()
 	if d.ByKamar {
-		alone := "kamar decided it alone with the recommended option; the user has not looked at it yet."
+		// Only what stays true: the note lives on after the user looks at it and leaves it, and nothing rewrites it.
+		alone := "kamar decided it alone with the recommended option."
 		if es {
-			alone = "Lo decidió kamar sola con la opción recomendada; el usuario aún no lo ha visto."
+			alone = "Lo decidió kamar sola con la opción recomendada."
 		}
 		d.Why = strings.TrimSpace(alone + " " + d.Why)
 	}
