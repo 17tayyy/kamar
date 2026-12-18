@@ -54,7 +54,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const running = many || task.state === "running";
-  const waits = task.state === "waiting" || task.state === "needs_human";
+  const waits = !many && (task.state === "waiting" || task.state === "needs_human");
   const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : waits ? t("task.cancelWaiting") : t("task.cancel");
   const title = many ? t("stop.titleMany", { n: tasks.length }) : running ? t("stop.title") : t("stop.titleQueued");
 
@@ -110,7 +110,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
           </span>
           <div className="right">
             <button className="btn quiet" onClick={close}>
-              {t("common.cancel")}
+              {waits ? t("stop.keep") : t("common.cancel")}
             </button>
             <button className="btn danger" disabled={busy} onClick={stop}>
               <Square size={12} /> {label}

@@ -354,7 +354,7 @@ export function Tasks({ onNewTask }: { onNewTask: () => void }) {
   const listed = groups.flatMap(inOrder);
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
-  const stoppable = picked.filter((x) => x.state === "backlog" || x.state === "queued" || x.state === "running");
+  const stoppable = picked.filter((x) => ["backlog", "queued", "running", "waiting", "needs_human"].includes(x.state));
   const startable = picked.filter((x) => x.state === "backlog");
   const removable = picked.filter((x) => !["queued", "running", "waiting", "stopping"].includes(x.state));
   const filtered = !!(q || repo);
