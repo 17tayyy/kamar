@@ -24,7 +24,7 @@ import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
-import { cardOf, noticeOf } from "~/chat/cards";
+import { cardOf, noticeOf, repeated } from "~/chat/cards";
 import { KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
 
@@ -153,7 +153,7 @@ function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {
   );
 }
 
-function Piece({ item, live }: { item: Item | Work; live?: boolean }) {
+function Piece({ item, live, hide }: { item: Item | Work; live?: boolean; hide?: Set<string> }) {
   switch (item.type) {
     case "text":
       return <Markdown className="my-2" live={item.live} text={item.text} />;
@@ -169,7 +169,7 @@ function Piece({ item, live }: { item: Item | Work; live?: boolean }) {
         </Fold>
       );
     case "tool":
-      return <Tool item={item} live={live} />;
+      return hide?.has(item.key) ? null : <Tool item={item} live={live} />;
     case "notice":
       return <Notice item={item} />;
     case "work":
@@ -184,6 +184,7 @@ function Piece({ item, live }: { item: Item | Work; live?: boolean }) {
 }
 
 function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: boolean }) {
+  const hidden = repeated(row.items);
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
   const idle = row.running && !waits && !(last && "live" in last) && !(last?.type === "tool" && last.open);
@@ -195,7 +196,7 @@ function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: bool
   return (
     <article aria-label="Claude" className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
       {folded(row.items, row.running).map((i) => (
-        <Piece item={i} key={i.key} live={row.running} />
+        <Piece item={i} key={i.key} live={row.running} hide={hidden} />
       ))}
       {idle && (
         <p className="flex items-center gap-2 py-1 text-muted-foreground text-xs" role="status">

@@ -58,7 +58,6 @@ function TaskCard({ id }: { id: string }) {
         </div>
         <Open to={"/tasks/" + encodeURIComponent(task.id)} />
       </div>
-      {task.state === "waiting" && task.question && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{task.question}</p>}
       {ended.has(task.state) && <GoOn task={task} />}
       {running.has(task.state) && <Reply label={t("card.tell")} placeholder={t("card.tellWhat")} task={task} />}
     </div>

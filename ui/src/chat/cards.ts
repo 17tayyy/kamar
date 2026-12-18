@@ -108,3 +108,37 @@ export function noticeOf(text: string): KamarNotice | null {
   const m = /^<kamar-notice task="([^"]*)" kind="([^"]*)">\n([\s\S]*?)\n<\/kamar-notice>/.exec(text);
   return m ? { task: m[1], kind: m[2], text: m[3] } : null;
 }
+
+// cardSubject is what a card shows the live state of, a task or a pull request, or "" for one of something else.
+function cardSubject(card: Card | null): string {
+  if (!card) return "";
+  if (card.type === "task") return "task:" + card.id;
+  if (card.type === "pull") return "pull:" + card.pull;
+  if (card.type === "view" && card.place === "panel" && (card.view === "task" || card.view === "pull")) return card.view + ":" + card.id;
+  return "";
+}
+
+interface Called {
+  type: string;
+  key: string;
+  tool?: string;
+  input?: Record<string, unknown>;
+  result?: string;
+  failed?: boolean;
+}
+
+// repeated are the keys of the calls whose card shows the same task or pull request as a later one of the same turn:
+// the latest is enough, as each shows its live state.
+export function repeated(items: Called[]): Set<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.type !== "tool" || !it.tool) continue;
+    const subject = cardSubject(cardOf(it.tool, it.input || {}, it.result, it.failed));
+    if (!subject) continue;
+    if (seen.has(subject)) out.add(it.key);
+    seen.add(subject);
+  }
+  return out;
+}

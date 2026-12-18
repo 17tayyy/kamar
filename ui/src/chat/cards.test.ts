@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cardOf, kamarTool, noticeOf, viewPath, visualDoc } from "./cards";
+import { cardOf, kamarTool, noticeOf, repeated, viewPath, visualDoc } from "./cards";
 
 test("kamarTool names kamar's own tools, by any server name they come with", () => {
   expect(kamarTool("mcp__kamar__get_task")).toBe("get_task");
@@ -45,4 +45,17 @@ test("a notice of kamar's is told apart from what the user wrote", () => {
     '<kamar-notice task="t1" kind="pull">\nTask t1 of app ended with a pull request: Fix it\nPull request: https://github.com/o/app/pull/7\n</kamar-notice>\nThis is kamar, not the user';
   expect(noticeOf(said)).toEqual({ task: "t1", kind: "pull", text: "Task t1 of app ended with a pull request: Fix it\nPull request: https://github.com/o/app/pull/7" });
   expect(noticeOf('please look at <kamar-notice task="t1" kind="pull">')).toBeNull();
+});
+
+test("a task shown again in the same turn is drawn once, as the latest call shows it", () => {
+  const call = (key: string, tool: string, input: Record<string, unknown>, result?: string) => ({ type: "tool", key, tool: "mcp__kamar__" + tool, input, result });
+  const items = [
+    call("a", "add_task", { repo: "r", task: "x" }, JSON.stringify({ id: "t1" })),
+    { type: "text", key: "b" },
+    call("c", "show", { view: "task", id: "t1" }, "{}"),
+    call("d", "get_task", { id: "t2" }, "{}"),
+    call("e", "show", { view: "task", id: "t1", place: "main" }, "{}"),
+    call("f", "get_task", { id: "t1" }, "{}"),
+  ];
+  expect([...repeated(items)].sort()).toEqual(["a", "c"]);
 });
