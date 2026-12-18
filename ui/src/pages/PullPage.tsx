@@ -32,7 +32,7 @@ import { BriefGlyph, PullIcon, RiskGlyph } from "~/components/work/Status";
 import { Topbar } from "~/components/work/Topbar";
 import { act } from "~/data/act";
 import { api, useData } from "~/data/api";
-import type { AutoMerge, PullLine, PullQuestions, PullView, Risk } from "~/data/work";
+import { drafted, type AutoMerge, type PullLine, type PullQuestions, type PullView, type Risk } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress } from "~/router";
@@ -442,7 +442,8 @@ export function PullPage({ repo, number }: { repo: string; number: string }) {
                       {!!decided?.questions.length && (
                         <>
                           <h3 className={heading}>
-                            {t("pd.title")} <Count n={decided.questions.length} />
+                            {t(decided.questions.some((q) => !q.answer || q.answer.choice === "talk" || drafted(q.answer)) ? "pd.title" : "pd.titleDone")}{" "}
+                            <Count n={decided.questions.length} />
                           </h3>
                           <PullDecisions pq={decided} />
                         </>
