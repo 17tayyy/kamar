@@ -124,12 +124,18 @@ func (s *Server) chatFile(w http.ResponseWriter, r *http.Request) {
 	if ctype == "image/png" || ctype == "image/jpeg" || ctype == "image/gif" || ctype == "image/webp" {
 		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
+	} else if shown := chat.OpensAs(name, ctype); shown != "" && r.URL.Query().Get("inline") == "1" {
+		// A file the agent showed, opened beside the thread: in the sandbox below, where no script of it runs.
+		w.Header().Set("Content-Type", shown)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
 	} else {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	if policy := filePolicy(w.Header().Get("Content-Type")); policy != "" {
+		w.Header().Set("Content-Security-Policy", policy)
+	}
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
@@ -139,4 +145,17 @@ func (s *Server) dropFiles(id string) {
 	if err := os.RemoveAll(s.attachmentsDir(id)); err != nil {
 		log.Printf("conversation %s: removing its files: %v", id, err)
 	}
+}
+
+// filePolicy is what a file of the conversation may do, by the type it goes with. Nothing, but for an HTML page its own
+// styles, fonts and images, in a sandbox where no script of it runs and it reaches nothing of kamar's; a PDF none, as the
+// browser's viewer of PDFs shows nothing in a sandbox, and runs no script of the file with kamar's pages either.
+func filePolicy(ctype string) string {
+	switch ctype {
+	case "application/pdf":
+		return ""
+	case "text/html; charset=utf-8":
+		return "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; sandbox"
+	}
+	return "default-src 'none'; sandbox"
 }

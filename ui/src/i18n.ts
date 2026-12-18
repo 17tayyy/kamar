@@ -5,6 +5,7 @@ import { en as pagesEn, es as pagesEs } from "./strings/pages";
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
+import { en as turnEn, es as turnEs } from "./strings/turn";
 import { en as workEn, es as workEs } from "./strings/work";
 
 const en = {
@@ -16,6 +17,7 @@ const en = {
   ...schedulesEn,
   ...settingsEn,
   ...pagesEn,
+  ...turnEn,
   "web.open": "Open in the current web",
   "nav.now": "Now",
   "nav.tasks": "Work",
@@ -190,6 +192,7 @@ const en = {
   "notice.no_files": "These files did not reach the computer: its kamar is an older one.",
   "notice.worktree_kept": "The conversation was archived and its worktree stays, as it has work that is only there. {branch}",
   "notice.model_kept": "Claude Code did not take the change of model or effort.",
+  "notice.mode_kept": "Claude Code did not take the change of permission mode: it goes on in the one it was in.",
   "notice.not_resumed": "The agent could not go on with its session: it starts a new one, without what was said before.",
   "notice.model_refused": "The agent did not take the model chosen: it goes on with its own.",
   "model.choose": "Model and effort",
@@ -272,6 +275,7 @@ const es: Record<Key, string> = {
   ...schedulesEs,
   ...settingsEs,
   ...pagesEs,
+  ...turnEs,
   "web.open": "Abrir en la web actual",
   "nav.now": "Ahora",
   "nav.tasks": "Trabajos",
@@ -446,6 +450,7 @@ const es: Record<Key, string> = {
   "notice.no_files": "Estos archivos no han llegado al ordenador: su kamar es anterior.",
   "notice.worktree_kept": "La conversación se ha archivado y su worktree se queda, porque tiene trabajo que solo está ahí. {branch}",
   "notice.model_kept": "Claude Code no ha aceptado el cambio de modelo o esfuerzo.",
+  "notice.mode_kept": "Claude Code no ha aceptado el cambio de modo de permisos: sigue en el que estaba.",
   "notice.not_resumed": "El agente no ha podido seguir con su sesión: empieza una nueva, sin lo que se dijo antes.",
   "notice.model_refused": "El agente no ha aceptado el modelo elegido: sigue con el suyo.",
   "model.choose": "Modelo y esfuerzo",

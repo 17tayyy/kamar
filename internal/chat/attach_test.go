@@ -3,6 +3,7 @@ package chat
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,5 +139,23 @@ func TestAHostGivesClaudeTheFilesInAFolderItMayRead(t *testing.T) {
 	}
 	if _, err := os.Stat(files); !os.IsNotExist(err) {
 		t.Errorf("the files stayed once it was closed: %v", err)
+	}
+}
+
+func TestAFileOpensInTheBrowserOnlyAsWhatItCanShow(t *testing.T) {
+	for _, c := range []struct{ name, data, want string }{
+		{"shot.png", "\x89PNG\r\n\x1a\nrest", "image/png"},
+		{"report.html", "<!doctype html><p>hi</p>", "text/html; charset=utf-8"},
+		{"notes.md", "# Notes", "text/plain; charset=utf-8"},
+		{"doc.pdf", "%PDF-1.7\n", "application/pdf"},
+		{"data.bin", "\x00\x01\x02", ""},
+		{"build.zip", "PK\x03\x04rest", ""},
+		// An SVG that starts as XML is neither an image the browser is shown as itself nor text.
+		{"chart.svg", `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`, ""},
+	} {
+		sniffed, _, _ := strings.Cut(http.DetectContentType([]byte(c.data)), ";")
+		if got := OpensAs(c.name, sniffed); got != c.want {
+			t.Errorf("OpensAs(%s, %s) = %q, want %q", c.name, sniffed, got, c.want)
+		}
 	}
 }

@@ -376,6 +376,10 @@ func (s *Server) chatLine(id string, line []byte) {
 			s.chatChanged(id)
 		}
 	}
+	if r.Fast != "" {
+		// The apps hear of it with the turn's start or end, which come in the same lines.
+		s.fast.Store(id, r.Fast)
+	}
 	if r.SessionID != "" {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
@@ -389,6 +393,7 @@ func (s *Server) chatLine(id string, line []byte) {
 	}
 	if r.Answer != nil {
 		s.tookModel(id, *r.Answer)
+		s.tookMode(id, *r.Answer)
 	}
 	if r.Title != "" {
 		_ = s.Store.SetChatTitle(id, clip(r.Title, 120), true)
@@ -1184,6 +1189,13 @@ func (s *Server) answerChat(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, err)
 		return
 	}
+	// The approved plan is carried out out of plan mode, also when Claude Code starts again.
+	if p.Tool == chat.PlanTool && in.Decision != agent.Deny && c.Permission == "plan" {
+		if err := s.changeMode(c, s.afterPlan()); err != nil {
+			log.Printf("conversation %s: leaving plan mode: %v", c.ID, err)
+		}
+		s.chatChanged(c.ID)
+	}
 	reply(w, http.StatusOK, s.chatOrZero(c.ID))
 }
 
@@ -1339,6 +1351,126 @@ func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
 	}
 	s.chatChanged(id)
 	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// modeChat changes the permission mode the conversation goes on in: Claude Code hears of it at once when it runs, and
+// starts in it when it starts again.
+func (s *Server) modeChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mode string `json:"mode"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if !slices.Contains(config.PermissionModes, in.Mode) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("%q is no permission mode: say one of %s", in.Mode, strings.Join(config.PermissionModes, ", ")))
+		return
+	}
+	id := r.PathValue("id")
+	defer s.lockChat(id)()
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	if in.Mode == c.Permission {
+		reply(w, http.StatusOK, s.chatOrZero(id))
+		return
+	}
+	if err := s.changeMode(c, in.Mode); err != nil {
+		chatFail(w, err)
+		return
+	}
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// fastChat turns the fast mode of the conversation's Claude Code on or off, when it has one.
+func (s *Server) fastChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	id := r.PathValue("id")
+	defer s.lockChat(id)()
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	if !c.Running {
+		chatFail(w, chat.ErrNotRunning)
+		return
+	}
+	if _, ok := s.fast.Load(id); !ok {
+		reply(w, http.StatusConflict, map[string]string{"code": "no_fast_mode", "error": "this conversation's Claude Code has no fast mode"})
+		return
+	}
+	if err := s.writeChat(c, agent.FastLine("kamar-"+randomID()+"-fast", in.On)); err != nil {
+		chatFail(w, err)
+		return
+	}
+	// Claude Code says how it stands at the end of each turn, which corrects this.
+	state := "off"
+	if in.On {
+		state = "on"
+	}
+	s.fast.Store(id, state)
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// modeAsked is a change of permission mode Claude Code has not answered yet: the conversation, and the mode it was in.
+type modeAsked struct{ chat, was string }
+
+// changeMode keeps the permission mode the conversation goes on in, and asks a running Claude Code for it: tookMode puts
+// back the one it was in if Claude Code does not take it.
+func (s *Server) changeMode(c store.ClaudeChat, mode string) error {
+	if err := s.Store.SetChatPermission(c.ID, mode); err != nil {
+		return err
+	}
+	if !c.Running {
+		return nil
+	}
+	request := "kamar-" + randomID()
+	s.modes.Store(request+agent.ModeRequest, modeAsked{chat: c.ID, was: c.Permission})
+	if err := s.writeChat(c, agent.ModeLine(request, mode)); err != nil {
+		s.modes.Delete(request + agent.ModeRequest)
+		_ = s.Store.SetChatPermission(c.ID, c.Permission)
+		return err
+	}
+	return nil
+}
+
+// tookMode has the conversation go back to the mode it was in, and say why, when Claude Code did not take the one asked.
+func (s *Server) tookMode(id string, a chat.Answer) {
+	v, ok := s.modes.LoadAndDelete(a.Request)
+	if !ok || a.Refused == "" {
+		return
+	}
+	asked := v.(modeAsked)
+	if asked.chat != id {
+		return
+	}
+	if err := s.Store.SetChatPermission(id, asked.was); err != nil {
+		log.Printf("conversation %s: putting back its permission mode: %v", id, err)
+		return
+	}
+	s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeModeKept, Text: a.Refused})
+	s.chatChanged(id)
+}
+
+// afterPlan is the permission mode a conversation goes on in once the user approves the plan it made in plan mode: the
+// one conversations start in, or asking before acting when that is plan mode too.
+func (s *Server) afterPlan() string {
+	if mode := s.chatConfig().Mode(); mode != "plan" {
+		return mode
+	}
+	return "manual"
 }
 
 // pick keeps that Claude Code is asked, as request, for what the user picked for the running conversation c: nil for

@@ -813,6 +813,132 @@ func TestTheUserRenamesPinsAndArchivesConversations(t *testing.T) {
 	}
 }
 
+func TestAConversationChangesItsPermissionMode(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{}`)
+	chattest.Eventually(t, "claude to start", func() bool { return chattest.Read(t, dir, "args") != "" })
+	// Its list of tasks, which the app shows as steps, needs this under -p. The double writes its environment after
+	// its arguments.
+	chattest.Eventually(t, "claude's environment to turn on its list of tasks", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "env"), "CLAUDE_CODE_ENABLE_TODO_TOOLS=1")
+	})
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"yolo"}`); code != http.StatusBadRequest {
+		t.Errorf("a mode Claude Code does not have = %d %s", code, out)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"plan"}`); code != http.StatusOK {
+		t.Fatalf("changing to plan = %d %s", code, out)
+	}
+	chattest.Eventually(t, "Claude Code to hear of it", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "stdin"), `"mode":"plan","subtype":"set_permission_mode"`)
+	})
+	if got := k.chatState(c.ID); got.Permission != "plan" {
+		t.Errorf("kept mode = %q", got.Permission)
+	}
+}
+
+func TestAModeClaudeCodeRefusesIsPutBack(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{}`)
+	k.waitChat(c.ID, "claude to start", func(c store.ClaudeChat, _ []chat.Event) bool { return c.Running && c.State == store.ChatIdle })
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"bypassPermissions"}`); code != http.StatusOK {
+		t.Fatalf("changing the mode = %d %s", code, out)
+	}
+	k.waitChat(c.ID, "the mode it was in, with why", func(got store.ClaudeChat, evs []chat.Event) bool {
+		return got.Permission == c.Permission && slices.ContainsFunc(evs, func(e chat.Event) bool {
+			return e.Code == chat.NoticeModeKept && strings.Contains(e.Text, "bypassPermissions")
+		})
+	})
+}
+
+func TestAnApprovedPlanLeavesPlanMode(t *testing.T) {
+	for _, decision := range []string{"allow", "deny"} {
+		t.Run(decision, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			dir := k.chats()
+			c := k.newChat(`{"where":"server","permission":"plan","text":"PLAN it"}`)
+			k.waitChat(c.ID, "the plan", func(c store.ClaudeChat, _ []chat.Event) bool { return c.State == store.ChatWaiting })
+			if code, body := k.do("POST", "/api/chats/"+c.ID+"/permissions/p-2", fmt.Sprintf(`{"decision":%q}`, decision)); code != http.StatusOK {
+				t.Fatalf("answering = %d %s", code, body)
+			}
+			k.waitChat(c.ID, "the turn's end", turns(1))
+			want := "plan"
+			if decision == "allow" {
+				want = k.s.afterPlan()
+			}
+			if got := k.chatState(c.ID); got.Permission != want {
+				t.Errorf("mode after %s = %q, want %q", decision, got.Permission, want)
+			}
+			asked := strings.Contains(chattest.Read(t, dir, "stdin"), `"mode":"`+want+`","subtype":"set_permission_mode"`)
+			if asked != (decision == "allow") {
+				t.Errorf("Claude Code asked to leave plan mode = %v", asked)
+			}
+		})
+	}
+}
+
+func TestAConversationTurnsItsFastModeOn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{"text":"hi"}`)
+	k.waitChat(c.ID, "the turn", turns(1))
+	fast := func() string {
+		_, out := k.do("GET", "/api/chats/"+c.ID, "")
+		var v struct{ Chat chatView }
+		_ = json.Unmarshal([]byte(out), &v)
+		return v.Chat.Fast
+	}
+	if got := fast(); got != "off" {
+		t.Errorf("fast mode Claude Code said = %q", got)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/fast", `{"on":true}`); code != http.StatusOK {
+		t.Fatalf("turning it on = %d %s", code, out)
+	}
+	chattest.Eventually(t, "Claude Code to hear of it", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "stdin"), `"settings":{"fastMode":true},"subtype":"apply_flag_settings"`)
+	})
+	if got := fast(); got != "on" {
+		t.Errorf("fast mode after turning it on = %q", got)
+	}
+}
+
+// Which files open inline is chat.OpensAs's, tested with it.
+func TestAFileTheAgentShowedOpensInlineOnlyWhenAsked(t *testing.T) {
+	// Opened beside the thread, a PDF goes without a sandbox, where the browser's viewer shows nothing; an HTML page in
+	// one, with its own styles and images but no script.
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{}`)
+	dir := k.s.attachmentsDir(c.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"a1-doc.pdf": "%PDF-1.7\n", "a2-report.html": "<!doctype html><p>hi</p>"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, h, _ := k.get("/api/chats/" + c.ID + "/files/a1-doc.pdf?inline=1")
+	if code != http.StatusOK || h.Get("Content-Type") != "application/pdf" || h.Get("Content-Security-Policy") != "" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("the PDF = %d %v", code, h)
+	}
+	code, h, _ = k.get("/api/chats/" + c.ID + "/files/a1-doc.pdf")
+	if code != http.StatusOK || h.Get("Content-Type") != "application/octet-stream" || h.Get("Content-Security-Policy") != "default-src 'none'; sandbox" {
+		t.Errorf("the PDF downloaded = %d %v", code, h)
+	}
+	code, h, _ = k.get("/api/chats/" + c.ID + "/files/a2-report.html?inline=1")
+	if csp := h.Get("Content-Security-Policy"); code != http.StatusOK || h.Get("Content-Type") != "text/html; charset=utf-8" ||
+		!strings.HasSuffix(csp, "; sandbox") || !strings.Contains(csp, "style-src 'unsafe-inline'") || strings.Contains(csp, "script-src") {
+		t.Errorf("the HTML page = %d %v", code, h)
+	}
+}
+
 func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 	k := setup(t)
 	k.pair()

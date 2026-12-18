@@ -232,6 +232,125 @@ test("a permission and a question are answered from the thread", async () => {
   expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/q1", body: { decision: "answer", answers: { "Which way?": "Left (Recommended)" } } });
 });
 
+test("the agent's steps show under its last message as they advance, and a button of its next step sends its text", async () => {
+  await show("listed", list);
+  const todos = (first: string, second: string) => ({
+    todos: [
+      { content: "Read the cart", activeForm: "Reading the cart", status: first },
+      { content: "Fix the total", activeForm: "Fixing the total", status: second },
+    ],
+  });
+  await say(event({ kind: "user", text: "Fix it" }), event({ kind: "tool_use", tool: "TodoWrite", tool_id: "w1", input: todos("in_progress", "pending") }));
+  const steps = () => box.querySelector('[data-slot="steps"]')?.textContent;
+  expect(steps()).toContain("Reading the cart");
+  await say(event({ kind: "tool_use", tool: "TodoWrite", tool_id: "w2", input: todos("completed", "in_progress") }));
+  expect(steps()).toContain("Fixing the total");
+  expect(steps()).toContain(t("turn.stepsDone", { done: 1, all: 2 }));
+  const next = { summary: "The total is right now.", question: "Open a pull request?", buttons: ["Open it", "Not yet"] };
+  await say(
+    event({ kind: "tool_use", tool: "mcp__kamar__next_step", tool_id: "n1", input: next }),
+    event({ kind: "tool_result", tool_id: "n1", text: "{}" }),
+    event({ kind: "turn_end", stop: "end_turn" }),
+    state({ state: "idle" }),
+  );
+  expect(box.querySelector('[data-slot="next-step"]')?.textContent).toContain("Open a pull request?");
+  // A message that did not go says so in the box, and the button can be pressed again.
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (init?.method === "POST" ? Promise.resolve(Response.json({ error: "no room" }, { status: 409 })) : kamar(url, init)));
+  await click("Open it");
+  expect(box.querySelector('[data-slot="next-step"] [role="alert"]')?.textContent).toContain(t("chat.notSent", { why: "no room" }));
+  vi.stubGlobal("fetch", kamar);
+  await click("Open it");
+  expect(box.querySelector('[data-slot="next-step"] [role="alert"]')).toBeNull();
+  expect(told).toEqual([{ url: "/api/chats/listed/messages", body: { text: "Open it", files: [] } }]);
+  await say(event({ kind: "user", text: "Open it" }));
+  expect(box.querySelector('[data-slot="next-step"]')).toBeNull();
+});
+
+test("a plan is approved from its card, or sent back with what to change, and the mode is picked in the box", async () => {
+  await show("listed", list);
+  const plan = { plan: "1. Read the cart\n2. Fix the total" };
+  await say(
+    state({ state: "waiting", permission: "plan" }),
+    event({ kind: "user", text: "Plan it" }),
+    event({ kind: "permission", request: "x1", tool: "ExitPlanMode", permission: { id: "x1", input: plan } }),
+  );
+  expect(box.querySelector('[data-ask="plan"]')?.textContent).toContain("Fix the total");
+  // Its words are its own, not those of another page under the same key.
+  expect(box.querySelector('[data-ask="plan"]')?.textContent).toContain("Claude has a plan");
+  await click(t("planCard.change"));
+  const field = box.querySelector<HTMLInputElement>(`input[aria-label="${t("planCard.changes")}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, "Test it first");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...box.querySelectorAll<HTMLButtonElement>('[data-ask="plan"] button')].at(-1)!.click());
+  expect(told).toEqual([{ url: "/api/chats/listed/permissions/x1", body: { decision: "deny", message: "Test it first" } }]);
+  await say(
+    event({ kind: "permission_answer", request: "x1", decision: "deny" }),
+    event({ kind: "permission", request: "x2", tool: "ExitPlanMode", permission: { id: "x2", input: plan } }),
+  );
+  expect(button(t("mode.choose")).textContent).toContain(t("mode.plan"));
+  await click(t("planCard.approve"));
+  expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/x2", body: { decision: "allow" } });
+  // kamar takes the approved plan out of plan mode, and the picker says the mode it goes on in.
+  await say(state({ state: "answering", permission: "manual" }), event({ kind: "permission_answer", request: "x2", decision: "allow" }));
+  expect(button(t("mode.choose")).textContent).toContain(t("mode.manual"));
+  await say(event({ kind: "notice", code: "mode_kept", text: "Cannot set permission mode to plan" }));
+  expect(box.querySelector('[data-slot="thread"]')?.textContent).toContain(t("notice.mode_kept"));
+});
+
+test("the fast mode shows beside the model only when Claude Code has one, and turns on with a click", async () => {
+  await show("listed", list);
+  await say(state({ state: "idle" }), event({ kind: "user", text: "Hi" }));
+  expect(box.querySelector(`[aria-label="${t("fast.toggle")}"]`)).toBeNull();
+  await say(state({ state: "idle", fast: "off" }));
+  expect(button(t("fast.toggle")).getAttribute("aria-pressed")).toBe("false");
+  await click(t("fast.toggle"));
+  expect(told).toEqual([{ url: "/api/chats/listed/fast", body: { on: true } }]);
+  await say(state({ state: "idle", fast: "on" }));
+  expect(button(t("fast.toggle")).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a file the agent showed is a card that opens beside the thread or downloads", async () => {
+  await show("listed", list);
+  const kept = { file: "ab12-report.html", name: "report.html", type: "text/html", size: 2048, opens: true };
+  await say(
+    event({ kind: "user", text: "Show me" }),
+    event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f1", input: { path: "/w/report.html" } }),
+    event({ kind: "tool_result", tool_id: "f1", text: JSON.stringify(kept) }),
+  );
+  const card = box.querySelector('[data-card="file"]')!;
+  expect(card.textContent).toContain("report.html");
+  expect(card.querySelector("a[download]")?.getAttribute("href")).toBe("/api/chats/listed/files/ab12-report.html");
+  await act(async () => [...card.querySelectorAll("button")].find((b) => b.textContent === t("file.open"))!.click());
+  expect(box.querySelector('[data-slot="chat-file"] iframe')?.getAttribute("src")).toBe("/api/chats/listed/files/ab12-report.html?inline=1");
+  expect(box.querySelector('[data-slot="chat-file"] iframe')?.getAttribute("sandbox")).toBe("");
+  await click(t("file.close"));
+  expect(box.querySelector('[data-slot="chat-file"]')).toBeNull();
+
+  // The browser shows a PDF in no sandbox.
+  const pdf = { file: "cd34-plan.pdf", name: "plan.pdf", type: "application/pdf", size: 4096, opens: true };
+  await say(
+    event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f2", input: { path: "/w/plan.pdf" } }),
+    event({ kind: "tool_result", tool_id: "f2", text: JSON.stringify(pdf) }),
+  );
+  const pdfCard = [...box.querySelectorAll('[data-card="file"]')].find((c) => c.textContent?.includes("plan.pdf"))!;
+  await act(async () => [...pdfCard.querySelectorAll("button")].find((b) => b.textContent === t("file.open"))!.click());
+  const frame = box.querySelector('[data-slot="chat-file"] iframe');
+  expect(frame?.getAttribute("src")).toBe("/api/chats/listed/files/cd34-plan.pdf?inline=1");
+  expect(frame?.hasAttribute("sandbox")).toBe(false);
+
+  // One the browser cannot show only downloads.
+  const zip = { file: "ef56-build.zip", name: "build.zip", type: "application/zip", size: 9000, opens: false };
+  await say(
+    event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f3", input: { path: "/w/build.zip" } }),
+    event({ kind: "tool_result", tool_id: "f3", text: JSON.stringify(zip) }),
+  );
+  const zipCard = [...box.querySelectorAll('[data-card="file"]')].find((c) => c.textContent?.includes("build.zip"))!;
+  expect([...zipCard.querySelectorAll("button")].some((b) => b.textContent === t("file.open"))).toBe(false);
+  expect(zipCard.querySelector("a[download]")?.getAttribute("href")).toBe("/api/chats/listed/files/ef56-build.zip");
+});
+
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));

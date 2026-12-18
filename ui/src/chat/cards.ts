@@ -12,7 +12,10 @@ export type Card =
   | { type: "pull"; pull: string }
   | { type: "waiting"; tasks: Waiting[] }
   | { type: "view"; view: string; id: string; place: "panel" | "main"; title?: string }
-  | { type: "visual"; html: string; title?: string };
+  | { type: "visual"; html: string; title?: string }
+  | { type: "chapter"; title: string }
+  // opens says the browser shows the file beside the thread, as the server says; otherwise it only downloads.
+  | { type: "file"; file: string; name: string; mime: string; size: number; opens: boolean; title?: string };
 
 const taskTools = new Set(["get_task", "add_task", "start_task", "answer_task", "set_machine", "follow"]);
 const pullTools = new Set(["get_pull", "answer_pull_decision"]);
@@ -46,6 +49,23 @@ export function cardOf(tool: string, input: Record<string, unknown>, result?: st
     const id = text(input.id);
     if (!view || !id) return null;
     return { type: "view", view, id, place: input.place === "main" ? "main" : "panel", title };
+  }
+  if (name === "chapter") {
+    const title = text(input.title);
+    return title ? { type: "chapter", title } : null;
+  }
+  if (name === "show_file") {
+    const out = parsed(result);
+    if (!text(out.file)) return null;
+    return {
+      type: "file",
+      file: text(out.file),
+      name: text(out.name),
+      mime: text(out.type),
+      size: Number(out.size) || 0,
+      opens: out.opens === true,
+      title: text(out.title) || undefined,
+    };
   }
   if (result === undefined) return null;
   const out = parsed(result);

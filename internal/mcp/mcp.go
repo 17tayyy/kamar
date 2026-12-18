@@ -76,7 +76,12 @@ const watchChat = `In this conversation of kamar's app, kamar itself tells you e
 	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. ` +
 	`To show the user something better seen than read, such as a mockup, a chart or a report, publish it as a page ` +
 	`with publish_page: it opens beside this conversation, and what the user comments on it comes back here as a ` +
-	`message, with its version and spot, for you to publish its next version. `
+	`message, with its version and spot, for you to publish its next version. ` +
+	`When a turn of yours ends with a decision for the user or a clear next step, call next_step as the turn's last ` +
+	`call, with a summary of where the work stands, the question if there is one, and up to two buttons whose text the ` +
+	`user sends as their reply with a click; skip it after a mere answer or chat. In long work of several phases, call ` +
+	`chapter as each phase starts, so the user can jump to it. To hand the user a file of yours, such as an image, ` +
+	`a PDF or a report, show it with show_file, as a card they open or download. `
 
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +

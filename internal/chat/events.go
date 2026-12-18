@@ -49,6 +49,8 @@ const (
 	NoticeWorktreeKept = "worktree_kept"
 	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
 	NoticeModelKept = "model_kept"
+	// NoticeModeKept says Claude Code did not take the permission mode the user picked, with why in Text.
+	NoticeModeKept = "mode_kept"
 	// NoticeModelRefused says an agent of the Agent Client Protocol did not take the model the conversation started with,
 	// and goes on with its own, with the model and why in Text.
 	NoticeModelRefused = "model_refused"
@@ -137,6 +139,9 @@ type Read struct {
 	Events    []Event
 	SessionID string
 	Model     string
+	// Fast is how Claude Code says its fast mode stands, on, off or cooldown, in the lines that say it: empty in the rest,
+	// and from a Claude Code without fast mode.
+	Fast string
 	// Starts says a turn starts: Claude Code says so first in each, also in one it starts by itself, as when a command it
 	// left in the background ends.
 	Starts bool
@@ -219,6 +224,7 @@ func (rd *Reader) Line(line []byte) Read {
 		Subtype   string `json:"subtype"`
 		SessionID string `json:"session_id"`
 		Model     string `json:"model"`
+		Fast      string `json:"fast_mode_state"`
 		Title     string `json:"title"`
 		// Synthetic and Meta mark a message Claude Code adds as the user's, not one the user wrote.
 		Synthetic bool `json:"isSynthetic"`
@@ -276,7 +282,7 @@ func (rd *Reader) Line(line []byte) Read {
 		_ = json.Unmarshal(line, &r.Changes)
 	case "system":
 		if head.Subtype == "init" {
-			r.Starts, r.SessionID, r.Model = true, head.SessionID, head.Model
+			r.Starts, r.SessionID, r.Model, r.Fast = true, head.SessionID, head.Model, head.Fast
 		}
 		switch {
 		case head.Subtype == "task_started" && head.TaskType == "local_agent" && head.Backgrounded:
@@ -438,6 +444,7 @@ func (rd *Reader) Line(line []byte) Read {
 			add(Event{Kind: Permission, Request: p.ID, Tool: p.Tool, ToolKind: toolKind(p.Tool), ToolID: p.ToolUseID, Parent: rd.parents[p.ToolUseID], Permission: &p})
 		}
 	case "result":
+		r.Fast = head.Fast
 		var e struct {
 			Subtype    string `json:"subtype"`
 			IsError    bool   `json:"is_error"`

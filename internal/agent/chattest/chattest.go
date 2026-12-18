@@ -13,7 +13,7 @@ import (
 )
 
 // script answers each message by a word in it: LIST lists the files with Bash, ASK asks for Bash's permission first
-// and says how it was answered, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
+// and says how it was answered, PLAN asks to leave plan mode with ExitPlanMode, QUESTION asks with AskUserQuestion and says what the user chose, SLOW writes a little and waits for what comes next, which an interrupt stops,
 // DELEGATE writes a line of plan.txt and has a subagent of a call to Agent write sub.txt with Bash, saying what it did,
 // APART leaves a subagent in the background, of a call to Agent too, which never ends,
 // BACKGROUND ends its turn and, once there is a file called wake next to it, starts another by itself, which waits for
@@ -25,6 +25,7 @@ import (
 const script = `#!/bin/sh
 dir="$(dirname "$0")"
 { for a in "$@"; do printf '%s\n' "$a"; done; echo ---; } >> "$dir/args"
+env | grep '^CLAUDE_CODE_' | sort > "$dir/env"
 echo $$ >> "$dir/pids"
 pwd > "$dir/pwd"
 session=s-new
@@ -40,7 +41,7 @@ done
 emit() { printf '%s\n' "$1"; }
 delta() { emit '{"type":"stream_event","session_id":"'$session'","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$1"'"}}}'; }
 text() { emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"text","text":"'"$1"'"}]}}'; }
-init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"'$model'"}'; }
+init() { emit '{"type":"system","subtype":"init","session_id":"'$session'","model":"'$model'","fast_mode_state":"off"}'; }
 answer() { emit '{"type":"control_response","response":{"subtype":"'$1'","request_id":"'$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')'",'"$2"'}}'; }
 slow() {
   delta "Working"
@@ -65,6 +66,12 @@ while IFS= read -r line; do
   *'"initialize"'*)
     emit '{"type":"control_response","response":{"subtype":"success","request_id":"kamar-commands","response":{"commands":[{"name":"review","description":"Review a change","argumentHint":"[n]"}]}}}'
     continue ;;
+  *'"set_permission_mode"'*)
+    case "$line" in
+    *bypassPermissions*) answer error '"error":"Cannot set permission mode to bypassPermissions"' ;;
+    *) answer success '"response":{}' ;;
+    esac
+    continue ;;
   *'"set_model"'*)
     asked=$(printf '%s' "$line" | sed 's/.*"model":"\([^"]*\)".*/\1/')
     if [ "$asked" = nope ]; then
@@ -86,6 +93,7 @@ while IFS= read -r line; do
     continue ;;
   *'"apply_flag_settings"'*)
     case "$line" in
+    *'"fastMode"'*) ;;
     *'"effortLevel":null'*) effort=medium ;;
     *'"xhigh"'*) ;;
     *) effort=$(printf '%s' "$line" | sed 's/.*"effortLevel":"\([^"]*\)".*/\1/') ;;
@@ -121,6 +129,13 @@ while IFS= read -r line; do
       emit '{"type":"user","session_id":"'$session'","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t-3","content":"declined","is_error":true}]}}'
       text "Not asked then." ;;
     esac
+    result ;;
+  *PLAN*)
+    emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-4","name":"ExitPlanMode","input":{"plan":"1. Do it"}}]}}'
+    emit '{"type":"control_request","request_id":"p-2","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"1. Do it"},"tool_use_id":"t-4"}}'
+    IFS= read -r answer
+    printf '%s\n' "$answer" >> "$dir/stdin"
+    text "Planned."
     result ;;
   *ASK*)
     emit '{"type":"assistant","session_id":"'$session'","message":{"role":"assistant","content":[{"type":"tool_use","id":"t-2","name":"Bash","input":{"command":"touch made.txt"}}]}}'

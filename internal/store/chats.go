@@ -285,6 +285,11 @@ func (s *Store) SetChatModel(id, model, effort string) error {
 	return s.updateChat(id, `model = ?, effort = ?`, model, effort)
 }
 
+// SetChatPermission keeps the permission mode the conversation goes on in, and starts in again.
+func (s *Store) SetChatPermission(id, mode string) error {
+	return s.updateChat(id, `permission = ?`, mode)
+}
+
 // SetChatTitle gives the conversation a title: over the one it has when replace says so, or else only when it has none;
 // never over one the user gave it.
 func (s *Store) SetChatTitle(id, title string, replace bool) error {
