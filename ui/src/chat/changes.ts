@@ -1,3 +1,5 @@
+import { splitMentions } from "./mention";
+
 // What the right panel of a conversation shows: what a turn or the whole conversation changed, or a task or a pull
 // request of kamar. A turn's seq is that of its files_changed event, or 0 for the latest turn that changed files, which
 // goes on to each new one.
@@ -48,33 +50,84 @@ export function fullPatch(f: FileChange): string {
   return `--- ${from}\n+++ ${to}\n${patch.endsWith("\n") ? patch : patch + "\n"}`;
 }
 
-// commentText is the message a comment on a line of a diff sends to the conversation.
-// When the panel shows a task or a pull request, it says which, as its files are not those of the conversation.
-export function commentText(path: string, line: number, side: "additions" | "deletions", comment: string, source?: PanelSource): string {
+// commentText is the message a comment on a line of a diff sends to the conversation, with the line as it reads in the
+// diff. It says which turn when the panel shows one before the latest, whose lines may have moved since, and which task
+// or pull request, as their files are not those of the conversation.
+export function commentText(
+  path: string,
+  line: number,
+  side: "additions" | "deletions",
+  comment: string,
+  about: { source?: PanelSource; turn?: number; code?: string } = {},
+): string {
   let where = side === "deletions" ? `${path}:${line} (removed line)` : `${path}:${line}`;
-  if (source?.kind === "task") where += `, in kamar's task ${source.id}`;
-  if (source?.kind === "pull") where += `, in the pull request ${source.repo}#${source.number}`;
-  return `${where}\n\n${comment.trim()}`;
+  if (about.turn) where += `, as turn ${about.turn} of this conversation left it`;
+  if (about.source?.kind === "task") where += `, in kamar's task ${about.source.id}`;
+  if (about.source?.kind === "pull") where += `, in the pull request ${about.source.repo}#${about.source.number}`;
+  const code = about.code?.trim() ? `\n> ${about.code}` : "";
+  return `${where}${code}\n\n${comment.trim()}`;
+}
+
+// lineText is the text of a line of a diff, by its number in the new file, or in the old one for a removed line.
+export function lineText(patch: string, line: number, side: "additions" | "deletions"): string | undefined {
+  let old = 0;
+  let now = 0;
+  for (const l of patch.split("\n")) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
+    if (hunk) {
+      old = Number(hunk[1]);
+      now = Number(hunk[2]);
+      continue;
+    }
+    if (!old && !now) continue;
+    const mark = l[0];
+    if (mark === "+") {
+      if (side === "additions" && now === line) return l.slice(1);
+      now++;
+    } else if (mark === "-") {
+      if (side === "deletions" && old === line) return l.slice(1);
+      old++;
+    } else if (mark === " ") {
+      if ((side === "additions" ? now : old) === line) return l.slice(1);
+      old++;
+      now++;
+    }
+  }
+  return undefined;
 }
 
 // ChangedTurn is a turn of the conversation that changed files: the seq of its files_changed event, its number among
-// the conversation's turns, and how many files it changed.
+// the conversation's turns, how many files it changed, when, and what the user said to start it, which a turn the
+// agent started by itself has not.
 export interface ChangedTurn {
   seq: number;
   n: number;
   files: number;
   at: string;
+  said?: string;
 }
 
-type Said = { kind: string; seq?: number; at?: string; changes?: { files?: unknown[]; more?: number } };
+type Said = { kind: string; seq?: number; at?: string; text?: string; changes?: { files?: unknown[]; more?: number } };
 
 // changedTurns are the turns that changed files, the latest first.
 export function changedTurns(events: Said[]): ChangedTurn[] {
   const out: ChangedTurn[] = [];
   let ended = 0;
+  let said = "";
   for (const e of events) {
-    if (e.kind === "turn_end") ended++;
-    if (e.kind === "files_changed" && e.seq) out.push({ seq: e.seq, n: ended + 1, files: (e.changes?.files?.length || 0) + (e.changes?.more || 0), at: e.at || "" });
+    if (e.kind === "turn_end") {
+      ended++;
+      said = "";
+    }
+    if (e.kind === "user")
+      said = splitMentions(e.text || "")
+        .text.trim()
+        .split("\n")[0];
+    if (e.kind === "files_changed" && e.seq) {
+      const turn: ChangedTurn = { seq: e.seq, n: ended + 1, files: (e.changes?.files?.length || 0) + (e.changes?.more || 0), at: e.at || "" };
+      if (said) turn.said = said;
+      out.push(turn);
+    }
   }
   return out.reverse();
 }
