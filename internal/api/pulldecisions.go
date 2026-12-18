@@ -349,15 +349,25 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	// kamar had the task change it alone: its answer says so, or the user's talking it over, which keeps the task.
+	prior := q.Answer
+	kamarChanged := prior != nil && prior.Task != "" &&
+		(prior.ByKamar && prior.Choice == store.AnswerChange || prior.Choice == store.AnswerTalk)
 	switch option {
 	case watch.OptionTalk:
 		a.Choice = store.AnswerTalk
+		if kamarChanged {
+			a.Task = prior.Task
+		}
 	case watch.OptionKeep:
 		a.Choice = store.AnswerKeep
 	case watch.OptionChange:
 		a.Choice = store.AnswerChange
 		if told != "" {
 			a.Task = told
+		} else if kamarChanged {
+			// The task already had a round to change it.
+			a.Task = prior.Task
 		} else if p.TaskID != "" {
 			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
 			if byKamar {
@@ -379,8 +389,7 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
-	prior := q.Answer
-	if prior != nil && prior.ByKamar && prior.Task != "" && prior.Choice == store.AnswerChange && a.Choice == store.AnswerKeep {
+	if kamarChanged && a.Choice == store.AnswerKeep {
 		say := "On reviewing the pull request, kamar asked you to change a decision it made, and the user wants it left as it was.\nIt decided: " +
 			d.What + "\nkamar asked to change it to: " + d.Instead
 		if note != "" {

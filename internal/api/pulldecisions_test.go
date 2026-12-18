@@ -653,3 +653,72 @@ func TestKamarChangesWhatGoesAgainstTwoNotesInOneRound(t *testing.T) {
 		}
 	}
 }
+
+// kamarChangedATask is the kit with someone else's pull request made a task's, whose decisions kamar answered alone:
+// the one against the brain changed in a round of the task, which ended, and the other left. It returns the task and
+// the id of the decision kamar had changed.
+func kamarChangedATask(t *testing.T) (*kit, store.Task, string) {
+	k, _ := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Answer != nil && q.Answer.ByKamar && q.Answer.Choice == store.AnswerChange {
+			return k, task, q.ID
+		}
+	}
+	t.Fatal("kamar changed no decision")
+	return nil, task, ""
+}
+
+func TestLeavingWhatKamarChangedAfterTalkingItOverUndoesIt(t *testing.T) {
+	k, task, id := kamarChangedATask(t)
+	before, _ := k.s.Store.Get(task.ID)
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":3}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerTalk || a.Task != task.ID {
+		t.Fatalf("talking over what kamar changed = %d %s", code, body)
+	}
+	if after, _ := k.s.Store.Get(task.ID); after.State != store.Done || after.Reply != before.Reply {
+		t.Errorf("talking it over told the task: %s %q", after.State, after.Reply)
+	}
+
+	// While it is talked over, a later brief that words it otherwise sends no round of its own.
+	again, _ := json.Marshal(factory.Brief{SHA: "abc124", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+		{What: "The greeting is in capitals.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc124", again)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	if after, _ := k.s.Store.Get(task.ID); after.State != store.Done {
+		t.Errorf("a second round kamar sent alone: the task is %s, told %q", after.State, after.Reply)
+	}
+
+	code, body = k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1,"note":"Shouting is fine here."}`)
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerKeep || a.Task != task.ID {
+		t.Fatalf("leaving it after talking it over = %d %s", code, body)
+	}
+	if back, _ := k.s.Store.Get(task.ID); back.State != store.Queued || !strings.Contains(back.Reply, "left as it was") {
+		t.Errorf("the task = %s, told %q", back.State, back.Reply)
+	}
+}
+
+func TestChangingWhatKamarChangedAfterTalkingItOverSendsNoOtherRound(t *testing.T) {
+	k, task, id := kamarChangedATask(t)
+	k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":3}`)
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":2}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerChange || a.Task != task.ID || a.ByKamar {
+		t.Fatalf("changing it after talking it over = %d %s", code, body)
+	}
+	if after, _ := k.s.Store.Get(task.ID); after.State != store.Done {
+		t.Errorf("the task had another round: %s, told %q", after.State, after.Reply)
+	}
+}
