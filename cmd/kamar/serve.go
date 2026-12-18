@@ -333,6 +333,7 @@ func newServeCmd() *cobra.Command {
 				}()
 			} else {
 				close(watched)
+				go apps.DecideAllAlone(ctx)
 			}
 			served := make(chan error, 1)
 			if ln != nil {

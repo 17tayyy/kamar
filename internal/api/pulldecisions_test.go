@@ -556,4 +556,14 @@ func TestKamarAsksWhenTheModeSaysSo(t *testing.T) {
 	if code, _ := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"sometimes","kinds":["product"]}}`); code != http.StatusBadRequest {
 		t.Errorf("a mode there is not = %d", code)
 	}
+
+	// Back to deciding alone, kamar answers what waited, but for the draft that waits for the user's OK.
+	if code, body := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"recommended","kinds":["product","design"]}}`); code != http.StatusOK {
+		t.Fatalf("saving = %d %s", code, body)
+	}
+	waiting = nil
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
+		len(waiting[0].Questions) != 1 || !drafted(waiting[0].Questions[0].Answer) || !waiting[0].Questions[0].Answer.ByKamar {
+		t.Errorf("decisions that wait for the user once kamar decides = %s", body)
+	}
 }
