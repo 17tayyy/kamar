@@ -35,7 +35,7 @@ export function DiffPanel({
   return (
     <aside
       aria-label={t("diff.panel")}
-      className="flex min-h-0 w-[min(46rem,50vw)] shrink-0 flex-col border-l bg-background max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:shadow-lg"
+      className="flex min-h-0 w-[min(46rem,42vw)] shrink-0 flex-col border-l bg-background max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:shadow-lg"
       data-slot="diff-panel"
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">

@@ -46,7 +46,7 @@ export function fullPatch(f: FileChange): string {
 // commentText is the message a comment on a line of a diff sends to the conversation.
 export function commentText(path: string, line: number, side: "additions" | "deletions", comment: string): string {
   const where = side === "deletions" ? `${path}:${line} (removed line)` : `${path}:${line}`;
-  return `\`${where}\`\n\n${comment.trim()}`;
+  return `${where}\n\n${comment.trim()}`;
 }
 
 // lastTurn is the seq of the latest event that says what a turn changed, or 0 when no turn changed anything.

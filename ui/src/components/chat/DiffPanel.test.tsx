@@ -84,7 +84,7 @@ test("the panel shows the diff of the turn, and a comment on a line goes to the 
   const sendButton = [...box.querySelectorAll("button")].find((b) => b.textContent === t("diff.send"))!;
   await act(async () => sendButton.click());
   await settle();
-  expect(sent).toEqual(["`cart.go:2`\n\nKeep it at 1"]);
+  expect(sent).toEqual(["cart.go:2\n\nKeep it at 1"]);
   expect(box.querySelector("[data-slot=line-comment]")).toBeNull();
 
   const whole = [...box.querySelectorAll("[role=tab]")].find((b) => b.textContent === t("diff.chat")) as HTMLButtonElement;
@@ -114,7 +114,7 @@ test("a pull request's patch gets the header the diff view reads the file from",
   expect(fullPatch({ path: "a.go", status: "modified", additions: 1, deletions: 0, patch: "@@ -1 +1,2 @@\n x\n+y" })).toBe("--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n x\n+y\n");
   expect(fullPatch({ path: "n.go", status: "added", additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+y\n" })).toBe("--- /dev/null\n+++ b/n.go\n@@ -0,0 +1 @@\n+y\n");
   expect(fullPatch({ path: "a.go", status: "modified", additions: 0, deletions: 0, patch })).toBe(patch);
-  expect(commentText("a.go", 3, "deletions", " why? ")).toBe("`a.go:3 (removed line)`\n\nwhy?");
+  expect(commentText("a.go", 3, "deletions", " why? ")).toBe("a.go:3 (removed line)\n\nwhy?");
   expect(
     lastTurn([
       { kind: "files_changed", seq: 3 },
