@@ -6,6 +6,7 @@ import {
   FileDiff,
   FilePen,
   FileText,
+  GitFork,
   Globe,
   Hammer,
   LoaderCircle,
@@ -26,9 +27,38 @@ import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { cardOf, noticeOf, repeated } from "~/chat/cards";
+import { forkChat } from "~/components/ChatMenu";
+import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/tooltip";
 import { openPanel } from "./DiffPanel";
 import { CardChat, KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
+
+const shown = "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100";
+
+// ForkButton starts a conversation that goes on from this one as it stood after the event seq.
+function ForkButton({ chat, seq, className }: { chat: string; seq: number; className?: string }) {
+  if (!seq) return null;
+  return (
+    <Hint label={t("chats.forkHere")}>
+      <Button aria-label={t("chats.forkHere")} className={className} data-fork={seq} onClick={() => forkChat(chat, seq)} size="icon-xs" variant="ghost-muted">
+        <GitFork />
+      </Button>
+    </Hint>
+  );
+}
+
+const seqs = (items: Item[]) => items.map((i) => Number(i.key)).filter((n) => Number.isFinite(n) && n > 0);
+
+// firstSeq is the earliest kept event of a turn.
+function firstSeq(items: Item[]): number {
+  return Math.min(...seqs(items), Number.MAX_SAFE_INTEGER);
+}
+
+// lastSeq is the latest kept event of a turn.
+function lastSeq(items: Item[]): number {
+  return Math.max(0, ...seqs(items));
+}
 
 const icons: Record<string, LucideIcon> = { read: FileText, edit: FilePen, search: Search, execute: SquareTerminal, fetch: Globe, think: Users };
 
@@ -196,7 +226,13 @@ function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "t
     .join("\n\n");
   const facts = [row.seconds ? timeText(row.seconds) : "", row.cost ? costText(row.cost) : "", row.tokens ? t("chat.tokens", { n: tokensText(row.tokens) }) : ""].filter(Boolean);
   return (
-    <article aria-label="Claude" className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
+    <article
+      aria-label="Claude"
+      className="group/turn min-w-0 scroll-mt-6"
+      data-seq-from={firstSeq(row.items)}
+      data-seq-to={lastSeq(row.items)}
+      data-turn={row.running ? "running" : row.stop || "cut"}
+    >
       {folded(row.items, row.running).map((i) => (
         <Piece item={i} key={i.key} live={row.running} hide={hidden} />
       ))}
@@ -219,6 +255,7 @@ function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "t
         <footer className="flex h-6 items-center gap-1 text-2xs text-muted-foreground tabular-nums">
           <span data-slot="cost">{facts.join(" · ")}</span>
           {said && <CopyButton className="opacity-0 focus-visible:opacity-100 group-hover/turn:opacity-100 pointer-coarse:opacity-100" text={said} />}
+          <ForkButton chat={chat} className={cn(shown, "group-hover/turn:opacity-100")} seq={lastSeq(row.items)} />
         </footer>
       )}
     </article>
@@ -311,7 +348,7 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
   if (notice) return <KamarSaid notice={notice} />;
   const { text, mentions } = splitMentions(row.text);
   return (
-    <article aria-label={t("chat.you")} className="group/said flex flex-col items-end gap-1.5" data-slot="said">
+    <article aria-label={t("chat.you")} className="group/said flex scroll-mt-6 flex-col items-end gap-1.5" data-seq={row.key.slice(1)} data-slot="said">
       {row.files.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
           {row.files.map((f, i) => (
@@ -321,6 +358,7 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
       )}
       {text && (
         <div className="flex max-w-[85%] items-end gap-1">
+          <ForkButton chat={chat} className={cn(shown, "mb-2 group-hover/said:opacity-100")} seq={Number(row.key.slice(1))} />
           <CopyButton className="mb-2 opacity-0 focus-visible:opacity-100 group-hover/said:opacity-100 pointer-coarse:opacity-100" text={text} />
           <div className="min-w-0 whitespace-pre-wrap break-words rounded-2xl bg-accent px-4 py-2.5 text-sm leading-6">{text}</div>
         </div>
