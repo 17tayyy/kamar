@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -38,5 +39,18 @@ func TestATaskAConversationFollowsWakesItsAgent(t *testing.T) {
 	}
 	if q := k.viewOf(other.ID).queued(); q != "" {
 		t.Errorf("a conversation that does not follow t1 heard %q", q)
+	}
+}
+
+func TestTheBridgeOfAConversationGetsItsInstructions(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"claude-code","version":"2"}}}`
+	_, out := k.do("POST", "/api/mcp", init, mcp.ChatHeader, "1")
+	if !strings.Contains(out, "never start kamar watch") || strings.Contains(out, "start kamar watch with the Monitor tool") {
+		t.Errorf("a conversation of the app, through the bridge, is told: %s", out)
+	}
+	if _, out := k.do("POST", "/api/mcp", init); !strings.Contains(out, "start kamar watch with the Monitor tool") {
+		t.Errorf("a session of Claude Code is no longer told to watch: %s", out)
 	}
 }

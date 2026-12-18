@@ -19,6 +19,9 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := mcp.WithSession(r.Context(), r.Header.Get(mcp.SessionHeader))
+	if r.Header.Get(mcp.ChatHeader) != "" {
+		ctx = mcp.WithChat(ctx)
+	}
 	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
 		_ = s.Store.TouchMachine(d.ID)
 		ctx = mcp.WithMachine(ctx, d.Name)

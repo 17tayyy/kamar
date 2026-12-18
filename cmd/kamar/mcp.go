@@ -49,6 +49,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 					c.HTTP = &http.Client{Timeout: 3 * time.Minute}
 					session := mcp.CleanSession(os.Getenv("CLAUDE_CODE_SESSION_ID"))
 					c.Session = cmp.Or(session, mcp.ConnectionSession())
+					c.Chat = inChat
 					var client atomic.Value
 					client.Store("")
 					return bridge(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), func(ctx context.Context, line []byte) ([]byte, error) {

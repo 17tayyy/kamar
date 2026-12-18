@@ -264,7 +264,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		switch msg.Method {
 		case "server/discover":
 			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
-				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(clientName(p))}
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(ctx, clientName(p))}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
@@ -287,7 +287,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 			version = p.Version
 		}
 		r.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": s.info(), "instructions": s.instructionsFor(clientName(p))}
+			"serverInfo": s.info(), "instructions": s.instructionsFor(ctx, clientName(p))}
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
@@ -306,8 +306,8 @@ func (s *Server) info() map[string]string {
 
 // instructionsFor are the instructions for a client by the name its clientInfo gives: only Claude Code has Monitor
 // to run kamar watch with.
-func (s *Server) instructionsFor(client string) string {
-	if s.InChat {
+func (s *Server) instructionsFor(ctx context.Context, client string) string {
+	if s.inChat(ctx) {
 		return instructionsHead + watchChat + instructionsTail
 	}
 	return instructionsFor(client)
@@ -480,7 +480,7 @@ func (s *Server) call(ctx context.Context, p params) map[string]any {
 		return result
 	}
 	session := s.named(ctx)
-	if s.InChat || s.chat(ctx) != "" {
+	if s.inChat(ctx) || s.chat(ctx) != "" {
 		return result
 	}
 	return withReminder(p.Name, result, func() bool { return session == "" || s.Watching(session) })
@@ -510,6 +510,21 @@ func WithSession(ctx context.Context, session string) context.Context {
 
 // SessionHeader carries an agent's session's id from kamar mcp on a connected computer to kamar's server.
 const SessionHeader = "Kamar-Session"
+
+// ChatHeader says, from kamar mcp on a connected computer, that the agent is that of a conversation of kamar's app.
+const ChatHeader = "Kamar-Chat"
+
+type chatKey struct{}
+
+// WithChat says the request comes from the agent of a conversation of kamar's app, which kamar tells of its tasks.
+func WithChat(ctx context.Context) context.Context {
+	return context.WithValue(ctx, chatKey{}, true)
+}
+
+func (s *Server) inChat(ctx context.Context) bool {
+	in, _ := ctx.Value(chatKey{}).(bool)
+	return s.InChat || in
+}
 
 // session is the agent's session a request comes from, or empty when it names none.
 func (s *Server) session(ctx context.Context) string {
