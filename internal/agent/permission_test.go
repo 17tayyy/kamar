@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -238,6 +239,7 @@ func TestReadIsDeniedInTheHomeAndKamarsDataButForTheRunsFolders(t *testing.T) {
 	home := t.TempDir()
 	data := filepath.Join(home, ".local", "share", "kamar")
 	t.Setenv("HOME", home)
+	t.Setenv("GOMODCACHE", filepath.Join(t.TempDir(), "none"))
 	t.Setenv("KAMAR_DATA", "")
 	t.Setenv("XDG_DATA_HOME", "")
 	work, evidence := filepath.Join(data, "worktrees", "t1"), filepath.Join(data, "evidence", "t1", "1")
@@ -444,6 +446,23 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	t.Setenv("GOMODCACHE", mod)
 	if got, want := DependencyCaches(), []string{mod, cargo}; !slices.Equal(got, want) {
 		t.Errorf("the caches with GOMODCACHE = %q, want %q", got, want)
+	}
+
+	// A GOMODCACHE set with go env -w, in go's own settings, counts too.
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go to ask")
+	}
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("GOENV", filepath.Join(home, "go.env"))
+	written := filepath.Join(home, "written", "mod")
+	if err := os.MkdirAll(written, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("go", "env", "-w", "GOMODCACHE="+written).CombinedOutput(); err != nil {
+		t.Fatalf("go env -w: %v: %s", err, out)
+	}
+	if got, want := DependencyCaches(), []string{written, cargo}; !slices.Equal(got, want) {
+		t.Errorf("the caches with GOMODCACHE set by go env -w = %q, want %q", got, want)
 	}
 }
 

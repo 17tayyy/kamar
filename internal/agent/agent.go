@@ -514,7 +514,7 @@ func DependencyCaches() []string {
 	if err != nil {
 		return nil
 	}
-	goMod := os.Getenv("GOMODCACHE")
+	goMod := goEnv("GOMODCACHE")
 	if goMod == "" {
 		gopath := filepath.Join(home, "go")
 		if p := filepath.SplitList(os.Getenv("GOPATH")); len(p) > 0 && p[0] != "" {
@@ -533,6 +533,18 @@ func DependencyCaches() []string {
 		}
 	}
 	return out
+}
+
+// goEnv is the variable as the environment has it, or else what go env says of it, which also holds what go env -w
+// set.
+func goEnv(name string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "go", "env", name).Output()
+	return strings.TrimSpace(string(out))
 }
 
 // privateFolders are the folders whose files no agent reads but for its own: the user's home and kamar's data folder,
