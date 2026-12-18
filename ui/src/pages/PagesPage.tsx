@@ -2,7 +2,7 @@ import { FileText } from "lucide-react";
 import { useData } from "~/data/api";
 import { PageView, type Page } from "~/components/pages/PageView";
 import { t } from "~/i18n";
-import { navigate } from "~/router";
+import { link } from "~/router";
 
 // PagesPage lists the pages agents published, each with the conversation or the task it came from.
 export function PagesPage() {
@@ -17,21 +17,19 @@ export function PagesPage() {
         {loaded.data && !pages.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("pages.empty")}</p>}
         <ul className="flex flex-col">
           {pages.map((p) => (
-            <li key={p.id}>
-              <button className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm hover:bg-muted" onClick={() => navigate(`/pages/${p.id}`)} type="button">
+            <li className="flex items-center gap-3 rounded-md px-2 hover:bg-muted" key={p.id}>
+              <a className="flex min-w-0 flex-1 items-center gap-3 py-2 text-sm" {...link(`/pages/${p.id}`)}>
                 <FileText className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">{p.title}</span>
-                <span className="text-muted-foreground text-xs">{t("pages.version", { n: p.version })}</span>
-                <span
-                  className="text-muted-foreground text-xs underline-offset-2 hover:underline"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(p.chat ? `/chat/${p.chat}?page=${p.id}` : `/tasks/${p.task}`);
-                  }}
-                >
-                  {p.chat ? t("pages.ofChat") : t("pages.ofTask", { id: (p.task || "").slice(0, 8) })}
-                </span>
-              </button>
+                <span className="shrink-0 text-muted-foreground text-xs">{t("pages.version", { n: p.version })}</span>
+              </a>
+              <a
+                className="max-w-[40%] shrink-0 truncate text-muted-foreground text-xs underline-offset-2 hover:text-foreground hover:underline"
+                title={p.from}
+                {...link(p.chat ? `/chat/${p.chat}?page=${p.id}` : `/tasks/${p.task}`)}
+              >
+                {p.chat ? t("pages.ofChat", { title: p.from || "" }) : t("pages.ofTask", { title: p.from || (p.task || "").slice(0, 8) })}
+              </a>
             </li>
           ))}
         </ul>

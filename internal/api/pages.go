@@ -178,6 +178,9 @@ func (s *Server) pageFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if ext := strings.ToLower(pathpkg.Ext(name)); ext == ".html" || ext == ".htm" {
+		b = append(b, pickSpot...)
+	}
 	ctype := mime.TypeByExtension(pathpkg.Ext(name))
 	if ctype == "" {
 		ctype = "application/octet-stream"
@@ -190,6 +193,16 @@ func (s *Server) pageFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "private, max-age=3600")
 	_, _ = w.Write(b)
 }
+
+// pickSpot goes at the end of each HTML file of a page: when the app asks, the next click on the page names the spot
+// clicked, as a selector and a point, to the app, for a comment on it. The page's own click does not happen then.
+const pickSpot = `<script>(()=>{let on=false;const sel=(e)=>{const p=[];for(;e&&e.nodeType===1&&p.length<6;e=e.parentElement){` +
+	`if(e.id){p.unshift("#"+CSS.escape(e.id));break}let s=e.localName,n=1;for(let o=e;(o=o.previousElementSibling);)` +
+	`if(o.localName===e.localName)n++;p.unshift(n>1?s+":nth-of-type("+n+")":s)}return p.join(" > ")};` +
+	`addEventListener("message",(m)=>{if(m.source===parent&&m.data&&m.data.kamar==="pick"){on=!!m.data.on;` +
+	`document.documentElement.style.cursor=on?"crosshair":""}});addEventListener("click",(e)=>{if(!on)return;` +
+	`e.preventDefault();e.stopPropagation();on=false;document.documentElement.style.cursor="";parent.postMessage({kamar:"spot",` +
+	`selector:sel(e.target),x:Math.round(e.pageX),y:Math.round(e.pageY)},"*")},true)})();</script>`
 
 func failPage(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNoPage) {

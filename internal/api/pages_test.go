@@ -59,6 +59,12 @@ func TestAPageIsServedApartFromKamarAndItsCommentsReachItsTask(t *testing.T) {
 			t.Errorf("%q = %d %v", file, res.StatusCode, res.Header)
 		}
 	}
+	if _, body := k.do("GET", frame, ""); !strings.HasPrefix(body, "<script>fetch('/api/me')</script>") || !strings.HasSuffix(body, pickSpot) {
+		t.Errorf("the page lacks the script that points at a spot: %s", body)
+	}
+	if _, body := k.do("GET", frame+"css/site.css", ""); body != "p{}" {
+		t.Errorf("a stylesheet was changed: %q", body)
+	}
 	seal := strings.Split(frame, "/")[4]
 	expired := fmt.Sprintf("/p/%s/1/%s/", p.ID, k.s.pageSeal(p.ID, 1, time.Now().Add(-time.Minute)))
 	for _, bad := range []string{"/p/" + p.ID + "/1/" + strings.Repeat("0", 32) + "/", "/p/" + p.ID + "/2/" + seal + "/",

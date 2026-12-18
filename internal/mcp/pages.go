@@ -67,6 +67,8 @@ func init() {
 type pageView struct {
 	store.Page
 	URL string `json:"url"`
+	// From is the title of the conversation or the task the page came from.
+	From string `json:"from,omitempty"`
 }
 
 func (s *Server) pageView(p store.Page) pageView {
@@ -74,7 +76,13 @@ func (s *Server) pageView(p store.Page) pageView {
 	if s.Address != nil {
 		address = strings.TrimRight(s.Address(), "/")
 	}
-	return pageView{Page: p, URL: PageURL(address, p.ID)}
+	v := pageView{Page: p, URL: PageURL(address, p.ID)}
+	if c, err := s.Store.GetChat(p.Chat); p.Chat != "" && err == nil {
+		v.From = c.Title
+	} else if t, err := s.Store.Get(p.Task); p.Task != "" && err == nil {
+		v.From = clip(firstLine(t.Text), 120)
+	}
+	return v
 }
 
 // PageURL is where the user sees a page in kamar's app.

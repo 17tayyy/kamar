@@ -1,5 +1,5 @@
-import { Maximize2, X } from "lucide-react";
-import { useState } from "react";
+import { Crosshair, Maximize2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { api, useData } from "~/data/api";
 import { t } from "~/i18n";
@@ -12,6 +12,7 @@ export interface Page {
   task?: string;
   version: number;
   updated: string;
+  from?: string;
 }
 
 interface Comment {
@@ -36,6 +37,27 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const [sending, setSending] = useState(false);
+  // The address of each version as first read: the app reads the page again often, and a newer address would load
+  // the frame anew.
+  const frames = useRef(new Map<number, string>());
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [pointing, setPointing] = useState(false);
+  // The page names the spot the user clicked once asked to, as kamar's script in it does; only its own frame counts.
+  useEffect(() => {
+    const heard = (e: MessageEvent) => {
+      const d = e.data as { kamar?: string; selector?: string; x?: number; y?: number } | null;
+      if (e.source !== frameRef.current?.contentWindow || d?.kamar !== "spot") return;
+      setSpot(d.selector ? `${d.selector} (${d.x}, ${d.y})` : `(${d.x}, ${d.y})`);
+      setPointing(false);
+    };
+    addEventListener("message", heard);
+    return () => removeEventListener("message", heard);
+  }, []);
+  const point = () => {
+    const on = !pointing;
+    setPointing(on);
+    frameRef.current?.contentWindow?.postMessage({ kamar: "pick", on }, "*");
+  };
   const w = loaded.data;
   if (!w) {
     return (
@@ -45,6 +67,8 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
     );
   }
   const shown = w.versions.find((v) => v.version === picked) || w.versions[0];
+  if (!frames.current.has(shown.version)) frames.current.set(shown.version, shown.frame);
+  const frame = frames.current.get(shown.version) || shown.frame;
   const send = async () => {
     if (!text.trim()) return;
     setSending(true);
@@ -90,10 +114,12 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
       </header>
       <iframe
         className="min-h-0 w-full flex-1 border-0 bg-white"
-        key={shown.frame}
+        key={frame}
+        onLoad={() => setPointing(false)}
+        ref={frameRef}
         referrerPolicy="no-referrer"
         sandbox="allow-scripts allow-popups allow-modals"
-        src={shown.frame}
+        src={frame}
         title={w.page.title}
       />
       <section className="max-h-72 shrink-0 overflow-y-auto border-t px-4 py-3 text-sm">
@@ -110,13 +136,19 @@ export function PageView({ id, onClose, whole }: { id: string; onClose?: () => v
           ))}
         </ul>
         <div className="flex flex-col gap-2">
-          <input
-            aria-label={t("pages.spot")}
-            className="h-8 rounded-md border bg-background px-2 text-xs"
-            onChange={(e) => setSpot(e.target.value)}
-            placeholder={t("pages.spot")}
-            value={spot}
-          />
+          <div className="flex gap-2">
+            <input
+              aria-label={t("pages.spot")}
+              className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs"
+              onChange={(e) => setSpot(e.target.value)}
+              placeholder={t("pages.spot")}
+              value={spot}
+            />
+            <Button aria-pressed={pointing} data-slot="point" onClick={point} size="sm" title={t("pages.pointHint")} variant="outline">
+              <Crosshair />
+              {t(pointing ? "pages.pointing" : "pages.point")}
+            </Button>
+          </div>
           <textarea
             aria-label={t("pages.say")}
             className="min-h-16 rounded-md border bg-background px-2 py-1.5 text-xs"
