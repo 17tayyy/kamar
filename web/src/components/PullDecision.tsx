@@ -89,10 +89,11 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
                 <Sparkle size={12} /> {t("pd.proposal")}
               </span>
             )}
-            {a.task && <a {...link(`/tasks/${a.task}`)}>{t("pd.task", { id: a.task })}</a>}
+            {a.task && <a {...link(`/tasks/${a.task}`)}>{t(a.choice === "keep" ? "pd.taskBack" : "pd.task", { id: a.task })}</a>}
           </div>
         )}
         {a.note && <div className="dc-ctx">{a.note}</div>}
+        {a.by_kamar && <ByKamar pq={pq} q={q} base={base} />}
         {a.draft && <Draft pq={pq} q={q} base={base} />}
       </div>
     );
@@ -106,6 +107,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
         {a?.choice === "talk" && <Chip tone="orange">{t("pd.talking")}</Chip>}
       </div>
       {cites}
+      {q.stuck && <div className="dc-ctx">{t(`pd.stuck.${q.stuck}`)}</div>}
       <div className="dc-opts" role="group" aria-label={q.decision.what}>
         {q.ask.options.map((o, i) => {
           const n = i + 1;
@@ -153,6 +155,42 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
             </span>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+// ByKamar says kamar answered a decision alone with the recommended option, and lets the user take the other one.
+function ByKamar({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
+  const [busy, setBusy] = useState(false);
+  const n = q.ask.options.findIndex((o) => o.do !== "talk" && o.do !== q.answer?.choice) + 1;
+  const o = q.ask.options[n - 1];
+  return (
+    <div className="dc-ctx">
+      {t("pd.byKamar")}{" "}
+      {o && (
+        <button
+          className="btn quiet"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            later(
+              t("pd.chose", { label: labelOf(o.do, q) }),
+              async () => {
+                try {
+                  await api(base, { option: n });
+                } catch (e) {
+                  setBusy(false);
+                  throw e;
+                }
+                changed();
+              },
+              { sub: pq.title, onUndo: () => setBusy(false) },
+            );
+          }}
+        >
+          {labelOf(o.do, q)}
+        </button>
       )}
     </div>
   );

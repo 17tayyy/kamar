@@ -149,6 +149,9 @@ type Server struct {
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
 	tidies map[string]tidies
 	drafts drafts
+	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
+	// so that trying it again on each pass says it once.
+	untold sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.

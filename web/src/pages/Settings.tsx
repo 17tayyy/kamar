@@ -1602,12 +1602,12 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
           <NumberOpt k="rounds" now={s.rounds} lo={1} hi={10} set={(n) => save("/settings", { rounds: n }, t("settings.saved"))} />
           <NumberOpt k="brief_wait" now={s.brief_wait} lo={1} hi={1440} set={(n) => save("/settings", { brief_wait: n }, t("settings.saved"))} />
           <NumberOpt k="briefs_per_day" now={s.briefs_per_day} lo={1} hi={50} set={(n) => save("/settings", { briefs_per_day: n }, t("settings.saved"))} />
-          <Opt k="pull_decisions.on">
-            <input
-              type="checkbox"
-              className="check"
-              checked={decide.on}
-              onChange={(e) => save("/settings", { pull_decisions: { ...decide, on: e.target.checked } }, t("settings.saved"))}
+          <Opt k="pull_decisions.mode">
+            <Select
+              value={decide.mode || (decide.on ? "ask" : "off")}
+              onChange={(mode) => save("/settings", { pull_decisions: { on: mode !== "off", kinds: decide.kinds, mode } }, t("settings.saved"))}
+              label={t("settings.decisionMode")}
+              options={(decide.modes || ["recommended", "ask", "off"]).map((m) => ({ value: m, label: t(("pd.mode." + m) as Key) }))}
             />
           </Opt>
           <Opt k="pull_decisions.kinds">
@@ -1622,7 +1622,11 @@ function AloneSection({ s, save }: { s: SettingsData; save: Save }) {
                       checked={on}
                       disabled={!decide.on || (on && decide.kinds.length === 1)}
                       onChange={() =>
-                        save("/settings", { pull_decisions: { on: true, kinds: on ? decide.kinds.filter((x) => x !== k) : [...decide.kinds, k] } }, t("settings.saved"))
+                        save(
+                          "/settings",
+                          { pull_decisions: { on: true, mode: decide.mode, kinds: on ? decide.kinds.filter((x) => x !== k) : [...decide.kinds, k] } },
+                          t("settings.saved"),
+                        )
                       }
                     />
                     {t(("pd.kind." + k) as Key)}

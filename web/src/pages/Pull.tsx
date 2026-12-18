@@ -16,7 +16,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { api, useData, type AutoMerge, type PullLine, type PullQuestions, type PullView, type Risk } from "../api";
+import { api, drafted, useData, type AutoMerge, type PullLine, type PullQuestions, type PullView, type Risk } from "../api";
 import { Diffstat } from "../components/Diffstat";
 import { Markdown } from "../components/Markdown";
 import { Avatar } from "../components/People";
@@ -421,7 +421,8 @@ export function Pull({ owner, name, number }: { owner: string; name: string; num
                       {decided && decided.questions.length > 0 && (
                         <>
                           <h3>
-                            {t("pd.title")} <span className="n">{decided.questions.length}</span>
+                            {t(decided.questions.some((q) => !q.answer || q.answer.choice === "talk" || drafted(q.answer)) ? "pd.title" : "pd.titleDone")}{" "}
+                            <span className="n">{decided.questions.length}</span>
                           </h3>
                           <PullDecisions pq={decided} />
                         </>

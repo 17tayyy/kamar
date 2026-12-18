@@ -269,7 +269,7 @@ func newServeCmd() *cobra.Command {
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
-				Secrets: w.Exec.SecretsFor, Work: here.work}
+				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
 			finished := w.Exec.OnFinish
@@ -287,6 +287,7 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
 			apps.Tools.Accounts = apps.ChooseAccounts
 			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
+			apps.Tools.DecideAllAlone = apps.DecideAllAlone
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Vault = secrets
@@ -349,10 +350,12 @@ func newServeCmd() *cobra.Command {
 				}
 				go func() {
 					defer close(watched)
-					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work)
+					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work, apps.DecideAllAlone)
 				}()
 			} else {
 				close(watched)
+				// The briefs of kamar sync, or a task that could not take a change, still get their decisions answered.
+				go decideEvery(ctx, 5*time.Minute, apps.DecideAllAlone)
 			}
 			served := make(chan error, 1)
 			if ln != nil {

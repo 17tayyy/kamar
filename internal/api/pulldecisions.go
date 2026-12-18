@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -42,6 +43,18 @@ func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[stri
 	}
 	if qs := watch.Questions(b, kinds, s.decisionNotes(ctx, p.Repo), answers, p.TaskID != ""); qs != nil {
 		out.Questions = qs
+	}
+	// When the task can never go on, nobody can have it change a decision: neither kamar nor the user.
+	if p.TaskID != "" && s.Tools != nil && len(out.Questions) > 0 {
+		if t, err := s.Store.Get(p.TaskID); err == nil {
+			if why := s.Tools.NewTaskWhy(t); why != "" {
+				for i, q := range out.Questions {
+					if q.Answer == nil || q.Answer.Choice == store.AnswerTalk {
+						out.Questions[i].Stuck = why
+					}
+				}
+			}
+		}
 	}
 	for _, a := range answers {
 		out.Updated = later(out.Updated, a.At)
@@ -215,6 +228,107 @@ func (s *Server) PullQuestions(ctx context.Context, p store.Pull) ([]watch.Quest
 // request's task change it, or, on someone else's pull request, drafts a review comment that goes to GitHub only once
 // they say so. Talking it over leaves it open.
 func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id string, option int, note string) (store.PullAnswer, error) {
+	return s.answerPull(ctx, repo, number, id, option, note, false, "")
+}
+
+// DecideAlone answers each decision of the brief of the pull request number of repo, "owner/name", that nobody
+// answered with its recommended option, as AnswerPull does, when kamar.yaml says kamar decides them alone. Those
+// answers stay marked as kamar's, and the user may still change them.
+func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
+	if s.Config == nil || s.Config.Get().PullDecisions.Decide() != config.DecideRecommended {
+		return
+	}
+	p, err := s.Store.GetPull(repo, number)
+	if err != nil || !p.Pull.Open() {
+		return
+	}
+	answers, err := s.Store.PullAnswers(p.Repo, number)
+	if err != nil {
+		log.Printf("deciding alone on %s#%d: %v", repo, number, err)
+		return
+	}
+	mine := answers[fmt.Sprintf("%s#%d", p.Repo, number)]
+	// kamar has a task go on with another round once for each decision of the brain its change goes against: one that
+	// comes back on a note that had its round waits for the user, so that no round follows another with nobody to
+	// stop them.
+	rounded := map[string]bool{}
+	for _, a := range mine {
+		if a.Task != "" && a.Cites != "" {
+			rounded[strings.ToLower(a.Cites)] = true
+		}
+	}
+	var changes []watch.Question
+	for _, q := range s.questionsOf(ctx, p, mine, s.publicFor(ctx)(p.Repo)).Questions {
+		if q.Answer != nil || q.Ask.Recommended == watch.OptionTalk {
+			continue
+		}
+		if q.Ask.Recommended == watch.OptionChange && p.TaskID != "" {
+			if q.Cites == nil || !rounded[strings.ToLower(q.Cites.Name)] {
+				changes = append(changes, q)
+			}
+			continue
+		}
+		if _, err := s.answerPull(ctx, p.Repo, number, q.ID, q.Ask.Recommended, "", true, ""); err != nil {
+			log.Printf("deciding alone %s of %s#%d: %v", q.ID, repo, number, err)
+		}
+	}
+	if len(changes) == 0 {
+		return
+	}
+	// The decisions of one brief to change go to the task's agent together, in one round.
+	say := "On reviewing the pull request, kamar found decisions it made that go against decisions of the project, and wants them changed."
+	for _, q := range changes {
+		d := q.Decision
+		say += "\n\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+		if q.Cites != nil {
+			say += "\nIt goes against: " + q.Cites.Name + ": " + q.Cites.Description
+		}
+		if len(d.Files) > 0 {
+			say += "\nIt lives in: " + strings.Join(d.Files, ", ")
+		}
+	}
+	say += "\n\nChange those, and leave the rest of the change as it is."
+	args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
+	key := fmt.Sprintf("%s#%d", p.Repo, number)
+	if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI; when no
+		// waiting fixes it, their questions say why.
+		if last, _ := s.untold.Swap(key, err.Error()); last != err.Error() {
+			log.Printf("deciding alone on %s: the task cannot change it: %v", key, err)
+		}
+		return
+	}
+	s.untold.Delete(key)
+	for _, q := range changes {
+		if _, err := s.answerPull(ctx, p.Repo, number, q.ID, watch.OptionChange, "", true, p.TaskID); err != nil {
+			log.Printf("deciding alone %s of %s#%d: %v", q.ID, repo, number, err)
+		}
+	}
+}
+
+// DecideAllAlone does what DecideAlone does on every open pull request with a brief: those briefed before kamar decided
+// alone or by kamar sync, and those whose task could not take the change when they were briefed.
+func (s *Server) DecideAllAlone(ctx context.Context) {
+	if s.Config == nil || s.Config.Get().PullDecisions.Decide() != config.DecideRecommended {
+		return
+	}
+	pulls, err := s.Store.Pulls("", false, 500)
+	if err != nil {
+		log.Printf("deciding alone: %v", err)
+		return
+	}
+	for _, p := range pulls {
+		if ctx.Err() != nil {
+			return
+		}
+		if p.Pull.Open() && len(p.Brief) > 0 {
+			s.DecideAlone(ctx, p.Repo, p.Pull.Number)
+		}
+	}
+}
+
+// answerPull is AnswerPull, by kamar alone when byKamar; told is the task kamar already told to change it, if any.
+func (s *Server) answerPull(ctx context.Context, repo string, number int, id string, option int, note string, byKamar bool, told string) (store.PullAnswer, error) {
 	note = strings.TrimSpace(note)
 	switch {
 	case option < watch.OptionKeep || option > watch.OptionTalk:
@@ -242,23 +356,41 @@ func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id str
 	switch {
 	case q == nil:
 		return store.PullAnswer{}, answerError{http.StatusNotFound, fmt.Errorf("%w: %s has no decision %s to ask about", store.ErrNotFound, k, id)}
-	case q.Answer != nil && q.Answer.Choice != store.AnswerTalk:
+	case q.Answer != nil && q.Answer.Choice != store.AnswerTalk && (byKamar || !q.Answer.ByKamar):
 		return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("you already answered this decision of %s", k)}
 	}
 	d := q.Decision
 	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Instead: d.Instead, Kind: d.Kind, Note: note,
-		At: time.Now().UTC().Truncate(time.Second)}
+		ByKamar: byKamar, At: time.Now().UTC().Truncate(time.Second)}
+	if q.Cites != nil {
+		a.Cites = q.Cites.Name
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	// kamar had the task change it alone: its answer says so, or the user's talking it over, which keeps the task.
+	prior := q.Answer
+	kamarChanged := prior != nil && prior.Task != "" &&
+		(prior.ByKamar && prior.Choice == store.AnswerChange || prior.Choice == store.AnswerTalk)
 	switch option {
 	case watch.OptionTalk:
 		a.Choice = store.AnswerTalk
+		if kamarChanged {
+			a.Task = prior.Task
+		}
 	case watch.OptionKeep:
 		a.Choice = store.AnswerKeep
 	case watch.OptionChange:
 		a.Choice = store.AnswerChange
-		if p.TaskID != "" {
+		if told != "" {
+			a.Task = told
+		} else if kamarChanged {
+			// The task already had a round to change it.
+			a.Task = prior.Task
+		} else if p.TaskID != "" {
 			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			if byKamar {
+				say = "On reviewing the pull request, kamar found a decision it made goes against a decision of the project, and wants it changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			}
 			if note != "" {
 				say += "\nWhy: " + note
 			}
@@ -275,6 +407,22 @@ func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id str
 			a.Draft = watch.DraftComment(d, note, q.Cites, public, s.Strange != nil && s.Strange.SpeaksSpanish())
 		}
 	}
+	if kamarChanged && a.Choice == store.AnswerKeep {
+		say := "On reviewing the pull request, kamar asked you to change a decision it made, and the user wants it left as it was.\nIt decided: " +
+			d.What + "\nkamar asked to change it to: " + d.Instead
+		if note != "" {
+			say += "\nWhy: " + note
+		}
+		say += "\nLeave it, or put it back, as it was before kamar asked, and leave the rest of the change as it is."
+		args, _ := json.Marshal(map[string]string{"id": prior.Task, "answer": say})
+		if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+			if t, gerr := s.Store.Get(prior.Task); gerr == nil && (t.State == store.Queued || t.State == store.Running) {
+				return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("the round kamar had the task of %s go on with to change it has not ended: answer again once it does", k)}
+			}
+			return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot put it back: %w", k, err)}
+		}
+		a.Task = prior.Task
+	}
 	if err := s.Store.AnswerPull(a); err != nil {
 		if errors.Is(err, store.ErrAnswered) {
 			return store.PullAnswer{}, answerError{http.StatusConflict, err}
@@ -287,11 +435,20 @@ func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id str
 			kept, rejected = d.Instead, d.What
 		}
 		id, err := s.Strange.ProposeDecision(ctx, strange.Decided{Pull: p, Subject: d.What, Kept: kept, Rejected: rejected,
-			Changed: a.Choice == store.AnswerChange, Why: note, Files: d.Files, Cites: q.Cites, Against: q.Against})
+			Changed: a.Choice == store.AnswerChange, Why: note, Files: d.Files, Cites: q.Cites, Against: q.Against, ByKamar: byKamar})
 		if err != nil {
 			log.Printf("proposing the note of the decision %s of %s: %v", q.ID, k, err)
 		} else if a.Proposal = id; s.Store.SetPullAnswerDone(p.Repo, number, q.ID, a.Proposal, a.Task) != nil {
 			log.Printf("keeping the proposal of the decision %s of %s", q.ID, k)
+		}
+	}
+	// What kamar proposed for the brain no longer holds once the user answers otherwise: the user's proposal takes its
+	// place when it is about the same note, and it is withdrawn when it still waits, as when they talk it over.
+	if prior != nil && prior.ByKamar && prior.Proposal != "" {
+		if old, err := s.Store.GetProposal(prior.Proposal); err == nil && old.State == store.Pending {
+			if err := s.Store.Decide(prior.Proposal, store.Rejected); err != nil && !errors.Is(err, store.ErrDecided) {
+				log.Printf("withdrawing kamar's proposal of the decision %s of %s: %v", q.ID, k, err)
+			}
 		}
 	}
 	s.Hub.Publish(Event{Type: "changed"})

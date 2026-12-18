@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -461,5 +462,344 @@ func TestADecisionAnsweredFromTheMCPProposesTheNoteTheWebDoes(t *testing.T) {
 	}
 	if text, failed := k.mcpCall("answer_pull_decision", `{"repo":"acme/web","number":4,"id":"nope","option":1}`); !failed || !strings.Contains(text, "no decision") {
 		t.Errorf("answering a decision it does not have = %s", text)
+	}
+}
+
+func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	if mode := k.s.Config.Get().PullDecisions.Decide(); mode != config.DecideRecommended {
+		t.Fatalf("the mode unless kamar.yaml says otherwise = %s", mode)
+	}
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	if _, body := k.do("GET", "/api/decisions", ""); strings.TrimSpace(body) != "[]" {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if len(pq.Questions) != 2 {
+		t.Fatalf("the questions = %+v", pq.Questions)
+	}
+	for _, q := range pq.Questions {
+		if q.Open() || q.Answer == nil || !q.Answer.ByKamar || q.Answer.Proposal == "" {
+			t.Fatalf("%q was answered %+v", q.Decision.What, q.Answer)
+		}
+		switch q.Decision.Kind {
+		case "product":
+			if q.Answer.Choice != store.AnswerChange || q.Answer.Task != task.ID {
+				t.Errorf("the decision against the brain was answered %+v", q.Answer)
+			}
+		case "design":
+			if q.Answer.Choice != store.AnswerKeep || q.Answer.Task != "" {
+				t.Errorf("the decision to leave was answered %+v", q.Answer)
+			}
+			if p, _ := k.s.Store.GetProposal(q.Answer.Proposal); len(p.Items) != 1 || !strings.Contains(p.Items[0].Note, "The greeting goes on its own line.") ||
+				!strings.Contains(p.Items[0].Note, "kamar decided it alone with the recommended option") || strings.Contains(p.Items[0].Note, "not looked") ||
+				!strings.Contains(p.Why, "kamar decided alone") {
+				t.Errorf("the note it proposes = %+v", p)
+			}
+		}
+	}
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if len(reviews()) != 0 {
+		t.Errorf("a task's pull request got a review on GitHub: %+v", reviews())
+	}
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	if again, _ := k.s.Store.Get(task.ID); again.Reply != got.Reply || again.State != store.Queued {
+		t.Errorf("deciding again told the task %q", again.Reply)
+	}
+	changed := pq.Questions[0]
+	if pq.Questions[0].Decision.Kind == "design" {
+		changed = pq.Questions[1]
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":1}`); code != http.StatusConflict || !strings.Contains(body, "has not ended") {
+		t.Errorf("leaving it while the round kamar started waits = %d %s", code, body)
+	}
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":1,"note":"Shouting is fine here."}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.ByKamar || a.Choice != store.AnswerKeep || a.Task != task.ID {
+		t.Errorf("the user changing what kamar decided = %d %s", code, body)
+	}
+	if back, _ := k.s.Store.Get(task.ID); back.State != store.Queued || !strings.Contains(back.Reply, "left as it was") || !strings.Contains(back.Reply, "Shouting is fine here.") {
+		t.Errorf("the task = %s, told %q", back.State, back.Reply)
+	}
+	if p, _ := k.s.Store.GetProposal(changed.Answer.Proposal); p.State != store.Superseded || p.ReplacedBy != a.Proposal || a.Proposal == "" {
+		t.Errorf("kamar's proposal once the user answered otherwise = %s, replaced by %q, not %q", p.State, p.ReplacedBy, a.Proposal)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed.ID, `{"option":2}`); code != http.StatusConflict {
+		t.Errorf("answering what the user answered = %d %s", code, body)
+	}
+	kept := pq.Questions[0]
+	if kept.ID == changed.ID {
+		kept = pq.Questions[1]
+	}
+	before, _ := k.s.Store.Get(task.ID)
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+kept.ID, `{"option":3}`); code != http.StatusOK {
+		t.Errorf("talking over what kamar left = %d %s", code, body)
+	}
+	if after, _ := k.s.Store.Get(task.ID); after.Reply != before.Reply {
+		t.Errorf("talking it over told the task %q", after.Reply)
+	}
+	if p, _ := k.s.Store.GetProposal(kept.Answer.Proposal); p.State != store.Rejected {
+		t.Errorf("kamar's proposal once the user talks it over = %s", p.State)
+	}
+
+	// A later brief that words the decision otherwise does not have kamar send the task to another round.
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	again, _ := json.Marshal(factory.Brief{SHA: "abc124", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is in capitals.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc124", again)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	if back, _ := k.s.Store.Get(task.ID); back.State != store.Done {
+		t.Errorf("a second round kamar sent alone: the task is %s, told %q", back.State, back.Reply)
+	}
+	var waiting []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
+		len(waiting[0].Questions) != 1 || waiting[0].Questions[0].Answer != nil {
+		t.Errorf("the decision that came back waits for the user = %s", body)
+	}
+}
+
+func TestKamarLeavesTheDraftOfSomeoneElsesPullRequestToTheUser(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	k.s.DecideAllAlone(context.Background())
+	var waiting []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
+		len(waiting[0].Questions) != 1 || !drafted(waiting[0].Questions[0].Answer) || !waiting[0].Questions[0].Answer.ByKamar {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	if len(reviews()) != 0 {
+		t.Errorf("a review went to GitHub without the user's OK: %+v", reviews())
+	}
+}
+
+func TestKamarAsksWhenTheModeSaysSo(t *testing.T) {
+	k, _ := decisionsKit(t)
+	if code, body := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"ask","kinds":["product","design"]}}`); code != http.StatusOK {
+		t.Fatalf("saving = %d %s", code, body)
+	}
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	var waiting []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 || len(waiting[0].Questions) != 2 {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	// An app that only knows the switch sends the mode it read with it.
+	k.do("POST", "/api/settings", `{"pull_decisions":{"on":false,"mode":"ask","kinds":["product","design"]}}`)
+	if d := k.s.Config.Get().PullDecisions; d.Decide() != config.DecideOff {
+		t.Errorf("turned off by the switch = %+v", d)
+	}
+	k.do("POST", "/api/settings", `{"pull_decisions":{"on":true,"mode":"ask","kinds":["product","design"]}}`)
+	if code, _ := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"sometimes","kinds":["product"]}}`); code != http.StatusBadRequest {
+		t.Errorf("a mode there is not = %d", code)
+	}
+
+	// Back to deciding alone, kamar answers what waited, but for the draft that waits for the user's OK.
+	if code, body := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"recommended","kinds":["product","design"]}}`); code != http.StatusOK {
+		t.Fatalf("saving = %d %s", code, body)
+	}
+	waiting = nil
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
+		len(waiting[0].Questions) != 1 || !drafted(waiting[0].Questions[0].Answer) || !waiting[0].Questions[0].Answer.ByKamar {
+		t.Errorf("decisions that wait for the user once kamar decides = %s", body)
+	}
+}
+
+func TestKamarChangesWhatGoesAgainstTwoNotesInOneRound(t *testing.T) {
+	k, _ := decisionsKit(t)
+	second := strings.NewReplacer("greetings-in-lowercase", "greetings-without-exclamations",
+		"Greetings are written in lowercase, as the rest of the product's texts", "Greetings end without exclamation marks").Replace(lowercaseNote)
+	if _, err := k.s.Store.PutBrain("projects/web/greetings-without-exclamations.md", []byte(second), "", "test", "push"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "Shouts the greeting.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+		{What: "The greeting ends with three exclamation marks.", Instead: "no exclamation mark", Kind: "design", Files: []string{"greet.sh"}, Against: "greetings-without-exclamations"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc123", brief)
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "Change it to: no exclamation mark") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if _, body := k.do("GET", "/api/decisions", ""); strings.TrimSpace(body) != "[]" {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	for _, q := range pq.Questions {
+		if q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerChange || q.Answer.Task != task.ID || q.Answer.Cites == "" {
+			t.Errorf("%q was answered %+v", q.Decision.What, q.Answer)
+		}
+	}
+}
+
+// kamarChangedATask is the kit with someone else's pull request made a task's, whose decisions kamar answered alone:
+// the one against the brain changed in a round of the task, which ended, and the other left. It returns the task and
+// the id of the decision kamar had changed.
+func kamarChangedATask(t *testing.T) (*kit, store.Task, string) {
+	k, _ := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Answer != nil && q.Answer.ByKamar && q.Answer.Choice == store.AnswerChange {
+			return k, task, q.ID
+		}
+	}
+	t.Fatal("kamar changed no decision")
+	return nil, task, ""
+}
+
+func TestLeavingWhatKamarChangedAfterTalkingItOverUndoesIt(t *testing.T) {
+	k, task, id := kamarChangedATask(t)
+	before, _ := k.s.Store.Get(task.ID)
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":3}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerTalk || a.Task != task.ID {
+		t.Fatalf("talking over what kamar changed = %d %s", code, body)
+	}
+	if after, _ := k.s.Store.Get(task.ID); after.State != store.Done || after.Reply != before.Reply {
+		t.Errorf("talking it over told the task: %s %q", after.State, after.Reply)
+	}
+
+	// While it is talked over, a later brief that words it otherwise sends no round of its own.
+	again, _ := json.Marshal(factory.Brief{SHA: "abc124", Summary: "Greets in uppercase.", Decisions: []factory.BriefDecision{
+		{What: "The greeting is written in uppercase.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+		{What: "The greeting is in capitals.", Instead: "lowercase", Kind: "product", Files: []string{"greet.sh"}, Against: "greetings-in-lowercase"},
+	}})
+	k.s.Store.SetBrief("acme/web", 4, "abc124", again)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	if after, _ := k.s.Store.Get(task.ID); after.State != store.Done {
+		t.Errorf("a second round kamar sent alone: the task is %s, told %q", after.State, after.Reply)
+	}
+
+	code, body = k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1,"note":"Shouting is fine here."}`)
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerKeep || a.Task != task.ID {
+		t.Fatalf("leaving it after talking it over = %d %s", code, body)
+	}
+	if back, _ := k.s.Store.Get(task.ID); back.State != store.Queued || !strings.Contains(back.Reply, "left as it was") {
+		t.Errorf("the task = %s, told %q", back.State, back.Reply)
+	}
+}
+
+func TestChangingWhatKamarChangedAfterTalkingItOverSendsNoOtherRound(t *testing.T) {
+	k, task, id := kamarChangedATask(t)
+	k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":3}`)
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":2}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.Choice != store.AnswerChange || a.Task != task.ID || a.ByKamar {
+		t.Fatalf("changing it after talking it over = %d %s", code, body)
+	}
+	if after, _ := k.s.Store.Get(task.ID); after.State != store.Done {
+		t.Errorf("the task had another round: %s, told %q", after.State, after.Reply)
+	}
+}
+
+func TestKamarTriesAgainTheChangesItsTaskCouldNotTake(t *testing.T) {
+	k, _ := decisionsKit(t)
+	// Queued, as to fix its CI: it cannot go on with another round until that ends.
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	for _, q := range pq.Questions {
+		switch q.Decision.Kind {
+		case "product":
+			if q.Answer != nil || q.Stuck != "" {
+				t.Errorf("the change its task could not take yet was answered %+v, stuck %q", q.Answer, q.Stuck)
+			}
+		case "design":
+			if q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerKeep {
+				t.Errorf("the decision to leave was answered %+v", q.Answer)
+			}
+		}
+	}
+
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	k.s.DecideAllAlone(context.Background())
+
+	if _, body := k.do("GET", "/api/decisions", ""); strings.TrimSpace(body) != "[]" {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Decision.Kind == "product" && (q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerChange || q.Answer.Task != task.ID) {
+			t.Errorf("the change, once its task can take it, was answered %+v", q.Answer)
+		}
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+}
+
+func TestADecisionWhoseTaskCannotGoOnSaysWhyKamarDidNotChangeIt(t *testing.T) {
+	k, _ := decisionsKit(t)
+	// It ended before it had a worktree: no waiting lets it go on.
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	k.s.Store.Finish(task.ID, store.Failed, json.RawMessage(`{}`), "it failed")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+
+	// Whoever reads it says so, before kamar tried anything, as the kamar mcp of a computer does.
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Stuck != mcp.NewTaskNoWorktree {
+			t.Errorf("%q, before kamar decided, says stuck %q", q.Decision.What, q.Stuck)
+		}
+	}
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		switch q.Decision.Kind {
+		case "product":
+			if q.Answer != nil || q.Stuck != mcp.NewTaskNoWorktree {
+				t.Errorf("the change its task cannot take was answered %+v, stuck %q", q.Answer, q.Stuck)
+			}
+		case "design":
+			if q.Answer == nil || !q.Answer.ByKamar || q.Stuck != "" {
+				t.Errorf("the decision to leave was answered %+v, stuck %q", q.Answer, q.Stuck)
+			}
+		}
+	}
+	k.s.Tools.PullQuestions = k.s.PullQuestions
+	if text, failed := k.mcpCall("get_pull", `{"repo":"acme/web","number":4}`); failed || !strings.Contains(text, `"takes_a_new_task":"its task ended before it had a worktree"`) {
+		t.Errorf("get_pull = %s", text)
 	}
 }

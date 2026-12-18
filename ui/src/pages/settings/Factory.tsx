@@ -48,7 +48,15 @@ export function Factory({ s }: { s: Settings }) {
           <NumberOpt hi={10} k="rounds" lo={1} now={s.rounds} set={(rounds) => keep({ rounds })} />
           <NumberOpt hi={1440} k="brief_wait" lo={1} now={s.brief_wait} set={(brief_wait) => keep({ brief_wait })} />
           <NumberOpt hi={50} k="briefs_per_day" lo={1} now={s.briefs_per_day} set={(briefs_per_day) => keep({ briefs_per_day })} />
-          <SwitchOpt k="pull_decisions.on" on={decide.on} set={(on) => keep({ pull_decisions: { on, kinds: decide.kinds } })} />
+          <Opt k="pull_decisions.mode">
+            <Select
+              align="right"
+              label={t("settings.decisionMode")}
+              onChange={(mode) => keep({ pull_decisions: { on: mode !== "off", kinds: decide.kinds, mode } })}
+              options={(decide.modes || ["recommended", "ask", "off"]).map((m) => ({ value: m, label: t(("pd.mode." + m) as Key) }))}
+              value={decide.mode || (decide.on ? "ask" : "off")}
+            />
+          </Opt>
           {decide.on && (
             <Opt k="pull_decisions.kinds">
               <Toggles
@@ -62,7 +70,7 @@ export function Factory({ s }: { s: Settings }) {
                     // One kind at least: none is the switch above, off.
                     press: () => {
                       const kinds = on ? decide.kinds.filter((x) => x !== k) : [...decide.kinds, k];
-                      if (kinds.length) keep({ pull_decisions: { on: true, kinds } });
+                      if (kinds.length) keep({ pull_decisions: { on: true, kinds, mode: decide.mode } });
                     },
                   };
                 })}

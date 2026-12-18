@@ -29,6 +29,9 @@ type Question struct {
 	Cites    *memory.DecisionNote  `json:"cites,omitempty"`
 	Against  bool                  `json:"against,omitempty"`
 	Answer   *store.PullAnswer     `json:"answer,omitempty"`
+	// Stuck is why the pull request's task cannot change it, when no waiting fixes it, as mcp.NewTaskWhy says it:
+	// changing it takes a new task.
+	Stuck string `json:"stuck,omitempty"`
 }
 
 // Open says whether the question waits for the user: unanswered, left to talk over, or with a review comment that
