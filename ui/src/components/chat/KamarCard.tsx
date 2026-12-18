@@ -1,5 +1,5 @@
 import { Bell, BellOff, ExternalLink, Hand, PanelRight } from "lucide-react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { viewPath, visualDoc, type Card } from "~/chat/cards";
 import { act } from "~/data/act";
 import { api, seldom, useData } from "~/data/api";
@@ -49,22 +49,25 @@ export const CardChat = createContext("");
 // Follow has the conversation hear of the task, as kamar tells it of those its agent queued, or stop.
 function Follow({ id }: { id: string }) {
   const chat = useContext(CardChat);
+  const follows = `/chats/${encodeURIComponent(chat)}/follows`;
   // Each card asks for the list as it shows: one the agent queued a moment ago is followed already, though a list
   // asked for before it would say it is not for a while.
-  const { data } = useData<{ tasks: string[] }>(chat ? `/chats/${encodeURIComponent(chat)}/follows?task=${encodeURIComponent(id)}` : null, seldom);
-  // What kamar answered the user's click, ahead of the list, which is asked for again only now and then.
-  const [now, setNow] = useState<string[]>();
-  const tasks = now ?? data?.tasks;
+  const { data } = useData<{ tasks: string[] }>(chat ? `${follows}?task=${encodeURIComponent(id)}` : null, seldom);
+  const tasks = data?.tasks;
   if (!chat || !tasks) return null;
   const following = tasks.includes(id);
+  // The click shows at once on every card of the conversation, until each asks kamar again, which then has the last word.
+  const change = (path: string, list: unknown) => {
+    const was = (list as { tasks?: string[] } | undefined)?.tasks;
+    if (path.split("?")[0] !== follows || !was) return list;
+    const rest = was.filter((task) => task !== id);
+    return { ...(list as object), tasks: following ? rest : [...rest, id] };
+  };
   const flip = () =>
-    act(
-      async () => {
-        const out = await api<{ tasks: string[] }>(`/chats/${encodeURIComponent(chat)}/follow`, { task: id, follow: !following });
-        setNow(out.tasks);
-      },
-      { says: t(following ? "card.unfollowed" : "card.followed") },
-    );
+    act(() => api(`/chats/${encodeURIComponent(chat)}/follow`, { task: id, follow: !following }), {
+      change,
+      says: t(following ? "card.unfollowed" : "card.followed"),
+    });
   return (
     <Button aria-pressed={following} data-action="follow" onClick={flip} size="sm" title={t(following ? "card.followingWhy" : "card.followWhy")} variant="ghost-muted">
       {following ? <Bell /> : <BellOff />}

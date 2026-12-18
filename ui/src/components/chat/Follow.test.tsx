@@ -67,3 +67,64 @@ test("the card of a task the agent queued just now says the conversation follows
   await cards(["a1", "a2"]);
   await vi.waitFor(() => expect([...box.querySelectorAll('[data-action="follow"]')].map((b) => b.textContent)).toEqual(["Follow here", "Following"]));
 });
+
+test("the cards of one task in a thread say the same", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  let followed: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/chats/c3/follow")) {
+      const body = JSON.parse(String(init?.body));
+      followed = body.follow ? [body.task] : [];
+    }
+    if (url.includes("/chats/c3/follow")) return new Response(JSON.stringify({ tasks: followed }));
+    if (url.endsWith("/tasks/t3")) return new Response(JSON.stringify({ id: "t3", state: "running", repo: "acme/api", task: "Fix the login" }));
+    return new Response("{}");
+  });
+  const box = document.body.appendChild(document.createElement("div"));
+  await act(async () =>
+    createRoot(box).render(
+      <CardChat.Provider value="c3">
+        <KamarCard card={{ type: "task", id: "t3" }} />
+        <KamarCard card={{ type: "task", id: "t3" }} />
+      </CardChat.Provider>,
+    ),
+  );
+  const says = () => [...box.querySelectorAll('[data-action="follow"]')].map((b) => b.textContent);
+  const button = (n: number) => box.querySelectorAll<HTMLButtonElement>('[data-action="follow"]')[n];
+  await vi.waitFor(() => expect(says()).toEqual(["Follow here", "Follow here"]));
+  await act(async () => button(0).click());
+  await vi.waitFor(() => expect(says()).toEqual(["Following", "Following"]));
+  await act(async () => button(1).click());
+  await vi.waitFor(() => expect(says()).toEqual(["Follow here", "Follow here"]));
+});
+
+test("a card says what kamar answers after the click, as when the agent stops following the task", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    let followed: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/chats/c4/follow")) followed = JSON.parse(String(init?.body)).follow ? ["t4"] : [];
+      if (url.includes("/chats/c4/follow")) return new Response(JSON.stringify({ tasks: followed }));
+      if (url.endsWith("/tasks/t4")) return new Response(JSON.stringify({ id: "t4", state: "done", repo: "acme/api", task: "Fix the login" }));
+      return new Response("{}");
+    });
+    const box = document.body.appendChild(document.createElement("div"));
+    await act(async () =>
+      createRoot(box).render(
+        <CardChat.Provider value="c4">
+          <KamarCard card={{ type: "task", id: "t4" }} />
+        </CardChat.Provider>,
+      ),
+    );
+    const follow = () => box.querySelector<HTMLButtonElement>('[data-action="follow"]');
+    await vi.waitFor(() => expect(follow()?.textContent).toBe("Follow here"));
+    await act(async () => follow()!.click());
+    await vi.waitFor(() => expect(follow()?.textContent).toBe("Following"));
+    followed = [];
+    await act(async () => void (await vi.advanceTimersByTimeAsync(25_000)));
+    await vi.waitFor(() => expect(follow()?.textContent).toBe("Follow here"));
+  } finally {
+    vi.useRealTimers();
+  }
+});
