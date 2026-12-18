@@ -119,7 +119,7 @@ func startSchemaMigrations(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`CREATE TABLE schema_migrations (
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 	name       TEXT PRIMARY KEY,
 	applied_at TEXT NOT NULL
 )`); err != nil {
@@ -127,7 +127,7 @@ func startSchemaMigrations(db *sql.DB) error {
 	}
 	now := stamp(time.Now())
 	for _, m := range migrations[:version] {
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)`, m.name, now); err != nil {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)`, m.name, now); err != nil {
 			return err
 		}
 	}
