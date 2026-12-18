@@ -35,6 +35,20 @@ test("TaskCreate adds a step with the id its result gives, and TaskUpdate change
   expect(stepsOf(gone).map((s) => s.text)).toEqual(["Write"]);
 });
 
+test("a list the agent left before the user last wrote is an earlier turn's, until the agent touches it again", () => {
+  const made = [
+    event({ kind: "tool_use", tool: "TaskCreate", tool_id: "c1", input: { subject: "Read" } }),
+    event({ kind: "tool_result", tool_id: "c1", text: "Task #1 created successfully: Read" }),
+    event({ kind: "tool_use", tool: "TaskCreate", tool_id: "c2", input: { subject: "Write" } }),
+    event({ kind: "tool_result", tool_id: "c2", text: "Task #2 created successfully: Write" }),
+    event({ kind: "tool_use", tool: "TaskUpdate", tool_id: "u1", input: { taskId: "1", status: "completed" } }),
+  ];
+  const asked = [...made, event({ kind: "user", text: "Now something else" }), event({ kind: "tool_use", tool: "Bash", tool_id: "b", input: {} })];
+  expect(stepsOf(asked)).toEqual([]);
+  const again = [...asked, event({ kind: "tool_use", tool: "TaskUpdate", tool_id: "u2", input: { taskId: "2", status: "in_progress" } })];
+  expect(stepsOf(again).map((s) => s.status)).toEqual(["completed", "in_progress"]);
+});
+
 test("a subagent's list is its own", () => {
   const events = [event({ kind: "tool_use", tool: "TodoWrite", tool_id: "s", parent: "task1", input: { todos: [{ content: "Theirs", status: "pending" }] } })];
   expect(stepsOf(events)).toEqual([]);

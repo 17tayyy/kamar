@@ -17,13 +17,16 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const statusOf = (v: unknown): StepStatus => (v === "in_progress" || v === "completed" ? v : "pending");
 
 // stepsOf is the agent's list of steps as its last call left it: TodoWrite writes it whole, TaskCreate and TaskUpdate
-// one step at a time. Those of a subagent are its own, and do not count.
+// one step at a time. Those of a subagent are its own, and do not count. A list the agent has not touched since the
+// user last wrote is an earlier turn's, and none shows.
 export function stepsOf(events: ChatEvent[]): Step[] {
   let steps: Step[] = [];
   let created = 0;
+  let touched = false;
   const pending = new Map<string, Step>();
   for (const e of events) {
     if (e.parent) continue;
+    if (e.kind === "user") touched = false;
     if (e.kind === "tool_result") {
       const step = pending.get(e.tool_id || "");
       if (!step) continue;
@@ -35,6 +38,7 @@ export function stepsOf(events: ChatEvent[]): Step[] {
     }
     if (e.kind !== "tool_use") continue;
     const input = record(e.input);
+    if (e.tool === "TodoWrite" || e.tool === "TaskCreate" || e.tool === "TaskUpdate") touched = true;
     switch (e.tool) {
       case "TodoWrite": {
         const todos = Array.isArray(input.todos) ? input.todos : [];
@@ -74,7 +78,7 @@ export function stepsOf(events: ChatEvent[]): Step[] {
       }
     }
   }
-  return steps.filter((s) => s.text);
+  return touched ? steps.filter((s) => s.text) : [];
 }
 
 export interface NextStep {
