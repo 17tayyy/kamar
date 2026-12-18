@@ -49,7 +49,9 @@ export const CardChat = createContext("");
 // Follow has the conversation hear of the task, as kamar tells it of those its agent queued, or stop.
 function Follow({ id }: { id: string }) {
   const chat = useContext(CardChat);
-  const { data } = useData<{ tasks: string[] }>(chat ? `/chats/${encodeURIComponent(chat)}/follows` : null, seldom);
+  // Each card asks for the list as it shows: one the agent queued a moment ago is followed already, though a list
+  // asked for before it would say it is not for a while.
+  const { data } = useData<{ tasks: string[] }>(chat ? `/chats/${encodeURIComponent(chat)}/follows?task=${encodeURIComponent(id)}` : null, seldom);
   // What kamar answered the user's click, ahead of the list, which is asked for again only now and then.
   const [now, setNow] = useState<string[]>();
   const tasks = now ?? data?.tasks;

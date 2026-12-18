@@ -39,3 +39,31 @@ test("a task's card has the conversation follow it, and stop", async () => {
     { task: "t1", follow: false },
   ]);
 });
+
+test("the card of a task the agent queued just now says the conversation follows it", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const followed: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("/chats/c2/follows")) return new Response(JSON.stringify({ tasks: [...followed] }));
+    const id = url.match(/\/tasks\/(\w+)$/)?.[1];
+    if (id) return new Response(JSON.stringify({ id, state: "queued", repo: "acme/api", task: "Fix " + id }));
+    return new Response("{}");
+  });
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  const cards = (ids: string[]) =>
+    act(async () =>
+      root.render(
+        <CardChat.Provider value="c2">
+          {ids.map((id) => (
+            <KamarCard card={{ type: "task", id }} key={id} />
+          ))}
+        </CardChat.Provider>,
+      ),
+    );
+  await cards(["a1"]);
+  await vi.waitFor(() => expect(box.querySelectorAll('[data-action="follow"]')).toHaveLength(1));
+  followed.push("a2");
+  await cards(["a1", "a2"]);
+  await vi.waitFor(() => expect([...box.querySelectorAll('[data-action="follow"]')].map((b) => b.textContent)).toEqual(["Follow here", "Following"]));
+});
