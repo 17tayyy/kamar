@@ -91,7 +91,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
                 <Sparkle size={12} /> {t("pd.proposal")}
               </span>
             )}
-            {a.task && <a {...link(`/tasks/${a.task}`)}>{t("pd.task", { id: a.task })}</a>}
+            {a.task && <a {...link(`/tasks/${a.task}`)}>{t(a.choice === "keep" ? "pd.taskBack" : "pd.task", { id: a.task })}</a>}
           </div>
         )}
         {a.note && <div className="mt-[-4px] text-muted-foreground text-sm leading-normal wrap-anywhere">{a.note}</div>}
