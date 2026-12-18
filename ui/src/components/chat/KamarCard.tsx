@@ -11,7 +11,7 @@ import { t } from "~/i18n";
 import { link, navigate } from "~/router";
 import { pullPath } from "~/work/review";
 
-const box = "flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-sm";
+const box = "my-2 flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-sm";
 const ended = new Set<TaskState>(["waiting", "done", "not_done", "needs_human", "failed"]);
 
 // KamarCard is a call to one of kamar's tools as a card: what it is about, kept up to date, with what the user can do.
@@ -130,7 +130,7 @@ function ViewCard({ card, live }: { card: Extract<Card, { type: "view" }>; live?
 // Visual is HTML Claude drew, in a frame of its own that runs no script and reaches nothing of the app.
 function Visual({ html, title }: { html: string; title?: string }) {
   return (
-    <figure className="flex flex-col gap-1.5" data-card="visual">
+    <figure className="my-2 flex flex-col gap-1.5" data-card="visual">
       {title && <figcaption className="text-muted-foreground text-xs">{title}</figcaption>}
       <iframe className="h-80 w-full rounded-xl border bg-white" referrerPolicy="no-referrer" sandbox="" srcDoc={visualDoc(html)} title={title || t("card.visual")} />
     </figure>
