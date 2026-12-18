@@ -73,3 +73,17 @@ test("a chapter is a heading with its title, and one without a title is none", (
   expect(cardOf("mcp__kamar__chapter", { title: " Testing " })).toEqual({ type: "chapter", title: "Testing" });
   expect(cardOf("mcp__kamar__chapter", { title: "" })).toBeNull();
 });
+
+test("a file the agent showed is a card once kamar kept it, and none while it keeps it or when it failed", () => {
+  const kept = JSON.stringify({ file: "ab12-chart.png", name: "chart.png", type: "image/png", size: 2048, title: "The chart" });
+  expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.png" }, kept)).toEqual({
+    type: "file",
+    file: "ab12-chart.png",
+    name: "chart.png",
+    mime: "image/png",
+    size: 2048,
+    title: "The chart",
+  });
+  expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.png" })).toBeNull();
+  expect(cardOf("mcp__kamar__show_file", { path: "/x/chart.png" }, "no such file", true)).toBeNull();
+});

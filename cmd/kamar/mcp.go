@@ -58,6 +58,9 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 						if name, ok := mcp.ClientOf(line); ok {
 							client.Store(name)
 						}
+						if inChat {
+							line = mcp.WithFile(line)
+						}
 						answer, err := c.MCP(ctx, line)
 						if err != nil || session == "" || inChat || client.Load() != "" && client.Load() != mcp.ClaudeCode {
 							return answer, err

@@ -1,0 +1,74 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func TestShowFileKeepsTheFileWithTheConversation(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	c, err := st.AddChat(store.ClaudeChat{Repo: "/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetChatSession(c.ID, "sess-1", ""); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: st, Data: t.TempDir(), Session: "sess-1"}
+	made := filepath.Join(t.TempDir(), "chart.html")
+	if err := os.WriteFile(made, []byte("<!doctype html><p>hi</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := showFile(context.Background(), s, json.RawMessage(`{"path":"`+made+`","title":"The chart"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := got.(ShownFile)
+	if shown.Name != "chart.html" || shown.Type != "text/html" || shown.Size != 24 || shown.Title != "The chart" || !strings.HasSuffix(shown.File, "-chart.html") {
+		t.Errorf("shown = %+v", shown)
+	}
+	if kept, err := os.ReadFile(filepath.Join(s.Data, "chat-attachments", c.ID, shown.File)); err != nil || string(kept) != "<!doctype html><p>hi</p>" {
+		t.Errorf("kept = %q, %v", kept, err)
+	}
+	for _, args := range []string{`{}`, `{"path":"chart.html"}`, `{"path":"/no/such/file"}`} {
+		if _, err := showFile(context.Background(), s, json.RawMessage(args)); err == nil {
+			t.Errorf("show_file(%s) took it", args)
+		}
+	}
+	if _, err := showFile(context.Background(), &Server{Store: st, Data: s.Data}, json.RawMessage(`{"path":"`+made+`"}`)); err == nil {
+		t.Error("show_file took a file outside a conversation")
+	}
+}
+
+func TestWithFileCarriesTheFileToAnotherComputer(t *testing.T) {
+	made := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(made, []byte("\x89PNG\r\n\x1a\nrest"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	line := []byte(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"show_file","arguments":{"path":"` + made + `"}}}`)
+	got := WithFile(line)
+	var msg struct {
+		ID     int `json:"id"`
+		Params struct {
+			Arguments fileArgs `json:"arguments"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(got, &msg); err != nil || msg.ID != 3 || msg.Params.Arguments.Path != made || !bytes.HasPrefix(msg.Params.Arguments.Data, []byte("\x89PNG")) {
+		t.Errorf("WithFile = %s (%v)", got, err)
+	}
+	other := []byte(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"status","arguments":{}}}`)
+	if got := WithFile(other); !bytes.Equal(got, other) {
+		t.Errorf("another call became %s", got)
+	}
+}

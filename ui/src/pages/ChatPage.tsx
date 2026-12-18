@@ -14,6 +14,7 @@ import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
+import { FilePanel, useFileOpener, type FileSource } from "~/components/chat/FileCard";
 import { FastToggle, ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
@@ -91,8 +92,9 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const steps = useMemo(() => stepsOf(events), [events]);
   const next = useMemo(() => nextStepOf(events), [events]);
   const chapters = useMemo(() => chaptersOf(events), [events]);
-  const [panel, setPanel] = useState<PanelSource | PageSource | null>(null);
+  const [panel, setPanel] = useState<PanelSource | PageSource | FileSource | null>(null);
   usePanelOpener(setPanel);
+  useFileOpener(setPanel);
   // A page the agent publishes takes the panel, unless the user reads a diff there.
   const box = useRef<HTMLDivElement>(null);
   const pages = useChatPages(id, box, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
@@ -172,7 +174,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const state = stateOf(chat);
   const closed = chat.state === "closed";
   const waits = thread.asks.length > 0;
-  const diffing = !!panel && panel.kind !== "page";
+  const diffing = !!panel && panel.kind !== "page" && panel.kind !== "file";
   const togglePanel = () => setPanel(diffing ? null : { kind: "turn", chat: id, seq: 0 });
   const togglePage = () => setPanel(panel?.kind === "page" || !pages.shown ? null : { kind: "page", id: pages.shown.id });
   return (
@@ -293,7 +295,9 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
           )}
         </div>
       </DropArea>
-      {panel?.kind === "page" ? (
+      {panel?.kind === "file" ? (
+        <FilePanel key={panel.file} onClose={() => setPanel(null)} source={panel} />
+      ) : panel?.kind === "page" ? (
         <PagePanel beside={beside} id={panel.id} key={panel.id} onClose={() => setPanel(null)} />
       ) : (
         panel && (

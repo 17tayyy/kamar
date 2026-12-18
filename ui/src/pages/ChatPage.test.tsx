@@ -305,6 +305,23 @@ test("the fast mode shows beside the model only when Claude Code has one, and tu
   expect(button(t("fast.toggle")).getAttribute("aria-pressed")).toBe("true");
 });
 
+test("a file the agent showed is a card that opens beside the thread or downloads", async () => {
+  await show("listed", list);
+  const kept = { file: "ab12-report.html", name: "report.html", type: "text/html", size: 2048 };
+  await say(
+    event({ kind: "user", text: "Show me" }),
+    event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f1", input: { path: "/w/report.html" } }),
+    event({ kind: "tool_result", tool_id: "f1", text: JSON.stringify(kept) }),
+  );
+  const card = box.querySelector('[data-card="file"]')!;
+  expect(card.textContent).toContain("report.html");
+  expect(card.querySelector("a[download]")?.getAttribute("href")).toBe("/api/chats/listed/files/ab12-report.html");
+  await act(async () => [...card.querySelectorAll("button")].find((b) => b.textContent === t("file.open"))!.click());
+  expect(box.querySelector('[data-slot="chat-file"] iframe')?.getAttribute("src")).toBe("/api/chats/listed/files/ab12-report.html?inline=1");
+  await click(t("file.close"));
+  expect(box.querySelector('[data-slot="chat-file"]')).toBeNull();
+});
+
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));
