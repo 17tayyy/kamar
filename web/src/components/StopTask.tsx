@@ -15,7 +15,8 @@ let asked: Asked | null = null;
 const watchers = new Set<() => void>();
 const emit = () => watchers.forEach((w) => w());
 
-// stopTask asks why before it stops a running task or takes a queued one out of the queue; the reason may stay empty.
+// stopTask asks why before it stops a running task, takes a queued one out of the queue or cancels one that waits for a
+// person; the reason may stay empty.
 export function stopTask(task: Stoppable, done?: () => void) {
   stopTasks([task], done);
 }
@@ -53,7 +54,8 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const running = many || task.state === "running";
-  const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : t("task.cancel");
+  const waits = task.state === "waiting" || task.state === "needs_human";
+  const label = many ? tn("select.stop", tasks.length) : running ? t("task.stop") : task.state === "backlog" ? t("task.drop") : waits ? t("task.cancelWaiting") : t("task.cancel");
   const title = many ? t("stop.titleMany", { n: tasks.length }) : running ? t("stop.title") : t("stop.titleQueued");
 
   async function stop() {
@@ -63,7 +65,7 @@ function Dialog({ asked: { tasks, done } }: { asked: Asked }) {
     try {
       await Promise.all(tasks.map((x) => api(`/tasks/${x.id}/cancel`, { reason: reason.trim() })));
       if (many) toast(tn("select.stopping", tasks.length));
-      else toast(running ? t("toast.stopping") : t("toast.cancelled"), { sub: task.task });
+      else toast(running ? t("toast.stopping") : waits ? t("toast.cancelledWaiting") : t("toast.cancelled"), { sub: task.task });
       close();
       changed();
       done?.();
