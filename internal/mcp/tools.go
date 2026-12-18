@@ -1477,7 +1477,8 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
-	v.Unpushed = r.Unpushed != nil
+	// A task cancelled after its push failed has no branch to push again.
+	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {
 		if c := metrics.CostOf(metrics.Input{Task: t, Replies: replies}); len(c.Parts) > 0 {
 			v.Cost, v.CostNote = &c, metrics.CostNote
