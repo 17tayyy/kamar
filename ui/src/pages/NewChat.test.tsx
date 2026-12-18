@@ -54,6 +54,15 @@ test("a conversation starts where the user chose, with the model and the effort,
   expect(location.pathname).toMatch(/\/chat\/c1$/);
 });
 
+test("a conversation with another agent says it as its provider, and goes with that agent's own model", async () => {
+  store(newChatKey, JSON.stringify({ provider: "codex", model: "opus", effort: "high" }));
+  await act(async () => root.render(<Here />));
+  expect(button(t("provider.choose"))?.textContent).toBe("Codex");
+  expect(button(t("model.choose"))).toBeUndefined();
+  await click(t("chat.send"));
+  expect(told).toEqual([{ url: "/api/chats", body: { repo: "", worktree: false, provider: "codex", model: "", effort: "", text: "Fix the cart", files: [] } }]);
+});
+
 // Here is what the app shows of them where it is: the notice, the sidebar's rows and the page.
 function Here() {
   const at = usePath();
