@@ -20,6 +20,8 @@ export interface Queued {
 // OpenChat is a conversation as its page needs it.
 export interface OpenChat extends Chat {
   machine?: string;
+  // provider is the agent it talks with: claude, or one of those the chat talks with over the Agent Client Protocol.
+  provider?: string;
   model?: string;
   effort?: string;
   branch?: string;

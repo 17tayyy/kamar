@@ -31,7 +31,7 @@ func (c Client) ChatPoll(ctx context.Context, running []string, folder *string, 
 	}
 	var out ChatOrders
 	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()),
-		"takes": []string{"say", "worktree", "account"}, "account_folder": folder}, &out)
+		"takes": []string{"say", "worktree", "account", "acp"}, "account_folder": folder}, &out)
 	return out, err
 }
 

@@ -322,7 +322,7 @@ func TestAConversationInAWorktreeOfItsOwnAndWhatArchivingItLeaves(t *testing.T) 
 		`{"where":"server","repo":"shop","base":"next"}`:                      "ask for one with worktree",
 		`{"where":"server","repo":"shop","worktree":true,"base":"--force"}`:   "no name of a branch",
 		`{"where":"server","repo":"shop","worktree":true,"base":"elsewhere"}`: `"no_branch"`,
-		`{"where":"server","provider":"codex"}`:                               "the provider of a conversation is claude",
+		`{"where":"server","provider":"nobody"}`:                              "the provider of a conversation is claude, or one of codex, gemini, opencode",
 	} {
 		if code, out := k.do("POST", "/api/chats", body); code != http.StatusBadRequest || !strings.Contains(out, want) {
 			t.Errorf("%s = %d %s", body, code, out)
@@ -432,6 +432,53 @@ func TestAWorktreeNeedsAKamarWorkerThatTakesIt(t *testing.T) {
 	w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"kamar_worktree","worktree":{"dir":"/w","branch":"b","commits":2}}]}`)
 	if got := k.chatState(c.ID); !strings.Contains(string(got.WorktreeLeft), `"commits":2`) {
 		t.Errorf("what the computer said its worktree holds = %s", got.WorktreeLeft)
+	}
+}
+
+func TestAConversationWithAnotherAgentNeedsAKamarWorkerThatTalksWithIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 2)
+	w.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["say","worktree"]}`)
+	code, out := k.do("POST", "/api/chats", `{"where":"desk","provider":"codex"}`)
+	if code != http.StatusConflict || !strings.Contains(out, `"old_worker"`) || !strings.Contains(out, "codex") {
+		t.Errorf("with an older kamar worker = %d %s", code, out)
+	}
+	w.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["say","worktree","acp"]}`)
+	c := k.newChat(`{"where":"desk","provider":"codex"}`)
+	cmds := w.poll()
+	var spec chat.Spec
+	if len(cmds) != 1 || json.Unmarshal(cmds[0].Data, &spec) != nil || spec.Provider != "codex" {
+		t.Fatalf("the computer got %+v", cmds)
+	}
+	if got := k.chatState(c.ID); got.Provider != "codex" {
+		t.Errorf("the conversation's provider is %q", got.Provider)
+	}
+	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
+		t.Errorf("before the agent said its models = %d %s", code, out)
+	}
+	// The server's Codex, which a new conversation would not go to, offers others.
+	if err := k.s.Store.SetFlag(modelsFlag("", "codex"), `[{"id":"server-only"}]`); err != nil {
+		t.Fatal(err)
+	}
+	w.do("POST", "/api/worker/chats/"+c.ID+"/lines", `{"lines":[{"type":"kamar_models","models":[{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}]}]}`)
+	if code, out := k.do("GET", "/api/chats/models?provider=codex", ""); code != http.StatusOK || strings.TrimSpace(out) != `[{"id":"gpt-5-codex","name":"GPT-5 Codex"},{"id":"o3"}]` {
+		t.Errorf("the models the agent said = %d %s", code, out)
+	}
+	if code, _ := k.do("GET", "/api/chats/models?provider=claude", ""); code != http.StatusBadRequest {
+		t.Errorf("the models of Claude Code through the agents' = %d", code)
+	}
+	// Claude Code's commands and skills are not Codex's.
+	if err := k.s.Store.SetFlag(commandsFlag("desk", ""), `[{"name":"compact"}]`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/chats/commands?chat=" + c.ID, "/api/chats/commands?provider=codex"} {
+		if code, out := k.do("GET", path, ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
+			t.Errorf("%s = %d %s", path, code, out)
+		}
+	}
+	if code, out := k.do("GET", "/api/chats/commands?provider=claude", ""); code != http.StatusOK || !strings.Contains(out, "compact") {
+		t.Errorf("Claude Code's commands = %d %s", code, out)
 	}
 }
 

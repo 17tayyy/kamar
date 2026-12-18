@@ -13,7 +13,7 @@ import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
-import { ModelPicker } from "~/components/chat/ModelPicker";
+import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
 import { StateDot, stateText } from "~/components/ChatList";
@@ -87,6 +87,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const [panel, setPanel] = useState<PanelSource | null>(null);
   usePanelOpener(setPanel);
   const chat: OpenChat = live || listed;
+  const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
   const address = useHash();
@@ -190,10 +191,10 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
           <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
             <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
               {thread.rows.map((row, i) => (
-                <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+                <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
               ))}
               {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
-              {waits && <AskCard ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+              {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
             </div>
           </div>
           {bottom.away && (
@@ -228,7 +229,13 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
               </Button>
             </div>
           )}
-          <Queue held={!!chat.queue_held} onNow={(item) => void ask(`queue/${item}/send`)} onRemove={(item) => void ask(`queue/${item}/remove`)} queue={chat.queue || []} />
+          <Queue
+            agent={agent || undefined}
+            held={!!chat.queue_held}
+            onNow={(item) => void ask(`queue/${item}/send`)}
+            onRemove={(item) => void ask(`queue/${item}/remove`)}
+            queue={chat.queue || []}
+          />
           {closed && !chat.lost && (
             <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
               {t("chat.closed")}
@@ -236,15 +243,23 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
           )}
           {!closed && !chat.lost && (
             <Composer
+              agent={agent || undefined}
               commands={commands || []}
               draft={chat.id}
               history={history}
               onSend={send}
               onStop={() => void ask("interrupt")}
-              placeholder={t(running ? "chat.placeholderRunning" : "chat.placeholder")}
+              placeholder={running ? t("chat.placeholderRunning") : agent ? t("chat.placeholderAgent", { agent }) : t("chat.placeholder")}
               ref={composer}
               running={running}
-              tools={<ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />}
+              tools={
+                agent ? (
+                  // Another agent goes on with the model its session started with: kamar cannot change it yet.
+                  <span className="px-2 text-muted-foreground text-xs">{chat.model || agent}</span>
+                ) : (
+                  <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                )
+              }
             />
           )}
         </div>

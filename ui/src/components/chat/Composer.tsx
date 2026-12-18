@@ -40,6 +40,7 @@ export function Composer({
   own,
   onStop,
   ref,
+  agent = "Claude",
 }: {
   draft: string;
   placeholder: string;
@@ -51,6 +52,8 @@ export function Composer({
   own?: (title: string) => string;
   onStop?: () => void;
   ref?: Ref<ComposerHandle>;
+  // agent is the name of the agent it writes to.
+  agent?: string;
 }) {
   const { files, going, failed } = useBox(draft);
   const [left, setLeft] = useState<string[]>([]);
@@ -95,7 +98,7 @@ export function Composer({
         class: "max-h-[40vh] min-h-11 overflow-y-auto px-4 pt-3.5 pb-1 text-sm leading-6 outline-none",
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": t("chat.box"),
+        "aria-label": t("chat.box", { agent }),
       },
       handleKeyDown: (_, e) => now.current.key(e),
       clipboardTextParser: (text, _context, _plain, view) => view.state.schema.nodeFromJSON(paragraphs(text.replace(/\r\n?/g, "\n"))).slice(0),

@@ -10,7 +10,8 @@ const field =
   "h-8 min-w-0 flex-1 rounded-lg border border-input bg-popover px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring dark:bg-input/32";
 
 // AskCard is what Claude waits on the user for: the permission to do something, or its questions.
-export function AskCard({ chat, ask, more }: { chat: string; ask: Ask; more: number }) {
+// agent is the name of the agent that asks, Claude when the conversation's is.
+export function AskCard({ chat, ask, more, agent = "Claude" }: { chat: string; ask: Ask; more: number; agent?: string }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const answer = async (body: { decision: string; message?: string; answers?: Record<string, string> }) => {
@@ -26,11 +27,11 @@ export function AskCard({ chat, ask, more }: { chat: string; ask: Ask; more: num
   const Card = ask.tool === askTool ? QuestionCard : PermissionCard;
   return (
     <section
-      aria-label={t(ask.tool === askTool ? "ask.title" : "perm.title")}
+      aria-label={ask.tool === askTool ? t("ask.title") : t("perm.title", { agent })}
       className="rounded-2xl border border-warning/40 bg-card p-4 shadow-xs/5"
       data-ask={ask.tool === askTool ? "question" : "permission"}
     >
-      <Card answer={answer} ask={ask} busy={busy} />
+      <Card agent={agent} answer={answer} ask={ask} busy={busy} />
       {failed && (
         <p className="mt-2 text-destructive-foreground text-xs" role="alert">
           {t("ask.failed", { why: failed })}
@@ -43,7 +44,7 @@ export function AskCard({ chat, ask, more }: { chat: string; ask: Ask; more: num
 
 type Answer = (body: { decision: string; message?: string; answers?: Record<string, string> }) => void;
 
-function PermissionCard({ ask, busy, answer }: { ask: Ask; busy: boolean; answer: Answer }) {
+function PermissionCard({ ask, busy, answer, agent }: { ask: Ask; busy: boolean; answer: Answer; agent: string }) {
   const [instead, setInstead] = useState("");
   const command = typeof ask.input.command === "string" ? ask.input.command : "";
   const why = typeof ask.input.description === "string" ? ask.input.description : ask.description;
@@ -53,7 +54,7 @@ function PermissionCard({ ask, busy, answer }: { ask: Ask; busy: boolean; answer
     <>
       <p className="flex items-center gap-2 font-medium text-sm">
         <ShieldQuestionMark className="size-4 shrink-0 text-warning-foreground" />
-        {t("perm.asks", { tool: toolName(ask.tool) })}
+        {t("perm.asks", { agent, tool: toolName(ask.tool) })}
       </p>
       {why && <p className="mt-1 ms-6 text-muted-foreground text-xs">{why}</p>}
       <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted px-3 py-2 font-mono text-xs">

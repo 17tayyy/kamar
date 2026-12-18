@@ -170,7 +170,7 @@ function Questions({ item }: { item: Extract<Item, { type: "tool" }> }) {
   );
 }
 
-const notices = ["ended", "restarted", "not_started", "lost", "interrupted", "no_files", "worktree_kept", "model_kept"] as const;
+const notices = ["ended", "restarted", "not_started", "lost", "interrupted", "no_files", "worktree_kept", "model_kept", "not_resumed", "model_refused"] as const;
 
 function Notice({ item }: { item: Extract<Item, { type: "notice" }> }) {
   const code = notices.find((n) => n === item.code);
@@ -215,7 +215,7 @@ function Piece({ item, live, hide }: { item: Item | Work; live?: boolean; hide?:
   }
 }
 
-function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "turn" }>; waits: boolean }) {
+function Turn({ chat, row, waits, agent }: { chat: string; row: Extract<Row, { type: "turn" }>; waits: boolean; agent: string }) {
   const hidden = repeated(row.items);
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
@@ -227,7 +227,7 @@ function Turn({ chat, row, waits }: { chat: string; row: Extract<Row, { type: "t
   const facts = [row.seconds ? timeText(row.seconds) : "", row.cost ? costText(row.cost) : "", row.tokens ? t("chat.tokens", { n: tokensText(row.tokens) }) : ""].filter(Boolean);
   return (
     <article
-      aria-label="Claude"
+      aria-label={agent}
       className="group/turn min-w-0 scroll-mt-6"
       data-seq-from={firstSeq(row.items)}
       data-seq-to={lastSeq(row.items)}
@@ -382,19 +382,19 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
   );
 }
 
-// ThreadRow is a message of the user's or a turn of Claude's. A turn that ended is drawn again only when a call it made,
-// as of a subagent in the background, ends after it.
+// ThreadRow is a message of the user's or a turn of the agent's, Claude unless agent names another. A turn that ended is
+// drawn again only when a call it made, as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
-  function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
+  function ThreadRow({ chat, row, waits, agent = "Claude" }: { chat: string; row: Row; waits: boolean; agent?: string }) {
     return row.type === "user" ? (
       <Said chat={chat} row={row} />
     ) : (
       <CardChat.Provider value={chat}>
-        <Turn chat={chat} row={row} waits={waits} />
+        <Turn agent={agent} chat={chat} row={row} waits={waits} />
       </CardChat.Provider>
     );
   },
-  (a, b) => a.chat === b.chat && a.waits === b.waits && same(a.row, b.row),
+  (a, b) => a.chat === b.chat && a.waits === b.waits && a.agent === b.agent && same(a.row, b.row),
 );
 
 function same(a: Row, b: Row): boolean {
