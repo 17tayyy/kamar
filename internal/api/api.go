@@ -153,6 +153,9 @@ type Server struct {
 	modes sync.Map
 	// fast is how the fast mode of each running conversation's Claude Code stands, by conversation, for those that have one.
 	fast sync.Map
+	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
+	// so that trying it again on each pass says it once.
+	untold sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
 	// shelving says the librarian goes through the brain now, as the user asked.

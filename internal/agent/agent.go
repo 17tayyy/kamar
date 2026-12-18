@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,8 +26,10 @@ import (
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
 // uses without asking and Denied the uses it may never make, such as "Bash(git push *)"; anything else that would
-// ask is denied, since nobody is there to answer. System replaces Claude Code's system prompt and AppendSystem adds
-// to it. Schema, a JSON schema, makes the agent end with an answer of that shape, in the result's Structured.
+// ask is denied, since nobody is there to answer. The file tools allowed bare reach only Dir and Dirs, and nothing
+// reads the user's home nor kamar's data folder but there and in the dependency caches: see allowed, readDenied and
+// DependencyCaches. System replaces Claude Code's system prompt and AppendSystem adds to it. Schema, a JSON schema,
+// makes the agent end with an answer of that shape, in the result's Structured.
 type Spec struct {
 	Dir          string
 	Prompt       string
@@ -45,7 +49,9 @@ type Spec struct {
 	Env          []string
 	// Dirs are folders outside Dir the agent's tools may reach too.
 	Dirs []string
-	Log  io.Writer
+	// readOnly are folders the agent's file tools may read but not change, as Run finds them: see ClaudeProject.
+	readOnly []string
+	Log      io.Writer
 	// Trusted says the run works on code the user chose to have kamar work on, such as the task's own worktree, and
 	// so loads the project's own Claude Code settings, which that code carries, hooks and env with them. A run not
 	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
@@ -213,6 +219,12 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if bin == "" {
 		bin = "claude"
 	}
+	s.readOnly = append(s.readOnly, ClaudeReadable(r.ConfigDir, s.Dir)...)
+	s, removeSettings, err := s.withReadDenied()
+	if err != nil {
+		return Result{}, err
+	}
+	defer removeSettings()
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
@@ -357,8 +369,8 @@ func (s Spec) args() []string {
 	if s.Ephemeral {
 		a = append(a, "--no-session-persistence")
 	}
-	if len(s.Allowed) > 0 {
-		a = append(a, "--allowedTools", strings.Join(s.Allowed, ","))
+	if allowed := s.allowed(); len(allowed) > 0 {
+		a = append(a, "--allowedTools", strings.Join(allowed, ","))
 	}
 	if len(s.Denied) > 0 {
 		a = append(a, "--disallowedTools", strings.Join(s.Denied, ","))
@@ -379,6 +391,368 @@ func (s Spec) args() []string {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
 	}
 	return a
+}
+
+// allowed is Allowed with the file tools given bare, which would reach any file the user may, such as their keys or
+// another task's log, turned into rules on the folders the run works in, Dir and Dirs: Read, Grep and Glob read only
+// there, and Edit and Write change files only there. A use outside them is not allowed: it is denied in dontAsk, and
+// asked for otherwise, which answer denies but for Edit and Write in the Writable folders. The rules name each folder
+// by its absolute path, as Claude Code writes one from the root of the file system: //home/user/work/**. Read, Grep
+// and Glob read the dependency caches too, to know the code of a library the repository uses.
+func (s Spec) allowed() []string {
+	folders := s.folders()
+	var readable []string
+	rules := func(tool string, folders []string) []string {
+		out := make([]string, len(folders))
+		for i, f := range folders {
+			out[i] = tool + "(/" + filepath.ToSlash(f) + "/**)"
+		}
+		return out
+	}
+	var out []string
+	add := func(rules ...string) {
+		for _, r := range rules {
+			if !slices.Contains(out, r) {
+				out = append(out, r)
+			}
+		}
+	}
+	for _, a := range s.Allowed {
+		switch a {
+		case "Read", "Grep", "Glob":
+			if readable == nil {
+				readable = s.readable()
+			}
+			add(rules("Read", slices.Concat(folders, readable))...)
+		case "Edit", "Write":
+			add(rules("Edit", folders)...)
+		default:
+			add(a)
+		}
+	}
+	return out
+}
+
+// readable are the folders the run reads but does not work in: its readOnly ones and the dependency caches. None is
+// the home or kamar's data folder, nor holds them, whatever found it: such a one would let all they hold be read.
+func (s Spec) readable() []string {
+	private := privateFolders()
+	return slices.DeleteFunc(slices.Concat(s.readOnly, DependencyCaches(s.Dir)), func(f string) bool {
+		return slices.ContainsFunc(private, func(p string) bool { return p == f || strings.HasPrefix(p, f+string(filepath.Separator)) })
+	})
+}
+
+// folders are the folders the run works in, Dir and Dirs, by their absolute paths, once each.
+func (s Spec) folders() []string {
+	var folders []string
+	for _, d := range append([]string{s.Dir}, s.Dirs...) {
+		if d == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(d); err == nil && !slices.Contains(folders, abs) {
+			folders = append(folders, abs)
+		}
+	}
+	return folders
+}
+
+// readDenied are the rules that deny Read, for a run whose tools read files, on what the user's home and kamar's
+// data folder hold but for the run's own folders, Dir and Dirs: the user's keys and settings, and other tasks'
+// worktrees, logs and evidence. A rule that denies wins over every rule that allows, and none can allow back a folder
+// inside one it denies, so the rules deny each entry of those folders that is not one of the run's own nor holds one,
+// down to them, as the folders are when the run starts. Claude Code holds a Read rule against the commands of Bash
+// that read a file too, such as cat. allowed already keeps the file tools in the run's folders; this holds even where
+// a use outside them would be allowed, as by Bash(cat *). The dependency caches stay readable, as the run's folders
+// do. A run with bypass permissions is the user's own, and has none.
+func (s Spec) readDenied() []string {
+	var out []string
+	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
+		return out
+	}
+	folders, roots := slices.Concat(s.folders(), s.readable()), privateFolders()
+	for _, root := range roots {
+		if slices.ContainsFunc(roots, func(r string) bool { return strings.HasPrefix(root, r+string(filepath.Separator)) }) {
+			// The other holds it, and its rules deny what this one holds already.
+			continue
+		}
+		for _, r := range outside(root, folders) {
+			if !slices.Contains(out, r) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// withReadDenied is s with the rules of readDenied in the permissions.deny of its settings, which go in a file of the
+// run's own, and what removes that file once the run ends. There is a rule for each task kamar keeps evidence of, so
+// on the command line they would outgrow what one argument may hold. Settings is JSON, or the path of a file of it.
+func (s Spec) withReadDenied() (Spec, func(), error) {
+	rules := s.readDenied()
+	if len(rules) == 0 {
+		return s, func() {}, nil
+	}
+	settings := map[string]any{}
+	if raw := strings.TrimSpace(s.Settings); raw != "" {
+		data := []byte(raw)
+		if !strings.HasPrefix(raw, "{") {
+			var err error
+			if data, err = os.ReadFile(raw); err != nil {
+				return s, nil, fmt.Errorf("the run's settings: %w", err)
+			}
+		}
+		if err := json.Unmarshal(data, &settings); err != nil {
+			return s, nil, fmt.Errorf("the run's settings: %w", err)
+		}
+	}
+	permissions, _ := settings["permissions"].(map[string]any)
+	if permissions == nil {
+		permissions = map[string]any{}
+	}
+	deny, _ := permissions["deny"].([]any)
+	for _, r := range rules {
+		deny = append(deny, r)
+	}
+	permissions["deny"], settings["permissions"] = deny, permissions
+	var data bytes.Buffer
+	enc := json.NewEncoder(&data)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(settings); err != nil {
+		return s, nil, err
+	}
+	f, err := os.CreateTemp("", "kamar-settings-*.json")
+	if err != nil {
+		return s, nil, err
+	}
+	remove := func() { _ = os.Remove(f.Name()) }
+	if _, err := f.Write(bytes.TrimSpace(data.Bytes())); err != nil {
+		_ = f.Close()
+		remove()
+		return s, nil, err
+	}
+	if err := f.Close(); err != nil {
+		remove()
+		return s, nil, err
+	}
+	s.Settings = f.Name()
+	return s, remove, nil
+}
+
+// DependencyCaches are the folders, of those that are there, where the toolchains keep the code of the dependencies
+// they fetch, and no credential: Go's module cache, Cargo's registry and git dependencies, Maven's repository and
+// Gradle's caches; and the standard libraries of the toolchains installed in the home: Go's, rustup's and the Pythons
+// of uv. The credentials beside them, such as Cargo's credentials.toml or Gradle's gradle.properties, stay out. Go
+// answers as it would in dir, the run's folder, where a version manager may pin another version of it.
+func DependencyCaches(dir string) []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	goMod := goEnv(dir, "GOMODCACHE")
+	if goMod == "" {
+		gopath := filepath.Join(home, "go")
+		if p := filepath.SplitList(os.Getenv("GOPATH")); len(p) > 0 && p[0] != "" {
+			gopath = p[0]
+		}
+		goMod = filepath.Join(gopath, "pkg", "mod")
+	}
+	inHome := func(env string, under ...string) string {
+		if v := os.Getenv(env); v != "" {
+			return v
+		}
+		return filepath.Join(append([]string{home}, under...)...)
+	}
+	cargo, rustup, gradle := inHome("CARGO_HOME", ".cargo"), inHome("RUSTUP_HOME", ".rustup"), inHome("GRADLE_USER_HOME", ".gradle")
+	folders := []string{goMod, filepath.Join(cargo, "registry"), filepath.Join(cargo, "git"), filepath.Join(home, ".m2", "repository"),
+		filepath.Join(gradle, "caches")}
+	// A toolchain outside the home is not denied, and only one inside it needs its library let back.
+	if root := goRoot(dir); root != "" && strings.HasPrefix(root, home+string(filepath.Separator)) {
+		folders = append(folders, root)
+	}
+	folders = append(folders, filepath.Join(rustup, "toolchains"), inHome("UV_PYTHON_INSTALL_DIR", ".local", "share", "uv", "python"))
+	var out []string
+	for _, d := range folders {
+		abs, err := filepath.Abs(d)
+		if err != nil || slices.Contains(out, abs) {
+			continue
+		}
+		if info, err := os.Stat(abs); err == nil && info.IsDir() {
+			out = append(out, abs)
+		}
+	}
+	return out
+}
+
+// ClaudeProject is the folder where Claude Code, with its configuration in configDir, or else where its environment
+// says, keeps the sessions of a run in dir: an output too long to show goes in a file there, which the agent reads
+// with Read. It holds only the sessions run in dir, the task's own, and none of the configuration's credentials.
+func ClaudeProject(configDir, dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return filepath.Join(claudeConfig(configDir), "projects", notAlphanumeric.ReplaceAllString(dir, "-"))
+}
+
+// ClaudeReadable are the folders of Claude Code's configuration that a run in dir reads as a session does: its
+// project, see ClaudeProject, and the skills and plugins whose files a skill has it read, of those that are there.
+// The rest, the login with it, stays denied.
+func ClaudeReadable(configDir, dir string) []string {
+	out := []string{ClaudeProject(configDir, dir)}
+	add := func(p string) {
+		if isDir(p) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	skills := filepath.Join(claudeConfig(configDir), "skills")
+	add(skills)
+	// A skill linked from another folder is read where it is, which Claude Code checks too.
+	if real, err := filepath.EvalSymlinks(skills); err == nil {
+		add(real)
+	}
+	entries, _ := os.ReadDir(skills)
+	for _, e := range entries {
+		if real, err := filepath.EvalSymlinks(filepath.Join(skills, e.Name())); err == nil {
+			add(real)
+		}
+	}
+	// The plugins' code, and not their data, where they keep their state.
+	for _, d := range []string{"cache", "marketplaces"} {
+		add(filepath.Join(claudeConfig(configDir), "plugins", d))
+	}
+	return out
+}
+
+// claudeConfig is the folder of Claude Code's configuration: configDir, or else where its environment says.
+func claudeConfig(configDir string) string {
+	if configDir == "" {
+		configDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	}
+	if configDir == "" {
+		home, _ := os.UserHomeDir()
+		configDir = filepath.Join(home, ".claude")
+	}
+	if abs, err := filepath.Abs(configDir); err == nil {
+		configDir = abs
+	}
+	return configDir
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
+// goRoot is where the Go on PATH lives: GOROOT, or else the folder that holds its bin/go, or else what go env says,
+// for a go that is a shim of a version manager or a script, as it says in dir. Only a folder with Go's sources counts.
+func goRoot(dir string) string {
+	isRoot := func(root string) bool { return root != "" && isDir(filepath.Join(root, "src", "runtime")) }
+	if root := os.Getenv("GOROOT"); root != "" {
+		if isRoot(root) {
+			return root
+		}
+		return ""
+	}
+	bin, err := exec.LookPath("go")
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = real
+	}
+	if abs, err := filepath.Abs(bin); err == nil {
+		bin = abs
+	}
+	if root := filepath.Dir(filepath.Dir(bin)); isRoot(root) {
+		return root
+	}
+	if root := goEnv(dir, "GOROOT"); isRoot(root) {
+		return root
+	}
+	return ""
+}
+
+// goEnv is the variable as the environment has it, or else what go env says of it in dir, which also holds what go
+// env -w set.
+func goEnv(dir, name string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "env", name)
+	// The Go there answers itself, and fetches no other toolchain a go.mod asks for.
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOTOOLCHAIN=local")
+	out, _ := cmd.Output()
+	return strings.TrimSpace(string(out))
+}
+
+// privateFolders are the folders whose files no agent reads but for its own: the user's home and kamar's data folder,
+// KAMAR_DATA, or kamar in the user's data folder, as kamar finds it.
+func privateFolders() []string {
+	var out []string
+	home, err := os.UserHomeDir()
+	if err == nil {
+		out = append(out, home)
+	}
+	switch {
+	case os.Getenv("KAMAR_DATA") != "":
+		out = append(out, os.Getenv("KAMAR_DATA"))
+	case os.Getenv("XDG_DATA_HOME") != "":
+		out = append(out, filepath.Join(os.Getenv("XDG_DATA_HOME"), "kamar"))
+	case err == nil:
+		out = append(out, filepath.Join(home, ".local", "share", "kamar"))
+	}
+	for i, f := range out {
+		if abs, err := filepath.Abs(f); err == nil {
+			out[i] = abs
+		}
+	}
+	return out
+}
+
+// outside are the rules that deny Read of what root holds but for the folders kept and what is inside them: root
+// whole, when it holds none of them; otherwise each of its entries that is not one of them, and, in each entry that
+// holds one, the same, down to them. A root that is one of the folders kept, or inside one, or that cannot be read
+// while it holds one, gives none.
+func outside(root string, kept []string) []string {
+	var inside []string
+	for _, k := range kept {
+		if k == root || strings.HasPrefix(root, k+string(filepath.Separator)) {
+			return nil
+		}
+		if strings.HasPrefix(k, root+string(filepath.Separator)) {
+			inside = append(inside, k)
+		}
+	}
+	rule := func(p string, dir bool) string {
+		if dir {
+			return "Read(/" + filepath.ToSlash(p) + "/**)"
+		}
+		return "Read(/" + filepath.ToSlash(p) + ")"
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil
+	}
+	if len(inside) == 0 {
+		return []string{rule(root, info.IsDir())}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		p := filepath.Join(root, e.Name())
+		if slices.ContainsFunc(inside, func(k string) bool { return k == p || strings.HasPrefix(k, p+string(filepath.Separator)) }) {
+			out = append(out, outside(p, inside)...)
+			continue
+		}
+		out = append(out, rule(p, e.IsDir()))
+	}
+	return out
 }
 
 // inbox writes to a run's input: its prompt, and what the user says while the agent works, until the agent gives its

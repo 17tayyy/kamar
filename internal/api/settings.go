@@ -311,12 +311,16 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	indexWas := s.Config.Get().Brain.IndexBytes()
+	indexWas, decidedWas := s.Config.Get().Brain.IndexBytes(), s.Config.Get().PullDecisions.Decide()
 	if err := settings.Save(s.Config, in, s.Tools.Machine); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
+	if decidedWas != config.DecideRecommended {
+		// The decisions that waited for the user are kamar's to answer from now on.
+		s.DecideAllAlone(context.WithoutCancel(r.Context()))
+	}
 	if size := s.Config.Get().Brain.IndexBytes(); size != indexWas {
 		if _, err := s.brain().Reindex(writer(r), size); err != nil {
 			log.Printf("writing the shelves' indexes again: %v", err)

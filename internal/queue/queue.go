@@ -481,10 +481,10 @@ func (e Exec) markedPublic(source string) bool {
 	return e.PublicFor != nil && e.PublicFor(source)
 }
 
-// update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, and
-// gives the pull request the title and kamar's sections of its text the task's report now calls for, when the
-// publisher can, keeping what its agent or anyone else wrote in it, and returns what kamar wrote in it outside its
-// sections.
+// update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, once
+// factory.CheckPatch finds no credential in it, and gives the pull request the title and kamar's sections of its text
+// the task's report now calls for, when the publisher can, keeping what its agent or anyone else wrote in it, and
+// returns what kamar wrote in it outside its sections.
 func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (string, error) {
 	if e.Publisher == nil {
 		return r.PRText, errors.New("kamar has no way to publish here")
@@ -507,6 +507,9 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (strin
 			}
 		}
 		return r.PRText, factory.ErrMadePrivate
+	}
+	if err := factory.CheckPatch(ctx, &r); err != nil {
+		return r.PRText, factory.PushFailed{Branch: r.Worktree.Branch, Err: err}
 	}
 	if err := p.Push(ctx, r.Worktree); err != nil {
 		return r.PRText, factory.PushFailed{Branch: r.Worktree.Branch, Err: err}

@@ -22,7 +22,7 @@ func stretches(t *testing.T) fake {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-` + takePrompt(`"$S/prompt-$n"`) + `; printf '%s\n' "$@" > "$S/args-$n"
+` + takePrompt(`"$S/prompt-$n"`) + `; for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 echo '{"type":"system","subtype":"init","session_id":"impl-'$n'"}'
 if grep -q "write the pull request's description" "$S/prompt-$n"; then
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"TITLE: Add work.txt\nDESCRIPTION\nAdds work.txt.\nEND DESCRIPTION","session_id":"impl-'$n'","num_turns":1}'

@@ -318,7 +318,7 @@ func TestRunTakesTheModelAndEffortOfKamarYAML(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
-printf '%s\n' "$@" > "` + said + `/args-$$"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "` + said + `/args-$$"
 case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac
 echo hello > done.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done.txt.","session_id":"s-1","num_turns":1}'

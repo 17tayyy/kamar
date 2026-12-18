@@ -164,7 +164,7 @@ note_use:
 // oldValues are what each setting of oldYAML is, as get_settings and Settings give it.
 var oldValues = map[string]any{
 	"autostart.on": true, "autostart.manual": true, "autostart.linear": true, "autostart.fallback": "desk",
-	"ci_fix": false, "pull_decisions.on": true, "pull_decisions.kinds": []any{"technical"},
+	"ci_fix": false, "pull_decisions.on": true, "pull_decisions.kinds": []any{"technical"}, "pull_decisions.mode": "recommended",
 	"machine": "desk", "ready_every": 15.0, "oom_score_adj": 700.0,
 	"update.max_hold": "20m", "update.machine_hold": "2h",
 	"chat.server_slots": 4.0, "chat.permission": "plan", "chat.idle": "45m", "chat.attach_mb": 10.0, "chat.dictation": false,

@@ -60,8 +60,12 @@ func usageSpec(dir string) Spec {
 }
 
 // usageLine is a window in what /usage says, such as "Current week (all models): 9% used · resets Nov 28, 1:59am
-// (Europe/Madrid)".
-var usageLine = regexp.MustCompile(`(?m)^\s*Current (session|week \(all models\)):\s*([0-9]+(?:\.[0-9]+)?)% used(?:\s*·\s*resets\s+([^(\n]+?)\s*(?:\(([^)\n]+)\))?)?\s*$`)
+// (Europe/Madrid)", or, from Claude Code 2.1.347 on, "Current week (all models): 48% used · day 7 of 7 · resets Dec 19,
+// 2am (Europe/Madrid)": what follows the share used is read apart, by usageResets.
+var usageLine = regexp.MustCompile(`(?m)^\s*Current (session|week \(all models\)):\s*([0-9]+(?:\.[0-9]+)?)% used(.*)$`)
+
+// usageResets is when a window of /usage starts over, the last part of its line, whatever parts come before it.
+var usageResets = regexp.MustCompile(`(?:^|·)\s*resets\s+([^(·\n]+?)\s*(?:\(([^)\n]+)\))?\s*$`)
 
 // parseUsage reads the plan's usage in what /usage says, now being when it said it; false unless both windows are in
 // it.
@@ -74,8 +78,8 @@ func parseUsage(text string, now time.Time) (Usage, bool) {
 			return Usage{}, false
 		}
 		w := Window{Utilization: pct / 100, Status: "allowed"}
-		if m[3] != "" {
-			at, ok := resetTime(m[3], m[4], now)
+		if r := usageResets.FindStringSubmatch(m[3]); r != nil {
+			at, ok := resetTime(r[1], r[2], now)
 			if !ok {
 				return Usage{}, false
 			}

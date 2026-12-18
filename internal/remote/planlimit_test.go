@@ -39,7 +39,7 @@ if [ ! -f "`+state+`/cut" ]; then
 	echo '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You have hit your 5-hour limit","session_id":"s1"}'
 	exit 0
 fi
-printf '%s\n' "$@" > "`+state+`/resumed"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+state+`/resumed"
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
 `), 0o755)
