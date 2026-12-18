@@ -18,7 +18,7 @@ func TestARunNobodyMarkedTrustedRunsNoneOfTheRepositorysHooksNorEnv(t *testing.T
 	bin := filepath.Join(dir, "claude")
 	os.WriteFile(bin, []byte(`#!/bin/sh
 cat > /dev/null
-printf '%s\n' "$@" > `+dir+`/args
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > `+dir+`/args
 echo '{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s","num_turns":1}'
 `), 0o755)
 	work := t.TempDir()

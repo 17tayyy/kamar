@@ -84,7 +84,9 @@ func (r Report) Publishable() bool {
 
 // Publish pushes the branch of a done task, or of one that needs a person, and opens a draft pull request for it. Its
 // title is the subject of the branch's first commit, marked when a person has to take over. On a public repository,
-// as the publisher says it is now, the pull request is written for anyone to read.
+// as the publisher says it is now, the pull request is written for anyone to read. Before the push, CheckPatch scans
+// the branch: one that adds a credential is not pushed, and what it changes in CI, dependencies and URLs goes in the
+// pull request.
 func (f Factory) Publish(ctx context.Context, r Report, t Task, p Publisher) (github.Opened, error) {
 	pr, _, err := f.PublishText(ctx, r, t, p)
 	return pr, err
@@ -100,7 +102,14 @@ func (f Factory) PublishText(ctx context.Context, r Report, t Task, p Publisher)
 	if public && !r.Public {
 		return github.Opened{}, "", ErrMadePrivate
 	}
-	if !pushed(ctx, r, p) {
+	if pushed(ctx, r, p) {
+		// The branch went out already, as when only opening its pull request failed: the scan only says what the pull
+		// request has to, and a worktree that is not here leaves the report's as it was.
+		_ = ScanBranch(ctx, &r)
+	} else {
+		if err := CheckPatch(ctx, &r); err != nil {
+			return github.Opened{}, "", PushFailed{Branch: r.Worktree.Branch, Err: err}
+		}
 		if err := p.Push(ctx, r.Worktree); err != nil {
 			return github.Opened{}, "", PushFailed{Branch: r.Worktree.Branch, Err: err}
 		}
@@ -302,10 +311,10 @@ var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 // kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
 // task's report, which change from one round to the next: the task, below the agent's description, under a heading no
 // template for pull requests would have, whether it needs a person, what its agent says and verified, what it chose
-// not to fix, its review and its checks.
+// not to fix, its review, its checks, and what kamar found in the branch before pushing it.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks} {
+		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt} {
 			if line == "## "+h {
 				return true
 			}
@@ -379,6 +388,12 @@ func publicBody(r Report) string {
 	if d != "" {
 		b.WriteString(d + "\n")
 	}
+	if look := lookAt(r.Scan, english); look != "" {
+		if b.Len() == 0 {
+			look = strings.TrimPrefix(look, "\n")
+		}
+		b.WriteString(look)
+	}
 	if gs := r.Last().Gates; len(gs) > 0 {
 		if b.Len() > 0 {
 			b.WriteString("\n")
@@ -415,6 +430,8 @@ type prWords struct {
 	// stillOpen says the minor findings of an approved change that it ends with are still open, and stillOpenAfter
 	// after how many rounds at them.
 	stillOpen, stillOpenAfter string
+	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
+	lookAt, ci, dependencies, urls string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -423,7 +440,8 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"skipped: the change touches none of %s", "The task, as it was asked", "After the minor findings of the review:",
 	"The pages it published, in kamar: %s",
 	"Still open: the reviewer approved the change with these minor findings.",
-	"Still open after %s at the minor findings: the reviewer approved the change with these."}
+	"Still open after %s at the minor findings: the reviewer approved the change with these.",
+	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -431,7 +449,8 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"no se pasa: el cambio no toca %s", "La tarea, tal como se pidió", "Tras los hallazgos menores de la revisión:",
 	"Las páginas que publicó, en kamar: %s",
 	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
-	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos."}
+	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
+	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -471,6 +490,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 	if withTask {
 		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
 	}
+	b.WriteString(lookAt(r.Scan, w))
 	last := r.Last()
 	if r.NeedsHuman {
 		b.WriteString("\n## " + w.needsHuman + "\n\n" + nested(upper(r.Why)) + ".\n")
@@ -645,4 +665,46 @@ func withoutVerified(summary string) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+// lookAt is the section of a pull request that says, for whoever reviews it, what kamar found in the branch before
+// pushing it that runs or reaches beyond the code: the files of CI it changes, what it adds to the dependencies and the
+// URLs it adds. It is empty when the branch has none, and starts with a blank line otherwise.
+func lookAt(s *PatchScan, w prWords) string {
+	if !s.Warns() {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## " + w.lookAt + "\n\n")
+	for _, kind := range []struct {
+		name  string
+		items []string
+	}{{w.ci, s.CI}, {w.dependencies, s.Dependencies}, {w.urls, s.URLs}} {
+		if len(kind.items) == 0 {
+			continue
+		}
+		b.WriteString("- " + kind.name + ":\n")
+		for _, item := range kind.items {
+			b.WriteString("  - " + codeSpan(item) + "\n")
+		}
+	}
+	return b.String()
+}
+
+// codeSpan is text as inline code in markdown, fenced with more backticks than it has in a row.
+func codeSpan(text string) string {
+	longest, run := 0, 0
+	for _, c := range text {
+		if c == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest > 0 {
+		return fence + " " + text + " " + fence
+	}
+	return fence + text + fence
 }

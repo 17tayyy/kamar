@@ -84,7 +84,8 @@ if grep -q "Kamar keeps on its own the ones you approve" "`+prompts+`/$$"; then
 	echo '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"n1","structured_output":{"verdicts":[{"name":"made","keep":true,"why":"true"}]}}'
 	exit 0
 fi
-case "$*" in *"task-notes"*"--shelf' 'desk'"*) touch "`+prompts+`/shelf" ;; esac
+all="$*"; prev=""; for a in "$@"; do if [ "$prev" = --settings ] && [ -f "$a" ]; then all="$all $(cat "$a")"; fi; prev=$a; done
+case "$all" in *"task-notes"*"--shelf' 'desk'"*) touch "`+prompts+`/shelf" ;; esac
 echo made here > made.txt
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing made.txt"}]},"session_id":"s1"}'
@@ -535,7 +536,7 @@ func TestAComputerGivesATaskThatDoesNotLearnTheNotesOfItsShelf(t *testing.T) {
 	said := t.TempDir()
 	os.WriteFile(bin, []byte(`#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > "`+said+`/prompt-$$" ;; *) cat > /dev/null ;; esac
-printf '%s\n' "$@" > "`+said+`/args-$$"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+said+`/args-$$"
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
 `), 0o755)
@@ -594,7 +595,7 @@ func TestAComputerRunsATasksAgentsWithTheModelAndEffortOfTheServer(t *testing.T)
 	said := t.TempDir()
 	os.WriteFile(bin, []byte(`#!/bin/sh
 case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
-printf '%s\n' "$@" > "`+said+`/args-$$"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "`+said+`/args-$$"
 echo made > made.txt
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
 `), 0o755)

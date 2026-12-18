@@ -61,7 +61,7 @@ func newFake(t *testing.T) fake {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-printf '%s\n' "$@" > "$S/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 ` + takePrompt(`"$S/prompt-$n"`) + `
 if grep -q "Before kamar keeps the notes you proposed" "$S/prompt-$n"; then
 	out=$( (cat "$S/consolidated" 2>/dev/null || echo '{"decisions":[]}') | sed 's/\\/\\\\/g; s/"/\\"/g'); f=$(printf '\140\140\140')
