@@ -386,6 +386,7 @@ func (s Spec) args() []string {
 // and Glob read the dependency caches too, to know the code of a library the repository uses.
 func (s Spec) allowed() []string {
 	folders := s.folders()
+	var readable []string
 	rules := func(tool string, folders []string) []string {
 		out := make([]string, len(folders))
 		for i, f := range folders {
@@ -404,7 +405,10 @@ func (s Spec) allowed() []string {
 	for _, a := range s.Allowed {
 		switch a {
 		case "Read", "Grep", "Glob":
-			add(rules("Read", slices.Concat(folders, s.readable()))...)
+			if readable == nil {
+				readable = s.readable()
+			}
+			add(rules("Read", slices.Concat(folders, readable))...)
 		case "Edit", "Write":
 			add(rules("Edit", folders)...)
 		default:
@@ -663,7 +667,8 @@ func goEnv(dir, name string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "env", name)
-	cmd.Dir = dir
+	// The Go there answers itself, and fetches no other toolchain a go.mod asks for.
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOTOOLCHAIN=local")
 	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
 }

@@ -560,7 +560,9 @@ func TestTheDependencyCachesStayReadable(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(pinned, "src", "runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] || exit 1\nif [ -f .go-version ]; then echo '" + pinned + "'; else echo '" + installed + "'; fi\n"
+	// It answers only when it may not fetch another toolchain, as go would otherwise for a go.mod that asks for one.
+	script := "#!/bin/sh\n[ \"$1 $2\" = \"env GOROOT\" ] && [ \"$GOTOOLCHAIN\" = local ] || exit 1\n" +
+		"if [ -f .go-version ]; then echo '" + pinned + "'; else echo '" + installed + "'; fi\n"
 	if err := os.WriteFile(filepath.Join(bin, "manager"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
