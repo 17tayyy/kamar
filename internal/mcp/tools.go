@@ -343,7 +343,8 @@ var tools = []tool{
 			"changing it has the agent of the pull request's task change it, or, on someone else's pull request, drafts a " +
 			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
 			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
-			"pass them on: never pick for the user, not even the recommended option.",
+			"pass them on: never pick for the user, not even the recommended option. A decision kamar answered alone " +
+			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says.",
 		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -2532,6 +2533,7 @@ type pullDecisionView struct {
 	Note        string       `json:"note,omitempty"`
 	Proposal    string       `json:"proposal,omitempty"`
 	Draft       string       `json:"draft_comment,omitempty"`
+	ByKamar     bool         `json:"by_kamar,omitempty"`
 }
 
 func pullDecisionOf(q watch.Question) pullDecisionView {
@@ -2544,7 +2546,7 @@ func pullDecisionOf(q watch.Question) pullDecisionView {
 		v.Cites = q.Cites.Name
 	}
 	if a := q.Answer; a != nil {
-		v.Answered, v.Note, v.Proposal = string(a.Choice), a.Note, a.Proposal
+		v.Answered, v.Note, v.Proposal, v.ByKamar = string(a.Choice), a.Note, a.Proposal, a.ByKamar
 		if a.Drafted() {
 			v.Draft = a.Draft
 		}
