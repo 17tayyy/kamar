@@ -105,7 +105,7 @@ func TestThePlannedTaskStartsWithTheHookOfItsNotes(t *testing.T) {
 	script := `#!/bin/sh
 S="` + state + `"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
-printf '%s\n' "$@" > "$S/args-$n"
+for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 ` + takePrompt(`"$S/prompt-$n"`) + `
 if grep -q "you turn the issue into its task" "$S/prompt-$n"; then
 	printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"planned","session_id":"plan-1","structured_output":{"verdict":"ready","why":"The README says hello only.","what":["Add a line to ` + "`README.md`" + `."],"done_when":[{"point":"README.md has the line","proof":"git show"}],"out":[],"decided":[],"questions":[],"done_in":""}}'

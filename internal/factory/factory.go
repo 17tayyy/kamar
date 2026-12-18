@@ -356,6 +356,9 @@ type Report struct {
 	Written     string       `json:",omitempty"`
 	Issues      []IssueDraft `json:",omitempty"`
 	Unpublished []string     `json:",omitempty"`
+	// Scan is what kamar found in the branch the last time it checked it before pushing it, for its pull request to
+	// say: see CheckPatch.
+	Scan *PatchScan `json:",omitempty"`
 	// Closing is the decision on what kamar does with the error a report investigates, as its agent last gave it,
 	// until the report is approved and it becomes the task's Decision; Closed is what kamar did once the user picked,
 	// and ClosedFailed what of it failed, when part of it went and part did not.

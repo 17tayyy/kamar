@@ -29,6 +29,10 @@ echo change >> work.txt && git add work.txt && git commit --quiet -m work`
 }
 
 func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
+	// The home holds something of the user's for the rules to deny, whatever the Go running the tests leaves in it.
+	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	asks := map[string]string{
 		"edit-skill":       "allow\tEdit\t{\"file_path\":\"WT/.claude/skills/verify/SKILL.md\",\"old_string\":\"x\",\"new_string\":\"y\"}",
 		"write-skill":      "allow\tWrite\t{\"file_path\":\"WT/.claude/skills/verify/bin/verify\",\"content\":\"y\"}",
@@ -91,7 +95,8 @@ func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
 		}
 	}
 	impl := fk.get(t, "args-1")
-	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--disallowedTools\nBash(git push *)\n"} {
+	for _, want := range []string{"--permission-mode\ndefault\n", "--permission-prompt-tool\nstdio\n", "--disallowedTools\nBash(git push *)\n",
+		`"permissions":{"deny":["Read(/`} {
 		if !strings.Contains(impl, want) {
 			t.Errorf("the task's agent ran without %q:\n%s", want, impl)
 		}
