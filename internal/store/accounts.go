@@ -119,6 +119,8 @@ func (s *Store) SetAccountUsage(whose string, u agent.Usage, at time.Time) error
 	if whose == "" {
 		return nil
 	}
+	// The folder is the computer's, not the account's.
+	u.Folder = ""
 	if u.Status == "rejected" && (u.FiveHour == (agent.Window{}) || u.SevenDay == (agent.Window{})) {
 		if had, _, err := s.AccountUsage(whose); err == nil {
 			if u.FiveHour == (agent.Window{}) {

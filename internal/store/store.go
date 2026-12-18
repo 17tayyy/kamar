@@ -786,16 +786,23 @@ type keptUsage struct {
 	Account string `json:",omitempty"`
 }
 
-// SetUsageOf keeps the plan's usage of the account of the tasks on the computer called machine, kamar's server when
-// empty, read at at. A usage the plan's limit reported, which may know only the window that is full, keeps what the
-// store had of the other, unless that was another account's.
+// SetUsageOf keeps the plan's usage a run on the computer called machine, kamar's server when empty, read at at: as
+// that of the account whose folder it ran with, and as the plan of the tasks while they still spend it. A run may end
+// with the account the tasks had when it started, after they moved to another: what it says is not the other's. A
+// usage that says no folder, as from a kamar of before, is of the account of the tasks. One the plan's limit reported,
+// which may know only the window that is full, keeps what the store had of the other, unless that was another
+// account's.
 func (s *Store) SetUsageOf(machine string, u agent.Usage, at time.Time) error {
-	whose, err := s.TasksAccount(machine)
+	whose, theirs, err := s.accountOfRun(machine, u.Folder)
 	if err != nil {
 		return err
 	}
+	u.Folder = ""
 	if err := s.SetAccountUsage(whose, u, at); err != nil {
 		return err
+	}
+	if !theirs {
+		return nil
 	}
 	if u.Status == "rejected" && (u.FiveHour == (agent.Window{}) || u.SevenDay == (agent.Window{})) {
 		if had, _, err := s.keptUsage(); err == nil && (had.Account == whose || had.Account == "" || whose == "") {
@@ -814,6 +821,30 @@ func (s *Store) SetUsageOf(machine string, u agent.Usage, at time.Time) error {
 	_, err = s.db.Exec(`INSERT INTO usage (id, usage, updated_at) VALUES (1, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET usage = excluded.usage, updated_at = excluded.updated_at`, string(data), stamp(at))
 	return err
+}
+
+// accountOfRun is whose account a run on the computer called machine spent, by the folder of the configuration it ran
+// with, and whether the tasks there still spend it; with no folder, that of the tasks. Empty when kamar does not know
+// whose the folder is.
+func (s *Store) accountOfRun(machine, folder string) (string, bool, error) {
+	tasks, err := s.TasksAccount(machine)
+	if err != nil || folder == "" {
+		return tasks, true, err
+	}
+	a, err := s.MachineAccountsOf(machine)
+	if err != nil {
+		return "", false, err
+	}
+	for _, k := range a.Accounts.Known {
+		if k.Folder == folder && k.SignedIn && k.Email != "" {
+			return k.Email, tasks == "" || k.Email == tasks, nil
+		}
+	}
+	// A computer that has not said its accounts, or one that says its tasks run with that folder still.
+	if a.Accounts.Tasks == "" || a.Accounts.Tasks == folder {
+		return tasks, true, nil
+	}
+	return "", false, nil
 }
 
 // Usage is the plan's usage as the latest run reported it, and when; zero before any run.

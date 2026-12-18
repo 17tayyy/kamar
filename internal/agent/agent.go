@@ -97,6 +97,8 @@ type Result struct {
 	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
 	// said the plan rejects it.
 	hitLimit, rejected bool
+	// folder is that of the configuration the run ran with, as Usage.Folder says it.
+	folder string
 }
 
 // Tokens are the tokens a run used, as its last event says: what it read anew, what it wrote, and what it wrote to
@@ -121,6 +123,9 @@ type Usage struct {
 	Status   string
 	FiveHour Window
 	SevenDay Window
+	// Folder is that of the Claude Code configuration and login of the run that said it, as ~/… when it is in the home
+	// folder: whose account the usage is of. Empty when kamar does not know, as from a kamar of before it said so.
+	Folder string `json:",omitempty"`
 }
 
 // Window is one usage window of the plan: how much of it is used, from 0 to 1, and when it starts over.
@@ -135,6 +140,8 @@ type Event struct {
 	Type    string
 	Subtype string
 	Raw     json.RawMessage
+	// Folder is that of the configuration the run that gave it started with, as Usage's.
+	Folder string `json:",omitempty"`
 }
 
 // Runner starts Claude Code. OnEvent, when set, gets every event as it arrives; Grace is how long a cancelled run
@@ -147,6 +154,9 @@ type Runner struct {
 	Linger  time.Duration
 	// ConfigDir is the folder of the Claude Code configuration and login it runs with; empty for those kamar runs with.
 	ConfigDir string
+	// folder is that of the configuration a run started with, as proc.Fold gives it, for its events and its usage to
+	// say whose account they are of: the account kamar's tasks go to may change while it runs.
+	folder string
 }
 
 // ErrNoResult marks a run that ended without its result event.
@@ -206,6 +216,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
+	r.folder = proc.ClaudeFolder(cmd.Env)
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)
@@ -280,6 +291,10 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	close(stopped)
 	res.Duration = time.Since(start)
 	res.limited(found, time.Now())
+	res.folder = r.folder
+	if res.Usage.Status != "" {
+		res.Usage.Folder = r.folder
+	}
 	switch {
 	case found && res.IsError && !res.Limited && signedOutText.MatchString(res.Text):
 		return res, ErrSignedOut
@@ -502,7 +517,7 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 		return
 	}
 	if r.OnEvent != nil {
-		r.OnEvent(Event{Type: head.Type, Subtype: head.Subtype, Raw: append(json.RawMessage(nil), line...)})
+		r.OnEvent(Event{Type: head.Type, Subtype: head.Subtype, Raw: append(json.RawMessage(nil), line...), Folder: r.folder})
 	}
 	switch head.Type {
 	case "system":
@@ -575,7 +590,9 @@ func UsageOf(e Event) (Usage, bool) {
 	if json.Unmarshal(e.Raw, &r) != nil || r.Info.Status == "" {
 		return Usage{}, false
 	}
-	return r.usage(), true
+	u := r.usage()
+	u.Folder = e.Folder
+	return u, true
 }
 
 func (e rateLimitEvent) usage() Usage {

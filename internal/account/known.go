@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -36,16 +35,7 @@ type Accounts struct {
 }
 
 // Fold is how the user writes dir: from ~ when it is in the home folder.
-func Fold(dir string) string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return dir
-	}
-	if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		return "~/" + filepath.ToSlash(rel)
-	}
-	return dir
-}
+func Fold(dir string) string { return proc.Fold(dir) }
 
 // Discover are the folders of Claude Code's configuration in the home folder, ~/.claude and every ~/.claude… that holds
 // one, and those of extra, each once, ~/.claude first.

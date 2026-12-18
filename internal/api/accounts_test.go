@@ -221,3 +221,52 @@ func TestKamarMCPOnTheServersComputerChoosesTheAccountOfAComputer(t *testing.T) 
 		t.Errorf("the server's tasks: %v, kamar.yaml says %q", err, k.s.Config.Get().ClaudeConfig)
 	}
 }
+
+// TestALimitReachedWithTheAccountTheTasksLeftIsThatAccounts: a computer's tasks run with ~/.claude-work, near its
+// plan's limit, and the user moves them to ~/.claude, which the computer says at once. The round that was running goes
+// on with ~/.claude-work and hits its limit: the computer goes on taking tasks with ~/.claude, and the one with the
+// most room does not send them back to the account at its limit.
+func TestALimitReachedWithTheAccountTheTasksLeftIsThatAccounts(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	desk := k.worker("workstation", 1)
+	desk.pollAccounts()
+	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.85, 48*time.Hour)),
+		signedIn("~/.claude", "me@example.com", used(0.30, 20*time.Hour)))
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude"}`); code != http.StatusOK {
+		t.Fatalf("moving the tasks: %d %s", code, body)
+	}
+	desk.pollAccounts()
+	desk.tell("~/.claude", signedIn("~/.claude-work", "work@example.com", nil), signedIn("~/.claude", "me@example.com", nil))
+
+	full, _ := json.Marshal(agent.Usage{Status: "rejected", Folder: "~/.claude-work",
+		FiveHour: agent.Window{Utilization: 1, ResetsAt: time.Now().Add(2 * time.Hour), Status: "rejected"}})
+	if code, body := desk.do("POST", "/api/worker/usage", string(full)); code != http.StatusOK {
+		t.Fatalf("the usage of the round: %d %s", code, body)
+	}
+	if u, _, _ := k.s.Store.AccountUsage("work@example.com"); u.Status != "rejected" || u.SevenDay.Utilization != 0.85 {
+		t.Errorf("the plan of the account the round ran with: %+v", u)
+	}
+	if u, _, _ := k.s.Store.AccountUsage("me@example.com"); u.Status != "allowed" || u.SevenDay.Utilization != 0.30 {
+		t.Errorf("the account the tasks moved to took the limit of the other: %+v", u)
+	}
+	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
+		t.Errorf("the workstation waits for the limit of the account its tasks left: %s", body)
+	}
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+		t.Fatalf("choosing the one with the most room: %d %s", code, body)
+	}
+	if tasks, _ := desk.pollAccounts(); tasks == nil || *tasks != "~/.claude" {
+		t.Errorf("the one with the most room sent the tasks to %v", tasks)
+	}
+
+	// A kamar worker of before says no folder: what it reports is of the account of its tasks.
+	old, _ := json.Marshal(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.5, ResetsAt: time.Now().Add(time.Hour)},
+		SevenDay: agent.Window{Utilization: 0.35, ResetsAt: time.Now().Add(20 * time.Hour)}})
+	desk.do("POST", "/api/worker/usage", string(old))
+	if u, _, _ := k.s.Store.AccountUsage("me@example.com"); u.SevenDay.Utilization != 0.35 {
+		t.Errorf("the usage of a worker of before: %+v", u)
+	}
+}
