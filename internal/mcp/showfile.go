@@ -116,6 +116,11 @@ func showFile(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	}
 	data := a.Data
 	if len(data) == 0 {
+		// A call from another computer names a path of that computer: this one's file of the same path is another, and
+		// may be one of kamar's own.
+		if machine, _ := ctx.Value(machineKey{}).(string); machine != "" {
+			return nil, fmt.Errorf("%s could not be read on %s, or takes more than %d MB there", a.Path, machine, maxShownFile>>20)
+		}
 		var err error
 		if data, err = readShown(a.Path); err != nil {
 			return nil, err

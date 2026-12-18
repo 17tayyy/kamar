@@ -49,6 +49,14 @@ func TestShowFileKeepsTheFileWithTheConversation(t *testing.T) {
 	if _, err := showFile(context.Background(), &Server{Store: st, Data: s.Data}, json.RawMessage(`{"path":"`+made+`"}`)); err == nil {
 		t.Error("show_file took a file outside a conversation")
 	}
+	// From another computer, a path without its file is that computer's: this one's file of the same path is not shown.
+	remote := WithMachine(context.Background(), "laptop")
+	if got, err := showFile(remote, s, json.RawMessage(`{"path":"`+made+`"}`)); err == nil || !strings.Contains(err.Error(), "laptop") {
+		t.Errorf("show_file from another computer without the file = %v, %v", got, err)
+	}
+	if got, err := showFile(remote, s, json.RawMessage(`{"path":"/far/away/chart.html","data":"PHA+ZmFyPC9wPg=="}`)); err != nil || got.(ShownFile).Size != 10 {
+		t.Errorf("show_file from another computer with the file = %v, %v", got, err)
+	}
 }
 
 func TestWithFileCarriesTheFileToAnotherComputer(t *testing.T) {
