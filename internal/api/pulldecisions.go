@@ -245,6 +245,27 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 	}
 }
 
+// DecideAllAlone does what DecideAlone does on every open pull request with a brief, for those briefed before kamar
+// decided alone.
+func (s *Server) DecideAllAlone(ctx context.Context) {
+	if s.Config == nil || s.Config.Get().PullDecisions.Decide() != config.DecideRecommended {
+		return
+	}
+	pulls, err := s.Store.Pulls("", false, 500)
+	if err != nil {
+		log.Printf("deciding alone: %v", err)
+		return
+	}
+	for _, p := range pulls {
+		if ctx.Err() != nil {
+			return
+		}
+		if p.Pull.Open() && len(p.Brief) > 0 {
+			s.DecideAlone(ctx, p.Repo, p.Pull.Number)
+		}
+	}
+}
+
 func (s *Server) answerPull(ctx context.Context, repo string, number int, id string, option int, note string, byKamar bool) (store.PullAnswer, error) {
 	note = strings.TrimSpace(note)
 	switch {

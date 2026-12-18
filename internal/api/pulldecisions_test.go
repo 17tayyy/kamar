@@ -532,7 +532,7 @@ func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testi
 
 func TestKamarLeavesTheDraftOfSomeoneElsesPullRequestToTheUser(t *testing.T) {
 	k, reviews := decisionsKit(t)
-	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	k.s.DecideAllAlone(context.Background())
 	var waiting []pullQuestions
 	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
 		len(waiting[0].Questions) != 1 || !drafted(waiting[0].Questions[0].Answer) || !waiting[0].Questions[0].Answer.ByKamar {

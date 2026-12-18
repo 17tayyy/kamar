@@ -328,6 +328,7 @@ func newServeCmd() *cobra.Command {
 				}
 				go func() {
 					defer close(watched)
+					apps.DecideAllAlone(ctx)
 					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work)
 				}()
 			} else {
