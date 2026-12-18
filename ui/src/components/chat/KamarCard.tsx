@@ -129,7 +129,7 @@ export function firstShow(call: string): boolean {
 }
 
 // opened is when this page started, give or take: a call made before it was not seen happen, and opens nothing.
-const opened = Date.now() - 10_000;
+const opened = Date.now() - 1_000;
 
 function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view" }>; call?: string; at?: string; live?: boolean }) {
   const to = viewPath(card.view, card.id);
