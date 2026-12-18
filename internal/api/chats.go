@@ -572,7 +572,7 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 		return nil
 	}
 	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
-		Worktree: c.Worktree, Base: c.Base}
+		Worktree: c.Worktree, Base: c.Base, Provider: c.Provider}
 	if c.Machine == "" {
 		if err := s.serverRoom(); err != nil {
 			return err
@@ -849,8 +849,9 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if in.Provider != "" && in.Provider != store.DefaultProvider {
-		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s", in.Provider, store.DefaultProvider))
+	if _, acp := chat.ACPAgents[in.Provider]; in.Provider != "" && in.Provider != store.DefaultProvider && !acp {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s, or one of %s", in.Provider,
+			store.DefaultProvider, strings.Join(slices.Sorted(maps.Keys(chat.ACPAgents)), ", ")))
 		return
 	}
 	if err := s.checkFiles(in.Files); err != nil {
@@ -905,7 +906,7 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80), Effort: effort,
-		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base})
+		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base, Provider: in.Provider})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

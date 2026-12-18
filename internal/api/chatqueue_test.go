@@ -322,7 +322,7 @@ func TestAConversationInAWorktreeOfItsOwnAndWhatArchivingItLeaves(t *testing.T) 
 		`{"where":"server","repo":"shop","base":"next"}`:                      "ask for one with worktree",
 		`{"where":"server","repo":"shop","worktree":true,"base":"--force"}`:   "no name of a branch",
 		`{"where":"server","repo":"shop","worktree":true,"base":"elsewhere"}`: `"no_branch"`,
-		`{"where":"server","provider":"codex"}`:                               "the provider of a conversation is claude",
+		`{"where":"server","provider":"nobody"}`:                              "the provider of a conversation is claude, or one of codex, gemini, opencode",
 	} {
 		if code, out := k.do("POST", "/api/chats", body); code != http.StatusBadRequest || !strings.Contains(out, want) {
 			t.Errorf("%s = %d %s", body, code, out)

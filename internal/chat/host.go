@@ -32,6 +32,8 @@ type Spec struct {
 	// starts from, the default one when empty.
 	Worktree bool   `json:"worktree,omitempty"`
 	Base     string `json:"base,omitempty"`
+	// Provider is the agent it talks with: Claude Code when empty or claude, or one of ACPAgents.
+	Provider string `json:"provider,omitempty"`
 }
 
 // Why a conversation's Claude Code ended, besides failing.
@@ -80,7 +82,7 @@ func (h *Host) holdFolder(id string) func() {
 }
 
 type running struct {
-	c      *agent.Conversation
+	c      session
 	idle   time.Duration
 	timer  *time.Timer
 	busy   bool
@@ -121,13 +123,18 @@ func (h *Host) Start(id string, spec Spec) error {
 		r.watch = &turnWatch{w: repo.Worktree{Dir: dir}, base: spec.Base, repo: sourceDir(h.Data, spec.Repo)}
 	}
 	ready := make(chan struct{})
-	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
-		AddDirs: []string{files}},
-		func(line []byte) {
-			<-ready
-			h.saw(id, r, line)
-			h.say(id, line)
-		})
+	heard := func(line []byte) {
+		<-ready
+		h.saw(id, r, line)
+		h.say(id, line)
+	}
+	var c session
+	if spec.Provider == "" || spec.Provider == "claude" {
+		c, err = agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
+			AddDirs: []string{files}}, heard)
+	} else {
+		c, err = startACP(spec.Provider, dir, spec.Model, h.Env, heard)
+	}
 	if err != nil {
 		return err
 	}

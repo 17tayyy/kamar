@@ -235,6 +235,13 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Events = append(r.Events, e)
 	}
 	switch head.Type {
+	case eventLine:
+		var e struct {
+			Event Event `json:"event"`
+		}
+		if json.Unmarshal(line, &e) == nil && e.Event.Kind != "" {
+			r.Events = append(r.Events, e.Event)
+		}
 	case worktreeLine:
 		_ = json.Unmarshal(head.Worktree, &r.Worktree)
 	case tidiedLine:

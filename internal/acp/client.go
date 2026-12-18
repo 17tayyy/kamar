@@ -109,8 +109,20 @@ func (c *Client) Close() error {
 }
 
 func (c *Client) deliver() {
-	for f := range c.updates {
-		f()
+	for {
+		select {
+		case f := <-c.updates:
+			f()
+		case <-c.done:
+			for {
+				select {
+				case f := <-c.updates:
+					f()
+				default:
+					return
+				}
+			}
+		}
 	}
 }
 
@@ -148,7 +160,6 @@ func (c *Client) read(r io.Reader) {
 		delete(c.calls, id)
 	}
 	c.mu.Unlock()
-	close(c.updates)
 	close(c.done)
 }
 
@@ -334,12 +345,10 @@ func (c *Client) Prompt(ctx context.Context, session, text string) (string, erro
 func (c *Client) flush() {
 	ch := make(chan struct{})
 	select {
+	case c.updates <- func() { close(ch) }:
 	case <-c.done:
 		return
-	default:
 	}
-	defer func() { _ = recover() }() // the reader may close updates in between
-	c.updates <- func() { close(ch) }
 	select {
 	case <-ch:
 	case <-c.done:
