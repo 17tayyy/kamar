@@ -594,9 +594,10 @@ them with `kamar tasks` there and deploy with `FORCE=1`.
 ### The server updates itself
 
 With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for the newest
-run of CI on a push to `main` of `17tayyy/kamar` that passed and kept the build as an artifact,
-and installs it when GitHub's comparison says its commit comes after the one that runs; it never
-goes back that way. It follows `main`, not the releases `install.sh` installs. `repo`, `branch`, `every` and `wait` change where and how often it looks.
+build of `main` of `17tayyy/kamar` that CI published as a prerelease `build-<version>` once its
+checks passed (or, while there is none, the newest green run that kept the build as an artifact,
+as CI did before), and installs it when GitHub's comparison says its commit comes after the one
+that runs; it never goes back that way. It follows `main`, not the releases `install.sh` installs. `repo`, `branch`, `every` and `wait` change where and how often it looks.
 It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run
 on the server itself, and what the server is doing, such as a merge, a publication or a summary.
 The tasks of your computers go on there while it restarts and report to it once it answers, so
@@ -621,8 +622,9 @@ with its `dist/`, and is never installed again. The log says `updated itself to 
 back to …`; Settings, Server says the version that runs, the last one installed on its own and
 what went wrong. `update.json`, in the data folder, keeps the same.
 
-It needs a GitHub token that reaches the repository with Actions set to read, and to write
-where its program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
+It needs a GitHub token that reaches the repository with Contents set to read, for the
+prereleases (and Actions set to read while it still takes artifacts), and to write where its
+program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
 the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
 it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
 as tests do.
@@ -663,18 +665,21 @@ which runs only for what it covers:
 
 On a push to `main`, once those pass, the `build` job runs `make server` with the version
 `make deploy` would give the same commit (`git describe --always --dirty --exclude='*'`) and
-keeps what it makes for 3 days as the artifact `kamar-<version>` of that run: the Linux
-binary `kamar-linux-amd64`, with the desktop app inside, the binaries of `dist/` and
-`SHA256SUMS`. It is under the run's Summary in the repository's Actions tab, or with the
-GitHub CLI:
+publishes what it makes as the prerelease `build-<version>`, at that commit, with one file,
+`kamar-<version>.zip`: the Linux binary `kamar-linux-amd64`, with the desktop app inside, the
+binaries of `dist/` and `SHA256SUMS`. Releases do not count against the account's storage for
+Actions, as artifacts did. The job keeps the three newest of these prereleases and deletes the
+older ones with their tags; they are not releases, and `install.sh`, which follows the latest
+release, never takes them. It is on the repository's Releases page, or with the GitHub CLI:
 
 ```sh
-gh run download <run id> --name kamar-<version>
+gh release download build-<version> --pattern 'kamar-*.zip'
+unzip kamar-<version>.zip
 sha256sum -c SHA256SUMS
 chmod +x kamar-linux-amd64 dist/*
 ```
 
-The download is a zip, which loses the binaries' executable bit.
+The zip may lose the binaries' executable bit.
 
 A change to the database is a new file `internal/store/migrations/<YYYYMMDDhhmm>-<what>.sql`,
 named after the time it is written, whatever the last one is: kamar applies the ones a

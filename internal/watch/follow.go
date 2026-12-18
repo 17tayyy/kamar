@@ -545,7 +545,7 @@ func (w *Watcher) baseNews(ctx context.Context, r config.Repo, gr github.Repo, t
 			return
 		}
 		files, _ = clone.Conflicts(ctx, st.HeadSHA, tip)
-		came, _ = clone.Commits(ctx, st.HeadSHA, tip, 20)
+		came, _ = clone.Commits(ctx, st.HeadSHA, tip, "", 20)
 	})
 	if len(files) > 30 {
 		files = append(files[:30], "…")

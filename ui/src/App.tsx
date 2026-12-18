@@ -22,6 +22,7 @@ import { t } from "./i18n";
 import { useEscape } from "~/lib/escape";
 import { startDesktop, startTray, trayAsked } from "./lib/desktop";
 import { useShortcuts } from "./lib/keyboard";
+import { Split } from "./components/Beside";
 import { cn } from "./lib/utils";
 import { GuardsPage } from "./pages/GuardsPage";
 import { NowPage } from "./pages/NowPage";
@@ -129,7 +130,7 @@ function Shell() {
         path={path}
         sidebar={sidebar}
       />
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto text-sm">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden text-sm">
         <div className="flex h-12 shrink-0 items-center px-3 md:hidden">
           <Button aria-controls="sidebar" aria-expanded={shown} aria-label={t("nav.open")} onClick={() => setShown(true)} size="icon-sm" variant="ghost-muted">
             <PanelLeft />
@@ -142,9 +143,19 @@ function Shell() {
           </p>
         )}
         <StartsFailed path={path} />
-        <Suspense>
-          <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
-        </Suspense>
+        <Split
+          chat={(id) => (
+            <Suspense>
+              <ChatPage beside chats={sidebar.chats} id={encodeURIComponent(id)} key={id} />
+            </Suspense>
+          )}
+          page={
+            <Suspense>
+              <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
+            </Suspense>
+          }
+          path={path}
+        />
       </main>
       <NewTask repos={sidebar.repos.map((r) => r.repo)} />
       <StopTask />

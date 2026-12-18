@@ -286,6 +286,9 @@ type chatItem struct {
 	Tool   string      `json:"tool,omitempty"`
 	Failed bool        `json:"failed,omitempty"`
 	Asks   *chat.Event `json:"asks,omitempty"`
+	// Settled is when its latest turn ended, also when kamar cut it, or it last asked the user, for the apps to tell what
+	// they have not seen.
+	Settled time.Time `json:"settled,omitzero"`
 }
 
 // failed says whether the latest end of a conversation's turn, its turn_end or a notice, says it went wrong: an error
@@ -380,6 +383,9 @@ func (s *Server) chatLine(id string, line []byte) {
 	}
 	if len(r.Commands) > 0 {
 		s.keepCommands(id, r.Commands)
+	}
+	if len(r.Models) > 0 {
+		s.keepModels(id, r.Models)
 	}
 	if r.Answer != nil {
 		s.tookModel(id, *r.Answer)
@@ -581,7 +587,7 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 		return nil
 	}
 	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
-		Worktree: c.Worktree, Base: c.Base}
+		Worktree: c.Worktree, Base: c.Base, Provider: c.Provider}
 	if c.Machine == "" {
 		if err := s.serverRoom(); err != nil {
 			return err
@@ -802,6 +808,11 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	settled, err := s.Store.LastChatSettles(ids, chat.NoticeEnded, chat.NoticeRestarted, chat.NoticeNotStarted, chat.NoticeLost)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	queues, err := s.Store.ChatQueues()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -810,7 +821,7 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	s.drafts.mu.Lock()
 	out := make([]chatItem, len(cs))
 	for i, c := range cs {
-		out[i] = chatItem{chatView: viewWith(c, queues[c.ID]), Tool: s.toolNow(c.ID)}
+		out[i] = chatItem{chatView: viewWith(c, queues[c.ID]), Tool: s.toolNow(c.ID), Settled: settled[c.ID].At}
 		if end, ok := ends[c.ID]; ok && c.State != store.ChatAnswering && c.State != store.ChatWaiting {
 			out[i].Failed = failed(end)
 		}
@@ -825,6 +836,17 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// searchChats is the messages of every conversation that have the words of q in them, for the app to take the user to
+// them.
+func (s *Server) searchChats(w http.ResponseWriter, r *http.Request) {
+	hits, err := s.Store.SearchChats(clip(r.URL.Query().Get("q"), 200), 30)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, hits)
 }
 
 // chatRepo is the source of the repository a conversation is to run in, by its source or its name, or empty for the
@@ -865,8 +887,9 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if in.Provider != "" && in.Provider != store.DefaultProvider {
-		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s", in.Provider, store.DefaultProvider))
+	if _, acp := chat.ACPAgents[in.Provider]; in.Provider != "" && in.Provider != store.DefaultProvider && !acp {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar talks with no %q: the provider of a conversation is %s, or one of %s", in.Provider,
+			store.DefaultProvider, strings.Join(slices.Sorted(maps.Keys(chat.ACPAgents)), ", ")))
 		return
 	}
 	if err := s.checkFiles(in.Files); err != nil {
@@ -920,8 +943,14 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 			"error": fmt.Sprintf("%s cannot give a conversation a worktree like that: update kamar there", m.Name)})
 		return
 	}
+	if m.Device != "" && in.Provider != "" && in.Provider != store.DefaultProvider && !s.deviceTakes(m.Device, "acp") {
+		// A kamar worker from before would start Claude Code in its place.
+		reply(w, http.StatusConflict, map[string]string{"code": "old_worker",
+			"error": fmt.Sprintf("%s cannot talk with %s: update kamar there", m.Name, in.Provider)})
+		return
+	}
 	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80), Effort: effort,
-		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base})
+		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base, Provider: in.Provider})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -1431,9 +1460,51 @@ func (s *Server) keepCommands(id string, commands []chat.Command) {
 	}
 }
 
+// modelsFlag names the flag with the models an agent of the Agent Client Protocol last said it offers on a computer,
+// none for kamar's server: each has the agent's own version and account.
+func modelsFlag(machine, provider string) string { return "chat-models:" + machine + ":" + provider }
+
+// keepModels keeps the models the agent of the conversation id offers, for the apps to offer them before a conversation
+// with that agent starts.
+func (s *Server) keepModels(id string, models []chat.AgentModel) {
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(models)
+	if err != nil {
+		return
+	}
+	name := modelsFlag(c.Machine, c.Provider)
+	if was, _, err := s.Store.Flag(name); err == nil && was == string(data) {
+		return
+	}
+	if err := s.Store.SetFlag(name, string(data)); err != nil {
+		log.Printf("conversation %s: keeping its agent's models: %v", id, err)
+	}
+}
+
+// chatModels are the models the agent of provider last said it offers where a new conversation would start, or none
+// while it has said none there.
+func (s *Server) chatModels(w http.ResponseWriter, r *http.Request) {
+	provider := r.URL.Query().Get("provider")
+	if _, ok := chat.ACPAgents[provider]; !ok {
+		fail(w, http.StatusBadRequest, fmt.Errorf("kamar knows the models of no provider %q", provider))
+		return
+	}
+	for _, machine := range s.chatPlaces() {
+		if said, _, err := s.Store.Flag(modelsFlag(machine, provider)); err == nil && said != "" {
+			reply(w, http.StatusOK, json.RawMessage(said))
+			return
+		}
+	}
+	reply(w, http.StatusOK, []chat.AgentModel{})
+}
+
 // chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or
 // else where a new one on the repository repo names would: those of no repository while it has said none in that one, and
-// none rather than another computer's, whose skills it may not have.
+// none rather than another computer's, whose skills it may not have. A conversation with another agent, or a new one
+// with the provider named, has none of them.
 func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 	var source string
 	var machines []string
@@ -1443,7 +1514,14 @@ func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 			chatFail(w, err)
 			return
 		}
+		if c.Provider != "" && c.Provider != store.DefaultProvider {
+			reply(w, http.StatusOK, []chat.Command{})
+			return
+		}
 		source, machines = c.Repo, []string{c.Machine}
+	} else if p := r.URL.Query().Get("provider"); p != "" && p != store.DefaultProvider {
+		reply(w, http.StatusOK, []chat.Command{})
+		return
 	} else {
 		var err error
 		if source, err = s.chatRepo(r.URL.Query().Get("repo")); err != nil {
@@ -1581,9 +1659,85 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, s.chatOrZero(n.ID))
 }
 
+// forkChat starts a conversation that goes on from another one as it stood after the event seq, or as it stands when
+// seq is 0: on the same computer, with the same repository and model, and told what was said until then.
+func (s *Server) forkChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Seq int64 `json:"seq"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, err := s.Store.GetChat(r.PathValue("id"))
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	events, err := s.chatEvents(c.ID, 0, 100000)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	events = upTo(events, in.Seq)
+	if len(events) == 0 {
+		fail(w, http.StatusBadRequest, errors.New("the conversation has nothing to go on from up to there"))
+		return
+	}
+	where := c.Machine
+	if where == "" {
+		where = "server"
+	}
+	m, err := s.placeChat(where)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	n, err := s.Store.AddChat(store.ClaudeChat{Title: clip("Fork: "+c.Title, 200), Machine: m.Name, Device: m.Device, Repo: c.Repo, Model: c.Model,
+		Effort: c.Effort, Permission: c.Permission, Provider: c.Provider, Worktree: c.Worktree, Base: c.Base})
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.startChat(r.Context(), n); err != nil {
+		s.forgetChat(n)
+		chatFail(w, err)
+		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	said := "This conversation is a fork of another one, from a point the user chose: what came after it is not here, " +
+		"and the files are as the repository has them now. Below is what was said and done until then, the oldest first. " +
+		"Read it, say in a line where it stands, and wait for the user.\n" + transcript(events)
+	if err := s.sayToChat(r.Context(), n.ID, said, nil); err != nil {
+		chatFail(w, err)
+		return
+	}
+	reply(w, http.StatusCreated, s.chatOrZero(n.ID))
+}
+
+// upTo is the events of a conversation until seq, all of them when seq is 0.
+func upTo(events []chat.Event, seq int64) []chat.Event {
+	if seq <= 0 {
+		return events
+	}
+	for i, e := range events {
+		if e.Seq > seq {
+			return events[:i]
+		}
+	}
+	return events
+}
+
 // summarize is what the conversation that goes on from c is told of it: what was said and done in it, the latest
 // part when it is long.
 func summarize(c store.ClaudeChat, events []chat.Event) string {
+	return fmt.Sprintf("This conversation goes on from another one, which ran on the computer %s and cannot go on there: "+
+		"that computer went off or is out of reach, and what it changed on its disk is not here. Below is what was said "+
+		"and done in it, the oldest first. Read it, say in a few lines where it stands, and wait for the user.\n%s", c.Machine, transcript(events))
+}
+
+// transcript is what was said and done in a conversation, in plain text, the latest part when it is long.
+func transcript(events []chat.Event) string {
 	var b strings.Builder
 	for _, e := range events {
 		if e.Parent != "" {
@@ -1605,13 +1759,11 @@ func summarize(c store.ClaudeChat, events []chat.Event) string {
 			}
 		}
 	}
-	transcript := b.String()
-	if r := []rune(transcript); len(r) > 20000 {
-		transcript = "…" + string(r[len(r)-20000:])
+	said := b.String()
+	if r := []rune(said); len(r) > 20000 {
+		said = "…" + string(r[len(r)-20000:])
 	}
-	return fmt.Sprintf("This conversation goes on from another one, which ran on the computer %s and cannot go on there: "+
-		"that computer went off or is out of reach, and what it changed on its disk is not here. Below is what was said "+
-		"and done in it, the oldest first. Read it, say in a few lines where it stands, and wait for the user.\n%s", c.Machine, transcript)
+	return said
 }
 
 // chatStream streams a conversation's events after the seq asked for, as they happen: each event as event, the

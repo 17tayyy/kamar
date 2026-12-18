@@ -4,8 +4,9 @@
 // # The format of the events
 //
 // An Event is neutral: it says what happened in a conversation, whichever agent it talks with, which the conversation
-// names in its provider. Today that is only claude, the official claude binary in stream-json, which Reader reads; the
-// next provider brings a reader of its own lines into the same events, and the apps and the store do not change.
+// names in its provider: claude, the official claude binary in stream-json, which Reader reads, or one of ACPAgents,
+// such as codex, which speak the Agent Client Protocol and whose updates ACPReader reads into the same events. Host
+// says those in lines of kamar's own that carry each event, so that the apps and the store do not change.
 //
 // A conversation is a list of turns. A turn starts with a user event, but for one the agent starts by itself, as when a
 // command it left in the background ends, and ends with a turn_end, whose stop says why, in the words of the Agent

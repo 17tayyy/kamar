@@ -8,7 +8,7 @@ name: release
 # tag it is given, at the commit of main it runs on, to try this workflow without pushing a tag; it runs on main only,
 # the one branch install.sh takes a signature from.
 #
-# The server's own updates do not come from here: they keep taking the artifacts of ci.yml's build on main.
+# The server's own updates do not come from here: they take the prereleases build-<version> of ci.yml's build on main.
 
 on:
   push:
@@ -83,5 +83,9 @@ jobs:
           flags="--verify-tag"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then flags="--target $GITHUB_SHA"; fi
           if [ "$PRERELEASE" = true ]; then flags="$flags --prerelease"; fi
+          # The notes start at the v* release before, not at a build-* prerelease of ci.yml's build on main.
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select((.tag_name | startswith("v")) and .tag_name != env.TAG and (.draft | not))][0].tag_name // empty')
+          if [ -n "$prev" ]; then flags="$flags --notes-start-tag $prev"; fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes $flags \
             kamar-linux-amd64 kamar-linux-arm64 kamar-darwin-amd64 kamar-darwin-arm64 SHA256SUMS SHA256SUMS.sigstore.json

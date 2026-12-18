@@ -20,6 +20,8 @@ export interface Queued {
 // OpenChat is a conversation as its page needs it.
 export interface OpenChat extends Chat {
   machine?: string;
+  // provider is the agent it talks with: claude, or one of those the chat talks with over the Agent Client Protocol.
+  provider?: string;
   model?: string;
   effort?: string;
   branch?: string;
@@ -56,6 +58,8 @@ export interface ChatEvent {
   stop?: string;
   code?: string;
   worktree?: { branch?: string; folder?: string };
+  // changes are the files a turn changed, without their diffs, in its files_changed event.
+  changes?: { files?: { path: string; status?: string; additions?: number; deletions?: number }[]; more?: number; unread?: boolean };
 }
 
 // Draft is what Claude writes now, after the kept event after.

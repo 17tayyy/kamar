@@ -178,10 +178,14 @@ type Commit struct {
 }
 
 // Commits lists the commits of to that from does not have, newest first and without merges, up to limit. With from
-// empty, it goes back to the tag before to, as git describe finds it, or to the start.
-func (c Clone) Commits(ctx context.Context, from, to string, limit int) ([]Commit, error) {
+// empty, it goes back to the tag before to that matches the pattern tags, as git describe finds it, or to the start.
+func (c Clone) Commits(ctx context.Context, from, to, tags string, limit int) ([]Commit, error) {
 	if from == "" {
-		if prev, err := git(ctx, c.Dir, "describe", "--tags", "--abbrev=0", to+"^"); err == nil {
+		args := []string{"describe", "--tags", "--abbrev=0"}
+		if tags != "" {
+			args = append(args, "--match", tags)
+		}
+		if prev, err := git(ctx, c.Dir, append(args, to+"^")...); err == nil {
 			from = prev
 		}
 	}

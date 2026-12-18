@@ -56,7 +56,7 @@ func (u *Updater) stage(ctx context.Context, c *Candidate) (string, error) {
 	os.Remove(zipPath)
 	bin := filepath.Join(dir, ServerBinary())
 	if _, err := os.Stat(bin); err != nil {
-		return "", fmt.Errorf("%w: %s has no %s", errBad, c.Artifact.Name, ServerBinary())
+		return "", fmt.Errorf("%w: %s has no %s", errBad, c.name(), ServerBinary())
 	}
 	if err := os.Chmod(bin, 0o755); err != nil {
 		return "", err
@@ -85,7 +85,11 @@ func (u *Updater) download(ctx context.Context, c *Candidate, f *os.File) error 
 		if err != nil {
 			return err
 		}
-		err = client.DownloadArtifact(ctx, c.Artifact, f, maxArtifact)
+		if c.Asset.URL != "" {
+			err = client.DownloadAsset(ctx, c.Asset, f, maxArtifact)
+		} else {
+			err = client.DownloadArtifact(ctx, c.Artifact, f, maxArtifact)
+		}
 		var de *github.DownloadError
 		if !errors.As(err, &de) || de.Status != http.StatusUnauthorized {
 			return err

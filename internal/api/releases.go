@@ -121,7 +121,8 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 		page.Pulls = append(page.Pulls, v)
 	}
 	if len(rel.Pulls) == 0 {
-		for _, c := range watch.ReleaseInput(r.Context(), s.Store, s.cloneOf(r.Context(), rel.Repo), rel, previous).Commits {
+		dir, tags := s.cloneOf(r.Context(), rel.Repo)
+		for _, c := range watch.ReleaseInput(r.Context(), s.Store, dir, tags, rel, previous).Commits {
 			page.Commits = append(page.Commits, releaseCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author})
 		}
 	}
@@ -134,17 +135,18 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, page)
 }
 
-// cloneOf is kamar's clone of one of its repositories, by the name the apps give it, or empty when it has none.
-func (s *Server) cloneOf(ctx context.Context, name string) string {
+// cloneOf is kamar's clone of one of its repositories, by the name the apps give it, or empty when it has none, and
+// the pattern of the tags of its releases.
+func (s *Server) cloneOf(ctx context.Context, name string) (dir, tags string) {
 	if s.Config == nil || s.Data == "" {
-		return ""
+		return "", ""
 	}
 	for _, rp := range s.Config.Get().Repos {
 		if strings.EqualFold(repoName(ctx, rp.Source), name) {
-			return repo.CloneDir(s.Data, rp.Source)
+			return repo.CloneDir(s.Data, rp.Source), rp.Release.TagPattern()
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // writeNotes has kamar write the notes of a release, away from the request, which the page hears of once they are
@@ -180,7 +182,8 @@ func (s *Server) writeNotes(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"writing": true})
 		return
 	}
-	input := watch.ReleaseInput(context.WithoutCancel(r.Context()), s.Store, s.cloneOf(r.Context(), rel.Repo), rel, previous)
+	dir, tags := s.cloneOf(r.Context(), rel.Repo)
+	input := watch.ReleaseInput(context.WithoutCancel(r.Context()), s.Store, dir, tags, rel, previous)
 	if len(input.Pulls) == 0 && len(input.Commits) == 0 {
 		s.writingNotes.done(key)
 		fail(w, http.StatusConflict, errors.New("kamar knows neither pull requests nor commits of this release"))
