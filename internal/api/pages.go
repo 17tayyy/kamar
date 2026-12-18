@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"mime"
 	"net/http"
+	"os"
 	pathpkg "path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -25,13 +28,57 @@ const pageCSP = "sandbox allow-scripts allow-popups allow-modals; default-src 's
 	"script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; " +
 	"connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 
-// pageKey is what signs the addresses of the pages' files, for this run of kamar: the app asks for them anew.
+// pageKey is what signs the addresses of the pages' files. It is kept in kamar's data, so that the addresses an app
+// already holds go on serving their pages when kamar starts again, as it does to update, while the app stays open; with
+// no data folder, or one it cannot be kept in, it is this run's alone.
 func (s *Server) pageKey() []byte {
 	s.pageKeyOnce.Do(func() {
+		if s.Data != "" {
+			key, err := keptKey(filepath.Join(s.Data, "pages.key"))
+			if err == nil {
+				s.pageSecret = key
+				return
+			}
+			log.Printf("pages: keeping the key of their addresses: %v", err)
+		}
 		s.pageSecret = make([]byte, 32)
 		_, _ = rand.Read(s.pageSecret)
 	})
 	return s.pageSecret
+}
+
+// keptKey is the key of 32 bytes in path, made there when there is none yet.
+func keptKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		key = make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, err
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			return keptKey(path)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err := f.Write(key); err != nil {
+			f.Close()
+			return nil, err
+		}
+		if err := f.Close(); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("%s is not a key of kamar's pages", path)
+	}
+	return key, nil
 }
 
 // pageLife is how long the address of a page's version the app gets serves it: the app asks for it anew, and one that

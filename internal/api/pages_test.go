@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +93,32 @@ func TestAPageIsServedApartFromKamarAndItsCommentsReachItsTask(t *testing.T) {
 	}
 	if cs, _ := k.s.Store.PageComments(p.ID); len(cs) != 1 || cs[0].Spot != "#total" {
 		t.Errorf("the comments kept = %+v", cs)
+	}
+}
+
+func TestAPagesAddressStillServesItWhenKamarStartsAgain(t *testing.T) {
+	data := t.TempDir()
+	until := time.Now().Add(time.Hour)
+	seal := (&Server{Data: data}).pageSeal("p1", 1, until)
+	if !(&Server{Data: data}).sealed("p1", 1, seal) {
+		t.Error("kamar started again with the same data refuses the address it gave before")
+	}
+	if (&Server{Data: t.TempDir()}).sealed("p1", 1, seal) || (&Server{}).sealed("p1", 1, seal) {
+		t.Error("an address serves the page on a kamar that did not give it")
+	}
+	if info, err := os.Stat(filepath.Join(data, "pages.key")); err != nil || info.Mode().Perm() != 0o600 || info.Size() != 32 {
+		t.Errorf("the key of the pages' addresses is kept as %v, %v", info, err)
+	}
+	// A file that is no key is left as it is, and the pages are served with this run's own key.
+	odd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(odd, "pages.key"), []byte("not a key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Data: odd}
+	if !s.sealed("p1", 1, s.pageSeal("p1", 1, until)) {
+		t.Error("with no key kept, the run's own key does not serve the page")
+	}
+	if kept, _ := os.ReadFile(filepath.Join(odd, "pages.key")); string(kept) != "not a key" {
+		t.Errorf("the odd file became %q", kept)
 	}
 }
