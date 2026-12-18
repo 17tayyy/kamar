@@ -11,10 +11,10 @@ export const en = {
   "mode.acceptEdits": "Accept edits",
   "mode.plan": "Plan",
   "mode.auto": "Auto",
-  "plan.title": "{agent} has a plan",
-  "plan.approve": "Approve the plan",
-  "plan.change": "Ask for changes",
-  "plan.changes": "What to change",
+  "planCard.title": "{agent} has a plan",
+  "planCard.approve": "Approve the plan",
+  "planCard.change": "Ask for changes",
+  "planCard.changes": "What to change",
 };
 
 export const es: Record<keyof typeof en, string> = {
@@ -28,8 +28,8 @@ export const es: Record<keyof typeof en, string> = {
   "mode.acceptEdits": "Aceptar ediciones",
   "mode.plan": "Plan",
   "mode.auto": "Auto",
-  "plan.title": "{agent} tiene un plan",
-  "plan.approve": "Aprobar el plan",
-  "plan.change": "Pedir cambios",
-  "plan.changes": "Qué cambiar",
+  "planCard.title": "{agent} tiene un plan",
+  "planCard.approve": "Aprobar el plan",
+  "planCard.change": "Pedir cambios",
+  "planCard.changes": "Qué cambiar",
 };

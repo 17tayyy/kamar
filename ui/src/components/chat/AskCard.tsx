@@ -55,7 +55,7 @@ function PlanCard({ ask, busy, answer, agent }: { ask: Ask; busy: boolean; answe
     <>
       <p className="flex items-center gap-2 font-medium text-sm">
         <ListChecks className="size-4 shrink-0 text-muted-foreground" />
-        {t("plan.title", { agent })}
+        {t("planCard.title", { agent })}
       </p>
       {plan && (
         <div className="mt-3 max-h-96 overflow-auto rounded-lg bg-muted px-3 py-2 text-sm">
@@ -64,26 +64,26 @@ function PlanCard({ ask, busy, answer, agent }: { ask: Ask; busy: boolean; answe
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button disabled={busy} onClick={() => answer({ decision: "allow" })}>
-          {t("plan.approve")}
+          {t("planCard.approve")}
         </Button>
         {!changing && (
           <Button disabled={busy} onClick={() => setChanging(true)} variant="outline">
-            {t("plan.change")}
+            {t("planCard.change")}
           </Button>
         )}
         {changing && (
           <>
             <input
-              aria-label={t("plan.changes")}
+              aria-label={t("planCard.changes")}
               autoFocus
               className={cn(field, "min-w-48")}
               onChange={(e) => setChanges(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && !busy && requestChanges()}
-              placeholder={t("plan.changes")}
+              placeholder={t("planCard.changes")}
               value={changes}
             />
             <Button disabled={busy || !changes.trim()} onClick={requestChanges} variant="outline">
-              {t("plan.change")}
+              {t("planCard.change")}
             </Button>
           </>
         )}

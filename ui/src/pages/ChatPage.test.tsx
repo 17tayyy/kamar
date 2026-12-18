@@ -269,8 +269,10 @@ test("a plan is approved from its card, or sent back with what to change, and th
     event({ kind: "permission", request: "x1", tool: "ExitPlanMode", permission: { id: "x1", input: plan } }),
   );
   expect(box.querySelector('[data-ask="plan"]')?.textContent).toContain("Fix the total");
-  await click(t("plan.change"));
-  const field = box.querySelector<HTMLInputElement>(`input[aria-label="${t("plan.changes")}"]`)!;
+  // Its words are its own, not those of another page under the same key.
+  expect(box.querySelector('[data-ask="plan"]')?.textContent).toContain("Claude has a plan");
+  await click(t("planCard.change"));
+  const field = box.querySelector<HTMLInputElement>(`input[aria-label="${t("planCard.changes")}"]`)!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, "Test it first");
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -281,7 +283,7 @@ test("a plan is approved from its card, or sent back with what to change, and th
     event({ kind: "permission_answer", request: "x1", decision: "deny" }),
     event({ kind: "permission", request: "x2", tool: "ExitPlanMode", permission: { id: "x2", input: plan } }),
   );
-  await click(t("plan.approve"));
+  await click(t("planCard.approve"));
   expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/x2", body: { decision: "allow" } });
   expect(button(t("mode.choose")).textContent).toContain(t("mode.plan"));
 });
