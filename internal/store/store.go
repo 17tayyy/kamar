@@ -642,7 +642,8 @@ CREATE TABLE task_leftovers (
 	task    TEXT NOT NULL,
 	machine TEXT NOT NULL,
 	PRIMARY KEY (task, machine)
-);`}
+);`, `
+ALTER TABLE chats ADD COLUMN effort TEXT NOT NULL DEFAULT '';`}
 
 // Open opens the database at path, making it and its folder the first time.
 func Open(path string) (*Store, error) {

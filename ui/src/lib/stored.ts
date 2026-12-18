@@ -6,7 +6,8 @@ const unsaved = new Map<string, string>();
 
 window.addEventListener("storage", () => listeners.forEach((l) => l()));
 
-function read(key: string): string {
+// stored is what this device remembers under key, empty when nothing.
+export function stored(key: string): string {
   const kept = unsaved.get(key);
   if (kept !== undefined) return kept;
   try {
@@ -34,7 +35,7 @@ export function useStored(key: string): string {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => read(key),
+    () => stored(key),
   );
 }
 
@@ -42,6 +43,10 @@ export function useStored(key: string): string {
 export const projectKey = "kamar.project";
 export const chatsViewKey = "kamar.chats.view";
 export const chatsFoldedKey = "kamar.chats.folded";
+// What the user chose for their last new conversation.
+export const newChatKey = "kamar.chats.new";
+// The conversations kamar is starting, or did not start.
+export const startsKey = "kamar.chats.starts";
 
 // names reads a stored list of names.
 export function names(value: string): string[] {

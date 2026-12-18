@@ -47,6 +47,8 @@ const (
 	NoticeNoFiles = "no_files"
 	// NoticeWorktreeKept says the conversation was archived and its worktree stays, with what it holds in Worktree.
 	NoticeWorktreeKept = "worktree_kept"
+	// NoticeModelKept says Claude Code did not take the model or the effort the user picked, with why in Text.
+	NoticeModelKept = "model_kept"
 )
 
 // Why a turn ended, as a turn_end's Stop says it: the stop reasons of the Agent Client Protocol, and StopFailed.
@@ -135,11 +137,32 @@ type Read struct {
 	Starts bool
 	// Title is the one Claude Code gave the conversation, when the line gives it.
 	Title string
+	// Commands are what the user can call with a slash, in the line that answers agent.CommandsLine.
+	Commands []Command
+	// Answer is what Claude Code says to one of agent.ModelLines, or to agent.SettingsLine.
+	Answer *Answer
 	// Worktree is what the conversation's worktree holds, in the line Tidy gives, and Tidied says Tidy is over.
 	Worktree *Left
 	Tidied   bool
 	// Changes are what the turn, and the whole conversation, changed in its worktree, in the line the Host gives.
 	Changes *TurnChanges
+}
+
+// Command is a command or a skill of Claude Code's the user calls with a slash: its name without it, what it does and
+// what it takes after its name.
+type Command struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"argumentHint,omitempty"`
+}
+
+// Answer is Claude Code's to a request with this id: the model and the effort it goes on with, for the one that asks for
+// them, or why it did not do it.
+type Answer struct {
+	Request string
+	Model   string
+	Effort  string
+	Refused string
 }
 
 // maxOutput is the most of a tool's output kamar keeps.
@@ -260,8 +283,16 @@ func (rd *Reader) Line(line []byte) Read {
 			Message struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
+			// LocalCommand is the command of Claude Code's own this is the output of.
+			LocalCommand struct {
+				Command string `json:"command"`
+			} `json:"local_command_run"`
 		}
 		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		if e.LocalCommand.Command == "model" {
+			// The model changed, as kamar asked: the conversation says which one it has.
 			break
 		}
 		var blocks []struct {
@@ -281,7 +312,7 @@ func (rd *Reader) Line(line []byte) Read {
 				if head.Synthetic || head.Meta || parent != "" {
 					added(loaded, text, add)
 				} else {
-					add(Event{Kind: Notice, Text: text})
+					add(Event{Kind: Notice, Text: localOutput(text)})
 				}
 			}
 			break
@@ -336,6 +367,37 @@ func (rd *Reader) Line(line []byte) Read {
 				}
 				_, goesOn := rd.background[b.ToolUseID]
 				add(Event{Kind: ToolResult, ToolID: b.ToolUseID, Text: clip(output(b.Content), maxOutput), IsError: b.IsError, Background: goesOn})
+			}
+		}
+	case "control_response":
+		var e struct {
+			Response struct {
+				Subtype   string `json:"subtype"`
+				RequestID string `json:"request_id"`
+				Error     string `json:"error"`
+				Response  struct {
+					Commands []Command `json:"commands"`
+					Applied  *struct {
+						Model  string `json:"model"`
+						Effort string `json:"effort"`
+					} `json:"applied"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(line, &e) != nil {
+			break
+		}
+		r.Commands = e.Response.Response.Commands
+		for i, c := range r.Commands {
+			r.Commands[i].Description = clip(c.Description, 300)
+		}
+		r.Answer = &Answer{Request: e.Response.RequestID}
+		if applied := e.Response.Response.Applied; applied != nil {
+			r.Answer.Model, r.Answer.Effort = applied.Model, applied.Effort
+		}
+		if e.Response.Subtype == "error" {
+			if r.Answer.Refused = clip(e.Response.Error, 400); r.Answer.Refused == "" {
+				r.Answer.Refused = "error"
 			}
 		}
 	case "control_request":
@@ -440,6 +502,15 @@ func added(loaded, text string, add func(Event)) {
 	if loaded != "" {
 		add(Event{Kind: ToolDetail, ToolID: loaded, Text: clip(text, maxOutput)})
 	}
+}
+
+// localOutput is the output of one of Claude Code's own commands without the tag it comes in, and any other text as it is.
+func localOutput(text string) string {
+	const open, end = "<local-command-stdout>", "</local-command-stdout>"
+	if in := strings.TrimSpace(text); strings.HasPrefix(in, open) && strings.HasSuffix(in, end) {
+		return strings.TrimSpace(in[len(open) : len(in)-len(end)])
+	}
+	return text
 }
 
 // output is a tool result's content as text: it comes as a string or as blocks of text and images.

@@ -8,7 +8,8 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 window.addEventListener("popstate", notify);
 
-function path(): string {
+// path is the page the app is at.
+export function path(): string {
   const p = location.pathname;
   return (p === base || p.startsWith(base + "/") ? p.slice(base.length) : p) || "/";
 }
@@ -52,6 +53,7 @@ function inApp(to: string): boolean {
   return own.some((o) => o.test(page));
 }
 
+// navigate opens a page of the app, in the place of the one open when replace says so, for Back not to lead there.
 export function navigate(address: string, replace = false) {
   const to = moved(address);
   if (!inApp(to)) return location.assign(to);

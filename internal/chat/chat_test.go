@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -118,6 +119,35 @@ func TestWhatClaudeCodeAddsAsTheUsersIsNoNotice(t *testing.T) {
 	if skill == "" || i < 0 || evs[i].ToolID != skill || !strings.Contains(evs[i].Text, "Base directory for this skill") ||
 		!strings.Contains(evs[i].Text, "# Greet") {
 		t.Errorf("the skill's instructions do not go with its call %q: %+v", skill, evs)
+	}
+}
+
+func TestWhatClaudeCodeSaysOfItsOwnCommandsIsReadable(t *testing.T) {
+	said := func(content, command string) string {
+		return `{"type":"user","isReplay":true,"message":{"role":"user","content":"` + content + `"},"local_command_run":{"command":"` + command + `","args":"haiku"}}`
+	}
+	var rd Reader
+	model := said("<local-command-stdout>Set model to `haiku (claude-haiku-5-5)`</local-command-stdout>", "model")
+	if got := rd.Line([]byte(model)).Events; len(got) != 0 {
+		t.Errorf("the answer to a change of model is shown: %+v", got)
+	}
+	got := rd.Line([]byte(said("<local-command-stdout>Nothing to compact</local-command-stdout>", "compact"))).Events
+	if len(got) != 1 || got[0].Kind != Notice || got[0].Text != "Nothing to compact" {
+		t.Errorf("the output of another command = %+v", got)
+	}
+}
+
+func TestTheAnswersToAChangeOfModelAreRead(t *testing.T) {
+	var rd Reader
+	for line, want := range map[string]*Answer{
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-settings","response":{"applied":{"model":"claude-haiku-5-5","effort":"max","advisor":null}}}}`: {Request: "k-settings", Model: "claude-haiku-5-5", Effort: "max"},
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-settings","response":{"applied":{"model":"claude-haiku-5-5","effort":null}}}}`:                 {Request: "k-settings", Model: "claude-haiku-5-5"},
+		`{"type":"control_response","response":{"subtype":"error","request_id":"k-model","error":"Model 'nope' not found"}}`:                                                       {Request: "k-model", Refused: "Model 'nope' not found"},
+		`{"type":"control_response","response":{"subtype":"success","request_id":"k-model","response":{"model":"claude-haiku-5-5"}}}`:                                              {Request: "k-model"},
+	} {
+		if got := rd.Line([]byte(line)).Answer; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\n= %+v, want %+v", line, got, want)
+		}
 	}
 }
 
