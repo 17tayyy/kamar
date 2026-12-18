@@ -552,7 +552,7 @@ A pull request merged on its own (`automerge: safe`) may not touch the files of 
 repository's CI and deploy: `.github/**`, `.gitlab-ci.yml`, `.circleci/**` and
 `scripts/deploy*`. A repository names its own paths in `automerge_protected`, which replaces
 those. A kamar that works on this repository names, in its `kamar.yaml`, where kamar keeps its
-secrets and its Access and the sums of its published migrations:
+secrets and its Access and the sums of its published migrations, one file each:
 
 ```yaml
 repos:
@@ -563,7 +563,7 @@ repos:
       - scripts/deploy*
       - internal/vault/**
       - internal/access/**
-      - internal/store/testdata/migrations.sha256
+      - internal/store/testdata/migrations/**
 ```
 
 ### Deploying the server
@@ -675,6 +675,14 @@ chmod +x kamar-linux-amd64 dist/*
 ```
 
 The download is a zip, which loses the binaries' executable bit.
+
+A change to the database is a new file `internal/store/migrations/<YYYYMMDDhhmm>-<what>.sql`,
+named after the time it is written, whatever the last one is: kamar applies the ones a
+database lacks, in the order of their names, and records each in its `schema_migrations`.
+`go test ./internal/store` fails while it has no fingerprint, and on a published one that
+changed; `KAMAR_RECORD_MIGRATIONS=1 go test ./internal/store -run
+TestPublishedMigrationsAreNotEdited` records it in `internal/store/testdata/migrations/`. A
+published step is never edited: what changes goes in a new file.
 
 ## How it is meant to work
 
