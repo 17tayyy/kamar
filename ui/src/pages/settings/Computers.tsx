@@ -9,12 +9,13 @@ import { Box, Kept, Row, Section } from "~/components/work/SetField";
 import { Skeleton } from "~/components/work/Skeleton";
 import { act } from "~/data/act";
 import { api, useData } from "~/data/api";
-import type { Machine, MemoryState, Settings } from "~/data/work";
+import type { Accounts, Machine, MemoryState, Settings } from "~/data/work";
 import { t, tn } from "~/i18n";
 import { desktop } from "~/lib/desktop";
 import { cn } from "~/lib/utils";
 import { ago } from "~/work/format";
 import { anchor } from "~/work/options";
+import { AccountsOf } from "./Accounts";
 import { Advanced, Opt } from "./Opt";
 import { Places } from "./Places";
 import { onSettings } from "./save";
@@ -171,7 +172,11 @@ function Computer({ m }: { m: Machine }) {
       )}
     >
       {m.memory && <MemoryProblem m={m.memory} who={m.name} />}
-      {runs && m.chats && <ChatsOf a={m.chats} />}
+      {runs && m.accounts && (m.accounts.takes || m.accounts.known.length > 0) ? (
+        <AccountsOf a={m.accounts} name={m.name} online={m.online} who={m.name} />
+      ) : (
+        runs && m.chats && <ChatsOf a={m.chats} />
+      )}
       {editing && (
         <form
           className="mt-3 flex flex-col gap-2.5"
@@ -261,11 +266,11 @@ function Connect() {
 }
 
 // Computers are the user's computers that run tasks for kamar, and where new tasks go: kamar's server, which is always
-// on, or one of them, which runs them while it is on. Connecting the Claude account of the conversations of each is
-// still in the web at /, which its row says and links to.
+// on, or one of them, which runs them while it is on. Each lists its Claude accounts, which its tasks and chats run
+// with; connecting the account of the conversations of one whose kamar is older is still in the web at /.
 export function Computers({ s }: { s: Settings }) {
   const { data, error } = useData<Machine[]>("/machines");
-  const { data: server } = useData<{ memory: MemoryState }>("/machines/server");
+  const { data: server } = useData<{ memory: MemoryState; accounts?: Accounts }>("/machines/server");
   const save = (change: Partial<Settings>, body: object = change) => void act(() => api("/settings", body), { change: onSettings((x) => ({ ...x, ...change })) });
   const whole = (lo: number, hi: number, set: (n: number) => void) => (v: string) => {
     if (v.trim() && !Number.isNaN(Number(v))) set(Math.min(Math.max(Math.round(Number(v)), lo), hi));
@@ -292,6 +297,11 @@ export function Computers({ s }: { s: Settings }) {
           <div className="px-4 pb-3.5">
             <MemoryProblem m={server.memory} who={t("mem.theServer")} />
           </div>
+        )}
+        {server?.accounts && (server.accounts.takes || server.accounts.known.length > 0) && (
+          <Opt k="claude_config" wide>
+            <AccountsOf a={server.accounts} name="" who={t("mem.theServer")} />
+          </Opt>
         )}
         <Opt k="chat.claude_config">
           <Button render={<a href={"/settings/computers#" + anchor("chat.claude_config")} />} variant="outline">

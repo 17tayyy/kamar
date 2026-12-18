@@ -40,6 +40,9 @@ type Values struct {
 	OOMScore int `json:"oom_score_adj"`
 	// Memory, such as 4G, is the most memory the tasks kamar's server runs take together, empty for no limit.
 	Memory string `json:"memory"`
+	// ClaudeConfig is the folder of the Claude account the tasks of kamar's server run with, auto for the one with the
+	// most room, empty for the one it started with.
+	ClaudeConfig string `json:"claude_config"`
 	// FoldLines is how many lines a file's diff may have before the web folds it, 0 for no limit.
 	FoldLines int `json:"fold_lines"`
 	// Generated are the globs of the files the web closes by default.
@@ -184,7 +187,7 @@ func Of(c config.Config) Values {
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,
 			Dictation: new(c.Chat.Dictates()), ClaudeConfig: new(c.Chat.ClaudeConfig), Modes: config.PermissionModes},
-		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
+		OOMScore: c.OOMScoreAdj(), Memory: c.Memory, ClaudeConfig: c.ClaudeConfig, FoldLines: c.Diff.Folds(), Generated: c.Diff.Closed(),
 		PromptNotes: PromptNotesView{On: !c.PromptNotes.Off, Max: config.PromptNotes{Max: c.PromptNotes.Max}.Most(), MinScore: c.PromptNotes.Score(),
 			BestShare: c.PromptNotes.Share()},
 		NoteUse: NoteUseView{UnusedWeeks: c.NoteUse.Weeks(), RepeatScore: c.NoteUse.Score(), HalfLifeWeeks: c.NoteUse.HalfLife(),

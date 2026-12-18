@@ -1,0 +1,147 @@
+package account_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/account"
+)
+
+func TestTheKeeperListsTheAccountsHereAndMovesTheTasksBetweenThem(t *testing.T) {
+	home, bin := setup(t)
+	write(t, filepath.Join(home, ".claude", "who"), "me@example.com")
+	write(t, filepath.Join(home, ".claude", "used"), "5")
+	write(t, filepath.Join(home, ".claude-work", "who"), "work@example.com")
+	write(t, filepath.Join(home, ".claude-work", "used"), "30")
+	write(t, filepath.Join(home, ".claude-work", ".claude.json"), "{}")
+	// A folder of Claude Code's that no account is signed in to is none to choose.
+	write(t, filepath.Join(home, ".claude-old", ".claude.json"), "{}")
+	data := t.TempDir()
+	kept := filepath.Join(data, "chat-folder.json")
+	var said reports
+	k := &account.Keeper{Bin: bin, Data: data, Kept: kept, Own: func() string { return "~/.claude" }, Tell: said.tell, Look: 5 * time.Millisecond}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-done })
+
+	r := said.wait(t, "the accounts here", func(r account.Report) bool { return r.Accounts != nil && len(r.Accounts.Known) == 3 })
+	emails := map[string]string{}
+	used := map[string]float64{}
+	for _, a := range r.Accounts.Known {
+		emails[a.Folder] = a.Email
+		if a.Usage != nil {
+			used[a.Folder] = a.Usage.FiveHour.Utilization
+		}
+	}
+	if r.Accounts.Tasks != "~/.claude-tasks" || emails["~/.claude"] != "me@example.com" || emails["~/.claude-work"] != "work@example.com" ||
+		emails["~/.claude-tasks"] != "tasks@example.com" || used["~/.claude-work"] != 0.3 || used["~/.claude-tasks"] != 0.8 {
+		t.Errorf("accounts here: %+v", r.Accounts)
+	}
+
+	work := "~/.claude-work"
+	k.SettleTasks(&work)
+	if got := os.Getenv("CLAUDE_CONFIG_DIR"); got != filepath.Join(home, ".claude-work") {
+		t.Errorf("the tasks run with %q", got)
+	}
+	said.wait(t, "the tasks on the other account", func(r account.Report) bool { return r.Accounts != nil && r.Accounts.Tasks == "~/.claude-work" })
+	// Which account runs the tasks changed, not how much of each plan is used: none was read again.
+	for _, f := range []string{".claude", ".claude-work", ".claude-tasks"} {
+		if asked, _ := os.ReadFile(filepath.Join(home, f, "asked")); strings.Count(string(asked), "\n") != 1 {
+			t.Errorf("the plan of %s was read %d times", f, strings.Count(string(asked), "\n"))
+		}
+	}
+
+	// The worker starts again with the account it was set up with: the tasks go back to the one chosen.
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-tasks"))
+	again := &account.Keeper{Bin: bin, Data: data, Kept: kept, Own: func() string { return "~/.claude" }}
+	again.UseTasks()
+	if got := os.Getenv("CLAUDE_CONFIG_DIR"); got != filepath.Join(home, ".claude-work") {
+		t.Errorf("once started again the tasks run with %q", got)
+	}
+
+	// Claude Code's own folder goes without the variable, and none takes them back to the one it was set up with.
+	own := "~/.claude"
+	again.SettleTasks(&own)
+	if got, set := os.LookupEnv("CLAUDE_CONFIG_DIR"); set {
+		t.Errorf("with Claude Code's own folder the tasks run with %q", got)
+	}
+	again.SettleTasks(nil)
+	if got := os.Getenv("CLAUDE_CONFIG_DIR"); got != filepath.Join(home, ".claude-tasks") {
+		t.Errorf("with none chosen the tasks run with %q", got)
+	}
+	missing := "~/.claude-gone"
+	again.SettleTasks(&missing)
+	if got := os.Getenv("CLAUDE_CONFIG_DIR"); got != filepath.Join(home, ".claude-tasks") {
+		t.Errorf("a folder that is not there sent the tasks to %q", got)
+	}
+}
+
+func TestSigningInToAnotherAccountKeepsItApartAndKnowsIt(t *testing.T) {
+	home, bin := setup(t)
+	write(t, filepath.Join(home, ".claude", "who"), "me@example.com")
+	write(t, filepath.Join(home, ".claude", "used"), "5")
+	data := t.TempDir()
+	var said reports
+	k := &account.Keeper{Bin: bin, Data: data, Kept: filepath.Join(data, "chat-folder.json"), Own: func() string { return "~/.claude" }, Tell: said.tell,
+		Look: 5 * time.Millisecond}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-done })
+	stage := func(want string) account.Login {
+		t.Helper()
+		return *said.wait(t, want, func(r account.Report) bool { return r.Login != nil && r.Login.Stage == want }).Login
+	}
+	signIn := func() string {
+		t.Helper()
+		k.Do(ctx, account.Order{Do: "start", For: account.AddAccount})
+		l := stage(account.Waiting)
+		if l.For != account.AddAccount {
+			t.Errorf("signing in to another account says it is for %q", l.For)
+		}
+		k.Do(ctx, account.Order{Do: "code", For: account.AddAccount, Code: "good"})
+		return stage(account.Done).Folder
+	}
+
+	// Claude Code here keeps its login out of the folder, as on macOS: the folders signed in to are known all the same,
+	// and the second login never goes to the folder of the first.
+	first, second := signIn(), signIn()
+	if first != "~/.claude-2" || second != "~/.claude-3" {
+		t.Errorf("signed in to %s and then %s", first, second)
+	}
+	r := said.wait(t, "both new accounts", func(r account.Report) bool {
+		if r.Accounts == nil {
+			return false
+		}
+		n := 0
+		for _, a := range r.Accounts.Known {
+			if (a.Folder == first || a.Folder == second) && a.Email == "chats@example.com" {
+				n++
+			}
+		}
+		return n == 2
+	})
+	if r.State.Folder != "~/.claude" || r.Accounts.Tasks != "~/.claude-tasks" {
+		t.Errorf("signing in to another account moved the chats to %q and the tasks to %q", r.State.Folder, r.Accounts.Tasks)
+	}
+
+	k.Do(ctx, account.Order{Do: "start", For: account.AddAccount, Folder: "~/.claude-tasks"})
+	if l := stage(account.Failed); !strings.Contains(l.Error, "the account the tasks use") {
+		t.Errorf("signing in to the folder of the tasks: %+v", l)
+	}
+
+	// kamar started again still knows them.
+	again := &account.Keeper{Bin: bin, Data: data, Kept: filepath.Join(data, "chat-folder.json"), Own: func() string { return "~/.claude" }}
+	var said2 reports
+	again.Tell, again.Look = said2.tell, 5*time.Millisecond
+	ctx2, stop2 := context.WithCancel(context.Background())
+	done2 := make(chan struct{})
+	go func() { defer close(done2); again.Run(ctx2) }()
+	t.Cleanup(func() { stop2(); <-done2 })
+	said2.wait(t, "the new accounts once started again", func(r account.Report) bool { return r.Accounts != nil && len(r.Accounts.Known) == 4 })
+}

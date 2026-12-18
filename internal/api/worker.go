@@ -327,7 +327,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				free--
 			}
 		}
-		for free > 0 && !s.holding() {
+		for free > 0 && !s.holdingFor(in.Machine, d.ID) {
 			if s.Stale != nil {
 				if t, ok, err := s.Store.Next(in.Machine); err == nil && ok && s.Stale(r.Context(), t) {
 					continue
@@ -867,8 +867,10 @@ type machineView struct {
 	// it runs tasks, when they say anything.
 	Memory   *MemoryState           `json:"memory,omitempty"`
 	Settings *store.MachineSettings `json:"settings,omitempty"`
-	// Chats is the Claude account its conversations run with.
-	Chats *chatAccountView `json:"chats,omitempty"`
+	// Chats is the Claude account its conversations run with, and Accounts every Claude account it knows, with the one
+	// its tasks run with.
+	Chats    *chatAccountView `json:"chats,omitempty"`
+	Accounts *accountsView    `json:"accounts,omitempty"`
 }
 
 type machineTask struct {
@@ -910,6 +912,7 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 			v.Settings = &ms
 		}
 		v.Chats = s.chatAccountOf(m.Name, m.Device)
+		v.Accounts = s.accountsOf(m.Name, m.Device)
 		for _, t := range tasks {
 			if t.Machine != m.Name {
 				continue
@@ -1001,7 +1004,7 @@ func (s *Server) serverMemory(w http.ResponseWriter, r *http.Request) {
 	if s.Memory != nil {
 		ms = s.Memory()
 	}
-	reply(w, http.StatusOK, map[string]any{"memory": ms, "chats": s.chatAccountOf("", "")})
+	reply(w, http.StatusOK, map[string]any{"memory": ms, "chats": s.chatAccountOf("", ""), "accounts": s.accountsOf("", "")})
 }
 
 // connectMachine pairs kamar on the computer of the device that asks, such as the desktop app, so that the computer

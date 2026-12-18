@@ -139,6 +139,8 @@ type Server struct {
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
 	logins map[string]account.Login
+	// addLogins are how the last signing in of each computer to another account of its own went.
+	addLogins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
 	chatTurns map[string]*sync.Mutex
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
@@ -300,6 +302,8 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/chats", s.setChatAccount)
 	paired("POST /api/machines/chats/login", s.loginChatAccount)
+	paired("POST /api/machines/accounts", s.setAccounts)
+	paired("POST /api/machines/accounts/login", s.loginAccount)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)
