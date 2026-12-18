@@ -2,8 +2,10 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -284,7 +286,7 @@ func TestThePullRequestSaysWhatWasVerifiedAndLinksTheTask(t *testing.T) {
 	if body := (Factory{}).PullRequest(r, Task{Text: "Add x"}, false).Body; strings.Contains(body, "/tasks/") {
 		t.Errorf("without an address, the body links:\n%s", body)
 	}
-	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example")
+	es := prBody(r, Task{Text: "Añade x"}, "español", "https://k.example", nil)
 	if !strings.Contains(es, "## Verificado") || !strings.Contains(es, "en kamar: https://k.example/tasks/ab12") {
 		t.Errorf("in Spanish:\n%s", es)
 	}
@@ -556,5 +558,61 @@ func TestWhatIsInAHiddenFolderIsNotKept(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("the folder keeps %d entries", len(entries))
+	}
+}
+
+func TestThePullRequestLinksThePagesTheTaskPublished(t *testing.T) {
+	r := Report{ID: "ab12", Rounds: []Round{{Number: 1}}}
+	f := Factory{Address: func() string { return "https://k.example" }, Pages: func(id string) []PageLink {
+		if id != "ab12" {
+			return nil
+		}
+		return []PageLink{{Title: "The [plan]", URL: "https://k.example/next/pages/p1"}, {Title: "Chart", URL: "https://k.example/next/pages/p2"}}
+	}}
+	body := f.PullRequest(r, Task{Text: "Draw the plan"}, false).Body
+	line := "The pages it published, in kamar: [The plan](https://k.example/next/pages/p1), [Chart](https://k.example/next/pages/p2)"
+	if !strings.Contains(body, line) || !kamarFooter(line) {
+		t.Errorf("the body:\n%s", body)
+	}
+	if body := (Factory{}).PullRequest(r, Task{Text: "Draw the plan"}, false).Body; strings.Contains(body, "pages it published") {
+		t.Errorf("a task with no pages links some:\n%s", body)
+	}
+}
+
+func TestATasksAgentGetsKamarsMCPForItsPages(t *testing.T) {
+	for _, k := range []string{"KAMAR_DATA", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "WONG_BRAIN"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("XDG_CONFIG_HOME", "/home/u/conf")
+	f := Factory{Data: t.TempDir(), Kamar: "/bin/kamar"}
+	path, err := f.writeMCP("ab12", Task{})
+	if err != nil || path == "" {
+		t.Fatalf("the config = %q, %v", path, err)
+	}
+	data, _ := os.ReadFile(path)
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string
+			Args    []string
+			Env     map[string]string
+		}
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	k := cfg.MCPServers[kamarMCP]
+	if k.Command != "/bin/kamar" || strings.Join(k.Args, " ") != "mcp --task ab12" {
+		t.Errorf("kamar's server = %+v", cfg)
+	}
+	// The agent starts it with its clean environment: these say which kamar it is.
+	if k.Env["KAMAR_DATA"] != f.Data || k.Env["XDG_CONFIG_HOME"] != "/home/u/conf" || k.Env["WONG_BRAIN"] != "" || len(k.Env) != 2 {
+		t.Errorf("kamar's server's environment = %v", k.Env)
+	}
+	allowed := mcpAllowed(nil, true)
+	if !slices.Contains(allowed, "mcp__kamar__publish_page") || !slices.Contains(allowed, "mcp__kamar__get_page_comments") || len(allowed) != 2 {
+		t.Errorf("allowed = %v", allowed)
+	}
+	if path, _ := (Factory{Data: t.TempDir()}).writeMCP("ab12", Task{}); path != "" {
+		t.Errorf("without kamar's binary nor servers, a config: %s", path)
 	}
 }

@@ -22,6 +22,9 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get(mcp.ChatHeader) != "" {
 		ctx = mcp.WithChat(ctx)
 	}
+	if task := r.Header.Get(mcp.TaskHeader); task != "" {
+		ctx = mcp.WithTask(ctx, task)
+	}
 	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
 		_ = s.Store.TouchMachine(d.ID)
 		ctx = mcp.WithMachine(ctx, d.Name)

@@ -58,7 +58,7 @@ export function Split({ path, page, chat }: { path: string; page: ReactNode; cha
       {beside && (
         <section aria-label={t("split.beside")} className="relative flex min-w-0 flex-1 flex-col overflow-y-auto border-s" data-slot="beside">
           <Hint label={t("split.close")}>
-            <Button aria-label={t("split.close")} className="absolute end-2 top-2.5 z-20" onClick={closeBeside} size="icon-xs" variant="ghost-muted">
+            <Button aria-label={t("split.close")} className="absolute end-2 top-2.5 z-30" onClick={closeBeside} size="icon-xs" variant="ghost-muted">
               <X />
             </Button>
           </Hint>
