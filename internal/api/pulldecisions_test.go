@@ -723,3 +723,45 @@ func TestChangingWhatKamarChangedAfterTalkingItOverSendsNoOtherRound(t *testing.
 		t.Errorf("the task had another round: %s, told %q", after.State, after.Reply)
 	}
 }
+
+func TestKamarTriesAgainTheChangesItsTaskCouldNotTake(t *testing.T) {
+	k, _ := decisionsKit(t)
+	// Queued, as to fix its CI: it cannot go on with another round until that ends.
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	for _, q := range pq.Questions {
+		switch q.Decision.Kind {
+		case "product":
+			if q.Answer != nil {
+				t.Errorf("the change its task could not take was answered %+v", q.Answer)
+			}
+		case "design":
+			if q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerKeep {
+				t.Errorf("the decision to leave was answered %+v", q.Answer)
+			}
+		}
+	}
+
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	k.s.DecideAllAlone(context.Background())
+
+	if _, body := k.do("GET", "/api/decisions", ""); strings.TrimSpace(body) != "[]" {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Decision.Kind == "product" && (q.Answer == nil || !q.Answer.ByKamar || q.Answer.Choice != store.AnswerChange || q.Answer.Task != task.ID) {
+			t.Errorf("the change, once its task can take it, was answered %+v", q.Answer)
+		}
+	}
+	if got, _ := k.s.Store.Get(task.ID); got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+}

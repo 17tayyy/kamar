@@ -277,10 +277,15 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 	}
 	say += "\n\nChange those, and leave the rest of the change as it is."
 	args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
+	key := fmt.Sprintf("%s#%d", p.Repo, number)
 	if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
-		log.Printf("deciding alone on %s#%d: the task cannot change it: %v", repo, number, err)
+		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI.
+		if last, _ := s.untold.Swap(key, err.Error()); last != err.Error() {
+			log.Printf("deciding alone on %s: the task cannot change it yet: %v", key, err)
+		}
 		return
 	}
+	s.untold.Delete(key)
 	for _, q := range changes {
 		if _, err := s.answerPull(ctx, p.Repo, number, q.ID, watch.OptionChange, "", true, p.TaskID); err != nil {
 			log.Printf("deciding alone %s of %s#%d: %v", q.ID, repo, number, err)
@@ -288,8 +293,8 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 	}
 }
 
-// DecideAllAlone does what DecideAlone does on every open pull request with a brief, for those briefed before kamar
-// decided alone.
+// DecideAllAlone does what DecideAlone does on every open pull request with a brief: those briefed before kamar decided
+// alone or by kamar sync, and those whose task could not take the change when they were briefed.
 func (s *Server) DecideAllAlone(ctx context.Context) {
 	if s.Config == nil || s.Config.Get().PullDecisions.Decide() != config.DecideRecommended {
 		return

@@ -350,12 +350,12 @@ func newServeCmd() *cobra.Command {
 				}
 				go func() {
 					defer close(watched)
-					apps.DecideAllAlone(ctx)
-					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work)
+					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work, apps.DecideAllAlone)
 				}()
 			} else {
 				close(watched)
-				go apps.DecideAllAlone(ctx)
+				// The briefs of kamar sync, or a task that could not take a change, still get their decisions answered.
+				go decideEvery(ctx, 5*time.Minute, apps.DecideAllAlone)
 			}
 			served := make(chan error, 1)
 			if ln != nil {
