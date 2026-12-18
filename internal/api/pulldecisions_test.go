@@ -463,3 +463,97 @@ func TestADecisionAnsweredFromTheMCPProposesTheNoteTheWebDoes(t *testing.T) {
 		t.Errorf("answering a decision it does not have = %s", text)
 	}
 }
+
+func TestKamarAnswersTheDecisionsOfItsTaskAloneWithTheRecommendedOption(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	if mode := k.s.Config.Get().PullDecisions.Decide(); mode != config.DecideRecommended {
+		t.Fatalf("the mode unless kamar.yaml says otherwise = %s", mode)
+	}
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+
+	if _, body := k.do("GET", "/api/decisions", ""); strings.TrimSpace(body) != "[]" {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	pq := questionsAt(t, k, "/api/pulls/acme/web/4/decisions")
+	if len(pq.Questions) != 2 {
+		t.Fatalf("the questions = %+v", pq.Questions)
+	}
+	for _, q := range pq.Questions {
+		if q.Open() || q.Answer == nil || !q.Answer.ByKamar || q.Answer.Proposal == "" {
+			t.Fatalf("%q was answered %+v", q.Decision.What, q.Answer)
+		}
+		switch q.Decision.Kind {
+		case "product":
+			if q.Answer.Choice != store.AnswerChange || q.Answer.Task != task.ID {
+				t.Errorf("the decision against the brain was answered %+v", q.Answer)
+			}
+		case "design":
+			if q.Answer.Choice != store.AnswerKeep || q.Answer.Task != "" {
+				t.Errorf("the decision to leave was answered %+v", q.Answer)
+			}
+			if p, _ := k.s.Store.GetProposal(q.Answer.Proposal); len(p.Items) != 1 || !strings.Contains(p.Items[0].Note, "The greeting goes on its own line.") {
+				t.Errorf("the note it proposes = %+v", p)
+			}
+		}
+	}
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if len(reviews()) != 0 {
+		t.Errorf("a task's pull request got a review on GitHub: %+v", reviews())
+	}
+
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	if again, _ := k.s.Store.Get(task.ID); again.Reply != got.Reply || again.State != store.Queued {
+		t.Errorf("deciding again told the task %q", again.Reply)
+	}
+	changed := pq.Questions[0].ID
+	if pq.Questions[0].Decision.Kind == "design" {
+		changed = pq.Questions[1].ID
+	}
+	code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed, `{"option":1,"note":"Shouting is fine here."}`)
+	var a store.PullAnswer
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &a) != nil || a.ByKamar || a.Choice != store.AnswerKeep {
+		t.Errorf("the user changing what kamar decided = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+changed, `{"option":2}`); code != http.StatusConflict {
+		t.Errorf("answering what the user answered = %d %s", code, body)
+	}
+}
+
+func TestKamarLeavesTheDraftOfSomeoneElsesPullRequestToTheUser(t *testing.T) {
+	k, reviews := decisionsKit(t)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	var waiting []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 ||
+		len(waiting[0].Questions) != 1 || !drafted(waiting[0].Questions[0].Answer) || !waiting[0].Questions[0].Answer.ByKamar {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	if len(reviews()) != 0 {
+		t.Errorf("a review went to GitHub without the user's OK: %+v", reviews())
+	}
+}
+
+func TestKamarAsksWhenTheModeSaysSo(t *testing.T) {
+	k, _ := decisionsKit(t)
+	if code, body := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"ask","kinds":["product","design"]}}`); code != http.StatusOK {
+		t.Fatalf("saving = %d %s", code, body)
+	}
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	var waiting []pullQuestions
+	if _, body := k.do("GET", "/api/decisions", ""); json.Unmarshal([]byte(body), &waiting) != nil || len(waiting) != 1 || len(waiting[0].Questions) != 2 {
+		t.Errorf("decisions that wait for the user = %s", body)
+	}
+	if code, _ := k.do("POST", "/api/settings", `{"pull_decisions":{"mode":"sometimes","kinds":["product"]}}`); code != http.StatusBadRequest {
+		t.Errorf("a mode there is not = %d", code)
+	}
+}

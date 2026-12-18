@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -215,6 +216,36 @@ func (s *Server) PullQuestions(ctx context.Context, p store.Pull) ([]watch.Quest
 // request's task change it, or, on someone else's pull request, drafts a review comment that goes to GitHub only once
 // they say so. Talking it over leaves it open.
 func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id string, option int, note string) (store.PullAnswer, error) {
+	return s.answerPull(ctx, repo, number, id, option, note, false)
+}
+
+// DecideAlone answers each decision of the brief of the pull request number of repo, "owner/name", that nobody
+// answered with its recommended option, as AnswerPull does, when kamar.yaml says kamar decides them alone. Those
+// answers stay marked as kamar's, and the user may still change them.
+func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
+	if s.Config == nil || s.Config.Get().PullDecisions.Decide() != config.DecideRecommended {
+		return
+	}
+	p, err := s.Store.GetPull(repo, number)
+	if err != nil || !p.Pull.Open() {
+		return
+	}
+	answers, err := s.Store.PullAnswers(p.Repo, number)
+	if err != nil {
+		log.Printf("deciding alone on %s#%d: %v", repo, number, err)
+		return
+	}
+	for _, q := range s.questionsOf(ctx, p, answers[fmt.Sprintf("%s#%d", p.Repo, number)], s.publicFor(ctx)(p.Repo)).Questions {
+		if q.Answer != nil || q.Ask.Recommended == watch.OptionTalk {
+			continue
+		}
+		if _, err := s.answerPull(ctx, p.Repo, number, q.ID, q.Ask.Recommended, "", true); err != nil {
+			log.Printf("deciding alone %s of %s#%d: %v", q.ID, repo, number, err)
+		}
+	}
+}
+
+func (s *Server) answerPull(ctx context.Context, repo string, number int, id string, option int, note string, byKamar bool) (store.PullAnswer, error) {
 	note = strings.TrimSpace(note)
 	switch {
 	case option < watch.OptionKeep || option > watch.OptionTalk:
@@ -242,12 +273,12 @@ func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id str
 	switch {
 	case q == nil:
 		return store.PullAnswer{}, answerError{http.StatusNotFound, fmt.Errorf("%w: %s has no decision %s to ask about", store.ErrNotFound, k, id)}
-	case q.Answer != nil && q.Answer.Choice != store.AnswerTalk:
+	case q.Answer != nil && q.Answer.Choice != store.AnswerTalk && (byKamar || !q.Answer.ByKamar):
 		return store.PullAnswer{}, answerError{http.StatusConflict, fmt.Errorf("you already answered this decision of %s", k)}
 	}
 	d := q.Decision
 	a := store.PullAnswer{Repo: p.Repo, Number: number, ID: q.ID, What: d.What, Instead: d.Instead, Kind: d.Kind, Note: note,
-		At: time.Now().UTC().Truncate(time.Second)}
+		ByKamar: byKamar, At: time.Now().UTC().Truncate(time.Second)}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	switch option {
@@ -259,6 +290,9 @@ func (s *Server) AnswerPull(ctx context.Context, repo string, number int, id str
 		a.Choice = store.AnswerChange
 		if p.TaskID != "" {
 			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			if byKamar {
+				say = "On reviewing the pull request, kamar found a decision it made goes against a decision of the project, and wants it changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+			}
 			if note != "" {
 				say += "\nWhy: " + note
 			}
