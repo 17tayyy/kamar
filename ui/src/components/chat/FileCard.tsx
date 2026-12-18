@@ -12,6 +12,8 @@ type Shown = Extract<Card, { type: "file" }>;
 
 export const fileURL = (chat: string, file: string) => `/api/chats/${encodeURIComponent(chat)}/files/${encodeURIComponent(file)}`;
 const isImage = (type: string) => /^image\/(png|jpeg|gif|webp)$/.test(type);
+// isPDF says the server serves the file as a PDF, as it does by its type or its name.
+const isPDF = (type: string, name: string) => type === "application/pdf" || /\.pdf$/i.test(name);
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
 const opening = "kamar:open-file";
@@ -57,7 +59,8 @@ export function FileCard({ card }: { card: Shown }) {
 }
 
 // FilePanel shows a file the agent showed beside the thread: an image as itself, anything else in a frame where no script
-// of it runs, as the browser can show it.
+// of it runs, as the browser can show it. A PDF's frame has no sandbox, where the browser's viewer shows nothing: the
+// viewer runs no script of the file with the app.
 export function FilePanel({ source, onClose }: { source: FileSource; onClose: () => void }) {
   const url = fileURL(source.chat, source.file);
   return (
@@ -75,7 +78,7 @@ export function FilePanel({ source, onClose }: { source: FileSource; onClose: ()
         {isImage(source.type) ? (
           <img alt={source.name} className="mx-auto max-w-full p-3" src={url + "?inline=1"} />
         ) : (
-          <iframe className="size-full border-0 bg-background" sandbox="" src={url + "?inline=1"} title={source.name} />
+          <iframe className="size-full border-0 bg-background" sandbox={isPDF(source.type, source.name) ? undefined : ""} src={url + "?inline=1"} title={source.name} />
         )}
       </div>
     </aside>

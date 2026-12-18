@@ -318,8 +318,21 @@ test("a file the agent showed is a card that opens beside the thread or download
   expect(card.querySelector("a[download]")?.getAttribute("href")).toBe("/api/chats/listed/files/ab12-report.html");
   await act(async () => [...card.querySelectorAll("button")].find((b) => b.textContent === t("file.open"))!.click());
   expect(box.querySelector('[data-slot="chat-file"] iframe')?.getAttribute("src")).toBe("/api/chats/listed/files/ab12-report.html?inline=1");
+  expect(box.querySelector('[data-slot="chat-file"] iframe')?.getAttribute("sandbox")).toBe("");
   await click(t("file.close"));
   expect(box.querySelector('[data-slot="chat-file"]')).toBeNull();
+
+  // The browser shows a PDF in no sandbox.
+  const pdf = { file: "cd34-plan.pdf", name: "plan.pdf", type: "application/pdf", size: 4096 };
+  await say(
+    event({ kind: "tool_use", tool: "mcp__kamar__show_file", tool_id: "f2", input: { path: "/w/plan.pdf" } }),
+    event({ kind: "tool_result", tool_id: "f2", text: JSON.stringify(pdf) }),
+  );
+  const pdfCard = [...box.querySelectorAll('[data-card="file"]')].find((c) => c.textContent?.includes("plan.pdf"))!;
+  await act(async () => [...pdfCard.querySelectorAll("button")].find((b) => b.textContent === t("file.open"))!.click());
+  const frame = box.querySelector('[data-slot="chat-file"] iframe');
+  expect(frame?.getAttribute("src")).toBe("/api/chats/listed/files/cd34-plan.pdf?inline=1");
+  expect(frame?.hasAttribute("sandbox")).toBe(false);
 });
 
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {

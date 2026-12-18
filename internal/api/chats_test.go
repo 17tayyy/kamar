@@ -917,6 +917,35 @@ func TestAFileTheAgentShowedOpensInlineOnlyWhenAsked(t *testing.T) {
 			t.Errorf("shownInline(%s) = %q, want %q", c.name, got, c.want)
 		}
 	}
+
+	// Opened beside the thread, a PDF goes without a sandbox, where the browser's viewer shows nothing; an HTML page in
+	// one, with its own styles and images but no script.
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{}`)
+	dir := k.s.attachmentsDir(c.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"a1-doc.pdf": "%PDF-1.7\n", "a2-report.html": "<!doctype html><p>hi</p>"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, h, _ := k.get("/api/chats/" + c.ID + "/files/a1-doc.pdf?inline=1")
+	if code != http.StatusOK || h.Get("Content-Type") != "application/pdf" || h.Get("Content-Security-Policy") != "" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("the PDF = %d %v", code, h)
+	}
+	code, h, _ = k.get("/api/chats/" + c.ID + "/files/a1-doc.pdf")
+	if code != http.StatusOK || h.Get("Content-Type") != "application/octet-stream" || h.Get("Content-Security-Policy") != "default-src 'none'; sandbox" {
+		t.Errorf("the PDF downloaded = %d %v", code, h)
+	}
+	code, h, _ = k.get("/api/chats/" + c.ID + "/files/a2-report.html?inline=1")
+	if csp := h.Get("Content-Security-Policy"); code != http.StatusOK || h.Get("Content-Type") != "text/html; charset=utf-8" ||
+		!strings.HasSuffix(csp, "; sandbox") || !strings.Contains(csp, "style-src 'unsafe-inline'") || strings.Contains(csp, "script-src") {
+		t.Errorf("the HTML page = %d %v", code, h)
+	}
 }
 
 func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
