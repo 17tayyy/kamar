@@ -29,6 +29,10 @@ echo change >> work.txt && git add work.txt && git commit --quiet -m work`
 }
 
 func TestTheTasksAgentMayWriteSkillsAndNothingElseOfClaude(t *testing.T) {
+	// The home holds something of the user's for the rules to deny, whatever the Go running the tests leaves in it.
+	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	asks := map[string]string{
 		"edit-skill":       "allow\tEdit\t{\"file_path\":\"WT/.claude/skills/verify/SKILL.md\",\"old_string\":\"x\",\"new_string\":\"y\"}",
 		"write-skill":      "allow\tWrite\t{\"file_path\":\"WT/.claude/skills/verify/bin/verify\",\"content\":\"y\"}",
