@@ -14,6 +14,7 @@ import { AskCard } from "~/components/chat/AskCard";
 import { Composer, type ComposerHandle } from "~/components/chat/Composer";
 import { DiffPanel, usePanelOpener } from "~/components/chat/DiffPanel";
 import { DropArea } from "~/components/chat/DropArea";
+import { ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
 import { ThreadRow } from "~/components/chat/ThreadRow";
@@ -275,7 +276,10 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
                   // Another agent goes on with the model its session started with: kamar cannot change it yet.
                   <span className="px-2 text-muted-foreground text-xs">{chat.model || agent}</span>
                 ) : (
-                  <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                  <>
+                    <ModePicker mode={chat.permission || ""} onPick={(mode) => void ask("mode", { mode })} />
+                    <ModelPicker effort={chat.effort || ""} model={chat.model || ""} onPick={(picked) => void ask("model", picked)} />
+                  </>
                 )
               }
             />

@@ -355,6 +355,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats/{id}/fork", s.forkChat)
 	paired("POST /api/chats/{id}/title", s.renameChat)
 	paired("POST /api/chats/{id}/model", s.modelChat)
+	paired("POST /api/chats/{id}/mode", s.modeChat)
 	paired("POST /api/chats/{id}/pin", s.pinChat)
 	paired("POST /api/chats/{id}/archive", s.archiveChat)
 	paired("GET /api/chats/{id}/follows", s.chatFollows)

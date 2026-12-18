@@ -24,6 +24,8 @@ export interface OpenChat extends Chat {
   provider?: string;
   model?: string;
   effort?: string;
+  // permission is the permission mode it goes on in.
+  permission?: string;
   branch?: string;
   worktree?: boolean;
   running?: boolean;

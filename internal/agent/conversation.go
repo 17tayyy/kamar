@@ -236,6 +236,13 @@ func ModelLines(id string, model, effort *string) [][]byte {
 	return out
 }
 
+// ModeLine asks Claude Code, as id, to go on in the permission mode mode.
+func ModeLine(id, mode string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id,
+		"request": map[string]any{"subtype": "set_permission_mode", "mode": mode}})
+	return line
+}
+
 // SettingsLine asks Claude Code, as id, which model and effort it goes on with: it answers well also to an effort it does
 // not take. It does several requests at once, so this one goes once it answered those of ModelLines.
 func SettingsLine(id string) []byte {

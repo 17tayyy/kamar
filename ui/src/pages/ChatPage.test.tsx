@@ -260,6 +260,32 @@ test("the agent's steps show under its last message as they advance, and a butto
   expect(box.querySelector('[data-slot="next-step"]')).toBeNull();
 });
 
+test("a plan is approved from its card, or sent back with what to change, and the mode is picked in the box", async () => {
+  await show("listed", list);
+  const plan = { plan: "1. Read the cart\n2. Fix the total" };
+  await say(
+    state({ state: "waiting", permission: "plan" }),
+    event({ kind: "user", text: "Plan it" }),
+    event({ kind: "permission", request: "x1", tool: "ExitPlanMode", permission: { id: "x1", input: plan } }),
+  );
+  expect(box.querySelector('[data-ask="plan"]')?.textContent).toContain("Fix the total");
+  await click(t("plan.change"));
+  const field = box.querySelector<HTMLInputElement>(`input[aria-label="${t("plan.changes")}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, "Test it first");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...box.querySelectorAll<HTMLButtonElement>('[data-ask="plan"] button')].at(-1)!.click());
+  expect(told).toEqual([{ url: "/api/chats/listed/permissions/x1", body: { decision: "deny", message: "Test it first" } }]);
+  await say(
+    event({ kind: "permission_answer", request: "x1", decision: "deny" }),
+    event({ kind: "permission", request: "x2", tool: "ExitPlanMode", permission: { id: "x2", input: plan } }),
+  );
+  await click(t("plan.approve"));
+  expect(told[1]).toEqual({ url: "/api/chats/listed/permissions/x2", body: { decision: "allow" } });
+  expect(button(t("mode.choose")).textContent).toContain(t("mode.plan"));
+});
+
 test("while Claude answers it can be stopped, and what waits in the queue taken out or sent at once", async () => {
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));

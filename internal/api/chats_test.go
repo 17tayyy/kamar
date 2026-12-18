@@ -813,6 +813,26 @@ func TestTheUserRenamesPinsAndArchivesConversations(t *testing.T) {
 	}
 }
 
+func TestAConversationChangesItsPermissionMode(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	dir := k.chats()
+	c := k.newChat(`{}`)
+	chattest.Eventually(t, "claude to start", func() bool { return chattest.Read(t, dir, "args") != "" })
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"yolo"}`); code != http.StatusBadRequest {
+		t.Errorf("a mode Claude Code does not have = %d %s", code, out)
+	}
+	if code, out := k.do("POST", "/api/chats/"+c.ID+"/mode", `{"mode":"plan"}`); code != http.StatusOK {
+		t.Fatalf("changing to plan = %d %s", code, out)
+	}
+	chattest.Eventually(t, "Claude Code to hear of it", func() bool {
+		return strings.Contains(chattest.Read(t, dir, "stdin"), `"mode":"plan","subtype":"set_permission_mode"`)
+	})
+	if got := k.chatState(c.ID); got.Permission != "plan" {
+		t.Errorf("kept mode = %q", got.Permission)
+	}
+}
+
 func TestAConversationTakesAnotherModelAndEffort(t *testing.T) {
 	k := setup(t)
 	k.pair()

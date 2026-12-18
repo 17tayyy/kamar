@@ -1341,6 +1341,45 @@ func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.chatOrZero(id))
 }
 
+// modeChat changes the permission mode the conversation goes on in: Claude Code hears of it at once when it runs, and
+// starts in it when it starts again.
+func (s *Server) modeChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mode string `json:"mode"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if !slices.Contains(config.PermissionModes, in.Mode) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("%q is no permission mode: say one of %s", in.Mode, strings.Join(config.PermissionModes, ", ")))
+		return
+	}
+	id := r.PathValue("id")
+	defer s.lockChat(id)()
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	if in.Mode == c.Permission {
+		reply(w, http.StatusOK, s.chatOrZero(id))
+		return
+	}
+	if c.Running {
+		if err := s.writeChat(c, agent.ModeLine("kamar-"+randomID()+"-mode", in.Mode)); err != nil {
+			chatFail(w, err)
+			return
+		}
+	}
+	if err := s.Store.SetChatPermission(id, in.Mode); err != nil {
+		chatFail(w, err)
+		return
+	}
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
 // pick keeps that Claude Code is asked, as request, for what the user picked for the running conversation c: nil for
 // what stays. What it has not answered of earlier changes is still to come.
 func (s *Server) pick(id string, c store.ClaudeChat, request string, model, effort *string) {
