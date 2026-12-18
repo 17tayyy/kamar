@@ -73,7 +73,10 @@ const watchClaudeCode = `kamar watch prints a line each time one of them ends, w
 
 // watchChat is how the agent of a conversation of kamar's app hears of its tasks.
 const watchChat = `In this conversation of kamar's app, kamar itself tells you each time one of them ends, waits for the user ` +
-	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. `
+	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. ` +
+	`To show the user something better seen than read, such as a mockup, a chart or a report, publish it as a page ` +
+	`with publish_page: it opens beside this conversation, and what the user comments on it comes back here as a ` +
+	`message, with its version and spot, for you to publish its next version. `
 
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +
