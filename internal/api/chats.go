@@ -905,6 +905,12 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 			"error": fmt.Sprintf("%s cannot give a conversation a worktree like that: update kamar there", m.Name)})
 		return
 	}
+	if m.Device != "" && in.Provider != "" && in.Provider != store.DefaultProvider && !s.deviceTakes(m.Device, "acp") {
+		// A kamar worker from before would start Claude Code in its place.
+		reply(w, http.StatusConflict, map[string]string{"code": "old_worker",
+			"error": fmt.Sprintf("%s cannot talk with %s: update kamar there", m.Name, in.Provider)})
+		return
+	}
 	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80), Effort: effort,
 		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base, Provider: in.Provider})
 	if err != nil {

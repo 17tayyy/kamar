@@ -435,6 +435,27 @@ func TestAWorktreeNeedsAKamarWorkerThatTakesIt(t *testing.T) {
 	}
 }
 
+func TestAConversationWithAnotherAgentNeedsAKamarWorkerThatTalksWithIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	w := k.worker("desk", 2)
+	w.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["say","worktree"]}`)
+	code, out := k.do("POST", "/api/chats", `{"where":"desk","provider":"codex"}`)
+	if code != http.StatusConflict || !strings.Contains(out, `"old_worker"`) || !strings.Contains(out, "codex") {
+		t.Errorf("with an older kamar worker = %d %s", code, out)
+	}
+	w.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["say","worktree","acp"]}`)
+	c := k.newChat(`{"where":"desk","provider":"codex"}`)
+	cmds := w.poll()
+	var spec chat.Spec
+	if len(cmds) != 1 || json.Unmarshal(cmds[0].Data, &spec) != nil || spec.Provider != "codex" {
+		t.Fatalf("the computer got %+v", cmds)
+	}
+	if got := k.chatState(c.ID); got.Provider != "codex" {
+		t.Errorf("the conversation's provider is %q", got.Provider)
+	}
+}
+
 // What the user says while the Claude Code of an archived conversation ends with its worktree is neither refused nor
 // lost: it waits in the queue and goes, in the same session, once that is over.
 func TestWhatTheUserSaysWhileAnArchivedConversationEndsGoesOnceItHas(t *testing.T) {
