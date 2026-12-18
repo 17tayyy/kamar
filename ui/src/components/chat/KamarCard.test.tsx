@@ -59,3 +59,8 @@ test("a view's card says what view it is", () => {
   expect(viewName("pull", "o/r#7")).toBe("Pull request o/r#7");
   expect(viewName("section", "guards")).toBe("Guards");
 });
+
+test("a view's card says the title Claude gave it after what view it is", async () => {
+  const box = await draw(<KamarCard card={{ type: "view", view: "diff", id: "t9", place: "panel", title: "Login" }} />);
+  expect(box.querySelector('[data-card="view"]')?.textContent).toBe("Changes of t9 · LoginOpen");
+});

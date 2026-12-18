@@ -204,7 +204,10 @@ function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view"
     <div className={box} data-card="view">
       <div className="flex items-center gap-2">
         <PanelRight className="size-4 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{viewName(card.view, card.id)}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {viewName(card.view, card.id)}
+          {card.title && <span className="text-muted-foreground"> · {card.title}</span>}
+        </span>
         <Open to={to} />
       </div>
     </div>
