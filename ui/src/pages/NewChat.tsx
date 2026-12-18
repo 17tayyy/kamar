@@ -93,6 +93,7 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
         <h1 className="mb-5 text-center font-semibold text-xl">{t("new.title")}</h1>
         {start && !failed && <p className="pb-2 text-warning-foreground text-xs">{t("new.unknown")}</p>}
         <Composer
+          agent={providers[choice.provider] || undefined}
           commands={commands || []}
           draft={draft}
           history={[]}

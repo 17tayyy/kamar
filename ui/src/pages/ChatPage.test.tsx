@@ -163,8 +163,11 @@ test("a conversation with another agent names it in the box, and has no picker o
   );
   expect(box.querySelector('[data-ask="permission"]')?.textContent).toContain(t("perm.asks", { agent: "Codex", tool: "touch made.txt" }));
   expect(box.querySelector('[data-ask="permission"]')?.getAttribute("aria-label")).toBe(t("perm.title", { agent: "Codex" }));
+  expect(box.querySelector('[role="textbox"]')?.getAttribute("aria-label")).toBe(t("chat.box", { agent: "Codex" }));
+  expect(box.querySelector("article[data-turn]")?.getAttribute("aria-label")).toBe("Codex");
   await say(state({ state: "idle", provider: "claude", model: "opus" }));
   expect(button(t("model.choose"))).toBeDefined();
+  expect(box.querySelector('[role="textbox"]')?.getAttribute("aria-label")).toBe(t("chat.box", { agent: "Claude" }));
 });
 
 test("what a subagent in the background did shows its result after its turn", async () => {
@@ -224,7 +227,7 @@ test("while Claude answers it can be stopped, and what waits in the queue taken 
   await show("listed", list);
   await say(state({ queue: [{ id: 7, text: "And then the docs", at }] }), event({ kind: "user", text: "Go" }));
   expect(box.querySelector('[data-queued="7"]')?.textContent).toContain("And then the docs");
-  await click(t("queue.now"));
+  await click(t("queue.now", { agent: "Claude" }));
   await click(t("queue.remove"));
   await click(t("chat.stop"));
   expect(told.map((x) => x.url)).toEqual(["/api/chats/listed/queue/7/send", "/api/chats/listed/queue/7/remove", "/api/chats/listed/interrupt"]);

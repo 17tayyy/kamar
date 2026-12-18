@@ -178,7 +178,7 @@ function Piece({ item }: { item: Item | Work }) {
   }
 }
 
-function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: boolean }) {
+function Turn({ row, waits, agent }: { row: Extract<Row, { type: "turn" }>; waits: boolean; agent: string }) {
   const last = row.items.at(-1);
   // Something moves while Claude has said nothing yet, or thinks what to do next.
   const idle = row.running && !waits && !(last && "live" in last) && !(last?.type === "tool" && last.open);
@@ -188,7 +188,7 @@ function Turn({ row, waits }: { row: Extract<Row, { type: "turn" }>; waits: bool
     .join("\n\n");
   const facts = [row.seconds ? timeText(row.seconds) : "", row.cost ? costText(row.cost) : "", row.tokens ? t("chat.tokens", { n: tokensText(row.tokens) }) : ""].filter(Boolean);
   return (
-    <article aria-label="Claude" className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
+    <article aria-label={agent} className="group/turn min-w-0" data-turn={row.running ? "running" : row.stop || "cut"}>
       {folded(row.items, row.running).map((i) => (
         <Piece item={i} key={i.key} />
       ))}
@@ -274,13 +274,13 @@ function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }>
   );
 }
 
-// ThreadRow is a message of the user's or a turn of Claude's. A turn that ended is drawn again only when a call it made,
-// as of a subagent in the background, ends after it.
+// ThreadRow is a message of the user's or a turn of the agent's, Claude unless agent names another. A turn that ended is
+// drawn again only when a call it made, as of a subagent in the background, ends after it.
 export const ThreadRow = memo(
-  function ThreadRow({ chat, row, waits }: { chat: string; row: Row; waits: boolean }) {
-    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn row={row} waits={waits} />;
+  function ThreadRow({ chat, row, waits, agent = "Claude" }: { chat: string; row: Row; waits: boolean; agent?: string }) {
+    return row.type === "user" ? <Said chat={chat} row={row} /> : <Turn agent={agent} row={row} waits={waits} />;
   },
-  (a, b) => a.chat === b.chat && a.waits === b.waits && same(a.row, b.row),
+  (a, b) => a.chat === b.chat && a.waits === b.waits && a.agent === b.agent && same(a.row, b.row),
 );
 
 function same(a: Row, b: Row): boolean {

@@ -156,7 +156,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
         <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
           <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
             {thread.rows.map((row, i) => (
-              <ThreadRow chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+              <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
             ))}
             {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
             {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
@@ -188,7 +188,13 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
             </Button>
           </div>
         )}
-        <Queue held={!!chat.queue_held} onNow={(item) => void ask(`queue/${item}/send`)} onRemove={(item) => void ask(`queue/${item}/remove`)} queue={chat.queue || []} />
+        <Queue
+          agent={agent || undefined}
+          held={!!chat.queue_held}
+          onNow={(item) => void ask(`queue/${item}/send`)}
+          onRemove={(item) => void ask(`queue/${item}/remove`)}
+          queue={chat.queue || []}
+        />
         {closed && !chat.lost && (
           <p className="rounded-lg bg-muted px-3 py-2 text-center text-muted-foreground text-xs" data-slot="closed">
             {t("chat.closed")}
@@ -196,6 +202,7 @@ function Conversation({ chat: listed, id }: { chat: Chat; id: string }) {
         )}
         {!closed && !chat.lost && (
           <Composer
+            agent={agent || undefined}
             commands={commands || []}
             draft={chat.id}
             history={history}

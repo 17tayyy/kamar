@@ -6,7 +6,20 @@ import type { Queued } from "~/chat/types";
 import { t } from "~/i18n";
 
 // Queue is what the user said in the middle of a turn, in the order it goes, to take out or to send at once.
-export function Queue({ queue, held, onNow, onRemove }: { queue: Queued[]; held: boolean; onNow: (id: number) => void; onRemove: (id: number) => void }) {
+// agent is the name of the agent sending one now stops.
+export function Queue({
+  queue,
+  held,
+  onNow,
+  onRemove,
+  agent = "Claude",
+}: {
+  queue: Queued[];
+  held: boolean;
+  onNow: (id: number) => void;
+  onRemove: (id: number) => void;
+  agent?: string;
+}) {
   if (!queue.length) return null;
   return (
     <section aria-label={t("queue.title")} className="mx-3 rounded-t-xl border border-b-0 bg-muted px-2 py-1.5" data-slot="queue">
@@ -25,8 +38,8 @@ export function Queue({ queue, held, onNow, onRemove }: { queue: Queued[]; held:
             {q.now ? (
               <span className="shrink-0 px-1.5 text-muted-foreground text-xs">{t("queue.next")}</span>
             ) : (
-              <Hint label={t("queue.now")}>
-                <Button aria-label={t("queue.now")} onClick={() => onNow(q.id)} size="icon-xs" variant="ghost-muted">
+              <Hint label={t("queue.now", { agent })}>
+                <Button aria-label={t("queue.now", { agent })} onClick={() => onNow(q.id)} size="icon-xs" variant="ghost-muted">
                   <SendHorizontal />
                 </Button>
               </Hint>
