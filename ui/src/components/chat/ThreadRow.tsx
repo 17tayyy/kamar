@@ -1,5 +1,6 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import {
+  Bell,
   Brain,
   ChevronRight,
   FilePen,
@@ -23,7 +24,7 @@ import type { ChatFile } from "~/chat/types";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
-import { cardOf } from "~/chat/cards";
+import { cardOf, noticeOf } from "~/chat/cards";
 import { KamarCard } from "./KamarCard";
 import { CopyButton, Markdown } from "./Markdown";
 
@@ -242,7 +243,24 @@ function FileChip({ chat, file }: { chat: string; file: ChatFile }) {
   );
 }
 
+// KamarSaid is what kamar told the conversation of a task it follows, which woke its agent.
+function KamarSaid({ notice }: { notice: NonNullable<ReturnType<typeof noticeOf>> }) {
+  return (
+    <a
+      className="mx-auto flex max-w-full items-center gap-2 rounded-full bg-muted px-3 py-1 text-muted-foreground text-xs hover:text-foreground"
+      data-slot="kamar-notice"
+      data-kind={notice.kind}
+      {...link("/tasks/" + encodeURIComponent(notice.task))}
+    >
+      <Bell className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{notice.text.split("\n")[0]}</span>
+    </a>
+  );
+}
+
 function Said({ chat, row }: { chat: string; row: Extract<Row, { type: "user" }> }) {
+  const notice = noticeOf(row.text);
+  if (notice) return <KamarSaid notice={notice} />;
   const { text, mentions } = splitMentions(row.text);
   return (
     <article aria-label={t("chat.you")} className="group/said flex flex-col items-end gap-1.5" data-slot="said">

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cardOf, kamarTool, viewPath, visualDoc } from "./cards";
+import { cardOf, kamarTool, noticeOf, viewPath, visualDoc } from "./cards";
 
 test("kamarTool names kamar's own tools, by any server name they come with", () => {
   expect(kamarTool("mcp__kamar__get_task")).toBe("get_task");
@@ -38,4 +38,11 @@ test("a visual loads nothing from outside", () => {
     expect(visualDoc(html)).toContain("Content-Security-Policy");
     expect(visualDoc(html)).toContain("default-src 'none'");
   }
+});
+
+test("a notice of kamar's is told apart from what the user wrote", () => {
+  const said =
+    '<kamar-notice task="t1" kind="pull">\nTask t1 of app ended with a pull request: Fix it\nPull request: https://github.com/o/app/pull/7\n</kamar-notice>\nThis is kamar, not the user';
+  expect(noticeOf(said)).toEqual({ task: "t1", kind: "pull", text: "Task t1 of app ended with a pull request: Fix it\nPull request: https://github.com/o/app/pull/7" });
+  expect(noticeOf('please look at <kamar-notice task="t1" kind="pull">')).toBeNull();
 });

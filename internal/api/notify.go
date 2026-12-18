@@ -331,6 +331,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 	s.news.mu.Unlock()
 	for _, h := range fresh {
 		s.tell(ctx, h)
+		s.wakeChats(ctx, h)
 	}
 }
 

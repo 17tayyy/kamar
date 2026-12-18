@@ -95,3 +95,16 @@ export function visualDoc(html: string): string {
   if (/<html[\s>]/i.test(html)) return policy + html;
   return `<!doctype html><html><head>${policy}${base}</head><body>${html}</body></html>`;
 }
+
+// KamarNotice is what kamar told the conversation of a task it follows, in the message that wakes its agent.
+export interface KamarNotice {
+  task: string;
+  kind: string;
+  text: string;
+}
+
+// noticeOf is the notice of kamar's a message of the user's row is, or null when the user wrote it.
+export function noticeOf(text: string): KamarNotice | null {
+  const m = /^<kamar-notice task="([^"]*)" kind="([^"]*)">\n([\s\S]*?)\n<\/kamar-notice>/.exec(text);
+  return m ? { task: m[1], kind: m[2], text: m[3] } : null;
+}
