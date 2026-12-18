@@ -91,7 +91,7 @@ function ChatsOf({ a }: { a: NonNullable<Machine["chats"]> }) {
         {now}
         {a.folder && <span className="ms-1.5 font-mono">{a.folder}</span>}
       </span>
-      <Button render={<a href="/settings/computers" />} size="sm" title={t("soon.today")} variant="outline">
+      <Button render={<a href="/settings/computers" />} size="sm" title={t("web.open")} variant="outline">
         {t(a.signed_in && a.folder ? "acct.change" : "acct.connect")}
         <ArrowUpRight />
       </Button>
@@ -295,7 +295,7 @@ export function Computers({ s }: { s: Settings }) {
         )}
         <Opt k="chat.claude_config">
           <Button render={<a href={"/settings/computers#" + anchor("chat.claude_config")} />} variant="outline">
-            {t("soon.today")}
+            {t("web.open")}
             <ArrowUpRight />
           </Button>
         </Opt>

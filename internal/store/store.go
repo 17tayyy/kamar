@@ -643,6 +643,7 @@ CREATE TABLE task_leftovers (
 	machine TEXT NOT NULL,
 	PRIMARY KEY (task, machine)
 );`, `
+ALTER TABLE chats ADD COLUMN effort TEXT NOT NULL DEFAULT '';`, `
 CREATE TABLE chat_accounts (
 	machine  TEXT PRIMARY KEY,
 	named    INTEGER NOT NULL DEFAULT 0,

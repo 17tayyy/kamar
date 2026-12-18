@@ -19,12 +19,13 @@ import (
 )
 
 // Spec is how a conversation's Claude Code starts on the computer that runs it: in the checkout of Repo, one of
-// kamar's repositories by its source, or the home folder when empty; with Model and Permission, going on in Resume
+// kamar's repositories by its source, or the home folder when empty; with Model, Effort and Permission, going on in Resume
 // when it ran before. Idle is how long it may wait for the user before it stops; GitHub, the token to clone Repo with
 // when this computer has no checkout of it yet.
 type Spec struct {
 	Repo       string        `json:"repo,omitempty"`
 	Model      string        `json:"model,omitempty"`
+	Effort     string        `json:"effort,omitempty"`
 	Permission string        `json:"permission,omitempty"`
 	Resume     string        `json:"resume,omitempty"`
 	Idle       time.Duration `json:"idle,omitempty"`
@@ -162,7 +163,7 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 		r.watch = &turnWatch{w: repo.Worktree{Dir: dir}, base: spec.Base, repo: sourceDir(h.Data, spec.Repo)}
 	}
 	ready := make(chan struct{})
-	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
+	c, err := agent.StartChat(h.Binary, agent.Chat{Dir: dir, Model: spec.Model, Effort: spec.Effort, Permission: spec.Permission, Resume: spec.Resume, Env: h.Env,
 		AddDirs: []string{files}, ConfigDir: config},
 		func(line []byte) {
 			<-ready
@@ -202,6 +203,7 @@ func (h *Host) run(id string, spec Spec, was *running) error {
 		h.say(id, line)
 	}
 	close(ready)
+	_ = c.Write(agent.CommandsLine("kamar-commands"))
 	// The account may have changed since it was asked for.
 	h.Moved("")
 	go h.follow(id, r)

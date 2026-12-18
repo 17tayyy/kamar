@@ -427,7 +427,7 @@ kamar up; restart the ones open now.
 (`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
 pull requests with their briefs, and what reached production. Build kamar with
 it inside with `make` (it needs Node and pnpm for `web/` and `ui/`). The interface that will
-replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar. Open it from:
+replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar and your conversations with Claude. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
@@ -528,7 +528,9 @@ or else on the server, in up to `chat.server_slots` at once (2 by default). It s
 you each permission Claude Code would ask, and its questions (AskUserQuestion) as a choice of
 options, in the chat and in the Inbox, with a notification unless `notify.off` lists `chats`; kamar
 never answers one for you. It stops its Claude Code after `chat.idle` (30m)
-waiting for you, to go on in the same session with your next message. If the computer it runs
+waiting for you, to go on in the same session with your next message. You choose its `model` and
+`effort` when it starts, and change them later (`POST /api/chats/{id}/model`), from Claude's next
+answer on, with an empty one for Claude Code's own; the conversation keeps those Claude Code says it goes on with; `GET /api/chats/commands` lists the commands and skills it takes with a slash, where the conversation `chat` runs or where a new one on `repo` would. If the computer it runs
 on goes off in the middle, the conversation goes on on the server from a summary of it. On the
 server, the agents and conversations run with `oom_score_adj: 500`, so that when memory runs
 out the kernel kills them before kamar serve, and so do they on your computers. With `memory: 4G`

@@ -21,6 +21,7 @@ import (
 type Chat struct {
 	Dir        string
 	Model      string
+	Effort     string
 	Permission string
 	Resume     string
 	Env        []string
@@ -41,6 +42,9 @@ func (c Chat) Args() []string {
 		"--setting-sources", "user,project,local"}
 	if c.Model != "" {
 		a = append(a, "--model", c.Model)
+	}
+	if c.Effort != "" {
+		a = append(a, "--effort", c.Effort)
 	}
 	if c.Resume != "" {
 		a = append(a, "--resume", c.Resume)
@@ -181,6 +185,52 @@ func UserLine(text string) []byte {
 // InterruptLine asks Claude Code to stop the turn it is in, as id.
 func InterruptLine(id string) []byte {
 	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "interrupt"}})
+	return line
+}
+
+// CommandsLine asks Claude Code, as id, for the commands and skills the user can call with a slash. It takes it once, and
+// before any message.
+func CommandsLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": map[string]string{"subtype": "initialize"}})
+	return line
+}
+
+// What ModelLines and SettingsLine ask, after their id: Claude Code answers each with the id it came with.
+const (
+	ModelRequest    = "-model"
+	EffortRequest   = "-effort"
+	SettingsRequest = "-settings"
+)
+
+// ModelLines have Claude Code go on with a model and an effort, from its next answer on, as id. An empty one is its own,
+// and nil stays.
+func ModelLines(id string, model, effort *string) [][]byte {
+	var out [][]byte
+	add := func(id string, request map[string]any) {
+		line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
+		out = append(out, line)
+	}
+	if model != nil {
+		name := *model
+		if name == "" {
+			name = "default"
+		}
+		add(id+ModelRequest, map[string]any{"subtype": "set_model", "model": name})
+	}
+	if effort != nil {
+		var level any
+		if *effort != "" {
+			level = *effort
+		}
+		add(id+EffortRequest, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+	}
+	return out
+}
+
+// SettingsLine asks Claude Code, as id, which model and effort it goes on with: it answers well also to an effort it does
+// not take. It does several requests at once, so this one goes once it answered those of ModelLines.
+func SettingsLine(id string) []byte {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": id + SettingsRequest, "request": map[string]string{"subtype": "get_settings"}})
 	return line
 }
 

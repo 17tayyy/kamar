@@ -118,6 +118,8 @@ type drafts struct {
 	tools map[string][]openTool
 	// readers read each running conversation's lines, which need some of those before them.
 	readers map[string]*chat.Reader
+	// picked is the model and the effort the user picked for a running conversation, until its Claude Code answers.
+	picked map[string]*picked
 }
 
 // readChatLine reads a line of a conversation's Claude Code with the reader of that conversation.
@@ -140,11 +142,12 @@ func (s *Server) readChatLine(id string, line []byte) chat.Read {
 	return rd.Line(line)
 }
 
-// subagentsCut takes that a conversation's Claude Code is gone, and with it the subagents it had in the background, which
-// its thread then says ended with an error.
+// subagentsCut takes that a conversation's Claude Code is gone, and with it what it had not answered of the changes of model
+// and the subagents it had in the background, which its thread then says ended with an error.
 func (s *Server) subagentsCut(id string) {
 	s.drafts.mu.Lock()
 	delete(s.drafts.readers, id)
+	delete(s.drafts.picked, id)
 	s.drafts.mu.Unlock()
 	left, err := s.Store.LeftSubagents(id)
 	if err != nil {
@@ -182,6 +185,10 @@ func (d draft) movedTo(seq int64) draft {
 	return draft{After: seq, Parts: parts}
 }
 
+// aside says an event says nothing of the turn it comes in the middle of, which goes on as it was: Claude Code answers a
+// change of model while it writes.
+func aside(e chat.Event) bool { return e.Kind == chat.Notice && e.Code == chat.NoticeModelKept }
+
 // addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
 // first, as Claude Code sends no whole block of what it was writing when it stops: what it changed and its cost come before
 // its end.
@@ -191,7 +198,7 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 	}
 	s.drafts.mu.Lock()
 	defer s.drafts.mu.Unlock()
-	if d := s.drafts.of[id]; d != nil && slices.Contains([]string{chat.Notice, chat.FilesChanged, chat.Cost, chat.TurnEnd}, e.Kind) {
+	if d := s.drafts.of[id]; d != nil && !aside(e) && slices.Contains([]string{chat.Notice, chat.FilesChanged, chat.Cost, chat.TurnEnd}, e.Kind) {
 		for _, p := range d.Parts {
 			if strings.TrimSpace(p.Text) != "" {
 				s.keepChatEvent(id, chat.Event{Kind: p.Block, Text: p.Text, At: e.At})
@@ -201,8 +208,8 @@ func (s *Server) addChatEvent(id string, e chat.Event) {
 	s.keepChatEvent(id, e)
 }
 
-// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu. A subagent's does not
-// end what Claude was writing: the draft goes on after it, and is shown again.
+// keepChatEvent keeps an event, shows it and starts the draft after it; the caller holds s.drafts.mu. A subagent's, or one
+// aside, does not end what Claude was writing: the draft goes on after it, and is shown again.
 func (s *Server) keepChatEvent(id string, e chat.Event) {
 	changes := e.Changes
 	if changes != nil {
@@ -224,7 +231,7 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 	}
 	s.usingTool(id, e)
 	next := draft{After: seq}
-	if d := s.drafts.of[id]; d != nil && (e.Parent != "" || e.Kind == chat.SubagentEnd) {
+	if d := s.drafts.of[id]; d != nil && (e.Parent != "" || e.Kind == chat.SubagentEnd || aside(e)) {
 		next = d.movedTo(seq)
 	}
 	if e.Kind == chat.TurnEnd {
@@ -244,6 +251,9 @@ func (s *Server) keepChatEvent(id string, e chat.Event) {
 // usingTool follows the tool a conversation's Claude Code uses now, and tells the apps when it changes, as chat: not as
 // changed, which would have every app load its lists again on each call; the caller holds s.drafts.mu.
 func (s *Server) usingTool(id string, e chat.Event) {
+	if aside(e) {
+		return
+	}
 	was := s.toolNow(id)
 	open := s.drafts.tools[id]
 	switch e.Kind {
@@ -367,6 +377,12 @@ func (s *Server) chatLine(id string, line []byte) {
 		if c, err := s.Store.GetChat(id); err == nil && (c.Session != r.SessionID || (r.Model != "" && c.Model != r.Model)) {
 			_ = s.Store.SetChatSession(id, r.SessionID, r.Model)
 		}
+	}
+	if len(r.Commands) > 0 {
+		s.keepCommands(id, r.Commands)
+	}
+	if r.Answer != nil {
+		s.tookModel(id, *r.Answer)
 	}
 	if r.Title != "" {
 		_ = s.Store.SetChatTitle(id, clip(r.Title, 120), true)
@@ -564,7 +580,7 @@ func (s *Server) startChat(ctx context.Context, c store.ClaudeChat) error {
 	if c.Running {
 		return nil
 	}
-	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
+	spec := chat.Spec{Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Resume: c.Session, Idle: s.chatConfig().Quiet(),
 		Worktree: c.Worktree, Base: c.Base}
 	if c.Machine == "" {
 		if err := s.serverRoom(); err != nil {
@@ -781,7 +797,7 @@ func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
 	for i, c := range cs {
 		ids[i] = c.ID
 	}
-	ends, err := s.Store.LastChatEnds(ids, chat.TurnEnd, chat.Notice)
+	ends, err := s.Store.LastChatEnds(ids, chat.NoticeModelKept, chat.TurnEnd, chat.Notice)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
@@ -837,6 +853,7 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		Where      string            `json:"where"`
 		Repo       string            `json:"repo"`
 		Model      string            `json:"model"`
+		Effort     string            `json:"effort"`
 		Permission string            `json:"permission"`
 		Text       string            `json:"text"`
 		Files      []chat.Attachment `json:"files"`
@@ -882,6 +899,11 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is no permission mode: say one of %s", mode, strings.Join(config.PermissionModes, ", ")))
 		return
 	}
+	effort, err := chatEffort(in.Effort)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
 	m, err := s.placeChat(in.Where)
 	if err != nil {
 		var room errNoRoom
@@ -898,7 +920,7 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 			"error": fmt.Sprintf("%s cannot give a conversation a worktree like that: update kamar there", m.Name)})
 		return
 	}
-	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80),
+	c, err := s.Store.AddChat(store.ClaudeChat{Machine: m.Name, Device: m.Device, Repo: source, Model: clip(strings.TrimSpace(in.Model), 80), Effort: effort,
 		Permission: mode, Worktree: source != "" && (in.Worktree || !folder), Base: base})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -1208,6 +1230,256 @@ func (s *Server) renameChat(w http.ResponseWriter, r *http.Request) {
 	s.changeChat(w, r.PathValue("id"), func(id string) error { return s.Store.RenameChat(id, title) })
 }
 
+// chatEffort is an effort the user picked, one Claude Code takes, or none for its own.
+func chatEffort(effort string) (string, error) {
+	effort = strings.TrimSpace(effort)
+	if effort != "" && !slices.Contains(config.Efforts, effort) {
+		return "", fmt.Errorf("%q is no effort: say one of %s", effort, strings.Join(config.Efforts, ", "))
+	}
+	return effort, nil
+}
+
+// picked is the model and the effort the user had a running conversation go on with, in one change or several, until its
+// Claude Code says which ones it goes on with.
+type picked struct {
+	model, effort string
+	// modelKept and effortKept are the last ones Claude Code is known to have, which stay when it refuses others.
+	modelKept, effortKept string
+	// asked is what each request Claude Code has not answered yet asks for, by its id, and settings the id of the one
+	// that asks which model and effort it goes on with, once it answered them all.
+	asked    map[string]string
+	settings string
+}
+
+// modelChat has a conversation go on with another model or effort: one that is not given stays, and an empty one is
+// Claude Code's own. Its Claude Code takes them from its next answer on when it runs, and else as it starts for the next
+// message.
+func (s *Server) modelChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Model  *string `json:"model"`
+		Effort *string `json:"effort"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	id := r.PathValue("id")
+	defer s.lockChat(id)()
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		chatFail(w, err)
+		return
+	}
+	model, effort := c.Model, c.Effort
+	// Claude Code hears only of what changes.
+	var newModel, newEffort *string
+	if in.Model != nil {
+		if model = clip(strings.TrimSpace(*in.Model), 80); model != c.Model {
+			newModel = &model
+		}
+	}
+	if in.Effort != nil {
+		if effort, err = chatEffort(*in.Effort); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if effort != c.Effort {
+			newEffort = &effort
+		}
+	}
+	if newModel == nil && newEffort == nil {
+		reply(w, http.StatusOK, s.chatOrZero(id))
+		return
+	}
+	// It is kept before Claude Code is asked, whose answer corrects it.
+	if err := s.Store.SetChatModel(id, model, effort); err != nil {
+		chatFail(w, err)
+		return
+	}
+	if c.Running {
+		request := "kamar-" + randomID()
+		s.pick(id, c, request, newModel, newEffort)
+		for _, line := range agent.ModelLines(request, newModel, newEffort) {
+			if err := s.writeChat(c, line); err != nil {
+				s.unpick(id)
+				_ = s.Store.SetChatModel(id, c.Model, c.Effort)
+				chatFail(w, err)
+				return
+			}
+		}
+	}
+	s.chatChanged(id)
+	reply(w, http.StatusOK, s.chatOrZero(id))
+}
+
+// pick keeps that Claude Code is asked, as request, for what the user picked for the running conversation c: nil for
+// what stays. What it has not answered of earlier changes is still to come.
+func (s *Server) pick(id string, c store.ClaudeChat, request string, model, effort *string) {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	p := s.drafts.picked[id]
+	if p == nil {
+		p = &picked{model: c.Model, effort: c.Effort, modelKept: c.Model, effortKept: c.Effort, asked: map[string]string{}}
+		if s.drafts.picked == nil {
+			s.drafts.picked = map[string]*picked{}
+		}
+		s.drafts.picked[id] = p
+	}
+	// What it was asked to say before this change no longer holds.
+	p.settings = ""
+	if model != nil {
+		p.model, p.asked[request+agent.ModelRequest] = *model, *model
+	}
+	if effort != nil {
+		p.effort, p.asked[request+agent.EffortRequest] = *effort, *effort
+	}
+}
+
+// unpick forgets what the user picked for a conversation.
+func (s *Server) unpick(id string) {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	delete(s.drafts.picked, id)
+}
+
+// tookModel keeps the model and the effort a conversation's Claude Code says it goes on with after the user picked
+// others, and has the conversation say which of them it did not take.
+func (s *Server) tookModel(id string, a chat.Answer) {
+	s.drafts.mu.Lock()
+	p := s.drafts.picked[id]
+	if p == nil {
+		s.drafts.mu.Unlock()
+		return
+	}
+	why, next := a.Refused, ""
+	if value, ok := p.asked[a.Request]; ok {
+		delete(p.asked, a.Request)
+		// One refused after the user picked another leaves that one.
+		now, kept := &p.model, &p.modelKept
+		if strings.HasSuffix(a.Request, agent.EffortRequest) {
+			now, kept = &p.effort, &p.effortKept
+		}
+		if a.Refused == "" {
+			*kept = value
+		} else if *now == value {
+			*now = *kept
+		}
+		if len(p.asked) == 0 {
+			next = "kamar-" + randomID()
+			p.settings = next + agent.SettingsRequest
+		}
+	} else if a.Request != "" && a.Request == p.settings {
+		delete(s.drafts.picked, id)
+		if a.Refused != "" {
+			// One that cannot say it goes on with what it was asked for.
+			s.drafts.mu.Unlock()
+			return
+		}
+		if a.Model != "" {
+			p.model = a.Model
+		}
+		if p.effort != "" && a.Effort != p.effort {
+			goesOn := a.Effort
+			if goesOn == "" {
+				goesOn = "its own"
+			}
+			why = fmt.Sprintf("Claude Code goes on with the effort %s, not %s", goesOn, p.effort)
+			p.effort = a.Effort
+		}
+	} else {
+		s.drafts.mu.Unlock()
+		return
+	}
+	err := s.Store.SetChatModel(id, p.model, p.effort)
+	s.drafts.mu.Unlock()
+	if err != nil {
+		log.Printf("conversation %s: keeping its model: %v", id, err)
+		return
+	}
+	if why != "" {
+		s.addChatEvent(id, chat.Event{Kind: chat.Notice, Code: chat.NoticeModelKept, Text: why})
+	}
+	s.chatChanged(id)
+	if next != "" {
+		if c, err := s.Store.GetChat(id); err == nil {
+			_ = s.writeChat(c, agent.SettingsLine(next))
+		}
+	}
+}
+
+// commandsFlag names the flag with the commands Claude Code last said it takes on a computer, none for kamar's server, in
+// a repository: each computer has skills of its own.
+func commandsFlag(machine, repo string) string { return "chat-commands:" + machine + ":" + repo }
+
+// keepCommands keeps what the user can call with a slash where the conversation id runs, for the apps to offer it also
+// before a conversation starts there.
+func (s *Server) keepCommands(id string, commands []chat.Command) {
+	c, err := s.Store.GetChat(id)
+	if err != nil {
+		return
+	}
+	data, err := json.Marshal(commands)
+	if err != nil {
+		return
+	}
+	name := commandsFlag(c.Machine, c.Repo)
+	if was, _, err := s.Store.Flag(name); err == nil && was == string(data) {
+		return
+	}
+	if err := s.Store.SetFlag(name, string(data)); err != nil {
+		log.Printf("conversation %s: keeping its commands: %v", id, err)
+	}
+}
+
+// chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or
+// else where a new one on the repository repo names would: those of no repository while it has said none in that one, and
+// none rather than another computer's, whose skills it may not have.
+func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
+	var source string
+	var machines []string
+	if id := r.URL.Query().Get("chat"); id != "" {
+		c, err := s.Store.GetChat(id)
+		if err != nil {
+			chatFail(w, err)
+			return
+		}
+		source, machines = c.Repo, []string{c.Machine}
+	} else {
+		var err error
+		if source, err = s.chatRepo(r.URL.Query().Get("repo")); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		machines = s.chatPlaces()
+	}
+	for _, repo := range []string{source, ""} {
+		for _, machine := range machines {
+			if said, _, err := s.Store.Flag(commandsFlag(machine, repo)); err == nil && said != "" {
+				reply(w, http.StatusOK, json.RawMessage(said))
+				return
+			}
+		}
+	}
+	reply(w, http.StatusOK, []chat.Command{})
+}
+
+// chatPlaces are the names of the computers a new conversation may start on, none for kamar's server: the one it would
+// go to now, or any of them while none has room for it.
+func (s *Server) chatPlaces() []string {
+	if m, err := s.placeChat(""); err == nil {
+		return []string{m.Name}
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		log.Printf("reading the computers: %v", err)
+	}
+	var names []string
+	for _, m := range ms {
+		names = append(names, m.Name)
+	}
+	return append(names, "")
+}
+
 // pinChat keeps a conversation above the others in the list, or lets it go back among them.
 func (s *Server) pinChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -1285,7 +1557,7 @@ func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	n, err := s.Store.AddChat(store.ClaudeChat{Title: c.Title, Repo: c.Repo, Model: c.Model, Permission: c.Permission, Follows: c.ID,
+	n, err := s.Store.AddChat(store.ClaudeChat{Title: c.Title, Repo: c.Repo, Model: c.Model, Effort: c.Effort, Permission: c.Permission, Follows: c.ID,
 		Provider: c.Provider, Worktree: c.Worktree, Base: c.Base})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)

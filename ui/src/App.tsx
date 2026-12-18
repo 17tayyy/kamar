@@ -1,7 +1,8 @@
-import { PanelLeft, PlugZap, SquarePen, WifiOff } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { PanelLeft, PlugZap, WifiOff } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
+import { StartsFailed } from "./components/Starts";
 import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -11,9 +12,10 @@ import { setPaused } from "./components/work/Queue";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
+import { isStart } from "./chat/starts";
 import { api, ApiError, often, startLive, useConnected, useEvents, useLive } from "./data/api";
 import type { Loaded } from "./data/live";
-import type { Chat } from "./data/types";
+import type { Chat, Repo } from "./data/types";
 import type { Status } from "./data/work";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
@@ -21,7 +23,6 @@ import { useEscape } from "~/lib/escape";
 import { startDesktop, startTray, trayAsked } from "./lib/desktop";
 import { useShortcuts } from "./lib/keyboard";
 import { cn } from "./lib/utils";
-import { ChatPage } from "./pages/ChatPage";
 import { GuardsPage } from "./pages/GuardsPage";
 import { NowPage } from "./pages/NowPage";
 import { PairPage } from "./pages/PairPage";
@@ -33,14 +34,17 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { TaskPage } from "./pages/TaskPage";
 import { TasksPage } from "./pages/TasksPage";
 import { Message, NotFound } from "./pages/Message";
-import { Soon } from "./pages/Soon";
 import { notice, startNotices, type Notice } from "./notifications";
 import { moved, navigate, useAddress, usePath } from "./router";
 import { takeAgentEvent, type AgentEvent } from "./work/agents";
 import { reviewPath } from "./work/review";
 import { sections } from "./sections";
 
-function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
+// The editor and the markdown of a conversation come apart from the rest of the app.
+const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })));
+const NewChat = lazy(() => import("./pages/NewChat").then((m) => ({ default: m.NewChat })));
+
+function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; repos: Repo[] }) {
   const task = /^\/tasks\/([^/]+)$/.exec(path)?.[1];
   if (task) return <TaskPage id={task} key={task} />;
   const pull = /^\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path);
@@ -51,10 +55,11 @@ function Page({ path, chats }: { path: string; chats: Loaded<Chat[]> }) {
   if (path === "/tasks") return <TasksPage />;
   if (path === "/schedules") return <SchedulesPage />;
   if (path === "/guards") return <GuardsPage />;
-  if (path === "/chat") return <Soon icon={SquarePen} text={t("soon.newChat")} title={t("nav.newChat")} today="/chat" />;
+  if (path === "/chat") return <NewChat repos={repos} />;
   const settings = /^\/settings(?:\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?)?$/.exec(path);
   if (settings) return <SettingsPage page={settings[1]} repo={settings[2] && decodeURIComponent(settings[2])} tab={settings[3]} />;
   const chat = /^\/chat\/([^/]+)$/.exec(path)?.[1];
+  if (chat && isStart(chat)) return <NewChat id={chat} key={chat} repos={repos} />;
   return chat ? <ChatPage chats={chats} id={chat} /> : <NotFound />;
 }
 
@@ -122,7 +127,10 @@ function Shell() {
             {t("live.off")}
           </p>
         )}
-        <Page chats={sidebar.chats} path={path} />
+        <StartsFailed path={path} />
+        <Suspense>
+          <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
+        </Suspense>
       </main>
       <NewTask repos={sidebar.repos.map((r) => r.repo)} />
       <StopTask />

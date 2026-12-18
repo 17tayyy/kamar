@@ -9,6 +9,7 @@ import { sections } from "~/sections";
 import { ChatList } from "./ChatList";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { SidebarFoot } from "./SidebarFoot";
+import { Starts } from "./Starts";
 import { Kbd } from "./ui/kbd";
 import { ScrollArea } from "./ui/scroll-area";
 import { sidebarRow } from "./ui/sidebar";
@@ -77,6 +78,7 @@ export function AppSidebar({ sidebar, path, onSearch, onFollow, className }: { s
           })}
         </div>
         <div className="px-2">
+          <Starts path={path} />
           <ChatList chats={sidebar.chats} path={path} project={sidebar.project} repos={sidebar.repos} />
         </div>
       </ScrollArea>
