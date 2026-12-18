@@ -2,8 +2,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { Chat } from "~/data/types";
-import { chatsViewKey, store } from "~/lib/stored";
+import { besideKey, chatsSeenKey, chatsSinceKey, chatsViewKey, store, stored } from "~/lib/stored";
 import { ChatList } from "./ChatList";
+import { ContextMenuHost } from "./work/ContextMenu";
 
 const repos = [{ repo: "acme/api", project: "shop" }, { repo: "me/blog" }];
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -61,4 +62,40 @@ test("the view by project is remembered, and a folded project stays folded", () 
 test("with a project chosen, only its chats are listed", () => {
   show("shop");
   expect(rows()).toEqual(["pin", "run"]);
+});
+
+const unread = () => [...box.querySelectorAll<HTMLElement>("[data-unread]")].map((r) => r.dataset.chat);
+const menu = (id: string) => {
+  act(() => {
+    box.querySelector(`[data-chat="${id}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 }));
+  });
+  return [...box.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+};
+const pick = (id: string, label: string) => {
+  const item = menu(id).find((i) => i.textContent?.includes(label));
+  act(() => item!.click());
+};
+
+test("a chat that ended a turn since the user saw it shows unread, and the user marks it by hand", () => {
+  store(chatsSinceKey, at(60));
+  act(() =>
+    root.render(
+      <>
+        <ChatList chats={{ data: chats }} path="/chat/wait" project="" repos={repos} />
+        <ContextMenuHost />
+      </>,
+    ),
+  );
+  // The one open counts as seen, the one answering is not done, and the pinned one changed before.
+  expect(unread()).toEqual([]);
+  expect(JSON.parse(stored(chatsSeenKey)).wait).toBe(chats[1].updated);
+
+  pick("pin", "Mark as unread");
+  expect(unread()).toEqual(["pin"]);
+  pick("pin", "Mark as read");
+  expect(unread()).toEqual([]);
+
+  expect(menu("run").map((i) => i.textContent?.trim())).toEqual(["Open", "Open beside", "Mark as unread", "Pin", "Fork", "Export as Markdown", "Archive"]);
+  pick("run", "Open beside");
+  expect(stored(besideKey)).toBe("run");
 });
