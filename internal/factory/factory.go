@@ -113,8 +113,9 @@ type Task struct {
 	planWait *planHook
 	// public says the task's repository is for anyone to read, as Report.Public does.
 	public bool
-	// mcp is the --mcp-config of the task's agent, written for this run of the task.
-	mcp string
+	// mcp is the --mcp-config of the task's agent, written for this run of the task, and kamarMCP says it has kamar's.
+	mcp      string
+	kamarMCP bool
 }
 
 // Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
@@ -169,6 +170,8 @@ type Factory struct {
 	// OnEvidence, when set, gets the folder of a round's evidence once its trial ends and kamar kept in it only what
 	// may be evidence, as a worker does to send it to kamar's server, and says what of it was not kept there and why.
 	OnEvidence func(id string, round int, dir string) []string
+	// Pages, when set, are the pages a task's agent published in kamar, for its pull request to link them.
+	Pages func(id string) []PageLink
 	// Kamar, when set, is the kamar binary the hook of a task's agent runs to tell it the notes of the task's brain on
 	// the files it reads or changes.
 	Kamar string
@@ -516,7 +519,7 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}
 	if t.mcp != "" {
-		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(implementTools, mcpAllowed(t.MCP))
+		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(implementTools, mcpAllowed(t.MCP, t.kamarMCP))
 	}
 	return s
 }
@@ -564,7 +567,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if path, err := f.writeMCP(r.ID, t); err != nil {
 		return r, fmt.Errorf("writing the config of its MCP servers: %w", err)
 	} else if path != "" {
-		t.mcp = path
+		t.mcp, t.kamarMCP = path, f.Kamar != ""
 		defer os.Remove(path)
 	}
 	t = t.back()
@@ -859,6 +862,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case n+extra == 1:
 			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
 			prompt += f.searchNote(t.hook)
+			if t.kamarMCP {
+				prompt += pagesNote
+			}
 			if t.Notes != "" {
 				r.received(t.NotePaths, nil)
 			}
