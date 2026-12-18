@@ -71,6 +71,10 @@ const watchClaudeCode = `kamar watch prints a line each time one of them ends, w
 	`already: with the longest timeout Monitor allows, and again whenever it times out; their result says so when the ` +
 	`session has none. `
 
+// watchChat is how the agent of a conversation of kamar's app hears of its tasks.
+const watchChat = `In this conversation of kamar's app, kamar itself tells you each time one of them ends, waits for the user ` +
+	`or stops, in a message of its own, and the user's phone too: never start kamar watch or Monitor for them. `
+
 // watchOthers is how a session of any other agent hears of its tasks.
 const watchOthers = `kamar tells the user itself each time one of them ends, waits for them or stops, through the ` +
 	`notifications they set up in kamar, such as its app, a webhook or their computer's notifications; when the user ` +
@@ -132,6 +136,8 @@ type Server struct {
 	// Session is the agent's session this server answers, when it serves only one; WithSession names it for each
 	// request instead. Serve knows a session that names none by one of its connection's own.
 	Session string
+	// InChat says the agent talks with the user in a conversation of kamar's app, which kamar tells of its tasks.
+	InChat bool
 	// Watching, when set, says whether a session has a kamar watch running, for the tools that hand it a task to
 	// remind it to start one when it has none.
 	Watching func(session string) bool
@@ -258,7 +264,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 		switch msg.Method {
 		case "server/discover":
 			result = map[string]any{"supportedVersions": slices.Concat(modernVersions, legacyVersions),
-				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": instructionsFor(clientName(p))}
+				"capabilities": map[string]any{"tools": map[string]any{}}, "instructions": s.instructionsFor(clientName(p))}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
@@ -281,7 +287,7 @@ func (s *Server) handle(ctx context.Context, line []byte) (response, bool) {
 			version = p.Version
 		}
 		r.Result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": s.info(), "instructions": instructionsFor(clientName(p))}
+			"serverInfo": s.info(), "instructions": s.instructionsFor(clientName(p))}
 	case "ping":
 		r.Result = map[string]any{}
 	case "tools/list":
@@ -300,6 +306,13 @@ func (s *Server) info() map[string]string {
 
 // instructionsFor are the instructions for a client by the name its clientInfo gives: only Claude Code has Monitor
 // to run kamar watch with.
+func (s *Server) instructionsFor(client string) string {
+	if s.InChat {
+		return instructionsHead + watchChat + instructionsTail
+	}
+	return instructionsFor(client)
+}
+
 func instructionsFor(client string) string {
 	if client == ClaudeCode {
 		return instructionsHead + watchClaudeCode + instructionsTail
@@ -467,6 +480,9 @@ func (s *Server) call(ctx context.Context, p params) map[string]any {
 		return result
 	}
 	session := s.named(ctx)
+	if s.InChat || s.chat(ctx) != "" {
+		return result
+	}
 	return withReminder(p.Name, result, func() bool { return session == "" || s.Watching(session) })
 }
 

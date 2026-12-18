@@ -22,10 +22,11 @@ var noticeWhat = map[string]string{
 // noticeAsk is what the conversation's agent does with a notice: propose the next step, doing alone only what needs no
 // OK from the user.
 const noticeAsk = `This is kamar, not the user: a task this conversation follows moved. Look at what happened with get_task, ` +
-	`and get_pull when it has a pull request, and show it with them. Then tell the user the next step in a line or two. ` +
-	`Do on your own only what needs no OK from the user: read, sum up, start what is set to start on its own. Merging, ` +
-	`deploying, answering the task or a pull request's decision for the user always waits for them: offer those steps with ` +
-	`AskUserQuestion, the one you recommend first, so that picking one has you do it.`
+	`and get_pull when it has a pull request, and show it with them. Then tell the user the next step in a line or two, ` +
+	`and end the turn by asking with AskUserQuestion which next step to take, as its options, the one you recommend first, ` +
+	`so that the user picks one with a click and you do it. Do on your own only what needs no OK from the user: read, ` +
+	`sum up, start what is set to start on its own. Merging, deploying, answering the task or a pull request's decision ` +
+	`for the user always waits for their pick.`
 
 // chatNotice is the message a conversation gets when a task it follows ends, waits or stops.
 func chatNotice(h happening) string {

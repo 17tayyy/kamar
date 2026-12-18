@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"github.com/17tayyy/kamar/internal/agent"
 	"io"
 	"net/http"
 	"os"
@@ -41,6 +42,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
   claude mcp add --scope user kamar -- kamar mcp`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			inChat := os.Getenv(agent.InChat) != ""
 			if !local {
 				if wc, err := loadWorker(); err == nil {
 					c := wc.client()
@@ -54,7 +56,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 							client.Store(name)
 						}
 						answer, err := c.MCP(ctx, line)
-						if err != nil || session == "" || client.Load() != "" && client.Load() != mcp.ClaudeCode {
+						if err != nil || session == "" || inChat || client.Load() != "" && client.Load() != mcp.ClaudeCode {
 							return answer, err
 						}
 						return mcp.RemindWatch(line, answer, func() bool { return watchRunning(session, time.Now()) }), nil
@@ -75,7 +77,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			if err != nil {
 				return err
 			}
-			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"),
+			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), InChat: inChat,
 				Watching: func(session string) bool { return watchRunning(session, time.Now()) },
 				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },

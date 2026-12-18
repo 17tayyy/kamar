@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -26,5 +27,16 @@ func TestShow(t *testing.T) {
 		if _, err := show(context.Background(), nil, json.RawMessage(args)); err == nil {
 			t.Errorf("show(%s) took it", args)
 		}
+	}
+}
+
+func TestAConversationOfTheAppIsNotToldToWatch(t *testing.T) {
+	s := &Server{InChat: true}
+	got := s.instructionsFor(ClaudeCode)
+	if !strings.Contains(got, "never start kamar watch") || strings.Contains(got, "start kamar watch with the Monitor tool") {
+		t.Errorf("a conversation of the app is told:\n%s", got)
+	}
+	if got := (&Server{}).instructionsFor(ClaudeCode); !strings.Contains(got, "start kamar watch with the Monitor tool") {
+		t.Errorf("a session of Claude Code is no longer told to watch:\n%s", got)
 	}
 }
