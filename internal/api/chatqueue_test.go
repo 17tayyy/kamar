@@ -468,6 +468,18 @@ func TestAConversationWithAnotherAgentNeedsAKamarWorkerThatTalksWithIt(t *testin
 	if code, _ := k.do("GET", "/api/chats/models?provider=claude", ""); code != http.StatusBadRequest {
 		t.Errorf("the models of Claude Code through the agents' = %d", code)
 	}
+	// Claude Code's commands and skills are not Codex's.
+	if err := k.s.Store.SetFlag(commandsFlag("desk", ""), `[{"name":"compact"}]`); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/chats/commands?chat=" + c.ID, "/api/chats/commands?provider=codex"} {
+		if code, out := k.do("GET", path, ""); code != http.StatusOK || strings.TrimSpace(out) != "[]" {
+			t.Errorf("%s = %d %s", path, code, out)
+		}
+	}
+	if code, out := k.do("GET", "/api/chats/commands?provider=claude", ""); code != http.StatusOK || !strings.Contains(out, "compact") {
+		t.Errorf("Claude Code's commands = %d %s", code, out)
+	}
 }
 
 // What the user says while the Claude Code of an archived conversation ends with its worktree is neither refused nor

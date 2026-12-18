@@ -1484,7 +1484,8 @@ func (s *Server) chatModels(w http.ResponseWriter, r *http.Request) {
 
 // chatCommands are the commands and skills Claude Code takes, as it last said, where the conversation chat names runs, or
 // else where a new one on the repository repo names would: those of no repository while it has said none in that one, and
-// none rather than another computer's, whose skills it may not have.
+// none rather than another computer's, whose skills it may not have. A conversation with another agent, or a new one
+// with the provider named, has none of them.
 func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 	var source string
 	var machines []string
@@ -1494,7 +1495,14 @@ func (s *Server) chatCommands(w http.ResponseWriter, r *http.Request) {
 			chatFail(w, err)
 			return
 		}
+		if c.Provider != "" && c.Provider != store.DefaultProvider {
+			reply(w, http.StatusOK, []chat.Command{})
+			return
+		}
 		source, machines = c.Repo, []string{c.Machine}
+	} else if p := r.URL.Query().Get("provider"); p != "" && p != store.DefaultProvider {
+		reply(w, http.StatusOK, []chat.Command{})
+		return
 	} else {
 		var err error
 		if source, err = s.chatRepo(r.URL.Query().Get("repo")); err != nil {

@@ -51,7 +51,10 @@ export function NewChat({ repos, id }: { repos: Repo[]; id?: string }) {
   useEffect(() => {
     if (failed && !seen) change(draft, { seen: true });
   }, [draft, failed, seen]);
-  const { data: commands } = useLive<Command[]>("/chats/commands?repo=" + encodeURIComponent(choice.repo), seldom);
+  const { data: commands } = useLive<Command[]>(
+    "/chats/commands?repo=" + encodeURIComponent(choice.repo) + (choice.provider ? "&provider=" + encodeURIComponent(choice.provider) : ""),
+    seldom,
+  );
   const always = !!choice.repo && !isFolder(choice.repo);
   const worktree = !!choice.repo && (always || choice.worktree);
 
