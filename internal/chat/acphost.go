@@ -37,6 +37,9 @@ func kamarEnv() []acp.EnvVariable {
 	return nil
 }
 
+// acpGrace is how long an agent has to end once its input closes, and then once it is asked to stop, before it is killed.
+var acpGrace = 10 * time.Second
+
 // eventLine is a line of kamar's own that carries an event read from a provider other than Claude Code.
 const eventLine = "kamar_event"
 
@@ -91,7 +94,7 @@ func startACP(spec acpSpec, say func([]byte)) (*acpChat, error) {
 	cmd.Dir = spec.Dir
 	cmd.Env = append(agent.ChatEnv(), proc.WithoutClaudeAccount(spec.Env)...)
 	a := &acpChat{say: say, model: spec.Model, permission: spec.Permission, turns: make(chan string, 64), done: make(chan struct{}),
-		asks: map[string]chan string{}, grace: 10 * time.Second}
+		asks: map[string]chan string{}, grace: acpGrace}
 	cmd.Stderr = &a.stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

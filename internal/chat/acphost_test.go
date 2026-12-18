@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -29,6 +33,13 @@ func TestFakeACPAgent(t *testing.T) {
 	}
 	say := func(text string) {
 		update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}})
+	}
+	if pidFile := os.Getenv("KAMAR_FAKE_ACP_CHILD"); pidFile != "" {
+		// A child that outlives the agent unless its group is stopped, as an agent's own tools may.
+		child := exec.Command("sleep", "600")
+		child.Stderr = os.Stderr
+		_ = child.Start()
+		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
 	}
 	var prompt any
 	for in.Scan() {
@@ -274,4 +285,35 @@ func TestAnACPAgentThatFailsSaysWhy(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no account here") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestClosingAnACPAgentStopsWhatItStarted(t *testing.T) {
+	grace := acpGrace
+	acpGrace = 200 * time.Millisecond
+	t.Cleanup(func() { acpGrace = grace })
+	pidFile := filepath.Join(t.TempDir(), "child")
+	f := newFakeACP(t, "KAMAR_FAKE_ACP_CHILD="+pidFile)
+	if err := f.h.Start("c1", Spec{Provider: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for range 100 {
+		if b, err := os.ReadFile(pidFile); err == nil && len(b) > 0 {
+			pid, _ = strconv.Atoi(string(b))
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid == 0 || syscall.Kill(pid, 0) != nil {
+		t.Fatalf("the agent's child is not running (%d)", pid)
+	}
+	f.h.Close("c1")
+	for range 100 {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatal("the agent's child outlived the conversation")
 }
