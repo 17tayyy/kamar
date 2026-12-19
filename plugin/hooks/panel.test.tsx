@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { panelOf } from './panel'
+import { cleanTitle, panelOf } from './panel'
 
 const NOW = Date.parse('2026-12-19T12:00:00Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -35,19 +35,22 @@ const STATUS = {
     newest: [
       {
         pull: 'acme/kamar#213',
-        title: 'Notices in the conversation',
+        title: 'feat(plugin): notices in the conversation',
         url: 'https://github.com/acme/kamar/pull/213',
         state: 'draft',
         brief: { summary: 'When a task ends, a notice and a line in the conversation.', high_risks: ['It runs a process in each session.'] },
       },
+      { pull: 'acme/kamar#212', title: 'fix(chat): steps of the agent', url: 'https://github.com/acme/kamar/pull/212', state: 'open' },
+      { pull: 'acme/kamar#211', title: 'Settings of the decisions', url: 'https://github.com/acme/kamar/pull/211', state: 'open' },
+      { pull: 'acme/kamar#210', title: 'Older work', url: 'https://github.com/acme/kamar/pull/210', state: 'open' },
     ],
   },
   plan: { week_used_percent: 98 },
   queue_paused_since: ago(60),
-  latest_releases: [{ repo: 'api', name: 'v1.2.0', at: ago(30) }],
+  latest_releases: [{ repo: 'acme/api', name: 'v1.2.0', at: ago(30) }],
   repos: [
-    { repo: 'api', project: 'acme' },
-    { repo: 'kamar', project: 'kamar' },
+    { repo: 'acme/api', project: 'acme' },
+    { repo: 'acme/kamar', project: 'kamar' },
   ],
 }
 
@@ -60,7 +63,7 @@ const PANE = {
 
 // world stands for the engine beneath kamar's mod in a session a person attends: kamar's MCP server answers status
 // and this conversation's tasks, the app opens and closes panes, and what the mod asked is kept.
-function world(on: On, status: object = STATUS, store: Record<string, unknown> = {}) {
+function world(on: On, status: object = STATUS, store: Record<string, unknown> = {}, mine: object[] = [MINE]) {
   const seen = {
     calls: [] as { tool: string; args: Record<string, unknown> }[],
     told: [] as string[],
@@ -101,7 +104,15 @@ function world(on: On, status: object = STATUS, store: Record<string, unknown> =
   on('ui.panes', () => ({ value: seen.panes.map(id => ({ id, title: 'kamar', isShown: true, isFocused: false, isPlaced: true })) }))
   on('mcp.call', (_, e) => {
     seen.calls.push({ tool: e.tool, args: e.args })
-    let answer: unknown = e.tool === 'list_tasks' ? [MINE] : { id: e.args.id, state: 'running' }
+    let answer: unknown = e.tool === 'list_tasks' ? mine : { id: e.args.id, state: 'running' }
+    if (e.tool === 'list_pulls') {
+      // As kamar does, list_pulls also lists the open pull requests of a repository kamar no longer has.
+      answer = [
+        ...(status as typeof STATUS).pending_merge.newest,
+        { pull: 'acme/kamar#150', title: 'The oldest one', state: 'open' },
+        { pull: 'acme/gone#5', title: 'Of a repository kamar no longer has', state: 'open' },
+      ]
+    }
     if (e.tool === 'status') {
       // As kamar does, a status of one project names only its repositories, and a project kamar lacks is refused.
       const project = e.args.project
@@ -144,20 +155,24 @@ test('the panel opens as the session starts, and /kamar closes and opens it', as
   expect(seen.calls.length).toBeGreaterThan(asked)
 })
 
-test('Now shows what waits with the answer right there, then the PRs and what runs', async ($, on) => {
+test('Now shows what waits with the answer right there, then what runs and the PRs, one line each', async ($, on) => {
   const { seen, clock } = world(on)
   await $.session.start(start)
   await clock.settle()
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    for (const text of ['De esta conversación', 'Te esperan', 'Also when a task ends well?', 'PRs', 'En marcha', 'Message cap']) {
+    for (const text of ['Te esperan', 'Also when a task ends well?', 'En marcha', 'Code from the chat', 'Message cap', 'PRs', 'Fábrica en pausa']) {
       expect((await ui.find({ type: 'Text', text }))?.text).toBe(text)
     }
     expect(await ui.find({ type: 'Text', text: 'Which role?' })).toBeUndefined()
-    expect((await ui.findAll({ type: 'Text', text: 'Code from the chat' })).length).toBe(1)
+    expect(await ui.find({ type: 'Text', text: 'De esta conversación' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: '21' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Fábrica en pausa' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '2 · 1 en cola' })).toBeDefined()
+    // A pull request's row is its title, without the kind of change, and its number: no summary under it.
+    expect(await ui.find({ type: 'Text', text: 'Notices in the conversation' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'When a task ends, a notice and a line in the conversation.' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: '#213' })).toBeDefined()
     await ui.unmount()
   }
 
@@ -165,28 +180,88 @@ test('Now shows what waits with the answer right there, then the PRs and what ru
   const buttons = (await ui.findAll({ type: 'Button' })).map(b => b.key)
   expect(buttons.indexOf('w1-2')).toBeLessThan(buttons.indexOf('w1-1'))
   await ui.press({ key: 'w1-2' })
+  expect(await ui.find({ key: 'w1-answer' })).toBeUndefined()
+  await ui.press({ key: 'w1-own' })
   await ui.input({ key: 'w1-answer', text: 'Only when it fails' })
   expect(seen.calls.filter(c => c.tool === 'answer_task').map(c => c.args)).toEqual([
     { id: 'w1', option: 2 },
     { id: 'w1', answer: 'Only when it fails' },
   ])
+  expect(await ui.find({ key: 'w1-answer' })).toBeUndefined()
 
+  // A question with no options takes the answer in a field at once.
   await ui.press({ key: 'w2' })
   expect(await ui.find({ type: 'Text', text: 'Which role?' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Also when a task ends well?' })).toBeUndefined()
+  expect(await ui.find({ key: 'w2-answer' })).toBeDefined()
   await ui.unmount()
 })
 
-test("a task of this conversation runs alive in the panel, and its field tells it something", async ($, on) => {
+test('the PRs list the three newest, and all of them on asking', async ($, on) => {
   const { seen, clock } = world(on)
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Settings of the decisions' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Older work' })).toBeUndefined()
+  expect(seen.calls.filter(c => c.tool === 'list_pulls')).toEqual([])
+
+  expect((await ui.find({ key: 'pulls-all' }))?.text).toBe('Ver los 21')
+  await ui.press({ key: 'pulls-all' })
+  await clock.settle()
+  expect(seen.calls.filter(c => c.tool === 'list_pulls').at(-1)?.args).toEqual({ state: 'open', limit: 100 })
+  expect(await ui.find({ type: 'Text', text: 'Older work' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'The oldest one' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Of a repository kamar no longer has' })).toBeUndefined()
+
+  expect((await ui.find({ key: 'pulls-all' }))?.text).toBe('Ver menos')
+  await ui.press({ key: 'pulls-all' })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: 'The oldest one' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('pull requests of several repositories are named with their repository', async ($, on) => {
+  const both = {
+    ...STATUS,
+    pending_merge: { open: 2, newest: [STATUS.pending_merge.newest[0], { pull: 'acme/api#7', title: 'Message cap', state: 'open' }] },
+  }
+  const { clock } = world(on, both)
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'kamar#213' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'api#7' })).toBeDefined()
+  expect(await ui.find({ key: 'pulls-all' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a task of this conversation runs with a thin bar, and opens to its steps and a field that tells it something', async ($, on) => {
+  const { seen, clock } = world(on)
+  await $.session.start(start)
+  await clock.settle()
+  // The bar is a Box filled half way, as the task is on the third of its five steps.
+  const bar = (boxes: { props: Record<string, unknown> }[]) => boxes.some(b => b.props.backgroundColor === 'claude' && b.props.width === '50%')
+
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(bar(await terminal.findAll({ type: 'Box' }))).toBe(false)
+  await terminal.unmount()
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(bar(await ui.findAll({ type: 'Box' }))).toBe(true)
+  expect(await ui.find({ type: 'Text', text: '14 min' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Comprobaciones' })).toBeUndefined()
+  expect(await ui.find({ key: 'm1-tell' })).toBeUndefined()
+
+  await ui.press({ key: 'm1' })
   expect(await ui.find({ type: 'Text', text: 'Comprobaciones' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'kamar · ronda 2 · workstation · 14 min' })).toBeDefined()
   await ui.input({ key: 'm1-tell', text: 'Keep the old flag' })
   expect(seen.calls.filter(c => c.tool === 'answer_task').map(c => c.args)).toEqual([{ id: 'm1', answer: 'Keep the old flag' }])
   expect(seen.calls.find(c => c.tool === 'list_tasks')?.args).toEqual({ followed: true, state: 'active', limit: 50 })
+
+  await ui.press({ key: 'm1' })
+  expect(await ui.find({ key: 'm1-tell' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -198,8 +273,12 @@ test('a pull request opens to its brief, and Review asks Claude', async ($, on) 
   expect(await ui.find({ type: 'Text', text: 'It runs a process in each session.' })).toBeUndefined()
   await ui.press({ key: 'acme/kamar#213' })
   expect(await ui.find({ type: 'Text', text: 'It runs a process in each session.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'When a task ends, a notice and a line in the conversation.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'kamar#213 · borrador' })).toBeDefined()
   await ui.press({ key: 'acme/kamar#213-review' })
   expect(seen.told).toEqual(['Revisemos el PR kamar#213'])
+  await ui.press({ key: 'acme/kamar#213' })
+  expect(await ui.find({ type: 'Text', text: 'It runs a process in each session.' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -255,7 +334,7 @@ test('the plan holding the factory is said apart from a pause', async ($, on) =>
   await $.session.start(start)
   await clock.settle()
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: 'El plan para la fábrica · va al 98 % de la semana' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Pausada por el plan · semana al 98 %' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Fábrica en pausa' })).toBeUndefined()
   await ui.unmount()
 })
@@ -267,24 +346,48 @@ test('Activity lists what happened in the last day, the newest first', async ($,
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'tab-activity' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
-  expect(texts.indexOf('publicada v1.2.0')).toBeGreaterThan(-1)
-  expect(texts.indexOf('publicada v1.2.0')).toBeLessThan(texts.indexOf('Weekly review'))
+  expect(texts.indexOf('api v1.2.0')).toBeGreaterThan(-1)
+  expect(texts.indexOf('api v1.2.0')).toBeLessThan(texts.indexOf('Weekly review'))
   expect(texts).toContain('hace 30 min')
   expect(texts).not.toContain('Te esperan')
   await ui.unmount()
 })
 
-test('with nothing waiting the panel says so, and minimized it is a card of what waits', async ($, on) => {
+test('with nothing waiting the panel says so in a line, and minimized it is a card of what waits', async ($, on) => {
   const { clock } = world(on, { ...STATUS, waiting_for_user: [] })
   await $.session.start(start)
   await clock.settle()
   let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: 'Te esperan' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Nada te espera' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Notices in the conversation' })).toBeDefined()
   await ui.unmount()
 
   ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'widget' }, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: 'Nada te espera' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '2 en marcha · 21 PRs' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('with nothing at all the panel is one quiet line, and so is its card', async ($, on) => {
+  const empty = { repos: STATUS.repos, ended_last_day: STATUS.ended_last_day }
+  const { clock } = world(on, empty, {}, [])
+  await $.session.start(start)
+  await clock.settle()
+  let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts).toContain('Nada te espera')
+  expect(texts).toContain('Hecho hoy')
+  for (const gone of ['Te esperan', 'En marcha', 'PRs']) {
+    expect(texts).not.toContain(gone)
+  }
+  expect(await ui.find({ type: 'Text', text: 'Weekly review' })).toBeUndefined()
+  await ui.press({ key: 'done-today' })
+  expect(await ui.find({ type: 'Text', text: 'Weekly review' })).toBeDefined()
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'widget' }, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['Nada te espera'])
   await ui.unmount()
 })
 
@@ -324,4 +427,12 @@ test("the panel keeps this conversation's tasks apart from the others that run",
   expect(p.projects).toEqual(['acme', 'kamar'])
   expect(p.releases.map(r => r.name)).toEqual(['v1.2.0'])
   expect(panelOf({ ...STATUS, latest_releases: [{ repo: 'api', name: 'v1.1.0', at: ago(2 * 24 * 60) }] }, [], NOW).releases).toEqual([])
+  expect(panelOf({ ...STATUS, queued: [{ id: 'q1', state: 'queued' }, { id: 'm1', state: 'queued' }] }, [{ ...MINE, state: 'queued' }], NOW).queued).toBe(1)
+})
+
+test("a pull request's title loses the kind of change and starts with a capital", () => {
+  expect(cleanTitle('feat(plugin): notices in the conversation')).toBe('Notices in the conversation')
+  expect(cleanTitle('fix!: él lo arregla')).toBe('Él lo arregla')
+  expect(cleanTitle('Settings of the decisions')).toBe('Settings of the decisions')
+  expect(cleanTitle('feature: not a kind of change')).toBe('Feature: not a kind of change')
 })

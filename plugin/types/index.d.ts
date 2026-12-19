@@ -69,8 +69,18 @@ export type KamarPanel = {
 }
 
 // KamarView is how the person left the panel: its tab, the waiting task and the pull request they opened, whether what
-// was done today is unfolded, and the project it shows, empty for all.
-export type KamarView = { tab: 'now' | 'activity'; open: string; pull: string; doneOpen: boolean; project: string }
+// was done today is unfolded, and the project it shows, empty for all; the task of this conversation they opened, the
+// waiting task they chose to answer in their own words, and whether they asked for all the pull requests.
+export type KamarView = {
+  tab: 'now' | 'activity'
+  open: string
+  pull: string
+  doneOpen: boolean
+  project: string
+  task: string
+  typing: string
+  allPulls: boolean
+}
 
 declare module 'claude-code' {
   interface PluginState {
