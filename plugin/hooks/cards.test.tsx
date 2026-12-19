@@ -133,7 +133,7 @@ test('the card of a running task follows it: its steps as it goes, then its pull
     task: 'Code from the chat',
     round: 2,
     phase: 'gates',
-    machine: 'AWS-Server',
+    machine: 'workstation',
     started: new Date(NOW - 14 * 60_000).toISOString(),
   }
   const done = { id: 't2', state: 'done', repo: 'api', task: 'Code from the chat', pr: 'https://github.com/acme/api/pull/7', pr_state: 'draft' }
@@ -143,7 +143,7 @@ test('the card of a running task follows it: its steps as it goes, then its pull
 
   const ui = await $.ui.mount({ ...call('get_task', { id: 't2' }, running), surface: 'desktop' })
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: 'ronda 2 · AWS-Server · 14 min' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'ronda 2 · workstation · 14 min' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Comprobaciones' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'En marcha' })).toBeDefined()
 

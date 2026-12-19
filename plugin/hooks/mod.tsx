@@ -3,12 +3,14 @@
 //     for them, stopped short, cancelled): a toast for the user and the line kamar watch would print for Claude, which
 //     wakes the session as kamar watch under Monitor does;
 //   - a band above the prompt while something of kamar waits for the user: how many wait and how many run.
-// It also draws a card under each call of kamar's tools (cards.tsx). Each part can be turned off in the plugin's options.
+// It also draws a card under each call of kamar's tools (cards.tsx), and kamar's panel beside the chat (panel.tsx), which
+// /kamar opens and closes. Each part can be turned off in the plugin's options.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { KamarCounts } from '../types'
 import { cardOf, followCards, kamarTool, short } from './cards'
+import { PANE, drawPanel, followPanel, isOpen, openPanel, pokePanel, rememberProject } from './panel'
 import { chooseWords, lang } from './words'
 import type { Words } from './words'
 
@@ -67,6 +69,7 @@ async function take($: EngineInterface, raw: string) {
   } catch {
     return
   }
+  pokePanel()
   if (line.kind === 'counts') {
     const now: KamarCounts = { waiting: line.waiting ?? 0, running: line.running ?? 0 }
     await update($, counts, () => now)
@@ -116,6 +119,7 @@ export const register: Register = (on, options) => {
   const notices = options.notices !== false
   const band = options.band !== false
   const cards = options.cards !== false
+  const panel = options.panel !== false
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -123,11 +127,18 @@ export const register: Register = (on, options) => {
     // Only a session a person attends: never the agents kamar runs, nor its own app's conversations, which kamar
     // tells by itself.
     const env = await $.process.hookEnv()
-    if ((notices || band) && env.CLAUDE_CODE_SESSION_ATTENDED === '1' && !(await $.env.get('KAMAR_CHAT'))) {
+    const attended = env.CLAUDE_CODE_SESSION_ATTENDED === '1' && !(await $.env.get('KAMAR_CHAT'))
+    if ((notices || band) && attended) {
       void follow($, notices, env).catch(() => {})
     }
     if (cards) {
       void followCards($).catch(() => {})
+    }
+    if (panel && attended) {
+      await $.command.register({ name: 'kamar', description: "Open or close kamar's panel" })
+      await rememberProject($, e.cwd)
+      void followPanel($).catch(() => {})
+      void openPanel($).catch(() => {})
     }
     return started
   })
@@ -151,11 +162,23 @@ export const register: Register = (on, options) => {
         <Button
           key="see"
           label={lang.words.see}
-          onPress={() => $.prompt.submit({ text: lang.words.ask, asUser: true, consent: 'Pressed See on the band of kamar' })}
+          onPress={() =>
+            panel
+              ? openPanel($)
+              : $.prompt.submit({ text: lang.words.ask, asUser: true, consent: 'Pressed See on the band of kamar' })
+          }
         />
       </Box>
     )
   })
+
+  on('command.run', { command: 'kamar' }, async $ => {
+    const open = await isOpen($)
+    await openPanel($, !open)
+    return { text: open ? "kamar's panel closed." : "kamar's panel opened." }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, $.ui.resolve(e), e.props.placement))
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const at = cards ? kamarTool(e.props.tool) : null
