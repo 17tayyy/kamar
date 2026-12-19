@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,55 @@ import (
 
 	"github.com/17tayyy/kamar/internal/store"
 )
+
+// A task whose computer stopped once its reviewer had approved its last round, as kamar wrote its pull request, goes
+// on only to finish: no round of its agent runs again, and nothing it did is judged anew. One cut while its reviewer
+// judged goes on with a round.
+func TestATaskCutOnceItsReviewerApprovedGoesOnOnlyToFinish(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, true)
+	task := Task{Source: src, Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Description == "" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	calls := strings.TrimSpace(fk.get(t, "count"))
+	// What the server kept of it: its round approved, its pull request not written yet.
+	kept := r
+	kept.Title, kept.Description, kept.Describe = "", "", nil
+	task.Prior, task.Reply = &kept, store.ComputerBack
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Rounds) != 1 || len(again.Commits) != 1 || again.Description == "" {
+		t.Fatalf("after going on: %+v, %v", again, err)
+	}
+	if now := strings.TrimSpace(fk.get(t, "count")); now != next(t, calls) {
+		t.Errorf("going on ran claude %s times, not once for the pull request", now)
+	}
+	if !strings.Contains(fk.get(t, "prompt-"+next(t, calls)), "write the pull request's description") {
+		t.Errorf("going on asked %q", fk.get(t, "prompt-"+next(t, calls)))
+	}
+
+	// Cut while its reviewer judged: the round kept is cut, with no verdict, and its agent goes on with it.
+	judging := kept
+	judging.Rounds = slices.Clone(kept.Rounds)
+	judging.Rounds[0].Cut, judging.Rounds[0].Review = true, nil
+	task.Prior = &judging
+	cut, err := f.Run(context.Background(), task)
+	if err != nil || len(cut.Rounds) != 2 || cut.Rounds[1].Told != store.ComputerBack || cut.Rounds[1].Review == nil {
+		t.Fatalf("after going on from the review: %+v, %v", cut, err)
+	}
+}
+
+func next(t *testing.T, n string) string {
+	t.Helper()
+	var i int
+	if err := json.Unmarshal([]byte(n), &i); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(i + 1)
+	return string(b)
+}
 
 // The decision kamar has a cut task wait on, which the store writes without knowing the factory, is one the factory
 // reads: good, with options the user's choice acts on; as the factory's own decisions, it asks nothing of the agent's,
