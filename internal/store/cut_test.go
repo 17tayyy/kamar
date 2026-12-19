@@ -170,3 +170,67 @@ func TestATaskSomebodyStoppedIsNotHadGoOnWhenItsWorkerStops(t *testing.T) {
 		t.Errorf("kamar had the stopped task go on: %+v", replies)
 	}
 }
+
+// A task the laptop ran and ended done is the laptop's to publish now: if it goes off before it says it opened the pull
+// request, it is handed to it again once PublishLease is over, and once it says how it went it is not.
+func TestADoneTaskWhoseComputerWentOffBeforeItsPullRequestIsPublishedLater(t *testing.T) {
+	s, _ := open(t)
+	publish := func(id string) string {
+		t.Helper()
+		var at string
+		if err := s.db.QueryRow(`SELECT publish FROM tasks WHERE id = ?`, id).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	end := func(text string, wantsPR bool, state State, report, why string) Task {
+		t.Helper()
+		task, _ := s.Add(Task{Source: "/code/api", Text: text, Machine: "laptop", WantsPR: wantsPR})
+		if got, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok || got.ID != task.ID {
+			t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+		}
+		if err := s.Finish(task.ID, state, json.RawMessage(report), why); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	done := `{"Worktree":{"Dir":"/w/x"},"Commits":["Add a flag"],"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`
+	gone := end("Went off as it published", true, Done, done, "")
+	if at := publish(gone.ID); at == "" {
+		t.Fatal("the done task is nobody's to publish")
+	}
+	if got, err := s.TakePublishes("laptop", "dev-laptop"); err != nil || len(got) != 0 {
+		t.Fatalf("the laptop was handed %d tasks to publish while it still could, %v", len(got), err)
+	}
+	// The lease is over.
+	if _, err := s.db.Exec(`UPDATE tasks SET publish = ? WHERE id = ?`, stamp(time.Now().Add(-time.Second)), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.TakePublishes("laptop", "dev-laptop"); err != nil || len(got) != 1 || got[0].ID != gone.ID {
+		t.Fatalf("the laptop back on was handed %+v, %v", got, err)
+	}
+	if err := s.Published(gone.ID, ""); err != nil || publish(gone.ID) != "" {
+		t.Errorf("publishing it did not settle it: %q, %v", publish(gone.ID), err)
+	}
+
+	opened := end("Published", true, Done, done, "")
+	if err := s.SetPR(opened.ID, 7, "https://github.com/acme/api/pull/7"); err != nil || publish(opened.ID) != "" {
+		t.Errorf("the pull request it opened did not settle it: %q, %v", publish(opened.ID), err)
+	}
+	failed := end("Could not publish", true, Done, done, "")
+	if err := s.Finish(failed.ID, Done, json.RawMessage(done), "publishing: the branch adds a credential"); err != nil || publish(failed.ID) != "" {
+		t.Errorf("the publishing that failed did not settle it: %q, %v", publish(failed.ID), err)
+	}
+	for _, task := range []Task{
+		end("No pull request", false, Done, done, ""),
+		end("Not done, nothing in it", true, NeedsHuman, `{"Worktree":{"Dir":"/w/x"},"NeedsHuman":true}`, "the reviewer and the agent disagree"),
+		end("Not done", true, NotDone, done, ""),
+	} {
+		if at := publish(task.ID); at != "" {
+			t.Errorf("%q is the laptop's to publish: %s", task.Text, at)
+		}
+	}
+	if needs := end("Needs a person, with commits", true, NeedsHuman, done, "the reviewer and the agent disagree"); publish(needs.ID) == "" {
+		t.Error("the task that needs a person, with commits to show, is nobody's to publish")
+	}
+}

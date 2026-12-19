@@ -402,7 +402,27 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	if _, err = tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
+	if err := leasePublish(tx, id, state, why); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// leasePublish has a task that ended state, for why, and that the computer that ran it publishes now, as a run that
+// ends done does on its own, handed to that computer to publish again once PublishLease is over without it saying it
+// opened its pull request, as when it went off meanwhile; one whose publishing failed is not, as that says.
+func leasePublish(tx execer, id string, state State, why string) error {
+	if partOf(why) == PartPublish {
+		_, err := tx.Exec(`UPDATE tasks SET publish = '' WHERE id = ?`, id)
+		return err
+	}
+	if state != Done && state != NeedsHuman {
+		return nil
+	}
+	_, err := tx.Exec(`UPDATE tasks SET publish = ? WHERE id = ? AND wants_pr AND pr_url = '' AND machine != '' AND NOT report_only AND publish = ''
+		AND (state = ? OR CASE WHEN json_valid(report) THEN COALESCE(json_array_length(report, '$.Commits'), 0) ELSE 0 END > 0)`,
+		stamp(time.Now().Add(PublishLease)), id, Done)
+	return err
 }
 
 // firstStart keeps when a task first ran, from the time its one argument gives, as it starts, and worked adds how long the run that ends took to the task's
@@ -554,9 +574,9 @@ func (s *Store) SetPRText(id string, text string) error {
 	return err
 }
 
-// SetPR records the pull request a task got.
+// SetPR records the pull request a task got, which settles its publishing.
 func (s *Store) SetPR(id string, number int, url string) error {
-	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)
+	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ?, publish = '' WHERE id = ?`, number, url, id)
 	return affected(res, err, ErrNotFound)
 }
 
