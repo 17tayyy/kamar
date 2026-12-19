@@ -83,27 +83,12 @@ On a computer connected with kamar worker connect it watches that server's tasks
 			if checked, ok := ctx.Value(watchChecked{}).(func(over bool)); ok {
 				w.checked = checked
 			}
-			if !local {
-				if wc, err := loadWorker(); err == nil {
-					c := wc.client()
-					c.HTTP = &http.Client{Timeout: time.Minute}
-					c.Session = w.session
-					w.call = remoteCall(c)
-					return w.run(ctx, remoteChanges(ctx, c, w.errs))
-				}
-			}
-			cfg, err := config.Open("")
+			changes, done, err := w.connect(ctx, local)
 			if err != nil {
 				return err
 			}
-			k, err := open()
-			if err != nil {
-				return err
-			}
-			defer k.Close()
-			s := &mcp.Server{Store: k.store, Config: cfg, Version: release}
-			w.call = localCall(s, w.session)
-			return w.run(ctx, storeChanges(ctx, k.store, 2*time.Second))
+			defer done()
+			return w.run(ctx, changes)
 		},
 	}
 	cmd.Flags().StringSliceVar(&w.tasks, "task", nil, "watch these tasks, by id")
@@ -114,6 +99,32 @@ On a computer connected with kamar worker connect it watches that server's tasks
 	cmd.Flags().BoolVar(&local, "local", false, "watch this computer's kamar, even when it is connected to a server")
 	cmd.MarkFlagsMutuallyExclusive("task", "repo", "project", "all")
 	return cmd
+}
+
+// connect points the watch at the tasks of kamar's server when this computer is connected to one with kamar worker
+// connect, as kamar mcp does, and else, or with local, at this computer's kamar. It returns what signals each change
+// and what to call once the watch ends.
+func (w *taskWatch) connect(ctx context.Context, local bool) (changes <-chan struct{}, done func(), err error) {
+	if !local {
+		if wc, err := loadWorker(); err == nil {
+			c := wc.client()
+			c.HTTP = &http.Client{Timeout: time.Minute}
+			c.Session = w.session
+			w.call = remoteCall(c)
+			return remoteChanges(ctx, c, w.errs), func() {}, nil
+		}
+	}
+	cfg, err := config.Open("")
+	if err != nil {
+		return nil, nil, err
+	}
+	k, err := open()
+	if err != nil {
+		return nil, nil, err
+	}
+	s := &mcp.Server{Store: k.store, Config: cfg, Version: release}
+	w.call = localCall(s, w.session)
+	return storeChanges(ctx, k.store, 2*time.Second), func() { k.Close() }, nil
 }
 
 // watchChecked is the key of a func(over bool) in kamar watch's context that hears after each look at the tasks
@@ -140,6 +151,13 @@ type taskWatch struct {
 	now     func() time.Time
 	after   func(time.Duration) <-chan time.Time
 	checked func(over bool)
+
+	// stay keeps it watching after every task it watches has ended, for new ones to join, and says nothing when the
+	// session follows none yet.
+	stay bool
+	// tell, when set, takes each change in place of the line printed on out; afterLook, when set, runs after each look.
+	tell      func(watched)
+	afterLook func(ctx context.Context)
 
 	seen   map[string]string
 	held   map[string]heldLine
@@ -392,9 +410,16 @@ func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err e
 		return false, time.Time{}, err
 	}
 	for _, t := range news {
+		if w.tell != nil {
+			w.tell(t)
+			continue
+		}
 		fmt.Fprintln(w.out, newsLine(t))
 	}
-	return over, wake, nil
+	if w.afterLook != nil {
+		w.afterLook(ctx)
+	}
+	return over && !w.stay, wake, nil
 }
 
 // look compares the tasks with what the session was last told, in the file it shares with every watch and hook of
@@ -420,7 +445,7 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 		wait = prWait
 	}
 	ids := map[string]bool{}
-	if w.fresh && !w.looked && len(tasks) == 0 && !endless {
+	if w.fresh && !w.looked && len(tasks) == 0 && !endless && !w.stay {
 		fmt.Fprintln(w.errs, "kamar watch: nothing to watch: this session has queued or followed no task yet")
 	}
 	w.looked = true
