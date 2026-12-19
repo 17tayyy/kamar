@@ -101,7 +101,16 @@ function world(on: On, status: object = STATUS, store: Record<string, unknown> =
   on('ui.panes', () => ({ value: seen.panes.map(id => ({ id, title: 'kamar', isShown: true, isFocused: false, isPlaced: true })) }))
   on('mcp.call', (_, e) => {
     seen.calls.push({ tool: e.tool, args: e.args })
-    const answer = e.tool === 'status' ? status : e.tool === 'list_tasks' ? [MINE] : { id: e.args.id, state: 'running' }
+    let answer: unknown = e.tool === 'list_tasks' ? [MINE] : { id: e.args.id, state: 'running' }
+    if (e.tool === 'status') {
+      // As kamar does, a status of one project names only its repositories, and a project kamar lacks is refused.
+      const project = e.args.project
+      const repos = (status as typeof STATUS).repos ?? []
+      if (typeof project === 'string' && project !== '' && !repos.some(r => r.project === project)) {
+        return { value: { content: [{ type: 'text', text: `kamar has no project named "${project}"; its projects are intake, kamar` }], isError: true } }
+      }
+      answer = typeof project === 'string' && project !== '' ? { ...status, repos: repos.filter(r => r.project === project) } : status
+    }
     return { value: { content: [{ type: 'text', text: JSON.stringify(answer) }], isError: false } }
   })
   on('prompt.submit', (_, e) => {
@@ -148,7 +157,7 @@ test('Now shows what waits with the answer right there, then the PRs and what ru
     expect(await ui.find({ type: 'Text', text: 'Which role?' })).toBeUndefined()
     expect((await ui.findAll({ type: 'Text', text: 'Code from the chat' })).length).toBe(1)
     expect(await ui.find({ type: 'Text', text: '21' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Fábrica en pausa · el plan va al 98 % de la semana' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Fábrica en pausa' })).toBeDefined()
     await ui.unmount()
   }
 
@@ -194,7 +203,19 @@ test('a pull request opens to its brief, and Review asks Claude', async ($, on) 
   await ui.unmount()
 })
 
-test('the project filter reads one project, and the folder remembers it', async ($, on) => {
+test('opening a pull request leaves the waiting task that was open as it was', async ($, on) => {
+  const { clock } = world(on)
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'w2' })
+  await ui.press({ key: 'acme/kamar#213' })
+  expect(await ui.find({ type: 'Text', text: 'Which role?' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'It runs a process in each session.' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the project filter reads one project, the folder remembers it, and it goes back to all of them', async ($, on) => {
   const store: Record<string, unknown> = { 'project:/w': 'intake' }
   const { seen, clock } = world(on, STATUS, store)
   await $.session.start(start)
@@ -202,10 +223,40 @@ test('the project filter reads one project, and the folder remembers it', async 
   expect(seen.calls.find(c => c.tool === 'status')?.args).toEqual({ project: 'intake' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const choices = (await ui.find({ key: 'project' }))?.props.options as { value: string }[]
+  expect(choices.map(o => o.value)).toEqual(['', 'intake', 'kamar'])
   await ui.select({ key: 'project', value: 'kamar' })
   await clock.settle()
   expect(seen.calls.filter(c => c.tool === 'status').at(-1)?.args).toEqual({ project: 'kamar' })
   expect(store['project:/w']).toBe('kamar')
+
+  await ui.select({ key: 'project', value: '' })
+  await clock.settle()
+  expect(seen.calls.filter(c => c.tool === 'status').at(-1)?.args).toEqual({})
+  expect(store['project:/w']).toBe('')
+  await ui.unmount()
+})
+
+test('a remembered project kamar no longer has gives way to all of them', async ($, on) => {
+  const store: Record<string, unknown> = { 'project:/w': 'gone' }
+  const { seen, clock } = world(on, STATUS, store)
+  await $.session.start(start)
+  await clock.settle()
+  expect(seen.calls.filter(c => c.tool === 'status').at(-1)?.args).toEqual({})
+  expect(store['project:/w']).toBe('')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Te esperan' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the plan holding the factory is said apart from a pause', async ($, on) => {
+  const held = { ...STATUS, queue_paused_since: undefined, plan: { week_used_percent: 98, week_pause_percent: 95, held_until: ago(-60 * 24) } }
+  const { clock } = world(on, held)
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'El plan para la fábrica · va al 98 % de la semana' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Fábrica en pausa' })).toBeUndefined()
   await ui.unmount()
 })
 

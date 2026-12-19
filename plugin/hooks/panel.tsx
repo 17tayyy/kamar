@@ -18,7 +18,7 @@ export const PANE = 'kamar'
 const panel = atom({ plugin: 'kamar', key: 'panel' } as const, null as KamarPanel | null, { shape: 'panel-1' })
 
 // view is how the person left the panel.
-const view = atom({ plugin: 'kamar', key: 'view' } as const, { tab: 'now', open: '', doneOpen: false, project: '' } as KamarView, {
+const view = atom({ plugin: 'kamar', key: 'view' } as const, { tab: 'now', open: '', pull: '', doneOpen: false, project: '' } as KamarView, {
   shape: 'view-1',
 })
 
@@ -29,6 +29,10 @@ let server = ''
 
 // folder is the session's folder, which the project filter is remembered for.
 let folder = ''
+
+// known are all of kamar's projects. A status of one project names only that project's repositories, so the list comes
+// from a status of all of them: the panel's own when it shows all, or one more call when it shows one.
+let known: string[] = []
 
 let wake: (() => void) | undefined
 
@@ -87,13 +91,31 @@ export function panelOf(status: unknown, mine: unknown, now: number): KamarPanel
     pulls,
     openPulls: num(pending.open) || pulls.length,
     paused: str(s.queue_paused_since) !== '',
-    week: num(obj(s.plan).week_used_percent),
+    held: heldBy(obj(s.plan), now),
     releases: list(s.latest_releases)
       .map(v => ({ repo: str(obj(v).repo), name: str(obj(v).name), at: Date.parse(str(obj(v).at)) }))
       .filter(r => Number.isFinite(r.at) && now - r.at < day)
       .sort((a, b) => b.at - a.at),
-    projects: [...new Set(list(s.repos).map(r => str(obj(r).project)).filter(Boolean))].sort(),
+    projects: projectsOf(s),
   }
+}
+
+function projectsOf(status: Record<string, unknown>): string[] {
+  return [...new Set(list(status.repos).map(r => str(obj(r).project)).filter(Boolean))].sort()
+}
+
+// heldBy is the window of the plan that holds the queue, the five hours before the week as kamar weighs them, while
+// one does.
+function heldBy(plan: Record<string, unknown>, now: number): KamarPanel['held'] {
+  const until = Date.parse(str(plan.held_until))
+  if (!Number.isFinite(until) || until <= now) {
+    return null
+  }
+  const five = num(plan.five_hour_pause_percent)
+  if (five > 0 && num(plan.five_hour_used_percent) >= five) {
+    return { window: 'five_hour', percent: num(plan.five_hour_used_percent) }
+  }
+  return { window: 'week', percent: num(plan.week_used_percent) }
 }
 
 // readPanel reads kamar for the panel and keeps what it said, written only when something changed.
@@ -102,9 +124,19 @@ export async function readPanel($: EngineInterface): Promise<void> {
   let now: KamarPanel
   try {
     const status = await call($, 'status', project ? { project } : {})
+    if (!project) {
+      known = projectsOf(obj(status))
+    } else if (known.length === 0) {
+      known = projectsOf(obj(await call($, 'status', {})))
+    }
     const mine = await call($, 'list_tasks', { followed: true, state: 'active', limit: 50 }).catch(() => [])
-    now = panelOf(status, mine, await $.clock.now())
+    now = { ...panelOf(status, mine, await $.clock.now()), projects: known }
   } catch (err) {
+    // A project kamar no longer has, remembered from an earlier session, gives way to all of them.
+    if (project && /has no project named/.test(String(err))) {
+      await choose($, '')
+      return readPanel($)
+    }
     const was = await read($, panel)
     now = { ...(was ?? panelOf({}, [], 0)), error: err instanceof Error ? err.message : String(err) }
   }
@@ -135,6 +167,7 @@ export async function followPanel($: EngineInterface): Promise<void> {
 // rememberProject takes the project the session's folder last showed.
 export async function rememberProject($: EngineInterface, cwd: string): Promise<void> {
   folder = cwd
+  known = []
   const project = await $.store.get(`project:${cwd}`)
   if (typeof project === 'string' && project !== '') {
     await update($, view, v => ({ ...v, project }))
@@ -157,7 +190,7 @@ export async function isOpen($: EngineInterface): Promise<boolean> {
 }
 
 async function choose($: EngineInterface, project: string) {
-  await update($, view, v => ({ ...v, project, open: '' }))
+  await update($, view, v => ({ ...v, project, open: '', pull: '' }))
   if (folder) {
     await $.store.set(`project:${folder}`, project)
   }
@@ -312,7 +345,7 @@ function mineTask(ui: ElementTable, $: EngineInterface, t: KamarTask, w: Words, 
 function pullRow(ui: ElementTable, $: EngineInterface, p: KamarPull, w: Words, isOpen: boolean) {
   const { Box, Text, Button, Link } = ui
   const name = p.pull.replace(/^[^/]+\//, '')
-  const toggle = () => void update($, view, v => ({ ...v, open: v.open === p.pull ? '' : p.pull }))
+  const toggle = () => void update($, view, v => ({ ...v, pull: v.pull === p.pull ? '' : p.pull }))
   if (!isOpen) {
     return row(ui, p.pull, 'pull', p.title || name, [name, p.summary].filter(Boolean).join(' · '), '', toggle)
   }
@@ -360,11 +393,14 @@ function head(ui: ElementTable, $: EngineInterface, p: KamarPanel, v: KamarView,
       {tab('now', w.now)}
       {tab('activity', w.activity)}
       <Box flexGrow={1} />
-      {p.projects.length > 1 ? (
+      {p.projects.length > 1 || v.project !== '' ? (
         <Select
           key="project"
           value={v.project}
-          options={[{ value: '', label: w.allProjects }, ...p.projects.map(project => ({ value: project, label: project }))]}
+          options={[
+            { value: '', label: w.allProjects },
+            ...[...new Set([...p.projects, v.project].filter(Boolean))].sort().map(project => ({ value: project, label: project })),
+          ]}
           onSelect={project => void choose($, project)}
         />
       ) : null}
@@ -375,7 +411,7 @@ function head(ui: ElementTable, $: EngineInterface, p: KamarPanel, v: KamarView,
 // nowTab draws what goes on now: each part only while it has something.
 function nowTab(ui: ElementTable, $: EngineInterface, p: KamarPanel, v: KamarView, w: Words, now: number) {
   const { Box, Text } = ui
-  const opened = v.open || p.waiting[0]?.id || ''
+  const opened = p.waiting.find(t => t.id === v.open)?.id ?? p.waiting[0]?.id ?? ''
   const doneToggle = () => void update($, view, was => ({ ...was, doneOpen: !was.doneOpen }))
   return (
     <Box flexDirection="column" gap="xs">
@@ -399,7 +435,7 @@ function nowTab(ui: ElementTable, $: EngineInterface, p: KamarPanel, v: KamarVie
         </Box>
       ) : null}
       {p.pulls.length > 0 ? section(ui, w.pullsTitle, p.openPulls) : null}
-      {p.pulls.map(pull => pullRow(ui, $, pull, w, v.open === pull.pull))}
+      {p.pulls.map(pull => pullRow(ui, $, pull, w, v.pull === pull.pull))}
       {p.running.length > 0 || p.queued > 0 ? section(ui, w.runs, p.running.length) : null}
       {p.running.map(t => row(ui, t.id, 'running', cut(t.task, 100) || t.id, [t.repo, where(t, w, now)].filter(Boolean).join(' · '), minutes(t, now, w)))}
       {p.queued > 0 ? (
@@ -411,7 +447,12 @@ function nowTab(ui: ElementTable, $: EngineInterface, p: KamarPanel, v: KamarVie
       {v.doneOpen ? p.done.map(t => row(ui, t.id, markOf(t.state), cut(t.task, 100) || t.id, [t.repo, w.state[t.state] ?? t.state].filter(Boolean).join(' · '), '')) : null}
       {p.paused ? (
         <Text size="footnote" dimColor>
-          {w.paused(p.week)}
+          {w.paused}
+        </Text>
+      ) : null}
+      {p.held ? (
+        <Text size="footnote" dimColor>
+          {w.held(p.held.percent, p.held.window)}
         </Text>
       ) : null}
     </Box>

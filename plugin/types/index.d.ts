@@ -60,16 +60,17 @@ export type KamarPanel = {
   done: KamarTask[]
   pulls: KamarPull[]
   openPulls: number
+  // paused says the queue is paused, by hand or while kamar updates itself.
   paused: boolean
-  // week is how much of the plan's week is used, in percent.
-  week: number
+  // held is the window of the plan that holds the queue, while one does, and how much of it is used, in percent.
+  held: { window: 'five_hour' | 'week'; percent: number } | null
   releases: { repo: string; name: string; at: number }[]
   projects: string[]
 }
 
-// KamarView is how the person left the panel: its tab, the row they opened, whether what was done today is unfolded,
-// and the project it shows, empty for all.
-export type KamarView = { tab: 'now' | 'activity'; open: string; doneOpen: boolean; project: string }
+// KamarView is how the person left the panel: its tab, the waiting task and the pull request they opened, whether what
+// was done today is unfolded, and the project it shows, empty for all.
+export type KamarView = { tab: 'now' | 'activity'; open: string; pull: string; doneOpen: boolean; project: string }
 
 declare module 'claude-code' {
   interface PluginState {
