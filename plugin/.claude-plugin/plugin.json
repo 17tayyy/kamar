@@ -1,9 +1,24 @@
 {
   "name": "kamar",
   "description": "kamar in Claude Code: hand work to kamar's agents and follow it (its tasks, pull requests and releases) as Strange, from any session; wong's brain as Claude Code's memory, synced with kamar's server, true to its sources and brought note by note as each message needs it; and recipes to prove each change in the real app and turn repeated mistakes into rules.",
-  "version": "1.8.8",
+  "version": "1.9.0",
   "author": {
     "name": "17tayyy"
   },
-  "repository": "https://github.com/17tayyy/kamar"
+  "repository": "https://github.com/17tayyy/kamar",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "notices": {
+      "type": "boolean",
+      "title": "Task notices",
+      "description": "When a task this session queued or follows is done, waits for you or stops: a toast, and a line that tells Claude.",
+      "default": true
+    },
+    "band": {
+      "type": "boolean",
+      "title": "Band above the prompt",
+      "description": "While something of kamar waits for you: how many wait and how many run.",
+      "default": true
+    }
+  }
 }

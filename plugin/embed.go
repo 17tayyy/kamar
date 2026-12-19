@@ -3,5 +3,5 @@ package plugin
 
 import "embed"
 
-//go:embed all:.claude-plugin hooks skills .mcp.json
+//go:embed all:.claude-plugin hooks skills types .mcp.json
 var Files embed.FS
