@@ -1,0 +1,296 @@
+package store
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// cutDecisionOf is the decision a cut task waits on, as its report keeps it.
+func cutDecisionOf(t *testing.T, got Task) cutDecision {
+	t.Helper()
+	var r struct {
+		NeedsHuman bool
+		Question   string
+		Decision   *cutDecision
+	}
+	if err := json.Unmarshal(got.Report, &r); err != nil || !r.NeedsHuman || r.Decision == nil || r.Question != "" {
+		t.Fatalf("the task waits with no decision of kamar's: %s %v", got.Report, err)
+	}
+	return *r.Decision
+}
+
+func dos(d cutDecision) string {
+	var do []string
+	for _, o := range d.Options {
+		do = append(do, o.Do)
+	}
+	return strings.Join(do, " ")
+}
+
+// The cloud takes the laptop back over and over, minutes apart, and each time kamar worker is stopped with the task
+// in a new round: kamar has each of those rounds go on by itself, once, and a person decides when the round it had go
+// on is cut too.
+func TestATaskWhoseWorkerIsStoppedRoundAfterRoundGoesOnOnceARound(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Cut", Machine: "laptop"})
+	stopped := WorkerStopped + "laptop"
+	// run is a run of the task on the laptop that sends the reports so far and is cut with the last of them.
+	run := func(reports ...string) Task {
+		t.Helper()
+		got, ok, err := s.ClaimFor("laptop", "dev-laptop")
+		if err != nil || !ok || got.ID != task.ID {
+			t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+		}
+		for _, r := range reports[:len(reports)-1] {
+			if err := s.Progress(task.ID, json.RawMessage(r)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Finish(task.ID, Cancelled, json.RawMessage(reports[len(reports)-1]), stopped); err != nil {
+			t.Fatal(err)
+		}
+		after, _ := s.Get(task.ID)
+		return after
+	}
+	rounds := func(rs ...string) string {
+		return `{"Worktree":{"Dir":"/w/x"},"Rounds":[` + strings.Join(rs, ",") + `]}`
+	}
+	back := `"Told":"` + ComputerBack + `"`
+	r1 := `{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}`
+	if got := run(rounds(r1)); got.State != Queued || got.Reply != ComputerBack || got.Error != "" || got.Machine != "laptop" ||
+		!strings.Contains(string(got.Report), `"KamarWentOn":1`) {
+		t.Fatalf("stopped once: %s %q %q %s", got.State, got.Reply, got.Error, got.Report)
+	}
+	// The round kamar had go on ends, and the next one is cut minutes later: that one goes on too. The mark of the round
+	// kamar had go on stays while its run goes on.
+	r2 := `{"Number":2,"Agent":{"SessionID":"s1"},` + back + `}`
+	r3 := `{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true}`
+	got, ok, err := s.ClaimFor("laptop", "dev-laptop")
+	if err != nil || !ok {
+		t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+	}
+	if err := s.Progress(task.ID, json.RawMessage(rounds(r1, `{"Number":2,"Agent":{"SessionID":"s1"},`+back+`,"Cut":true}`))); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := s.Get(task.ID); !strings.Contains(string(now.Report), `"KamarWentOn":1`) {
+		t.Fatalf("the run kamar had go on lost its mark: %s", now.Report)
+	}
+	if err := s.Finish(task.ID, Cancelled, json.RawMessage(rounds(r1, r2, r3)), stopped); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != Queued || got.Reply != ComputerBack || !strings.Contains(string(got.Report), `"KamarWentOn":3`) {
+		t.Fatalf("stopped in a new round: %s %q %s", got.State, got.Reply, got.Report)
+	}
+	// Stopped again in the round kamar had go on: a person decides, with going on there recommended.
+	r4 := `{"Number":4,"Agent":{"SessionID":"s1"},` + back + `,"Cut":true}`
+	got = run(rounds(r1, r2, r3, r4))
+	if got.State != NeedsHuman || got.Error != stopped || got.Reply != "" || strings.Contains(string(got.Report), "KamarWentOn") {
+		t.Fatalf("stopped again in the round that went on: %s %q %q %s", got.State, got.Error, got.Reply, got.Report)
+	}
+	d := cutDecisionOf(t, got)
+	if dos(d) != "go_on look cancel" || d.Recommended != 1 || d.Options[0].Say != CutGoOn || !strings.Contains(d.Options[0].Effect, "laptop") ||
+		!strings.HasPrefix(d.Context, stopped+". ") {
+		t.Errorf("the decision of the task stopped twice in a round: %+v", d)
+	}
+	// The person has it go on there, and the laptop is stopped once more in that round: kamar has it go on again.
+	chose := "The user chose: " + d.Options[0].Label + "\n\n" + CutGoOn
+	if err := s.Answer(task.ID, chose); err != nil {
+		t.Fatal(err)
+	}
+	r5 := `{"Number":5,"Agent":{"SessionID":"s1"},"Told":` + quoted(chose) + `,"Cut":true}`
+	if got := run(rounds(r1, r2, r3, r4, r5)); got.State != Queued || got.Reply != ComputerBack {
+		t.Fatalf("stopped in the round a person had go on: %s %q", got.State, got.Reply)
+	}
+	replies, _ := s.RepliesOf(task.ID)
+	var by []string
+	for _, r := range replies {
+		by = append(by, fmt.Sprintf("%s after %s to round %d", r.By, r.After, r.Round))
+	}
+	// Each to the round after those the task had then, for the metrics to tell which round heard which.
+	if strings.Join(by, ", ") != "kamar after running to round 2, kamar after running to round 4, user after needs_human to round 5, "+
+		"kamar after running to round 6" {
+		t.Errorf("kamar's going on was kept as %v", by)
+	}
+}
+
+// A task cut before its agent started has nothing to go on from: it waits for a person, who looks at it or cancels
+// it, whether kamar worker was stopped or its computer stopped answering.
+func TestATaskCutBeforeItsAgentStartedWaitsForAPerson(t *testing.T) {
+	s, _ := open(t)
+	for _, how := range []string{"stopped", "quiet"} {
+		task, _ := s.Add(Task{Source: "/code/api", Text: "Cut early", Machine: "laptop"})
+		if got, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok || got.ID != task.ID {
+			t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+		}
+		if err := s.Progress(task.ID, json.RawMessage(`{"Worktree":{"Dir":"/w/early"}}`)); err != nil {
+			t.Fatal(err)
+		}
+		why := WorkerStopped + "laptop"
+		if how == "stopped" {
+			if err := s.Finish(task.ID, Cancelled, json.RawMessage(`{"Worktree":{"Dir":"/w/early"}}`), why); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+				t.Fatalf("Lapse = %d, %v", n, err)
+			}
+			why = "the computer running it, laptop, stopped answering at "
+		}
+		got, _ := s.Get(task.ID)
+		if got.State != NeedsHuman || !strings.HasPrefix(got.Error, why) || got.Reply != "" || !strings.Contains(string(got.Report), `"Dir":"/w/early"`) {
+			t.Fatalf("%s before its agent started: %s %q %q %s", how, got.State, got.Error, got.Reply, got.Report)
+		}
+		// Its agent did nothing, so it says nothing of a new task: one with a planner goes on with it.
+		if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.HasPrefix(d.Context, why) || strings.Contains(d.Context, "new task") {
+			t.Errorf("%s before its agent started, it waits on %+v", how, d)
+		}
+	}
+}
+
+// A task somebody asked to stop, or to move, ends as they asked when kamar worker is stopped too: kamar does not have
+// it go on.
+func TestATaskSomebodyStoppedIsNotHadGoOnWhenItsWorkerStops(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Stop it", Machine: "laptop"})
+	if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
+		t.Fatalf("the laptop claimed nothing: %v", err)
+	}
+	report := `{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`
+	if err := s.Progress(task.ID, json.RawMessage(report)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Cancel(task.ID, Stop{By: ByUser}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(task.ID, Cancelled, json.RawMessage(report), WorkerStopped+"laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); got.State != Cancelled || got.Reply != "" {
+		t.Errorf("the task somebody stopped is %s, told %q", got.State, got.Reply)
+	}
+	if replies, _ := s.RepliesOf(task.ID); len(replies) != 0 {
+		t.Errorf("kamar had the stopped task go on: %+v", replies)
+	}
+}
+
+// A task the laptop ran and ended done is the laptop's to publish now: if it goes off before it says it opened the pull
+// request, it is handed to it again once PublishLease is over, and once it says how it went it is not.
+func TestADoneTaskWhoseComputerWentOffBeforeItsPullRequestIsPublishedLater(t *testing.T) {
+	s, _ := open(t)
+	publish := func(id string) string {
+		t.Helper()
+		var at string
+		if err := s.db.QueryRow(`SELECT publish FROM tasks WHERE id = ?`, id).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	end := func(text string, wantsPR bool, state State, report, why string) Task {
+		t.Helper()
+		task, _ := s.Add(Task{Source: "/code/api", Text: text, Machine: "laptop", WantsPR: wantsPR})
+		if got, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok || got.ID != task.ID {
+			t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+		}
+		if err := s.Finish(task.ID, state, json.RawMessage(report), why); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	done := `{"Worktree":{"Dir":"/w/x"},"Commits":["Add a flag"],"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`
+	gone := end("Went off as it published", true, Done, done, "")
+	if at := publish(gone.ID); at == "" {
+		t.Fatal("the done task is nobody's to publish")
+	}
+	if got, err := s.TakePublishes("laptop", "dev-laptop"); err != nil || len(got) != 0 {
+		t.Fatalf("the laptop was handed %d tasks to publish while it still could, %v", len(got), err)
+	}
+	// The lease is over.
+	if _, err := s.db.Exec(`UPDATE tasks SET publish = ? WHERE id = ?`, stamp(time.Now().Add(-time.Second)), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.TakePublishes("laptop", "dev-laptop"); err != nil || len(got) != 1 || got[0].ID != gone.ID {
+		t.Fatalf("the laptop back on was handed %+v, %v", got, err)
+	}
+	if err := s.Published(gone.ID, ""); err != nil || publish(gone.ID) != "" {
+		t.Errorf("publishing it did not settle it: %q, %v", publish(gone.ID), err)
+	}
+
+	opened := end("Published", true, Done, done, "")
+	if err := s.SetPR(opened.ID, 7, "https://github.com/acme/api/pull/7"); err != nil || publish(opened.ID) != "" {
+		t.Errorf("the pull request it opened did not settle it: %q, %v", publish(opened.ID), err)
+	}
+	failed := end("Could not publish", true, Done, done, "")
+	if err := s.Finish(failed.ID, Done, json.RawMessage(done), "publishing: the branch adds a credential"); err != nil || publish(failed.ID) != "" {
+		t.Errorf("the publishing that failed did not settle it: %q, %v", publish(failed.ID), err)
+	}
+	for _, task := range []Task{
+		end("No pull request", false, Done, done, ""),
+		end("Not done, nothing in it", true, NeedsHuman, `{"Worktree":{"Dir":"/w/x"},"NeedsHuman":true}`, "the reviewer and the agent disagree"),
+		end("Not done", true, NotDone, done, ""),
+	} {
+		if at := publish(task.ID); at != "" {
+			t.Errorf("%q is the laptop's to publish: %s", task.Text, at)
+		}
+	}
+	if needs := end("Needs a person, with commits", true, NeedsHuman, done, "the reviewer and the agent disagree"); publish(needs.ID) == "" {
+		t.Error("the task that needs a person, with commits to show, is nobody's to publish")
+	}
+}
+
+// quoted is s as a JSON string.
+func quoted(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// What a task was told and never heard, which kamar kept as it had the task go on after its computer stopped, goes on
+// with it when the user moves it to another computer, whose new agent hears it.
+func TestWhatACutTaskNeverHeardGoesWithItToAnotherComputer(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "desk", "laptop")
+	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "laptop"})
+	claims(t, s, "laptop", d["laptop"])
+	asked := json.RawMessage(`{"Machine":"laptop","Worktree":{"Dir":"/w/one"},"Question":"Which?","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)
+	must(t, s.Finish(task.ID, Waiting, asked, ""))
+	must(t, s.Answer(task.ID, "The second one."))
+	claims(t, s, "laptop", d["laptop"])
+	// The laptop shuts down before its agent hears the answer.
+	must(t, s.Finish(task.ID, Cancelled, asked, WorkerStopped+"laptop"))
+	if got, _ := s.Get(task.ID); got.State != Queued || !strings.HasPrefix(got.Reply, ComputerBack) || !strings.HasSuffix(got.Reply, toldBefore+"The second one.") {
+		t.Fatalf("the cut task is %s, told %q", got.State, got.Reply)
+	}
+	if _, err := s.ChangeMachine(task.ID, "desk"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); !strings.HasPrefix(got.Reply, MovedOn) || !strings.HasSuffix(got.Reply, toldBefore+"The second one.") {
+		t.Errorf("moved to the desk, it is told %q", got.Reply)
+	}
+}
+
+// What a task was told and never heard, cut once more in the round kamar had it go on, is in the decision it waits on:
+// a person who looks at it themselves knows what its agent was to go on with.
+func TestWhatACutTaskNeverHeardIsInTheDecisionOfASecondCut(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "laptop")
+	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "laptop"})
+	claims(t, s, "laptop", d["laptop"])
+	asked := json.RawMessage(`{"Machine":"laptop","Worktree":{"Dir":"/w/one"},"Question":"Which?","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)
+	must(t, s.Finish(task.ID, Waiting, asked, ""))
+	must(t, s.Answer(task.ID, "The second one."))
+	for range 2 {
+		claims(t, s, "laptop", d["laptop"])
+		must(t, s.Finish(task.ID, Cancelled, asked, WorkerStopped+"laptop"))
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != NeedsHuman {
+		t.Fatalf("cut twice before hearing it, the task is %s, told %q", got.State, got.Reply)
+	}
+	dc := cutDecisionOf(t, got)
+	if dos(dc) != "go_on look cancel" || !strings.HasSuffix(dc.Options[0].Say, toldBefore+"The second one.") ||
+		!strings.Contains(dc.Context, "It had not heard what it was told last: The second one.") {
+		t.Errorf("the decision of the task cut twice: %+v", dc)
+	}
+}

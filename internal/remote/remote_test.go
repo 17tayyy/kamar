@@ -497,9 +497,11 @@ func TestAComputerDrainingRunsTheTaskItsClaimBrings(t *testing.T) {
 	}
 }
 
-func TestAComputerStoppedWithTasksRecordsThemCancelled(t *testing.T) {
+// kamar worker stopped with a task running, as by hand to update it or when its computer shuts down, has the task go
+// on there once it is back: kamar, not a person, has its agent go on in its session from the round it cut.
+func TestATaskOfAComputerWhoseWorkerIsStoppedGoesOnThereOnceItIsBack(t *testing.T) {
 	_, st, url, token := server(t)
-	task, w, _ := slowTask(t, st, url, token)
+	task, w, release := slowTask(t, st, url, token)
 	var mu sync.Mutex
 	var said []string
 	w.Say = func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }
@@ -514,16 +516,33 @@ func TestAComputerStoppedWithTasksRecordsThemCancelled(t *testing.T) {
 	cancel()
 	<-done
 	got, _ := st.Get(task.ID)
-	if got.State != store.Cancelled || got.Error != "kamar worker was stopped on desk" {
-		t.Errorf("after stopping the worker, the task is %s: %q", got.State, got.Error)
+	var r factory.Report
+	json.Unmarshal(got.Report, &r)
+	if got.State != store.Queued || got.Reply != store.ComputerBack || got.Error != "" || got.Machine != "desk" ||
+		len(r.Rounds) != 1 || !r.Rounds[0].Cut || r.Rounds[0].Agent.SessionID != "s" {
+		t.Fatalf("after stopping the worker, the task is %s told %q: %q %s", got.State, got.Reply, got.Error, got.Report)
 	}
-	if !strings.Contains(string(got.Report), `"Cut":true`) {
-		t.Errorf("the round the stopped worker ran is not cut: %s", got.Report)
+	if replies, _ := st.RepliesOf(task.ID); len(replies) != 1 || replies[0].By != store.ByKamar {
+		t.Errorf("kamar's going on was kept as %+v", replies)
 	}
 	mu.Lock()
-	defer mu.Unlock()
-	if all := strings.Join(said, "\n"); !strings.Contains(all, "stopped with 1 task running: "+task.ID+" end cancelled") {
-		t.Errorf("the worker did not say it cancelled its task:\n%s", all)
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "stopped with 1 task running: "+task.ID+" cut, to go on here once kamar worker is back") {
+		t.Errorf("the worker did not say it cut its task:\n%s", all)
+	}
+	mu.Unlock()
+
+	// kamar worker is back, updated or not, with what the computer kept.
+	os.WriteFile(release, nil, 0o644)
+	back := &Worker{Client: w.Client, Machine: w.Machine, Slots: w.Slots, Exec: w.Exec, LogEvery: w.LogEvery, Wait: w.Wait, DrainEvery: w.DrainEvery}
+	ctx, cancel = context.WithCancel(context.Background())
+	go func() { done <- back.Run(ctx) }()
+	got = waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+	cancel()
+	<-done
+	json.Unmarshal(got.Report, &r)
+	if got.State == store.Queued || got.State == store.Running || got.State == store.Failed || got.State == store.Cancelled ||
+		len(r.Rounds) < 2 || !r.Rounds[0].Cut || r.Rounds[1].Told != store.ComputerBack || r.Rounds[1].Agent.SessionID != "s" {
+		t.Errorf("once the worker was back the task went on to %s: %q %s", got.State, got.Error, got.Report)
 	}
 }
 

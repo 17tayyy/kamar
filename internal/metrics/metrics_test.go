@@ -430,3 +430,88 @@ func TestTrustCountsWhatThePlannerMadeOfTheIssues(t *testing.T) {
 		}
 	}
 }
+
+// A task its computer cut twice in the round kamar had go on waits for a person: the one who has it go on resumes it,
+// as one who has a failed or cancelled task go on does.
+func TestAPersonWhoHasATaskCutTwiceGoOnResumesIt(t *testing.T) {
+	task := withPR(seeded(t, "cut", store.Done, []factory.Round{
+		{Number: 1, Cut: true},
+		{Number: 2, Told: store.ComputerBack, Cut: true},
+		{Number: 3, Told: "The user chose: Go on where it was", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{{After: store.Running, By: store.ByKamar}, {After: store.NeedsHuman, By: store.ByUser}}}, time.UTC)
+	if want := (Interventions{Resumed: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}
+
+// kamar had a task go on that only wrote its pull request, as its reviewer had approved its round, and the user then
+// asked for a change: the round the change took is the user's, though kamar's going on before it had no round.
+func TestTheRoundAPersonAsksForAfterKamarOnlyWroteThePullRequestIsTheirs(t *testing.T) {
+	task := withPR(seeded(t, "finished", store.Done, []factory.Round{
+		{Number: 1, Gates: passed, Review: approve},
+		{Number: 2, Told: "Rename the flag to --dry", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{
+		{After: store.Running, By: store.ByKamar, Round: 2},
+		{After: store.Done, By: store.ByUser, Round: 2},
+	}}, time.UTC)
+	if want := []string{ForTask, ForPerson}; !slices.Equal(m.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", m.Reasons, want)
+	}
+	if want := (Interventions{After: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}
+
+// A task kamar had go on after its computer stopped, cut again before the round that went on said anything, waits for a
+// person, who has it go on: that resumes it, though kamar's going on had no round of its own.
+func TestAPersonWhoHasATaskCutBeforeItWentOnGoOnResumesIt(t *testing.T) {
+	task := withPR(seeded(t, "cut", store.Done, []factory.Round{
+		{Number: 1, Cut: true},
+		{Number: 2, Told: "The user chose: Go on where it was", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{
+		{After: store.Running, By: store.ByKamar, Round: 2},
+		{After: store.NeedsHuman, By: store.ByUser, Round: 2},
+	}}, time.UTC)
+	if want := (Interventions{Resumed: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+	if want := []string{ForTask, ForPerson}; !slices.Equal(m.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", m.Reasons, want)
+	}
+}
+
+// A user who has a task go on once Claude Code is signed in again, after a round of fixes it could not run, is counted
+// once: the round that could not run is dropped, so the one before the round the reply was kept for heard it.
+func TestAReplyHeardByTheRoundBeforeTheOneItWasKeptForCountsOnce(t *testing.T) {
+	task := withPR(seeded(t, "signed-in", store.Done, []factory.Round{
+		{Number: 1, Gates: passed, Review: approve},
+		{Number: 2, Told: "Go on", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{{After: store.NeedsHuman, By: store.ByUser, Round: 3}}}, time.UTC)
+	if want := (Interventions{After: 1, Total: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+	if want := []string{ForTask, ForPerson}; !slices.Equal(m.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", m.Reasons, want)
+	}
+}
+
+// The same, when a round of kamar's own came after the one that heard the user: it is kamar's, and the user's reply
+// still counts once.
+func TestAReplyHeardByTheRoundBeforeKamarsOwnCountsOnce(t *testing.T) {
+	task := withPR(seeded(t, "signed-in-then-ci", store.Done, []factory.Round{
+		{Number: 1, Gates: passed, Review: approve},
+		{Number: 2, Told: "Go on", Gates: passed, Review: approve},
+		{Number: 3, Told: "Kamar: the CI of the pull request failed", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{
+		{After: store.NeedsHuman, By: store.ByUser, Round: 3},
+		{After: store.Done, By: store.ByKamar, Round: 3},
+	}}, time.UTC)
+	if want := (Interventions{After: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}

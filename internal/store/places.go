@@ -331,9 +331,10 @@ func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, boo
 		// The computer its agent worked on answers again only when that is the one that takes it: on another, a new agent
 		// starts.
 		t, err := scan(s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, worker = ?, lease = ?, machine = ?,
-			reply = CASE WHEN reply = ? AND ran_on NOT IN ('', ?) THEN ? ELSE reply END,
+			reply = CASE WHEN substr(reply, 1, ?) = ? AND ran_on NOT IN ('', ?) THEN ? || substr(reply, ?) ELSE reply END,
 			ran_on = CASE WHEN ran_on = '' THEN ? ELSE ran_on END, `+firstStart+` WHERE id = ? AND state = ? AND machine = ? RETURNING `+columns,
-			Running, now, pid, worker, lease, machineOfKey(machine), ComputerBack, machine, MovedOn, machine, now, id, Queued, on))
+			Running, now, pid, worker, lease, machineOfKey(machine), len(ComputerBack), ComputerBack, machine, MovedOn, len(ComputerBack)+1,
+			machine, now, id, Queued, on))
 		if errors.Is(err, sql.ErrNoRows) {
 			// Another computer took it, or the user moved it, in between.
 			continue
@@ -389,7 +390,8 @@ func (s *Store) changeMachine(id, machine string, stop bool) (stopping bool, err
 	case Backlog, Queued:
 		// One that waited for its computer to answer again no longer does.
 		_, err = tx.Exec(`UPDATE tasks SET machine = ?, placed = 1, next_machine = '', moved_at = ?,
-			reply = CASE WHEN reply = ? AND ran_on != ? THEN ? ELSE reply END WHERE id = ?`, machine, at, ComputerBack, next, MovedOn, id)
+			reply = CASE WHEN substr(reply, 1, ?) = ? AND ran_on != ? THEN ? || substr(reply, ?) ELSE reply END WHERE id = ?`,
+			machine, at, len(ComputerBack), ComputerBack, next, MovedOn, len(ComputerBack)+1, id)
 	case Running:
 		switch {
 		case asked != "" && !moving:
@@ -475,8 +477,11 @@ func requeueMoved(db execer, id string, report json.RawMessage) (bool, error) {
 		// It never got to work: it starts there as a new task would.
 		keep, reply = "", ""
 	case strings.HasPrefix(reply, MovedOn):
-	case reply != "" && reply != ComputerBack:
-		reply = MovedOn + "\n\nWhat you were told before, which you had not finished:\n\n" + reply
+	case strings.HasPrefix(reply, ComputerBack):
+		// What kamar kept of what it was told before goes on with it.
+		reply = MovedOn + strings.TrimPrefix(reply, ComputerBack)
+	case reply != "":
+		reply = MovedOn + toldBefore + reply
 	default:
 		reply = MovedOn
 	}

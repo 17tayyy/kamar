@@ -256,34 +256,25 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 }
 
 // Lapse takes back the tasks running on a computer that has not said it still runs them for longer than after, as
-// when it was turned off, and returns how many. A task whose agent left a session goes back to the queue on the same
-// computer, to go on in that session when it answers again, told so by ComputerBack; once a round: one cut again
-// before it ends, or with no session to go on in, fails, saying which computer it was and since when it said nothing.
+// when it was turned off, and returns how many. Each goes back to the queue on that computer, to go on in its session
+// when it answers again, or waits for a person with a decision, as cutRun says, saying which computer it was and since
+// when it said nothing; one somebody had asked to stop ends cancelled as they asked, saying why it ended then.
 func (s *Store) Lapse(after time.Duration) (int, error) {
 	before := stamp(time.Now().Add(-after))
 	type lapsed struct {
 		id, machine, lease string
-		moving, again      bool
+		moving             bool
 	}
-	// A task goes on only when its report has a session for its agent to go on in there, and kamar did not already have
-	// it go on in the round that runs: the one kamar started told ComputerBack, or the one cut before it when the run
-	// that went on said nothing of how it goes, which wentOn marks in the report kamar queued until the run sends its
-	// own. The sessions of another computer, and of the rounds before a new agent, NewAgent.After of them, are not there.
-	gone, err := many(s.db, `SELECT id, machine, lease, moving, CASE WHEN NOT json_valid(report) THEN 0 ELSE json_type(report, '$.`+wentOn+`') IS NULL
-			AND ran_on IN ('', machine) AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds')
-				WHERE key >= COALESCE(json_extract(report, '$.NewAgent.After'), 0) AND COALESCE(json_extract(value, '$.Agent.SessionID'), '') != '')
-			AND (reply != ? OR (COALESCE(json_extract(report, '$.Rounds[#-1].Told'), '') != ?
-				AND EXISTS (SELECT 1 FROM json_each(report, '$.Rounds') WHERE json_extract(value, '$.Told') = ?))) END
-		FROM tasks WHERE state = ? AND worker != '' AND lease < ?`, func(row scanner) (lapsed, error) {
-		var l lapsed
-		return l, row.Scan(&l.id, &l.machine, &l.lease, &l.moving, &l.again)
-	}, ComputerBack, ComputerBack, ComputerBack, Running, before)
+	gone, err := many(s.db, `SELECT id, machine, lease, moving FROM tasks WHERE state = ? AND worker != '' AND lease < ?`,
+		func(row scanner) (lapsed, error) {
+			var l lapsed
+			return l, row.Scan(&l.id, &l.machine, &l.lease, &l.moving)
+		}, Running, before)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, l := range gone {
-		now := stamp(time.Now())
 		if l.moving {
 			if ok, err := requeueMoved(s.db, l.id, nil); err != nil {
 				return n, err
@@ -292,18 +283,21 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			}
 			continue
 		}
-		if l.again {
-			k, err := s.requeueLapsed(l.id, before, now)
-			if err != nil {
-				return n, err
-			}
-			n += k
+		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
+		if ok, err := s.cut(l.id, nil, why, `lease < ? AND stop_asked = ''`, before); err != nil {
+			return n, err
+		} else if ok {
+			n++
 			continue
 		}
-		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
-		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`,
+		// Someone asked to stop it, and its computer went quiet before it said it had: it ends as they asked, stopped by
+		// them, as it would have once its computer said so.
+		now := stamp(time.Now())
+		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, `+worked+`,
+			stopped = CASE WHEN stopped != '' THEN stopped ELSE `+kamarStop+` END,
 			report = CASE WHEN json_valid(report) THEN json_remove(report, '$.`+wentOn+`') ELSE report END, `+keepsWorktree+`
-			WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Failed, why, now, PartWorker, now, why, now, l.id, Running, before)
+			WHERE id = ? AND state = ? AND worker != '' AND lease < ? AND stop_asked != ''`,
+			Cancelled, why, now, now, PartWorker, now, why, l.id, Running, before)
 		k, err := rows(res, err)
 		if err != nil {
 			return n, err
@@ -313,33 +307,18 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 	return n, nil
 }
 
-// ComputerBack is what kamar tells a task's agent as it goes on after the computer running it stopped answering.
-const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
-	"Go on with what you were doing, from where you were, and end as you were asked to."
-
-// wentOn marks the report of a task kamar queued again after its computer stopped answering, until the run that goes
-// on sends a report of its own, which has no such field.
-const wentOn = "KamarWentOn"
-
-// requeueLapsed queues again, on its computer, a running task whose computer stopped answering, for kamar, not a
-// person, to have it go on, and reports whether it was still so.
-func (s *Store) requeueLapsed(id, before, now string) (int, error) {
+// cut is cutRun in a transaction of its own.
+func (s *Store) cut(id string, report json.RawMessage, why, still string, args ...any) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`,
-		report = json_set(report, '$.`+wentOn+`', json_array_length(report, '$.Rounds')), `+toNext+`
-		WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Queued, ComputerBack, now, id, Running, before)
-	k, err := rows(res, err)
-	if err != nil || k == 0 {
-		return 0, err
+	ok, err := cutRun(tx, id, report, why, still, args...)
+	if err != nil || !ok {
+		return false, err
 	}
-	if _, err := tx.Exec(`INSERT INTO task_replies (task, after, by, at) VALUES (?, ?, ?, ?)`, id, Running, ByKamar, now); err != nil {
-		return 0, err
-	}
-	return 1, tx.Commit()
+	return true, tx.Commit()
 }
 
 // Mine reports whether a running task is run by the device worker, so that only that device records how it goes.
@@ -375,7 +354,9 @@ func (s *Store) Start(id string) error {
 }
 
 // Finish records how a running task ended and its report.
-// One that was stopped for the user to move it goes back to the queue on the computer they moved it to instead.
+// One that was stopped for the user to move it goes back to the queue on the computer they moved it to instead, and
+// one that ended because kamar worker was stopped while it ran it, as when its computer shut down, goes on there by
+// itself once that computer is back, or waits for a person, as cutRun says.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -387,6 +368,14 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	}
 	if state == Cancelled {
 		if ok, err := requeueMoved(tx, id, report); err != nil {
+			return err
+		} else if ok {
+			return tx.Commit()
+		}
+	}
+	if state == Cancelled && strings.HasPrefix(failure, WorkerStopped) {
+		// kamar worker was stopped while it ran the task, not by a person: the computer goes on with it once it is back.
+		if ok, err := cutRun(tx, id, report, failure, `stop_asked = '' AND moving = 0`); err != nil {
 			return err
 		} else if ok {
 			return tx.Commit()
@@ -416,7 +405,34 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	if _, err = tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
+	if state == Cancelled && strings.HasPrefix(failure, WorkerStoppedByHand) {
+		// A person stopped kamar worker and the task with it: it keeps that, not a stop of kamar's own.
+		if _, err := tx.Exec(`UPDATE tasks SET stopped = json_object('by', ?, 'machine', machine, 'at', ?, 'reason', ?)
+			WHERE id = ? AND json_extract(stopped, '$.by') = ?`, StopByCLI, now, failure, id, StopByKamar); err != nil {
+			return err
+		}
+	}
+	if err := leasePublish(tx, id, state, why); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// leasePublish has a task that ended state, for why, and that the computer that ran it publishes now, as a run that
+// ends done does on its own, handed to that computer to publish again once PublishLease is over without it saying it
+// opened its pull request, as when it went off meanwhile; one whose publishing failed is not, as that says.
+func leasePublish(tx execer, id string, state State, why string) error {
+	if partOf(why) == PartPublish {
+		_, err := tx.Exec(`UPDATE tasks SET publish = '' WHERE id = ?`, id)
+		return err
+	}
+	if state != Done && state != NeedsHuman {
+		return nil
+	}
+	_, err := tx.Exec(`UPDATE tasks SET publish = ? WHERE id = ? AND wants_pr AND pr_url = '' AND machine != '' AND NOT report_only AND publish = ''
+		AND (state = ? OR CASE WHEN json_valid(report) THEN COALESCE(json_array_length(report, '$.Commits'), 0) ELSE 0 END > 0)`,
+		stamp(time.Now().Add(PublishLease)), id, Done)
+	return err
 }
 
 // firstStart keeps when a task first ran, from the time its one argument gives, as it starts, and worked adds how long the run that ends took to the task's
@@ -432,7 +448,11 @@ func (s *Store) Progress(id string, report json.RawMessage) error {
 	if err := keepPlace(s.db, id, report); err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`UPDATE tasks SET report = ? WHERE id = ? AND state = ?`, string(report), id, Running)
+	// The run kamar had go on after its computer stopped keeps the mark that says so, for as long as it runs.
+	r := string(report)
+	res, err := s.db.Exec(`UPDATE tasks SET report = CASE WHEN NOT json_valid(report) OR NOT json_valid(?) THEN ?
+			WHEN json_type(report, '$.`+wentOn+`') IS NULL THEN ? ELSE json_set(?, '$.`+wentOn+`', json_extract(report, '$.`+wentOn+`')) END
+		WHERE id = ? AND state = ?`, r, r, r, r, id, Running)
 	return affected(res, err, fmt.Errorf("task %s is not running", id))
 }
 
@@ -468,7 +488,8 @@ func (s *Store) goOn(id, reply, by string) error {
 	if n == 0 {
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or has ended can go on", id, strings.ReplaceAll(string(state), "_", " "))
 	}
-	if _, err := tx.Exec(`INSERT INTO task_replies (task, after, by, at) VALUES (?, ?, ?, ?)`, id, state, by, stamp(time.Now())); err != nil {
+	if _, err := tx.Exec(`INSERT INTO task_replies (task, after, by, at, round) SELECT ?, ?, ?, ?, `+toRound+` FROM tasks WHERE id = ?`,
+		id, state, by, stamp(time.Now()), id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -564,9 +585,9 @@ func (s *Store) SetPRText(id string, text string) error {
 	return err
 }
 
-// SetPR records the pull request a task got.
+// SetPR records the pull request a task got, which settles its publishing.
 func (s *Store) SetPR(id string, number int, url string) error {
-	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ? WHERE id = ?`, number, url, id)
+	res, err := s.db.Exec(`UPDATE tasks SET pr_number = ?, pr_url = ?, publish = '' WHERE id = ?`, number, url, id)
 	return affected(res, err, ErrNotFound)
 }
 

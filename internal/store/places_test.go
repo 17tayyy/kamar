@@ -293,7 +293,7 @@ func TestATaskWhoseNewAgentNeverStartedDoesNotGoOnInTheSessionOfAnotherComputer(
 	}{
 		"nothing said from there":        {"", false},
 		"cut before its agent started":   {`{"Machine":"laptop","NewAgent":{"After":1},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`, false},
-		"cut once its agent was at work": {`{"Machine":"laptop","NewAgent":{"After":1},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}},{"Number":2,"Agent":{"SessionID":"s2"}}]}`, true},
+		"cut once its agent was at work": {`{"Machine":"laptop","NewAgent":{"After":1},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}},{"Number":2,"Agent":{"SessionID":"s2"},"Told":"This one."}]}`, true},
 	} {
 		s, _ := open(t)
 		d := computers(t, s, "desk", "laptop")

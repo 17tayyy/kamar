@@ -231,9 +231,44 @@ func Measure(in Input, loc *time.Location) Task {
 			told = append(told, i)
 		}
 	}
-	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
-	legacy := max(len(told)-len(in.Replies), 0)
 	byKamar := map[int]bool{}
+	// afterCut are the replies the store recorded that had the task go on in the round after one its computer cut.
+	afterCut := map[int]bool{}
+	// A reply the store kept with its round goes with that round, which the last of them told: one that a run cut
+	// before it started, or that only wrote its pull request, never heard, is told no round, and the next goes to the
+	// same. One its round did not hear went to the round before, when that told round heard no other: the round
+	// before it, which Claude Code could not run as it was missing or signed out, is dropped when the task goes on. The
+	// others, kept before it knew their round, go with the told rounds those leave, in order.
+	isTold := func(i int) bool { return i > 0 && i < len(r.Rounds) && r.Rounds[i].Told != "" }
+	heard := map[int]bool{}
+	last := map[int]int{}
+	var older []int
+	for k, rp := range in.Replies {
+		if rp.Round < 1 {
+			older = append(older, k)
+		} else if isTold(rp.Round - 1) {
+			last[rp.Round-1] = k
+		}
+	}
+	for i, k := range last {
+		byKamar[i], heard[i] = in.Replies[k].By == store.ByKamar, true
+	}
+	for k, rp := range in.Replies {
+		if rp.Round < 1 {
+			continue
+		}
+		i := rp.Round - 1
+		if j, ok := last[i]; (!ok || j != k) && isTold(i-1) && !heard[i-1] {
+			i--
+			byKamar[i], heard[i] = rp.By == store.ByKamar, true
+		}
+		if i > 0 && i <= len(r.Rounds) {
+			afterCut[k] = r.Rounds[i-1].Cut
+		}
+	}
+	told = slices.DeleteFunc(told, func(i int) bool { return heard[i] })
+	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
+	legacy := max(len(told)-len(older), 0)
 	for k, i := range told {
 		if k < legacy {
 			rd, before := r.Rounds[i], r.Rounds[i-1]
@@ -250,15 +285,17 @@ func Measure(in Input, loc *time.Location) Task {
 			}
 			continue
 		}
-		byKamar[i] = in.Replies[k-legacy].By == store.ByKamar
+		byKamar[i] = in.Replies[older[k-legacy]].By == store.ByKamar
+		afterCut[older[k-legacy]] = r.Rounds[i-1].Cut
 	}
-	for _, rp := range in.Replies {
+	for k, rp := range in.Replies {
 		switch {
 		case rp.By == store.ByKamar:
 			m.Interventions.Kamar++
 		case rp.After == store.Waiting:
 			m.Interventions.Answered++
-		case rp.After == store.Failed || rp.After == store.Cancelled:
+		case rp.After == store.Failed || rp.After == store.Cancelled || rp.After == store.NeedsHuman && afterCut[k]:
+			// A task kamar could not have go on after its computer cut it waits for a person.
 			m.Interventions.Resumed++
 		default:
 			m.Interventions.After++

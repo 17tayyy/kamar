@@ -18,8 +18,10 @@ type Host interface {
 	State() (Report, error)
 	// Drain has it take no new tasks and stop once those it runs end, as kamar worker drain does.
 	Drain() (Report, error)
-	// Terminate asks it to stop now, with SIGTERM: the tasks it runs end cancelled.
-	Terminate() error
+	// Terminate asks it to stop now: with cancel, as a person who cancels the tasks it runs, with SIGINT, as Ctrl-C does,
+	// and they end cancelled; without, with SIGTERM, as the computer does as it shuts down, and they are cut, to go on
+	// here once it is back.
+	Terminate(cancel bool) error
 }
 
 // Process is kamar worker as the host started it.
@@ -219,8 +221,8 @@ func (k *Keeper) remaining() int {
 	return k.waiting
 }
 
-// Stop stops kamar worker and keeps it stopped. Unless forced, it does not when kamar worker runs tasks, and says how
-// many with Busy; forced, it stops it at once and the tasks end cancelled.
+// Stop stops kamar worker and keeps it stopped, as the user asks. Unless forced, it does not when kamar worker runs
+// tasks, and says how many with Busy; forced, it stops it at once and the tasks end cancelled, as the user said.
 func (k *Keeper) Stop(force bool) error {
 	if !force {
 		n, err := k.Tasks()
@@ -234,29 +236,31 @@ func (k *Keeper) Stop(force bool) error {
 	k.mu.Lock()
 	k.want = false
 	k.mu.Unlock()
-	k.terminate()
+	k.terminate(true)
 	return nil
 }
 
-// Shutdown stops kamar worker as the app quits, for good; the tasks it runs end cancelled.
+// Shutdown stops kamar worker as the app quits, for good. The tasks it runs are cut, to go on here once the app runs
+// kamar worker again: the app quits as well when Windows shuts down or restarts, which it cannot tell from its user
+// quitting it, and neither says to cancel them.
 func (k *Keeper) Shutdown() {
 	k.mu.Lock()
 	k.want = false
 	k.then = nil
 	k.mu.Unlock()
-	k.terminate()
+	k.terminate(false)
 }
 
-// terminate asks kamar worker to stop, so that it can record its tasks cancelled, and kills it when it takes longer
-// than Grace.
-func (k *Keeper) terminate() {
+// terminate asks kamar worker to stop, so that it can tell the server of its tasks, cancelled when cancel says so, or
+// else cut, to go on once it is back; and kills it when it takes longer than Grace.
+func (k *Keeper) terminate(cancel bool) {
 	k.mu.Lock()
 	p, exited := k.proc, k.exited
 	k.mu.Unlock()
 	if p == nil {
 		return
 	}
-	if err := k.Host.Terminate(); err != nil {
+	if err := k.Host.Terminate(cancel); err != nil {
 		k.log("asking kamar worker to stop: %v", err)
 	}
 	grace := k.Grace

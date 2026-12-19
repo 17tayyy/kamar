@@ -143,8 +143,14 @@ func (wsl) Drain() (keeper.Report, error) {
 	return report(`exec "$HOME/.local/bin/kamar" worker drain`)
 }
 
-func (wsl) Terminate() error {
-	_, err := within(wslCommand(`pkill -TERM -f "$HOME/.local/bin/kamar worker"; true`), 10*time.Second)
+// Terminate stops kamar worker in WSL: with SIGINT, signal 2, when cancel says the user cancels its tasks, as Ctrl-C
+// does, or else with SIGTERM, signal 15, for them to go on once it is back.
+func (wsl) Terminate(cancel bool) error {
+	sig := "15"
+	if cancel {
+		sig = "2"
+	}
+	_, err := within(wslCommand(`pkill -`+sig+` -f "$HOME/.local/bin/kamar worker"; true`), 10*time.Second)
 	return err
 }
 
