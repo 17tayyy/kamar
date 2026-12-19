@@ -402,6 +402,13 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	if _, err = tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
+	if state == Cancelled && strings.HasPrefix(failure, WorkerStoppedByHand) {
+		// A person stopped kamar worker and the task with it: it keeps that, not a stop of kamar's own.
+		if _, err := tx.Exec(`UPDATE tasks SET stopped = json_object('by', ?, 'machine', machine, 'at', ?, 'reason', ?)
+			WHERE id = ? AND json_extract(stopped, '$.by') = ?`, StopByCLI, now, failure, id, StopByKamar); err != nil {
+			return err
+		}
+	}
 	if err := leasePublish(tx, id, state, why); err != nil {
 		return err
 	}
@@ -478,7 +485,8 @@ func (s *Store) goOn(id, reply, by string) error {
 	if n == 0 {
 		return fmt.Errorf("task %s is %s: only a task that waits for an answer or has ended can go on", id, strings.ReplaceAll(string(state), "_", " "))
 	}
-	if _, err := tx.Exec(`INSERT INTO task_replies (task, after, by, at) VALUES (?, ?, ?, ?)`, id, state, by, stamp(time.Now())); err != nil {
+	if _, err := tx.Exec(`INSERT INTO task_replies (task, after, by, at, round) SELECT ?, ?, ?, ?, `+toRound+` FROM tasks WHERE id = ?`,
+		id, state, by, stamp(time.Now()), id); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -444,3 +444,41 @@ func TestAPersonWhoHasATaskCutTwiceGoOnResumesIt(t *testing.T) {
 		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
 	}
 }
+
+// kamar had a task go on that only wrote its pull request, as its reviewer had approved its round, and the user then
+// asked for a change: the round the change took is the user's, though kamar's going on before it had no round.
+func TestTheRoundAPersonAsksForAfterKamarOnlyWroteThePullRequestIsTheirs(t *testing.T) {
+	task := withPR(seeded(t, "finished", store.Done, []factory.Round{
+		{Number: 1, Gates: passed, Review: approve},
+		{Number: 2, Told: "Rename the flag to --dry", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{
+		{After: store.Running, By: store.ByKamar, Round: 2},
+		{After: store.Done, By: store.ByUser, Round: 2},
+	}}, time.UTC)
+	if want := []string{ForTask, ForPerson}; !slices.Equal(m.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", m.Reasons, want)
+	}
+	if want := (Interventions{After: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}
+
+// A task kamar had go on after its computer stopped, cut again before the round that went on said anything, waits for a
+// person, who has it go on: that resumes it, though kamar's going on had no round of its own.
+func TestAPersonWhoHasATaskCutBeforeItWentOnGoOnResumesIt(t *testing.T) {
+	task := withPR(seeded(t, "cut", store.Done, []factory.Round{
+		{Number: 1, Cut: true},
+		{Number: 2, Told: "The user chose: Go on where it was", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{
+		{After: store.Running, By: store.ByKamar, Round: 2},
+		{After: store.NeedsHuman, By: store.ByUser, Round: 2},
+	}}, time.UTC)
+	if want := (Interventions{Resumed: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+	if want := []string{ForTask, ForPerson}; !slices.Equal(m.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", m.Reasons, want)
+	}
+}

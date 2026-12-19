@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/api"
@@ -77,7 +79,8 @@ func (w *Worker) readyEvery(c Claimed) time.Duration {
 }
 
 // Run works until ctx ends, then stops the running tasks, which tells the server they were cut because kamar worker
-// was stopped, for them to go on here once it is back, and returns. Once Drain closes it takes no new tasks and returns when those it runs end.
+// was stopped, for them to go on here once it is back, and returns; when ctx ends with StoppedByHand, as Stopping's
+// does when a person stops kamar worker, they end cancelled instead. Once Drain closes it takes no new tasks and returns when those it runs end.
 func (w *Worker) Run(ctx context.Context) error {
 	var mu sync.Mutex
 	running := map[string]context.CancelCauseFunc{}
@@ -313,10 +316,15 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	stopReady()
 	if ids := runningIDs(); len(ids) > 0 && ctx.Err() != nil {
-		w.say(fmt.Sprintf("stopped with %s running: %s cut, to go on here once kamar worker is back", plural(len(ids), "task"), strings.Join(ids, ", ")))
+		stopped := WorkerStopped{Machine: w.Machine, ByHand: errors.Is(context.Cause(ctx), StoppedByHand)}
+		if stopped.ByHand {
+			w.say(fmt.Sprintf("stopped by hand with %s running: %s cancelled", plural(len(ids), "task"), strings.Join(ids, ", ")))
+		} else {
+			w.say(fmt.Sprintf("stopped with %s running: %s cut, to go on here once kamar worker is back", plural(len(ids), "task"), strings.Join(ids, ", ")))
+		}
 		mu.Lock()
 		for _, cancel := range running {
-			cancel(WorkerStopped{Machine: w.Machine})
+			cancel(stopped)
 		}
 		mu.Unlock()
 	}
@@ -356,11 +364,48 @@ func (w *Worker) settle(settings *store.MachineSettings, own, set store.MachineS
 }
 
 // WorkerStopped is why a task's run ends when kamar worker, which ran it, is stopped while it runs, as by SIGTERM: its
-// round in flight is left cut, and the server has the task go on here by itself once kamar worker is back.
-type WorkerStopped struct{ Machine string }
+// round in flight is left cut, and the server has the task go on here by itself once kamar worker is back. ByHand says
+// a person stopped it, and the task with it, as Ctrl-C does: the task ends cancelled, as a person cancelling it would.
+type WorkerStopped struct {
+	Machine string
+	ByHand  bool
+}
 
-func (e WorkerStopped) Error() string   { return store.WorkerStopped + e.Machine }
+func (e WorkerStopped) Error() string {
+	if e.ByHand {
+		return store.WorkerStoppedByHand + e.Machine + ", and its tasks with it"
+	}
+	return store.WorkerStopped + e.Machine
+}
 func (e WorkerStopped) Unwrap() []error { return []error{queue.ErrStopped, factory.ErrCut} }
+
+// StoppedByHand is the cause the context of Run ends with when a person stops kamar worker and the tasks it runs, as
+// Ctrl-C, or the desktop app's Cancel them and stop, do: those tasks end cancelled, not cut to go on once it is back.
+var StoppedByHand = errors.New("kamar worker was stopped by hand")
+
+// Stopping is the context kamar worker runs in until it is stopped, and the function that ends it: by a person, with
+// SIGINT, as Ctrl-C sends and the desktop app when its user cancels the tasks here, which ends it with StoppedByHand;
+// or by the computer, with SIGTERM, as a shutdown, a restart, its service manager or the cloud taking the machine back
+// send, for its tasks to go on here once it is back.
+func Stopping(parent context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(parent)
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case s := <-sig:
+			if s == os.Interrupt {
+				cancel(StoppedByHand)
+			}
+			cancel(nil)
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sig)
+		cancel(nil)
+	}
+}
 
 func (w *Worker) report(ids []string, draining bool) {
 	if w.Running == nil {

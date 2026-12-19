@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -13,9 +14,18 @@ import (
 // the computer that comes back goes on with it.
 const WorkerStopped = "kamar worker was stopped on "
 
+// WorkerStoppedByHand starts why a task's run ends when a person stops kamar worker and the tasks it runs with it, as
+// Ctrl-C does, or the desktop app's Cancel them and stop: the task ends cancelled, stopped from kamar's command line on
+// that computer, not by kamar on its own.
+const WorkerStoppedByHand = "kamar worker was stopped by hand on "
+
 // ComputerBack is what kamar tells a task's agent as it goes on after the computer running it stopped answering.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
 	"Go on with what you were doing, from where you were, and end as you were asked to."
+
+// toldBefore goes before what a task was told to go on with that its agent had not finished, as kamar tells it again
+// once it goes on after its computer stopped, or on another computer.
+const toldBefore = "\n\nWhat you were told before, which you had not finished:\n\n"
 
 // wentOn marks the report of a task kamar queued again after the computer running it stopped, with how many rounds it
 // had then, for as long as the run that goes on runs: Progress keeps it in that run's reports.
@@ -58,10 +68,10 @@ func (c cutReport) again(reply string) bool {
 	switch {
 	case c.WentOn != nil:
 		at = *c.WentOn
-	case reply == ComputerBack:
+	case strings.HasPrefix(reply, ComputerBack):
 		at = len(c.Rounds)
 		for i := len(c.Rounds) - 1; i >= 0; i-- {
-			if c.Rounds[i].Told == ComputerBack {
+			if strings.HasPrefix(c.Rounds[i].Told, ComputerBack) {
 				at = i
 				break
 			}
@@ -70,12 +80,34 @@ func (c cutReport) again(reply string) bool {
 	return at < 0 || len(c.Rounds) > at+1
 }
 
+// unfinished is what the cut run was to go on with, reply, when none of its rounds from the one it went on to, round as
+// Reply.Round counts it, heard it, as when it was cut before its agent started: the user's answer, or what kamar told
+// it, which the run that goes on is told again, so that it is not lost. Of a reply kamar gave as it had the task go on
+// before, it is what kamar kept in it so.
+func (c cutReport) unfinished(reply string, round int) string {
+	said := strings.TrimSpace(reply)
+	if said == "" {
+		return ""
+	}
+	for _, rd := range c.Rounds[min(max(round-1, 0), len(c.Rounds)):] {
+		// A new agent's first round is told what the agents before it never heard, too.
+		if strings.Contains(rd.Told, said) {
+			return ""
+		}
+	}
+	if strings.HasPrefix(said, ComputerBack) {
+		_, kept, _ := strings.Cut(said, strings.TrimSpace(toldBefore))
+		return strings.TrimSpace(kept)
+	}
+	return said
+}
+
 // cutRun takes back a task whose run its computer cut, with report, or the report it last sent when nil: as when that
 // computer stopped answering, or kamar worker was stopped there, which why says, and only while still holds of it, a
 // condition on the task's row with its args. A task whose agent left a session there goes back to the queue on that
 // computer, for kamar, not a person, to have it go on in that session when it answers again, told so by
-// ComputerBack; once a round, as again says. One that cannot waits for a person with a decision, saying why. It
-// reports whether the task was still running so.
+// ComputerBack, and told again what it was to go on with and never heard; once a round, as again says. One that cannot
+// waits for a person with a decision, saying why. It reports whether the task was still running so.
 func cutRun(tx execer, id string, report json.RawMessage, why, still string, args ...any) (bool, error) {
 	var had, reply, machine, ranOn string
 	err := tx.QueryRow(`SELECT report, reply, machine, ran_on FROM tasks WHERE id = ? AND state = ? AND worker != '' AND `+still,
@@ -102,32 +134,42 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	if _, err := tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return false, err
 	}
+	var round int
+	if err := tx.QueryRow(`SELECT COALESCE((SELECT round FROM task_replies WHERE task = ? ORDER BY seq DESC LIMIT 1), 0)`, id).Scan(&round); err != nil {
+		return false, err
+	}
+	unheard := c.unfinished(reply, round)
 	if ok {
+		back := ComputerBack
+		if unheard != "" {
+			back += toldBefore + unheard
+		}
 		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`,
 			report = json_set(?, '$.`+wentOn+`', ?), `+toNext+` WHERE id = ? AND state = ?`,
-			Queued, ComputerBack, now, string(report), len(c.Rounds), id, Running)
+			Queued, back, now, string(report), len(c.Rounds), id, Running)
 		if n, err := rows(res, err); err != nil || n == 0 {
 			return false, err
 		}
-		_, err = tx.Exec(`INSERT INTO task_replies (task, after, by, at) VALUES (?, ?, ?, ?)`, id, Running, ByKamar, now)
+		_, err = tx.Exec(`INSERT INTO task_replies (task, after, by, at, round) VALUES (?, ?, ?, ?, ?)`, id, Running, ByKamar, now, len(c.Rounds)+1)
 		return err == nil, err
 	}
 	res, err := tx.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, reply = '', stopped = `+kamarStop+`, `+worked+`,
 		report = ?, `+keepsWorktree+` WHERE id = ? AND state = ?`,
-		NeedsHuman, why, now, PartWorker, now, why, now, waitsForPerson(report, why, machine, c), id, Running)
+		NeedsHuman, why, now, PartWorker, now, why, now, waitsForPerson(report, why, machine, c, unheard), id, Running)
 	n, err := rows(res, err)
 	return n > 0, err
 }
 
 // waitsForPerson is the report of a cut run, c as kamar reads it, whose task cannot go on by itself, which waits for a
-// person with a decision instead: on how it goes on in its session on machine, when its agent left one there. As the
-// factory's own decisions, it has no Question: its agent asked nothing.
-func waitsForPerson(report json.RawMessage, why, machine string, c cutReport) string {
+// person with a decision instead: on how it goes on in its session on machine, when its agent left one there, with
+// unheard, what it was to go on with and never heard. As the factory's own decisions, it has no Question: its agent
+// asked nothing.
+func waitsForPerson(report json.RawMessage, why, machine string, c cutReport, unheard string) string {
 	r := map[string]json.RawMessage{}
 	if json.Unmarshal(report, &r) != nil || r == nil {
 		r = map[string]json.RawMessage{}
 	}
-	for k, v := range map[string]any{"NeedsHuman": true, "Why": why, "Decision": cutStop(why, machine, c)} {
+	for k, v := range map[string]any{"NeedsHuman": true, "Why": why, "Decision": cutStop(why, machine, c, unheard)} {
 		r[k], _ = json.Marshal(v)
 	}
 	delete(r, wentOn)
@@ -157,26 +199,32 @@ type cutOption struct {
 const CutGoOn = "Go on with what you were doing, from where you were, and end as you were asked to."
 
 // cutStop is the decision of a task cut for why on machine, c as kamar reads its report, that cannot go on by itself:
-// cut again in the round kamar had go on, which a person may have go on in its session, or with nothing to go on from.
-func cutStop(why, machine string, c cutReport) cutDecision {
+// cut again in the round kamar had go on, which a person may have go on in its session, told again unheard, what it
+// was to go on with and never heard; or with nothing to go on from, which says what it was told so.
+func cutStop(why, machine string, c cutReport, unheard string) cutDecision {
 	where := "its computer"
 	if machine != "" {
 		where = machine
 	}
 	look := cutOption{Label: "I'll look at it myself", Effect: "The task waits as it is; its agent goes on only with what you tell it.", Do: "look"}
 	cancel := cutOption{Label: "Cancel the task", Effect: "The task ends cancelled, with its worktree and branch left as they are.", Do: "cancel"}
+	told, say := "", CutGoOn
+	if unheard != "" {
+		told = " It had not heard what it was told last: " + clipRunes(unheard, 200)
+		say += toldBefore + unheard
+	}
 	switch {
 	case !c.session():
 		return cutDecision{
 			Question:    "The computer running it stopped before its agent started, so kamar has nothing to have it go on from. What now?",
-			Context:     clipRunes(why+". Starting it again takes a new task.", 400),
+			Context:     clipRunes(why+"."+told, 400),
 			Options:     []cutOption{look, cancel},
 			Recommended: 1,
 		}
 	case c.Lost != "":
 		return cutDecision{
 			Question:    "The computer running it stopped, and what its agent did there is gone. What now?",
-			Context:     clipRunes(why+"; "+c.Lost+", so going on with it takes a new task.", 400),
+			Context:     clipRunes(why+"; "+c.Lost+", so going on with it takes a new task."+told, 400),
 			Options:     []cutOption{look, cancel},
 			Recommended: 1,
 		}
@@ -186,7 +234,7 @@ func cutStop(why, machine string, c cutReport) cutDecision {
 		Context:  clipRunes(why+". kamar has a task go on by itself once a round; what its agent did is still on "+where+".", 400),
 		Options: []cutOption{
 			{Label: "Go on where it was", Effect: fmt.Sprintf("Its agent goes on in its session on %s once that computer answers again.", where),
-				Do: "go_on", Say: CutGoOn},
+				Do: "go_on", Say: say},
 			look,
 			cancel,
 		},

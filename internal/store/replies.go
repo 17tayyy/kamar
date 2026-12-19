@@ -13,20 +13,28 @@ const (
 	ByKamar = "kamar"
 )
 
-// Reply is one time a task that ended short went on: the state it had ended in, who had it go on and when.
+// Reply is one time a task that ended short went on: the state it had ended in, who had it go on and when. Round is
+// the round its agent was to hear it in, counted from 1, the one after those the task had then; 0 when kamar did not
+// keep it, before 2026-12-19. A round may never hear it, when the run is cut before it starts or only writes its pull
+// request: the next time the task goes on is to the same round.
 type Reply struct {
 	Task  string
 	After State
 	By    string
 	At    time.Time
+	Round int
 }
+
+// toRound is the round, as Reply.Round counts it, that a task whose row this reads goes on to: the one after the rounds
+// of its report.
+const toRound = `1 + CASE WHEN json_valid(report) THEN COALESCE(json_array_length(report, '$.Rounds'), 0) ELSE 0 END`
 
 // Replies are every time a task went on, by task, in order.
 func (s *Store) Replies() (map[string][]Reply, error) {
-	all, err := many(s.db, `SELECT task, after, by, at FROM task_replies ORDER BY seq`, func(row scanner) (Reply, error) {
+	all, err := many(s.db, `SELECT task, after, by, at, round FROM task_replies ORDER BY seq`, func(row scanner) (Reply, error) {
 		var r Reply
 		var at string
-		err := row.Scan(&r.Task, &r.After, &r.By, &at)
+		err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
 		r.At = parse(at)
 		return r, err
 	})
@@ -39,10 +47,10 @@ func (s *Store) Replies() (map[string][]Reply, error) {
 
 // RepliesOf are every time a task went on, in order.
 func (s *Store) RepliesOf(task string) ([]Reply, error) {
-	return many(s.db, `SELECT task, after, by, at FROM task_replies WHERE task = ? ORDER BY seq`, func(row scanner) (Reply, error) {
+	return many(s.db, `SELECT task, after, by, at, round FROM task_replies WHERE task = ? ORDER BY seq`, func(row scanner) (Reply, error) {
 		var r Reply
 		var at string
-		err := row.Scan(&r.Task, &r.After, &r.By, &at)
+		err := row.Scan(&r.Task, &r.After, &r.By, &at, &r.Round)
 		r.At = parse(at)
 		return r, err
 	}, task)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -95,19 +96,22 @@ func TestATaskWhoseWorkerIsStoppedRoundAfterRoundGoesOnOnceARound(t *testing.T) 
 		t.Errorf("the decision of the task stopped twice in a round: %+v", d)
 	}
 	// The person has it go on there, and the laptop is stopped once more in that round: kamar has it go on again.
-	if err := s.Answer(task.ID, "The user chose: "+d.Options[0].Label+"\n\n"+CutGoOn); err != nil {
+	chose := "The user chose: " + d.Options[0].Label + "\n\n" + CutGoOn
+	if err := s.Answer(task.ID, chose); err != nil {
 		t.Fatal(err)
 	}
-	r5 := `{"Number":5,"Agent":{"SessionID":"s1"},"Told":"Go on","Cut":true}`
+	r5 := `{"Number":5,"Agent":{"SessionID":"s1"},"Told":` + quoted(chose) + `,"Cut":true}`
 	if got := run(rounds(r1, r2, r3, r4, r5)); got.State != Queued || got.Reply != ComputerBack {
 		t.Fatalf("stopped in the round a person had go on: %s %q", got.State, got.Reply)
 	}
 	replies, _ := s.RepliesOf(task.ID)
 	var by []string
 	for _, r := range replies {
-		by = append(by, r.By+" after "+string(r.After))
+		by = append(by, fmt.Sprintf("%s after %s to round %d", r.By, r.After, r.Round))
 	}
-	if strings.Join(by, ", ") != "kamar after running, kamar after running, user after needs_human, kamar after running" {
+	// Each to the round after those the task had then, for the metrics to tell which round heard which.
+	if strings.Join(by, ", ") != "kamar after running to round 2, kamar after running to round 4, user after needs_human to round 5, "+
+		"kamar after running to round 6" {
 		t.Errorf("kamar's going on was kept as %v", by)
 	}
 }
@@ -139,7 +143,8 @@ func TestATaskCutBeforeItsAgentStartedWaitsForAPerson(t *testing.T) {
 		if got.State != NeedsHuman || !strings.HasPrefix(got.Error, why) || got.Reply != "" || !strings.Contains(string(got.Report), `"Dir":"/w/early"`) {
 			t.Fatalf("%s before its agent started: %s %q %q %s", how, got.State, got.Error, got.Reply, got.Report)
 		}
-		if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.Contains(d.Context, "takes a new task") {
+		// Its agent did nothing, so it says nothing of a new task: one with a planner goes on with it.
+		if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.HasPrefix(d.Context, why) || strings.Contains(d.Context, "new task") {
 			t.Errorf("%s before its agent started, it waits on %+v", how, d)
 		}
 	}
@@ -232,5 +237,35 @@ func TestADoneTaskWhoseComputerWentOffBeforeItsPullRequestIsPublishedLater(t *te
 	}
 	if needs := end("Needs a person, with commits", true, NeedsHuman, done, "the reviewer and the agent disagree"); publish(needs.ID) == "" {
 		t.Error("the task that needs a person, with commits to show, is nobody's to publish")
+	}
+}
+
+// quoted is s as a JSON string.
+func quoted(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// What a task was told and never heard, which kamar kept as it had the task go on after its computer stopped, goes on
+// with it when the user moves it to another computer, whose new agent hears it.
+func TestWhatACutTaskNeverHeardGoesWithItToAnotherComputer(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "desk", "laptop")
+	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "laptop"})
+	claims(t, s, "laptop", d["laptop"])
+	asked := json.RawMessage(`{"Machine":"laptop","Worktree":{"Dir":"/w/one"},"Question":"Which?","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)
+	must(t, s.Finish(task.ID, Waiting, asked, ""))
+	must(t, s.Answer(task.ID, "The second one."))
+	claims(t, s, "laptop", d["laptop"])
+	// The laptop shuts down before its agent hears the answer.
+	must(t, s.Finish(task.ID, Cancelled, asked, WorkerStopped+"laptop"))
+	if got, _ := s.Get(task.ID); got.State != Queued || !strings.HasPrefix(got.Reply, ComputerBack) || !strings.HasSuffix(got.Reply, toldBefore+"The second one.") {
+		t.Fatalf("the cut task is %s, told %q", got.State, got.Reply)
+	}
+	if _, err := s.ChangeMachine(task.ID, "desk"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(task.ID); !strings.HasPrefix(got.Reply, MovedOn) || !strings.HasSuffix(got.Reply, toldBefore+"The second one.") {
+		t.Errorf("moved to the desk, it is told %q", got.Reply)
 	}
 }

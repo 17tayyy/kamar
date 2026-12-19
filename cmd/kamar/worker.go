@@ -7,12 +7,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -240,9 +238,10 @@ func newWorkerCmd() *cobra.Command {
 		Short: "Run on this computer the tasks kamar's server has for it",
 		Long: "Run on this computer the tasks kamar's server has for it, up to --slots at once, with this computer's\n" +
 			"Claude, clones and GitHub token. The server keeps everything else; its apps show how the tasks go, logs\n" +
-			"included. Connect the computer first with kamar worker connect. Ctrl-C or SIGTERM stops it, and the tasks\n" +
-			"it runs end cancelled; SIGUSR1, as kamar worker drain sends, has it take no new tasks and stop once those\n" +
-			"it runs end.",
+			"included. Connect the computer first with kamar worker connect. Ctrl-C stops it and cancels the tasks it\n" +
+			"runs; SIGTERM, as a shutdown, a restart or its service manager sends, stops it and leaves them cut, to go\n" +
+			"on here once it is back; SIGUSR1, as kamar worker drain sends, has it take no new tasks and stop once\n" +
+			"those it runs end.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			wc, err := loadWorker()
@@ -313,9 +312,9 @@ func newWorkerCmd() *cobra.Command {
 			}
 			w.Running(nil, false)
 			defer forgetWorkerState()
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := remote.Stopping(cmd.Context())
 			defer stop()
-			say(fmt.Sprintf("running here, as %q, the tasks kamar's server at %s has for this computer, up to %d at once; Ctrl-C stops it",
+			say(fmt.Sprintf("running here, as %q, the tasks kamar's server at %s has for this computer, up to %d at once; Ctrl-C stops it and cancels them",
 				wc.Machine, wc.Server, slots))
 			go func() {
 				sctx, cancel := context.WithTimeout(ctx, 30*time.Second)

@@ -231,11 +231,30 @@ func Measure(in Input, loc *time.Location) Task {
 			told = append(told, i)
 		}
 	}
-	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
-	legacy := max(len(told)-len(in.Replies), 0)
 	byKamar := map[int]bool{}
 	// afterCut are the replies the store recorded that had the task go on in the round after one its computer cut.
 	afterCut := map[int]bool{}
+	// A reply the store kept with its round goes with that round, which the last of them told: one that a run cut
+	// before it started, or that only wrote its pull request, never heard, is told no round, and the next goes to the
+	// same. The others, kept before it knew their round, go with the told rounds those leave, in order.
+	heard := map[int]bool{}
+	var older []int
+	for k, rp := range in.Replies {
+		if rp.Round < 1 {
+			older = append(older, k)
+			continue
+		}
+		i := rp.Round - 1
+		if i > 0 && i <= len(r.Rounds) {
+			afterCut[k] = r.Rounds[i-1].Cut
+		}
+		if i > 0 && i < len(r.Rounds) && r.Rounds[i].Told != "" {
+			byKamar[i], heard[i] = rp.By == store.ByKamar, true
+		}
+	}
+	told = slices.DeleteFunc(told, func(i int) bool { return heard[i] })
+	// The replies the store recorded are the last ones; the rounds told before it recorded them say what they can.
+	legacy := max(len(told)-len(older), 0)
 	for k, i := range told {
 		if k < legacy {
 			rd, before := r.Rounds[i], r.Rounds[i-1]
@@ -252,8 +271,8 @@ func Measure(in Input, loc *time.Location) Task {
 			}
 			continue
 		}
-		byKamar[i] = in.Replies[k-legacy].By == store.ByKamar
-		afterCut[k-legacy] = r.Rounds[i-1].Cut
+		byKamar[i] = in.Replies[older[k-legacy]].By == store.ByKamar
+		afterCut[older[k-legacy]] = r.Rounds[i-1].Cut
 	}
 	for k, rp := range in.Replies {
 		switch {

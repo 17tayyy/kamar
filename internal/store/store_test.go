@@ -415,11 +415,14 @@ func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
 	if err := s.Answer(task.ID, "Go on"); err != nil {
 		t.Fatal(err)
 	}
-	if got := cut(later); got.State != Queued || got.Reply != ComputerBack {
+	told := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"Go on","Cut":true}]}`
+	if got := cut(told); got.State != Queued || got.Reply != ComputerBack {
 		t.Fatalf("cut after a person had it go on: %s %q", got.State, got.Reply)
 	}
 	same := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
-		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"Go on","Cut":true},` +
+		`{"Number":5,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
 	if got := cut(same); got.State != NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
 		t.Fatalf("cut again in the round that went on: %s %q", got.State, got.Error)
 	}

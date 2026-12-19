@@ -119,3 +119,52 @@ func TestTheDecisionOfACutTaskIsOneTheFactoryReads(t *testing.T) {
 		}
 	}
 }
+
+// What the user told a done task, its reviewer approved, is not lost when its computer stops before any round heard
+// it: kamar has it go on told it again, and its agent works on it, instead of only writing its pull request again.
+func TestWhatADoneTaskWasToldIsNotLostWhenItsComputerStopsBeforeHearingIt(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, true)
+	r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || !r.approvedAsIs() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	done, _ := json.Marshal(r)
+
+	s, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	task, _ := s.Add(store.Task{Source: src, Text: "Add work.txt", Machine: "laptop"})
+	if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
+		t.Fatalf("claiming it: %v, %v", ok, err)
+	}
+	if err := s.Finish(task.ID, store.Done, done, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(task.ID, "Rename the flag to --dry"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
+		t.Fatalf("claiming it again: %v, %v", ok, err)
+	}
+	// Its computer shuts down as its run fetches the base, before its agent starts: the run ends with the report it had.
+	if err := s.Finish(task.ID, store.Cancelled, done, store.WorkerStopped+"laptop"); err != nil {
+		t.Fatal(err)
+	}
+	queued, _ := s.Get(task.ID)
+	if queued.State != store.Queued || !strings.HasPrefix(queued.Reply, store.ComputerBack) || !strings.Contains(queued.Reply, "Rename the flag to --dry") {
+		t.Fatalf("the cut task is %s, told %q", queued.State, queued.Reply)
+	}
+
+	calls := strings.TrimSpace(fk.get(t, "count"))
+	again, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Prior: &r, Reply: queued.Reply})
+	if err != nil || len(again.Rounds) != 2 || !strings.Contains(again.Rounds[1].Told, "Rename the flag to --dry") {
+		t.Fatalf("after going on: %+v, %v", again, err)
+	}
+	if prompt := fk.get(t, "prompt-"+next(t, calls)); !strings.Contains(prompt, "Rename the flag to --dry") {
+		t.Errorf("its agent went on with %q", prompt)
+	}
+}
