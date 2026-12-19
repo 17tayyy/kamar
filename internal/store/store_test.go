@@ -268,8 +268,9 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	if n, err := s.Lapse(-time.Second); err != nil || n != 1 {
 		t.Errorf("Lapse = %d, %v", n, err)
 	}
-	if after, _ := s.Get(desk.ID); after.State != Failed || !strings.HasPrefix(after.Error, "the computer running it, desktop, stopped answering at 20") ||
-		after.Stopped == nil || after.Stopped.By != StopByKamar || after.Stopped.Name != PartWorker || after.Stopped.Machine != "desktop" {
+	// The user had asked to stop it: it ends cancelled, by them, as it would have once the desktop said so.
+	if after, _ := s.Get(desk.ID); after.State != Cancelled || !strings.HasPrefix(after.Error, "the computer running it, desktop, stopped answering at 20") ||
+		after.Stopped == nil || after.Stopped.By != StopByUser {
 		t.Errorf("after the desktop went quiet: %+v", after)
 	}
 
@@ -408,19 +409,22 @@ func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
 	if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
 		t.Fatalf("Lapse = %d, %v", n, err)
 	}
-	if got, _ := s.Get(task.ID); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") ||
-		strings.Contains(string(got.Report), "KamarWentOn") {
+	if got, _ := s.Get(task.ID); got.State != NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") ||
+		strings.Contains(string(got.Report), "KamarWentOn") || !strings.Contains(string(got.Report), `"do":"go_on"`) {
 		t.Fatalf("cut again before the run that went on said how it goes: %s %q %s", got.State, got.Error, got.Report)
 	}
 	if err := s.Answer(task.ID, "Go on"); err != nil {
 		t.Fatal(err)
 	}
-	if got := cut(later); got.State != Queued || got.Reply != ComputerBack {
+	told := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"Go on","Cut":true}]}`
+	if got := cut(told); got.State != Queued || got.Reply != ComputerBack {
 		t.Fatalf("cut after a person had it go on: %s %q", got.State, got.Reply)
 	}
 	same := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
-		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
-	if got := cut(same); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
+		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"Go on","Cut":true},` +
+		`{"Number":5,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
+	if got := cut(same); got.State != NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
 		t.Fatalf("cut again in the round that went on: %s %q", got.State, got.Error)
 	}
 	if replies, _ := s.RepliesOf(task.ID); len(replies) != 4 || replies[0].By != ByKamar || replies[1].By != ByKamar ||

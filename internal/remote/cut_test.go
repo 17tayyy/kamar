@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,17 +30,31 @@ func deskWorker(url, token, data, bin string) *Worker {
 		LogEvery: 50 * time.Millisecond, Wait: time.Second}
 }
 
-// TestDeskWorkerProcess is the desk's kamar worker in a process of its own, for a test to kill it.
+// TestDeskWorkerProcess is the desk's kamar worker in a process of its own, for a test to kill it, to stop it with
+// SIGTERM as its computer does when it shuts down or restarts, or with SIGINT as a person does with Ctrl-C, which it
+// hears as kamar worker does.
 func TestDeskWorkerProcess(t *testing.T) {
 	url := os.Getenv("KAMAR_TEST_DESK_SERVER")
 	if url == "" {
-		t.Skip("started by TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThereByItself")
+		t.Skip("started by TestATaskCutOnAComputerGoesOnThereByItself")
 	}
+	ctx, stop := Stopping(context.Background())
+	defer stop()
 	deskWorker(url, os.Getenv("KAMAR_TEST_DESK_TOKEN"), os.Getenv("KAMAR_TEST_DESK_DATA"), os.Getenv("KAMAR_TEST_DESK_CLAUDE")).
-		Run(context.Background())
+		Run(ctx)
 }
 
-func TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThereByItself(t *testing.T) {
+// A task cut on the desk goes on there by itself once it is back, as another process of kamar worker: whether the
+// desk stopped answering, as when kamar worker is killed or the computer loses its power, or kamar worker was stopped
+// with SIGTERM, as when the computer restarts or the cloud takes the machine back. Not when a person stops kamar worker
+// and its tasks with Ctrl-C, or the desktop app's Cancel them and stop: the task ends cancelled, as they said.
+func TestATaskCutOnAComputerGoesOnThereByItself(t *testing.T) {
+	for _, how := range []string{"killed", "restarted", "interrupted"} {
+		t.Run(how, func(t *testing.T) { cutAndGoOn(t, how) })
+	}
+}
+
+func cutAndGoOn(t *testing.T, how string) {
 	if _, err := os.Stat("/proc/self/cwd"); err != nil {
 		t.Skip("kamar finds what a cut round left running through /proc")
 	}
@@ -95,14 +110,35 @@ while true; do sleep 0.05; done
 	if !strings.Contains(string(running.Report), `"SessionID":"s-cut"`) {
 		t.Fatalf("the server never heard of the session of the running task: %s %s", running.State, running.Report)
 	}
-	desk.Process.Kill()
-	desk.Wait()
-
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		if n, _ := st.Lapse(0); n > 0 {
-			break
+	switch how {
+	case "interrupted":
+		desk.Process.Signal(os.Interrupt)
+		desk.Wait()
+		got, _ := st.Get(task.ID)
+		if got.State != store.Cancelled || !strings.Contains(got.Error, "stopped by hand on desk") || got.Reply != "" {
+			t.Fatalf("the task a person stopped with its worker is %s, %q, told %q", got.State, got.Error, got.Reply)
 		}
-		time.Sleep(50 * time.Millisecond)
+		// A person stopped it, from kamar on the desk, not kamar on its own.
+		if got.Stopped == nil || got.Stopped.By != store.StopByCLI || got.Stopped.Machine != "desk" {
+			t.Errorf("the task a person stopped with its worker was stopped by %+v", got.Stopped)
+		}
+		if replies, _ := st.RepliesOf(task.ID); len(replies) != 0 {
+			t.Errorf("kamar had it go on: %+v", replies)
+		}
+		return
+	case "killed":
+		desk.Process.Kill()
+		desk.Wait()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if n, _ := st.Lapse(0); n > 0 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	default:
+		// It goes back to the queue as kamar worker stops, without waiting for the desk to stop answering.
+		desk.Process.Signal(syscall.SIGTERM)
+		desk.Wait()
 	}
 	lapsed, _ := st.Get(task.ID)
 	var r factory.Report
@@ -149,4 +185,124 @@ while true; do sleep 0.05; done
 func mustJSON(v any) string {
 	data, _ := json.Marshal(v)
 	return string(data)
+}
+
+// A run kamar took back from its computer, as when that computer stopped answering before its agent started, ends
+// cancelled once the computer answers again and kamar tells it to stop: that does not undo what kamar made of the
+// task, which still waits for a person with its decision, and the tasks after it stay as they were.
+func TestALateRunOfATaskKamarTookBackLeavesItsDecision(t *testing.T) {
+	_, st, url, token := server(t)
+	ctx := context.Background()
+	client := Client{Server: url, Token: token}
+	task, _ := st.Add(store.Task{Source: "/src/acme", Text: "Make it", Machine: "desk"})
+	after, _ := st.Add(store.Task{Source: "/src/acme", Text: "Then this", After: []string{task.ID}, Start: store.Auto})
+	if got, err := client.Claim(ctx, Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
+		t.Fatalf("claiming the task: %v %+v", err, got)
+	}
+	rec := Recorder{Client: client}
+	report := json.RawMessage(`{"Worktree":{"Dir":"/work/acme","Branch":"kamar/make-it"}}`)
+	if err := rec.Progress(task.ID, report); err != nil {
+		t.Fatal(err)
+	}
+	// Its computer stops answering; kamar keeps leases to the second, so it looks a second ahead.
+	if n, err := st.Lapse(-time.Second); err != nil || n != 1 {
+		t.Fatalf("lapsing the task = %d, %v", n, err)
+	}
+	waiting, _ := st.Get(task.ID)
+	if waiting.State != store.NeedsHuman || !strings.Contains(string(waiting.Report), `"Decision"`) {
+		t.Fatalf("the lapsed task is %s with %s", waiting.State, waiting.Report)
+	}
+	got, err := client.Claim(ctx, Ask{Machine: "desk", Slots: 1, Running: []string{task.ID}})
+	if err != nil || !slices.Contains(got.Stop, task.ID) {
+		t.Fatalf("the computer back was not told to stop the run: %v %+v", err, got)
+	}
+	if err := rec.Finish(task.ID, store.Cancelled, report, queue.ErrStopped.Error()); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := st.Get(task.ID)
+	if now.State != store.NeedsHuman || now.Error != waiting.Error || string(now.Report) != string(waiting.Report) {
+		t.Errorf("the run stopped late left the task %s, %q, with %s", now.State, now.Error, now.Report)
+	}
+	if next, _ := st.Get(after.ID); next.Start != store.Auto {
+		t.Errorf("the task after it starts %q", next.Start)
+	}
+}
+
+// How a run its computer ended after kamar took its task back counts only while the task is as kamar left it, and only
+// when it says something kamar does not know: never over what a person did with the task meanwhile.
+func TestALateRunEndsItsTaskOnlyAsKamarLeftIt(t *testing.T) {
+	report := json.RawMessage(`{"Worktree":{"Dir":"/work/acme","Branch":"kamar/make-it"}}`)
+	done := json.RawMessage(`{"Worktree":{"Dir":"/work/acme","Branch":"kamar/make-it"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)
+	person := store.Stop{By: store.StopByUser, Name: "phone"}
+	for _, tc := range []struct {
+		name string
+		// meanwhile is what happens to the task while its computer is quiet, kamar's lapse included.
+		meanwhile func(t *testing.T, st *store.Store, id string)
+		state     store.State
+		failure   string
+		want      store.State
+		by        string
+	}{
+		{"a person cancelled it, then its computer went quiet", func(t *testing.T, st *store.Store, id string) {
+			if _, err := st.Cancel(id, person); err != nil {
+				t.Fatal(err)
+			}
+			lapse(t, st)
+		}, store.Cancelled, queue.ErrStopped.Error(), store.Cancelled, store.StopByUser},
+		{"a person cancelled it in the decision it waits on", func(t *testing.T, st *store.Store, id string) {
+			lapse(t, st)
+			if err := st.Drop(id, person); err != nil {
+				t.Fatal(err)
+			}
+		}, store.Done, "", store.Cancelled, store.StopByUser},
+		{"a person had it go on", func(t *testing.T, st *store.Store, id string) {
+			lapse(t, st)
+			if err := st.Answer(id, "Go on"); err != nil {
+				t.Fatal(err)
+			}
+		}, store.Done, "", store.Queued, ""},
+		{"nobody did anything, and the run went on to the end", func(t *testing.T, st *store.Store, id string) { lapse(t, st) },
+			store.Done, "", store.Done, ""},
+		{"a person stopped kamar worker by hand", func(t *testing.T, st *store.Store, id string) { lapse(t, st) },
+			store.Cancelled, store.WorkerStoppedByHand + "desk, and its tasks with it", store.Cancelled, store.StopByCLI},
+		{"its computer stopped kamar worker", func(t *testing.T, st *store.Store, id string) { lapse(t, st) },
+			store.Cancelled, store.WorkerStopped + "desk", store.NeedsHuman, store.StopByKamar},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, st, url, token := server(t)
+			client := Client{Server: url, Token: token}
+			task, _ := st.Add(store.Task{Source: "/src/acme", Text: "Make it", Machine: "desk", WantsPR: true})
+			if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
+				t.Fatalf("claiming the task: %v %+v", err, got)
+			}
+			rec := Recorder{Client: client}
+			if err := rec.Progress(task.ID, report); err != nil {
+				t.Fatal(err)
+			}
+			tc.meanwhile(t, st, task.ID)
+			if err := rec.Finish(task.ID, tc.state, done, tc.failure); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := st.Get(task.ID)
+			by := ""
+			if got.Stopped != nil {
+				by = got.Stopped.By
+			}
+			if got.State != tc.want || by != tc.by {
+				t.Errorf("the task is %s, stopped by %q, %q", got.State, by, got.Error)
+			}
+			if got.Publishing != (tc.want == store.Done) {
+				t.Errorf("publishing it: %v", got.Publishing)
+			}
+		})
+	}
+}
+
+// lapse has kamar take back the task whose computer went quiet; kamar keeps leases to the second, so it looks a second
+// ahead.
+func lapse(t *testing.T, st *store.Store) {
+	t.Helper()
+	if n, err := st.Lapse(-time.Second); err != nil || n != 1 {
+		t.Fatalf("lapsing the task = %d, %v", n, err)
+	}
 }

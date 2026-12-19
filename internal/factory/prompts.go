@@ -174,6 +174,10 @@ func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, err
 // answering mid-run, answers again; the store's reply is this.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished"
 
+// unfinishedBefore is how kamar tells a task's agent again, as it goes on after its computer stopped or on another computer,
+// what it was to go on with and had not finished.
+const unfinishedBefore = "What you were told before, which you had not finished:"
+
 var computerBackTemplate = template.Must(template.New("computer-back").Parse(`{{.Reply}}
 
 Whatever you had changed is still in this worktree, on {{.Branch}}; check where you were with git status and git log before going on, without redoing what is done. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user only if you must.

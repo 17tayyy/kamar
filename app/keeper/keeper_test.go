@@ -9,7 +9,7 @@ import (
 )
 
 // worker is kamar worker as a test runs it: it runs tasks until they end, stops once they end when drained, and
-// stops at once, cancelling them, when terminated or killed.
+// stops at once when terminated or killed: with its tasks cancelled when told to cancel them, or else cut.
 type worker struct {
 	mu       sync.Mutex
 	tasks    int
@@ -56,10 +56,14 @@ func (w *worker) Drain() (Report, error) {
 	return Report{Running: true, Tasks: w.tasks, Draining: true}, nil
 }
 
-func (w *worker) Terminate() error {
+func (w *worker) Terminate(cancel bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.asked = append(w.asked, "terminate")
+	if cancel {
+		w.asked = append(w.asked, "cancel")
+	} else {
+		w.asked = append(w.asked, "terminate")
+	}
 	w.stop()
 	return nil
 }
@@ -238,7 +242,7 @@ func TestStoppingByHandWithTasksSaysSoFirst(t *testing.T) {
 	if !errors.As(err, &busy) || busy.Tasks != 2 || err.Error() != "kamar worker is running 2 tasks here: stopping it now cancels them" {
 		t.Fatalf("stopping with tasks = %v", err)
 	}
-	if on, _, _, _ := k.State(); !on || slices.Contains(w.said(), "terminate") {
+	if on, _, _, _ := k.State(); !on || slices.Contains(w.said(), "terminate") || slices.Contains(w.said(), "cancel") {
 		t.Fatalf("kamar worker stopped before the user said so: %v", w.said())
 	}
 	if err := k.Stop(true); err != nil {
@@ -247,8 +251,23 @@ func TestStoppingByHandWithTasksSaysSoFirst(t *testing.T) {
 	if on, _, _, _ := k.State(); on {
 		t.Error("forced, kamar worker kept running")
 	}
-	if said := w.said(); !slices.Contains(said, "terminate") || slices.Contains(said, "kill") {
+	// The user said to cancel the tasks: they end cancelled, not cut to go on once the computer runs tasks again.
+	if said := w.said(); !slices.Contains(said, "cancel") || slices.Contains(said, "terminate") || slices.Contains(said, "kill") {
 		t.Errorf("forced, the keeper %v", said)
+	}
+}
+
+// Quitting the app, as Windows does when it shuts down or restarts, stops kamar worker with its tasks cut, to go on
+// here once the app runs it again: the user did not say to cancel them.
+func TestShutdownLeavesTheTasksToGoOn(t *testing.T) {
+	w := &worker{tasks: 1}
+	k := running(t, w)
+	k.Shutdown()
+	if on, _, _, _ := k.State(); on {
+		t.Error("kamar worker kept running as the app quit")
+	}
+	if said := w.said(); !slices.Contains(said, "terminate") || slices.Contains(said, "cancel") || slices.Contains(said, "kill") {
+		t.Errorf("as the app quit, the keeper %v", said)
 	}
 }
 
@@ -265,7 +284,7 @@ func TestStoppingByHandWithNoTasks(t *testing.T) {
 
 type stubborn struct{ worker }
 
-func (s *stubborn) Terminate() error { return nil }
+func (s *stubborn) Terminate(bool) error { return nil }
 
 func TestShutdownKillsAWorkerThatDoesNotStop(t *testing.T) {
 	w := &stubborn{}

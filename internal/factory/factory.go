@@ -579,6 +579,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	var lastInbox bool
 	var reviewed *Review
 	before, answered, cut := 0, false, false
+	// finishing says the task goes on only to finish what comes after its rounds, as writing its pull request: its
+	// computer stopped once the reviewer had approved its last round.
+	finishing := false
 	// again is what the user said to go on with a task that starts again: once Claude Code runs, or after its computer
 	// went off before it said how it went.
 	var again string
@@ -790,6 +793,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				return *t.Prior, err
 			}
 		}
+		// Kamar had it go on after its computer stopped, with nothing it was told and never heard: once its reviewer
+		// approved its last round, only its pull request is left.
+		finishing = strings.HasPrefix(t.Reply, ComputerBack) && !strings.Contains(t.Reply, unfinishedBefore) && !cut && r.approvedAsIs()
 	} else if r.Worktree, r.Public, r.Setup, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	} else if progress(); t.Plan {
@@ -833,6 +839,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		todo = nil
 	}
 	limit := f.rounds()
+	if finishing {
+		limit = 0
+	}
 	for n := 1; n <= limit; n++ {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
@@ -1415,6 +1424,13 @@ func unblocked(prior *Report) (Report, bool) {
 // which only follows an implementing run that ended well.
 func worked(rd Round) bool {
 	return rd.Tried || rd.Review != nil || rd.Gates != nil || len(rd.Changes) > 0 || rd.CommittedBy
+}
+
+// approvedAsIs says the task's last round ended whole and the reviewer approved it, with no finding left for a round
+// of its own: all its rounds had to do is done, and what comes after them, as writing its pull request, is left.
+func (r Report) approvedAsIs() bool {
+	l := r.Last()
+	return r.Done() && !l.Cut && l.Review != nil && strings.TrimSpace(l.Review.Summary) != "" && len(l.Review.Findings) == 0
 }
 
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
