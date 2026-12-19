@@ -35,6 +35,11 @@ function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/
     return { value: undefined }
   })
   on('ui.log', () => ({ value: undefined }))
+  mock.store(on)
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [] }))
+  on('mcp.call', () => ({ value: { content: [{ type: 'text', text: 'no kamar here' }], isError: true } }))
   on('prompt.submit', (_, e) => {
     seen.told.push({ text: e.text })
     return { text: e.text }
@@ -52,7 +57,7 @@ test('a task of the session that waits shows a toast and tells Claude its line',
   expect(seen.told.map(t => t.text)).toEqual([waits.line])
 })
 
-test('the band says what waits and runs, on every surface, and its button asks Claude', async ($, on) => {
+test('the band says what waits and runs, on every surface, and without the panel its button asks Claude', { options: { panel: false } }, async ($, on) => {
   const { seen, clock } = world(on, [{ kind: 'counts', waiting: 2, running: 3 }])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()

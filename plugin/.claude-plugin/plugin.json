@@ -1,7 +1,7 @@
 {
   "name": "kamar",
   "description": "kamar in Claude Code: hand work to kamar's agents and follow it (its tasks, pull requests and releases) as Strange, from any session; wong's brain as Claude Code's memory, synced with kamar's server, true to its sources and brought note by note as each message needs it; and recipes to prove each change in the real app and turn repeated mistakes into rules.",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "author": {
     "name": "17tayyy"
   },
@@ -24,6 +24,12 @@
       "type": "boolean",
       "title": "Cards under kamar's tools",
       "description": "Under each call of kamar's tools: the task or the pull request it is about, alive while the task runs, or one line.",
+      "default": true
+    },
+    "panel": {
+      "type": "boolean",
+      "title": "kamar's panel",
+      "description": "A panel beside the chat, open as each session starts: what waits for you, with the answer right there, this conversation's tasks, the pull requests, what runs and what was done today. /kamar opens and closes it.",
       "default": true
     }
   }

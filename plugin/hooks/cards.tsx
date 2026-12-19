@@ -44,19 +44,19 @@ const PHASES = ['setup', 'work', 'gates', 'try', 'review']
 
 type Json = Record<string, unknown>
 
-function obj(v: unknown): Json {
+export function obj(v: unknown): Json {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {}
 }
 
-function str(v: unknown): string {
+export function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
 
-function num(v: unknown): number {
+export function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0
 }
 
-function list(v: unknown): unknown[] {
+export function list(v: unknown): unknown[] {
   return Array.isArray(v) ? v : []
 }
 
@@ -93,6 +93,8 @@ export function taskOf(input: unknown, answer: unknown, minute = 0): KamarTask |
     return null
   }
   const started = Date.parse(str(a.started))
+  const ended = Date.parse(str(a.ended))
+  const decision = obj(a.decision)
   return {
     id,
     state: str(a.state),
@@ -111,6 +113,11 @@ export function taskOf(input: unknown, answer: unknown, minute = 0): KamarTask |
     question: str(a.question),
     secret: str(a.secret),
     why: str(a.why),
+    options: list(decision.options)
+      .map(o => ({ option: num(obj(o).option), label: str(obj(o).label) }))
+      .filter(o => o.option > 0 && o.label !== ''),
+    recommended: num(decision.recommended),
+    ended: Number.isFinite(ended) ? ended : 0,
     minute,
   }
 }
@@ -167,7 +174,7 @@ export async function readTask($: EngineInterface, id: string, server: string): 
     tracked.delete(id)
   }
   // Only a change is written, so a card redraws when its task moved, or each minute while it runs.
-  const ref = atom({ ...TASK, id }, null as KamarTask | null, { shape: 'task-1' })
+  const ref = atom({ ...TASK, id }, null as KamarTask | null, { shape: 'task-2' })
   if (JSON.stringify(await read($, ref)) !== JSON.stringify(now)) {
     const kept = now
     await update($, ref, () => kept)
@@ -247,7 +254,7 @@ const LETTER: Record<Mark, [string, string]> = {
   pull: ['⎇', 'success'],
 }
 
-function mark(ui: ElementTable, m: Mark, size = 16) {
+export function mark(ui: ElementTable, m: Mark, size = 16) {
   if ('Svg' in ui && ui.Svg) {
     return <ui.Svg source={svg(m, size)} alt="" />
   }
@@ -255,7 +262,7 @@ function mark(ui: ElementTable, m: Mark, size = 16) {
   return <ui.Text color={color}>{letter}</ui.Text>
 }
 
-function markOf(state: string): Mark {
+export function markOf(state: string): Mark {
   switch (state) {
     case 'running':
     case 'done':
@@ -271,7 +278,7 @@ function markOf(state: string): Mark {
   }
 }
 
-function tone(state: string): string {
+export function tone(state: string): string {
   switch (state) {
     case 'running':
       return 'claude'
@@ -289,7 +296,7 @@ function tone(state: string): string {
 }
 
 // cut keeps the first line of a text, and cuts it at n characters.
-function cut(text: string, n: number): string {
+export function cut(text: string, n: number): string {
   const line = text.split('\n')[0]!.trim()
   return line.length > n ? `${line.slice(0, n - 1)}…` : line
 }
@@ -347,7 +354,7 @@ function frame(surface: RenderSurface) {
 }
 
 // steps draws the round of a running task: each step, done, under way or to come, and a bar of how far it is.
-function steps(ui: ElementTable, t: KamarTask, w: Words) {
+export function steps(ui: ElementTable, t: KamarTask, w: Words) {
   const at = PHASES.indexOf(t.phase)
   if (at < 0) {
     return null
@@ -524,7 +531,7 @@ export async function cardOf(
     if (!said) {
       return null
     }
-    const kept = await read($, atom({ ...TASK, id: said.id }, null as KamarTask | null, { shape: 'task-1' }))
+    const kept = await read($, atom({ ...TASK, id: said.id }, null as KamarTask | null, { shape: 'task-2' }))
     const t = kept ?? said
     if (onScreen && (!kept || LIVE.has(kept.state))) {
       track(said.id, at.server)

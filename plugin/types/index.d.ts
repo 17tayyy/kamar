@@ -28,9 +28,48 @@ export type KamarTask = {
   question: string
   secret: string
   why: string
+  // options are the choices of the decision it waits on, numbered from 1, and recommended the one recommended.
+  options: { option: number; label: string }[]
+  recommended: number
+  // ended is when it ended, in milliseconds; 0 while it has not.
+  ended: number
   // minute is the minute kamar was last asked of it, so the card of a running task redraws its time.
   minute: number
 }
+
+// KamarPull is a pull request waiting for a merge, as the panel lists it.
+export type KamarPull = {
+  pull: string
+  title: string
+  url: string
+  // summary is the first line of its brief, and risks its high risks.
+  summary: string
+  risks: string[]
+  state: string
+}
+
+// KamarPanel is what kamar's panel draws, as the mod last read it from kamar.
+export type KamarPanel = {
+  // error is why kamar could not be read, the last time it could not.
+  error: string
+  waiting: KamarTask[]
+  // mine are the tasks this conversation queued or follows that are queued or run; running the others that run.
+  mine: KamarTask[]
+  running: KamarTask[]
+  queued: number
+  done: KamarTask[]
+  pulls: KamarPull[]
+  openPulls: number
+  paused: boolean
+  // week is how much of the plan's week is used, in percent.
+  week: number
+  releases: { repo: string; name: string; at: number }[]
+  projects: string[]
+}
+
+// KamarView is how the person left the panel: its tab, the row they opened, whether what was done today is unfolded,
+// and the project it shows, empty for all.
+export type KamarView = { tab: 'now' | 'activity'; open: string; doneOpen: boolean; project: string }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -38,6 +77,8 @@ declare module 'claude-code' {
       counts: Shaped<KamarCounts | null>
       // task is each task's latest state, by its id, as the mod last read it.
       task: StateFamily<Shaped<KamarTask | null>>
+      panel: Shaped<KamarPanel | null>
+      view: Shaped<KamarView>
     }
   }
 }
