@@ -1,0 +1,132 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+import { short, spanish, toast } from './mod'
+
+const BAND = {
+  plugin: 'kamar',
+  component: 'AbovePrompt',
+  requestId: 'kamar',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 3, bodyColumns: 80, scroll: { offset: 0, bodyRows: 3 }, view: {} },
+} as const
+
+const waits = {
+  kind: 'news',
+  line: 'kamar task t1 asks the user (api): Which pager?',
+  task: { id: 't1', state: 'waiting', repo: 'api', task: 'Fix the pager', pr: '', secret: '', back_in_queue: false },
+}
+
+// world stands for the engine beneath kamar's mod: a session whose kamar feed writes lines, and what the mod did with
+// them. The feed's child ends after its lines, and the mod's wait before running it again is held by the clock.
+function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/home/u', LANG: 'es_ES.UTF-8' }, attended = '1') {
+  const seen = { argv: [] as string[][], toasts: [] as string[], told: [] as { text: string; asUser?: boolean }[] }
+  const clock = mock.clock(on)
+  mock.env(on, env)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CODE_SESSION_ATTENDED: attended } }))
+  on('process.spawn', async function* (_, e) {
+    seen.argv.push([...e.argv])
+    yield { stream: 'stdout' as const, text: lines.map(l => JSON.stringify(l) + '\n').join('') }
+    return { value: { code: 0, signal: null } }
+  })
+  on('ui.toast', (_, e) => {
+    seen.toasts.push(String(e.text))
+    return { value: undefined }
+  })
+  on('ui.log', () => ({ value: undefined }))
+  on('prompt.submit', (_, e) => {
+    seen.told.push({ text: e.text })
+    return { text: e.text }
+  })
+  return { seen, clock }
+}
+
+test('a task of the session that waits shows a toast and tells Claude its line', async ($, on) => {
+  const { seen, clock } = world(on, [waits, { kind: 'counts', waiting: 1, running: 0 }])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+
+  expect(seen.argv[0]).toEqual(['/home/u/.local/bin/kamar', 'feed'])
+  expect(seen.toasts).toEqual(['Fix the pager · te pregunta algo'])
+  expect(seen.told.map(t => t.text)).toEqual([waits.line])
+})
+
+test('the band says what waits and runs, on every surface, and its button asks Claude', async ($, on) => {
+  const { seen, clock } = world(on, [{ kind: 'counts', waiting: 2, running: 3 }])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /2 te esperan/ }))?.text).toContain('3 en marcha')
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'see' })
+  expect(seen.told.map(t => t.text)).toEqual(['¿Qué me espera en kamar?'])
+  await ui.unmount()
+})
+
+test('with nothing waiting there is no band', async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  const { clock } = world(on, [{ kind: 'counts', waiting: 0, running: 4 }])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /en marcha/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('with notices off the feed only counts, and nothing is told', { options: { notices: false } }, async ($, on) => {
+  const { seen, clock } = world(on, [{ kind: 'counts', waiting: 1, running: 0 }])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+
+  expect(seen.argv[0]).toEqual(['/home/u/.local/bin/kamar', 'feed', '--counts'])
+  expect(seen.toasts).toEqual([])
+})
+
+test('a session nobody attends runs no feed', async ($, on) => {
+  const { seen, clock } = world(on, [waits], { HOME: '/home/u' }, '0')
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await clock.settle()
+  expect(seen.argv).toEqual([])
+})
+
+test('a conversation of kamar\'s app runs no feed', async ($, on) => {
+  const { seen, clock } = world(on, [waits], { HOME: '/home/u', KAMAR_CHAT: '1' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(seen.argv).toEqual([])
+})
+
+test('with the band off there is no band', { options: { band: false } }, async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  const { clock } = world(on, [{ kind: 'counts', waiting: 2, running: 0 }])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /te esperan/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the toast says what came of each task, in the person language', async () => {
+  const task = { id: 't', state: 'done', repo: 'api', task: 'Fix the pager\nand its test', pr: 'https://github.com/acme/api/pull/7', secret: '', back_in_queue: false }
+  const en = { waiting: () => '', running: () => '', see: '', ask: '', done: 'done', ready: (pr: string) => `done · ${pr} ready to review`, asks: 'asks you something', secret: (s: string) => `waits for the secret ${s}`, not_done: 'not done', needs_human: 'needs a person', failed: 'failed', cancelled: 'cancelled', again: 'back in the queue' }
+  expect(toast(task, en)).toBe('Fix the pager · done · api#7 ready to review')
+  expect(toast({ ...task, state: 'waiting', secret: 'TOKEN' }, en)).toBe('Fix the pager · waits for the secret TOKEN')
+  expect(toast({ ...task, state: 'queued', back_in_queue: true }, en)).toBe('Fix the pager · back in the queue')
+  expect(short('https://github.com/acme/api/pull/7')).toBe('api#7')
+  expect(spanish('Español', 'en_US.UTF-8')).toBe(true)
+  expect(spanish('English', 'es_ES.UTF-8')).toBe(false)
+  expect(spanish(undefined, 'es_ES.UTF-8')).toBe(true)
+  expect(spanish(undefined, undefined)).toBe(false)
+})
