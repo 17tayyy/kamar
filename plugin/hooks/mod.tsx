@@ -178,7 +178,7 @@ export const register: Register = (on, options) => {
     return { text: open ? "kamar's panel closed." : "kamar's panel opened." }
   })
 
-  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, $.ui.resolve(e), e.props.placement))
+  on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, $.ui.resolve(e), e.props.placement, e.surface))
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const at = cards ? kamarTool(e.props.tool) : null
