@@ -6,7 +6,7 @@ import { panelOf } from './panel'
 const NOW = Date.parse('2026-12-19T12:00:00Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 
-const MINE = { id: 'm1', state: 'running', repo: 'kamar', task: 'Code from the chat', round: 2, phase: 'gates', machine: 'AWS-Server', started: ago(14) }
+const MINE = { id: 'm1', state: 'running', repo: 'kamar', task: 'Code from the chat', round: 2, phase: 'gates', machine: 'workstation', started: ago(14) }
 
 const STATUS = {
   waiting_for_user: [
@@ -27,7 +27,7 @@ const STATUS = {
     },
     { id: 'w2', state: 'waiting', repo: 'web', task: 'Shopify for members', question: 'Which role?' },
   ],
-  running: [MINE, { id: 'r1', state: 'running', repo: 'api', task: 'Message cap', round: 1, phase: 'work', machine: 'PC-Casa', started: ago(6) }],
+  running: [MINE, { id: 'r1', state: 'running', repo: 'api', task: 'Message cap', round: 1, phase: 'work', machine: 'laptop', started: ago(6) }],
   queued: [{ id: 'q1', state: 'queued' }],
   ended_last_day: [{ id: 'd1', state: 'done', repo: 'api', task: 'Weekly review', ended: ago(120) }],
   pending_merge: {
@@ -46,7 +46,7 @@ const STATUS = {
   queue_paused_since: ago(60),
   latest_releases: [{ repo: 'api', name: 'v1.2.0', at: ago(30) }],
   repos: [
-    { repo: 'api', project: 'intake' },
+    { repo: 'api', project: 'acme' },
     { repo: 'kamar', project: 'kamar' },
   ],
 }
@@ -107,7 +107,7 @@ function world(on: On, status: object = STATUS, store: Record<string, unknown> =
       const project = e.args.project
       const repos = (status as typeof STATUS).repos ?? []
       if (typeof project === 'string' && project !== '' && !repos.some(r => r.project === project)) {
-        return { value: { content: [{ type: 'text', text: `kamar has no project named "${project}"; its projects are intake, kamar` }], isError: true } }
+        return { value: { content: [{ type: 'text', text: `kamar has no project named "${project}"; its projects are acme, kamar` }], isError: true } }
       }
       answer = typeof project === 'string' && project !== '' ? { ...status, repos: repos.filter(r => r.project === project) } : status
     }
@@ -183,7 +183,7 @@ test("a task of this conversation runs alive in the panel, and its field tells i
   await clock.settle()
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: 'Comprobaciones' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'kamar · ronda 2 · AWS-Server · 14 min' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'kamar · ronda 2 · workstation · 14 min' })).toBeDefined()
   await ui.input({ key: 'm1-tell', text: 'Keep the old flag' })
   expect(seen.calls.filter(c => c.tool === 'answer_task').map(c => c.args)).toEqual([{ id: 'm1', answer: 'Keep the old flag' }])
   expect(seen.calls.find(c => c.tool === 'list_tasks')?.args).toEqual({ followed: true, state: 'active', limit: 50 })
@@ -216,15 +216,15 @@ test('opening a pull request leaves the waiting task that was open as it was', a
 })
 
 test('the project filter reads one project, the folder remembers it, and it goes back to all of them', async ($, on) => {
-  const store: Record<string, unknown> = { 'project:/w': 'intake' }
+  const store: Record<string, unknown> = { 'project:/w': 'acme' }
   const { seen, clock } = world(on, STATUS, store)
   await $.session.start(start)
   await clock.settle()
-  expect(seen.calls.find(c => c.tool === 'status')?.args).toEqual({ project: 'intake' })
+  expect(seen.calls.find(c => c.tool === 'status')?.args).toEqual({ project: 'acme' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const choices = (await ui.find({ key: 'project' }))?.props.options as { value: string }[]
-  expect(choices.map(o => o.value)).toEqual(['', 'intake', 'kamar'])
+  expect(choices.map(o => o.value)).toEqual(['', 'acme', 'kamar'])
   await ui.select({ key: 'project', value: 'kamar' })
   await clock.settle()
   expect(seen.calls.filter(c => c.tool === 'status').at(-1)?.args).toEqual({ project: 'kamar' })
@@ -321,7 +321,7 @@ test("the panel keeps this conversation's tasks apart from the others that run",
   expect(p.mine.map(t => t.id)).toEqual(['m1'])
   expect(p.running.map(t => t.id)).toEqual(['r1'])
   expect(p.waiting.map(t => t.options.map(o => o.option))).toEqual([[1, 2], []])
-  expect(p.projects).toEqual(['intake', 'kamar'])
+  expect(p.projects).toEqual(['acme', 'kamar'])
   expect(p.releases.map(r => r.name)).toEqual(['v1.2.0'])
   expect(panelOf({ ...STATUS, latest_releases: [{ repo: 'api', name: 'v1.1.0', at: ago(2 * 24 * 60) }] }, [], NOW).releases).toEqual([])
 })
