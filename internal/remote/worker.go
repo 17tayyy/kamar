@@ -76,8 +76,8 @@ func (w *Worker) readyEvery(c Claimed) time.Duration {
 	return config.DefaultReadyEvery
 }
 
-// Run works until ctx ends, then stops the running tasks, which records them cancelled because kamar worker was
-// stopped, and returns. Once Drain closes it takes no new tasks and returns when those it runs end.
+// Run works until ctx ends, then stops the running tasks, which tells the server they were cut because kamar worker
+// was stopped, for them to go on here once it is back, and returns. Once Drain closes it takes no new tasks and returns when those it runs end.
 func (w *Worker) Run(ctx context.Context) error {
 	var mu sync.Mutex
 	running := map[string]context.CancelCauseFunc{}
@@ -313,7 +313,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	stopReady()
 	if ids := runningIDs(); len(ids) > 0 && ctx.Err() != nil {
-		w.say(fmt.Sprintf("stopped with %s running: %s end cancelled, as kamar worker was stopped", plural(len(ids), "task"), strings.Join(ids, ", ")))
+		w.say(fmt.Sprintf("stopped with %s running: %s cut, to go on here once kamar worker is back", plural(len(ids), "task"), strings.Join(ids, ", ")))
 		mu.Lock()
 		for _, cancel := range running {
 			cancel(WorkerStopped{Machine: w.Machine})
@@ -355,11 +355,11 @@ func (w *Worker) settle(settings *store.MachineSettings, own, set store.MachineS
 	return want
 }
 
-// WorkerStopped is why a task ends cancelled when kamar worker, which ran it, is stopped while it runs, as by SIGTERM:
-// its round in flight is left cut.
+// WorkerStopped is why a task's run ends when kamar worker, which ran it, is stopped while it runs, as by SIGTERM: its
+// round in flight is left cut, and the server has the task go on here by itself once kamar worker is back.
 type WorkerStopped struct{ Machine string }
 
-func (e WorkerStopped) Error() string   { return "kamar worker was stopped on " + e.Machine }
+func (e WorkerStopped) Error() string   { return store.WorkerStopped + e.Machine }
 func (e WorkerStopped) Unwrap() []error { return []error{queue.ErrStopped, factory.ErrCut} }
 
 func (w *Worker) report(ids []string, draining bool) {

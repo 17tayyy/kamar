@@ -430,3 +430,17 @@ func TestTrustCountsWhatThePlannerMadeOfTheIssues(t *testing.T) {
 		}
 	}
 }
+
+// A task its computer cut twice in the round kamar had go on waits for a person: the one who has it go on resumes it,
+// as one who has a failed or cancelled task go on does.
+func TestAPersonWhoHasATaskCutTwiceGoOnResumesIt(t *testing.T) {
+	task := withPR(seeded(t, "cut", store.Done, []factory.Round{
+		{Number: 1, Cut: true},
+		{Number: 2, Told: store.ComputerBack, Cut: true},
+		{Number: 3, Told: "The user chose: Go on where it was", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{{After: store.Running, By: store.ByKamar}, {After: store.NeedsHuman, By: store.ByUser}}}, time.UTC)
+	if want := (Interventions{Resumed: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}

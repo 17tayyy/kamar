@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,17 +30,29 @@ func deskWorker(url, token, data, bin string) *Worker {
 		LogEvery: 50 * time.Millisecond, Wait: time.Second}
 }
 
-// TestDeskWorkerProcess is the desk's kamar worker in a process of its own, for a test to kill it.
+// TestDeskWorkerProcess is the desk's kamar worker in a process of its own, for a test to kill it, or to stop it with
+// SIGTERM as its computer does when it shuts down or restarts, which it hears as kamar worker does.
 func TestDeskWorkerProcess(t *testing.T) {
 	url := os.Getenv("KAMAR_TEST_DESK_SERVER")
 	if url == "" {
-		t.Skip("started by TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThereByItself")
+		t.Skip("started by TestATaskCutOnAComputerGoesOnThereByItself")
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stop()
 	deskWorker(url, os.Getenv("KAMAR_TEST_DESK_TOKEN"), os.Getenv("KAMAR_TEST_DESK_DATA"), os.Getenv("KAMAR_TEST_DESK_CLAUDE")).
-		Run(context.Background())
+		Run(ctx)
 }
 
-func TestATaskCutOnAComputerThatStoppedAnsweringGoesOnThereByItself(t *testing.T) {
+// A task cut on the desk goes on there by itself once it is back, as another process of kamar worker: whether the
+// desk stopped answering, as when kamar worker is killed or the computer loses its power, or kamar worker was stopped
+// with SIGTERM, as when the computer restarts or the cloud takes the machine back.
+func TestATaskCutOnAComputerGoesOnThereByItself(t *testing.T) {
+	for _, how := range []string{"killed", "restarted"} {
+		t.Run(how, func(t *testing.T) { cutAndGoOn(t, how == "killed") })
+	}
+}
+
+func cutAndGoOn(t *testing.T, killed bool) {
 	if _, err := os.Stat("/proc/self/cwd"); err != nil {
 		t.Skip("kamar finds what a cut round left running through /proc")
 	}
@@ -95,14 +108,19 @@ while true; do sleep 0.05; done
 	if !strings.Contains(string(running.Report), `"SessionID":"s-cut"`) {
 		t.Fatalf("the server never heard of the session of the running task: %s %s", running.State, running.Report)
 	}
-	desk.Process.Kill()
-	desk.Wait()
-
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		if n, _ := st.Lapse(0); n > 0 {
-			break
+	if killed {
+		desk.Process.Kill()
+		desk.Wait()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if n, _ := st.Lapse(0); n > 0 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		time.Sleep(50 * time.Millisecond)
+	} else {
+		// It goes back to the queue as kamar worker stops, without waiting for the desk to stop answering.
+		desk.Process.Signal(syscall.SIGTERM)
+		desk.Wait()
 	}
 	lapsed, _ := st.Get(task.ID)
 	var r factory.Report

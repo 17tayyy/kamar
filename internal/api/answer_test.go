@@ -205,8 +205,8 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 		got, _ := k.s.Store.Get(id)
 		return got
 	}
-	// A task whose agent left a session goes back to the queue on its own the first time, and fails when it is cut
-	// again in the same round.
+	// A task whose agent left a session goes back to the queue on its own the first time, and waits for a person when
+	// it is cut again in the same round, as one that never got that far does at once.
 	lapse := func(text, report string) string {
 		t.Helper()
 		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: text, Machine: "desk"})
@@ -231,7 +231,7 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 			}
 			got = cut(task.ID, report)
 		}
-		if got.State != store.Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at ") {
+		if got.State != store.NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at ") {
 			t.Fatalf("the task did not lapse: %s %q", got.State, got.Error)
 		}
 		return task.ID

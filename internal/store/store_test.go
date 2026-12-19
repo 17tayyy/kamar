@@ -408,8 +408,8 @@ func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
 	if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
 		t.Fatalf("Lapse = %d, %v", n, err)
 	}
-	if got, _ := s.Get(task.ID); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") ||
-		strings.Contains(string(got.Report), "KamarWentOn") {
+	if got, _ := s.Get(task.ID); got.State != NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") ||
+		strings.Contains(string(got.Report), "KamarWentOn") || !strings.Contains(string(got.Report), `"do":"go_on"`) {
 		t.Fatalf("cut again before the run that went on said how it goes: %s %q %s", got.State, got.Error, got.Report)
 	}
 	if err := s.Answer(task.ID, "Go on"); err != nil {
@@ -420,7 +420,7 @@ func TestATaskCutOnAQuietComputerGoesOnOnceARound(t *testing.T) {
 	}
 	same := `{"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":2,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `"},` +
 		`{"Number":3,"Agent":{"SessionID":"s1"},"Cut":true},{"Number":4,"Agent":{"SessionID":"s1"},"Told":"` + ComputerBack + `","Cut":true}]}`
-	if got := cut(same); got.State != Failed || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
+	if got := cut(same); got.State != NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at 20") {
 		t.Fatalf("cut again in the round that went on: %s %q", got.State, got.Error)
 	}
 	if replies, _ := s.RepliesOf(task.ID); len(replies) != 4 || replies[0].By != ByKamar || replies[1].By != ByKamar ||

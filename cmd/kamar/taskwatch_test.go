@@ -933,7 +933,7 @@ func TestStaleSignsOfLifeAreTakenAway(t *testing.T) {
 	}
 }
 
-func TestWatchTellsATaskBackInTheQueueAfterItsComputerStoppedAnsweringAndWhenItFailsCutAgain(t *testing.T) {
+func TestWatchTellsATaskBackInTheQueueAfterItsComputerStoppedAnsweringAndThatItNeedsAPersonCutAgain(t *testing.T) {
 	st := watchWorld(t)
 	task, err := st.Add(store.Task{Source: "/code/api", Text: "Make two files", Machine: "desk"})
 	if err != nil {
@@ -971,10 +971,10 @@ func TestWatchTellsATaskBackInTheQueueAfterItsComputerStoppedAnsweringAndWhenItF
 	}
 	out.Reset()
 	cut()
-	if !strings.HasPrefix(out.String(), "kamar task "+task.ID+" failed (api): the computer running it, desk, stopped answering at 20") {
+	if !strings.HasPrefix(out.String(), "kamar task "+task.ID+" needs a person (api): the computer running it, desk, stopped answering at 20") {
 		t.Errorf("after the second cut the watch said %q", out.String())
 	}
-	// A person has the failed task go on: queued again, it is no news, whatever why its report keeps.
+	// A person has the task go on: queued again, it is no news, whatever why its report keeps.
 	out.Reset()
 	if err := st.Answer(task.ID, "Go on"); err != nil {
 		t.Fatal(err)

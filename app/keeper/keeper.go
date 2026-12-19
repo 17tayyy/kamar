@@ -18,7 +18,7 @@ type Host interface {
 	State() (Report, error)
 	// Drain has it take no new tasks and stop once those it runs end, as kamar worker drain does.
 	Drain() (Report, error)
-	// Terminate asks it to stop now, with SIGTERM: the tasks it runs end cancelled.
+	// Terminate asks it to stop now, with SIGTERM: the tasks it runs are cut, and go on once it is back.
 	Terminate() error
 }
 

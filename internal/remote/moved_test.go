@@ -177,7 +177,8 @@ func TestATaskWhoseComputerWentOffBeforeItsFirstReportGoesOnOnAnother(t *testing
 	if n, err := st.Lapse(-time.Minute); n != 1 || err != nil {
 		t.Fatalf("Lapse = %d, %v", n, err)
 	}
-	if got, _ := st.Get(task.ID); got.State != store.Failed || len(got.Report) != 0 {
+	// Its agent never started, so kamar has nothing to have it go on from: it waits for a person.
+	if got, _ := st.Get(task.ID); got.State != store.NeedsHuman || !strings.Contains(string(got.Report), `"do":"look"`) {
 		t.Fatalf("with its computer off it is %s with %s", got.State, got.Report)
 	}
 	free(task.ID)
