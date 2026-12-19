@@ -268,8 +268,9 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	if n, err := s.Lapse(-time.Second); err != nil || n != 1 {
 		t.Errorf("Lapse = %d, %v", n, err)
 	}
-	if after, _ := s.Get(desk.ID); after.State != Failed || !strings.HasPrefix(after.Error, "the computer running it, desktop, stopped answering at 20") ||
-		after.Stopped == nil || after.Stopped.By != StopByKamar || after.Stopped.Name != PartWorker || after.Stopped.Machine != "desktop" {
+	// The user had asked to stop it: it ends cancelled, by them, as it would have once the desktop said so.
+	if after, _ := s.Get(desk.ID); after.State != Cancelled || !strings.HasPrefix(after.Error, "the computer running it, desktop, stopped answering at 20") ||
+		after.Stopped == nil || after.Stopped.By != StopByUser {
 		t.Errorf("after the desktop went quiet: %+v", after)
 	}
 

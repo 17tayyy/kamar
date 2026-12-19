@@ -258,7 +258,7 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 // Lapse takes back the tasks running on a computer that has not said it still runs them for longer than after, as
 // when it was turned off, and returns how many. Each goes back to the queue on that computer, to go on in its session
 // when it answers again, or waits for a person with a decision, as cutRun says, saying which computer it was and since
-// when it said nothing; one somebody had asked to stop fails with that.
+// when it said nothing; one somebody had asked to stop ends cancelled as they asked, saying why it ended then.
 func (s *Store) Lapse(after time.Duration) (int, error) {
 	before := stamp(time.Now().Add(-after))
 	type lapsed struct {
@@ -290,11 +290,14 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			n++
 			continue
 		}
-		// Someone asked to stop it, and its computer went quiet before it said it had.
+		// Someone asked to stop it, and its computer went quiet before it said it had: it ends as they asked, stopped by
+		// them, as it would have once its computer said so.
 		now := stamp(time.Now())
-		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, stopped = `+kamarStop+`, `+worked+`,
+		res, err := s.db.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, `+worked+`,
+			stopped = CASE WHEN stopped != '' THEN stopped ELSE `+kamarStop+` END,
 			report = CASE WHEN json_valid(report) THEN json_remove(report, '$.`+wentOn+`') ELSE report END, `+keepsWorktree+`
-			WHERE id = ? AND state = ? AND worker != '' AND lease < ?`, Failed, why, now, PartWorker, now, why, now, l.id, Running, before)
+			WHERE id = ? AND state = ? AND worker != '' AND lease < ? AND stop_asked != ''`,
+			Cancelled, why, now, now, PartWorker, now, why, l.id, Running, before)
 		k, err := rows(res, err)
 		if err != nil {
 			return n, err

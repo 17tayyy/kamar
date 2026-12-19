@@ -482,3 +482,36 @@ func TestAPersonWhoHasATaskCutBeforeItWentOnGoOnResumesIt(t *testing.T) {
 		t.Errorf("reasons = %v, want %v", m.Reasons, want)
 	}
 }
+
+// A user who has a task go on once Claude Code is signed in again, after a round of fixes it could not run, is counted
+// once: the round that could not run is dropped, so the one before the round the reply was kept for heard it.
+func TestAReplyHeardByTheRoundBeforeTheOneItWasKeptForCountsOnce(t *testing.T) {
+	task := withPR(seeded(t, "signed-in", store.Done, []factory.Round{
+		{Number: 1, Gates: passed, Review: approve},
+		{Number: 2, Told: "Go on", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{{After: store.NeedsHuman, By: store.ByUser, Round: 3}}}, time.UTC)
+	if want := (Interventions{After: 1, Total: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+	if want := []string{ForTask, ForPerson}; !slices.Equal(m.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", m.Reasons, want)
+	}
+}
+
+// The same, when a round of kamar's own came after the one that heard the user: it is kamar's, and the user's reply
+// still counts once.
+func TestAReplyHeardByTheRoundBeforeKamarsOwnCountsOnce(t *testing.T) {
+	task := withPR(seeded(t, "signed-in-then-ci", store.Done, []factory.Round{
+		{Number: 1, Gates: passed, Review: approve},
+		{Number: 2, Told: "Go on", Gates: passed, Review: approve},
+		{Number: 3, Told: "Kamar: the CI of the pull request failed", Gates: passed, Review: approve},
+	}, ""))
+	m := Measure(Input{Task: task, Replies: []store.Reply{
+		{After: store.NeedsHuman, By: store.ByUser, Round: 3},
+		{After: store.Done, By: store.ByKamar, Round: 3},
+	}}, time.UTC)
+	if want := (Interventions{After: 1, Total: 1, Kamar: 1}); m.Interventions != want {
+		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}

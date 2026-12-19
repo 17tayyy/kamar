@@ -269,3 +269,28 @@ func TestWhatACutTaskNeverHeardGoesWithItToAnotherComputer(t *testing.T) {
 		t.Errorf("moved to the desk, it is told %q", got.Reply)
 	}
 }
+
+// What a task was told and never heard, cut once more in the round kamar had it go on, is in the decision it waits on:
+// a person who looks at it themselves knows what its agent was to go on with.
+func TestWhatACutTaskNeverHeardIsInTheDecisionOfASecondCut(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "laptop")
+	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "laptop"})
+	claims(t, s, "laptop", d["laptop"])
+	asked := json.RawMessage(`{"Machine":"laptop","Worktree":{"Dir":"/w/one"},"Question":"Which?","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)
+	must(t, s.Finish(task.ID, Waiting, asked, ""))
+	must(t, s.Answer(task.ID, "The second one."))
+	for range 2 {
+		claims(t, s, "laptop", d["laptop"])
+		must(t, s.Finish(task.ID, Cancelled, asked, WorkerStopped+"laptop"))
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != NeedsHuman {
+		t.Fatalf("cut twice before hearing it, the task is %s, told %q", got.State, got.Reply)
+	}
+	dc := cutDecisionOf(t, got)
+	if dos(dc) != "go_on look cancel" || !strings.HasSuffix(dc.Options[0].Say, toldBefore+"The second one.") ||
+		!strings.Contains(dc.Context, "It had not heard what it was told last: The second one.") {
+		t.Errorf("the decision of the task cut twice: %+v", dc)
+	}
+}

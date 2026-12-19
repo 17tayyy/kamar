@@ -178,6 +178,23 @@ func waitsForPerson(report json.RawMessage, why, machine string, c cutReport, un
 	return string(data)
 }
 
+// TakenBack says kamar took the task back from the computer that ran it, as that computer stopped answering or kamar
+// worker was stopped there, and nobody has done anything with it since: it still waits for a person, or failed, with
+// kamar's stop for that computer, where it was.
+func (t Task) TakenBack() bool {
+	return (t.State == NeedsHuman || t.State == Failed) && t.Stopped != nil && t.Stopped.By == StopByKamar &&
+		t.Stopped.Name == PartWorker && t.Next == ""
+}
+
+// HeardLate says whether how a run that its computer ended after kamar took its task back says something kamar does
+// not know: how the run really ended, as a run that went on while its computer was quiet, or that a person stopped
+// kamar worker and the task with it. Not that it ended cancelled because kamar told it to stop, or because its
+// computer stopped kamar worker, which is why kamar took it back. Once anyone did anything with the task, as a person
+// who cancels it or has it go on, or once kamar queued it again, the run that ended says nothing.
+func HeardLate(t Task, state State, failure string) bool {
+	return t.TakenBack() && (state != Cancelled || strings.HasPrefix(failure, WorkerStoppedByHand))
+}
+
 // cutDecision is a decision of kamar's own, as factory.Decision reads it, for a task its computer cut that cannot go
 // on by itself; store does not know the factory, and the factory's tests check the two agree.
 type cutDecision struct {
@@ -231,7 +248,7 @@ func cutStop(why, machine string, c cutReport, unheard string) cutDecision {
 	}
 	return cutDecision{
 		Question: "The computer running it stopped again in the round kamar had go on by itself. How does the task go on?",
-		Context:  clipRunes(why+". kamar has a task go on by itself once a round; what its agent did is still on "+where+".", 400),
+		Context:  clipRunes(why+". kamar has a task go on by itself once a round; what its agent did is still on "+where+"."+told, 400),
 		Options: []cutOption{
 			{Label: "Go on where it was", Effect: fmt.Sprintf("Its agent goes on in its session on %s once that computer answers again.", where),
 				Do: "go_on", Say: say},

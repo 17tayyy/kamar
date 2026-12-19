@@ -646,10 +646,10 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
 		return
 	}
-	if t.State == store.Queued || t.State != store.Running && in.State == store.Cancelled {
-		// A run its computer ended after kamar took the task back from it, as when it stopped answering: kamar queued
-		// the task again to go on in its session, or it waits for a person with a decision, or failed. A run that ends
-		// cancelled then was stopped as kamar told it to, and says nothing new; one that ended on its own says how.
+	if t.State != store.Running && !store.HeardLate(t, in.State, in.Failure) {
+		// A run its computer ended after kamar took the task back from it, as when it stopped answering, that says
+		// nothing kamar does not know, or of a task someone did something with since: kamar queued it again to go on in
+		// its session, or a person cancelled it or had it go on. The task stays as it is.
 		reply(w, http.StatusOK, map[string]any{})
 		return
 	}
