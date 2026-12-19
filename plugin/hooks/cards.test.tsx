@@ -20,7 +20,13 @@ function world(on: On, answers: Record<string, (args: Record<string, unknown>) =
     if (!answer) {
       return { value: { content: [{ type: 'text', text: `no ${e.tool}` }], isError: true } }
     }
-    return { value: { content: [{ type: 'text', text: JSON.stringify(answer(e.args)) }], isError: false } }
+    const said = answer(e.args)
+    // An answer { refused } stands for kamar refusing the call, with that text.
+    const refused = (said as { refused?: string } | null)?.refused
+    if (refused) {
+      return { value: { content: [{ type: 'text', text: refused }], isError: true } }
+    }
+    return { value: { content: [{ type: 'text', text: JSON.stringify(said) }], isError: false } }
   })
   on('prompt.submit', (_, e) => {
     seen.told.push(e.text)
@@ -49,10 +55,10 @@ function call(name: string, input: object, answer: unknown, tool = `mcp__plugin_
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
-test('a task queued to the backlog has its card, and its button starts it', async ($, on) => {
+test('a task queued to the backlog has its card, and its button starts it and follows it', async ($, on) => {
   let state = 'backlog'
   const { seen, clock } = world(on, {
-    get_task: () => ({ id: 't1', state, repo: 'api', task: 'Fix the pager', position: 2, starts_alone: true }),
+    get_task: () => ({ id: 't1', state, repo: 'api', task: 'Fix the pager', position: 2, starts_alone: true, phase: 'work', round: 1 }),
     start_task: () => {
       state = 'queued'
       return { id: 't1', state: 'queued', machine: '' }
@@ -70,13 +76,53 @@ test('a task queued to the backlog has its card, and its button starts it', asyn
     await ui.unmount()
   }
 
+  // Nothing of the backlog is read again: the cards' loop goes to sleep until a card has a task that may change.
+  await clock.advance(30_000)
+  const before = seen.calls.length
   const ui = await $.ui.mount({ ...added, surface: 'desktop' })
+  expect(seen.calls.length).toBe(before)
   await ui.press({ key: 'start' })
   await clock.settle()
   expect(seen.calls.filter(c => c.tool === 'start_task')).toEqual([{ tool: 'start_task', args: { id: 't1' } }])
   expect(await ui.find({ type: 'Text', text: 'En cola' })).toBeDefined()
   expect(await ui.find({ key: 'start' })).toBeUndefined()
+
+  state = 'running'
+  await clock.advance(10_000)
+  expect(await ui.find({ type: 'Text', text: 'En marcha' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Cambios' })).toBeDefined()
   await ui.unmount()
+})
+
+test('a card that cannot read its task for a while keeps following it, and gives up only on a task kamar does not know', async ($, on) => {
+  let reads = 0
+  const { seen, clock } = world(on, {
+    get_task: args => {
+      if (args.id === 'gone') {
+        return { refused: 'no such task' }
+      }
+      reads++
+      if (reads === 2) {
+        return { refused: 'kamar mcp: cannot reach the server' }
+      }
+      return { id: 't3', state: reads < 3 ? 'running' : 'done', repo: 'api', task: 'Fix the pager', phase: 'gates' }
+    },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...call('get_task', { id: 't3' }, { id: 't3', state: 'running', task: 'Fix the pager' }), surface: 'desktop' })
+  await clock.settle()
+  await clock.advance(10_000)
+  expect(await ui.find({ type: 'Text', text: 'En marcha' })).toBeDefined()
+  await clock.advance(10_000)
+  expect(await ui.find({ type: 'Text', text: 'Hecha' })).toBeDefined()
+  await ui.unmount()
+
+  const gone = await $.ui.mount({ ...call('get_task', { id: 'gone' }, { id: 'gone', state: 'running', task: 'Fix the docs' }), surface: 'desktop' })
+  await clock.settle()
+  await clock.advance(60_000)
+  expect(seen.calls.filter(c => c.args.id === 'gone').length).toBe(1)
+  await gone.unmount()
 })
 
 test('the card of a running task follows it: its steps as it goes, then its pull request', async ($, on) => {

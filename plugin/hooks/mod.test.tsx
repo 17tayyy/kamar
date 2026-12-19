@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { short, spanish, toast } from './mod'
-import { english } from './words'
+import { english, spanishWords } from './words'
 
 const BAND = {
   plugin: 'kamar',
@@ -125,6 +125,8 @@ test('the toast says what came of each task, in the person language', async () =
   expect(toast(task, en)).toBe('Fix the pager · done · api#7 ready to review')
   expect(toast({ ...task, state: 'waiting', secret: 'TOKEN' }, en)).toBe('Fix the pager · waits for the secret TOKEN')
   expect(toast({ ...task, state: 'queued', back_in_queue: true }, en)).toBe('Fix the pager · back in the queue')
+  expect(toast({ ...task, state: 'queued' }, spanishWords)).toBe('Fix the pager · en cola')
+  expect(toast({ ...task, state: 'unheard_of' }, spanishWords)).toBe('Fix the pager')
   expect(short('https://github.com/acme/api/pull/7')).toBe('api#7')
   expect(spanish('Español', 'en_US.UTF-8')).toBe(true)
   expect(spanish('English', 'es_ES.UTF-8')).toBe(false)

@@ -50,9 +50,9 @@ export function toast(t: FeedTask, w: Words): string {
       came = w[t.state]
       break
     default:
-      came = t.back_in_queue ? w.again : t.state
+      came = t.back_in_queue ? w.again : (w.state[t.state] ?? '').toLowerCase()
   }
-  return `${title} · ${came}`
+  return came ? `${title} · ${came}` : title
 }
 
 // A drawing of the band's sign: the circle with an exclamation of what waits.

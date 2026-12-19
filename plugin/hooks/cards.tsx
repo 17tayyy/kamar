@@ -133,21 +133,36 @@ function track(id: string, server: string) {
 
 // readTask asks kamar where a task stands now and keeps it for its cards, which redraw. It goes on reading it only
 // while it is queued or runs.
+// A card gives up on its task only when kamar says it has no such task. Any other failure, such as kamar's server
+// restarting or the network dropping, leaves the task followed, and it is read again on the next round.
+const GONE = /no such task/i
+
 export async function readTask($: EngineInterface, id: string, server: string): Promise<void> {
-  let now: KamarTask | null = null
+  let now: KamarTask | null
   try {
     const r = await $.mcp.call(server, 'get_task', { id, short: true })
-    now = r.isError ? null : taskOf({ id }, payload(r), Math.floor((await $.clock.now()) / 60_000))
+    if (r.isError) {
+      const why = String(obj(r.content[0]).text ?? '')
+      if (GONE.test(why)) {
+        tracked.delete(id)
+        givenUp.add(id)
+        return
+      }
+      $.ui.log(`kamar card of ${id}: ${why}`, { to: 'debug' })
+      return
+    }
+    now = taskOf({ id }, payload(r), Math.floor((await $.clock.now()) / 60_000))
   } catch (err) {
     $.ui.log(`kamar card of ${id}: ${String(err)}`, { to: 'debug' })
+    return
   }
   if (!now) {
-    tracked.delete(id)
-    givenUp.add(id)
+    $.ui.log(`kamar card of ${id}: kamar's answer has no task`, { to: 'debug' })
     return
   }
   if (LIVE.has(now.state)) {
-    tracked.set(id, server)
+    // A task that comes alive, such as one of the backlog the person just started, wakes the loop that follows it.
+    track(id, server)
   } else {
     tracked.delete(id)
   }
@@ -189,6 +204,7 @@ export async function startNow($: EngineInterface, id: string, server: string): 
     return
   }
   givenUp.delete(id)
+  track(id, server)
   await readTask($, id, server)
 }
 
