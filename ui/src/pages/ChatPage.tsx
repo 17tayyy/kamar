@@ -18,7 +18,8 @@ import { FilePanel, useFileOpener, type FileSource } from "~/components/chat/Fil
 import { FastToggle, ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
-import { ThreadRow } from "~/components/chat/ThreadRow";
+import { EditorLinkCtx, GitActionsControl, useEditorLink } from "~/components/chat/GitActionsControl";
+import { TimelineEntry } from "~/components/chat/MessagesTimeline";
 import { Chapters, NextStepBox, Steps } from "~/components/chat/TurnExtras";
 import { StateDot, stateText } from "~/components/ChatList";
 import { PagePanel, useChatPages, type PageSource } from "~/components/pages/ChatPages";
@@ -99,6 +100,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const box = useRef<HTMLDivElement>(null);
   const pages = useChatPages(id, box, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
   const chat: OpenChat = live || listed;
+  const openIn = useEditorLink(chat);
   const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
@@ -205,6 +207,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
               {t("pages.title")}
             </Button>
           )}
+          {chat.worktree && <GitActionsControl chat={chat} />}
           {chat.branch && (
             <Button aria-pressed={diffing} onClick={togglePanel} size="sm" variant="ghost-muted">
               <FileDiff />
@@ -214,14 +217,19 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
         </header>
         <div className="relative min-h-0 flex-1">
           <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
-            <div aria-busy={!read} className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-6 max-md:px-3" ref={bottom.inside}>
-              {thread.rows.map((row, i) => (
-                <ThreadRow agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
-              ))}
-              {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
-              {steps.length > 0 && (running || steps.some((s) => s.status !== "completed")) && <Steps steps={steps} />}
-              {next && !running && <NextStepBox key={next.key} onSend={closed || chat.lost ? undefined : (text) => send(text, [])} step={next} />}
-              {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+            <div aria-busy={!read} className="px-3 sm:px-5" ref={bottom.inside}>
+              <div className="h-3 sm:h-4" />
+              <EditorLinkCtx.Provider value={openIn}>
+                {thread.rows.map((row, i) => (
+                  <TimelineEntry agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+                ))}
+              </EditorLinkCtx.Provider>
+              <div className="chat-content-lane flex flex-col gap-2 pb-4 empty:hidden">
+                {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
+                {steps.length > 0 && (running || steps.some((s) => s.status !== "completed")) && <Steps steps={steps} />}
+                {next && !running && <NextStepBox key={next.key} onSend={closed || chat.lost ? undefined : (text) => send(text, [])} step={next} />}
+                {waits && <AskCard agent={agent || "Claude"} ask={thread.asks[0]} chat={id} key={thread.asks[0].request} more={thread.asks.length - 1} />}
+              </div>
             </div>
           </div>
           {bottom.away && (
@@ -236,7 +244,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
             </Button>
           )}
         </div>
-        <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 max-md:px-3">
+        <div className="mx-auto w-full max-w-[calc(var(--chat-content-max-width)+2.5rem)] shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
           {off && (
             <p className="pb-2 text-warning-foreground text-xs" role="status">
               {t("chat.off")}
@@ -306,6 +314,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
             onClose={() => setPanel(null)}
             onComment={closed || chat.lost ? undefined : (text) => send(text, [])}
             onSource={setPanel}
+            openIn={openIn}
             source={panel}
             turns={turns}
           />

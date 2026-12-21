@@ -43,6 +43,8 @@ type kit struct {
 	url    string
 	client *http.Client
 	token  string
+	// stop stops kamar's server, as its context ending does.
+	stop context.CancelFunc
 }
 
 func setup(t *testing.T) *kit {
@@ -72,7 +74,7 @@ func setup(t *testing.T) *kit {
 	s.ctx = ctx
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return &kit{t: t, s: s, url: srv.URL, client: srv.Client()}
+	return &kit{t: t, s: s, url: srv.URL, client: srv.Client(), stop: cancel}
 }
 
 func (k *kit) do(method, path, body string, headers ...string) (int, string) {

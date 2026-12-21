@@ -87,7 +87,8 @@ fi
 # answers each message by a word in it: LIST runs ls with Bash, SKILL loads a skill as Claude Code does, ASK asks the permission to touch chat-made.txt and does
 # what the answer says, QUESTION asks with AskUserQuestion which file to start with and says what was chosen, SLOW writes a little and waits, which an interrupt stops, TOUR thinks, uses Bash, Read, Grep,
 # Edit and one of kamar's tools and answers in markdown, DELEGATE has a subagent write delegated.txt and adds a line to greet.sh, APART leaves one in the
-# background, which adds a line to apart.txt every two seconds until there is a file called apart-ends in the run's agent/, STREAM writes an answer over about twenty seconds; a message
+# background, which adds a line to apart.txt every two seconds until there is a file called apart-ends in the run's agent/, STREAM writes an answer over about twenty seconds,
+# SHOWCASE does a whole turn to look at, with the tasks and the pull request it is given, and streams its answer; a message
 # with files attached or mentions reads each file where kamar says it is and each task with get_task, and says what it
 # got; anything else gets "Hello".
 case " $* " in
@@ -225,6 +226,74 @@ out({"type": "result", "subtype": "success", "is_error": False, "result": "", "n
 				say "The subagent ended, after $i steps."; ended
 			) &
 			left=$! ;;
+		*SHOWCASE*)
+			# A turn to look at the thread with: it thinks, reads, searches, runs the tests and edits greet.sh, shows the
+			# tasks and the pull request the message names (running=<id> done=<id> pull=<repo>#<n>), and answers in
+			# markdown a few words at a time, with a pause between each, as Claude Code streams a long answer.
+			printf '%s' "$line" | python3 -c '
+import json, re, subprocess, sys, time
+line = json.loads(sys.stdin.read())
+s = sys.argv[1]
+content = line["message"]["content"]
+text = content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
+out = lambda e: print(json.dumps(dict(e, session_id=s)), flush=True)
+said = lambda block: out({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
+delta = lambda d: out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": d}})
+def call(i, name, args, result, pause=0.6):
+    said({"type": "tool_use", "id": i, "name": name, "input": args})
+    time.sleep(pause)
+    out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": i, "content": result, "is_error": False}]}})
+def run(cmd):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout
+def stream(words, pause):
+    for k in range(0, len(words), 3):
+        delta({"type": "text_delta", "text": "".join(words[k:k + 3])})
+        time.sleep(pause)
+    said({"type": "text", "text": "".join(words)})
+arg = lambda k: (re.search(k + r"=(\S+)", text) or [None, ""])[1]
+thought = "The user wants greet.sh to greet whoever is named, and the world when nobody is. I will read it and its test first, then change it and run the tests."
+for k in range(0, len(thought), 24):
+    delta({"type": "thinking_delta", "thinking": thought[k:k + 24]})
+    time.sleep(0.1)
+said({"type": "thinking", "thinking": thought})
+out({"type": "system", "subtype": "session_title", "title": "Greet whoever is named"})
+call("t-read-1", "Read", {"file_path": "greet.sh"}, run("cat greet.sh"))
+call("t-read-2", "Read", {"file_path": "test.sh"}, run("cat test.sh"))
+call("t-grep", "Grep", {"pattern": "hello", "path": "."}, run("grep -rn hello --exclude-dir=.git . | head -5"))
+stream(re.findall(r"\S+\s*", "The greeting is hard-coded. I will take the name from the first argument and fall back to the world. "), 0.15)
+open("greet.sh", "w").write("name=${1:-world}\necho \"hello, $name\"\necho\necho hello again\n")
+call("t-edit", "Edit", {"file_path": "greet.sh", "old_string": "echo hello", "new_string": "name=${1:-world}\necho \"hello, $name\""}, "The file greet.sh has been updated.")
+call("t-test", "Bash", {"command": "sh test.sh", "description": "Run the tests"}, run("sh test.sh 2>&1") or "ok", 1.5)
+if arg("running"):
+    call("t-running", "mcp__plugin_kamar_kamar__get_task", {"id": arg("running")}, json.dumps({"id": arg("running")}))
+if arg("done"):
+    call("t-done", "mcp__plugin_kamar_kamar__get_task", {"id": arg("done")}, json.dumps({"id": arg("done")}))
+if arg("pull"):
+    repo, n = arg("pull").rsplit("#", 1)
+    call("t-pull", "mcp__plugin_kamar_kamar__get_pull", {"repo": repo, "number": int(n)}, json.dumps({"pull": arg("pull")}))
+answer = """## What changed
+
+**greet.sh** now greets whoever is named, and the world when nobody is. The tests pass.
+
+- It takes the name from `$1`.
+- Without one, it falls back to `world`, so `sh greet.sh` says `hello, world`.
+- The task that greets in Spanish is still running, and the one that ended needs nothing from you.
+
+```sh
+name=${1:-world}
+echo "hello, $name"
+```
+
+| file | change |
+|---|---|
+| greet.sh | +2 −1 |
+
+> The pull request above is the one that brought the test in; it is open and its checks are green.
+
+If you want, I can make it greet in Spanish too once that task lands, or add a test for a name with spaces in it."""
+stream(re.findall(r"\S+\s*", answer), 0.25)
+out({"type": "result", "subtype": "success", "is_error": False, "result": "", "num_turns": 1, "total_cost_usd": 0.18, "usage": {"input_tokens": 41200, "output_tokens": 1830, "cache_read_input_tokens": 104000}})
+' "$session" ;;
 		*STREAM*)
 			# A long answer, written over about twenty seconds, to reload the page or open another in the middle of.
 			all=

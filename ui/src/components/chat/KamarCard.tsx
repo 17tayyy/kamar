@@ -1,5 +1,5 @@
-import { Bell, BellOff, ExternalLink, Hand, PanelRight } from "lucide-react";
-import { createContext, useContext, useEffect } from "react";
+import { Bell, BellOff, CornerDownRight, ExternalLink, Hand, MessageSquarePlus, PanelRight } from "lucide-react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { viewPath, visualDoc, type Card } from "~/chat/cards";
 import { act } from "~/data/act";
 import { api, seldom, useData } from "~/data/api";
@@ -13,7 +13,8 @@ import { t, type Key } from "~/i18n";
 import { link, navigate } from "~/router";
 import { pullPath } from "~/work/review";
 
-const box = "my-2 flex flex-col gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-sm";
+// box is the frame of a card of kamar's, as T3 Code frames one in its thread.
+const box = "mx-1 flex flex-col gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm";
 const ended = new Set<TaskState>(["waiting", "done", "not_done", "needs_human", "failed"]);
 // running are the states in which its agent hears what the user tells it, without stopping.
 const running = new Set<TaskState>(["running"]);
@@ -36,7 +37,7 @@ export function KamarCard({ card, call, at, live }: { card: Card; call?: string;
       return <FileCard card={card} />;
     case "chapter":
       return (
-        <h2 className="mt-4 mb-1 flex scroll-mt-4 items-center gap-3 font-medium text-muted-foreground text-xs" data-chapter={call}>
+        <h2 className="mt-2 flex scroll-mt-4 items-center gap-3 px-1 font-medium text-muted-foreground text-xs" data-chapter={call}>
           <span className="shrink-0">{card.title}</span>
           <span aria-hidden="true" className="h-px flex-1 bg-border" />
         </h2>
@@ -46,7 +47,7 @@ export function KamarCard({ card, call, at, live }: { card: Card; call?: string;
 
 function Open({ to }: { to: string }) {
   return (
-    <Button render={<a {...link(to)} />} size="sm" variant="outline">
+    <Button render={<a {...link(to)} />} size="xs" variant="outline">
       <ExternalLink />
       {t("card.open")}
     </Button>
@@ -79,33 +80,54 @@ function Follow({ id }: { id: string }) {
       says: t(following ? "card.unfollowed" : "card.followed"),
     });
   return (
-    <Button aria-pressed={following} data-action="follow" onClick={flip} size="sm" title={t(following ? "card.followingWhy" : "card.followWhy")} variant="ghost-muted">
+    <Button aria-pressed={following} data-action="follow" onClick={flip} size="xs" title={t(following ? "card.followingWhy" : "card.followWhy")} variant="ghost-muted">
       {following ? <Bell /> : <BellOff />}
-      {t(following ? "card.following" : "card.follow")}
+      <span className="max-sm:sr-only">{t(following ? "card.following" : "card.follow")}</span>
+    </Button>
+  );
+}
+
+// asks says the task waits for the user to answer or decide, which its card shows without being asked.
+const asks = (task: TaskView) => task.state === "waiting" || (task.state === "needs_human" && !!task.decision);
+
+// AskChanges opens the box to tell a task that ended what to change, or how to go on.
+function AskChanges({ state, open, onClick }: { state: TaskState; open: boolean; onClick: () => void }) {
+  return (
+    <Button aria-expanded={open} data-action="ask-changes" onClick={onClick} size="xs" variant="ghost-muted">
+      <MessageSquarePlus />
+      {t(state === "done" ? "goOn.doneSend" : "goOn.send")}
     </Button>
   );
 }
 
 function TaskCard({ id }: { id: string }) {
   const { data: task, error } = useData<TaskView>("/tasks/" + encodeURIComponent(id));
+  const [changing, setChanging] = useState(false);
   if (!task) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id })}</p> : <div className={box} data-card="task" aria-busy="true" />;
   return (
     <div className={box} data-card="task" data-state={task.state}>
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="mt-0.5">
-          <StatusIcon state={task.state} />
-        </span>
-        <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <StatusIcon state={task.state} />
+        <div className="min-w-0 flex-1 basis-48">
           <p className="line-clamp-2 font-medium">{task.task}</p>
           <p className="text-muted-foreground text-xs">
             {stateName(task.state)} · {task.repo} · {task.id}
           </p>
         </div>
-        <Follow id={task.id} />
-        <Open to={"/tasks/" + encodeURIComponent(task.id)} />
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+          <Follow id={task.id} />
+          {ended.has(task.state) && !asks(task) && <AskChanges onClick={() => setChanging(!changing)} open={changing} state={task.state} />}
+          {running.has(task.state) && (
+            <Button aria-expanded={changing} data-action="tell" onClick={() => setChanging(!changing)} size="xs" variant="ghost-muted">
+              <CornerDownRight />
+              {t("card.tell")}
+            </Button>
+          )}
+          <Open to={"/tasks/" + encodeURIComponent(task.id)} />
+        </div>
       </div>
-      {ended.has(task.state) && <GoOn task={task} />}
-      {running.has(task.state) && <Reply label={t("card.tell")} placeholder={t("card.tellWhat")} task={task} />}
+      {ended.has(task.state) && (asks(task) || changing) && <GoOn task={task} />}
+      {running.has(task.state) && changing && <Reply focus label={t("card.tell")} onCancel={() => setChanging(false)} placeholder={t("card.tellWhat")} task={task} />}
     </div>
   );
 }
@@ -117,11 +139,9 @@ function PullCard({ pull }: { pull: string }) {
   if (!p) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id: pull })}</p> : <div className={box} data-card="pull" aria-busy="true" />;
   return (
     <div className={box} data-card="pull" data-state={p.state}>
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="mt-0.5">
-          <PullIcon state={p.state} />
-        </span>
-        <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <PullIcon state={p.state} />
+        <div className="min-w-0 flex-1 basis-48">
           <p className="line-clamp-2 font-medium">{p.title}</p>
           <p className="text-muted-foreground text-xs">
             {p.pull} · +{p.additions} −{p.deletions}
@@ -215,8 +235,8 @@ function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view"
   if (card.place === "panel" && card.view === "pull") return <PullCard pull={card.id} />;
   return (
     <div className={box} data-card="view">
-      <div className="flex items-center gap-2">
-        <PanelRight className="size-4 text-muted-foreground" />
+      <div className="flex items-center gap-3">
+        <PanelRight className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">
           {viewName(card.view, card.id)}
           {card.title && <span className="text-muted-foreground"> · {card.title}</span>}
@@ -230,7 +250,7 @@ function ViewCard({ card, call, at, live }: { card: Extract<Card, { type: "view"
 // Visual is HTML Claude drew, in a frame of its own that runs no script and reaches nothing of the app.
 function Visual({ html, title }: { html: string; title?: string }) {
   return (
-    <figure className="my-2 flex flex-col gap-1.5" data-card="visual">
+    <figure className="mx-1 flex flex-col gap-1.5" data-card="visual">
       {title && <figcaption className="text-muted-foreground text-xs">{title}</figcaption>}
       <iframe className="h-80 w-full rounded-xl border bg-white" referrerPolicy="no-referrer" sandbox="" srcDoc={visualDoc(html)} title={title || t("card.visual")} />
     </figure>

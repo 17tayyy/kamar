@@ -28,7 +28,17 @@ uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with
   ui/src/chat/code.test.ts
   ui/src/components/chat/Composer.tsx      the message box, with its menu, its files and its buttons
   ui/src/components/chat/Markdown.tsx      markdown and blocks of code
-  ui/src/components/chat/ThreadRow.tsx     the rows of a conversation: messages, thinking, tools and notices
+  ui/src/components/chat/ComposerSurface.tsx  the glass surface of the message box
+  ui/src/components/chat/GitActionsControl.tsx  committing, pushing, opening and merging the pull request, and opening in an editor
+  ui/src/components/chat/MessagesTimeline.tsx  the timeline of a conversation, row by row
+  ui/src/components/chat/TimelineUserMessageRow.tsx  what the user said
+  ui/src/components/chat/TimelineAssistantRows.tsx  what the agent wrote, with its copy and fork
+  ui/src/components/chat/TimelineWorkGroupRows.tsx  the work log: steps, groups, live activity and the fold of a turn
+  ui/src/components/chat/TimelineToolActivityIcon.tsx  the icon of each kind of step
+  ui/src/components/chat/TimelineRowParts.tsx  the timestamps and the shimmer of the timeline
+  ui/src/components/chat/WorkLog.tsx       the rows and blocks of the work log
+  ui/src/components/chat/MessageCopyButton.tsx  the button that copies a message
+  ui/src/chat/timeline.ts                  how a turn becomes the rows of the timeline, with its labels
   ui/src/components/ui/button.tsx          and the other primitives of apps/web/src/components/ui:
   ui/src/components/ui/collapsible.tsx
   ui/src/components/ui/command.tsx

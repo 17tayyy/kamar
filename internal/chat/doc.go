@@ -26,6 +26,15 @@
 //	cost               what the turn used: tokens, and cost_usd when the provider says it
 //	notice             something kamar says of the conversation itself, by code
 //
+// Besides its turns, and also in the middle of one, a conversation has the events of what the user had kamar do with its
+// worktree and pull request:
+//
+//	git                by code: committed, with the sha and subject in git; pushed, with the branch and sha; pr_opened,
+//	                   with the repo, number and url of the pull request and its branch; merged, with its repo, number,
+//	                   url and the sha merged; and commit_failed, push_failed, pr_failed and merge_failed, with why in
+//	                   text. What kamar refuses before doing anything, such as a commit in the middle of a turn, the app
+//	                   that asked hears, and the conversation does not.
+//
 // delta is a fragment of a text or thinking event that has not come whole yet. It is shown live and never kept: the
 // kept events are enough to show the conversation again. Every kept event has a seq, from 1 and with no gaps in a
 // conversation, for an app to ask for those after the latest it has.
@@ -59,6 +68,14 @@
 // Claude Code are, in an event, subtype (the result's own word for how the turn ended, which stop says for all),
 // tool_detail (the instructions of a skill, which go with the call that loaded it) and the suggestions and
 // blocked_path of a permission; and, in a conversation, permission (its permission mode).
+//
+// # Committing, pushing and merging
+//
+// The user commits everything a conversation's worktree holds, pushes its branch and opens a draft pull request from it,
+// and merges that once GitHub can and its checks pass. Host.Git reads and changes the worktree on the computer it is on:
+// on kamar's server at once, and on one of the user's computers as a git command, which that computer answers with a
+// line of kamar's own among the conversation's, kamar_git. The push goes with the GitHub token kamar's server lends
+// with the command as it hands it over, never the agent's; the server opens and merges the pull request itself.
 //
 // # Where a conversation stands
 //

@@ -1,4 +1,5 @@
 import { ChevronRight, ListFilter, Pin } from "lucide-react";
+import { toolName } from "~/chat/thread";
 import { useEffect, useState } from "react";
 import { useData } from "~/data/api";
 import type { Loaded } from "~/data/live";
@@ -30,7 +31,7 @@ function useNow(every = 60_000): number {
 
 export function stateText(chat: Chat): string {
   const state = stateOf(chat);
-  if (state === "running" && chat.tool) return t("chat.runningTool", { tool: chat.tool });
+  if (state === "running" && chat.tool) return t("chat.runningTool", { tool: toolName(chat.tool) });
   return state ? t(`chat.${state}`) : "";
 }
 

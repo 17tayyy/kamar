@@ -1,6 +1,6 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
-import { ArrowUp, BookText, CircleCheckBig, FileText, GitPullRequest, Paperclip, Slash, Square, X } from "lucide-react";
+import { BookText, CircleCheckBig, FileText, GitPullRequest, ListPlusIcon, PaperclipIcon, Slash, X } from "lucide-react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/tooltip";
@@ -14,6 +14,7 @@ import type { Sending } from "~/chat/types";
 import { useMentions, type Found } from "~/chat/useMentions";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 
 export interface ComposerHandle {
   attach: (files: File[]) => void;
@@ -95,7 +96,8 @@ export function Composer({
     autofocus: window.matchMedia?.("(pointer: fine)").matches ? "end" : false,
     editorProps: {
       attributes: {
-        class: "max-h-[40vh] min-h-11 overflow-y-auto px-4 pt-3.5 pb-1 text-sm leading-6 outline-none",
+        class:
+          "composer-tiptap -m-1 block max-h-52 min-h-[round(up,calc(2lh+--spacing(2)),1px)] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none",
         role: "textbox",
         "aria-multiline": "true",
         "aria-label": t("chat.box", { agent }),
@@ -225,65 +227,107 @@ export function Composer({
         </p>
       )}
       {menu && options.length > 0 && <ComposerMenu chosen={Math.min(chosen, options.length - 1)} onPick={pick} options={options} />}
-      <div className="rounded-2xl border border-input bg-card shadow-xs/5 transition-colors focus-within:border-ring" data-slot="composer">
-        {(files.length > 0 || left.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
-            {files.map((f) => (
-              <span className="flex h-9 max-w-60 items-center gap-2 rounded-lg border bg-muted ps-1.5 pe-1 text-xs" data-file={f.name} key={f.id}>
-                {f.preview ? <img alt="" className="size-6 rounded object-cover" src={f.preview} /> : <FileText className="ms-1 size-4 shrink-0 text-muted-foreground" />}
-                <span className="min-w-0 truncate">{f.name}</span>
-                <span className="shrink-0 text-muted-foreground">{sizeText(f.size)}</span>
-                <Button
-                  aria-label={t("chat.detach", { name: f.name })}
-                  onClick={() => change(draft, { files: files.filter((x) => x.id !== f.id) })}
-                  size="icon-xs"
-                  variant="ghost-muted"
-                >
-                  <X />
-                </Button>
-              </span>
-            ))}
-            {left.length > 0 && (
-              <p className="text-warning-foreground text-xs" role="alert">
-                {t("chat.leftOut", { names: left.join(", ") })}
-              </p>
-            )}
+      <ComposerSurface.Shell>
+        <ComposerSurface.Host>
+          <div className={composerMainSurfaceClassName()} data-chat-composer-main-surface="true">
+            <div className="rounded-2xl transition-[background-color] duration-200" data-chat-composer-surface="true" data-slot="composer">
+              {(files.length > 0 || left.length > 0) && (
+                <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+                  {files.map((f) => (
+                    <span className="flex h-9 max-w-60 items-center gap-2 rounded-lg border bg-muted ps-1.5 pe-1 text-xs" data-file={f.name} key={f.id}>
+                      {f.preview ? <img alt="" className="size-6 rounded object-cover" src={f.preview} /> : <FileText className="ms-1 size-4 shrink-0 text-muted-foreground" />}
+                      <span className="min-w-0 truncate">{f.name}</span>
+                      <span className="shrink-0 text-muted-foreground">{sizeText(f.size)}</span>
+                      <Button
+                        aria-label={t("chat.detach", { name: f.name })}
+                        onClick={() => change(draft, { files: files.filter((x) => x.id !== f.id) })}
+                        size="icon-xs"
+                        variant="ghost-muted"
+                      >
+                        <X />
+                      </Button>
+                    </span>
+                  ))}
+                  {left.length > 0 && (
+                    <p className="text-warning-foreground text-xs" role="alert">
+                      {t("chat.leftOut", { names: left.join(", ") })}
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="relative px-4 pt-3.5 pb-2 sm:pt-4" data-chat-composer-body="true">
+                <EditorContent editor={editor} />
+              </div>
+              <div className="flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2" data-chat-composer-footer="true">
+                <div className="me-2">
+                  <Hint label={t("chat.attach")}>
+                    <Button
+                      aria-label={t("chat.attach")}
+                      onClick={() => picker.current?.click()}
+                      onPointerDown={(e) => e.preventDefault()}
+                      size="icon-sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <PaperclipIcon className="translate-y-px" />
+                    </Button>
+                  </Hint>
+                </div>
+                <input
+                  className="hidden"
+                  multiple
+                  onChange={(e) => {
+                    void add(Array.from(e.target.files || []));
+                    e.target.value = "";
+                  }}
+                  ref={picker}
+                  type="file"
+                />
+                <div className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2" data-chat-composer-actions="right">
+                  <div className="relative flex min-w-0 flex-1 items-center justify-end gap-0.5" data-chat-composer-controls="footer">
+                    {tools}
+                  </div>
+                  <div className="flex shrink-0 items-center justify-end gap-2">
+                    {running && onStop && (
+                      <Hint keys={["Esc"]} label={t("chat.stop")}>
+                        <button
+                          aria-label={t("chat.stop")}
+                          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-destructive/24 shadow-xs inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive active:shadow-none active:inset-shadow-control-pressed disabled:cursor-default disabled:opacity-64 disabled:hover:bg-destructive/90 sm:h-8 sm:w-8 [&_svg]:pointer-events-none"
+                          onClick={onStop}
+                          type="button"
+                        >
+                          <svg aria-hidden="true" fill="currentColor" height="12" viewBox="0 0 12 12" width="12">
+                            <rect height="8" rx="1.5" width="8" x="2" y="2" />
+                          </svg>
+                        </button>
+                      </Hint>
+                    )}
+                    {(!running || !nothing) && (
+                      <Hint label={running ? t("chat.queueIt") : t("chat.send")}>
+                        <button
+                          aria-label={running ? t("chat.queueIt") : t("chat.send")}
+                          className="relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 hover:scale-105 hover:bg-message-action-hover enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none"
+                          disabled={nothing || !!going}
+                          onClick={send}
+                          type="button"
+                        >
+                          {running ? (
+                            <ListPlusIcon aria-hidden="true" className="size-4" />
+                          ) : (
+                            <svg aria-hidden="true" fill="none" height="14" viewBox="0 0 14 14" width="14">
+                              <path d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+                            </svg>
+                          )}
+                        </button>
+                      </Hint>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        )}
-        <EditorContent editor={editor} />
-        <div className="flex items-center gap-1 p-2">
-          <Hint label={t("chat.attach")}>
-            <Button aria-label={t("chat.attach")} onClick={() => picker.current?.click()} size="icon-sm" variant="ghost-muted">
-              <Paperclip />
-            </Button>
-          </Hint>
-          <input
-            className="hidden"
-            multiple
-            onChange={(e) => {
-              void add(Array.from(e.target.files || []));
-              e.target.value = "";
-            }}
-            ref={picker}
-            type="file"
-          />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">{tools}</div>
-          {running && onStop && (
-            <Hint keys={["Esc"]} label={t("chat.stop")}>
-              <Button aria-label={t("chat.stop")} className="rounded-full" onClick={onStop} size="icon-sm" variant="outline">
-                <Square className="size-3 fill-current" />
-              </Button>
-            </Hint>
-          )}
-          {(!running || !nothing) && (
-            <Hint label={running ? t("chat.queueIt") : t("chat.send")}>
-              <Button aria-label={running ? t("chat.queueIt") : t("chat.send")} className="rounded-full" disabled={nothing || !!going} onClick={send} size="icon-sm">
-                <ArrowUp />
-              </Button>
-            </Hint>
-          )}
-        </div>
-      </div>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
     </div>
   );
 }

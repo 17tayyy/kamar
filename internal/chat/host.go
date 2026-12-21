@@ -58,6 +58,8 @@ type Host struct {
 	// Data is kamar's data folder here, where the clones of its repositories are.
 	Data string
 	Env  []string
+	// Identity is who the commits the user makes from a conversation are by, as kamar's own; empty for git's own.
+	Identity repo.Identity
 	// Account, when set, is the folder of the Claude Code configuration and login the conversations run with; empty for
 	// those kamar runs with.
 	Account func() (string, error)
@@ -545,6 +547,22 @@ func (h *Host) Busy() int {
 		}
 	}
 	return n
+}
+
+// holdTurns keeps the conversation id from starting a turn here until the function it returns is called: what is
+// written to it meanwhile waits. It says whether it is in one already.
+func (h *Host) holdTurns(id string) (release func(), busy bool) {
+	h.mu.Lock()
+	r, ok := h.convs[id]
+	h.mu.Unlock()
+	if !ok {
+		return func() {}, false
+	}
+	r.writing.Lock()
+	h.mu.Lock()
+	busy = r.busy || r.asking
+	h.mu.Unlock()
+	return r.writing.Unlock, busy
 }
 
 // InTurn says whether the conversation id runs here and is in a turn or asks the user something now.

@@ -1,9 +1,10 @@
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { PatchDiff } from "@pierre/diffs/react";
-import { ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { ChevronDown, ChevronRight, LoaderCircle, SquareArrowOutUpRight, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { changesPath, commentText, foldedAtFirst, fullPatch, lineText, type ChangedTurn, type ChangesReply, type FileChange, type PanelSource } from "~/chat/changes";
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/tooltip";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { useData } from "~/data/api";
 import { locale, t, tn } from "~/i18n";
@@ -36,6 +37,7 @@ export function DiffPanel({
   onClose,
   onComment,
   beside,
+  openIn,
 }: {
   source: PanelSource;
   turns: ChangedTurn[];
@@ -44,6 +46,8 @@ export function DiffPanel({
   onComment?: (text: string) => Promise<void>;
   // beside says the conversation is shown beside another, whose button that closes the split takes the top right.
   beside?: boolean;
+  // openIn is the address that opens a file of the worktree in the user's editor, when it is on one of their computers.
+  openIn?: (path: string, line?: number) => string;
 }) {
   const latest = turns[0]?.seq || 0;
   // A turn before the latest is named in a comment on it, as its lines may have moved since.
@@ -95,7 +99,15 @@ export function DiffPanel({
         {path && data?.unread && <p className="px-4 pt-3 text-warning-foreground text-xs">{t("diff.unread")}</p>}
         {(!path || (data && !files.length && !data.unread)) && <p className="p-6 text-center text-muted-foreground text-sm">{t("diff.none")}</p>}
         {files.map((f) => (
-          <FileDiffView file={f} folded={foldedAtFirst(f, generated, data?.fold_lines ?? 0)} key={path + " " + f.path} onComment={onComment} source={shown} turn={before} />
+          <FileDiffView
+            file={f}
+            folded={foldedAtFirst(f, generated, data?.fold_lines ?? 0)}
+            key={path + " " + f.path}
+            onComment={onComment}
+            openIn={openIn}
+            source={shown}
+            turn={before}
+          />
         ))}
         {path && !!data?.more && <p className="p-4 text-muted-foreground text-xs">{t("diff.more", { n: data.more })}</p>}
       </div>
@@ -160,6 +172,7 @@ function FileDiffView({
   source,
   turn,
   onComment,
+  openIn,
 }: {
   file: FileChange;
   folded: "generated" | "long" | "";
@@ -167,6 +180,7 @@ function FileDiffView({
   // turn is the number of the turn the diff is of, when it is one before the latest.
   turn?: number;
   onComment?: (text: string) => Promise<void>;
+  openIn?: (path: string, line?: number) => string;
 }) {
   const [open, setOpen] = useState(!folded);
   const [commenting, setCommenting] = useState<Commenting | null>(null);
@@ -175,16 +189,30 @@ function FileDiffView({
   const selected: SelectedLineRange | null = commenting ? { start: commenting.line, end: commenting.line, side: commenting.side } : null;
   return (
     <section className="border-b" data-path={file.path} data-slot="diff-file">
-      <button className="sticky top-0 z-10 flex w-full items-center gap-2 bg-background px-3 py-2 text-left text-xs hover:bg-muted" onClick={() => setOpen(!open)} type="button">
-        {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
-        <span className="min-w-0 truncate font-mono" title={file.path}>
-          {file.previous ? `${file.previous} → ${file.path}` : file.path}
-        </span>
-        {folded && !open && <span className="shrink-0 text-muted-foreground">{folded === "generated" ? t("diff.isGenerated") : t("diff.long")}</span>}
-        <span className="ms-auto shrink-0 tabular-nums">
-          <span className="text-success-foreground">+{file.additions}</span> <span className="text-destructive-foreground">−{file.deletions}</span>
-        </span>
-      </button>
+      <div className="sticky top-0 z-10 flex items-center bg-background hover:bg-muted">
+        <button className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs" onClick={() => setOpen(!open)} type="button">
+          {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+          <span className="min-w-0 truncate font-mono" title={file.path}>
+            {file.previous ? `${file.previous} → ${file.path}` : file.path}
+          </span>
+          {folded && !open && <span className="shrink-0 text-muted-foreground">{folded === "generated" ? t("diff.isGenerated") : t("diff.long")}</span>}
+          <span className="ms-auto shrink-0 tabular-nums">
+            <span className="text-success-foreground">+{file.additions}</span> <span className="text-destructive-foreground">−{file.deletions}</span>
+          </span>
+        </button>
+        {openIn && file.status !== "deleted" && (
+          <Hint label={t("git.inEditor")}>
+            <a
+              aria-label={t("git.openFile", { file: file.path })}
+              className="me-2 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              data-editor-link
+              href={openIn(file.path)}
+            >
+              <SquareArrowOutUpRight className="size-3.5" />
+            </a>
+          </Hint>
+        )}
+      </div>
       {open &&
         (file.patch ? (
           <PatchDiff<Commenting>

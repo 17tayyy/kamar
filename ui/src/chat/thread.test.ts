@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { nothing, tell } from "./live";
-import { addDelta, answerText, changesOf, folded, questionsOf, subjectOf, threadOf, toolName, type Item, type Row } from "./thread";
+import { addDelta, answerText, changesOf, questionsOf, subjectOf, threadOf, toolName, type Row } from "./thread";
 import type { ChatEvent } from "./types";
 
 let seq = 0;
@@ -152,22 +152,13 @@ test("a call to a tool is named by its tool and what it is about", () => {
   ]);
 });
 
-test("a long run of tools folds once the turn ends, but not what Claude wrote or asked", () => {
-  const tool = (key: string, name = "Read"): Item => ({ type: "tool", key, id: key, tool: name, kind: "read", input: {} });
-  const items: Item[] = [
-    tool("1"),
-    { type: "thinking", key: "2", text: "Hm", seconds: 1 },
-    tool("3"),
-    tool("4"),
-    { type: "text", key: "5", text: "So" },
-    tool("6"),
-    tool("7", "AskUserQuestion"),
-  ];
-  expect(folded(items, true)).toEqual(items);
-  expect(folded(items, false).map((i) => [i.type, i.key])).toEqual([
-    ["work", "w1"],
-    ["text", "5"],
-    ["tool", "6"],
-    ["tool", "7"],
-  ]);
+test("what a commit, a push or a merge did shows in the thread where it happened", () => {
+  const rows = threadOf([
+    { seq: 1, kind: "user", at: "2026-12-21T10:00:00Z", text: "Hi" },
+    { seq: 2, kind: "text", at: "2026-12-21T10:00:01Z", text: "Done" },
+    { seq: 3, kind: "turn_end", at: "2026-12-21T10:00:02Z", stop: "end_turn" },
+    { seq: 4, kind: "git", at: "2026-12-21T10:01:00Z", code: "committed", git: { sha: "abc1234def", subject: "Greet by name" } },
+  ]).rows;
+  const last = rows.at(-1)!;
+  expect(last.type === "turn" && last.items).toEqual([{ type: "notice", key: "4", code: "git.committed", text: "", git: { sha: "abc1234def", subject: "Greet by name" } }]);
 });

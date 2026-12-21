@@ -1,4 +1,3 @@
-import { cardOf } from "./cards";
 import type { ChatEvent, ChatFile, Draft } from "./types";
 
 // Ask is a permission or the questions Claude waits on the user for.
@@ -38,7 +37,7 @@ export type Item =
       at?: string;
       answered?: Answered;
     }
-  | { type: "notice"; key: string; code: string; text: string; branch?: string };
+  | { type: "notice"; key: string; code: string; text: string; branch?: string; git?: ChatEvent["git"] };
 
 export type Row =
   | { type: "user"; key: string; text: string; files: ChatFile[]; at: string }
@@ -53,6 +52,9 @@ export type Row =
       cost?: number;
       tokens?: number;
       seconds?: number;
+      // at is when the turn began, as the user's message that started it, and ended when it ended.
+      at?: string;
+      ended?: string;
       // changed are the files the turn changed in the conversation's worktree, by the seq of its files_changed event.
       changed?: Changed;
     };
@@ -90,8 +92,8 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
 
   const open = (e: ChatEvent): Turn => {
     if (!turn) {
-      turn = { type: "turn", key: "t" + rows.length, items: [], running: false };
       if (!began) began = e.at;
+      turn = { type: "turn", key: "t" + rows.length, items: [], running: false, at: began };
       rows.push(turn);
     }
     return turn;
@@ -183,11 +185,15 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
       case "notice":
         open(e).items.push({ type: "notice", key, code: e.code || "", text: e.text || "", branch: e.worktree?.branch });
         break;
+      case "git":
+        open(e).items.push({ type: "notice", key, code: "git." + (e.code || ""), text: e.text || "", git: e.git || {} });
+        break;
       case "turn_end": {
         const t = open(e);
         t.stop = e.stop || "end_turn";
         if (t.stop === "failed") t.error = e.text || "";
         t.seconds = seconds(began || e.at, e.at);
+        t.ended = e.at;
         end();
         continue;
       }
@@ -283,34 +289,4 @@ export function changesOf(input: Record<string, unknown>): Change[] {
       : [];
   const edits = Array.isArray(input.edits) ? input.edits.map(record) : [input];
   return edits.flatMap((e) => [...lines("-", e.old_string), ...lines("+", e.new_string ?? e.content ?? e.new_source)]);
-}
-
-// Work is what Claude did in a row between two things it wrote.
-export interface Work {
-  type: "work";
-  key: string;
-  items: Item[];
-}
-
-// folded puts each long run of thoughts and tools of a turn that ended in one piece, to open when it is wanted. Those
-// of a turn that goes on stay in sight.
-export function folded(items: Item[], running: boolean, most = 3): (Item | Work)[] {
-  if (running) return items;
-  const out: (Item | Work)[] = [];
-  let run: Item[] = [];
-  const flush = () => {
-    if (run.length > most) out.push({ type: "work", key: "w" + run[0].key, items: run });
-    else out.push(...run);
-    run = [];
-  };
-  for (const item of items) {
-    // What the user answered stays in sight too, and so do the cards of kamar's tools.
-    if (item.type === "thinking" || (item.type === "tool" && item.tool !== askTool && !cardOf(item.tool, item.input, item.result, item.failed))) run.push(item);
-    else {
-      flush();
-      out.push(item);
-    }
-  }
-  flush();
-  return out;
 }
