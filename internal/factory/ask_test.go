@@ -2,11 +2,14 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -180,5 +183,58 @@ func TestASecretReachesTheRunAndNeverItsReport(t *testing.T) {
 	}
 	if r.Rounds[0].Agent.Text != "I need to call Stripe." {
 		t.Errorf("the agent's words = %q", r.Rounds[0].Agent.Text)
+	}
+}
+
+// TestTheKeyOfTheAccountIsNeverKept has an agent that prints the key of the API key it runs with everywhere kamar keeps
+// what a run does, and gates and a setup that look for it in vain.
+func TestTheKeyOfTheAccountIsNeverKept(t *testing.T) {
+	src := source(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-api"))
+	t.Cleanup(func() { account.UsePaid(nil) })
+	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-api", Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-ant-abc123"}}}); err != nil {
+		t.Fatal(err)
+	}
+	fk := newFake(t)
+	fk.set(t, "implementer", `printf 'The key is %s.' "$ANTHROPIC_API_KEY" > "`+fk.state+`/says-1"
+env > "$KAMAR_EVIDENCE/env.txt"
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"It is '"$ANTHROPIC_API_KEY"'"}]}}'
+echo x > work.txt && git add work.txt && git commit --quiet -m work`)
+	f := fk.factory(t, false)
+	var events strings.Builder
+	none := `test -z "$ANTHROPIC_API_KEY" && ! env | grep sk-ant`
+	r, err := f.Run(context.Background(), Task{ID: "t1", Source: src, Text: "Add work.txt", Setup: none,
+		Gates:    []gates.Gate{{Name: "none", Command: none}},
+		OnEvent:  func(e agent.Event) { events.Write(e.Raw) },
+		Progress: func(r Report) { raw, _ := json.Marshal(r); events.Write(raw) }})
+	if err != nil || !r.Done() || r.Setup == nil || !r.Setup.OK {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	const hidden = "[secret ANTHROPIC_API_KEY of the Claude account]"
+	report, _ := json.Marshal(r)
+	kept := map[string]string{"the report": string(report), "the events": events.String()}
+	for _, pattern := range []string{filepath.Join(f.Data, "runs", r.ID, "*.jsonl"), filepath.Join(EvidenceDir(f.Data, r.ID, 1), "env.txt")} {
+		files, _ := filepath.Glob(pattern)
+		if len(files) == 0 {
+			t.Errorf("no %s", pattern)
+		}
+		for _, file := range files {
+			raw, _ := os.ReadFile(file)
+			kept[filepath.Base(file)] = string(raw)
+		}
+	}
+	said := 0
+	for name, text := range kept {
+		if strings.Contains(text, "sk-ant-abc123") {
+			t.Errorf("%s keeps the key", name)
+		}
+		if strings.Contains(text, hidden) {
+			said++
+		}
+	}
+	if said < 4 || !strings.Contains(r.Rounds[0].Agent.Text, hidden) {
+		t.Errorf("the agent did not have its key: %d of %d say it", said, len(kept))
 	}
 }

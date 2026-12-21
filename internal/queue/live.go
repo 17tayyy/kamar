@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -103,8 +104,8 @@ func (l *live) send(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	if len(l.secrets) > 0 {
-		data = []byte(vault.Redact(string(data), l.secrets))
+	if hide := account.Hide(l.secrets); len(hide) > 0 {
+		data = []byte(vault.Redact(string(data), hide))
 		if !json.Valid(data) {
 			return
 		}

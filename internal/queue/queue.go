@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -18,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // Exec runs one task and records it. Publisher, when set, is how a done task that wants a pull request gets one: the
@@ -270,6 +272,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	case r.NeedsHuman:
 		state = store.NeedsHuman
 	}
+	failure = vault.Redact(failure, account.Hide(ft.Secrets))
 	data, merr := json.Marshal(r)
 	if merr != nil {
 		return r, merr

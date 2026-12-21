@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -105,6 +106,29 @@ func TestTheLiveChangesGoOnlyWhenTheyChanged(t *testing.T) {
 	l.send(ctx)
 	if rec.count() != 3 || !strings.Contains(rec.sent[2].Files[0].Patch, "+package x") {
 		t.Errorf("what did not reach the server was not sent again: %d sends", rec.count())
+	}
+}
+
+func TestTheLiveChangesHideTheKeyOfTheAccount(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { account.UsePaid(nil) })
+	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-api", Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-ant-live"}}}); err != nil {
+		t.Fatal(err)
+	}
+	s, f := setup(t, "echo 'key = sk-ant-live' > live.txt\nsleep 1")
+	task, _ := s.Add(store.Task{Source: source(t), Text: "Add a file"})
+	s.Start(task.ID)
+	task, _ = s.Get(task.ID)
+	rec := &liveRecord{Record: s}
+	e := Exec{Store: s, Record: rec, Factory: f, Live: func() (time.Duration, int) { return 100 * time.Millisecond, 1 << 20 }}
+	if _, err := e.Run(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	raw, _ := json.Marshal(rec.sent)
+	if strings.Contains(string(raw), "sk-ant-live") || !strings.Contains(string(raw), "[secret ANTHROPIC_API_KEY of the Claude account]") {
+		t.Errorf("the live changes sent: %s", raw)
 	}
 }
 

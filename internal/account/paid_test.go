@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // recorder is a claude that leaves how it was started beside it, and answers as a run that cost usd.
@@ -392,5 +394,32 @@ func TestTheKeeperNoticesClaudeNoLongerReadsTheSubscription(t *testing.T) {
 	}
 	if line := <-said; !strings.Contains(line, account.PlanUnread) {
 		t.Errorf("said %q", line)
+	}
+}
+
+// TestTheKeysOfTheAccountsAreHidden has every key given here hidden, those of accounts already gone too, and the lines
+// of Vertex's, which a log has escaped.
+func TestTheKeysOfTheAccountsAreHidden(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { account.UsePaid(nil) })
+	for _, key := range []string{"sk-hide-1", "sk-hide-2"} {
+		if err := account.UsePaid([]account.Paid{
+			{Folder: "~/.claude-api", Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: key}},
+			{Folder: "~/.claude-vertex", Kind: account.Vertex, Region: "global", Project: "p", Secrets: map[string]string{
+				account.VertexKey: `{"private_key":"-----BEGIN PRIVATE KEY-----\nMIIhideme1\nMIIhideme2\n-----END PRIVATE KEY-----\n"}`}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	account.UsePaid(nil)
+	hide := account.Hide(map[string]string{"TOKEN": "repo-value"})
+	text := vault.Redact(`{"text":"sk-hide-1 sk-hide-2 repo-value \\\"-----BEGIN PRIVATE KEY-----\\\\nMIIhideme1\\\\nMIIhideme2\\\\n"}`, hide)
+	for _, value := range []string{"sk-hide", "MIIhideme", "repo-value"} {
+		if strings.Contains(text, value) {
+			t.Errorf("%s is shown: %s", value, text)
+		}
+	}
+	if !strings.Contains(text, "[secret TOKEN]") || !json.Valid([]byte(text)) {
+		t.Errorf("hidden as %s", text)
 	}
 }

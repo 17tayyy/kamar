@@ -563,7 +563,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	if r.ID != "" && f.Data != "" {
 		r.received(nil, hook.TaskShown(TaskBrainDir(f.Data, r.ID)))
 	}
-	return redactReport(r, t.Secrets), err
+	return redactReport(r, account.Hide(t.Secrets)), err
 }
 
 func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
@@ -647,7 +647,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			rd.Cut = true
 			snap.Rounds = append(snap.Rounds, rd)
 		}
-		t.Progress(redactReport(snap, t.Secrets))
+		t.Progress(redactReport(snap, account.Hide(t.Secrets)))
 	}
 	// waiting has Progress hear that the task waits for the plan, or no longer does.
 	waiting := func() {
@@ -677,7 +677,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if entries, err := os.ReadDir(dir); err != nil || (len(entries) == 0 && !rd.Tried) {
 			return
 		}
-		rd.Evidence, rd.Dropped, rd.Flattened = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), t.Secrets)
+		rd.Evidence, rd.Dropped, rd.Flattened = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), account.Hide(t.Secrets))
 		if f.OnEvidence != nil {
 			rd.Dropped = append(rd.Dropped, f.OnEvidence(r.ID, rd.Number, dir)...)
 		}
@@ -1575,14 +1575,15 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if t.OnEvent != nil {
 		runner.OnEvent = t.OnEvent
 	}
-	var out io.Writer = log
-	if len(t.Secrets) > 0 {
-		out = redactWriter{w: log, secrets: t.Secrets}
-		if on := runner.OnEvent; on != nil {
-			runner.OnEvent = func(e agent.Event) {
-				e.Raw = json.RawMessage(vault.Redact(string(e.Raw), t.Secrets))
-				on(e)
+	// Read at each write: the task may go on with another account.
+	hidden := func() map[string]string { return account.Hide(t.Secrets) }
+	var out io.Writer = redactWriter{w: log, secrets: hidden}
+	if on := runner.OnEvent; on != nil {
+		runner.OnEvent = func(e agent.Event) {
+			if hide := hidden(); len(hide) > 0 {
+				e.Raw = json.RawMessage(vault.Redact(string(e.Raw), hide))
 			}
+			on(e)
 		}
 	}
 	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)
@@ -1946,11 +1947,11 @@ func secretNames(secrets map[string]string) []string {
 // redactWriter hides the values of a run's secrets in what it writes to its log.
 type redactWriter struct {
 	w       io.Writer
-	secrets map[string]string
+	secrets func() map[string]string
 }
 
 func (r redactWriter) Write(p []byte) (int, error) {
-	if _, err := r.w.Write([]byte(vault.Redact(string(p), r.secrets))); err != nil {
+	if _, err := r.w.Write([]byte(vault.Redact(string(p), r.secrets()))); err != nil {
 		return 0, err
 	}
 	return len(p), nil

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -155,6 +156,9 @@ var (
 	sweepKeys sync.Once
 	// oldKeys are the folders with a key of Vertex their account no longer has here.
 	oldKeys = map[string]bool{}
+	// hidden are the secrets of every account given here so far, by the name that stands for each: what ran with one may
+	// still say it once the account is gone.
+	hidden = map[string]string{}
 )
 
 // dropKeys removes the keys of Vertex kamar wrote for accounts that no longer have them here, each once nothing runs with
@@ -212,12 +216,60 @@ func UsePaid(ps []Paid) error {
 		if p.Secrets[VertexKey] != "" {
 			delete(oldKeys, dir)
 		}
+		p.keepHidden()
 	}
 	paid = now
 	proc.SetClaudeAccounts(envs)
 	paidMu.Unlock()
 	dropKeys()
 	return errors.Join(errs...)
+}
+
+// Hide is secrets, those of a run by name, with those of the accounts paid by use besides, for all that is kept of the
+// run to hide them too: Claude Code has them in its environment, where an agent may print them.
+func Hide(secrets map[string]string) map[string]string {
+	paidMu.RLock()
+	defer paidMu.RUnlock()
+	if len(hidden) == 0 {
+		return secrets
+	}
+	out := maps.Clone(hidden)
+	maps.Copy(out, secrets)
+	return out
+}
+
+// keepHidden has Hide give the secrets of p from now on; the caller holds paidMu.
+func (p Paid) keepHidden() {
+	for name, value := range p.Secrets {
+		values := []string{value}
+		if name == VertexKey {
+			values = append(values, keyLines(value)...)
+		}
+		for _, v := range values {
+			as := name + " of the Claude account"
+			for n := 2; hidden[as] != "" && hidden[as] != v; n++ {
+				as = fmt.Sprintf("%s of the Claude account, %d", name, n)
+			}
+			hidden[as] = v
+		}
+	}
+}
+
+// keyLines are the lines of the private key in a key of Google Cloud's, which a log has escaped in more than one way.
+func keyLines(key string) []string {
+	var k struct {
+		PrivateKey string `json:"private_key"`
+	}
+	if json.Unmarshal([]byte(key), &k) != nil {
+		return nil
+	}
+	var lines []string
+	for line := range strings.Lines(k.PrivateKey) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "-----") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // ready makes the folder of p, with the key of Vertex in it when it has one.
