@@ -155,6 +155,10 @@ func TestWeakenedTestsFindsWhatAChangeTakesFromItsTests(t *testing.T) {
 			map[string]*string{"web/a.test.ts": text("\n"),
 				"web/b.test.ts": text(renders(2) + "\n" + strings.Replace(renders(5), `it("renders"`, `it("draws"`, 1))},
 			func(w *Weakened) []string { return w.Fewer }, "web/b.test.ts: renders (3 → 2)"},
+		{"a test split in two that lose an assertion", map[string]string{"web/a.test.ts": renders(3)},
+			map[string]*string{"web/a.test.ts": text(strings.Replace(renders(1), `it("renders"`, `it("renders the label"`, 1) + "\n" +
+				strings.Replace(renders(1), `it("renders"`, `it("renders the title"`, 1))},
+			func(w *Weakened) []string { return w.Removed }, "web/a.test.ts: renders"},
 		{"an assertion removed in Python", map[string]string{"tests/test_app.py": pyTests},
 			map[string]*string{"tests/test_app.py": text(strings.Replace(pyTests, "        assert format(2) == \"2\"\n", "", 1))},
 			func(w *Weakened) []string { return w.Fewer }, "tests/test_app.py: test_format (2 → 1)"},
@@ -211,6 +215,9 @@ func TestWeakenedTestsLeavesARenamedMovedOrChangedTestAlone(t *testing.T) {
 				"    // 1) small numbers\n    /* 2) more ( later */\n    const closes = /\\)$/\n    expect(sum(1, 2)).toBe(3)\n    expect(\"f(1)\").toMatch(closes)\n", 1))}},
 		{"a test moved beside one of its name with fewer assertions", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(2)},
 			map[string]*string{"web/a.test.ts": text("\n"), "web/b.test.ts": text(renders(2) + "\n" + renders(3))}},
+		{"a test split in two", map[string]string{"web/a.test.ts": renders(3)},
+			map[string]*string{"web/a.test.ts": text(strings.Replace(renders(2), `it("renders"`, `it("renders the label"`, 1) + "\n" +
+				strings.Replace(renders(1), `it("renders"`, `it("renders the title"`, 1))}},
 		{"a test added", map[string]string{"app_test.go": goTests},
 			map[string]*string{"app_test.go": text(goTests + "\nfunc TestMul(t *testing.T) {\n\tif mul(2, 3) != 6 {\n\t\tt.Fatal(\"2*3\")\n\t}\n}\n")}},
 	} {

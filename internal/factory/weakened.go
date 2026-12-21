@@ -256,6 +256,17 @@ func weakenedIn(changes []testChange) *Weakened {
 			added = slices.Delete(added, i, i+1)
 			continue
 		}
+		// New tests of its file that make as many assertions together, the largest first, stand for one split.
+		var parts []testFunc
+		for i := len(added) - 1; i >= 0 && sum(parts) < g.asserts; i-- {
+			if added[i].file == g.file {
+				parts = append(parts, added[i])
+			}
+		}
+		if len(parts) > 0 && sum(parts) >= g.asserts {
+			added = without(added, parts)
+			continue
+		}
 		if _, ok := deletedFiles[g.file]; ok {
 			deletedFiles[g.file] = true
 			continue
