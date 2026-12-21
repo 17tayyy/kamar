@@ -61,10 +61,10 @@ func agentOptions() []Option {
 			Es: Text{Label: "Tus servidores MCP en las tareas", Default: "Ninguno",
 				Desc: "Cuáles de tus servidores MCP, por su nombre y separados por comas, tienen los agentes de una tarea además de los del repositorio. Ninguno por defecto, porque las tareas leen texto de terceros."}},
 		Option{Key: "agents.harness.denied", Page: PageFactory, Advanced: true,
-			En: Text{Label: "Tools denied to tasks", Default: strings.Join(config.DefaultDenied, ", "),
-				Desc: "The uses of a tool the agents of a task may never make, as Claude Code's permission rules write them and separated by commas. They have every other tool of Claude Code, and .claude/ stays closed to them but for its skills."},
-			Es: Text{Label: "Herramientas prohibidas en las tareas", Default: strings.Join(config.DefaultDenied, ", "),
-				Desc: "Los usos de una herramienta que los agentes de una tarea nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y separados por comas. Tienen todas las demás herramientas de Claude Code, y .claude/ les queda cerrada salvo sus skills."}})
+			En: Text{Label: "Tools denied to tasks", Default: "None",
+				Desc: "More uses of a tool the agents of a task may never make, as Claude Code's permission rules write them and separated by commas, such as WebFetch. " + strings.Join(config.DefaultDenied, ", ") + " is always denied, since kamar pushes the branch itself, and .claude/ stays closed to them but for its skills; they have every other tool of Claude Code."},
+			Es: Text{Label: "Herramientas prohibidas en las tareas", Default: "Ninguna",
+				Desc: "Más usos de una herramienta que los agentes de una tarea nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y separados por comas, como WebFetch. " + strings.Join(config.DefaultDenied, ", ") + " está siempre prohibido, porque kamar empuja la rama él mismo, y .claude/ les queda cerrada salvo sus skills; tienen todas las demás herramientas de Claude Code."}})
 	return out
 }
 

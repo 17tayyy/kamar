@@ -171,6 +171,14 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	if err != nil {
 		return v, fmt.Errorf("copying the worktree for the reviewer: %w", err)
 	}
+	if t.Setup != "" {
+		// The copy is a new worktree: it gets the repository's setup, as the task's did, for the reviewer to run its
+		// tests and its trial.
+		if o := f.setup(ctx, t, id, cp); !o.OK {
+			prompt += "\nThe repository's setup, `" + t.Setup + "`, failed in your copy, so set up what you run yourself. It printed:\n```\n" +
+				lastLines(o.Output, 20) + "\n```\n"
+		}
+	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs), cp)
 	drop()
 	if after, herr := w.Head(ctx); herr == nil {
@@ -220,7 +228,8 @@ func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
 }
 
 // reviewCopy is a worktree of kamar's clone at head, the task's branch's commit, for its reviewer to work in, and what
-// removes it. It has no branch, so nothing the reviewer commits there reaches the task's.
+// stops what was left running in it and removes it. It has no branch, so nothing the reviewer commits there reaches
+// the task's.
 func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w repo.Worktree, head string) (repo.Worktree, func(), error) {
 	dir := repo.CloneDir(f.Data, t.Source)
 	at := filepath.Join(f.Data, "worktrees", fmt.Sprintf("review-%s-%d", id, n))
@@ -236,7 +245,11 @@ func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w rep
 		return repo.Worktree{}, nil, err
 	}
 	cp.Branch, cp.Base = w.Branch, w.Base
-	return cp, func() { repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), cp) }) }, nil
+	return cp, func() {
+		// What the reviewer started there, such as a database or the repository's trial, ends with the copy.
+		stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
+		repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), cp) })
+	}, nil
 }
 
 // evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its

@@ -130,7 +130,7 @@ function TaskHarness({ s }: { s: Settings }) {
     <>
       <SwitchOpt k="agents.harness.user_settings" on={h.user_settings !== false} set={(user_settings) => put({ user_settings })} />
       <TextOpt k="agents.harness.user_mcp" mono now={(h.user_mcp || []).join(", ")} set={(v) => put({ user_mcp: list(v) })} />
-      <TextOpt k="agents.harness.denied" mono now={(h.denied || []).join(", ")} placeholder="Bash(git push *)" set={(v) => put({ denied: list(v) })} />
+      <TextOpt k="agents.harness.denied" mono now={(h.denied || []).join(", ")} placeholder="WebFetch" set={(v) => put({ denied: list(v) })} />
     </>
   );
 }

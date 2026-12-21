@@ -94,7 +94,9 @@ case " $* " in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
 	tamper) o=${PWD##*/review-}; o=${o%-*}; echo x > "../$o/tampered.txt"; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
-	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
+	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; ls -a > "$S/review-ls"
+		sleep 300 > /dev/null 2>&1 & echo $! > "$S/review-pid"
+		out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	none) out='"x":0' ;;
 	"{"*) out='"structured_output":'"$v" ;;
 	esac
@@ -434,7 +436,7 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "scratch")
-	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt", Setup: "touch set-up.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,6 +452,15 @@ func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the reviewer's copy %s is still there: %v", dir, err)
+	}
+	// The copy got the repository's setup, as the task's worktree did.
+	if ls := fk.get(t, "review-ls"); !strings.Contains(ls, "set-up.txt") {
+		t.Errorf("the reviewer's copy was not set up; it held:\n%s", ls)
+	}
+	// What the reviewer left running in its copy ended with it.
+	pid := strings.TrimSpace(fk.get(t, "review-pid"))
+	if stat, err := os.ReadFile("/proc/" + pid + "/stat"); err == nil && !strings.Contains(string(stat), ") Z ") {
+		t.Errorf("what the reviewer started in its copy, pid %s, still runs: %s", pid, stat)
 	}
 }
 

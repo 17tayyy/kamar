@@ -60,7 +60,7 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 	f := fk.factory(t, false)
 	off := false
 	f.Agents = func() config.Agents {
-		return config.Agents{Harness: config.Harness{Denied: []string{"Bash(git push *)", "WebFetch"}, UserSettings: &off,
+		return config.Agents{Harness: config.Harness{Denied: []string{"WebFetch"}, UserSettings: &off,
 			UserMCP: []string{"docs", "missing"}}}
 	}
 	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
@@ -94,6 +94,10 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {
 	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)"}) {
 		t.Errorf("the default denials = %v", got)
+	}
+	// A list without the push adds to it: the push stays denied whatever the list says.
+	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "WebFetch"}) {
+		t.Errorf("the denials of a list without the push = %v", got)
 	}
 	if !(config.Harness{}).LoadsUserSettings() {
 		t.Error("the user's settings are off by default")

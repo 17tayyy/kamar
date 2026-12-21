@@ -71,14 +71,14 @@ type Agents struct {
 	Harness Harness `yaml:"harness,omitempty" json:"harness"`
 }
 
-// DefaultDenied are the uses of a tool the agents of a task may never make unless kamar.yaml says others: kamar
+// DefaultDenied are the uses of a tool the agents of a task may never make, whatever kamar.yaml adds to them: kamar
 // pushes the branch itself.
 var DefaultDenied = []string{"Bash(git push *)"}
 
 // Harness is what the agents of a task work with besides Claude Code's default tools.
 type Harness struct {
-	// Denied are the uses of a tool they may never make, as Claude Code's permission rules write them, such as
-	// "Bash(git push *)" or "WebFetch"; empty, DefaultDenied.
+	// Denied are the uses of a tool they may never make besides DefaultDenied, as Claude Code's permission rules
+	// write them, such as "WebFetch".
 	Denied []string `yaml:"denied,omitempty" json:"denied"`
 	// UserSettings loads the user's own Claude Code settings, their skills and plugins with them; nil, on.
 	UserSettings *bool `yaml:"user_settings,omitempty" json:"user_settings"`
@@ -87,12 +87,15 @@ type Harness struct {
 	UserMCP []string `yaml:"user_mcp,omitempty" json:"user_mcp"`
 }
 
-// Denials are the uses h denies, DefaultDenied when it says none.
+// Denials are the uses h denies: DefaultDenied, always, and those it adds.
 func (h Harness) Denials() []string {
-	if len(h.Denied) == 0 {
-		return slices.Clone(DefaultDenied)
+	out := slices.Clone(DefaultDenied)
+	for _, d := range h.Denied {
+		if d = strings.TrimSpace(d); d != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
 	}
-	return slices.Clone(h.Denied)
+	return out
 }
 
 // LoadsUserSettings says the agents load the user's own Claude Code settings.
@@ -222,7 +225,8 @@ func (c Config) AgentRuns() Agents {
 func (c Config) TrimAgents(a Agents) Agents {
 	def := c.agentDefaults()
 	out := Agents{Harness: a.Harness}
-	if slices.Equal(out.Harness.Denied, DefaultDenied) {
+	out.Harness.Denied = slices.DeleteFunc(slices.Clone(out.Harness.Denied), func(d string) bool { return slices.Contains(DefaultDenied, d) })
+	if len(out.Harness.Denied) == 0 {
 		out.Harness.Denied = nil
 	}
 	for _, name := range AgentNames {
