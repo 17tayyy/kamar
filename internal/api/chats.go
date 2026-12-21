@@ -1243,11 +1243,15 @@ func (s *Server) closeChat(w http.ResponseWriter, r *http.Request) {
 	// it next asks.
 	if c.Machine == "" {
 		if h := s.chatHost(); h != nil {
-			go func() {
+			end := func() {
 				if err := h.End(c.ID, c.Repo); err != nil {
 					log.Printf("conversation %s: removing its worktree: %v", c.ID, err)
 				}
-			}()
+			}
+			// While kamar's server stops, the answer waits for it.
+			if !s.chore(end) {
+				end()
+			}
 		}
 	} else {
 		_ = s.Store.DropChatCommands(c.ID)
@@ -1735,10 +1739,10 @@ func (s *Server) archiveChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Somebody starts or ends a turn there, which may take long: the answer does not wait for it.
-	go func() {
+	s.chore(func() {
 		defer s.lockChat(id)()
 		s.tidyChat(id)
-	}()
+	})
 }
 
 // changeChat makes a change to how the list shows a conversation and tells the apps.
@@ -2224,7 +2228,7 @@ func (s *Server) settleChats() {
 			s.setChatState(c.ID, store.ChatIdle)
 		}
 	}
-	go s.tidyLeft()
+	s.chore(s.tidyLeft)
 }
 
 // watchChats looks every so often at the conversations that run on the user's computers: one whose computer went

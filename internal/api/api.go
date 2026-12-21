@@ -119,8 +119,11 @@ type Server struct {
 	// Now, when set, is the time, as in tests.
 	Now func() time.Time
 
-	ctx          context.Context
-	turns        sync.WaitGroup
+	ctx   context.Context
+	turns sync.WaitGroup
+	// chores are what goes on of the conversations after what started it, such as tidying an archived one's worktree:
+	// ServeListener waits for them before it returns.
+	chores       sync.WaitGroup
 	mu           sync.Mutex
 	whos         whoCache
 	news         news
@@ -197,6 +200,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 	}()
 	err := srv.Serve(ln)
 	s.turns.Wait()
+	s.waitChores()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

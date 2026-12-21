@@ -28,7 +28,13 @@ func (k *kit) chats() string {
 	bin, dir := chattest.Claude(k.t)
 	h := &chat.Host{Binary: bin, Data: k.s.Data}
 	k.s.RunChats(h)
-	k.t.Cleanup(h.CloseAll)
+	// kamar's server stops as it does, waiting for what goes on of its conversations, such as tidying a worktree,
+	// before the test's folders and store go.
+	k.t.Cleanup(func() {
+		k.stop()
+		k.s.waitChores()
+		h.CloseAll()
+	})
 	return dir
 }
 
