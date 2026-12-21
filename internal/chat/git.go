@@ -38,6 +38,8 @@ const (
 	GitDetached = "no_branch"
 	// GitOtherBranch says the worktree is on a branch that is not the conversation's, which kamar does not push.
 	GitOtherBranch = "other_branch"
+	// GitRebaseFailed says the commits after a merged pull request do not apply on its base as it is now.
+	GitRebaseFailed = "rebase_failed"
 	// GitUnread says the worktree could not be read.
 	GitUnread = "unread"
 )
@@ -57,6 +59,9 @@ type GitOrder struct {
 	// Anew says the pull request of the branch ended, merged or closed, so a push takes the branch up again: over what
 	// URL has of it now, or as a new branch there when its repository deleted it.
 	Anew bool `json:"anew,omitempty"`
+	// Merged is the head of the branch's pull request that was merged: before the push, the commits after it go onto
+	// the tip of Base at URL, which has what was merged, squashed or not, so that the next one has only what came since.
+	Merged string `json:"merged,omitempty"`
 }
 
 // GitState is where the worktree of a conversation stands: the Branch it is on, empty when on none, and the commit at
@@ -164,8 +169,18 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 				st.Branch, Branch(id))
 		case len(st.Commits) == 0:
 			a.Code, a.Error = GitNoCommits, fmt.Sprintf("%s has no commits over %s: commit first", st.Branch, st.Base)
+		case o.Merged != "" && st.Head == o.Merged:
+			a.Code, a.Error = GitNoCommits, fmt.Sprintf("%s has no commits after the pull request merged at %.7s: commit first", st.Branch, o.Merged)
+		case o.Merged != "" && h.InTurn(id):
+			a.Code, a.Error = GitInTurn, "Claude is in a turn, and bringing the branch over its base would race with it"
 		default:
 			wt := repo.Worktree{Dir: dir, Branch: Branch(id)}
+			if o.Merged != "" {
+				if err := wt.Replay(ctx, o.URL, o.Token, st.Base, o.Merged, h.Identity); err != nil {
+					a.Code, a.Error = GitRebaseFailed, err.Error()
+					break
+				}
+			}
 			if o.Anew {
 				_ = wt.ForgetPushed(ctx)
 			}

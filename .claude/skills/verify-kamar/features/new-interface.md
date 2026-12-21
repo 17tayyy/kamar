@@ -74,8 +74,10 @@ Preconditions:
   "Committed …"; then `[data-quick=pr]` pushes and opens a draft, which stops at the GitHub boundary (no token).
   Only the conversation's branch, `kamar/chat-<id>`, goes up: after `git checkout -b other` in its worktree, Create PR
   says so in a toast and pushes nothing. Merging is past that boundary, so only the tests prove it: Merge on a draft
-  only marks it ready for review; kamar merges once checks ran and passed, read whole, and only that branch's pull
-  request; once merged or closed, a new commit offers Create PR again.
+  only marks it ready for review, and the checks skipped on the draft must run after that; kamar merges once checks
+  ran and passed, every page of them read, and only that branch's pull request; once merged or closed, a new commit
+  offers Create PR again, over the base as it is then. A folder's branch goes only to the repository on GitHub kamar
+  noted of it (`github:` in kamar.yaml), whatever its origin says.
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings/appearance
   click='role=button[name="Dark"]' wait='html[data-theme=dark]'`.
 - **Scheduled tasks and guards.** `goto=/next/schedules?open=new fill='#sched-name::Review'

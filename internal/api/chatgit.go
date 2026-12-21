@@ -40,7 +40,7 @@ func gitFail(w http.ResponseWriter, err error) {
 // gitStatuses are the answers' statuses for the codes of chat.Host.Git; any other is 500.
 var gitStatuses = map[string]int{chat.GitNoWorktree: http.StatusConflict, chat.GitInTurn: http.StatusConflict,
 	chat.GitNothing: http.StatusConflict, chat.GitNoCommits: http.StatusConflict, chat.GitDetached: http.StatusConflict,
-	chat.GitOtherBranch: http.StatusConflict, chat.GitPushFailed: http.StatusBadGateway}
+	chat.GitOtherBranch: http.StatusConflict, chat.GitRebaseFailed: http.StatusConflict, chat.GitPushFailed: http.StatusBadGateway}
 
 func refusedBy(a chat.GitAnswer) gitRefused {
 	status, ok := gitStatuses[a.Code]
@@ -156,6 +156,33 @@ type chatPull struct {
 	Repo   string `json:"repo"`
 	Number int    `json:"number"`
 	URL    string `json:"url"`
+	// ReadyAt is when kamar marked it ready for review, which may start checks its repository skipped on the draft.
+	ReadyAt time.Time `json:"ready_at,omitzero"`
+}
+
+// same says whether p is the pull request o, whatever kamar noted of each.
+func (p chatPull) same(o chatPull) bool { return p.Repo == o.Repo && p.Number == o.Number }
+
+// afterReady is checks as they stand once kamar marked their pull request ready for review at the time at: one skipped
+// before then, as a repository may skip a check on drafts, has yet to run, unless a later one of its name took its place.
+func afterReady(checks []github.Check, at time.Time) []github.Check {
+	later := map[string]bool{}
+	for _, c := range checks {
+		if c.Status != "completed" || c.At.After(at) {
+			later[c.Name] = true
+		}
+	}
+	out := []github.Check{}
+	for _, c := range checks {
+		if c.Conclusion == "skipped" && !c.At.After(at) {
+			if later[c.Name] {
+				continue
+			}
+			c.Status, c.Conclusion = "queued", ""
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func chatPullFlag(id string) string { return "chat-pr:" + id }
@@ -210,6 +237,9 @@ func (s *Server) readPull(ctx context.Context, p chatPull) pullView {
 		st.Mergeable, st.MergeableState
 	checks, err := c.AllChecks(ctx, p.repo(), st.HeadSHA)
 	if checks != nil {
+		if !p.ReadyAt.IsZero() {
+			checks = afterReady(checks, p.ReadyAt)
+		}
 		v.Checks, v.CI = checks, ciOf(checks)
 	}
 	if err != nil {
@@ -384,9 +414,12 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 	}
 	o := chat.GitOrder{Op: chat.GitPush, URL: gr.CloneURL()}
 	if was, ok := s.pullOfChat(c.ID); ok {
-		// Its pull request merged or closed, the branch goes up again for a new one.
+		// Its pull request merged or closed, the branch goes up again for a new one, with only what came after a merge.
 		st, err := s.gitHubFor(r.Context(), was.repo()).PullState(r.Context(), was.repo(), was.Number)
 		o.Anew = err == nil && st.State != "open"
+		if o.Anew && st.Merged {
+			o.Merged = st.HeadSHA
+		}
 	}
 	a, err := s.askGit(r.Context(), c, o, nil)
 	if err == nil && a.Code != "" {
@@ -423,8 +456,10 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 	}
 	p := chatPull{Repo: gr.String(), Number: opened.Number, URL: opened.URL}
 	was, _ := s.pullOfChat(c.ID)
-	fresh := was != p
-	if fresh {
+	fresh := !was.same(p)
+	if !fresh {
+		p = was
+	} else {
 		data, _ := json.Marshal(p)
 		if err := s.Store.SetFlag(chatPullFlag(c.ID), string(data)); err != nil {
 			fail(w, http.StatusInternalServerError, err)
@@ -440,33 +475,54 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"pr": p, "opened": fresh, "state": st})
 }
 
-// chatUpstream is the repository on GitHub the branch of the conversation c goes to: the one its repository's source
-// names, or, for a source that is a folder, the origin of that folder on the computer the conversation runs on, which
-// that computer says when it is not kamar's server, since the server cannot look there and may have another repository
-// at the same path.
+// chatUpstream is the repository on GitHub the branch of the conversation c goes to: the one kamar's configuration
+// names for its repository, by its source or, for a folder, as kamar noted it from the folder's origin when it added
+// it. For a folder the conversation's agent may have changed that origin, so it must still be that repository where
+// the conversation runs, which that computer says, or kamar pushes nothing.
 func (s *Server) chatUpstream(ctx context.Context, c store.ClaudeChat) (github.Repo, error) {
-	if r, ok := github.ParseRemote(c.Repo); ok {
-		return r, nil
+	want, ok := s.gitHubOfRepo(c.Repo)
+	if !ok {
+		return github.Repo{}, gitRefused{http.StatusConflict, "no_github", fmt.Sprintf("kamar knows no repository on GitHub for %s: give the folder "+
+			"an origin on GitHub and restart kamar, which notes it then, or name it as github: owner/name of the repository in kamar.yaml", c.Repo)}
 	}
-	if c.Machine == "" {
-		r, err := github.Upstream(ctx, c.Repo)
-		if err != nil {
-			return r, gitRefused{http.StatusConflict, "no_github", err.Error()}
-		}
-		return r, nil
+	if _, url := github.ParseRemote(c.Repo); url {
+		return want, nil
 	}
 	a, err := s.askGit(ctx, c, chat.GitOrder{Op: chat.GitStatus}, nil)
-	if err != nil {
+	switch {
+	case err != nil:
 		return github.Repo{}, err
+	case a.State == nil:
+		return github.Repo{}, refusedBy(a)
+	case !strings.EqualFold(a.State.Upstream, want.String()):
+		where, origin := "here", a.State.Upstream
+		if c.Machine != "" {
+			where = "on " + c.Machine
+		}
+		if origin == "" {
+			origin = "no repository on GitHub"
+		}
+		return github.Repo{}, gitRefused{http.StatusConflict, "other_upstream", fmt.Sprintf("the origin of %s %s is %s, not %s, the repository on "+
+			"GitHub kamar has for it: kamar pushes the conversation's branch only there, so set the origin back", c.Repo, where, origin, want)}
 	}
-	if a.State != nil && a.State.Upstream != "" {
-		if r, ok := github.ParseRemote("https://github.com/" + a.State.Upstream); ok {
-			return r, nil
+	return want, nil
+}
+
+// gitHubOfRepo is the repository on GitHub kamar's configuration names for its repository source: the one the source
+// is, or, for a folder, the one kamar noted of it.
+func (s *Server) gitHubOfRepo(source string) (github.Repo, bool) {
+	if r, ok := github.ParseRemote(source); ok {
+		return r, true
+	}
+	if s.Config == nil {
+		return github.Repo{}, false
+	}
+	for _, rp := range s.Config.Get().Repos {
+		if rp.Source == source && rp.GitHub != "" {
+			return github.ParseRemote("https://github.com/" + rp.GitHub)
 		}
 	}
-	return github.Repo{}, gitRefused{http.StatusConflict, "no_github",
-		fmt.Sprintf("%s does not say which repository on GitHub its folder %s is of: give that folder an origin on GitHub, or update kamar there",
-			c.Machine, c.Repo)}
+	return github.Repo{}, false
 }
 
 // pullTitle is the title of the pull request of a conversation's branch: the subject of its first commit, the one of its
@@ -537,9 +593,19 @@ func (s *Server) ready(ctx context.Context, w http.ResponseWriter, c store.Claud
 		gitFail(w, gitRefused{http.StatusBadGateway, "github_failed", err.Error()})
 		return
 	}
+	// The checks it had are of the draft: those its repository skipped then have yet to run.
+	p.ReadyAt = time.Now()
+	if data, err := json.Marshal(p); err == nil {
+		if err := s.Store.SetFlag(chatPullFlag(c.ID), string(data)); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	s.addChatEvent(c.ID, chat.Event{Kind: chat.Git, Code: chat.GitReady, Git: &chat.GitDone{Repo: p.Repo, Number: p.Number, URL: p.URL}})
 	s.Hub.Publish(Event{Type: "changed"})
-	v.Draft = false
+	v.chatPull, v.Draft = p, false
+	v.Checks = afterReady(v.Checks, p.ReadyAt)
+	v.CI = ciOf(v.Checks)
 	reply(w, http.StatusOK, map[string]any{"merged": false, "ready": true, "pr": v})
 }
 

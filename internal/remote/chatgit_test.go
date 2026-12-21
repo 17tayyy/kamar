@@ -62,7 +62,7 @@ func TestAComputerCommitsAndPushesTheWorktreeOfAConversationItRuns(t *testing.T)
 	t.Cleanup(gh.Close)
 
 	s, st, url, token := server(t)
-	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: folder}}})
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: folder, GitHub: "acme/shop"}}})
 	s.GitHubAPI = gh.URL
 	tokenFile := filepath.Join(home, "github-token")
 	os.WriteFile(tokenFile, []byte("ghp_test\n"), 0o600)

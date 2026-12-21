@@ -34,6 +34,8 @@ export interface GitView {
     head_sha?: string;
     mergeable?: boolean | null;
     ci: string;
+    // error says why kamar could not read it, or all its checks, on GitHub.
+    error?: string;
   };
   message: string;
   unread?: string;
@@ -51,6 +53,7 @@ export function quickActionOf(g: GitView): QuickAction | null {
   if (opensPr(g)) return { kind: "pr", label: t("git.createPr") };
   if (pr?.merged) return { kind: "view", label: t("git.merged") };
   if (pr && pr.state === "open" && !g.up_to_date) return { kind: "push", label: t("git.push") };
+  if (pr?.error) return { kind: "hint", label: t("git.merge"), disabled: t("git.prUnread", { why: pr.error }) };
   if (pr && !mergeRefusal(g)) return { kind: "merge", label: t("git.merge") };
   if (pr) return { kind: "view", label: t("git.viewPr") };
   return null;
@@ -58,11 +61,12 @@ export function quickActionOf(g: GitView): QuickAction | null {
 
 // opensPr says whether a pull request can be opened of the worktree's branch: it has commits and none open, either
 // because it never had one, because the one it had was closed, or because it was merged before the commits it has now.
+// While kamar cannot read the one it had, it cannot tell.
 export function opensPr(g: GitView): boolean {
   const pr = g.pr;
   if (g.commits.length === 0) return false;
   if (!pr) return true;
-  if (pr.state === "open") return false;
+  if (!pr.state || pr.state === "open") return false;
   return !pr.merged || (!!g.head && !!pr.head_sha && g.head !== pr.head_sha);
 }
 
@@ -70,6 +74,7 @@ export function opensPr(g: GitView): boolean {
 // ready for review first, which may start the checks its repository skips on drafts, and merges it when asked again.
 export function mergeRefusal(g: GitView): string | undefined {
   const pr = g.pr;
+  if (pr?.error) return t("git.prUnread", { why: pr.error });
   if (!pr || pr.state !== "open" || pr.merged) return t("git.notMergeable");
   if (pr.ci === "pending") return t("git.ci.pending");
   if (pr.ci === "failure") return t("git.ci.failure");
@@ -81,9 +86,12 @@ export function mergeRefusal(g: GitView): string | undefined {
 }
 
 // explained is the error of a git action, told in the user's language when kamar says why it refused it.
-function explained(e: unknown, branch: string): unknown {
-  const code = e instanceof ApiError ? e.data.code : undefined;
+function explained(e: unknown, branch: string, base: string): unknown {
+  if (!(e instanceof ApiError)) return e;
+  const code = e.data.code;
   if (code === "other_branch") return new Error(t("git.refused.otherBranch", { branch }));
+  if (code === "other_upstream") return new Error(t("git.refused.otherUpstream"));
+  if (code === "rebase_failed") return new Error(t("git.refused.rebase", { base, why: e.message }));
   if (code === "no_checks") return new Error(t("git.ci.none"));
   return e;
 }
@@ -155,7 +163,7 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
     setBusy(true);
     const ask = async () => {
       const done = await api<{ ready?: boolean }>(`/chats/${chat.id}/${path}`, body).catch((e: unknown) => {
-        throw explained(e, `kamar/chat-${chat.id}`);
+        throw explained(e, `kamar/chat-${chat.id}`, git.base);
       });
       if (done.ready && pr) toast(t("git.readied", { n: pr.number }), { kind: "info" });
     };
@@ -214,7 +222,7 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
             <GitPullRequestIcon />
             {t("git.createPr")}
           </MenuItem>
-          <MenuItem disabled={!!refusal} onClick={() => setDialog("merge")}>
+          <MenuItem disabled={!!refusal} onClick={() => setDialog("merge")} title={refusal}>
             <GitMergeIcon />
             {t("git.merge")}
           </MenuItem>

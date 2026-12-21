@@ -172,3 +172,75 @@ func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
 		t.Errorf("the push of its own branch = %+v, the origin has %q", a, branches())
 	}
 }
+
+func TestAfterAMergeOnlyWhatCameSinceGoesUpOverTheBase(t *testing.T) {
+	for _, v := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
+		t.Setenv(v+"_NAME", "Ada")
+		t.Setenv(v+"_EMAIL", "ada@example.com")
+	}
+	h, _, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	origin := gitMust(t, folder, "remote", "get-url", "origin")
+	dir, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(o GitOrder) GitAnswer {
+		t.Helper()
+		o.Repo = folder
+		return h.Git("a", o)
+	}
+	commit := func(file, text, message string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644)
+		if a := do(GitOrder{Op: GitCommit, Message: message}); a.Code != "" {
+			t.Fatalf("the commit %q = %+v", message, a)
+		}
+	}
+	commit("plan.txt", "one\n", "Add the plan")
+	if a := do(GitOrder{Op: GitPush, URL: origin}); a.Code != "" {
+		t.Fatalf("the push = %+v", a)
+	}
+	merged := gitMust(t, dir, "rev-parse", "HEAD")
+	// The origin squashes it into main, and then main changes the plan.
+	squashed := gitMust(t, origin, "commit-tree", merged+"^{tree}", "-p", "main", "-m", "Add the plan (#7)")
+	gitMust(t, origin, "update-ref", "refs/heads/main", squashed)
+	other := filepath.Join(t.TempDir(), "other")
+	gitMust(t, origin, "clone", "-q", "--branch", "main", origin, other)
+	os.WriteFile(filepath.Join(other, "plan.txt"), []byte("two\n"), 0o644)
+	gitMust(t, other, "commit", "-q", "-am", "Change the plan on main")
+	gitMust(t, other, "push", "-q", "origin", "main:refs/heads/side")
+	gitMust(t, origin, "update-ref", "refs/heads/main", "refs/heads/side")
+
+	// What came since clashes with it: the branch stays as it was, and nothing goes up.
+	commit("plan.txt", "three\n", "Change the plan again")
+	head := gitMust(t, dir, "rev-parse", "HEAD")
+	a := do(GitOrder{Op: GitPush, URL: origin, Anew: true, Merged: merged})
+	if a.Code != GitRebaseFailed || !strings.Contains(a.Error, "do not apply on main") {
+		t.Errorf("a push whose commits clash with main = %s %q", a.Code, a.Error)
+	}
+	rebasing := gitMust(t, dir, "rev-parse", "--git-path", "rebase-merge")
+	if !filepath.IsAbs(rebasing) {
+		rebasing = filepath.Join(dir, rebasing)
+	}
+	if _, err := os.Stat(rebasing); err == nil || gitMust(t, dir, "rev-parse", "HEAD") != head || gitMust(t, dir, "status", "--porcelain") != "" {
+		t.Errorf("after it the worktree is at %s, not %s, or rebasing, or changed", gitMust(t, dir, "rev-parse", "HEAD"), head)
+	}
+	if got := gitMust(t, origin, "rev-parse", "kamar/chat-a"); got != merged {
+		t.Errorf("the origin has the branch at %s, not at what was merged", got)
+	}
+
+	// What came since does not clash: only it goes up, over main as it is now.
+	gitMust(t, dir, "reset", "-q", "--hard", merged)
+	commit("notes.txt", "notes\n", "Add notes")
+	a = do(GitOrder{Op: GitPush, URL: origin, Anew: true, Merged: merged})
+	if a.Code != "" || a.State == nil || len(a.State.Commits) != 1 || a.State.Commits[0].Subject != "Add notes" {
+		t.Fatalf("the push after the merge = %+v %+v", a, a.State)
+	}
+	if got := gitMust(t, origin, "log", "--format=%s", "main..kamar/chat-a"); got != "Add notes" {
+		t.Errorf("over main the origin's branch has %q", got)
+	}
+	if a := do(GitOrder{Op: GitPush, URL: origin, Anew: true, Merged: gitMust(t, dir, "rev-parse", "HEAD")}); a.Code != GitNoCommits {
+		t.Errorf("a push with nothing after what was merged = %+v", a)
+	}
+}

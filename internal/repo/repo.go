@@ -492,6 +492,38 @@ func pushedRef(branch string) string {
 	return "refs/kamar/pushed/" + branch
 }
 
+// Replay moves the commits of the worktree's branch after the commit after onto the tip of base at url, which has what
+// after had, merged or squashed, so that the branch carries only what came since; base is fetched into
+// refs/remotes/origin/<base>. A branch that is not after it is left as it is. When the commits do not apply there, or
+// the worktree holds changes not committed, the branch stays as it was and Replay says why. The commits it makes are
+// committed as id, or as this computer's git says when it is empty.
+func (w Worktree) Replay(ctx context.Context, url, token, base, after string, id Identity) error {
+	ref := "refs/heads/" + w.Branch
+	head, err := git(ctx, w.Dir, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return err
+	}
+	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", after, head); err != nil {
+		return nil
+	}
+	if dirty, err := w.Dirty(ctx); err != nil || dirty {
+		return fmt.Errorf("the worktree has changes not committed: commit them, or leave them out, before %s goes over %s", w.Branch, base)
+	}
+	tip := "refs/remotes/origin/" + base
+	if out, err := w.remoteGit(ctx, token, "fetch", "--quiet", "--no-tags", url, "+refs/heads/"+base+":"+tip); err != nil {
+		return fmt.Errorf("git fetch %s %s: %v: %s", url, base, err, strings.TrimSpace(out))
+	}
+	var env []string
+	if id.Name != "" && id.Email != "" {
+		env = []string{"GIT_COMMITTER_NAME=" + id.Name, "GIT_COMMITTER_EMAIL=" + id.Email}
+	}
+	if _, err := gitEnv(ctx, w.Dir, env, "rebase", "--quiet", "--onto", tip, after, w.Branch); err != nil {
+		_, _ = git(ctx, w.Dir, "rebase", "--abort")
+		return fmt.Errorf("the commits of %s after %.7s do not apply on %s as it is now: %v", w.Branch, after, base, err)
+	}
+	return nil
+}
+
 // ForgetPushed forgets what kamar pushed last of the worktree's branch, so that its next push leases on what the remote
 // has of it, if anything, as when the branch's pull request was merged and its repository may have deleted it.
 func (w Worktree) ForgetPushed(ctx context.Context) error {

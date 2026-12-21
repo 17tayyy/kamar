@@ -36,6 +36,7 @@ import (
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/vault"
@@ -118,6 +119,10 @@ func newServeCmd() *cobra.Command {
 			f.SweepMCP()
 			if cfg, err = config.Open(""); err != nil {
 				return err
+			}
+			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
+			if _, err := repos.NoteGitHub(cfg); err != nil {
+				say("noting the repositories on GitHub of kamar's folders: " + err.Error())
 			}
 			// When memory runs out, the kernel kills the agents, gates and conversations before kamar serve.
 			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })

@@ -40,6 +40,15 @@ test("once its pull request is merged or closed, a change after it opens a new o
   expect(opensPr({ ...committed, pr: closed })).toBe(true);
   expect(opensPr({ ...committed, pr })).toBe(false);
   expect(opensPr({ ...clean, pr: closed })).toBe(false);
+  // While kamar cannot read it, it cannot tell whether one is open.
+  const unread = { ...pr, state: "", merged: false, error: "github: 502 Bad Gateway" };
+  expect(opensPr({ ...more, pr: unread })).toBe(false);
+  expect(quickActionOf({ ...more, pr: unread, up_to_date: true })).toMatchObject({
+    kind: "hint",
+    disabled: "kamar cannot read the pull request on GitHub now: github: 502 Bad Gateway",
+  });
+  // One merged whose checks it cannot read is still merged.
+  expect(opensPr({ ...more, pr: { ...merged, error: "github: reading the statuses: 403" } })).toBe(true);
 });
 
 test("a pull request merges only once its checks pass and GitHub can", () => {
@@ -54,6 +63,11 @@ test("a pull request merges only once its checks pass and GitHub can", () => {
   expect(quickActionOf({ ...clean, pr: ready, up_to_date: true })?.kind).toBe("view");
   expect(mergeRefusal({ ...clean, pr: { ...pr, ci: "none" } })).toBeUndefined();
   expect(mergeRefusal({ ...clean, pr: { ...ready, ci: "success" } })).toBeUndefined();
+  // Statuses kamar cannot read block it, and the app says why rather than offer it.
+  const unread = { ...ready, ci: "success", error: "github: reading the statuses of acme/api@abc1234: 403 Forbidden" };
+  expect(mergeRefusal({ ...clean, pr: unread })).toBe("kamar cannot read the pull request on GitHub now: github: reading the statuses of acme/api@abc1234: 403 Forbidden");
+  expect(quickActionOf({ ...clean, pr: unread, up_to_date: true })).toMatchObject({ kind: "hint", disabled: mergeRefusal({ ...clean, pr: unread }) });
+  expect(mergeRefusal({ ...clean, pr: { ...unread, draft: true } })).toBeDefined();
 });
 
 test("a file opens in the editor by its path where the worktree is", () => {

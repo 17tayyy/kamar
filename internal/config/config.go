@@ -1070,7 +1070,11 @@ func (l Linear) Plans() bool { return l.Plan == nil || *l.Plan }
 // gates that judge its tasks, and the Linear issues that are its tasks. Each gate is NAME=COMMAND, a bare COMMAND, or
 // NAME[GLOB,GLOB]=COMMAND for one that runs only when a task touches those paths, such as test[backend/**]=make test.
 type Repo struct {
-	Source  string   `yaml:"source,omitempty" json:"source"`
+	Source string `yaml:"source,omitempty" json:"source"`
+	// GitHub is the repository on GitHub, as owner/name, that a repository whose Source is a folder is of: kamar notes
+	// it from the folder's origin when it adds it, and pushes the branches of conversations in the folder only there,
+	// whatever an agent sets its origin to.
+	GitHub  string   `yaml:"github,omitempty" json:"github,omitempty"`
 	Project string   `yaml:"project,omitempty" json:"project"`
 	Base    string   `yaml:"base,omitempty" json:"base"`
 	Gates   []string `yaml:"gates,omitempty" json:"gates"`
