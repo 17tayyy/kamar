@@ -5,9 +5,10 @@ import { Button } from "~/components/ui/button";
 import { Chip } from "~/components/work/Chip";
 import { contextMenu } from "~/components/work/ContextMenu";
 import { Input, Labeled, Segments, Switch, Textarea } from "~/components/work/Form";
-import { act } from "~/data/act";
+import { act, undoable } from "~/data/act";
 import { api } from "~/data/api";
-import type { Accounts, KnownAccount, PaidKind } from "~/data/work";
+import type { Change } from "~/data/live";
+import type { Accounts, KnownAccount, Machine, PaidKind } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { ago, at, usd } from "~/work/format";
@@ -241,7 +242,8 @@ function AddPaid({ id, taken, onClose }: { id: string; taken: string[]; onClose:
   const [busy, setBusy] = useState(false);
   const free = (base: string) => (taken.includes(base) ? [2, 3, 4, 5, 6, 7, 8, 9].map((n) => base + "-" + n).find((f) => !taken.includes(f)) || base : base);
   const where = folder.trim() || free(folders[kind]);
-  const ready = { api_key: !!secret.trim(), bedrock: !!region.trim() && (!!secret.trim() || !!profile.trim()), vertex: !!region.trim() && !!project.trim() }[kind];
+  const filled = { api_key: !!secret.trim(), bedrock: !!region.trim() && (!!secret.trim() || !!profile.trim()), vertex: !!region.trim() && !!project.trim() }[kind];
+  const ready = filled && !leaving.has(where);
   const name = { api_key: "ANTHROPIC_API_KEY", bedrock: "AWS_BEARER_TOKEN_BEDROCK", vertex: "GOOGLE_CREDENTIALS_JSON" }[kind];
   async function add() {
     setBusy(true);
@@ -251,7 +253,8 @@ function AddPaid({ id, taken, onClose }: { id: string; taken: string[]; onClose:
       region: kind === "api_key" ? undefined : region.trim(),
       project: kind === "vertex" ? project.trim() : undefined,
       profile: kind === "bedrock" && !secret.trim() ? profile.trim() : undefined,
-      secrets: secret.trim() ? { [name]: secret.trim() } : undefined,
+      // Vertex with its key empty signs in with gcloud, also in a folder whose account had one.
+      secrets: secret.trim() || kind === "vertex" ? { [name]: secret.trim() } : undefined,
     };
     if (await act(() => api("/machines/accounts/paid", body))) {
       toast(t("accounts.added", { folder: where }));
@@ -324,6 +327,15 @@ function AddPaid({ id, taken, onClose }: { id: string; taken: string[]; onClose:
   );
 }
 
+// leaving are the folders of the accounts taken off while it can be undone: one added there meanwhile would go with it.
+const leaving = new Set<string>();
+
+// without takes the account in folder off every computer that is on screen.
+function without(folder: string): Change {
+  const less = <T extends { accounts?: Accounts }>(m: T): T => (m.accounts ? { ...m, accounts: { ...m.accounts, known: m.accounts.known.filter((k) => k.folder !== folder) } } : m);
+  return (path, data) => (path === "/machines" ? (data as Machine[]).map(less) : path === "/machines/server" ? less(data as { accounts?: Accounts }) : data);
+}
+
 // AccountsOf are the Claude accounts of a computer, or of kamar's server when name is empty: each with how much of its
 // plan is used and whether its tasks or its chats run with it, one click to send them to another, kamar choosing the
 // one with the most room on its own, and signing in to one more. A change takes from the next step of each task.
@@ -345,10 +357,10 @@ export function AccountsOf({ name, who, a, online = true }: { name: string; who:
     if ((await act(() => api("/machines/accounts/login", { name, do: what, code: what === "code" ? code.trim() : undefined }))) && what === "code") setCode("");
     setBusy(false);
   }
-  async function remove(folder: string) {
-    setBusy(true);
-    if (await act(() => api("/machines/accounts/paid", { folder, delete: true }))) toast(t("accounts.removed", { folder }));
-    setBusy(false);
+  function remove(folder: string) {
+    const over = () => leaving.delete(folder);
+    leaving.add(folder);
+    undoable(t("accounts.removing", { folder }), () => api("/machines/accounts/paid", { folder, delete: true }).then(over), { change: without(folder), undone: over });
   }
   const signedIn = a.known.filter((k) => k.signed_in).length;
   return (
@@ -376,7 +388,7 @@ export function AccountsOf({ name, who, a, online = true }: { name: string; who:
           <Account busy={busy} chats={k.folder === chats} choose={choose} k={k} key={k.folder} remove={remove} tasks={k.folder === tasks} why={why} withTasks={!a.chats} />
         ))}
       </div>
-      {adding && <AddPaid id={"paid-" + (name || "server") + "-"} onClose={() => setAdding(false)} taken={a.known.map((k) => k.folder)} />}
+      {adding && <AddPaid id={"paid-" + (name || "server") + "-"} onClose={() => setAdding(false)} taken={[...a.known.map((k) => k.folder), ...leaving]} />}
       {a.login ? (
         <SignIn a={a} busy={busy} code={code} setCode={setCode} sign={sign} who={who} />
       ) : (

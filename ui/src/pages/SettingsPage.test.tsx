@@ -313,8 +313,50 @@ test("an API key, Bedrock or Vertex is added as one more account, counted in dol
   await click("Use for the tasks", row("~/.claude-bedrock"));
   expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", tasks: "~/.claude-bedrock" }]);
 
-  await click("Remove the account and its key", row("~/.claude-api"));
-  expect(sent.at(-1)).toEqual(["/machines/accounts/paid", { folder: "~/.claude-api", delete: true }]);
+  // With no key it signs in with gcloud, and a key the folder had goes.
+  await click("Add an API key, Bedrock or Vertex");
+  await click("Google Vertex AI");
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-region")!, "global");
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-project")!, "my-project");
+  await click("Add");
+  expect(sent.at(-1)).toEqual([
+    "/machines/accounts/paid",
+    { folder: "~/.claude-vertex", kind: "vertex", region: "global", project: "my-project", secrets: { GOOGLE_CREDENTIALS_JSON: "" } },
+  ]);
+});
+
+test("an account paid by use leaves at once, with time to undo it", async () => {
+  accounts = {
+    in_use: "~/.claude",
+    takes: true,
+    known: [
+      { folder: "~/.claude", signed_in: true, email: "me@example.com", plan: "max" },
+      { folder: "~/.claude-api", signed_in: true, kind: "api_key" },
+    ],
+  };
+  await show(<pages.SettingsPage page="computers" />);
+  const box = document.querySelector('[data-accounts="desk"]')!;
+  const there = () => !!box.querySelector('[data-account="~/.claude-api"]');
+  const remove = "Remove the account and its key";
+  await act(async () => button(remove).click());
+  expect(there()).toBe(false);
+  expect(says()).toContain("Removing ~/.claude-api, with its key");
+
+  // One added meanwhile takes another folder: what is removed would take it along.
+  await act(async () => button("Add an API key, Bedrock or Vertex").click());
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-key")!, "sk-test");
+  expect(box.querySelector<HTMLInputElement>("#paid-desk-folder")!.placeholder).toBe("~/.claude-api-2");
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-folder")!, "~/.claude-api");
+  expect([...box.querySelectorAll("button")].find((b) => b.textContent === "Add")!.disabled).toBe(true);
+  expect(sent).toEqual([]);
+
+  await press("Undo");
+  expect(there()).toBe(true);
+  await wait(6_000);
+  expect(sent).toEqual([]);
+  await act(async () => button(remove).click());
+  await wait(6_000);
+  expect(sent).toEqual([["/machines/accounts/paid", { folder: "~/.claude-api", delete: true }]]);
 });
 
 test("another computer connects with the command kamar gives for its name", async () => {
