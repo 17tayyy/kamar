@@ -40,8 +40,11 @@ type Strange struct {
 	reviewMu    sync.Mutex
 	// unanswered is when the reviewer of the notes last gave no verdict on a change that waits.
 	unanswered map[string]time.Time
-	soonOnce   sync.Once
-	soonC      chan struct{}
+	// failed are the changes that wait whose run of the reviewer failed, which it looks at after the others.
+	failed   map[string]bool
+	rest     rest
+	soonOnce sync.Once
+	soonC    chan struct{}
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.

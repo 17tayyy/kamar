@@ -375,8 +375,8 @@ func TestTheReviewerGoesThroughAllThatWaitsWhileThePlanLetsIt(t *testing.T) {
 			t.Errorf("%s was not written:\n%s", p, f.Content)
 		}
 	}
-	if ran := strings.Count(kinds(t, state), "review"); ran != 3 {
-		t.Errorf("30 changes took %d runs, not 3", ran)
+	if ran := strings.Count(kinds(t, state), "review"); ran != 30/reviewBatch {
+		t.Errorf("30 changes took %d runs, not %d", ran, 30/reviewBatch)
 	}
 	t.Logf("with the plan under them: %d proposals wait, 30 notes written in %d runs of the reviewer", waiting(), strings.Count(kinds(t, state), "review"))
 }

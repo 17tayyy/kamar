@@ -220,12 +220,37 @@ func (s *Server) holdingFor(machine, device string) bool {
 }
 
 // TasksUsage is the plan's usage the tasks of kamar's server go by, and when it was read: that of the account they go
-// to from their next step when kamar knows it, or the store's usage of the tasks.
+// to from their next step when kamar knows it, or of the one they run with now. While kamar has read neither, it is the
+// store's usage of the tasks, unless that is of another account, as when the last task ran on a computer with its own.
 func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 	if u, read, ok := s.tasksUsage("", ""); ok {
 		return u, read, nil
 	}
+	whose, err := s.Store.TasksAccount("")
+	if err != nil {
+		return agent.Usage{}, time.Time{}, err
+	}
+	if whose != "" {
+		if u, read, err := s.Store.AccountUsage(whose); err != nil || !read.IsZero() {
+			return u, read, err
+		}
+		if of, err := s.Store.UsageAccount(); err != nil || of != "" && of != whose {
+			return agent.Usage{}, time.Time{}, err
+		}
+	}
 	return s.Store.Usage()
+}
+
+// OwnHeld says why the plan keeps the agents kamar's server runs of its own, such as the reviewer of the notes, the
+// librarian and those that write briefs and release notes, from starting now, or "". They run with the account of the
+// server's tasks, so they go by its plan, whatever account the tasks of the user's computers spend.
+func (s *Server) OwnHeld() string {
+	u, _, err := s.TasksUsage()
+	if err != nil {
+		return ""
+	}
+	_, why := s.limits().Wait(u, s.now())
+	return why
 }
 
 // TasksFolder is the folder the tasks of kamar's server go to from their next step, as its Settings name it; nil for
