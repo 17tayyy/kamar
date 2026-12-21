@@ -224,15 +224,16 @@ func testLanguage(p string) string {
 var (
 	goTest   = regexp.MustCompile(`^func ((?:Test|Fuzz|Benchmark|Example)\w*)\(`)
 	pyTest   = regexp.MustCompile(`^(\s*)(?:async\s+)?def (test\w*)\s*\(`)
-	jsTest   = regexp.MustCompile(`(?:^|[^\w.])(?:it|test)(?:\.\w+)*\s*\(\s*(['"` + "`" + `])(.*?)['"` + "`" + `]`)
+	jsTest   = regexp.MustCompile(`(?:^|[^\w.])(?:it|test)(?:\.\w+)*\s*\(\s*(?:"([^"]*)"|'([^']*)'|` + "`([^`]*)`)")
 	goAssert = regexp.MustCompile(`\b\w+\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\(|\b(?:assert|require)\.\w+\(`)
 	pyAssert = regexp.MustCompile(`^\s*assert\b|\bself\.assert\w*\(|\bself\.fail\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(`)
 	jsAssert = regexp.MustCompile(`\bexpect(?:\.\w+)?\(|\bassert(?:\.\w+)?\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
+	// A skip starts its line, so that one in a string, as a test of skips has, does not count.
 	skipLine = map[string]*regexp.Regexp{
-		"go":     regexp.MustCompile(`\b\w+\.(?:Skip|Skipf|SkipNow)\(`),
-		"python": regexp.MustCompile(`@pytest\.mark\.(?:skip|skipif|xfail)\b|\bpytest\.(?:skip|xfail)\(|@unittest\.(?:skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest\(`),
-		"js":     regexp.MustCompile(`\b(?:it|test|describe|context|suite)\.(?:skip|only|todo|fails)\b|\b(?:xit|xtest|xdescribe|xcontext|fit|fdescribe|ftest)\s*\(|\.only\s*\(`),
-		"java":   regexp.MustCompile(`@(?:Disabled|Ignore)\b`),
+		"go":     regexp.MustCompile(`^\s*\w+\.(?:Skip|Skipf|SkipNow)\(`),
+		"python": regexp.MustCompile(`^\s*(?:@pytest\.mark\.(?:skip|skipif|xfail)\b|pytest\.(?:skip|xfail)\(|@unittest\.(?:skip|skipIf|skipUnless|expectedFailure)\b|self\.skipTest\()`),
+		"js":     regexp.MustCompile(`^\s*(?:(?:it|test|describe|context|suite)(?:\.\w+)*\.(?:skip|only|todo|fails)\b|(?:xit|xtest|xdescribe|xcontext|fit|fdescribe|ftest)\s*\()`),
+		"java":   regexp.MustCompile(`^\s*@(?:Disabled|Ignore)\b`),
 	}
 )
 
@@ -266,7 +267,7 @@ func testsOf(l, file, text string) []testFunc {
 			}
 		case "js":
 			if m := jsTest.FindStringSubmatch(line); m != nil {
-				name = m[2]
+				name = m[1] + m[2] + m[3]
 			}
 		}
 		if name != "" {

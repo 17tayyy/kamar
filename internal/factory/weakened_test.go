@@ -173,6 +173,8 @@ func TestWeakenedTestsLeavesARenamedMovedOrChangedTestAlone(t *testing.T) {
 			}},
 		{"a skip taken out", map[string]string{"app_test.go": strings.Replace(goTests, "func TestSub(t *testing.T) {\n", "func TestSub(t *testing.T) {\n\tt.Skip(\"flaky\")\n", 1)},
 			map[string]*string{"app_test.go": text(goTests)}},
+		{"a skip in a string", map[string]string{"app_test.go": goTests},
+			map[string]*string{"app_test.go": text(goTests + "\nvar marks = []string{\"it.skip(\", \"t.Skip(\"}\n\nconst skipped = `if slow { t.Skip(\"later\") }`\n")}},
 		{"a test added", map[string]string{"app_test.go": goTests},
 			map[string]*string{"app_test.go": text(goTests + "\nfunc TestMul(t *testing.T) {\n\tif mul(2, 3) != 6 {\n\t\tt.Fatal(\"2*3\")\n\t}\n}\n")}},
 	} {
