@@ -129,9 +129,27 @@ export async function duplicateTask(task: Pick<TaskLine, "id" | "task">, start: 
   }
 }
 
+// Overlap is another task at work or an open pull request that touches the files of a task.
+export interface Overlap {
+  task?: string;
+  pull?: number;
+  title: string;
+}
+
+// sayOverlaps says which other work touches the files of a task just started, by what kamar answered to it.
+export function sayOverlaps({ overlaps }: { overlaps?: Overlap[] }) {
+  if (!overlaps?.length) return;
+  toast(say("task.overlaps"), { kind: "info", ms: 10_000, sub: overlaps.map((o) => `${o.pull ? "#" + o.pull : o.task} ${o.title}`).join(", ") });
+}
+
+// begin asks kamar to start a task of the backlog, and says which other work touches its files.
+export async function begin(id: string, machine?: string) {
+  sayOverlaps(await api<{ overlaps?: Overlap[] }>(`/tasks/${id}/start`, machine ? { machine } : {}));
+}
+
 // startTask queues a task of the backlog.
 export function startTask(task: TaskLine, machine?: string) {
-  return act(() => api(`/tasks/${task.id}/start`, machine ? { machine } : {}), { change: onTasks([task.id], (t) => ({ ...t, state: "queued" })) });
+  return act(() => begin(task.id, machine), { change: onTasks([task.id], (t) => ({ ...t, state: "queued" })) });
 }
 
 // deleteTasks takes tasks out of sight at once, and deletes them once there is no undoing it.

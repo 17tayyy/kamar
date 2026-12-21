@@ -1,4 +1,4 @@
-import { act, answered, onStatus, onTasks } from "~/data/act";
+import { act, answered, begin, onStatus, onTasks } from "~/data/act";
 import { openNewTask } from "~/components/work/NewTask";
 import {
   ArrowUpRight,
@@ -1505,7 +1505,7 @@ function ScheduledQuick({ task, onClose }: { task: TaskLine; onClose: () => void
   const name = task.scheduled?.name || task.scheduled?.id || task.guard?.name || task.guard?.id || "";
   function decide(start: boolean) {
     onClose();
-    act(() => (start ? api(`/tasks/${task.id}/start`, {}) : api(`/tasks/${task.id}/cancel`, { reason: t("inbox.scheduled.reason") })), {
+    act(() => (start ? begin(task.id) : api(`/tasks/${task.id}/cancel`, { reason: t("inbox.scheduled.reason") })), {
       change: onStatus((s) => ({ ...s, asking_ok: s.asking_ok?.filter((x) => x.id !== task.id) })),
       says: start ? t("inbox.scheduled.started") : t("inbox.scheduled.skipped"),
       sub: firstLine(task.task),

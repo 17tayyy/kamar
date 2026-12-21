@@ -2,10 +2,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Live } from "./live";
 import type { TaskLine } from "./work";
 
-const { api, live, said } = vi.hoisted(() => ({ api: vi.fn(), live: { now: undefined as unknown as import("./live").Live }, said: [] as { text: string; kind?: string }[] }));
+const { api, live, said } = vi.hoisted(() => ({
+  api: vi.fn(),
+  live: { now: undefined as unknown as import("./live").Live },
+  said: [] as { text: string; kind?: string; sub?: string }[],
+}));
 vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
-const { act, deleteTasks, moved, onTasks } = await import("./act");
+const { act, deleteTasks, moved, onTasks, startTask } = await import("./act");
 
 const task = (id: string, state: string, more = {}) => ({ id, state, ...more }) as TaskLine;
 let server: TaskLine[];
@@ -55,6 +59,21 @@ test("an action kamar does not take goes back, and says why", async () => {
     ["Started", undefined],
     ["no room", "error"],
   ]);
+});
+
+test("starting a task says the other work on its files, when there is some", async () => {
+  api.mockResolvedValueOnce({ id: "a" });
+  await startTask(server[0]);
+  expect(said).toEqual([]);
+  api.mockResolvedValueOnce({
+    id: "a",
+    overlaps: [
+      { pull: 7, title: "Page once", files: ["pager.go"] },
+      { task: "b", title: "Log it", files: ["pager.go"] },
+    ],
+  });
+  expect(await startTask(server[0])).toBe(true);
+  expect(said.map((s) => [s.kind, s.sub])).toEqual([["info", "#7 Page once, b Log it"]]);
 });
 
 test("what is deleted goes at once, and comes back when the user undoes it", async () => {
