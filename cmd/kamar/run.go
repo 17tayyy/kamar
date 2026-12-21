@@ -131,6 +131,7 @@ func newAddCmd() *cobra.Command {
 				return nil
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "queued %s\n", t.ID)
+			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID))
 			return nil
 		},
 	}

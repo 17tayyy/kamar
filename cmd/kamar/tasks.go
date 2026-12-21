@@ -344,6 +344,28 @@ computer's own kamar's.`,
 	return cmd
 }
 
+// warnOverlaps says which other work touches the files of a task that was just started.
+func warnOverlaps(out io.Writer, overlaps []factory.Overlap) {
+	if len(overlaps) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "other work touches the files it names or changed already:")
+	for _, o := range overlaps {
+		who := fmt.Sprintf("#%d", o.Pull)
+		if o.Task != "" {
+			who = "task " + o.Task
+			if o.Pull != 0 {
+				who += fmt.Sprintf(" (#%d)", o.Pull)
+			}
+		}
+		files := strings.Join(o.Files, ", ")
+		if o.More > 0 {
+			files += fmt.Sprintf(", %d more", o.More)
+		}
+		fmt.Fprintf(out, "  %s %s: %s\n", who, o.Title, files)
+	}
+}
+
 func newStartCmd() *cobra.Command {
 	var on string
 	cmd := &cobra.Command{
@@ -370,6 +392,7 @@ func newStartCmd() *cobra.Command {
 				where = on
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "started %s: queued to run on %s\n", t.ID, where)
+			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID))
 			return nil
 		},
 	}

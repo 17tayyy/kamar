@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -291,6 +292,40 @@ func TestDecidingWhatKamarProposes(t *testing.T) {
 	}
 	if _, err := execute(t, "start", tasks[1].ID); err == nil || !strings.Contains(err.Error(), "not in the backlog") {
 		t.Errorf("starting it twice: %v", err)
+	}
+}
+
+func TestStartingATaskSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src := "https://github.com/acme/api.git"
+	if err := st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Page once", State: "open"},
+		Files: []github.File{{Path: "internal/pager.go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(text string) store.Task {
+		task, err := st.Add(store.Task{Source: src, Text: text, State: store.Backlog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	warned, quiet := add("Rework internal/pager.go"), add("Rework internal/log.go")
+	want := "other work touches the files it names or changed already:\n  #7 Page once: internal/pager.go\n"
+	if out, err := execute(t, "start", warned.ID); err != nil || !strings.HasSuffix(out, "queued to run on kamar's server\n"+want) {
+		t.Errorf("start = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "start", quiet.ID); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("start of one on its own files = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--task", "Split internal/pager.go"); err != nil || !strings.HasSuffix(out, "\n"+want) {
+		t.Errorf("add = %v\n%s", err, out)
 	}
 }
 
