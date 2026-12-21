@@ -6,6 +6,7 @@ import type { Status } from "~/data/types";
 import { t } from "~/i18n";
 import { projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
+import { KamarMark } from "./KamarMark";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
 import { sidebarRow } from "./ui/sidebar";
 
@@ -28,7 +29,7 @@ export function ProjectSwitcher() {
     if (gone) store(projectKey, "");
   }, [gone]);
 
-  const brand = <img alt="" className="size-5 shrink-0" src={import.meta.env.BASE_URL + "icon.svg"} />;
+  const brand = <KamarMark />;
   if (projects.length < 2)
     return (
       <div className="flex h-9 items-center gap-2 px-2.5 font-semibold text-sidebar-foreground text-sm">
