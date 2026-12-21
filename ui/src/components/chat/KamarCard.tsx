@@ -114,7 +114,7 @@ function TaskCard({ id }: { id: string }) {
             {stateName(task.state)} · {task.repo} · {task.id}
           </p>
         </div>
-        <div className="ms-auto flex shrink-0 items-center gap-1">
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           <Follow id={task.id} />
           {ended.has(task.state) && !asks(task) && <AskChanges onClick={() => setChanging(!changing)} open={changing} state={task.state} />}
           {running.has(task.state) && (

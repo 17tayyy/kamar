@@ -7,6 +7,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func TestAConversationsWorktreeIsCommittedAndPushedWhereItIs(t *testing.T) {
@@ -15,6 +16,7 @@ func TestAConversationsWorktreeIsCommittedAndPushedWhereItIs(t *testing.T) {
 	t.Setenv("GIT_COMMITTER_NAME", "Ada")
 	t.Setenv("GIT_COMMITTER_EMAIL", "ada@example.com")
 	h, _, _ := newHost(t)
+	h.Identity = repo.Identity{Name: "Kamar", Email: "kamar@example.com"}
 	folder := folderWithOrigin(t)
 	origin := gitMust(t, folder, "remote", "get-url", "origin")
 	dir, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
@@ -48,7 +50,7 @@ func TestAConversationsWorktreeIsCommittedAndPushedWhereItIs(t *testing.T) {
 		t.Errorf("with a file written, it holds %+v", a.State)
 	}
 	a = do(GitOrder{Op: GitCommit, Message: "Add the notes"})
-	if a.Code != "" || a.Commit == nil || a.Commit.Subject != "Add the notes" || a.Commit.Author != "Ada" || a.State == nil ||
+	if a.Code != "" || a.Commit == nil || a.Commit.Subject != "Add the notes" || a.Commit.Author != "Kamar" || a.State == nil ||
 		len(a.State.Commits) != 1 || a.State.Commits[0].SHA != a.Commit.SHA || len(a.State.Uncommitted.Files) != 0 {
 		t.Fatalf("the commit = %+v, after it %+v", a, a.State)
 	}

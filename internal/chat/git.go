@@ -181,7 +181,7 @@ func (h *Host) commit(ctx context.Context, id, dir, message string) (repo.Made, 
 	case h.InTurn(id):
 		return repo.Made{}, errInTurn
 	}
-	return commitAll(ctx, dir, message)
+	return commitAll(ctx, dir, message, h.Identity)
 }
 
 // readGit is where the worktree at dir, of the repository at from, stands over its branch base, the default one when
@@ -247,7 +247,7 @@ var errNothing = errors.New("there is nothing to commit")
 
 // commitAll commits everything in the worktree at dir with message, as this computer's git says who commits, and
 // returns the commit.
-func commitAll(ctx context.Context, dir, message string) (repo.Made, error) {
+func commitAll(ctx context.Context, dir, message string, id repo.Identity) (repo.Made, error) {
 	w := repo.Worktree{Dir: dir}
 	dirty, err := w.Dirty(ctx)
 	if err != nil {
@@ -259,7 +259,7 @@ func commitAll(ctx context.Context, dir, message string) (repo.Made, error) {
 	if strings.TrimSpace(message) == "" {
 		return repo.Made{}, errors.New("a commit needs a message")
 	}
-	if err := w.CommitAll(ctx, repo.Identity{}, message); err != nil {
+	if err := w.CommitAll(ctx, id, message); err != nil {
 		return repo.Made{}, err
 	}
 	out, err := gitOut(ctx, dir, "log", "-1", "--format=%H%x1f%s%x1f%an%x1f%aI")

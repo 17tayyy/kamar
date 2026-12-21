@@ -263,7 +263,7 @@ func newServeCmd() *cobra.Command {
 			apps.Accounts = accounts
 			accounts.SettleTasks(apps.TasksFolder())
 			w.Usage = apps.TasksUsage
-			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir}
+			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
 			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
 			here.chats, apps.Work = chats, here.work
