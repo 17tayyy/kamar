@@ -233,7 +233,8 @@ notify:
   Briefing pull requests on its own still goes by what GitHub says.
 - A repository's issues come from GitHub, or from Linear when it names a team under `linear:`;
   `issues: github` or `issues: linear` under it in `kamar.yaml`, or "Where its issues come
-  from" in its settings, says it outright. An open issue on GitHub with the `kamar` label
+  from" in its settings, says it outright. Left unsaid, the app lists those of both places,
+  and the label and the reports go by the team. An open issue on GitHub with the `kamar` label
   becomes a task in the backlog, once; kamar writes nothing on the issue, and merging the
   task's pull request closes it. `github:` in `kamar.yaml` changes the `label`, how often
   kamar looks (`every`, `2m` unless set) and whether a planner turns the issue into the task

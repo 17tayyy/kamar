@@ -307,6 +307,18 @@ func TestTheIssuesOfEachRepositoryComeFromWhereItSays(t *testing.T) {
 		}
 	}
 
+	// Neither does the picker offer issues of Linear once every repository says GitHub.
+	for _, c := range []struct {
+		other config.Repo
+		want  int
+	}{{config.Repo{Source: "/code/web", Issues: config.IssuesGitHub}, 0}, {config.Repo{Source: "/code/web"}, 1}} {
+		set(config.Repo{Source: api, Issues: config.IssuesGitHub}, c.other)
+		if got, err := inLinear.List(context.Background(), ""); err != nil || len(got) != c.want {
+			t.Errorf("with the other repository at %q the picker offers %v, %v", c.other.Issues, got, err)
+		}
+	}
+	set(config.Repo{Source: api, Issues: config.IssuesGitHub, Linear: eng})
+
 	// Settings changes it only when the app sends it, and refuses what it does not know.
 	k.do("POST", "/api/settings/repos/update", `{"source":"`+api+`","linear":{"team":"ENG"}}`)
 	if r := k.s.Config.Get().Repos[0]; r.Issues != config.IssuesGitHub {

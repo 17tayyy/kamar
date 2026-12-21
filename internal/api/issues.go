@@ -209,8 +209,7 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 
 	ln := sourceState{State: "none"}
 	// Linear is left out once every repository here says its issues come from GitHub.
-	fromLinear := len(repos) == 0 || slices.ContainsFunc(repos, func(rp config.Repo) bool { return rp.Issues != config.IssuesGitHub })
-	if l, ok := s.Sources["linear"].(LinearIssues); ok && l.Ready() && fromLinear {
+	if l, ok := s.Sources["linear"].(LinearIssues); ok && l.Ready() && config.AnyFromLinear(repos) {
 		c, err := l.client()
 		var issues []linear.Issue
 		if err == nil {

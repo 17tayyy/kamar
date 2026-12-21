@@ -1114,6 +1114,11 @@ func (r Repo) IssuesFrom() string {
 	return IssuesGitHub
 }
 
+// AnyFromLinear says whether issues of Linear may be of one of the repositories: they may unless each says GitHub.
+func AnyFromLinear(repos []Repo) bool {
+	return len(repos) == 0 || slices.ContainsFunc(repos, func(r Repo) bool { return r.Issues != IssuesGitHub })
+}
+
 // LinearTeam is the team of Linear whose issues are the repository's, or empty when they come from GitHub.
 func (r Repo) LinearTeam() string {
 	if r.IssuesFrom() != IssuesLinear {
