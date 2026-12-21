@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -310,32 +311,140 @@ func TestAnAnswerAfterTheLimitGivesATaskAllItsRoundsAgain(t *testing.T) {
 	goesOn(stopped, store.ComputerBack+"\n\n"+unfinishedBefore+"\n\n"+answer, 3)
 }
 
-func TestTheRoundsACutRunHadSpent(t *testing.T) {
+// A cut changes nothing of how far a task goes: cut at the minor findings, at the fix of what they broke or at a report
+// written anew, it has the same rounds, whole, and ends the same as without the cut.
+func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
+	unreadable := `Verdict: unknown\n\nNo logs.\nQUESTION FOR THE USER\n` +
+		`{\"question\": \"Which logs?\", \"options\": [{\"label\": \"prod\"}, {\"label\": \"staging\"}], \"recommended\": 1}`
+	// outcome is what the task's whole rounds were and how it ended.
+	outcome := func(f Factory, task Task, r Report) string {
+		var b strings.Builder
+		for _, rd := range r.Rounds {
+			if !rd.Cut {
+				fmt.Fprintf(&b, "minors %v, unread %v, reviewed %v; ", rd.Minors, rd.Unread, rd.Review != nil)
+			}
+		}
+		fmt.Fprintf(&b, "done %v, %q", r.Done(), r.Why)
+		if r.Decision != nil {
+			fmt.Fprintf(&b, ", %q", r.Decision.Question)
+		}
+		for line := range strings.Lines(f.PullRequest(r, task, false).Body) {
+			if strings.HasPrefix(line, "Still open after") {
+				b.WriteString(", " + strings.TrimSpace(line))
+			}
+		}
+		return b.String()
+	}
+	for _, tc := range []struct {
+		name     string
+		verdicts []string
+		says     []string
+		cuts     []int
+		ends     string
+	}{
+		{name: "the fix of the minor findings is approved", verdicts: []string{"major", "minor", "major"}, cuts: []int{3, 4}, ends: `done true, ""`},
+		{name: "it is not", verdicts: []string{"major", "minor", "major", "major"}, cuts: []int{3, 4},
+			ends: "the reviewer still finds problems after 2 rounds"},
+		{name: "approved in the first round", verdicts: []string{"minor", "major", "major", "major"}, cuts: []int{2, 3, 4},
+			ends: "the reviewer still finds problems after 2 rounds"},
+		{name: "minor findings without end", verdicts: []string{"minor", "minor", "minor", "minor", "minor", "minor"}, cuts: []int{2, 4},
+			ends: "Still open after 3 rounds at the minor findings"},
+		{name: "a decision kamar cannot read", verdicts: []string{"major", "major", "major"}, says: []string{unreadable, unreadable}, cuts: []int{2, 3},
+			ends: "the reviewer still finds problems after 2 rounds"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(cut int) string {
+				fk := newFake(t)
+				for i, v := range tc.verdicts {
+					fk.set(t, fmt.Sprintf("verdict-%d", i+1), v)
+				}
+				for i, s := range tc.says {
+					fk.set(t, fmt.Sprintf("says-%d", i+1), s)
+				}
+				f, task := roundsOf(t, fk, 2), Task{Source: source(t), Text: "Add work.txt"}
+				if tc.says != nil {
+					fk.set(t, "implementer", "true")
+					task.ReportOnly, task.Investigates = true, true
+				}
+				if cut > 0 {
+					r := cutIn(t, f, task, cut)
+					task.Prior, task.Reply = &r, store.ComputerBack
+				}
+				r, err := f.Run(context.Background(), task)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return outcome(f, task, r)
+			}
+			whole := run(0)
+			if !strings.Contains(whole, tc.ends) {
+				t.Fatalf("without a cut: %s", whole)
+			}
+			for _, n := range tc.cuts {
+				if got := run(n); got != whole {
+					t.Errorf("cut in round %d:\n%s\nwithout the cut:\n%s", n, got, whole)
+				}
+			}
+		})
+	}
+}
+
+// A round at the minor findings cut once its agent had fixed them, as while its reviewer reads them, goes on with
+// nothing left to change: what the reviewer finds then still goes back.
+func TestARoundAtTheMinorFindingsCutOnceTheyWereFixedStillGoesBack(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "minor")
+	f, task := fk.factory(t, true), Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || len(r.Rounds) != 2 || !r.Rounds[1].Minors || len(r.Rounds[1].Changes) == 0 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	r.Rounds[1].Cut, r.Rounds[1].Review = true, nil
+	fk.set(t, "implementer", "true")
+	fk.set(t, "verdict-3", "minor")
+	task.Prior, task.Reply = &r, store.ComputerBack
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Rounds) != 4 || !again.Rounds[2].Minors || !again.Rounds[3].Minors {
+		t.Errorf("after going on, %d rounds, %q, %v", len(again.Rounds), again.Why, err)
+	}
+}
+
+func TestWhatACutRunHadDoneOfItsRounds(t *testing.T) {
 	const back = store.ComputerBack
 	unheard := back + "\n\n" + unfinishedBefore + "\n\nRename the flag"
-	whole, cut, minors := Round{}, Round{Cut: true}, Round{Minors: true}
+	whole, cut, minors, unread := Round{}, Round{Cut: true}, Round{Minors: true}, Round{Unread: true}
 	told := func(rd Round, said string) Round {
 		rd.Told = said
 		return rd
+	}
+	type did struct {
+		spent, minors int
+		unread        bool
 	}
 	for _, tc := range []struct {
 		name   string
 		rounds []Round
 		reply  string
-		want   int
+		want   did
 	}{
-		{"cut in its first round", []Round{cut}, back, 0},
-		{"cut in its third", []Round{whole, whole, cut}, back, 2},
-		{"cut at the minor findings", []Round{whole, minors, minors, {Cut: true, Minors: true}}, back, 1},
-		{"cut twice", []Round{whole, cut, told(whole, back), cut}, back, 2},
-		{"cut after a person's answer", []Round{whole, whole, told(whole, "Rename the flag"), cut}, back, 1},
-		{"cut in the round of the answer", []Round{whole, whole, told(cut, "Rename the flag")}, back, 0},
-		{"cut twice after what kamar told it", []Round{whole, told(whole, "Kamar: the CI fails"), cut, told(whole, back), cut}, back, 2},
-		{"cut before it heard the answer", []Round{whole, whole, whole}, unheard, 0},
-		{"cut after it heard the answer again", []Round{whole, whole, told(whole, unheard), cut}, back, 1},
+		{"cut in its first round", []Round{cut}, back, did{}},
+		{"cut in its third", []Round{whole, whole, cut}, back, did{spent: 2}},
+		{"cut twice", []Round{whole, cut, told(whole, back), cut}, back, did{spent: 2}},
+		{"cut after a person's answer", []Round{whole, whole, told(whole, "Rename the flag"), cut}, back, did{spent: 1}},
+		{"cut in the round of the answer", []Round{whole, whole, told(cut, "Rename the flag")}, back, did{}},
+		{"cut twice after what kamar told it", []Round{whole, told(whole, "Kamar: the CI fails"), cut, told(whole, back), cut}, back, did{spent: 2}},
+		{"cut before it heard the answer", []Round{whole, whole, whole}, unheard, did{}},
+		{"cut after it heard the answer again", []Round{whole, whole, told(whole, unheard), cut}, back, did{spent: 1}},
+		{"cut at the minor findings", []Round{whole, whole, minors, minors, {Cut: true, Minors: true}}, back, did{spent: 1, minors: 2}},
+		{"cut at the fix of what they broke", []Round{whole, whole, minors, cut}, back, did{spent: 1, minors: 1}},
+		{"cut after that fix", []Round{whole, whole, minors, whole, cut}, back, did{spent: 2, minors: 1}},
+		{"cut after an answer to a task at them", []Round{whole, minors, told(whole, "Rename the flag"), cut}, back, did{spent: 1}},
+		{"cut at a decision written anew", []Round{whole, unread, cut}, back, did{spent: 1, unread: true}},
+		{"cut after it", []Round{unread, whole, cut}, back, did{spent: 1}},
 	} {
-		if got := (Report{Rounds: tc.rounds}).spent(tc.reply); got != tc.want {
-			t.Errorf("%s: %d rounds spent, not %d", tc.name, got, tc.want)
+		var got did
+		if got.spent, got.minors, got.unread = (Report{Rounds: tc.rounds}).soFar(tc.reply); got != tc.want {
+			t.Errorf("%s: %+v, not %+v", tc.name, got, tc.want)
 		}
 	}
 }

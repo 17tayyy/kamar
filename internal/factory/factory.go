@@ -263,6 +263,9 @@ type Round struct {
 	// and Left is what of them the agent says it leaves unfixed as of this round, each with why.
 	Minors bool     `json:",omitempty"`
 	Left   []string `json:",omitempty"`
+	// Unread says kamar could not read the decision the round's report on an error ends with and sent its agent back to
+	// write it again, which does not count for the limit.
+	Unread bool `json:",omitempty"`
 	// Proofs is the agent's evidence map, each point of when the task is done with the files of the round's evidence
 	// that show it, when the task says when it is done; Unproven is what kamar found it lacks, which sent the round back
 	// to the agent before any review.
@@ -840,11 +843,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		todo = nil
 	}
 	// spent is how many rounds of its limit the run its computer cut had spent, when kamar has the task go on with it:
-	// this one goes on with what is left, and with one at least, to finish the round that was cut.
-	limit, spent := f.rounds(), 0
-	if strings.HasPrefix(t.Reply, ComputerBack) {
-		spent = r.spent(t.Reply)
+	// this one goes on with what is left, and with one at least, to finish the round that was cut. One cut at the minor
+	// findings goes on at them, minorsCut, outside the limit as it was.
+	limit, spent, minorsCut := f.rounds(), 0, false
+	if onlyBack(t.Reply) {
+		spent, minorsRun, closingRetried = r.soFar(t.Reply)
 		limit = max(limit-spent, 1)
+		if minorsCut = cut && r.Last().Minors; minorsCut {
+			minors = true
+			minorsRun++
+		}
 	}
 	if finishing {
 		limit = 0
@@ -854,12 +862,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, context.Cause(ctx)
 		}
 		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
+		minors = false
 		var prompt string
 		var perr error
 		switch {
-		case minors:
-			minors = false
-			prompt, perr = minorPrompt(r.Worktree, feedback)
 		case n+extra == 1 && t.Prior != nil && !startsHere:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
 			if t.ReportOnly {
@@ -872,6 +878,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			heardMu.Lock()
 			said = append(said, round.Told)
 			heardMu.Unlock()
+		case round.Minors:
+			prompt, perr = minorPrompt(r.Worktree, feedback)
 		case n+extra == 1 && t.ReportOnly:
 			prompt, perr = reportPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.Secrets))
 			prompt += f.searchNote(t.hook)
@@ -978,8 +986,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			return r, err
 		}
-		// changed says the round's agent changed the branch, as a round at the minor findings that left them all may not.
-		changed := false
+		// changed says the round's agent changed the branch, as a round at the minor findings that left them all may not;
+		// one that goes on with a round cut at them may have before the cut.
+		changed := minorsCut && n+extra == 1
 		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" && ended != started {
 			changed = true
 			round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
@@ -1009,7 +1018,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 					round.Agent.Text, r.Closing, closingRetried = says, d, false
 				case !closingRetried:
 					// It is never a question of the agent's own: the agent writes it again, and the round does not count.
-					closingRetried = true
+					closingRetried, round.Unread = true, true
 					end(round)
 					feedback = closingUnread(derr)
 					extra++
@@ -1895,20 +1904,38 @@ func (f Factory) rounds() int {
 	return config.DefaultRounds
 }
 
-// spent is how many rounds of its limit the run its computer cut had spent, as the task goes on with reply, which
-// starts with ComputerBack: the whole ones since what started that run, neither those cut nor those at the minor
-// findings. What started it is the last thing its agent was told besides that its computer was back, or the task.
-func (r Report) spent(reply string) int {
-	n := 0
-	for i := len(r.Rounds) - 1; i >= 0 && onlyBack(reply); i-- {
-		if rd := r.Rounds[i]; !rd.Cut && !rd.Minors {
-			n++
-		}
-		if told := r.Rounds[i].Told; told != "" {
+// soFar is what the run its computer cut had done, as the task goes on with reply, only that its computer is back: how
+// many rounds of its limit it had spent and how many at the minor findings it had, both without those cut, and whether
+// its agent was writing anew a decision kamar could not read. That run started with the last thing its agent was told
+// besides that its computer was back, or with the task.
+func (r Report) soFar(reply string) (spent, minors int, unread bool) {
+	from := len(r.Rounds)
+	for from > 0 && onlyBack(reply) {
+		from--
+		if told := r.Rounds[from].Told; told != "" {
 			reply = told
 		}
 	}
-	return n
+	// atMinors says the last rounds are at the minor findings: the one that fixes what they broke takes the place, in the
+	// limit, of the one the reviewer approved.
+	atMinors := false
+	for _, rd := range r.Rounds[from:] {
+		if rd.Minors && !atMinors {
+			atMinors = true
+			spent--
+		}
+		switch {
+		case rd.Cut:
+			continue
+		case rd.Minors:
+			minors++
+		case !rd.Unread:
+			spent++
+			atMinors = false
+		}
+		unread = rd.Unread
+	}
+	return spent, minors, unread
 }
 
 // onlyBack says what a task was told is only that its computer is back, without anything it was told before and had
