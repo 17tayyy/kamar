@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -26,6 +27,7 @@ n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 cat > "$S/prompt-$n"; printf '%s\n' "$@" > "$S/args-$n"
 printf '%s\n' '{"type":"system","subtype":"init","session_id":"s'$n'"}'
 if [ -f "$S/limit" ]; then
+  cat "$S/limit"
   printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"limit","session_id":"s'$n'"}'
 elif grep -q "Your run was cut" "$S/prompt-$n" && [ -f "$S/answer-close" ]; then
   printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","structured_output":'"$(cat "$S/answer-close")"'}'
@@ -84,7 +86,7 @@ func ran(state string) int {
 }
 
 func TestAReviewerThatRunsOutOfTurnsWaitsLongerEachTimeAndThenStopsWithAnAlert(t *testing.T) {
-	s, state, c, _ := cutReviewer(t, 1)
+	s, state, c, paths := cutReviewer(t, 1)
 	ctx := context.Background()
 	start := c.now()
 	// tries are the minutes at which it ran in the hours from now on, looking every minute as KeepReviewed does.
@@ -120,8 +122,12 @@ func TestAReviewerThatRunsOutOfTurnsWaitsLongerEachTimeAndThenStopsWithAnAlert(t
 	if a.Kind != store.AlertNotesReviewer || a.Times != 4 || !a.Since.Equal(start) || a.Fix != "retry" || !strings.Contains(a.Why, "gave no answer") {
 		t.Errorf("the alert = %+v", a)
 	}
-	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 1 {
-		t.Errorf("the change no longer waits: %+v", ps)
+	ps, _ := s.Store.Proposals("", true, 10)
+	if len(ps) != 1 {
+		t.Fatalf("the change no longer waits: %+v", ps)
+	}
+	if on := paths[0] + " (proposal " + ps[0].ID + ")"; !strings.Contains(a.Why, on) {
+		t.Errorf("the alert says %q, not that it failed on %s", a.Why, on)
 	}
 
 	// The user has it try again: it does at once, from nothing.
@@ -298,6 +304,73 @@ func TestARunThePlanStopsIsNoFailureOfTheReviewer(t *testing.T) {
 	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
 		t.Errorf("the plan's limit raised %+v", a)
 	}
+}
+
+func TestTheReviewerGoesOnWithAnotherAccountAfterThePlanStoppedOne(t *testing.T) {
+	s, state, c, paths := cutReviewer(t, 3)
+	ctx := context.Background()
+	// The week of the account it runs with is spent, and starts again in five days.
+	week := c.now().Add(5 * 24 * time.Hour).Unix()
+	event := fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d,"rateLimitType":"seven_day",`+
+		`"unifiedWindows":{"seven_day":{"utilization":1,"resetsAt":%d,"status":"rejected"}}}}`+"\n", week, week)
+	if err := os.WriteFile(filepath.Join(state, "limit"), []byte(event), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spent := true
+	s.Held = func() string {
+		if !spent {
+			return ""
+		}
+		u, _, err := s.Store.Usage()
+		if err != nil {
+			t.Error(err)
+		}
+		_, why := plan.Limits{FiveHour: 0.9, SevenDay: 0.9}.Wait(u, c.now())
+		return why
+	}
+	if _, err := s.ReviewWaiting(ctx, reviewBatch); !errors.Is(err, errPlanFull) {
+		t.Fatalf("the plan stopped it with %v", err)
+	}
+	for range 24 * 60 {
+		c.add(time.Minute)
+		s.ReviewWaiting(ctx, reviewBatch)
+	}
+	if n := ran(state); n != 1 {
+		t.Errorf("with the week spent it ran %d times", n)
+	}
+
+	// The tasks of the server go to another account, with room.
+	spent = false
+	os.Remove(filepath.Join(state, "limit"))
+	verdicts := []map[string]any{}
+	for i := range paths {
+		verdicts = append(verdicts, map[string]any{"n": i + 1, "keep": true, "why": "ok"})
+	}
+	say(t, state, "close", map[string]any{"verdicts": verdicts})
+	if n, err := s.ReviewWaiting(ctx, reviewBatch); n != len(paths) || err != nil {
+		t.Errorf("with room in another account ReviewWaiting = %d, %v, not the %d changes in one run", n, err, len(paths))
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("%d changes still wait", len(ps))
+	}
+}
+
+func TestAReviewerThatAnswersWithNoVerdictStopsWithAnAlert(t *testing.T) {
+	s, state, c, _ := cutReviewer(t, 43)
+	say(t, state, "close", map[string]any{"verdicts": []map[string]any{}})
+	for range 24 * 60 {
+		s.ReviewWaiting(context.Background(), reviewBatch)
+		c.add(time.Minute)
+	}
+	// Each try is the run and the one that closes it.
+	if n := ran(state); n != 8 {
+		t.Errorf("it ran %d times in a day", n)
+	}
+	a, _ := s.Store.AlertOf(ReviewerAlert)
+	if a == nil || a.Times != 4 || !strings.Contains(a.Why, "gave no verdict") {
+		t.Fatalf("the alert = %+v", a)
+	}
+	t.Logf("43 changes, no verdict on any: %d runs in a day, alert %q", ran(state), a.Why)
 }
 
 func TestTurningTheReviewerOffClearsItsAlert(t *testing.T) {

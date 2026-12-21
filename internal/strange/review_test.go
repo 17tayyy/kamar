@@ -586,17 +586,21 @@ func TestAChangeTheReviewerGivesNoVerdictIsLeftForLater(t *testing.T) {
 	f, _ := s.Store.BrainFile("projects/acme/queue-limits.md")
 	s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha, Note: queueFixed, Task: "200"}}})
 	say(t, state, "review", map[string]any{"verdicts": []map[string]any{}})
-	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
-		t.Fatalf("ReviewWaiting = %d, %v", n, err)
-	}
-	if n, _ := s.ReviewWaiting(context.Background(), reviewBatch); n != 0 {
-		t.Error("the reviewer looked again at once at what it gave no verdict")
-	}
-	at := s.clock().Add(askAgain)
+	at := s.clock()
 	s.now = func() time.Time { return at }
+	for _, wait := range []time.Duration{restFirst, 2 * restFirst} {
+		if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err == nil || !strings.Contains(err.Error(), "gave no verdict") {
+			t.Fatalf("ReviewWaiting = %d, %v", n, err)
+		}
+		at = at.Add(wait - time.Second)
+		if n, _ := s.ReviewWaiting(context.Background(), reviewBatch); n != 0 {
+			t.Errorf("the reviewer looked again within %s at what it gave no verdict", wait)
+		}
+		at = at.Add(time.Second)
+	}
 	approving(t, state)
 	if n, err := s.ReviewWaiting(context.Background(), reviewBatch); n != 1 || err != nil {
-		t.Fatalf("an hour later, ReviewWaiting = %d, %v", n, err)
+		t.Fatalf("once it waited, ReviewWaiting = %d, %v", n, err)
 	}
 	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
 		t.Errorf("it still waits: %+v", ps)

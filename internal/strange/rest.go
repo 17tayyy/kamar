@@ -28,11 +28,8 @@ type rest struct {
 	until  time.Time
 }
 
-// planFull is a run the plan's limit stopped, which is no failure of the reviewer's; frees is when the plan takes runs
-// again, zero when nobody said.
-type planFull struct{ frees time.Time }
-
-func (planFull) Error() string { return "the plan's limit stopped the agent" }
+// errPlanFull is a run the plan's limit stopped, which is no failure of the reviewer's.
+var errPlanFull = errors.New("the plan's limit stopped the agent")
 
 // reviewerRests says whether the reviewer of the notes must not run now: it waits after a run that failed, or it failed
 // so many times in a row that kamar stopped it until the user has it try again.
@@ -46,7 +43,8 @@ func (s *Strange) reviewerRests() bool {
 }
 
 // reviewerRan keeps how a run of the reviewer of the notes went, err being nil when it answered: after a failure the
-// next one waits longer each time, and after too many in a row, as Streak says, an alert stops it.
+// next one waits longer each time, and after too many in a row, as Streak says, an alert stops it. After one the plan's
+// limit stopped it waits a little, and Held says the rest, by the plan of the account the next one would run with.
 func (s *Strange) reviewerRan(err error) {
 	r := &s.rest
 	r.mu.Lock()
@@ -60,11 +58,8 @@ func (s *Strange) reviewerRan(err error) {
 		return
 	}
 	now := s.clock()
-	var full planFull
-	if errors.As(err, &full) {
-		if r.until = full.frees; !r.until.After(now) {
-			r.until = now.Add(restFirst)
-		}
+	if errors.Is(err, errPlanFull) {
+		r.until = now.Add(restFirst)
 		return
 	}
 	times, since, due := r.streak.Fail(ReviewerAlert, now)

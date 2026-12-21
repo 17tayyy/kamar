@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -219,10 +218,10 @@ type judged struct {
 	reason string
 	why    string
 	ops    []string
-	// silent is a change the reviewer answered without a word on, as on the rest of its run, and failed one whose run
-	// failed. Any other not judged is for the next pass: the run was cut before it got to it, the plan kept it from
-	// starting, or the note it goes into was written by another change of this pass.
-	silent, failed bool
+	// failed is a change whose run failed. Any other not judged is for the next pass: the reviewer did not get to it,
+	// the plan stopped its run or kept it from starting, or the note it goes into was written by another change of this
+	// pass.
+	failed bool
 	// similar says that keeping it failed for a note on its subject.
 	similar bool
 }
@@ -233,8 +232,9 @@ const reviewBatch = 5
 
 // judge has the reviewer of the notes judge changes, which kamar keeps when it approves them, until the plan keeps
 // agents from starting or a run of its fails; those it did not get to are not judged. After a failure it rests, and
-// judges nothing meanwhile. The changes to the user's own notes go in runs of their own, which read no repository.
-func (s *Strange) judge(ctx context.Context, changes [][]store.Item) ([]judged, error) {
+// judges nothing meanwhile. The changes to the user's own notes go in runs of their own, which read no repository. from
+// is the proposal of each change, nil when they are of none yet.
+func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []string) ([]judged, error) {
 	out := make([]judged, len(changes))
 	var rest, own []int
 	for i, c := range changes {
@@ -258,20 +258,28 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item) ([]judged, 
 			batch[k], alike[k] = s.ontoSimilar(changes[i])
 		}
 		verdicts, err := s.reviewChanges(ctx, batch)
+		if err != nil && !errors.Is(err, errPlanFull) {
+			var on []string
+			for _, i := range at {
+				out[i].failed = true
+				name := notePath(changes[i][0])
+				if from != nil {
+					name += " (proposal " + from[i] + ")"
+				}
+				on = append(on, name)
+			}
+			err = fmt.Errorf("%w, on %s", err, strings.Join(on, ", "))
+		}
 		if ctx.Err() == nil {
 			s.reviewerRan(err)
 		}
 		if err != nil {
-			for _, i := range at {
-				out[i].failed = true
-			}
 			return out, fmt.Errorf("the reviewer of the notes: %w", err)
 		}
 		written := map[string]bool{}
 		for k, i := range at {
 			v, ok := verdicts[k+1]
 			if !ok {
-				out[i].silent = len(verdicts) == 0
 				continue
 			}
 			c := batch[k]
@@ -328,7 +336,7 @@ func (s *Strange) settle(ctx context.Context, items []store.Item) (left []store.
 	if len(asked) == 0 {
 		return items, nil
 	}
-	got, err := s.judge(ctx, asked)
+	got, err := s.judge(ctx, asked, nil)
 	if err != nil && ctx.Err() == nil {
 		log.Print(err)
 	}
@@ -533,9 +541,8 @@ type verdict struct {
 
 // reviewChanges has the reviewer of the notes, only reading, judge changes by their number from 1, against the brain
 // and kamar's clones of the repositories its notes cite; a change it gave no verdict is not judged. A run cut before its
-// answer gives the verdicts it had reached, and fails when it had none. Changes to the
-// user's own notes are judged against those notes alone, with no clone: what a repository says never reaches a run
-// that reads them.
+// answer gives the verdicts it had reached, and one with no verdict at all fails. Changes to the user's own notes are
+// judged against those notes alone, with no clone: what a repository says never reaches a run that reads them.
 func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (map[int]verdict, error) {
 	s.reviewMu.Lock()
 	defer s.reviewMu.Unlock()
@@ -604,8 +611,7 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 		MaxTurns: keepReviewTurns(len(changes)), Settings: settings, Tools: tools, Allowed: allowed,
 		Denied: keepReviewDenied, Dirs: clones}
 	res, err := s.runFor(ctx, reviewTime, spec)
-	cut := cutShort(ctx, res, err)
-	if cut {
+	if cutShort(ctx, res, err) {
 		if s.Runner.ConfigDir == "" {
 			// The account of the tasks may have changed meanwhile: its session goes along, or Claude Code says it is not there.
 			_ = account.CarrySession(s.Data, "", res.SessionID)
@@ -617,7 +623,7 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 	}
 	switch {
 	case res.Limited:
-		return nil, planFull{res.Frees}
+		return nil, errPlanFull
 	case err != nil:
 		return nil, err
 	case res.IsError || len(res.Structured) == 0:
@@ -640,8 +646,8 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 		}
 		got[v.N] = v
 	}
-	if cut && len(got) == 0 {
-		return nil, errors.New("the agent was cut before it judged any change")
+	if len(got) == 0 {
+		return nil, errors.New("the agent gave no verdict")
 	}
 	return got, nil
 }
@@ -686,9 +692,6 @@ func (s *Strange) changeText(n int, c []store.Item) string {
 	return b.String()
 }
 
-// askAgain is how long the reviewer of the notes leaves a change it gave no verdict before it looks at it again.
-const askAgain = time.Hour
-
 // ReviewWaiting hands the reviewer of the notes up to max of the changes to the brain that wait, the oldest first, when
 // the plan lets agents start and it does not rest after a failure: kamar keeps those it approves and drops the rest,
 // each staying on a settled proposal with what came of it. The changes of a run that failed go after the others, one in
@@ -709,7 +712,6 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	now := s.clock()
 	key := func(p store.Proposal, it store.Item) string { return p.ID + "\x00" + itemKey(it) + "\x00" + it.Note }
 	type waiting struct {
 		from   store.Proposal
@@ -721,7 +723,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	for _, p := range slices.Backward(ps) {
 		for _, c := range changesOf(p.Items) {
 			k := key(p, c[0])
-			if at, ok := s.unanswered[k]; ok && now.Sub(at) < askAgain || !s.reviewable(c) {
+			if !s.reviewable(c) {
 				continue
 			}
 			if n := s.failed[k]; n > 0 {
@@ -738,26 +740,20 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	}
 	var from []store.Proposal
 	var asked [][]store.Item
+	var ids []string
 	for _, w := range fresh[:min(max, len(fresh))] {
-		from, asked = append(from, w.from), append(asked, w.change)
+		from, asked, ids = append(from, w.from), append(asked, w.change), append(ids, w.from.ID)
 	}
 	if len(asked) == 0 {
 		return 0, nil
 	}
-	got, jerr := s.judge(ctx, asked)
-	if s.unanswered == nil {
-		s.unanswered = map[string]time.Time{}
-	}
-	maps.DeleteFunc(s.unanswered, func(_ string, at time.Time) bool { return now.Sub(at) >= askAgain })
+	got, jerr := s.judge(ctx, asked, ids)
 	settled := map[string]store.Item{}
 	byProposal := map[string][]judged{}
 	for i, j := range got {
 		if !j.judged {
-			switch k := key(from[i], asked[i][0]); {
-			case j.silent:
-				s.unanswered[k] = now
-			case j.failed:
-				s.failed[k]++
+			if j.failed {
+				s.failed[key(from[i], asked[i][0])]++
 			}
 			continue
 		}

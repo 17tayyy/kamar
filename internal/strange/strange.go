@@ -38,8 +38,6 @@ type Strange struct {
 	brainMu     sync.Mutex
 	librarianMu sync.Mutex
 	reviewMu    sync.Mutex
-	// unanswered is when the reviewer of the notes last gave no verdict on a change that waits.
-	unanswered map[string]time.Time
 	// failed is how many runs of the reviewer failed with each change that waits.
 	failed   map[string]int
 	rest     rest
