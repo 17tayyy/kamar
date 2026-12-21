@@ -483,6 +483,26 @@ func (w Worktree) CommitAll(ctx context.Context, id Identity, message string) er
 	return err
 }
 
+// CommitAside commits every change in the worktree on its branch as id, as CommitAll does, but with none of the
+// repository's hooks, which may refuse work half done, and even when a git that was killed left its index locked. It
+// leaves the index as it was, as the worktree is to go.
+func (w Worktree) CommitAside(ctx context.Context, id Identity, message string) error {
+	tree, err := w.Snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	head, err := w.Head(ctx)
+	if err != nil {
+		return err
+	}
+	commit, err := gitEnv(ctx, w.Dir, id.Env(), "commit-tree", tree, "-p", head, "-m", message)
+	if err != nil {
+		return err
+	}
+	_, err = git(ctx, w.Dir, "update-ref", "HEAD", commit, head)
+	return err
+}
+
 // pushHelper gives git the token from the environment of the push, so it never shows in a command line.
 const pushHelper = `!f() { echo username=x-access-token; echo "password=$KAMAR_PUSH_TOKEN"; }; f`
 

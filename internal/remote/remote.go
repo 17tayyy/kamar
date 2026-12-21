@@ -29,6 +29,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -509,6 +510,11 @@ func (c Client) PutEvidence(ctx context.Context, task string, round int, name st
 // ended is tried again for a while when the server cannot be reached, so that a short outage loses nothing.
 type Recorder struct {
 	Client Client
+	// Away, when set, says whether the server cannot be reached for now, as kamar worker finds as it asks for work: how a
+	// task ended waits for it to be back, however long, rather than be lost.
+	Away func() bool
+	// wait is how long after the first call that failed it is tried again; a second when zero.
+	wait time.Duration
 }
 
 func (r Recorder) SetUsage(u agent.Usage) error {
@@ -518,10 +524,24 @@ func (r Recorder) SetUsage(u agent.Usage) error {
 }
 
 func (r Recorder) Finish(id string, state store.State, report json.RawMessage, failure string) error {
-	return r.retry(func(ctx context.Context) (int, error) {
-		return r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/finish",
-			map[string]any{"state": state, "report": report, "failure": failure}, nil)
-	})
+	for {
+		away := false
+		err := r.retry(func(ctx context.Context) (int, error) {
+			status, err := r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/finish",
+				map[string]any{"state": state, "report": report, "failure": failure}, nil)
+			away = err != nil && !refused(status) && r.Away != nil && r.Away()
+			if status == http.StatusConflict {
+				err = fmt.Errorf("%w: %w", queue.ErrNotKept, err)
+			}
+			return status, err
+		})
+		if err == nil || !away {
+			return err
+		}
+		for r.Away() {
+			time.Sleep(r.firstWait())
+		}
+	}
 }
 
 func (r Recorder) Progress(id string, report json.RawMessage) error {
@@ -601,20 +621,30 @@ func (r Recorder) TakeMessages(id string) ([]string, error) {
 // retry runs call until it works, for about two minutes, waiting longer each time, while the server cannot be
 // reached or fails; an answer that refuses the call is final.
 func (r Recorder) retry(call func(ctx context.Context) (int, error)) error {
-	wait := time.Second
+	wait := r.firstWait()
 	var err error
 	for range 7 {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		var status int
 		status, err = call(ctx)
 		cancel()
-		if err == nil || (status != 0 && status < 500) {
+		if err == nil || refused(status) {
 			return err
 		}
 		time.Sleep(wait)
 		wait *= 2
 	}
 	return err
+}
+
+// refused says whether the server answered a call with status to refuse it, not because it fails or is not there.
+func refused(status int) bool { return status != 0 && status < 500 }
+
+func (r Recorder) firstWait() time.Duration {
+	if r.wait > 0 {
+		return r.wait
+	}
+	return time.Second
 }
 
 // StartPairing asks the server to pair this computer, by name, and returns the pairing's id and the code the user

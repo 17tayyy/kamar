@@ -205,32 +205,35 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 		got, _ := k.s.Store.Get(id)
 		return got
 	}
-	// A task whose agent left a session goes back to the queue on its own the first time, and waits for a person when
-	// it is cut again in the same round, as one that never got that far does at once.
+	// A task cut goes back to the queue on its own the first time, to go on in the session its agent left or, when it
+	// never got that far, to start anew, and waits for a person when it is cut again in the same round.
 	lapse := func(text, report string) string {
 		t.Helper()
 		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: text, Machine: "desk"})
-		got := cut(task.ID, report)
+		got, back := cut(task.ID, report), ""
 		if report != "" {
-			if got.State != store.Queued || got.Reply != store.ComputerBack {
-				t.Fatalf("the task cut with a session did not go back to the queue: %s %q", got.State, got.Reply)
-			}
-			k.token = desk.Token
+			back = store.ComputerBack
+		}
+		if got.State != store.Queued || got.Reply != back {
+			t.Fatalf("the task cut once did not go back to the queue: %s %q", got.State, got.Reply)
+		}
+		k.token = desk.Token
+		if report != "" {
 			// The computer that still runs the cut run is told to stop it, and is not given the task again meanwhile.
 			var c Claimed
 			_, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"running":["`+task.ID+`"]}`)
 			if err := json.Unmarshal([]byte(body), &c); err != nil || len(c.Tasks) != 0 || !slices.Contains(c.Stop, task.ID) {
 				t.Errorf("the computer that still ran the cut run got %s", body)
 			}
-			if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/finish", `{"state":"cancelled","report":{}}`); code != http.StatusOK {
-				t.Errorf("the late end of the cut run = %d %s", code, body)
-			}
-			k.token = person
-			if again, _ := k.s.Store.Get(task.ID); again.State != store.Queued {
-				t.Fatalf("the late end of the cut run left the queued task %s", again.State)
-			}
-			got = cut(task.ID, report)
 		}
+		if code, body := k.do("POST", "/api/worker/tasks/"+task.ID+"/finish", `{"state":"cancelled","report":{}}`); code != http.StatusOK {
+			t.Errorf("the late end of the cut run = %d %s", code, body)
+		}
+		k.token = person
+		if again, _ := k.s.Store.Get(task.ID); again.State != store.Queued {
+			t.Fatalf("the late end of the cut run left the queued task %s", again.State)
+		}
+		got = cut(task.ID, report)
 		if got.State != store.NeedsHuman || !strings.HasPrefix(got.Error, "the computer running it, desk, stopped answering at ") {
 			t.Fatalf("the task did not lapse: %s %q", got.State, got.Error)
 		}

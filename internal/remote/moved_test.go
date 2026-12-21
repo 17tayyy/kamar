@@ -171,13 +171,16 @@ func TestATaskWhoseComputerWentOffBeforeItsFirstReportGoesOnOnAnother(t *testing
 		t.Fatal(err)
 	}
 	task, _ := st.Add(store.Task{Source: src, Text: "Work", Machine: "attic"})
-	if _, ok, err := st.ClaimFor("attic", attic.ID); !ok || err != nil {
-		t.Fatalf("the attic took nothing: %v", err)
+	// Its computer goes off twice before its agent starts: kamar has it start anew there only once.
+	for range 2 {
+		if _, ok, err := st.ClaimFor("attic", attic.ID); !ok || err != nil {
+			t.Fatalf("the attic took nothing: %v", err)
+		}
+		if n, err := st.Lapse(-time.Minute); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
 	}
-	if n, err := st.Lapse(-time.Minute); n != 1 || err != nil {
-		t.Fatalf("Lapse = %d, %v", n, err)
-	}
-	// Its agent never started, so kamar has nothing to have it go on from: it waits for a person.
+	// Its agent never started, so kamar has nothing to have it go on from, and it started anew already: it waits for a person.
 	if got, _ := st.Get(task.ID); got.State != store.NeedsHuman || !strings.Contains(string(got.Report), `"do":"look"`) {
 		t.Fatalf("with its computer off it is %s with %s", got.State, got.Report)
 	}
