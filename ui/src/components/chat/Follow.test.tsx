@@ -128,3 +128,26 @@ test("a card says what kamar answers after the click, as when the agent stops fo
     vi.useRealTimers();
   }
 });
+
+test("a task that ended asks what to change only once the user presses to ask for changes", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("/chats/c1/follow")) return new Response(JSON.stringify({ tasks: [] }));
+    if (url.endsWith("/tasks/t1")) return new Response(JSON.stringify({ id: "t1", state: "done", repo: "acme/api", task: "Fix the login" }));
+    return new Response("{}");
+  });
+  const box = document.body.appendChild(document.createElement("div"));
+  await act(async () =>
+    createRoot(box).render(
+      <CardChat.Provider value="c1">
+        <KamarCard card={{ type: "task", id: "t1" }} />
+      </CardChat.Provider>,
+    ),
+  );
+  const ask = () => box.querySelector<HTMLButtonElement>('[data-action="ask-changes"]');
+  await vi.waitFor(() => expect(ask()?.textContent).toBe("Ask for changes"));
+  expect(box.querySelector("textarea")).toBeNull();
+  await act(async () => ask()!.click());
+  expect(box.querySelector("textarea")).not.toBeNull();
+  expect(ask()?.getAttribute("aria-expanded")).toBe("true");
+});

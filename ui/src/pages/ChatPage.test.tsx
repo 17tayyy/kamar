@@ -144,12 +144,13 @@ test("the thread shows what the user said and what Claude thought, did and wrote
   );
   expect(box.querySelector('[data-file="a.txt"]')?.getAttribute("href")).toBe("/api/chats/listed/files/f1");
   expect(box.querySelector("strong")?.textContent).toBe("one");
+  expect(box.querySelector('[data-timeline-row-kind="working"]')?.textContent).toContain(t("tl.workingFor", { time: "" }).trim());
   expect(box.textContent).not.toContain("Which ones?");
   expect(box.textContent).not.toContain("greet.sh");
-  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] button')!.click());
-  expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("greet.sh");
-  await act(async () => box.querySelector<HTMLElement>('[data-slot="thinking"] button')!.click());
+  await act(async () => box.querySelector<HTMLElement>('[data-slot="work"]')!.click());
   expect(box.textContent).toContain("Which ones?");
+  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] [role="button"]')!.click());
+  expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("greet.sh");
   await say(
     event({ kind: "text", text: "There is one." }),
     event({ kind: "cost", cost_usd: 0.25, tokens: { input: 1000, output: 500 } }),
@@ -188,7 +189,8 @@ test("what a subagent in the background did shows its result after its turn", as
     event({ kind: "turn_end", stop: "end_turn" }),
     state({ state: "idle" }),
   );
-  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] button')!.click());
+  await act(async () => box.querySelector<HTMLElement>('[data-slot="turn-fold"] button')!.click());
+  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] [role="button"]')!.click());
   expect(box.querySelector('[data-slot="tool-result"]')).toBeNull();
   await say(event({ kind: "tool_result", tool_id: "b1", parent: "a1", text: "made" }));
   expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("made");

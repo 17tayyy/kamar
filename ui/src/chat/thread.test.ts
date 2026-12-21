@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { nothing, tell } from "./live";
-import { addDelta, answerText, changesOf, folded, questionsOf, subjectOf, threadOf, toolName, type Item, type Row } from "./thread";
+import { addDelta, answerText, changesOf, questionsOf, subjectOf, threadOf, toolName, type Row } from "./thread";
 import type { ChatEvent } from "./types";
 
 let seq = 0;
@@ -149,25 +149,5 @@ test("a call to a tool is named by its tool and what it is about", () => {
     { sign: "-", text: "a" },
     { sign: "+", text: "b" },
     { sign: "+", text: "c" },
-  ]);
-});
-
-test("a long run of tools folds once the turn ends, but not what Claude wrote or asked", () => {
-  const tool = (key: string, name = "Read"): Item => ({ type: "tool", key, id: key, tool: name, kind: "read", input: {} });
-  const items: Item[] = [
-    tool("1"),
-    { type: "thinking", key: "2", text: "Hm", seconds: 1 },
-    tool("3"),
-    tool("4"),
-    { type: "text", key: "5", text: "So" },
-    tool("6"),
-    tool("7", "AskUserQuestion"),
-  ];
-  expect(folded(items, true)).toEqual(items);
-  expect(folded(items, false).map((i) => [i.type, i.key])).toEqual([
-    ["work", "w1"],
-    ["text", "5"],
-    ["tool", "6"],
-    ["tool", "7"],
   ]);
 });
