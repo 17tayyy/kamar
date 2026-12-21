@@ -720,6 +720,9 @@ published step is never edited: what changes goes in a new file.
 - **The agents' boundary.** What each agent may read, write, run and reach today, what
   text others wrote reaches them, what the Claude Code sandbox closes as tried, and the
   plan to close the rest: [docs/agent-boundary.md](docs/agent-boundary.md).
+- **Other agents.** What the factory takes from Claude Code, what came of trying OpenCode and
+  Codex in its place, and the plan to run tasks with them:
+  [docs/executor-and-core.md](docs/executor-and-core.md).
 - **You talk to it from Claude Code.** Kamar keeps no chat of its own: any Claude Code
   session with kamar's plugin reads the tasks, the pull requests, what reached production
   and the brain, and hands ready work to the factory, which you confirm before it runs.
