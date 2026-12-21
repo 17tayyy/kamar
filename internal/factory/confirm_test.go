@@ -233,6 +233,16 @@ func TestAnotherRoundTheUserGaveThatChangesNothingGoesToTheUser(t *testing.T) {
 	}
 	stuckDecision(t, r2, "Its agent said: ", 4)
 
+	// However many rounds change nothing, the review that stands is the one of the code as it is.
+	task.Prior, task.Reply = &r2, r2.Decision.Chosen(2, "")
+	r4, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := r4.Judged().Number; !r4.NeedsHuman || len(r4.Rounds) != 4 || r4.Rounds[3].Review != nil || n != 1 {
+		t.Fatalf("after another round more, judged by round %d: %+v", n, r4)
+	}
+
 	// Told something else, the agent may change nothing: the reviewer hears what the user said and judges it.
 	task.Prior, task.Reply = &r, "The finding is wrong: leave it as it is."
 	r3, err := f.Run(context.Background(), task)

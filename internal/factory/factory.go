@@ -1475,14 +1475,15 @@ func worked(rd Round) bool {
 	return rd.Tried || rd.Review != nil || rd.Gates != nil || len(rd.Changes) > 0 || rd.CommittedBy
 }
 
-// Judged is the round whose gates and review stand for the change as the task ends: its last one, or the one before when
-// the last changed nothing and the task stopped there for a person.
+// Judged is the round whose gates and review stand for the change as the task ends: its last one, or the last before it
+// that changed or judged anything when the task stopped for a person after rounds that did not.
 func (r Report) Judged() Round {
-	l, n := r.Last(), len(r.Rounds)
-	if n > 1 && r.NeedsHuman && !l.Cut && !worked(l) {
-		return r.Rounds[n-2]
+	for i := len(r.Rounds) - 1; i >= 0 && r.NeedsHuman && !r.Rounds[i].Cut; i-- {
+		if worked(r.Rounds[i]) {
+			return r.Rounds[i]
+		}
 	}
-	return l
+	return r.Last()
 }
 
 // approvedAsIs says the task's last round ended whole and the reviewer approved it, with no finding left for a round
