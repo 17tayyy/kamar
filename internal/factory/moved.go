@@ -283,12 +283,13 @@ func (f Factory) leftHere(ctx context.Context, clone repo.Clone, t Task, id stri
 	return repo.Worktree{}, false, nil
 }
 
-// setCommitsAside moves the commits that a run of the task made here, and that origin does not have, to a branch of
-// their own, as setAside does, before the task starts as a new one would: its computer went off, or kamar worker was
-// stopped, before kamar heard of them. It returns every branch the task has set aside here.
-func (f Factory) setCommitsAside(ctx context.Context, t Task, id string) ([]string, error) {
+// setWorkAside moves what a run of the task did here and origin does not have, its commits and what its agent had not
+// committed, to a branch of its own, as setAside does, before the task starts as a new one would: its computer went off,
+// or kamar worker was stopped, before kamar heard of it. It returns every branch the task has set aside here.
+func (f Factory) setWorkAside(ctx context.Context, t Task, id string) ([]string, error) {
 	clone := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source), Source: t.Source}
-	var left []repo.Worktree
+	// left are the branches with commits of their own, and half those with none where an agent worked.
+	var left, half []repo.Worktree
 	var aside []string
 	var err error
 	// Read with its lock: another task may be making the clone.
@@ -308,8 +309,6 @@ func (f Factory) setCommitsAside(ctx context.Context, t Task, id string) ([]stri
 			var commits []string
 			if commits, err = clone.Unpublished(ctx, name); err != nil {
 				return
-			} else if len(commits) == 0 {
-				continue
 			}
 			w := repo.Worktree{Branch: name}
 			if i := slices.IndexFunc(all, func(x repo.Worktree) bool { return x.Branch == name }); i >= 0 {
@@ -317,16 +316,27 @@ func (f Factory) setCommitsAside(ctx context.Context, t Task, id string) ([]stri
 					w.Dir = all[i].Dir
 				}
 			}
-			left = append(left, w)
+			if len(commits) > 0 {
+				left = append(left, w)
+			} else if f.workedIn(w.Dir, id) {
+				half = append(half, w)
+			}
 		}
 		aside, err = clone.LocalBranches(ctx, asideOf(id)+"*")
 	})
 	if err != nil {
 		return nil, err
 	}
-	for _, w := range left {
+	for i, w := range slices.Concat(left, half) {
 		if err := stopCutRound(ctx, w.Dir); err != nil {
 			return nil, err
+		}
+		if i >= len(left) {
+			if dirty, err := w.Dirty(ctx); err != nil {
+				return nil, err
+			} else if !dirty {
+				continue
+			}
 		}
 		was := t
 		was.Prior = &Report{Public: strings.HasPrefix(w.Branch, publicPrefix)}
@@ -339,6 +349,20 @@ func (f Factory) setCommitsAside(ctx context.Context, t Task, id string) ([]stri
 		}
 	}
 	return aside, nil
+}
+
+// workedIn says whether an agent of the task worked in the worktree at dir, by the log of its run, written since the
+// worktree was made: what is not committed there is its work, and not only what a setup that was cut left.
+func (f Factory) workedIn(dir, id string) bool {
+	made, err := os.Stat(filepath.Join(dir, ".git"))
+	if dir == "" || err != nil {
+		return false
+	}
+	logs, _ := filepath.Glob(filepath.Join(f.Data, "runs", id, "implement-*.jsonl"))
+	return slices.ContainsFunc(logs, func(log string) bool {
+		wrote, err := os.Stat(log)
+		return err == nil && wrote.ModTime().After(made.ModTime())
+	})
 }
 
 // asideNote is what the agent of a task that starts as a new one would is told of the branches an earlier run left.

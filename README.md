@@ -498,7 +498,7 @@ When a computer stops its `kamar worker`, as when it shuts down or restarts or a
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
 is back. A new one whose agent had not started yet starts anew, once; it waits for you instead when
 its planner had already made its task, or when no agent had heard yet what you told it. If an agent
-had worked there and the computer could not say so, as with no network, what it committed stays in a
+had worked there and the computer could not say so, as with no network, what it did stays in a
 local branch, `kamar-aside/<task>/<commit>`, which the new agent is told of. Stopping it by hand, with
 Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them.
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by

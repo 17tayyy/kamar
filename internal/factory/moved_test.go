@@ -664,3 +664,64 @@ func TestANewTaskWaitsForTheCloneAnotherTaskMakes(t *testing.T) {
 		t.Errorf("once the clone is made: %+v, %v", got.r, got.err)
 	}
 }
+
+// What an agent had not committed yet as its computer went off, as in the middle of its first round, is kept too as its
+// task starts as a new one would, but not what a setup left as it was cut, though an agent worked for the task before.
+func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommitted(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	clone := repo.CloneDir(f.Data, src)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	fk.set(t, "implementer", `echo half > half.txt; touch "`+fk.state+`/working"; sleep 60`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan Report, 1)
+	go func() {
+		r, _ := f.Run(ctx, task)
+		ended <- r
+	}()
+	for range 400 {
+		if _, err := os.Stat(filepath.Join(fk.state, "working")); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	cut := <-ended
+	if out := git(t, cut.Worktree.Dir, "status", "--porcelain"); out != "?? half.txt" || git(t, cut.Worktree.Dir, "rev-list", "--count", cut.Worktree.Base+"..HEAD") != "0" {
+		t.Fatalf("the run cut in its first round left %q: %+v", out, cut)
+	}
+	if err := os.Remove(filepath.Join(fk.state, "implementer")); err != nil {
+		t.Fatal(err)
+	}
+
+	asides := func() []string {
+		return strings.Fields(git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*"))
+	}
+	prompt := "prompt-" + next(t, strings.TrimSpace(fk.get(t, "count")))
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Commits) != 1 {
+		t.Fatalf("started again: %+v, %v", r, err)
+	}
+	had := asides()
+	if len(had) != 1 || git(t, clone, "show", had[0]+":half.txt") != "half" {
+		t.Fatalf("what its agent had not committed is gone: %q", had)
+	}
+	if told := fk.get(t, prompt); !strings.Contains(told, had[0]) {
+		t.Errorf("its agent is not told of %s:\n%s", had[0], told)
+	}
+
+	task.Setup = "echo left > debris.txt; false"
+	if r, err := f.Run(context.Background(), task); err != nil || !r.NeedsHuman {
+		t.Fatalf("with a setup that fails: %+v, %v", r, err)
+	}
+	had = asides()
+	task.Setup = ""
+	if r, err := f.Run(context.Background(), task); err != nil || !r.Done() {
+		t.Fatalf("started once more: %+v, %v", r, err)
+	}
+	if now := asides(); len(now) != len(had) {
+		t.Errorf("what a setup left is set aside: %q, before %q", now, had)
+	}
+}

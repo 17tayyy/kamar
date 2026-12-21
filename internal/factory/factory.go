@@ -700,8 +700,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if t.Prior == nil {
 		// One that ran before and never said how it went starts as a new one would, without what it left here.
 		again, t.Reply = strings.TrimSpace(t.Reply), ""
-		// The commits of a run that could not say how it went stay in a branch of their own, which its agent is told of.
-		aside, aerr := f.setCommitsAside(ctx, t, r.ID)
+		// What a run that could not say how it went did stays in a branch of its own, which its agent is told of.
+		aside, aerr := f.setWorkAside(ctx, t, r.ID)
 		if aerr != nil {
 			return r, aerr
 		}
