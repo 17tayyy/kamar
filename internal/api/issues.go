@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // The issues page lists what the user might hand to kamar: the open issues of the project's repositories on GitHub,
@@ -296,7 +297,14 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, map[string]any{"id": t.ID, "state": t.State})
+	out := map[string]any{"id": t.ID, "state": t.State}
+	if in.Start {
+		// It starts all the same when the other work on its files cannot be read.
+		if overlaps, err := watch.OverlapsOf(s.Store, repoName(ctx, t.Source), t); err == nil && len(overlaps) > 0 {
+			out["overlaps"] = overlaps
+		}
+	}
+	reply(w, http.StatusOK, out)
 }
 
 // configuredRepo is the repository of kamar's the apps call name, or the one at source when name is empty.
