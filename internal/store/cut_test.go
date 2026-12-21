@@ -104,48 +104,184 @@ func TestATaskWhoseWorkerIsStoppedRoundAfterRoundGoesOnOnceARound(t *testing.T) 
 	if got := run(rounds(r1, r2, r3, r4, r5)); got.State != Queued || got.Reply != ComputerBack {
 		t.Fatalf("stopped in the round a person had go on: %s %q", got.State, got.Reply)
 	}
-	replies, _ := s.RepliesOf(task.ID)
-	var by []string
-	for _, r := range replies {
-		by = append(by, fmt.Sprintf("%s after %s to round %d", r.By, r.After, r.Round))
-	}
 	// Each to the round after those the task had then, for the metrics to tell which round heard which.
-	if strings.Join(by, ", ") != "kamar after running to round 2, kamar after running to round 4, user after needs_human to round 5, "+
+	if by := repliesOf(t, s, task.ID); by != "kamar after running to round 2, kamar after running to round 4, user after needs_human to round 5, "+
 		"kamar after running to round 6" {
 		t.Errorf("kamar's going on was kept as %v", by)
 	}
 }
 
-// A task cut before its agent started has nothing to go on from: it waits for a person, who looks at it or cancels
-// it, whether kamar worker was stopped or its computer stopped answering.
-func TestATaskCutBeforeItsAgentStartedWaitsForAPerson(t *testing.T) {
+// cutOn has the laptop run task, which sends report, if any, and be cut with it: how says whether kamar worker was
+// stopped there or the laptop went quiet. It returns the task then, and what its error starts with if it waits.
+func cutOn(t *testing.T, s *Store, task Task, how, report string) (got Task, why string) {
+	t.Helper()
+	if got, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok || got.ID != task.ID {
+		t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+	}
+	if report != "" {
+		must(t, s.Progress(task.ID, json.RawMessage(report)))
+	}
+	why = WorkerStopped + "laptop"
+	if how == "stopped" {
+		must(t, s.Finish(task.ID, Cancelled, json.RawMessage(report), why))
+	} else {
+		if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		why = "the computer running it, laptop, stopped answering at "
+	}
+	got, err := s.Get(task.ID)
+	must(t, err)
+	return got, why
+}
+
+// repliesOf are the times a task went on, as "by after to round".
+func repliesOf(t *testing.T, s *Store, id string) string {
+	t.Helper()
+	replies, err := s.RepliesOf(id)
+	must(t, err)
+	var by []string
+	for _, r := range replies {
+		by = append(by, fmt.Sprintf("%s after %s to round %d", r.By, r.After, r.Round))
+	}
+	return strings.Join(by, ", ")
+}
+
+// A new task cut before its agent started did nothing: it goes back to the queue on its computer, to start as a new one
+// would, whether kamar worker was stopped or its computer stopped answering.
+func TestANewTaskCutBeforeItsAgentStartedStartsAnew(t *testing.T) {
+	for _, how := range []string{"stopped", "quiet"} {
+		for _, tc := range []struct {
+			name, report string
+			plan         bool
+		}{
+			{"making its worktree", `{"Machine":"laptop","Worktree":{"Dir":""}}`, false},
+			{"setting its worktree up", `{"Machine":"laptop","Worktree":{"Dir":"/w/early"}}`, false},
+			{"planning", `{"Machine":"laptop","Worktree":{"Dir":"/w/early"},"Plan":{"issue":"Do it","verdict":"","agent":{"SessionID":"p1"}}}`, true},
+			{"before it said anything", "", false},
+		} {
+			if tc.report == "" && how == "stopped" {
+				// A run that is stopped says how it went.
+				continue
+			}
+			t.Run(how+" "+tc.name, func(t *testing.T) {
+				s, _ := open(t)
+				task, _ := s.Add(Task{Source: "/code/api", Text: "Cut early", Machine: "laptop", Plan: tc.plan})
+				got, _ := cutOn(t, s, task, how, tc.report)
+				if got.State != Queued || got.Machine != "laptop" || len(got.Report) != 0 || got.Reply != "" || got.Error != "" || got.Stopped != nil || !got.Finished.IsZero() {
+					t.Fatalf("cut before its agent started: %s on %q %q %q %+v %s", got.State, got.Machine, got.Reply, got.Error, got.Stopped, got.Report)
+				}
+				if by := repliesOf(t, s, task.ID); by != "kamar after running to round 1" {
+					t.Errorf("kamar's starting it anew was kept as %q", by)
+				}
+				if other, ok, err := s.ClaimFor("desk", "dev-desk"); ok || err != nil {
+					t.Errorf("the desk claimed the laptop's task: %+v, %v", other, err)
+				}
+				if again, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok || again.ID != task.ID || len(again.Report) != 0 || again.Reply != "" {
+					t.Errorf("the laptop back on claimed %+v, %v, %v", again, ok, err)
+				}
+			})
+		}
+	}
+}
+
+// A task that starts anew after a cut and gets its agent started goes on in its session when it is cut again.
+func TestATaskThatStartedAnewGoesOnInItsSessionOnceItHasOne(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Cut early", Machine: "laptop"})
+	cutOn(t, s, task, "stopped", `{"Worktree":{"Dir":"/w/early"}}`)
+	got, _ := cutOn(t, s, task, "stopped", `{"Worktree":{"Dir":"/w/early"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)
+	if got.State != Queued || got.Reply != ComputerBack || !strings.Contains(string(got.Report), `"KamarWentOn":1`) {
+		t.Fatalf("cut once its agent started: %s %q %s", got.State, got.Reply, got.Report)
+	}
+	if by := repliesOf(t, s, task.ID); by != "kamar after running to round 1, kamar after running to round 2" {
+		t.Errorf("kamar's going on was kept as %q", by)
+	}
+}
+
+// A task cut before its agent started that has something to lose by starting anew waits for a person, as it is.
+func TestATaskCutWithNoSessionThatIsNotNewWaitsForAPerson(t *testing.T) {
+	worktree := `"Worktree":{"Dir":"/w/x"}`
+	for _, how := range []string{"stopped", "quiet"} {
+		for _, tc := range []struct {
+			name, report string
+			// before is how its run before ended, waiting, and answer what the user said to it.
+			before, answer string
+			ranOn          string
+		}{
+			{name: "with a round of an agent that left no session", report: `{` + worktree + `,"Rounds":[{"Number":1,"Cut":true}]}`},
+			{name: "with the rounds of another agent", report: `{` + worktree + `,"NewAgent":{"After":1},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`},
+			{name: "with a new agent and no rounds", report: `{` + worktree + `,"NewAgent":{"After":0}}`},
+			{name: "with its worktree gone", report: `{` + worktree + `,"Lost":"its worktree, /w/x, is gone"}`},
+			{name: "with its work on another computer", report: `{` + worktree + `}`, ranOn: "desk"},
+			{name: "with its task made by its planner", report: `{` + worktree + `,"Plan":{"verdict":"ready","text":"Do it"}}`},
+			{name: "with an answer its planner never heard", report: `{` + worktree + `,"Plan":{"verdict":"unclear"}}`,
+				before: `{` + worktree + `,"Plan":{"verdict":"unclear"},"Question":"Which?"}`, answer: "The second one."},
+		} {
+			t.Run(how+" "+tc.name, func(t *testing.T) {
+				s, _ := open(t)
+				task, _ := s.Add(Task{Source: "/code/api", Text: "Cut", Machine: "laptop"})
+				if tc.before != "" {
+					if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
+						t.Fatalf("the laptop claimed nothing: %v", err)
+					}
+					must(t, s.Finish(task.ID, Waiting, json.RawMessage(tc.before), ""))
+					must(t, s.Answer(task.ID, tc.answer))
+				}
+				if tc.ranOn != "" {
+					_, err := s.db.Exec(`UPDATE tasks SET ran_on = ? WHERE id = ?`, tc.ranOn, task.ID)
+					must(t, err)
+				}
+				had := repliesOf(t, s, task.ID)
+				got, why := cutOn(t, s, task, how, tc.report)
+				if got.State != NeedsHuman || !strings.HasPrefix(got.Error, why) || !strings.Contains(string(got.Report), worktree) {
+					t.Fatalf("the cut task is %s, %q, told %q: %s", got.State, got.Error, got.Reply, got.Report)
+				}
+				if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.Contains(d.Context, tc.answer) {
+					t.Errorf("it waits on %+v", d)
+				}
+				if by := repliesOf(t, s, task.ID); by != had {
+					t.Errorf("kamar had it go on: %q", by)
+				}
+			})
+		}
+	}
+}
+
+// A run stopped before it read what the task had says nothing of its rounds: the task does not lose them by starting
+// anew.
+func TestATaskWithRoundsDoesNotStartAnewForARunThatSaidNothingOfThem(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "/code/api", Text: "Cut", Machine: "laptop"})
+	cutOn(t, s, task, "stopped", `{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)
+	if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
+		t.Fatalf("the laptop claimed nothing: %v", err)
+	}
+	must(t, s.Finish(task.ID, Cancelled, json.RawMessage(`{"Machine":"laptop"}`), WorkerStopped+"laptop"))
+	if got, _ := s.Get(task.ID); got.State != NeedsHuman {
+		t.Errorf("the task with a round is %s, told %q: %s", got.State, got.Reply, got.Report)
+	}
+}
+
+// A task cut again before its agent started, which kamar had start anew once, waits for a person, who looks at it or
+// cancels it: its computer may go off each time it prepares it.
+func TestATaskCutTwiceBeforeItsAgentStartedWaitsForAPerson(t *testing.T) {
 	s, _ := open(t)
 	for _, how := range []string{"stopped", "quiet"} {
 		task, _ := s.Add(Task{Source: "/code/api", Text: "Cut early", Machine: "laptop"})
-		if got, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok || got.ID != task.ID {
-			t.Fatalf("the laptop claimed %+v, %v, %v", got, ok, err)
+		if got, _ := cutOn(t, s, task, how, `{"Worktree":{"Dir":"/w/early"}}`); got.State != Queued {
+			t.Fatalf("%s once before its agent started, it is %s", how, got.State)
 		}
-		if err := s.Progress(task.ID, json.RawMessage(`{"Worktree":{"Dir":"/w/early"}}`)); err != nil {
-			t.Fatal(err)
-		}
-		why := WorkerStopped + "laptop"
-		if how == "stopped" {
-			if err := s.Finish(task.ID, Cancelled, json.RawMessage(`{"Worktree":{"Dir":"/w/early"}}`), why); err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
-				t.Fatalf("Lapse = %d, %v", n, err)
-			}
-			why = "the computer running it, laptop, stopped answering at "
-		}
-		got, _ := s.Get(task.ID)
+		got, why := cutOn(t, s, task, how, `{"Worktree":{"Dir":"/w/early"}}`)
 		if got.State != NeedsHuman || !strings.HasPrefix(got.Error, why) || got.Reply != "" || !strings.Contains(string(got.Report), `"Dir":"/w/early"`) {
 			t.Fatalf("%s before its agent started: %s %q %q %s", how, got.State, got.Error, got.Reply, got.Report)
 		}
 		// Its agent did nothing, so it says nothing of a new task: one with a planner goes on with it.
 		if d := cutDecisionOf(t, got); dos(d) != "look cancel" || !strings.HasPrefix(d.Context, why) || strings.Contains(d.Context, "new task") {
 			t.Errorf("%s before its agent started, it waits on %+v", how, d)
+		}
+		if by := repliesOf(t, s, task.ID); by != "kamar after running to round 1" {
+			t.Errorf("%s twice before its agent started, kamar had it go on: %q", how, by)
 		}
 	}
 }

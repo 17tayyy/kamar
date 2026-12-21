@@ -196,6 +196,7 @@ func TestALateRunOfATaskKamarTookBackLeavesItsDecision(t *testing.T) {
 	client := Client{Server: url, Token: token}
 	task, _ := st.Add(store.Task{Source: "/src/acme", Text: "Make it", Machine: "desk"})
 	after, _ := st.Add(store.Task{Source: "/src/acme", Text: "Then this", After: []string{task.ID}, Start: store.Auto})
+	startAnew(t, st, client, task.ID)
 	if got, err := client.Claim(ctx, Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
 		t.Fatalf("claiming the task: %v %+v", err, got)
 	}
@@ -272,6 +273,7 @@ func TestALateRunEndsItsTaskOnlyAsKamarLeftIt(t *testing.T) {
 			_, st, url, token := server(t)
 			client := Client{Server: url, Token: token}
 			task, _ := st.Add(store.Task{Source: "/src/acme", Text: "Make it", Machine: "desk", WantsPR: true})
+			startAnew(t, st, client, task.ID)
 			if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
 				t.Fatalf("claiming the task: %v %+v", err, got)
 			}
@@ -295,6 +297,19 @@ func TestALateRunEndsItsTaskOnlyAsKamarLeftIt(t *testing.T) {
 				t.Errorf("publishing it: %v", got.Publishing)
 			}
 		})
+	}
+}
+
+// startAnew has the desk go quiet once before the agent of the task starts, so that it starts anew there and waits for a
+// person the next time.
+func startAnew(t *testing.T, st *store.Store, client Client, id string) {
+	t.Helper()
+	if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
+		t.Fatalf("claiming the task: %v %+v", err, got)
+	}
+	lapse(t, st)
+	if got, _ := st.Get(id); got.State != store.Queued {
+		t.Fatalf("cut once before its agent started, the task is %s", got.State)
 	}
 }
 

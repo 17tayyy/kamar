@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,6 +40,8 @@ type cutReport struct {
 		Agent struct{ SessionID string }
 	}
 	NewAgent *struct{ After int }
+	// Plan is what the task's planner made: the task its agent starts on, once ready.
+	Plan *struct{ Verdict string }
 	// Lost says why what its agent did is gone, as its worktree, so that it cannot go on in it.
 	Lost   string
 	WentOn *int `json:"KamarWentOn"`
@@ -80,6 +83,27 @@ func (c cutReport) again(reply string) bool {
 	return at < 0 || len(c.Rounds) > at+1
 }
 
+// readCut reads a report of a cut run, which is empty when it was cut before it sent any.
+func readCut(report json.RawMessage) (c cutReport, ok bool) {
+	ok = len(report) == 0 || json.Unmarshal(report, &c) == nil
+	return c, ok
+}
+
+// untouched says whether no agent worked on the task, so that it loses nothing by starting anew: its planner, if it has
+// one, reads the issue again, but not once it made the task, which is the task's text from then on.
+func (c cutReport) untouched() bool {
+	return len(c.Rounds) == 0 && c.NewAgent == nil && c.Lost == "" && (c.Plan == nil || c.Plan.Verdict != planReady)
+}
+
+// planReady is the factory's PlanReady, the verdict of a planner that made its task.
+const planReady = "ready"
+
+// startedAnew says whether last, the last time a task went on, was kamar starting it anew after its computer cut it: to
+// its first round, as one it has go on in its session goes to a later one.
+func startedAnew(last Reply) bool {
+	return last.By == ByKamar && last.After == Running && last.Round == 1
+}
+
 // unfinished is what the cut run was to go on with, reply, when none of its rounds from the one it went on to, round as
 // Reply.Round counts it, heard it, as when it was cut before its agent started: the user's answer, or what kamar told
 // it, which the run that goes on is told again, so that it is not lost. Of a reply kamar gave as it had the task go on
@@ -106,8 +130,10 @@ func (c cutReport) unfinished(reply string, round int) string {
 // computer stopped answering, or kamar worker was stopped there, which why says, and only while still holds of it, a
 // condition on the task's row with its args. A task whose agent left a session there goes back to the queue on that
 // computer, for kamar, not a person, to have it go on in that session when it answers again, told so by
-// ComputerBack, and told again what it was to go on with and never heard; once a round, as again says. One that cannot
-// waits for a person with a decision, saying why. It reports whether the task was still running so.
+// ComputerBack, and told again what it was to go on with and never heard; once a round, as again says. One cut before
+// its agent started, untouched and with nothing a person told it that it never heard, goes back to the queue there with
+// no report nor reply, to start as a new one would; once, as startedAnew says. One that cannot waits for a person with
+// a decision, saying why. It reports whether the task was still running so.
 func cutRun(tx execer, id string, report json.RawMessage, why, still string, args ...any) (bool, error) {
 	var had, reply, machine, ranOn string
 	err := tx.QueryRow(`SELECT report, reply, machine, ran_on FROM tasks WHERE id = ? AND state = ? AND worker != '' AND `+still,
@@ -120,11 +146,12 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	if report == nil {
 		report = json.RawMessage(had)
 	}
-	var c cutReport
-	ok := json.Unmarshal(report, &c) == nil && (ranOn == "" || ranOn == machine) && c.session()
+	c, read := readCut(report)
+	before, readBefore := readCut(json.RawMessage(had))
+	there := ranOn == "" || ranOn == machine
+	ok := read && there && c.session()
 	if ok {
-		var before cutReport
-		if json.Unmarshal([]byte(had), &before) == nil && before.WentOn != nil {
+		if readBefore && before.WentOn != nil {
 			// The report the run sends as it ends does not have the mark: the one kept of it does.
 			c.WentOn = before.WentOn
 		}
@@ -134,24 +161,32 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	if _, err := tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return false, err
 	}
-	var round int
-	if err := tx.QueryRow(`SELECT COALESCE((SELECT round FROM task_replies WHERE task = ? ORDER BY seq DESC LIMIT 1), 0)`, id).Scan(&round); err != nil {
+	var last Reply
+	err = tx.QueryRow(`SELECT after, by, round FROM task_replies WHERE task = ? ORDER BY seq DESC LIMIT 1`, id).Scan(&last.After, &last.By, &last.Round)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	unheard := c.unfinished(reply, round)
-	if ok {
-		back := ComputerBack
-		if unheard != "" {
-			back += toldBefore + unheard
-		}
+	// queue has the task go back to the queue there, told reply, with report, SQL with its args, as its report.
+	queue := func(reply, report string, args ...any) (bool, error) {
 		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`,
-			report = json_set(?, '$.`+wentOn+`', ?), `+toNext+` WHERE id = ? AND state = ?`,
-			Queued, back, now, string(report), len(c.Rounds), id, Running)
+			report = `+report+`, `+toNext+` WHERE id = ? AND state = ?`,
+			slices.Concat([]any{Queued, reply, now}, args, []any{id, Running})...)
 		if n, err := rows(res, err); err != nil || n == 0 {
 			return false, err
 		}
 		_, err = tx.Exec(`INSERT INTO task_replies (task, after, by, at, round) VALUES (?, ?, ?, ?, ?)`, id, Running, ByKamar, now, len(c.Rounds)+1)
 		return err == nil, err
+	}
+	unheard := c.unfinished(reply, last.Round)
+	switch {
+	case ok:
+		back := ComputerBack
+		if unheard != "" {
+			back += toldBefore + unheard
+		}
+		return queue(back, `json_set(?, '$.`+wentOn+`', ?)`, string(report), len(c.Rounds))
+	case read && readBefore && there && c.untouched() && before.untouched() && (unheard == "" || unheard == MovedOn) && !startedAnew(last):
+		return queue("", `''`)
 	}
 	res, err := tx.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, reply = '', stopped = `+kamarStop+`, `+worked+`,
 		report = ?, `+keepsWorktree+` WHERE id = ? AND state = ?`,

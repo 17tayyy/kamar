@@ -496,8 +496,8 @@ the account in that folder and its tasks with the other, so that each spends its
 the account there: it opens Claude's page and takes the code the page gives, with no terminal.
 When a computer stops its `kamar worker`, as when it shuts down or restarts or a spot instance is
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
-is back; stopping it by hand, with Ctrl-C or Cancel them and stop in the desktop app (SIGINT),
-cancels them.
+is back, and one whose agent had not started yet starts anew, once; stopping it by hand, with Ctrl-C
+or Cancel them and stop in the desktop app (SIGINT), cancels them.
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by
 its name; only that of the tasks holds the queue. A conversation open when the account changes goes
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With

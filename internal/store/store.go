@@ -257,8 +257,9 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 
 // Lapse takes back the tasks running on a computer that has not said it still runs them for longer than after, as
 // when it was turned off, and returns how many. Each goes back to the queue on that computer, to go on in its session
-// when it answers again, or waits for a person with a decision, as cutRun says, saying which computer it was and since
-// when it said nothing; one somebody had asked to stop ends cancelled as they asked, saying why it ended then.
+// when it answers again, or to start anew when its agent had not started, or waits for a person with a decision, as
+// cutRun says, saying which computer it was and since when it said nothing; one somebody had asked to stop ends
+// cancelled as they asked, saying why it ended then.
 func (s *Store) Lapse(after time.Duration) (int, error) {
 	before := stamp(time.Now().Add(-after))
 	type lapsed struct {
