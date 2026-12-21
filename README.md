@@ -375,8 +375,10 @@ notify:
   pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
   one against the code, the repository's docs and the brain, and kamar keeps those it approves,
   as changes of the brain's history you can undo, and drops the rest, keeping why with the
-  proposal. It looks at what waits as soon as it is proposed and for as long as the plan is
-  under the limits that pause the queue, the oldest first, until none is left. Each note has one
+  proposal. It looks at what waits as soon as it is proposed and for as long as the plan of the
+  account the server's tasks run with is under the limits that pause the queue, the oldest first,
+  until none is left. When a run of its fails it waits before the next one, longer each time, and
+  after several in a row it stops with a notice in the Inbox until you have it try again. Each note has one
   change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
   waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
   wait for you.
