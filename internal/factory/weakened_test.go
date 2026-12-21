@@ -288,3 +288,13 @@ func TestTheReviewerHearsOfTheTestsTheChangeWeakens(t *testing.T) {
 		t.Errorf("a change that weakens no test: %q", p)
 	}
 }
+
+func TestTheTestsOfADeletedFileDoNotTakeThePartsOfASplitTest(t *testing.T) {
+	split := strings.Replace(renders(2), `it("renders"`, `it("renders the label"`, 1) + "\n" +
+		strings.Replace(renders(1), `it("renders"`, `it("renders the title"`, 1)
+	w := weakenedBy(t, map[string]string{"web/a.test.ts": renders(3), "web/old.test.ts": strings.Replace(renders(2), `it("renders"`, `it("draws"`, 1)},
+		map[string]*string{"web/a.test.ts": text(split), "web/old.test.ts": nil})
+	if w == nil || !slices.Equal(w.Deleted, []string{"web/old.test.ts"}) || len(w.Removed)+len(w.Fewer)+len(w.Skips) > 0 {
+		t.Errorf("it should find only the file deleted, and found %+v", w)
+	}
+}

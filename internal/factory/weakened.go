@@ -235,7 +235,7 @@ func weakenedIn(changes []testChange) *Weakened {
 			added = append(added, fs...)
 		}
 	}
-	// Each test gone, the one with fewest assertions first, takes the new test with fewest that has as many.
+	// The tests gone are paired with the new ones the one with fewest assertions first.
 	order := func(a, b testFunc) int {
 		if a.asserts != b.asserts {
 			return a.asserts - b.asserts
@@ -250,13 +250,15 @@ func weakenedIn(changes []testChange) *Weakened {
 			deletedFiles[c.Old] = false
 		}
 	}
+	// A test renamed, or split into several, tends to stay in its file: each test gone takes first, of the new tests
+	// of its file, the one with fewest assertions that has as many, or else the largest of them that make as many
+	// together; then, of the new tests left anywhere, the one with fewest that has as many.
+	var unpaired []testFunc
 	for _, g := range gone {
-		// A new test with as many assertions stands for one renamed or moved.
-		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.asserts >= g.asserts }); i >= 0 {
+		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && a.asserts >= g.asserts }); i >= 0 {
 			added = slices.Delete(added, i, i+1)
 			continue
 		}
-		// New tests of its file that make as many assertions together, the largest first, stand for one split.
 		var parts []testFunc
 		for i := len(added) - 1; i >= 0 && sum(parts) < g.asserts; i-- {
 			if added[i].file == g.file {
@@ -265,6 +267,13 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		if len(parts) > 0 && sum(parts) >= g.asserts {
 			added = without(added, parts)
+			continue
+		}
+		unpaired = append(unpaired, g)
+	}
+	for _, g := range unpaired {
+		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.asserts >= g.asserts }); i >= 0 {
+			added = slices.Delete(added, i, i+1)
 			continue
 		}
 		if _, ok := deletedFiles[g.file]; ok {
