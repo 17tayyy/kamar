@@ -36,7 +36,7 @@ func deskWorker(url, token, data, bin string) *Worker {
 func TestDeskWorkerProcess(t *testing.T) {
 	url := os.Getenv("KAMAR_TEST_DESK_SERVER")
 	if url == "" {
-		t.Skip("started by TestATaskCutOnAComputerGoesOnThereByItself")
+		t.Skip("started by the tests of the tasks a computer cuts")
 	}
 	ctx, stop := Stopping(context.Background())
 	defer stop()
@@ -179,6 +179,92 @@ while true; do sleep 0.05; done
 	json.Unmarshal(got.Report, &r)
 	if len(r.Rounds) != 2 || !r.Rounds[0].Cut || r.Rounds[1].Cut || r.Rounds[1].Told != store.ComputerBack || len(r.Commits) != 2 {
 		t.Errorf("the report once it went on: %s", got.Report)
+	}
+}
+
+// A new task whose kamar worker is stopped with SIGTERM as it sets its worktree up, before its agent starts, starts anew
+// on that computer once it is back, in a new worktree, and ends as any other; stopped so again as it starts anew, it
+// waits for a person.
+func TestATaskCutAsItsWorktreeIsSetUpStartsAnewOnThatComputerOnce(t *testing.T) {
+	s, st, url, token := server(t)
+	src, seen, data := t.TempDir(), t.TempDir(), t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	// The setup leaves something halfway and hangs while hang is there; it says whether it found what another left.
+	hang := filepath.Join(seen, "hang")
+	setup := `[ -f half.txt ] && touch '` + seen + `/kept'; echo half > half.txt; echo run >> '` + seen + `/setups'; ` +
+		`while [ -f '` + hang + `' ]; do sleep 0.05; done; rm half.txt`
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
+echo '{"type":"system","subtype":"init","session_id":"s-new"}'
+echo work > work.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-new","num_turns":1}'
+`), 0o755)
+	setups := func() int {
+		raw, _ := os.ReadFile(filepath.Join(seen, "setups"))
+		return strings.Count(string(raw), "run")
+	}
+	// stopped has the desk's kamar worker run task id until its setup hangs, and stops it as its computer does.
+	stopped := func(id string) store.Task {
+		t.Helper()
+		if err := os.WriteFile(hang, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := setups()
+		desk := exec.Command(os.Args[0], "-test.run=^TestDeskWorkerProcess$")
+		desk.Env = append(os.Environ(), "KAMAR_TEST_DESK_SERVER="+url, "KAMAR_TEST_DESK_TOKEN="+token,
+			"KAMAR_TEST_DESK_DATA="+data, "KAMAR_TEST_DESK_CLAUDE="+bin)
+		if err := desk.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { desk.Process.Kill(); desk.Wait() }()
+		waitState(t, st, id, func(store.Task) bool { return setups() > before })
+		if setups() == before {
+			t.Fatal("the setup of the task did not start")
+		}
+		desk.Process.Signal(syscall.SIGTERM)
+		desk.Wait()
+		got, _ := st.Get(id)
+		return got
+	}
+	anew := func(id string) {
+		t.Helper()
+		got := stopped(id)
+		if got.State != store.Queued || got.Machine != "desk" || len(got.Report) != 0 || got.Reply != "" || got.Error != "" {
+			t.Fatalf("stopped as its worktree was set up, the task is %s on %q, told %q, %q: %s", got.State, got.Machine, got.Reply, got.Error, got.Report)
+		}
+		if replies, _ := st.RepliesOf(id); len(replies) != 1 || replies[0].By != store.ByKamar || replies[0].After != store.Running {
+			t.Errorf("kamar's starting it anew was kept as %+v", replies)
+		}
+	}
+
+	task, _ := st.Add(store.Task{Source: src, Text: "Make work.txt", Machine: "desk"})
+	anew(task.ID)
+	if err := os.Remove(hang); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- deskWorker(url, token, data, bin).Run(ctx) }()
+	got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+	cancel()
+	<-done
+	var r factory.Report
+	json.Unmarshal(got.Report, &r)
+	if got.State != store.Done || len(r.Rounds) != 1 || r.Rounds[0].Told != "" || len(r.Commits) != 1 {
+		t.Fatalf("started anew, it ended %s, %q: %s", got.State, got.Error, got.Report)
+	}
+	if _, err := os.Stat(filepath.Join(seen, "kept")); err == nil {
+		t.Error("it started anew in the worktree of the run that was cut")
+	}
+
+	again, _ := st.Add(store.Task{Source: src, Text: "Make more.txt", Machine: "desk"})
+	anew(again.ID)
+	if got := stopped(again.ID); got.State != store.NeedsHuman || got.Error != store.WorkerStopped+"desk" ||
+		!strings.Contains(string(got.Report), `"do":"look"`) || strings.Contains(string(got.Report), `"do":"go_on"`) {
+		t.Errorf("stopped again before its agent started, it is %s, %q: %s", got.State, got.Error, got.Report)
 	}
 }
 
