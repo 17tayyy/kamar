@@ -760,6 +760,8 @@ export interface RepoSetting {
   // public marks the repository public for what kamar writes on GitHub in it, whatever GitHub says.
   public?: boolean;
   suggestion?: import("~/components/work/SetupSuggestion").Suggestion;
+  // issues is where its issues come from; empty, from Linear when it has a team there and from GitHub when it does not.
+  issues?: "" | "github" | "linear";
   linear: { team: string; project: string; started: string; review: string };
   // release.notify, when false, keeps kamar from telling about the repository's next release on its own.
   release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null; notify?: boolean | null };
