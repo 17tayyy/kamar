@@ -80,7 +80,7 @@ type ChatEvent struct {
 }
 
 // ChatCommand is what a computer is to do with a conversation it runs: start its Claude Code, write a line to it or
-// close it.
+// close it, or read, commit or push its worktree (git).
 type ChatCommand struct {
 	Seq  int64           `json:"seq"`
 	Chat string          `json:"chat"`
