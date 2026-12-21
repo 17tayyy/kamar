@@ -324,6 +324,7 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 	if k.Extra != nil {
 		extra = append(extra, k.Extra()...)
 	}
+	extra = append(extra, paidDirs()...)
 	k.mu.Lock()
 	k.recall()
 	extra = append(extra, k.added...)
@@ -336,16 +337,28 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 	}
 	for _, d := range Discover(extra...) {
 		a := Known{Folder: Fold(d)}
-		id, err := Identify(ctx, k.bin(), d)
+		p, byUse := paidIn(d)
+		var id Identity
+		var err error
+		if byUse {
+			id = Identity{SignedIn: true}
+			a.Kind, a.Spent = p.Kind, spentOf(k.Data, a.Folder, time.Now())
+			// Its folder is new, with no sign-in that readied it for the conversations.
+			if _, serr := os.Stat(filepath.Join(d, "plugins")); d == dir && k.SignedIn != nil && errors.Is(serr, os.ErrNotExist) {
+				k.SignedIn(ctx, d)
+			}
+		} else {
+			id, err = Identify(ctx, k.bin(), d)
+		}
 		a.Identity = id
 		if err != nil {
 			a.Problem = err.Error()
 		}
-		if id.SignedIn {
+		if id.SignedIn && !byUse {
 			key := d + "\n" + id.Email
 			if was, ok := k.readings[key]; ok && was.usage != nil && time.Since(was.at) < every {
 				a.Usage = was.usage
-			} else if a.Usage = k.usage(ctx, d); a.Usage != nil {
+			} else if a.Usage, a.Unread = k.usage(ctx, d, id); a.Usage != nil {
 				if k.readings == nil {
 					k.readings = map[string]reading{}
 				}
@@ -371,30 +384,46 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 	return r
 }
 
-func (k *Keeper) usage(ctx context.Context, dir string) *agent.Usage {
+// PlanUnread is what to do once claude -p no longer reads the subscription.
+const PlanUnread = "claude -p no longer reads the Claude subscription here, as in its bare mode, which takes only an API key: " +
+	"go back to a Claude Code that reads it with claude install <version>, update kamar, or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
+
+// usage is the plan's usage of the subscription in dir, whose it is being id, nil when it cannot be read; and whether
+// claude -p no longer reads a subscription that is signed in.
+func (k *Keeper) usage(ctx context.Context, dir string, id Identity) (*agent.Usage, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	u, _, err := agent.Runner{Binary: k.bin(), ConfigDir: dir}.AskUsage(ctx, filepath.Join(k.Data, "usage"))
 	switch {
 	case err == nil:
 		delete(k.silent, dir)
-		return &u
+		return &u, false
 	case ctx.Err() != nil:
+	case id.Plan != "" && errors.Is(err, agent.ErrNotThePlan):
+		if !k.silent[dir] {
+			k.hush(dir)
+			k.say("the account in " + Fold(dir) + ": " + PlanUnread)
+		}
+		return nil, true
 	case !errors.Is(err, agent.ErrNoUsage):
 		k.say("reading the plan's usage: " + err.Error())
 	case !k.silent[dir]:
-		// It is said once, not at every reading, until one goes well again.
-		if k.silent == nil {
-			k.silent = map[string]bool{}
-		}
-		k.silent[dir] = true
+		k.hush(dir)
 		whose := "the tasks"
 		if dir != "" {
 			whose = "the conversations, in " + dir
 		}
 		k.say("Claude Code's /usage says nothing kamar can read of the plan of " + whose + ": kamar shows no new data of it")
 	}
-	return nil
+	return nil, false
+}
+
+// hush has what is wrong with reading the plan in dir be said once, not at every reading, until one goes well again.
+func (k *Keeper) hush(dir string) {
+	if k.silent == nil {
+		k.silent = map[string]bool{}
+	}
+	k.silent[dir] = true
 }
 
 // Do does what the user asks about signing in, telling kamar's server how it goes.

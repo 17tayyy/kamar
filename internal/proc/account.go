@@ -1,6 +1,11 @@
 package proc
 
-import "strings"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
 
 // claudeAccountPrefixes and claudeAccountNames are the variables Claude Code reads to choose the account it bills, the
 // provider it calls (Anthropic's API, Bedrock, Vertex, Foundry) or the way it runs. ui/src/work/claudeenv.ts holds the same
@@ -39,4 +44,65 @@ func WithoutClaudeAccount(env []string) []string {
 		}
 	}
 	return out
+}
+
+// The variables of the accounts that are no subscription, such as an API key, by the folder of each.
+var (
+	paidMu   sync.RWMutex
+	paidEnvs = map[string][]string{}
+)
+
+// SetClaudeAccounts has every Claude Code kamar starts from now on with the configuration in one of these folders get
+// the variables of its account too, as NAME=value lines: an API key, or the provider that bills it. It takes the place
+// of those set before.
+func SetClaudeAccounts(envs map[string][]string) {
+	paidMu.Lock()
+	defer paidMu.Unlock()
+	paidEnvs = make(map[string][]string, len(envs))
+	for dir, env := range envs {
+		paidEnvs[filepath.Clean(dir)] = slices.Clone(env)
+	}
+}
+
+// accountEnv is what the account in dir adds to the environment of its Claude Code; nothing for a subscription, whose
+// login is in the folder.
+func accountEnv(dir string) []string {
+	paidMu.RLock()
+	defer paidMu.RUnlock()
+	return slices.Clone(paidEnvs[filepath.Clean(dir)])
+}
+
+// The variables of the clouds that would change whose account a Claude Code on Bedrock or Vertex signs its calls with.
+var (
+	awsRegionNames     = []string{"AWS_REGION", "AWS_DEFAULT_REGION"}
+	awsCredentialNames = []string{"AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+	googleNames        = []string{"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"}
+)
+
+// RunEnvFor is WithoutClaudeAccount for a Claude Code with the configuration in dir, the one kamar's tasks run with when
+// empty: a run's environment never changes the account's own variables either, as a repository's AWS_ACCESS_KEY_ID would
+// for an account on Bedrock.
+func RunEnvFor(dir string, env []string) []string {
+	if dir == "" {
+		dir = ownClaudeDir()
+	}
+	var taken []string
+	for _, kv := range accountEnv(dir) {
+		name, _, _ := strings.Cut(kv, "=")
+		taken = append(taken, name)
+	}
+	switch {
+	case slices.Contains(taken, "CLAUDE_CODE_USE_BEDROCK"):
+		taken = append(taken, awsRegionNames...)
+		// The key of Bedrock goes before any other credential, so the repository keeps its own.
+		if !slices.Contains(taken, "AWS_BEARER_TOKEN_BEDROCK") {
+			taken = append(taken, awsCredentialNames...)
+		}
+	case slices.Contains(taken, "CLAUDE_CODE_USE_VERTEX"):
+		taken = append(taken, googleNames...)
+	}
+	return slices.DeleteFunc(WithoutClaudeAccount(env), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(taken, name)
+	})
 }

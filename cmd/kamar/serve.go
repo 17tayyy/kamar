@@ -265,9 +265,15 @@ func newServeCmd() *cobra.Command {
 				}
 				return nil
 			}
-			apps.Accounts = accounts
+			apps.Accounts, apps.Vault = accounts, secrets
+			account.CountSpent(k.data, say)
+			if err := apps.SettlePaid(); err != nil {
+				say(err.Error())
+			}
 			accounts.SettleTasks(apps.TasksFolder())
-			w.Usage = apps.TasksUsage
+			w.Usage, w.Blocked = apps.TasksUsage, func() string { return apps.PlanUnread("") }
+			// What makes tasks goes by the account of the computer new ones run on.
+			planUsage := func() (agent.Usage, time.Time, error) { return apps.PlanUsage(cfg.Get().Machine) }
 			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
 			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
@@ -285,7 +291,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
-			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
+			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Usage: planUsage, Say: say,
 				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
@@ -295,7 +301,6 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.DecideAllAlone = apps.DecideAllAlone
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
-			apps.Vault = secrets
 			apps.Update = up.Status
 			// The agents, setups and gates of the server's tasks take at most the memory kamar.yaml gives them, out of
 			// kamar serve's own.
@@ -304,7 +309,7 @@ func newServeCmd() *cobra.Command {
 				mem.set(cmd.Context(), limit)
 			}
 			apps.Memory = mem.state
-			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
+			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause, Usage: planUsage,
 				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
 			apps.Autostart = auto
 			apps.Holding = func() bool {
@@ -389,7 +394,10 @@ func newServeCmd() *cobra.Command {
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
 			st.LinearKey = linearKey
 			st.Held = func() string {
-				u, _, err := k.store.Usage()
+				if why := apps.PlanUnread(""); why != "" {
+					return why
+				}
+				u, _, err := apps.PlanUsage("")
 				if err != nil {
 					return ""
 				}

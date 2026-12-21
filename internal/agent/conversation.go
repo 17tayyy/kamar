@@ -78,7 +78,8 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	}
 	cmd := proc.Command(bin, c.Args()...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(chatEnv(c.ConfigDir), proc.WithoutClaudeAccount(c.Env)...)
+	cmd.Env = append(chatEnv(c.ConfigDir), proc.RunEnvFor(c.ConfigDir, c.Env)...)
+	folder := proc.ClaudeFolder(cmd.Env)
 	// What a subagent writes comes too, besides what it does: as a variable and not its flag, which a Claude Code from
 	// before it would refuse to start with.
 	cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1")
@@ -104,8 +105,11 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 		br := bufio.NewReaderSize(stdout, 1<<16)
 		for {
 			line, err := br.ReadBytes('\n')
-			if line = bytes.TrimSpace(line); len(line) > 0 && out != nil {
-				out(line)
+			if line = bytes.TrimSpace(line); len(line) > 0 {
+				chatSpent(folder, line)
+				if out != nil {
+					out(line)
+				}
 			}
 			if err != nil {
 				break
@@ -125,6 +129,21 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 		close(v.done)
 	}()
 	return v, nil
+}
+
+// chatSpent tells OnSpent what a turn of a conversation left its session at, when line is the turn's result.
+func chatSpent(folder string, line []byte) {
+	if OnSpent == nil || !bytes.Contains(line, []byte(`"total_cost_usd"`)) {
+		return
+	}
+	var e struct {
+		Type    string  `json:"type"`
+		Session string  `json:"session_id"`
+		USD     float64 `json:"total_cost_usd"`
+	}
+	if json.Unmarshal(line, &e) == nil && e.Type == "result" {
+		spent(folder, e.Session, e.USD)
+	}
 }
 
 // ChatEnv is what any agent of a conversation of the user's gets of kamar's environment, as chatEnv with the

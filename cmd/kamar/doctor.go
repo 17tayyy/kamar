@@ -17,6 +17,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
@@ -51,7 +53,7 @@ func newDoctorCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check what kamar needs on this computer, and say how to fix what fails",
-		Long: "Check what kamar needs on this computer: Claude Code and its sign-in, git and who commits,\n" +
+		Long: "Check what kamar needs on this computer: Claude Code, its sign-in and that claude -p reads its plan, git and who commits,\n" +
 			"GitHub and its token, the service manager, kamar's data folder, kamar.yaml and the port\n" +
 			"kamar serve listens on. Each check that fails says how to fix it; a warning is something\n" +
 			"kamar works without. The exit status is 1 when a check fails.",
@@ -114,7 +116,11 @@ func (d doctor) check(ctx context.Context) []checked {
 	claude, found := d.claudeFound(ctx)
 	fs = append(fs, found)
 	if claude != "" {
-		fs = append(fs, d.claudeSession(ctx, claude))
+		session := d.claudeSession(ctx, claude)
+		fs = append(fs, session)
+		if session.Status == checkOK {
+			fs = append(fs, d.claudePlan(ctx, claude))
+		}
 	}
 	git, found := gitFound(ctx)
 	fs = append(fs, found)
@@ -175,6 +181,43 @@ func (d doctor) claudeSession(ctx context.Context, claude string) checked {
 	f.Status, f.Detail = checkOK, "signed in"
 	if status.AuthMethod != "" {
 		f.Detail += " (" + status.AuthMethod + ")"
+	}
+	return f
+}
+
+// claudePlan checks that claude -p, which runs kamar's agents, reads the subscription Claude Code is signed in to: its
+// bare mode takes only an API key. It asks /usage, which spends nothing.
+func (d doctor) claudePlan(ctx context.Context, claude string) checked {
+	f := checked{Name: "Claude Code's plan"}
+	who, err := account.Identify(ctx, claude, "")
+	if err != nil || !who.SignedIn {
+		f.Status, f.Detail = checkWarn, "kamar could not tell whose plan it is: "+errText(err)
+		f.Fix = "run claude and sign in with /login, with the account whose plan kamar's agents use"
+		return f
+	}
+	if who.Plan == "" {
+		f.Status, f.Detail = checkOK, "no subscription: its agents are paid by use"
+		return f
+	}
+	dir, err := os.MkdirTemp("", "kamar-doctor-")
+	if err != nil {
+		f.Status, f.Detail = checkWarn, "kamar could not ask for it: "+err.Error()
+		return f
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	u, _, err := agent.Runner{Binary: claude}.AskUsage(ctx, dir)
+	switch {
+	case err == nil:
+		f.Status, f.Detail = checkOK, "claude -p reads the "+who.Plan+" subscription: "+u.String()
+	case errors.Is(err, agent.ErrNotThePlan):
+		f.Status, f.Detail = checkFail, "claude -p does not read the "+who.Plan+" subscription, as in its bare mode: kamar's agents cannot run with it"
+		f.Fix = "go back to a Claude Code that reads it, with claude install <version>, or update kamar;\n" +
+			"or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
+	default:
+		f.Status, f.Detail = checkWarn, "claude -p says nothing kamar can read of the plan: "+errText(err)
+		f.Fix = "run claude -p /usage to see what it says, and update kamar"
 	}
 	return f
 }

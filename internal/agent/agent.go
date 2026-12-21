@@ -165,6 +165,16 @@ type Runner struct {
 	folder string
 }
 
+// OnSpent, when set, hears what the session of each run cost up to its end, as Claude Code says it, with the folder of
+// the account it ran with, as ~/… when it is in the home folder. A session that goes on says its whole cost again.
+var OnSpent func(folder, session string, usd float64)
+
+func spent(folder, session string, usd float64) {
+	if OnSpent != nil && usd > 0 {
+		OnSpent(folder, session, usd)
+	}
+}
+
 // ErrNoResult marks a run that ended without its result event.
 var ErrNoResult = errors.New("claude ended without a result")
 
@@ -227,7 +237,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	defer removeSettings()
 	cmd := proc.Command(bin, s.args()...)
 	cmd.Dir = s.Dir
-	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.WithoutClaudeAccount(s.Env)...)
+	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.RunEnvFor(r.ConfigDir, s.Env)...)
 	r.folder = proc.ClaudeFolder(cmd.Env)
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
@@ -307,6 +317,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	if res.Usage.Status != "" {
 		res.Usage.Folder = r.folder
 	}
+	spent(r.folder, res.SessionID, res.CostUSD)
 	switch {
 	case found && res.IsError && !res.Limited && signedOutText.MatchString(res.Text):
 		return res, ErrSignedOut

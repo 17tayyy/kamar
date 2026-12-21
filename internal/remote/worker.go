@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -464,6 +465,11 @@ func (w *Worker) outdated(c Claimed) bool {
 func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	t, author := ct.Task, ct.Author
 	w.say(t.ID + " started: " + firstLine(t.Text))
+	if len(ct.Paid) > 0 {
+		if err := account.UsePaid(ct.Paid); err != nil {
+			w.say(err.Error())
+		}
+	}
 	exec := w.exec(ctx, ct)
 	exec.Factory.Learn = func() bool { return ct.Learn }
 	exec.Factory.LearnNotes = func() int { return ct.LearnNotes }

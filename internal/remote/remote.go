@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/wong/memory/hook"
 	"github.com/17tayyy/wong/memory/search"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
@@ -109,8 +110,10 @@ type ClaimedTask struct {
 	Preferences map[string]string `json:"preferences,omitempty"`
 	Setup       string            `json:"setup"`
 	Secrets     map[string]string `json:"secrets"`
-	Verify      string            `json:"verify"`
-	Address     string            `json:"address"`
+	// Paid are the Claude accounts paid by use this computer runs with.
+	Paid    []account.Paid `json:"paid_accounts,omitempty"`
+	Verify  string         `json:"verify"`
+	Address string         `json:"address"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.

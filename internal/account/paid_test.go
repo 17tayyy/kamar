@@ -1,0 +1,265 @@
+package account_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
+)
+
+// recorder is a claude that leaves how it was started beside it, and answers as a run that cost usd.
+const recorder = `#!/bin/sh
+here="$(dirname "$0")"
+for a in "$@"; do printf '%s\n' "$a"; done > "$here/args"
+env > "$here/env"
+cat > /dev/null
+echo '{"type":"result","subtype":"success","result":"ok","session_id":"s-1","total_cost_usd":0.25}'
+`
+
+// environment is what the claude beside dir was started with, without what every shell adds.
+func environment(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{}
+	for line := range strings.Lines(string(raw)) {
+		if name, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			env[name] = value
+		}
+	}
+	return env
+}
+
+// accountVars are the variables that choose the account of a Claude Code and of its provider.
+func accountVars(env map[string]string) map[string]string {
+	out := map[string]string{}
+	for name, value := range env {
+		for _, p := range []string{"ANTHROPIC_", "CLAUDE_", "AWS_", "GOOGLE_", "GCLOUD_", "CLOUD_ML_", "VERTEX_"} {
+			if strings.HasPrefix(name, p) {
+				out[name] = value
+			}
+		}
+	}
+	return out
+}
+
+// TestEachKindOfAccountStartsClaudeCodeWithItsOwn starts Claude Code with each kind of account, in a run whose
+// environment names other accounts: the arguments are the same for all, and of the account it gets only its own.
+func TestEachKindOfAccountStartsClaudeCodeWithItsOwn(t *testing.T) {
+	// What a repository's secrets may have, which must not change the account.
+	run := []string{"API_TOKEN=repo", "ANTHROPIC_API_KEY=repo", "CLAUDE_CODE_USE_BEDROCK=repo", "AWS_REGION=repo", "AWS_ACCESS_KEY_ID=repo",
+		"AWS_SECRET_ACCESS_KEY=repo", "GOOGLE_CLOUD_PROJECT=repo", "GOOGLE_APPLICATION_CREDENTIALS=repo"}
+	repoAWS := map[string]string{"AWS_REGION": "repo", "AWS_ACCESS_KEY_ID": "repo", "AWS_SECRET_ACCESS_KEY": "repo"}
+	repoGoogle := map[string]string{"GOOGLE_CLOUD_PROJECT": "repo", "GOOGLE_APPLICATION_CREDENTIALS": "repo"}
+	with := func(ms ...map[string]string) map[string]string {
+		out := map[string]string{}
+		for _, m := range ms {
+			for k, v := range m {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	var args []string
+	for _, c := range []struct {
+		name string
+		paid *account.Paid
+		want func(dir string) map[string]string
+	}{
+		{"a subscription", nil, func(string) map[string]string { return with(repoAWS, repoGoogle) }},
+		{"an API key", &account.Paid{Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-test"}},
+			func(string) map[string]string {
+				return with(repoAWS, repoGoogle, map[string]string{"ANTHROPIC_API_KEY": "sk-test"})
+			}},
+		{"Bedrock with its key", &account.Paid{Kind: account.Bedrock, Region: "us-east-1", Secrets: map[string]string{account.BedrockKey: "bedrock-test"}},
+			func(string) map[string]string {
+				return with(repoAWS, repoGoogle, map[string]string{"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-east-1", "AWS_BEARER_TOKEN_BEDROCK": "bedrock-test"})
+			}},
+		{"Bedrock with an access key", &account.Paid{Kind: account.Bedrock, Region: "eu-west-1",
+			Secrets: map[string]string{account.AWSKeyID: "id-test", account.AWSSecretKey: "secret-test"}},
+			func(string) map[string]string {
+				return with(repoGoogle, map[string]string{"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1", "AWS_ACCESS_KEY_ID": "id-test", "AWS_SECRET_ACCESS_KEY": "secret-test"})
+			}},
+		{"Bedrock with a profile", &account.Paid{Kind: account.Bedrock, Region: "eu-west-1", Profile: "claude"},
+			func(string) map[string]string {
+				return with(repoGoogle, map[string]string{"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1", "AWS_PROFILE": "claude"})
+			}},
+		{"Vertex", &account.Paid{Kind: account.Vertex, Region: "global", Project: "my-project", Secrets: map[string]string{account.VertexKey: `{"type":"service_account"}`}},
+			func(dir string) map[string]string {
+				return with(repoAWS, map[string]string{"CLAUDE_CODE_USE_VERTEX": "1", "CLOUD_ML_REGION": "global", "ANTHROPIC_VERTEX_PROJECT_ID": "my-project",
+					"GOOGLE_APPLICATION_CREDENTIALS": filepath.Join(dir, "kamar-vertex-key.json")})
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			// The session that started kamar has its own account, which must reach no run.
+			t.Setenv("ANTHROPIC_API_KEY", "of-the-session")
+			bin, dir := filepath.Join(home, "claude"), filepath.Join(home, ".claude-other")
+			write(t, bin, recorder)
+			os.Chmod(bin, 0o700)
+			write(t, filepath.Join(dir, ".claude.json"), "{}")
+			t.Cleanup(func() { account.UsePaid(nil) })
+			if c.paid != nil {
+				p := *c.paid
+				p.Folder = "~/.claude-other"
+				if err := account.UsePaid([]account.Paid{p}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := c.want(dir)
+			want["CLAUDE_CONFIG_DIR"] = dir
+			check := func(how string) {
+				t.Helper()
+				env := environment(t, home)
+				got := accountVars(env)
+				for name, value := range want {
+					if got[name] != value {
+						t.Errorf("%s: %s = %q, want %q", how, name, got[name], value)
+					}
+				}
+				for name := range got {
+					if _, ok := want[name]; !ok && !strings.HasPrefix(name, "CLAUDE_CODE_FORWARD") && name != "CLAUDE_CODE_ENABLE_TODO_TOOLS" {
+						t.Errorf("%s: the run got %s", how, name)
+					}
+				}
+				if env["API_TOKEN"] != "repo" {
+					t.Errorf("%s: the run lost the repository's secrets", how)
+				}
+			}
+			// The tasks' account is the folder kamar itself runs with.
+			if _, err := account.UseForTasks(dir); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := (agent.Runner{Binary: bin}).Run(context.Background(), agent.Spec{Dir: home, Prompt: "x", Model: "opus", Env: run}); err != nil {
+				t.Fatal(err)
+			}
+			check("a task")
+			raw, _ := os.ReadFile(filepath.Join(home, "args"))
+			got := strings.Fields(string(raw))
+			if !slices.Contains(got, "-p") || slices.Contains(got, "--bare") {
+				t.Errorf("args = %q", got)
+			}
+			if args == nil {
+				args = got
+			} else if !slices.Equal(got, args) {
+				t.Errorf("args = %q, want those of a subscription, %q", got, args)
+			}
+
+			v, err := agent.StartChat(bin, agent.Chat{Dir: home, ConfigDir: dir, Env: run}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v.Close()
+			<-v.Done()
+			check("a conversation")
+			// With another folder, a run gets nothing of the account.
+			if _, err := (agent.Runner{Binary: bin, ConfigDir: filepath.Join(home, ".claude")}).Run(context.Background(), agent.Spec{Dir: home, Prompt: "x"}); err != nil {
+				t.Fatal(err)
+			}
+			if got := accountVars(environment(t, home)); len(got) != 0 {
+				t.Errorf("a run with another account got %q", got)
+			}
+		})
+	}
+}
+
+func TestTheKeyOfVertexIsReadableOnlyByTheUser(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Cleanup(func() { account.UsePaid(nil) })
+	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-vertex", Kind: account.Vertex, Region: "global", Project: "p",
+		Secrets: map[string]string{account.VertexKey: `{"type":"service_account"}`}}}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json"))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("the key: %v, %v", st, err)
+	}
+}
+
+func TestAnAccountPaidByUseSaysWhatIsWrongWithIt(t *testing.T) {
+	for _, c := range []struct {
+		p    account.Paid
+		says string
+	}{
+		{account.Paid{Folder: "~/.claude", Kind: account.APIKey}, "Claude Code's own folder"},
+		{account.Paid{Folder: "claude-api", Kind: account.APIKey}, "whole path"},
+		{account.Paid{Folder: "~/.claude-x", Kind: "foundry"}, "api_key, bedrock, vertex"},
+		{account.Paid{Folder: "~/.claude-x", Kind: account.Bedrock}, "region"},
+		{account.Paid{Folder: "~/.claude-x", Kind: account.Vertex, Region: "global"}, "project"},
+		{account.Paid{Folder: "~/.claude-x", Kind: account.Bedrock, Region: "us-east-1\nX=1"}, "region"},
+	} {
+		if err := c.p.Check(); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%+v: %v, want %q", c.p, err, c.says)
+		}
+	}
+	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-x", Kind: account.APIKey}}); err == nil || !strings.Contains(err.Error(), "API key") {
+		t.Errorf("an account with no key: %v", err)
+	}
+}
+
+// TestTheKeeperTellsWhatAnAccountPaidByUseSpends has the account counted in money, a session that goes on only once,
+// and never asked for a plan.
+func TestTheKeeperTellsWhatAnAccountPaidByUseSpends(t *testing.T) {
+	home, bin := setup(t)
+	t.Cleanup(func() { account.UsePaid(nil); agent.OnSpent = nil })
+	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-api", Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-test"}}}); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(home, "data")
+	account.CountSpent(data, func(line string) { t.Error(line) })
+	agent.OnSpent("~/.claude-tasks", "s-1", 1)
+	agent.OnSpent("~/.claude-api", "s-1", 1.5)
+	agent.OnSpent("~/.claude-api", "s-2", 0.25)
+	agent.OnSpent("~/.claude-api", "s-2", 0.75)
+	var r reports
+	k := &account.Keeper{Bin: bin, Data: data, Tell: r.tell}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go k.Run(ctx)
+	got := r.wait(t, "the accounts", func(r account.Report) bool { return r.Accounts != nil && len(r.Accounts.Known) == 2 })
+	i := slices.IndexFunc(got.Accounts.Known, func(k account.Known) bool { return k.Folder == "~/.claude-api" })
+	if i < 0 {
+		t.Fatalf("known = %+v", got.Accounts.Known)
+	}
+	api := got.Accounts.Known[i]
+	if api.Kind != account.APIKey || !api.SignedIn || api.Usage != nil || api.Spent == nil || api.Spent.MonthUSD != 1.25 || api.Spent.TotalUSD != 1.25 {
+		t.Errorf("the API key: %+v, spent %+v", api, api.Spent)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude-api", "asked")); err == nil {
+		t.Error("an account paid by use was asked for its plan")
+	}
+	if sub := got.Accounts.Known[1-i]; sub.Kind != "" || sub.Usage == nil || sub.Spent != nil {
+		t.Errorf("the subscription: %+v", sub)
+	}
+}
+
+// TestTheKeeperNoticesClaudeNoLongerReadsTheSubscription has claude -p answer as it does in its bare mode, with an
+// account still signed in.
+func TestTheKeeperNoticesClaudeNoLongerReadsTheSubscription(t *testing.T) {
+	home, bin := setup(t)
+	write(t, bin, strings.Replace(fakeClaude, `read -r prompt`,
+		`printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nUsage:                 0 input, 0 output"}'; exit 0`, 1))
+	var r reports
+	said := make(chan string, 10)
+	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Say: func(line string) { said <- line }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go k.Run(ctx)
+	got := r.wait(t, "the accounts", func(r account.Report) bool { return r.Accounts != nil && len(r.Accounts.Known) == 1 })
+	if known := got.Accounts.Known[0]; !known.Unread || known.Usage != nil {
+		t.Errorf("known = %+v", known)
+	}
+	if line := <-said; !strings.Contains(line, account.PlanUnread) {
+		t.Errorf("said %q", line)
+	}
+}

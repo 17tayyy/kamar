@@ -18,6 +18,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -38,6 +39,9 @@ type Config struct {
 	// ClaudeConfig is the folder of the Claude Code configuration and login the tasks of kamar's server run with, or
 	// auto for whichever of its accounts has the most room left in its plan; empty for the one kamar serve started with.
 	ClaudeConfig string `yaml:"claude_config,omitempty" json:"claude_config"`
+	// ClaudeAccounts are the Claude accounts paid by use, an API key, Bedrock or Vertex, each in a folder of its own that
+	// ClaudeConfig and Settings may name for the tasks or the conversations of any computer. Their secrets stay in the vault.
+	ClaudeAccounts []account.Paid `yaml:"claude_accounts,omitempty" json:"claude_accounts"`
 	// Learn says whether the agent of a task says at the end what it learned, as notes for the user's brain that the
 	// user approves; it does unless this is false.
 	Learn *bool `yaml:"learn,omitempty" json:"learn"`
@@ -1424,6 +1428,17 @@ func (c *Config) normalize() error {
 func (c *Config) check() error {
 	if err := c.Agents.Check(); err != nil {
 		return err
+	}
+	folders := map[string]bool{}
+	for _, p := range c.ClaudeAccounts {
+		if err := p.Check(); err != nil {
+			return fmt.Errorf("claude_accounts: %w", err)
+		}
+		dir, _ := account.Dir(p.Folder)
+		if folders[dir] {
+			return fmt.Errorf("claude_accounts: %s is there twice", p.Folder)
+		}
+		folders[dir] = true
 	}
 	if p := c.PromptNotes; p.Max < 0 || p.Max > MaxPromptNotes || p.MinScore != 0 && (p.MinScore < MinPromptScore || p.MinScore > MaxPromptScore) ||
 		p.BestShare != 0 && (p.BestShare < MinPromptShare || p.BestShare > MaxPromptShare) {

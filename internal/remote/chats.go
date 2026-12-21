@@ -23,17 +23,22 @@ type ChatOrders struct {
 	Folder   *string             `json:"account_folder"`
 	Account  []account.Order     `json:"account_orders"`
 	Tasks    *string             `json:"tasks_folder"`
+	// Paid are the accounts paid by use this computer runs with, their secrets included, and PaidSum what it says it has
+	// of them the next time.
+	Paid    []account.Paid `json:"paid_accounts"`
+	PaidSum string         `json:"paid_sum"`
 }
 
 // ChatPoll asks the server what this computer is to do with its conversations, saying which run here and the folders it
 // last heard Settings name for their account and that of its tasks, and waits up to wait for something.
-func (c Client) ChatPoll(ctx context.Context, running []string, folder, tasks *string, wait time.Duration) (ChatOrders, error) {
+func (c Client) ChatPoll(ctx context.Context, running []string, folder, tasks *string, paid string, wait time.Duration) (ChatOrders, error) {
 	if running == nil {
 		running = []string{}
 	}
 	var out ChatOrders
 	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()),
-		"takes": []string{"say", "worktree", "account", "acp", "tasks", "git"}, "account_folder": folder, "tasks_folder": tasks}, &out)
+		"takes": []string{"say", "worktree", "account", "acp", "tasks", "git", "paid"}, "account_folder": folder, "tasks_folder": tasks,
+		"paid_sum": paid}, &out)
 	return out, err
 }
 
@@ -95,10 +100,11 @@ func (c *Chats) Run(ctx context.Context) error {
 	}
 	backoff, failing := time.Second, false
 	var folder, tasks *string
+	paid := ""
 	// The first answer comes at once, for what waits to know the account of the conversations.
 	next := time.Duration(0)
 	for ctx.Err() == nil {
-		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, tasks, next)
+		got, err := c.Client.ChatPoll(ctx, c.Host.Running(), folder, tasks, paid, next)
 		if ctx.Err() != nil {
 			break
 		}
@@ -115,6 +121,17 @@ func (c *Chats) Run(ctx context.Context) error {
 			continue
 		}
 		failing, backoff, next = false, time.Second, wait
+		if got.PaidSum != paid {
+			// The accounts go before the folders that name them.
+			paid = got.PaidSum
+			if err := account.UsePaid(got.Paid); err != nil {
+				c.say(err.Error())
+			}
+			if c.Account != nil {
+				c.Account.UseTasks()
+				c.Account.Wake()
+			}
+		}
 		if folder, tasks = got.Folder, got.Tasks; c.Account != nil {
 			c.Account.Settle(got.Folder)
 			c.Account.SettleTasks(got.Tasks)

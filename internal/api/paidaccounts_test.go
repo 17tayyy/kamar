@@ -1,0 +1,186 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
+)
+
+// withPaid gives kamar a vault and an account with an API key in ~/.claude-api, in a home folder of the test's own.
+func (k *kit) withPaid() {
+	k.t.Helper()
+	k.t.Setenv("HOME", k.t.TempDir())
+	k.t.Cleanup(func() { account.UsePaid(nil) })
+	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(k.t.TempDir(), "vault.key")}
+	if code, body := k.do("POST", "/api/machines/accounts/paid",
+		`{"folder":"~/.claude-api","kind":"api_key","secrets":{"ANTHROPIC_API_KEY":"sk-test-1"}}`); code != http.StatusOK {
+		k.t.Fatalf("adding the API key: %d %s", code, body)
+	}
+}
+
+// pollPaid polls as a kamar worker that runs with accounts paid by use, and gives the folder of its tasks and what it
+// is given of those accounts.
+func (w *worker) pollPaid(sum string) (string, []account.Paid, string) {
+	w.k.t.Helper()
+	code, body := w.do("POST", "/api/worker/chats/poll", `{"running":[],"takes":["account","tasks","paid"],"paid_sum":"`+sum+`"}`)
+	var out struct {
+		Tasks *string        `json:"tasks_folder"`
+		Paid  []account.Paid `json:"paid_accounts"`
+		Sum   string         `json:"paid_sum"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil {
+		w.k.t.Fatalf("poll = %d %s", code, body)
+	}
+	if out.Tasks == nil {
+		return "", out.Paid, out.Sum
+	}
+	return *out.Tasks, out.Paid, out.Sum
+}
+
+// TestTheTasksGoToASubscriptionBeforeAnAPIKey has a computer with a subscription and an API key choose on its own: the
+// subscription takes the tasks while it is there, even at its limit, and the key only once there is none.
+func TestTheTasksGoToASubscriptionBeforeAnAPIKey(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	desk := k.worker("workstation", 1)
+	desk.pollPaid("")
+	key := account.Known{Folder: "~/.claude-api", Identity: account.Identity{SignedIn: true}, Kind: account.APIKey}
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.43, 20*time.Hour)), key)
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+		t.Fatalf("choosing auto: %d %s", code, body)
+	}
+	if tasks, paid, _ := desk.pollPaid(""); tasks != "~/.claude" || len(paid) != 0 {
+		t.Errorf("with room in the subscription the tasks went to %q, and the computer got %d keys", tasks, len(paid))
+	}
+	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.95, 20*time.Hour)), key)
+	if tasks, _, _ := desk.pollPaid(""); tasks != "~/.claude" {
+		t.Errorf("with the subscription at its limit the tasks went to %q, which spends money nobody chose to", tasks)
+	}
+	if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+		t.Errorf("a task started with the subscription at its limit: %s", body)
+	}
+	// A subscription that could not be read is one still.
+	desk.tell("~/.claude", account.Known{Folder: "~/.claude", Problem: "claude did not answer"}, key)
+	if tasks, _, _ := desk.pollPaid(""); tasks == "~/.claude-api" {
+		t.Error("the tasks went to the API key as the subscription could not be read")
+	}
+
+	desk.tell("~/.claude", account.Known{Folder: "~/.claude"}, key)
+	tasks, paid, sum := desk.pollPaid("")
+	if tasks != "~/.claude-api" || len(paid) != 1 || paid[0].Secrets["ANTHROPIC_API_KEY"] != "sk-test-1" || sum == "" {
+		t.Errorf("with no subscription the tasks went to %q, with %d keys", tasks, len(paid))
+	}
+	// The plan the subscription had left holds nothing now.
+	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) || !strings.Contains(body, "sk-test-1") {
+		t.Errorf("the task does not start with the API key: %s", body)
+	}
+}
+
+func TestAnAPIKeyTheUserChoosesReachesOnlyItsComputerAndIsNeverShown(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	desk, lap := k.worker("workstation", 1), k.worker("laptop", 1)
+	desk.pollPaid("")
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"laptop","tasks":"~/.claude-api"}`); code != http.StatusBadRequest || !strings.Contains(body, "update kamar") {
+		t.Errorf("a computer whose kamar takes no key: %d %s", code, body)
+	}
+	lap.pollPaid("")
+	code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude-api"}`)
+	if code != http.StatusOK || !strings.Contains(body, `"next":"~/.claude-api"`) || !strings.Contains(body, `"kind":"api_key"`) {
+		t.Fatalf("choosing the key: %d %s", code, body)
+	}
+	_, machines := k.do("GET", "/api/machines", "")
+	_, settings := k.do("GET", "/api/settings", "")
+	if strings.Contains(body+machines+settings, "sk-test-1") {
+		t.Error("the app was given the key")
+	}
+	if raw, err := os.ReadFile(k.s.Config.Path()); err != nil || strings.Contains(string(raw), "sk-test-1") || !strings.Contains(string(raw), "claude_accounts") {
+		t.Errorf("kamar.yaml: %v\n%s", err, raw)
+	}
+	if tasks, paid, _ := desk.pollPaid(""); tasks != "~/.claude-api" || len(paid) != 1 {
+		t.Errorf("the workstation got %q and %d keys", tasks, len(paid))
+	}
+	if _, paid, _ := lap.pollPaid(""); len(paid) != 0 {
+		t.Errorf("the laptop, which runs with no key, got %d", len(paid))
+	}
+
+	// In use it is not forgotten; a new key takes the place of the one before.
+	if code, _ := k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-api","delete":true}`); code != http.StatusBadRequest {
+		t.Errorf("forgetting the key the tasks run with: %d", code)
+	}
+	k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-api","kind":"api_key","secrets":{"ANTHROPIC_API_KEY":"sk-test-2"}}`)
+	if _, paid, _ := desk.pollPaid(""); len(paid) != 1 || paid[0].Secrets["ANTHROPIC_API_KEY"] != "sk-test-2" {
+		t.Error("the workstation did not get the new key")
+	}
+	k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude"}`)
+	if code, body := k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-api","delete":true}`); code != http.StatusOK {
+		t.Errorf("forgetting the key: %d %s", code, body)
+	}
+	if env, _ := k.s.Vault.Env(paidScope("~/.claude-api")); len(env) != 0 || len(k.s.Config.Get().ClaudeAccounts) != 0 {
+		t.Error("the key was kept")
+	}
+}
+
+func TestAnAccountPaidByUseIsRefusedWhenItCannotWork(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	desk := k.worker("workstation", 1)
+	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", nil))
+	for body, says := range map[string]string{
+		`{"folder":"~/.claude-x","kind":"api_key"}`:                                                                      "API key",
+		`{"folder":"~/.claude-x","kind":"bedrock","region":"us-east-1"}`:                                                 "AWS",
+		`{"folder":"~/.claude-x","kind":"vertex","region":"global"}`:                                                     "project",
+		`{"folder":"~/.claude-x","kind":"api_key","secrets":{"PATH":"/tmp"}}`:                                            "no secret",
+		`{"folder":"~/.claude-work","kind":"api_key","secrets":{"ANTHROPIC_API_KEY":"k"}}`:                               "subscription of work@example.com",
+		`{"folder":"~/.claude-x","kind":"vertex","region":"g","project":"p","secrets":{"GOOGLE_CREDENTIALS_JSON":"no"}}`: "JSON",
+	} {
+		if code, got := k.do("POST", "/api/machines/accounts/paid", body); code != http.StatusBadRequest || !strings.Contains(got, says) {
+			t.Errorf("%s: %d %s", body, code, got)
+		}
+	}
+}
+
+// TestTheTasksWaitWhileClaudeDoesNotReadTheSubscription has a computer say claude -p no longer reads its subscription:
+// its tasks wait with one alert, instead of failing one by one, until it reads it again or the user picks another.
+func TestTheTasksWaitWhileClaudeDoesNotReadTheSubscription(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	desk := k.worker("workstation", 1)
+	desk.pollPaid("")
+	sub := signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour))
+	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread.Unread = true
+	desk.tell("~/.claude", unread)
+	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+	if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+		t.Errorf("a task started that cannot run: %s", body)
+	}
+	desk.tell("~/.claude", unread)
+	alerts, err := k.s.Store.Alerts()
+	if err != nil || len(alerts) != 1 || alerts[0].Kind != store.AlertPlanUnread || alerts[0].Machine != "workstation" || alerts[0].Why != account.PlanUnread {
+		t.Fatalf("alerts = %+v, %v", alerts, err)
+	}
+	desk.tell("~/.claude", sub)
+	if alerts, _ := k.s.Store.Alerts(); len(alerts) != 0 {
+		t.Errorf("it still warns once claude reads the subscription: %+v", alerts)
+	}
+	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
+		t.Errorf("the task still waits: %s", body)
+	}
+}

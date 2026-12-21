@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -140,6 +141,9 @@ type ClaimedTask struct {
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// Paid are the Claude accounts paid by use the computer runs with, for a task that comes before it asked for its
+	// conversations.
+	Paid []account.Paid `json:"paid_accounts,omitempty"`
 	// Verify is how to try a change end to end in the repository.
 	Verify string `json:"verify,omitempty"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
@@ -352,6 +356,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
 			}
 			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
+			if machine, err := s.machineOf(d.ID); err == nil && machine != "" {
+				ct.Paid = s.paidFor(machine)
+			}
 			if s.NotesFor != nil {
 				w := s.NotesFor(r.Context(), t)
 				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo

@@ -14,12 +14,19 @@ import (
 // ErrNoUsage marks a reading of the plan's usage that said nothing of it, as with an API key instead of a plan.
 var ErrNoUsage = errors.New("claude said nothing of the plan's usage")
 
+// ErrNotThePlan is ErrNoUsage when Claude Code answered as it does for who pays by use: claude -p did not read the
+// subscription, as in its bare mode, which takes only an API key. Its runs would fail, or bill an API key.
+var ErrNotThePlan = fmt.Errorf("claude -p does not read the subscription: %w", ErrNoUsage)
+
+// byUse is how /usage starts its answer to who pays by use: what the session cost, with nothing of a plan.
+var byUse = regexp.MustCompile(`(?m)^\s*(Estimated|Total) cost:\s+\$`)
+
 // ReadUsage asks Claude Code where the plan stands, from dir, a folder of no repository, without working on anything:
 // first with its /usage command, which spends nothing; when its answer cannot be read, with the smallest run that
 // reports a rate limit event. The result is that of the run that said the usage, for what it cost.
 func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error) {
 	u, res, err := r.AskUsage(ctx, dir)
-	if !errors.Is(err, ErrNoUsage) {
+	if !errors.Is(err, ErrNoUsage) || errors.Is(err, ErrNotThePlan) {
 		return u, res, err
 	}
 	r.OnEvent = nil
@@ -51,6 +58,9 @@ func (r Runner) AskUsage(ctx context.Context, dir string) (Usage, Result, error)
 	}
 	if res.Usage.Status != "" {
 		return res.Usage, res, nil
+	}
+	if byUse.MatchString(res.Text) {
+		return Usage{}, res, ErrNotThePlan
 	}
 	return Usage{}, res, ErrNoUsage
 }

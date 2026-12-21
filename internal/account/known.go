@@ -20,6 +20,11 @@ type Known struct {
 	Identity
 	Usage   *agent.Usage `json:"usage,omitempty"`
 	Problem string       `json:"problem,omitempty"`
+	// Kind is that of an account paid by use, empty for a subscription, and Spent what it spent on the computer.
+	Kind  string `json:"kind,omitempty"`
+	Spent *Spent `json:"spent,omitempty"`
+	// Unread says claude -p no longer reads this subscription there, so that no task can run with it.
+	Unread bool `json:"unread,omitempty"`
 }
 
 // MostRoom is what kamar's Settings name for the tasks of a computer when they run with whichever of its accounts has

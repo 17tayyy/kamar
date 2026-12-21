@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
@@ -33,10 +34,12 @@ type Runner struct {
 	GitHub  GitHub
 	Secrets func(source string) map[string]string
 	Pause   plan.Limits
-	Every   time.Duration
-	HTTP    *http.Client
-	Say     func(string)
-	Streak  *store.Streak
+	// Usage, when set, is the plan's usage the tasks go by, and when it was read; the store's otherwise.
+	Usage  func() (agent.Usage, time.Time, error)
+	Every  time.Duration
+	HTTP   *http.Client
+	Say    func(string)
+	Streak *store.Streak
 	// Linear, when set, comments body on the issue of Linear issue, for the report on an error the user has kamar
 	// leave on it.
 	Linear func(ctx context.Context, issue, body string) error
@@ -197,7 +200,11 @@ func (r *Runner) Run(ctx context.Context) {
 
 // held says why the plan keeps guards from making tasks now, or "".
 func (r *Runner) held(now time.Time) string {
-	u, _, err := r.Store.Usage()
+	usage := r.Store.Usage
+	if r.Usage != nil {
+		usage = r.Usage
+	}
+	u, _, err := usage()
 	if err != nil {
 		return ""
 	}

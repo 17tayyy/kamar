@@ -2046,6 +2046,8 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		// TasksFolder that of its tasks.
 		AccountFolder *string `json:"account_folder"`
 		TasksFolder   *string `json:"tasks_folder"`
+		// PaidSum is what it last got of the accounts paid by use it runs with.
+		PaidSum string `json:"paid_sum"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -2123,8 +2125,17 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 			}
 			moved = moved || !sameFolder(tasks, in.TasksFolder)
 		}
+		paid, sum := []account.Paid{}, ""
+		if slices.Contains(in.Takes, takesPaid) {
+			if machine, err := s.machineOf(d.ID); err == nil && machine != "" {
+				paid = s.paidFor(machine)
+				sum = paidSum(paid)
+			}
+			moved = moved || sum != in.PaidSum
+		}
 		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
-			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks})
+			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks,
+				"paid_accounts": paid, "paid_sum": sum})
 			return
 		}
 		select {

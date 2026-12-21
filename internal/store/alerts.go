@@ -35,6 +35,8 @@ const (
 	AlertGuard      = "guard"
 	AlertMergeCheck = "merge_check"
 	AlertNoComputer = "no_computer"
+	// AlertPlanUnread is claude -p no longer reading the subscription the tasks of a computer run with.
+	AlertPlanUnread = "plan_unread"
 )
 
 const alertFlag = "alert:"

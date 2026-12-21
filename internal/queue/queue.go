@@ -542,6 +542,9 @@ type Worker struct {
 	// Usage, when set, is the plan's usage the queue holds by, and when it was read: that of the account its tasks go
 	// to. The store's usage of the tasks otherwise.
 	Usage func() (agent.Usage, time.Time, error)
+	// Blocked, when set, says why no task can run with the Claude account of kamar's server until the user sees to it,
+	// empty while one can.
+	Blocked func() string
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	// Restarted, when set, is why kamar stopped before it started again, as when it updated itself: the tasks it left
@@ -574,7 +577,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	paused, polled, tried, next := time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	held, kept := false, false
+	held, kept, blocked := false, false, false
 	// The next reading is only said while the plan holds the queue and this worker will make it.
 	if left, _, err := w.Exec.Store.Flag(plan.NextRead); err == nil && left != "" {
 		_ = w.Exec.Store.SetFlag(plan.NextRead, "")
@@ -617,6 +620,18 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("kamar's server starts its tasks again")
 			kept = false
 		}
+		if why := w.blocked(); why != "" {
+			forget()
+			if !blocked {
+				w.say("no task starts here: %s", why)
+				blocked = true
+			}
+			w.sleep(ctx, w.holdEvery())
+			continue
+		} else if blocked {
+			w.say("the tasks can run here again")
+			blocked = false
+		}
 		if until, why, read := w.hold(); !until.IsZero() {
 			if !until.Equal(paused) {
 				w.say("paused until %s: %s", until.Local().Format("Mon 15:04"), why)
@@ -658,7 +673,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			<-slots
 			continue
 		}
-		if until, _, _ := w.hold(); !until.IsZero() {
+		if until, _, _ := w.hold(); !until.IsZero() || w.blocked() != "" {
 			<-slots
 			continue
 		}
@@ -713,6 +728,13 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 	default:
 		w.say("%s not done: %s", t.ID, r.Why)
 	}
+}
+
+func (w *Worker) blocked() string {
+	if w.Blocked == nil {
+		return ""
+	}
+	return w.Blocked()
 }
 
 // paused says until when the queue waits for the plan, and why; zero while it may take tasks.

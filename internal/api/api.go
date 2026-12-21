@@ -321,6 +321,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/machines/chats/login", s.loginChatAccount)
 	paired("POST /api/machines/accounts", s.setAccounts)
 	paired("POST /api/machines/accounts/login", s.loginAccount)
+	paired("POST /api/machines/accounts/paid", s.setPaidAccount)
 	paired("POST /api/machines/join", s.startJoin)
 	mux.HandleFunc("GET /api/join/{code}", s.joinScript)
 	mux.HandleFunc("GET /api/join/{code}/kamar", s.joinBinary)

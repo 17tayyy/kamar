@@ -20,14 +20,26 @@ func CleanEnv() []string {
 }
 
 // ClaudeEnv is CleanEnv for a Claude Code kamar starts, with CLAUDE_CONFIG_DIR, so that it runs with the configuration
-// and login kamar runs with; gates and setups never get it. When the user can choose the account the agents run with,
-// its variables go here, after what WithoutClaudeAccount takes from a run's environment.
+// and login kamar runs with, and the variables of its account when it is no subscription; gates and setups never get
+// them.
 func ClaudeEnv() []string {
 	env := CleanEnv()
 	if v := os.Getenv("CLAUDE_CONFIG_DIR"); v != "" {
 		env = append(env, "CLAUDE_CONFIG_DIR="+v)
 	}
-	return env
+	return append(env, accountEnv(ownClaudeDir())...)
+}
+
+// ownClaudeDir is the folder of the configuration and login kamar runs with, empty when there is no home folder.
+func ownClaudeDir() string {
+	if v := os.Getenv("CLAUDE_CONFIG_DIR"); v != "" {
+		return filepath.Clean(v)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".claude")
 }
 
 // ClaudeFolder is the folder of the configuration and login a Claude Code started with env runs with, as Fold gives
@@ -66,7 +78,7 @@ func ClaudeEnvIn(dir string) []string {
 	if dir == "" {
 		return ClaudeEnv()
 	}
-	return WithClaudeConfig(CleanEnv(), dir)
+	return append(WithClaudeConfig(CleanEnv(), dir), accountEnv(dir)...)
 }
 
 // WithClaudeConfig is env for a Claude Code that uses the configuration and login in dir. Claude Code's own folder,

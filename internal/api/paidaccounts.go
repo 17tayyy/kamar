@@ -1,0 +1,329 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// takesPaid is what a computer's kamar worker says it takes when it can run with an account paid by use.
+const takesPaid = "paid"
+
+// paidScope is where the vault keeps the secrets of the account paid by use in folder, apart from any repository's.
+func paidScope(folder string) string { return "claude-account:" + folder }
+
+// paidAccounts are the accounts paid by use kamar.yaml names, with their secrets.
+func (s *Server) paidAccounts() []account.Paid {
+	if s.Config == nil {
+		return nil
+	}
+	ps := slices.Clone(s.Config.Get().ClaudeAccounts)
+	for i := range ps {
+		if s.Vault == nil {
+			continue
+		}
+		env, err := s.Vault.Env(paidScope(ps[i].Folder))
+		if err != nil {
+			log.Printf("opening the secrets of the Claude account in %s: %v", ps[i].Folder, err)
+			continue
+		}
+		ps[i].Secrets = env
+	}
+	return ps
+}
+
+// paidNamed is the account paid by use in folder, nil when it is none.
+func (s *Server) paidNamed(folder string) *account.Paid {
+	ps := s.paidAccounts()
+	if i := slices.IndexFunc(ps, func(p account.Paid) bool { return sameDir(p.Folder, folder) }); i >= 0 {
+		return &ps[i]
+	}
+	return nil
+}
+
+// sameDir says a and b are the same folder, as the user writes them.
+func sameDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	x, xerr := account.Dir(a)
+	y, yerr := account.Dir(b)
+	return xerr == nil && yerr == nil && x == y
+}
+
+// paidFor are the accounts paid by use the computer called machine runs its tasks or its conversations with, the only
+// ones whose secrets it gets.
+func (s *Server) paidFor(machine string) []account.Paid {
+	var folders []string
+	if next := s.tasksFolderFor(machine); next != nil {
+		folders = append(folders, *next)
+	}
+	if a, err := s.Store.ChatAccountOf(machine); err == nil && a.Folder != nil {
+		folders = append(folders, *a.Folder)
+	}
+	out := []account.Paid{}
+	if len(folders) == 0 {
+		return out
+	}
+	for _, p := range s.paidAccounts() {
+		if p.Missing() == "" && slices.ContainsFunc(folders, func(f string) bool { return sameDir(f, p.Folder) }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// paidSum is which accounts paid by use a computer was given, for it to say so and get them again once they change.
+func paidSum(ps []account.Paid) string {
+	if len(ps) == 0 {
+		return ""
+	}
+	data, _ := json.Marshal(ps)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// SettlePaid has the Claude Code of kamar's server know the accounts paid by use, as Settings and the vault have them.
+func (s *Server) SettlePaid() error {
+	return account.UsePaid(slices.DeleteFunc(s.paidAccounts(), func(p account.Paid) bool { return p.Missing() != "" }))
+}
+
+// PlanUsage is the plan's usage the tasks of the computer called machine, kamar's server when empty, wait for: none
+// when they go with an account paid by use, whatever the plan of the subscription they had before.
+func (s *Server) PlanUsage(machine string) (agent.Usage, time.Time, error) {
+	if s.paysByUse(machine) {
+		return agent.Usage{}, s.now(), nil
+	}
+	return s.Store.Usage()
+}
+
+// tasksOn is the folder the tasks of machine, kamar's server when empty, run with from their next step.
+func (s *Server) tasksOn(machine string) string {
+	if next := s.tasksFolderFor(machine); next != nil {
+		return *next
+	}
+	a, err := s.Store.MachineAccountsOf(machine)
+	if err != nil {
+		return ""
+	}
+	return a.Accounts.Tasks
+}
+
+func (s *Server) paysByUse(machine string) bool {
+	folder := s.tasksOn(machine)
+	return folder != "" && s.paidNamed(folder) != nil
+}
+
+// PlanUnread says why no task can run on machine, kamar's server when empty, when claude -p no longer reads the
+// subscription they go with there; empty otherwise.
+func (s *Server) PlanUnread(machine string) string {
+	a, err := s.Store.MachineAccountsOf(machine)
+	if err != nil {
+		return ""
+	}
+	folder := s.tasksOn(machine)
+	if slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && k.Unread }) {
+		return account.PlanUnread
+	}
+	return ""
+}
+
+// tellPlanUnread raises the alert that claude -p no longer reads the subscription of machine's tasks, or clears it.
+func (s *Server) tellPlanUnread(machine string) error {
+	key := store.AlertPlanUnread + ":" + machine
+	why := s.PlanUnread(machine)
+	if why == "" {
+		_, err := s.Store.ClearAlert(key)
+		return err
+	}
+	if was, err := s.Store.AlertOf(key); err != nil || was != nil {
+		return err
+	}
+	now := s.now()
+	return s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertPlanUnread, Name: machine, Machine: machine, Fix: "account", Why: why,
+		Times: 1, Since: now, At: now})
+}
+
+// setPaidAccount keeps an account paid by use, an API key, Bedrock or Vertex, with its secrets in the vault, or forgets
+// it. Nothing runs with it until the user chooses it for a computer, or it has no subscription and goes with
+// account.MostRoom.
+func (s *Server) setPaidAccount(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		account.Paid
+		Delete bool `json:"delete"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	in.Folder = strings.TrimSpace(in.Folder)
+	var err error
+	if in.Delete {
+		err = s.forgetPaid(in.Folder)
+	} else {
+		err = s.keepPaid(in.Paid)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.paidChanged()
+	reply(w, http.StatusOK, map[string]any{"folder": in.Folder})
+}
+
+func (s *Server) keepPaid(p account.Paid) error {
+	if s.Config == nil || s.Vault == nil {
+		return errors.New("this kamar keeps no secrets")
+	}
+	p.Region, p.Project, p.Profile = strings.TrimSpace(p.Region), strings.TrimSpace(p.Project), strings.TrimSpace(p.Profile)
+	if err := p.Check(); err != nil {
+		return err
+	}
+	if err := s.subscribedIn(p.Folder); err != nil {
+		return err
+	}
+	given := map[string]string{}
+	for name, value := range p.Secrets {
+		if !slices.Contains(account.SecretNames(p.Kind), name) {
+			return fmt.Errorf("an account of kind %s has no secret %q", p.Kind, name)
+		}
+		if value = strings.TrimSpace(value); value != "" {
+			given[name] = value
+		}
+	}
+	had := s.paidNamed(p.Folder)
+	// Without new secrets, one already kept goes on with its own.
+	p.Secrets = given
+	if had != nil && had.Kind == p.Kind && len(given) == 0 {
+		p.Secrets = had.Secrets
+	}
+	if lacks := p.Missing(); lacks != "" {
+		return fmt.Errorf("the account needs %s", lacks)
+	}
+	if had != nil {
+		p.Folder = had.Folder
+	}
+	scope := paidScope(p.Folder)
+	for _, name := range allSecretNames() {
+		if value := p.Secrets[name]; value != "" {
+			if err := s.Vault.Set(scope, name, value); err != nil {
+				return err
+			}
+		} else if err := s.Vault.Delete(scope, name); err != nil {
+			return err
+		}
+	}
+	p.Secrets = nil
+	return s.Config.Update(func(c *config.Config) error {
+		ps := slices.Clone(c.ClaudeAccounts)
+		if i := slices.IndexFunc(ps, func(q account.Paid) bool { return q.Folder == p.Folder }); i >= 0 {
+			ps[i] = p
+		} else {
+			ps = append(ps, p)
+		}
+		c.ClaudeAccounts = ps
+		return nil
+	})
+}
+
+func allSecretNames() []string {
+	var names []string
+	for _, kind := range account.Kinds {
+		names = append(names, account.SecretNames(kind)...)
+	}
+	return names
+}
+
+// subscribedIn is an error when a computer has a subscription signed in to in folder, which a key there would go over.
+func (s *Server) subscribedIn(folder string) error {
+	machines := []string{""}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		machines = append(machines, m.Name)
+	}
+	for _, m := range machines {
+		a, err := s.Store.MachineAccountsOf(m)
+		if err != nil {
+			return err
+		}
+		for _, k := range a.Accounts.Known {
+			if k.Kind == "" && k.SignedIn && sameDir(k.Folder, folder) {
+				return fmt.Errorf("%s already holds the subscription of %s: give the account another folder", folder, k.Email)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) forgetPaid(folder string) error {
+	p := s.paidNamed(folder)
+	if p == nil {
+		return fmt.Errorf("%s is no account with an API key, Bedrock or Vertex", folder)
+	}
+	if used, err := s.runsWith(p.Folder); err != nil {
+		return err
+	} else if used != "" {
+		return fmt.Errorf("%s runs with it: choose another account there first", used)
+	}
+	for _, name := range allSecretNames() {
+		if err := s.Vault.Delete(paidScope(p.Folder), name); err != nil {
+			return err
+		}
+	}
+	return s.Config.Update(func(c *config.Config) error {
+		c.ClaudeAccounts = slices.DeleteFunc(slices.Clone(c.ClaudeAccounts), func(q account.Paid) bool { return q.Folder == p.Folder })
+		return nil
+	})
+}
+
+// runsWith is a computer whose tasks or conversations Settings have run with the account in folder, empty for none.
+func (s *Server) runsWith(folder string) (string, error) {
+	if f := s.tasksFolderFor(""); f != nil && sameDir(*f, folder) || s.Config.Get().Chat.ClaudeConfig == folder {
+		return "kamar's server", nil
+	}
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return "", err
+	}
+	for _, m := range ms {
+		if f := s.tasksFolderFor(m.Name); f != nil && sameDir(*f, folder) {
+			return m.Name, nil
+		}
+		if a, err := s.Store.ChatAccountOf(m.Name); err == nil && a.Folder != nil && sameDir(*a.Folder, folder) {
+			return m.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// paidChanged has kamar's server and every computer go by the accounts as they are now.
+func (s *Server) paidChanged() {
+	if err := s.SettlePaid(); err != nil {
+		log.Print(err)
+	}
+	if s.Accounts != nil {
+		s.Accounts.SettleTasks(s.tasksFolderFor(""))
+		s.Accounts.Wake()
+	}
+	if ms, err := s.Store.Machines(); err == nil {
+		for _, m := range ms {
+			s.wakeWorker(m.Device)
+		}
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+}

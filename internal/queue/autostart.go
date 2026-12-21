@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
@@ -19,6 +20,8 @@ type Autostart struct {
 	Store    *store.Store
 	Settings func() config.Autostart
 	Pause    plan.Limits
+	// Usage, when set, is the plan's usage the tasks go by, and when it was read; the store's otherwise.
+	Usage func() (agent.Usage, time.Time, error)
 	// Agents is how many tasks kamar's server runs at once.
 	Agents int
 	// Machine, when set, is where a task with no computer of its own runs, as kamar's settings say now; kamar's
@@ -161,7 +164,11 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			free[m]--
 		}
 	}
-	if u, _, err := a.Store.Usage(); err == nil {
+	usage := a.Store.Usage
+	if a.Usage != nil {
+		usage = a.Usage
+	}
+	if u, _, err := usage(); err == nil {
 		look.Held, look.Why = a.Pause.Wait(u, now)
 	}
 	paused, _, _ := a.Store.Paused()
