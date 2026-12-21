@@ -20,9 +20,8 @@ test("the addresses of the web at / open the page that does their work here", ()
 });
 
 test("a page of a task opens in the app with its tab, and a file of its evidence straight from kamar", () => {
-  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-  expect(link("/tasks/1a2b?tab=proofs").href).toBe(base + "/tasks/1a2b?tab=proofs");
+  expect(link("/tasks/1a2b?tab=proofs").href).toBe("/tasks/1a2b?tab=proofs");
   navigate("/tasks/1a2b?tab=proofs");
-  expect(location.pathname + location.search).toBe(base + "/tasks/1a2b?tab=proofs");
+  expect(location.pathname + location.search).toBe("/tasks/1a2b?tab=proofs");
   expect(link("/api/tasks/1a2b/evidence/1/page.png")).toEqual({ href: "/api/tasks/1a2b/evidence/1/page.png" });
 });

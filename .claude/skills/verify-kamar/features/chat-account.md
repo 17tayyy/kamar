@@ -10,13 +10,13 @@ each account's plan is used, by its name. Only the plan of the tasks holds the q
 - `account-connect`: the button asks Claude Code there for Claude's page, takes the code the page gives and connects it.
 - `account-apart`: a conversation and a task of the same computer run with a different `CLAUDE_CONFIG_DIR`.
 - `account-folder`: the folder set by hand in Settings or in `worker.yaml`, and back to `worker.yaml`.
-- `account-usage`: both plans at the foot of `/next/`, and the queue that goes on though the chats' plan is full.
+- `account-usage`: both plans at the foot of `/`, and the queue that goes on though the chats' plan is full.
 
 ## How to get to it (user POV)
 
 - Settings, Computers: "Connect an account for the chats" on a computer's row, or under the server's account.
 - `chat_claude_config` in a computer's `worker.yaml`; `chat.claude_config` in the server's `kamar.yaml`.
-- `/next/`, at the foot of the sidebar; `chat_plans` in `status`.
+- `/`, at the foot of the sidebar; `chat_plans` in `status`.
 
 ## Driving it with verify-kamar
 
@@ -28,7 +28,7 @@ Preconditions:
   `$V worker restart`.
 
 - **Nothing set.** `$V api POST /chats '{"repo":"demo","text":"LIST"}'` and a task on the worker: every new
-  `$RUN/agent/config-<n>` says `.claude-tasks`. `$V browse one goto=/next/ sleep=400 shot=foot` names no account.
+  `$RUN/agent/config-<n>` says `.claude-tasks`. `$V browse one goto=/ sleep=400 shot=foot` names no account.
 - **Connect it.** `$V browse connect goto=/settings/computers click='[data-chat-account=verify-worker] button:has-text("Connect an account")'
   wait='[data-chat-account=verify-worker] a.btn.primary' shot=page fill='[data-chat-account=verify-worker] input::good'
   click='[data-chat-account=verify-worker] button:has-text("Connect")'
@@ -40,7 +40,7 @@ Preconditions:
 - **An open one goes over.** Open a conversation on the worker before connecting the account: within seconds of it,
   `running` in `$V api GET /chats/<id>` is false, and its next message (`$V api POST /chats/<id>/messages '{"text":"LIST"}'`)
   runs with `.claude-chats` and `--resume`. `$RUN/worker/data/chat-accounts` has every folder they ran with.
-- **Both plans.** `$V browse two goto=/next/ wait='[data-plan=Chats]' expect='[data-plan=Tasks]::34 %'
+- **Both plans.** `$V browse two goto=/ wait='[data-plan=Chats]' expect='[data-plan=Tasks]::34 %'
   expect='[data-plan=Chats]::12 %' shot=foot`; `$V api GET /status` has `plan.account` and `chat_plans`.
 - **The chats' plan holds nothing.** `echo 100 > $RUN/worker/home/.claude-chats/double-used`, `$V worker restart`, and
   once `chat_plans` says 100 a task still starts.

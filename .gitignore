@@ -2,9 +2,10 @@
 /dist/
 
 /internal/web/dist/
+/ui/node_modules/
+# What builds of the first web leave in a checkout that pulls past its removal.
 /internal/web/next/
 /web/node_modules/
-/ui/node_modules/
 /app/build/
 /internal/desktop/Kamar.exe
 /internal/desktop/version.txt

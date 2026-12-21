@@ -90,7 +90,7 @@ export function asksUser(p: { items: { kind: string }[] }): boolean {
 }
 
 // waitingFor counts what waits for the user, but for the pull requests, which have a section of their own. The keys
-// are those the Inbox of web/ marks what the user took off with.
+// are those the Inbox marks what the user took off with.
 export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: PullQuestions[]; suggestions?: Suggestion[]; marks?: Marks }): number {
   const { status } = from;
   const has = hasRepo(status.repos);

@@ -567,10 +567,10 @@ func TestThePullRequestLinksThePagesTheTaskPublished(t *testing.T) {
 		if id != "ab12" {
 			return nil
 		}
-		return []PageLink{{Title: "The [plan]", URL: "https://k.example/next/pages/p1"}, {Title: "Chart", URL: "https://k.example/next/pages/p2"}}
+		return []PageLink{{Title: "The [plan]", URL: "https://k.example/pages/p1"}, {Title: "Chart", URL: "https://k.example/pages/p2"}}
 	}}
 	body := f.PullRequest(r, Task{Text: "Draw the plan"}, false).Body
-	line := "The pages it published, in kamar: [The plan](https://k.example/next/pages/p1), [Chart](https://k.example/next/pages/p2)"
+	line := "The pages it published, in kamar: [The plan](https://k.example/pages/p1), [Chart](https://k.example/pages/p2)"
 	if !strings.Contains(body, line) || !kamarFooter(line) {
 		t.Errorf("the body:\n%s", body)
 	}

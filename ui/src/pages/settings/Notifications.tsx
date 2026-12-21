@@ -10,7 +10,7 @@ import { act } from "~/data/act";
 import { api, useData } from "~/data/api";
 import type { NotifySettings, Settings } from "~/data/work";
 import { locale, t, type Key } from "~/i18n";
-import { disable, enable, subscription, support, webSubscription, whileOpen } from "~/notifications";
+import { disable, enable, subscription, support, whileOpen } from "~/notifications";
 import { ago } from "~/work/format";
 import { anchor } from "~/work/options";
 import { keep, NumberOpt, SwitchOpt, TextOpt } from "./fields";
@@ -26,12 +26,9 @@ interface PushState {
 function Here({ ready }: { ready: boolean }) {
   const { data: push, reload } = useData<PushState>("/push");
   const [sub, setSub] = useState<PushSubscription | null>();
-  // atWeb says the device takes them through the web at /, which they open.
-  const [atWeb, setAtWeb] = useState(false);
   const [busy, setBusy] = useState(false);
   const look = async () => {
     setSub(await subscription().catch(() => null));
-    setAtWeb(!!(await webSubscription().catch(() => null)));
   };
   useEffect(() => void look(), []);
 
@@ -85,10 +82,9 @@ function Here({ ready }: { ready: boolean }) {
   } else if ("Notification" in window && Notification.permission === "denied") says = t("notify.blocked");
   else if (can === "install" || can === "insecure" || can === "none") says = t(`notify.${can}`);
   else {
-    if (atWeb) says = t("notify.atWeb");
     end = (
       <Button disabled={busy || !push?.key} onClick={turnOn}>
-        <Bell /> {atWeb ? t("notify.bring") : t("notify.enable")}
+        <Bell /> {t("notify.enable")}
       </Button>
     );
   }

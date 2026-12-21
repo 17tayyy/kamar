@@ -2,6 +2,7 @@ import { PanelLeft, PlugZap, WifiOff } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
+import { PageBoundary } from "./components/PageBoundary";
 import { StartsFailed } from "./components/Starts";
 import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
@@ -82,7 +83,7 @@ function Shell() {
   useEffect(() => {
     if (trayAsked() === "newTask") openNewTask();
   }, []);
-  // A page opened by its address in the web at /, as that of a notification or an old link.
+  // A page opened by an address of kamar's first web, as that of a notification or an old link.
   useEffect(() => {
     if (moved(address) !== address) navigate(address, true);
   }, [address]);
@@ -135,14 +136,18 @@ function Shell() {
         <StartsFailed path={path} />
         <Split
           chat={(id) => (
-            <Suspense>
-              <ChatPage beside chats={sidebar.chats} id={encodeURIComponent(id)} key={id} />
-            </Suspense>
+            <PageBoundary at={id}>
+              <Suspense>
+                <ChatPage beside chats={sidebar.chats} id={encodeURIComponent(id)} key={id} />
+              </Suspense>
+            </PageBoundary>
           )}
           page={
-            <Suspense>
-              <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
-            </Suspense>
+            <PageBoundary at={path}>
+              <Suspense>
+                <Page chats={sidebar.chats} path={path} repos={sidebar.repos} />
+              </Suspense>
+            </PageBoundary>
           }
           path={path}
         />

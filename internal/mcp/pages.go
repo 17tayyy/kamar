@@ -86,7 +86,7 @@ func (s *Server) pageView(p store.Page) pageView {
 }
 
 // PageURL is where the user sees a page in kamar's app.
-func PageURL(address, id string) string { return address + "/next/pages/" + id }
+func PageURL(address, id string) string { return address + "/pages/" + id }
 
 func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var in struct {

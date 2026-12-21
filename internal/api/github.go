@@ -55,11 +55,11 @@ func (f *flows) start(origin, back string) string {
 }
 
 // back is the page of kamar's the latest connection under way started from, for GitHub's last step, which carries no
-// state; the page of the web at / when none says.
+// state; the settings of GitHub when none says.
 func (f *flows) back() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	to, at := "/settings/keys", time.Time{}
+	to, at := "/settings/github", time.Time{}
 	for _, fl := range f.open {
 		if fl.back != "" && fl.started.After(at) && time.Since(fl.started) <= flowLife {
 			to, at = fl.back, fl.started

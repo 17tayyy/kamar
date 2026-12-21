@@ -12,12 +12,11 @@ const policy = readFileSync(new URL("../internal/web/csp.txt", import.meta.url),
   .replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`);
 
 export default defineConfig(({ command }) => ({
-  base: "/next/",
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) } },
   html: command === "serve" ? { cspNonce: nonce } : undefined,
   build: {
-    outDir: "../internal/web/next",
+    outDir: "../internal/web/dist",
     emptyOutDir: true,
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 900,
