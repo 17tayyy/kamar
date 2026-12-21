@@ -14,10 +14,21 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-func TestNamedFilesAreThePathsWithAFolder(t *testing.T) {
-	text := "Change internal/watch/revert.go:12 and `web/src/app.tsx` (see ./docs/a.md). Leave go.mod, internal/api and and/or alone."
-	if got := namedFiles(text); !slices.Equal(got, []string{"internal/watch/revert.go", "web/src/app.tsx", "docs/a.md"}) {
+func TestNamedFilesAreThoseATextNames(t *testing.T) {
+	text := "Change internal/watch/revert.go:12 and `web/src/app.tsx` (see ./docs/a.md). Leave go.mod, internal/api and and/or alone. Since v1.2.3."
+	if got := namedFiles(text); !slices.Equal(got, []string{"internal/watch/revert.go", "web/src/app.tsx", "docs/a.md", "go.mod"}) {
 		t.Errorf("namedFiles = %q", got)
+	}
+}
+
+func TestABareNameIsOnlyTheFileAtTheRoot(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{{"greet.sh", "greet.sh", true}, {"greet.sh", "scripts/greet.sh", false}, {"api/greet.sh", "internal/api/greet.sh", true}, {"api/greet.sh", "myapi/greet.sh", false}} {
+		if sameFile(c.a, c.b) != c.same || sameFile(c.b, c.a) != c.same {
+			t.Errorf("sameFile(%q, %q) is not %v", c.a, c.b, c.same)
+		}
 	}
 }
 

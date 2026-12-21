@@ -171,22 +171,22 @@ func pathsOf(files []github.File) []string {
 	return out
 }
 
-var namedPath = regexp.MustCompile(`[\w.@~+-]*(?:/[\w.@+\[\]()-]+)+`)
+var namedPath = regexp.MustCompile(`[\w.@~+-]*(?:/[\w.@+\[\]()-]+)+|[\w@+-][\w.@+-]*\.[A-Za-z]\w*`)
 
-// namedFiles are the files a text names by a path with a folder. A bare name could be many files, and a folder says
-// little of what changes in it.
+// namedFiles are the files a text names, by their path or by a bare name, which is only that of a file at the root of
+// the repository: elsewhere it could be many. A folder is left out, as it says little of what changes in it.
 func namedFiles(text string) []string {
 	var out []string
 	for _, m := range namedPath.FindAllString(text, -1) {
 		m = strings.TrimLeft(strings.TrimRight(m, ".)("), "./")
-		if ext := path.Ext(m); strings.Contains(m, "/") && len(ext) > 1 {
+		if len(path.Ext(m)) > 1 {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-// sameFile says whether two paths are of one file, when either may leave out the folders it starts with.
+// sameFile says whether two paths are of one file, when either may leave out the first folders of several.
 func sameFile(a, b string) bool {
 	return a == b || strings.Contains(a, "/") && strings.HasSuffix(b, "/"+a) || strings.Contains(b, "/") && strings.HasSuffix(a, "/"+b)
 }
