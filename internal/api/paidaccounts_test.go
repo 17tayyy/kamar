@@ -5,12 +5,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -182,5 +185,23 @@ func TestTheTasksWaitWhileClaudeDoesNotReadTheSubscription(t *testing.T) {
 	}
 	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
 		t.Errorf("the task still waits: %s", body)
+	}
+}
+
+func TestARunOutsideKamarServeGoesWithTheAccountPaidByUseOfKamarYAML(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	home, _ := os.UserHomeDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+	if err := k.s.RunPaid(); err != nil || account.Tasks() != filepath.Join(home, ".claude-work") {
+		t.Errorf("with no claude_config the run goes with %s, %v", account.Tasks(), err)
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.ClaudeConfig = "~/.claude-api"; return nil })
+	if err := k.s.RunPaid(); err != nil || account.Tasks() != filepath.Join(home, ".claude-api") {
+		t.Errorf("the run goes with %s, %v", account.Tasks(), err)
+	}
+	if !slices.Contains(proc.ClaudeEnv(), "ANTHROPIC_API_KEY=sk-test-1") {
+		t.Error("the run has no API key")
 	}
 }

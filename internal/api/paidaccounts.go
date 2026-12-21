@@ -100,6 +100,23 @@ func (s *Server) SettlePaid() error {
 	return account.UsePaid(slices.DeleteFunc(s.paidAccounts(), func(p account.Paid) bool { return p.Missing() != "" }))
 }
 
+// RunPaid has the tasks of this process, as those of kamar run, go with the account claude_config names in kamar.yaml when
+// it is paid by use; with any other they go as Claude Code is signed in here.
+func (s *Server) RunPaid() error {
+	p := s.paidNamed(s.Config.Get().ClaudeConfig)
+	if p == nil {
+		return nil
+	}
+	if err := account.UsePaid([]account.Paid{*p}); err != nil {
+		return err
+	}
+	dir, err := account.Dir(p.Folder)
+	if err == nil {
+		_, err = account.UseForTasks(dir)
+	}
+	return err
+}
+
 // PlanUsage is the plan's usage the tasks of the computer called machine, kamar's server when empty, wait for: none
 // when they go with an account paid by use, whatever the plan of the subscription they had before.
 func (s *Server) PlanUsage(machine string) (agent.Usage, time.Time, error) {

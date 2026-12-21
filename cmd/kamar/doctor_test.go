@@ -135,6 +135,11 @@ auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
 auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
 -p) printf '%s\n' '{"type":"result","subtype":"success","result":"Your plan is fine."}' ;; esac`)
 			}},
+		{"signed out, with an account paid by use", "Claude Code's sign-in", checkWarn, "paid by use", "Settings › Computers",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "claude", `case "$1" in --version) echo "2.1.0 (Claude Code)" ;; *) echo '{"loggedIn": false}'; exit 1 ;; esac`)
+				os.WriteFile(filepath.Join(w.config, "kamar", "kamar.yaml"), []byte("claude_accounts: [{folder: ~/.claude-api, kind: api_key}]\n"), 0o600)
+			}},
 		{"a claude too old to say", "Claude Code's sign-in", checkWarn, "could not tell", "claude update",
 			func(t *testing.T, w *doctorWorld) {
 				w.program(t, "claude", `case "$1" in --version) echo "1.0.0 (Claude Code)" ;; *) echo "unknown command auth" >&2; exit 1 ;; esac`)

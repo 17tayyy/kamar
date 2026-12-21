@@ -480,6 +480,8 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
   setup do.
 - With `auto`, an account paid by use takes the tasks only on a computer with no subscription. With
   one at its limit the tasks wait for it, unless you choose the other account.
+- `kamar run` goes with the account `claude_config` names when it is paid by use, and otherwise with the
+  one Claude Code is signed in to.
 - No plan holds its tasks. Settings, Computers says what kamar's runs cost on it on each computer, in
   dollars, this month and in all, as Claude Code estimates it; the bill is its provider's.
 - On Bedrock and Vertex, set in Settings, Agents models the provider has, by an alias such as `opus`

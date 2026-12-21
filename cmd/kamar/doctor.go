@@ -174,6 +174,11 @@ func (d doctor) claudeSession(ctx context.Context, claude string) checked {
 		return f
 	}
 	if !*status.LoggedIn {
+		if c, err := config.Load(); err == nil && len(c.ClaudeAccounts) > 0 {
+			f.Status, f.Detail = checkWarn, "not signed in: its agents run only with the accounts paid by use of kamar.yaml"
+			f.Fix = "choose one of them in Settings › Computers; or, to use a subscription, run claude and sign in with /login"
+			return f
+		}
 		f.Status, f.Detail = checkFail, "not signed in: its agents cannot run"
 		f.Fix = "run claude and sign in with /login, with the account whose plan kamar's agents use"
 		return f

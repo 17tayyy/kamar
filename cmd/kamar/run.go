@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 func newRunCmd() *cobra.Command {
@@ -53,6 +56,10 @@ func newRunCmd() *cobra.Command {
 			}
 			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
 			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
+			accounts := &api.Server{Store: k.store, Config: cfg, Vault: &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}}
+			if err := accounts.RunPaid(); err != nil {
+				return err
+			}
 			e := k.exec(f)
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
