@@ -204,7 +204,7 @@ The task it was given:
 {{if .Last}}
 You, or another reviewer, already read this change and found:
 {{.Last}}
-The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
+The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, nor one a second reading did not confirm unless you can show what that reading missed, and do not raise new points about code the fix did not touch. Mark a finding of those above that is still not fixed as again.
 {{else}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
@@ -283,6 +283,9 @@ func listFindings(fs []Finding) string {
 		fmt.Fprintf(&b, "- [%s] %s: %s", f.Severity, where, f.Problem)
 		if f.Fix != "" {
 			b.WriteString(" Fix: " + f.Fix)
+		}
+		if f.Unconfirmed != "" {
+			fmt.Fprintf(&b, " (Found as %s; a second reading of the code did not confirm it: %s)", f.Was, f.Unconfirmed)
 		}
 		b.WriteString("\n")
 	}

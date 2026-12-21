@@ -592,6 +592,9 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 					where = fmt.Sprintf("%s:%d", f.File, f.Line)
 				}
 				fmt.Fprintf(out, "    [%s] %s: %s\n", f.Severity, where, f.Problem)
+				if f.Unconfirmed != "" {
+					fmt.Fprintf(out, "      found as %s; a second reading of the code did not confirm it: %s\n", f.Was, f.Unconfirmed)
+				}
 			}
 		}
 	}

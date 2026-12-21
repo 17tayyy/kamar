@@ -461,6 +461,14 @@ func (r Report) approvedRound() int {
 // the reviewer reads each, and what it still finds goes back to the agent while the round before changed something.
 const MinorRounds = 3
 
+// What a round leaves the next one to change in the branch: nothing, what the gates failed on, or what the reviewer
+// found. A round that owes it and changes nothing stops the task for the user, with a decision.
+const (
+	owesNothing = iota
+	owesGates
+	owesReview
+)
+
 // minorsStand tells the agent at the minor findings of an approved change that the trial, the evidence and the maps
 // of the change the reviewer approved stand.
 const minorsStand = "\n\nThe trial of the change the reviewer approved, its evidence and its maps stand: do not try it end to end " +
@@ -476,6 +484,9 @@ func (r Report) Usage() agent.Usage {
 		}
 		if rd.Review != nil && rd.Review.Agent.Usage.Status != "" {
 			u = rd.Review.Agent.Usage
+		}
+		if rd.Review != nil && rd.Review.Confirm != nil && rd.Review.Confirm.Usage.Status != "" {
+			u = rd.Review.Confirm.Usage
 		}
 	}
 	if r.Plan != nil && r.Plan.Agent.Usage.Status != "" && len(r.Rounds) == 0 {
@@ -529,10 +540,10 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 
 // Run works a task in rounds: an agent makes the change in a worktree of kamar's clone, kamar commits what it left
 // uncommitted, the gates judge the branch, and a reviewer reads it. When a gate fails or the reviewer asks for
-// changes, the same agent fixes it in the next round; once the rounds run out, the task needs a person. When the
-// reviewer approves with minor findings, the agent has a round outside the limit to fix them or say why not, which
-// the reviewer reads too: what it still finds goes back again, up to MinorRounds in a run, unless the round at them
-// changed nothing. When the agent asks the user something, the task stops there and waits for the answer, which
+// changes, the same agent fixes it in the next round; once the rounds run out, that round changes nothing or the
+// reviewer finds the same problem again, the task needs a person. When the reviewer approves with minor findings, the
+// agent has a round outside the limit to fix them or say why not, which the reviewer reads too: what it still finds
+// goes back again, up to MinorRounds in a run, unless the round at them changed nothing. When the agent asks the user something, the task stops there and waits for the answer, which
 // goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
@@ -594,6 +605,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// closingRetried says the agent of an error's investigation was sent back once to write anew the decision its report
 	// ends with, which kamar could not read: a second one it cannot read gives way to kamar's own.
 	closingRetried := false
+	// owed is what the last round left for the next one to change in the branch, if anything.
+	owed := owesNothing
 	// Whatever way the task ends once its agent has a session, but waiting for an answer or stopped, it says what it
 	// learned: a task that failed teaches too.
 	defer func() {
@@ -847,6 +860,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, context.Cause(ctx)
 		}
 		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
+		fixing := owed
+		owed = owesNothing
 		var prompt string
 		var perr error
 		switch {
@@ -1059,6 +1074,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			break
 		}
+		if fixing == owesReview && !changed && !t.ReportOnly {
+			// The code is as the reviewer read it: the gates, the trial and the reviewer would say the same again.
+			end(round)
+			r.NeedsHuman, r.Why = true, "the reviewer still finds problems and the last round changed nothing"
+			if f, ok := firstBlocker(reviewed.Findings); ok {
+				r.Why += ": " + f
+			}
+			r.Decision = UnchangedStop(round.Agent.Text, feedback)
+			break
+		}
 		if !t.ReportOnly {
 			round.Gates = f.runGates(ctx, r.Worktree, t)
 		}
@@ -1102,6 +1127,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				round.Verified = "not run: the agent stopped while trying it (" + trial.Subtype + ")"
 			}
 			if moved {
+				changed = true
 				if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 					if cutShort(ctx) {
 						return cutAt(round)
@@ -1129,6 +1155,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if !gates.Passed(round.Gates) {
 			end(round)
 			feedback = gateFeedback(round.Gates)
+			if fixing == owesGates && !changed && n < limit {
+				failed := failedGates(round.Gates)
+				r.NeedsHuman, r.Why = true, "the gates still fail and the last round changed nothing: "+strings.Join(failed, ", ")
+				r.Decision = GatesUnchangedStop(failed, feedback)
+				break
+			}
+			owed = owesGates
 			if round.Minors {
 				// The round at the minor findings does not count, nor does the fix of what it broke.
 				extra++
@@ -1215,6 +1248,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if rerr != nil {
 			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
 		}
+		again, back := repeated(reviewed, review.Findings)
+		if asksForCode(review.Findings) {
+			owed = owesReview
+		}
 		switch {
 		case review.Tampered && t.ReportOnly:
 			r.NeedsHuman, r.Why = true, "the reviewer changed files"
@@ -1233,16 +1270,20 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				r.Why += ": " + f
 			}
 			r.Decision = ReviewerStop(n, reviewFeedback(review))
+		case !review.Approved() && back:
+			what, _ := firstBlocker([]Finding{again})
+			r.NeedsHuman, r.Why = true, "the reviewer finds again a problem the agent had a round to fix: "+what
+			r.Decision = RepeatStop(what, reviewFeedback(review))
 		case !review.Approved() && t.ReportOnly:
 			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head
 			continue
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			continue
-		case len(review.Findings) > 0 && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
+		case slices.ContainsFunc(review.Findings, Finding.open) && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
 			// The minor findings go back to the agent, in a round of their own that does not count, as long as the
 			// reviewer finds some, up to MinorRounds in a run: once a round at them changes nothing, another would not
-			// either. Those the task ends with are still open, and say so on the task and in its pull request.
+			// either. Findings a second reading showed wrong cost no round on their own. Those the task ends with are still open, and say so on the task and in its pull request.
 			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
 			minors, minorsHad = true, true
 			minorsRun++
@@ -1426,11 +1467,22 @@ func worked(rd Round) bool {
 	return rd.Tried || rd.Review != nil || rd.Gates != nil || len(rd.Changes) > 0 || rd.CommittedBy
 }
 
+// judged is the round whose gates and review stand for the change as the task ends: its last one, or the one before when
+// the last changed nothing and the task stopped there for a person.
+func (r Report) judged() Round {
+	l, n := r.Last(), len(r.Rounds)
+	if n > 1 && r.NeedsHuman && !l.Cut && !worked(l) {
+		return r.Rounds[n-2]
+	}
+	return l
+}
+
 // approvedAsIs says the task's last round ended whole and the reviewer approved it, with no finding left for a round
 // of its own: all its rounds had to do is done, and what comes after them, as writing its pull request, is left.
 func (r Report) approvedAsIs() bool {
 	l := r.Last()
-	return r.Done() && !l.Cut && l.Review != nil && strings.TrimSpace(l.Review.Summary) != "" && len(l.Review.Findings) == 0
+	return r.Done() && !l.Cut && l.Review != nil && strings.TrimSpace(l.Review.Summary) != "" &&
+		!slices.ContainsFunc(l.Review.Findings, Finding.open)
 }
 
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in

@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { unconfirmed } from "~/components/work/Findings";
 import { Markdown } from "~/components/work/Markdown";
 import { Tag } from "~/components/work/Status";
 import { Button } from "~/components/ui/button";
@@ -359,7 +360,15 @@ function Note({ message, round }: { message: ThreadMessageLike; round?: Round })
     case "step":
       return (
         <Divider>
-          {note.step === "review" ? t("tc.reviewer", { n: note.round }) : note.step === "notes" ? t("tc.notes") : note.step === "learn" ? t("tc.learn") : note.step}
+          {note.step === "review"
+            ? t("tc.reviewer", { n: note.round })
+            : note.step === "confirm"
+              ? t("tc.confirm", { n: note.round })
+              : note.step === "notes"
+                ? t("tc.notes")
+                : note.step === "learn"
+                  ? t("tc.learn")
+                  : note.step}
         </Divider>
       );
     case "asked":
@@ -439,6 +448,7 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
             <li className="wrap-anywhere" key={i}>
               <Tag color={f.severity === "blocker" ? "red" : f.severity === "major" ? "orange" : undefined}>{t(("severity." + f.severity) as Key)}</Tag> {f.problem}
               {f.file && <span className="font-mono text-muted-foreground text-xs"> · {f.file}</span>}
+              {f.unconfirmed && <div className="text-muted-foreground text-xs">{unconfirmed(f)}</div>}
             </li>
           ))}
         </ul>

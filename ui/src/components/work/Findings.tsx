@@ -20,6 +20,9 @@ function readMarks(key: string): Record<number, Mark> {
   }
 }
 
+// unconfirmed is why a finding that blocked is minor, for one a second reading of the code did not confirm.
+export const unconfirmed = (f: Finding) => t("findings.unconfirmed", { was: t(("severity." + f.was) as never), why: f.unconfirmed! });
+
 const where = (f: Finding) => f.file + (f.line ? ":" + f.line : "");
 
 // Findings are what a task's reviewer found. On its last round the user marks each to fix or as not real, and sends
@@ -66,6 +69,7 @@ export function Findings({ findings, task, round, actionable, running }: { findi
           <div className={cn("flex-1 min-w-0 wrap-anywhere", marks[i] === "skip" && "text-muted-foreground line-through")}>
             <span className="font-mono text-[0.92em] text-muted-foreground">{where(f)}</span> {f.problem}
             {f.fix && <div className="text-muted-foreground mt-0.5 text-xs">{f.fix}</div>}
+            {f.unconfirmed && <div className="text-muted-foreground mt-0.5 text-xs">{unconfirmed(f)}</div>}
           </div>
           {actionable && (
             <div className="flex flex-none gap-0.5 max-md:basis-full max-md:justify-end max-md:opacity-100 opacity-100 justify-end w-full">

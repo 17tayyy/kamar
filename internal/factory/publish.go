@@ -518,7 +518,8 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 			b.WriteString("- " + nested(l) + "\n")
 		}
 	}
-	if v := last.Review; v != nil && v.Invalid == "" {
+	judged := r.judged()
+	if v := judged.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
 		if v.Summary != "" {
 			b.WriteString(nested(v.Summary) + "\n\n")
@@ -533,9 +534,9 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 			b.WriteString(w.noFindings + "\n")
 		}
 	}
-	if len(last.Gates) > 0 {
+	if len(judged.Gates) > 0 {
 		b.WriteString("\n## " + w.checks + "\n\n")
-		for _, g := range last.Gates {
+		for _, g := range judged.Gates {
 			state := w.passed
 			if !g.OK {
 				state = w.failed

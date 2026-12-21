@@ -18,3 +18,13 @@ test("why a task a person stopped with kamar worker ended is said in the apps' l
   expect(await whyIn("es-ES", "kamar worker was stopped on desk")).toBe("se paró kamar worker en desk");
   expect(await whyIn("en-US", "kamar worker was stopped by hand on desk, and its tasks with it")).toBe("kamar worker was stopped by hand on desk, and its tasks with it");
 });
+
+test("why a task stopped with rounds left is said in the apps' language", async () => {
+  expect(await whyIn("es-ES", "the reviewer still finds problems and the last round changed nothing: a.go:3 nil map")).toBe(
+    "el revisor sigue viendo problemas y la última ronda no cambió nada: a.go:3 nil map",
+  );
+  expect(await whyIn("es-ES", "the reviewer finds again a problem the agent had a round to fix")).toBe(
+    "el revisor vuelve a ver un problema que el agente ya tuvo una ronda para arreglar",
+  );
+  expect(await whyIn("en-US", "the gates still fail and the last round changed nothing: lint")).toBe("the checks still fail and the last round changed nothing: lint");
+});

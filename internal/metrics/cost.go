@@ -108,6 +108,7 @@ func costOf(r factory.Report, reasons []string) Cost {
 		add(PartTrial, rd.Trial)
 		if rd.Review != nil {
 			add(PartReviewer, &rd.Review.Agent)
+			add(PartReviewer, rd.Review.Confirm)
 		}
 	}
 	add(PartLearn, r.Describe)

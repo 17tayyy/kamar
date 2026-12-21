@@ -22,6 +22,12 @@ type Finding struct {
 	Fix      string `json:"fix,omitempty"`
 	// Note is the note of the user's brain the task was given that already said this, by name, when the reviewer saw one.
 	Note string `json:"note,omitempty"`
+	// Again says the reviewer had already found it in the review before, and the agent's round did not fix it.
+	Again bool `json:"again,omitempty"`
+	// Unconfirmed is why a second reading of the code did not bear out a finding that blocked, which made it minor, and
+	// Was the severity the reviewer gave it.
+	Unconfirmed string `json:"unconfirmed,omitempty"`
+	Was         string `json:"was,omitempty"`
 }
 
 // Blocks reports whether the finding must be fixed before the change merges.
@@ -71,6 +77,9 @@ type Review struct {
 	Log      string
 	Tampered bool
 	Invalid  string
+	// Confirm is the run that read the code again for each finding that blocked, when one did, and ConfirmLog its log.
+	Confirm    *agent.Result `json:",omitempty"`
+	ConfirmLog string        `json:",omitempty"`
 	// Decisions are the names of the decisions of the user's brain it judged the change against.
 	Decisions []string `json:",omitempty"`
 	// At is when the reviewer gave its verdict.
@@ -89,6 +98,7 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"file":{"type":"string"},"line":{"type":"integer"},` +
 	`"severity":{"type":"string","enum":["blocker","major","minor"]},` +
 	`"problem":{"type":"string"},"fix":{"type":"string"},` +
+	`"again":{"type":"boolean","description":"true when it is one of the findings you were told were already found, still not fixed."},` +
 	`"note":{"type":"string","description":"The name of a note of the user's brain you were given that already said this, if one did."}}}}}}`
 
 var (
@@ -103,8 +113,9 @@ var (
 
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
 // first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
-// changes in the worktree is undone. The round at the minor findings of an approved change is not tried again: approved
-// is how the agent tried the change the reviewer approved, which stands for it.
+// changes in the worktree is undone. What it finds that blocks is confirmed before it counts: see confirm. The round
+// at the minor findings of an approved change is not tried again: approved is how the agent tried the change the
+// reviewer approved, which stands for it.
 func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt string, said []string, round Round, approved string) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
@@ -169,14 +180,9 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 		Trusted: true,
 	}, w)
-	if after, herr := w.Head(ctx); herr == nil {
-		dirty, derr := w.Dirty(ctx)
-		if after != head || dirty || derr != nil {
-			v.Tampered = true
-			if rerr := w.Restore(ctx, head); rerr != nil {
-				return v, rerr
-			}
-		}
+	tampered, rerr := undoChanges(ctx, w, head)
+	if v.Tampered = tampered; rerr != nil {
+		return v, rerr
 	}
 	if err != nil {
 		return v, err
@@ -196,7 +202,11 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		}
 		v.Summary, v.Findings = verdict.Summary, verdict.Findings
 	}
-	return v, nil
+	if v.Tampered || v.Invalid != "" {
+		return v, nil
+	}
+	err = f.confirm(ctx, t, id, w, head, &v, said, round, dirs)
+	return v, err
 }
 
 // evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its

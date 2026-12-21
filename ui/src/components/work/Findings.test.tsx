@@ -19,3 +19,13 @@ test("a finding marked as not real is crossed out, and one to fix is not", async
   expect(crossed()).toEqual([]);
   await act(async () => root.unmount());
 });
+
+test("a finding a second reading did not confirm says what it was and why it is minor", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  document.body.innerHTML = '<div id="root"></div>';
+  const root = createRoot(document.getElementById("root")!);
+  const findings = [{ severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "a nil map" }];
+  await act(async () => root.render(<Findings findings={findings} task="t1" round={1} actionable={false} running={false} />));
+  expect(document.body.textContent).toContain("Found as «Blocker»; a second reading of the code did not confirm it: a.go:3 checks it");
+  await act(async () => root.unmount());
+});

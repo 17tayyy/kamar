@@ -219,14 +219,16 @@ func TestATasksAgentHearsOfANoteOnceInTheTask(t *testing.T) {
 	if first := readState(t, state, "hook-1-1"); !strings.Contains(first, "cobro-redondea") {
 		t.Fatalf("the agent did not hear of the notes the first time:\n%s", first)
 	}
-	// Call 2 is the reviewer's; 3 is the agent's next round, in the same task.
-	for _, name := range []string{"hook-1-2", "hook-3-1", "hook-3-2"} {
+	// Call 2 is the reviewer's and 3 the one that confirms what it found; 4 is the agent's next round, in the same task.
+	for _, name := range []string{"hook-1-2", "hook-4-1", "hook-4-2"} {
 		if got := readState(t, state, name); got != "" {
 			t.Errorf("%s: the agent heard of the notes again:\n%s", name, got)
 		}
 	}
-	if args := readState(t, state, "args-2"); strings.Contains(args, "task-notes") {
-		t.Errorf("the reviewer got the hook of the task's agent:\n%s", args)
+	for _, name := range []string{"args-2", "args-3"} {
+		if args := readState(t, state, name); strings.Contains(args, "task-notes") {
+			t.Errorf("%s: a reviewer got the hook of the task's agent:\n%s", name, args)
+		}
 	}
 }
 

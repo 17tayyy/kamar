@@ -581,13 +581,14 @@ export function taskMessages(
     if (what === "implement") {
       note({ kind: "round", round: n, end: roundEnd(round, !!opts.running && n === latest) });
       if (round?.user_said && n > 1) out.push({ id: "said" + n, role: "user", content: [{ type: "text", text: round.user_said }] });
-    } else note({ kind: "step", round: n, step: what });
+    } else note({ kind: "step", round: n, step: s.name.endsWith("-confirm") ? "confirm" : what });
     const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));
     const events = s.events.filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
     out.push(...toMessages(events, { running: live }));
     if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
-    if (what === "review" && round?.review) note({ kind: "verdict", round: n });
+    // The verdict comes once, after the run that confirms what blocks when the review had one.
+    if (what === "review" && round?.review && steps[i + 1]?.name !== s.name + "-confirm") note({ kind: "verdict", round: n });
   });
   for (const text of opts.told || []) note({ kind: "kamar", round: latest, text });
   for (const [i, p] of (opts.pending || []).entries())

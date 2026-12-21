@@ -14,7 +14,7 @@ import (
 var phases = []string{"setup", "work", "gates", "try", "review"}
 
 // phaseOf says what a running task does now, and on which round, from the newest run in its log folder: plan-*,
-// implement-<round>[-<n>], verify-<round>, review-<round>, and learn and notes after the last review. An implementing
+// implement-<round>[-<n>], verify-<round>, review-<round>[-confirm], and learn and notes after the last review. An implementing
 // run that already has its result means the gates run.
 func phaseOf(data, id string) (phase string, round int) {
 	files, _ := filepath.Glob(filepath.Join(data, "runs", id, "*.jsonl"))

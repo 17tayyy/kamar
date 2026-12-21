@@ -359,6 +359,9 @@ export interface Finding {
   severity: string;
   problem: string;
   fix?: string;
+  // unconfirmed is why a second reading made minor a finding that blocked, and was the severity it had.
+  unconfirmed?: string;
+  was?: string;
 }
 
 export interface EvidenceFile {
