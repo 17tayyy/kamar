@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/plan"
@@ -111,7 +112,9 @@ var tools = []tool{
 		Name:  "status",
 		Title: "What is going on",
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
-			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
+			"that ended in the last day and how, the tasks that no longer agree with their issue, for the user to settle " +
+			"(drifted_from_issue: one still to finish whose issue is closed, or an open issue whose task merged its pull " +
+			"request; kamar changes neither on its own), the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
 			"repository was last read from GitHub. What kamar keeps in the user's brain never waits for them while " +
@@ -719,8 +722,10 @@ type statusView struct {
 	// Guarded are the times the guards went off in the last week, newest first.
 	Guarded []guardNotice `json:"guard_notices,omitempty"`
 	// Alerts are what kamar stopped trying on its own after it failed again and again, until the user sees to it.
-	Alerts    []store.Alert  `json:"alerts,omitempty"`
-	Ended     []taskLine     `json:"ended_last_day"`
+	Alerts []store.Alert `json:"alerts,omitempty"`
+	Ended  []taskLine    `json:"ended_last_day"`
+	// Drifted are the tasks that no longer agree with their issue, as kamar last compared them.
+	Drifted   []driftLine    `json:"drifted_from_issue,omitempty"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
 	Releases  []releaseLine  `json:"latest_releases"`
@@ -737,6 +742,40 @@ type statusView struct {
 	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in,
 	// while review_notes leaves the brain to the user.
 	Librarian []strange.LibrarianRun `json:"librarian_runs,omitempty"`
+}
+
+// driftLine is a task that no longer agrees with its issue, and how: it is still to finish and its issue is closed, or
+// its pull request merged and its issue is open. The user settles it: kamar moves neither.
+type driftLine struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Repo  string `json:"repo"`
+	Task  string `json:"task"`
+	PR    string `json:"pr,omitempty"`
+	intake.Drift
+	Why string `json:"why"`
+}
+
+func (s *Server) drifted(ctx context.Context, takes func(store.Task) bool) ([]driftLine, error) {
+	ds, err := intake.Drifted(s.Store)
+	if err != nil {
+		return nil, err
+	}
+	var out []driftLine
+	for _, d := range ds {
+		t, err := s.Store.Get(d.Task)
+		if err != nil || !takes(t) {
+			continue
+		}
+		l := driftLine{ID: t.ID, State: string(t.State), Repo: s.repoOf(ctx, t.Source), Task: clip(firstLine(t.Text), 120), PR: t.PRURL, Drift: d}
+		if d.What == intake.IssueClosed {
+			l.Why = "its issue " + d.Issue + " is closed (" + d.State + ") and the task is still " + strings.ReplaceAll(l.State, "_", " ")
+		} else {
+			l.Why = "its pull request merged and its issue " + d.Issue + " is still open (" + d.State + ")"
+		}
+		out = append(out, l)
+	}
+	return out, nil
 }
 
 // updateView is a new version of kamar waiting to be installed: since when, what it waits for on kamar's server, by
@@ -984,8 +1023,11 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	takes := func(t store.Task) bool {
+		return s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) && (!a.Followed || s.takes(ctx, fs, t))
+	}
 	for _, t := range tasks {
-		if !s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) || (a.Followed && !s.takes(ctx, fs, t)) {
+		if !takes(t) {
 			continue
 		}
 		switch {
@@ -1008,6 +1050,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 	}
 	slices.Reverse(v.Queued)
+	if v.Drifted, err = s.drifted(ctx, takes); err != nil {
+		return nil, err
+	}
 	if v.Proposals, err = s.waiting(ctx); err != nil {
 		return nil, err
 	}
