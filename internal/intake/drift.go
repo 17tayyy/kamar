@@ -95,21 +95,44 @@ func kept(s *store.Store) ([]Drift, error) {
 	return out, json.Unmarshal([]byte(raw), &out)
 }
 
-// Drifted are the tasks the last check found to disagree with their issue and that may still do, as they are now.
+// Drifted are the tasks the last check found to disagree with their issue, without those that went on since: one that
+// ended or was cancelled, or that another task of its issue followed.
 func Drifted(s *store.Store) ([]Drift, error) {
 	last, err := kept(s)
-	if err != nil || len(last) == 0 {
-		return nil, err
-	}
-	now, err := candidates(s, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(last, func(o Drift) bool {
-		return !slices.ContainsFunc(now, func(c candidate) bool {
-			return c.task.ID == o.Task && c.task.Issue == o.Issue && c.what == o.What
-		})
-	}), nil
+	var out []Drift
+	for _, o := range last {
+		t, err := s.Get(o.Task)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		newest, _, err := s.ForIssue(t.Issue)
+		if err != nil {
+			return nil, err
+		}
+		if t.Issue == o.Issue && mayDrift(t, newest.ID == t.ID, o.What == IssueOpen) {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// mayDrift says whether a task may disagree with its issue: one still to finish, with an issue closed, or one whose
+// pull request merged, with an issue open. Of the tasks of an issue that ended, only its latest may: the issue goes on
+// with that one.
+func mayDrift(t store.Task, latest, merged bool) bool {
+	switch t.State {
+	case store.Backlog, store.Queued, store.Running, store.Waiting:
+		return !merged
+	case store.NeedsHuman, store.NotDone, store.Failed:
+		return latest
+	}
+	return latest && merged
 }
 
 // candidate is a task and how it may disagree with its issue.
@@ -118,10 +141,9 @@ type candidate struct {
 	what string
 }
 
-// candidates are the tasks with an issue that are still to finish, and those whose pull request merged in the last
-// mergedFor. Of the tasks of an issue that ended, only its latest counts: the issue goes on with that one.
+// candidates are the tasks that may disagree with their issue, those whose pull request merged only for mergedFor.
 func candidates(s *store.Store, now time.Time) ([]candidate, error) {
-	tasks, err := s.List(50000)
+	tasks, err := s.TasksWithIssue()
 	if err != nil {
 		return nil, err
 	}
@@ -141,15 +163,14 @@ func candidates(s *store.Store, now time.Time) ([]candidate, error) {
 		if !ok && t.PRURL != "" {
 			merged, ok = byURL[t.PRURL]
 		}
-		going := t.State == store.Backlog || t.State == store.Queued || t.State == store.Running || t.State == store.Waiting
-		switch {
-		case ok:
-			if latest && !going && now.Sub(merged) < mergedFor {
-				out = append(out, candidate{t, IssueOpen})
-			}
-		case going, latest && (t.State == store.NeedsHuman || t.State == store.NotDone || t.State == store.Failed):
-			out = append(out, candidate{t, IssueClosed})
+		if !mayDrift(t, latest, ok) || ok && now.Sub(merged) >= mergedFor {
+			continue
 		}
+		c := candidate{t, IssueClosed}
+		if ok {
+			c.what = IssueOpen
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }

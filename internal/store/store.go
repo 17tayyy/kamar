@@ -727,6 +727,11 @@ func (s *Store) ForIssue(issue string) (Task, bool, error) {
 	return t, err == nil, err
 }
 
+// TasksWithIssue returns every task that comes from an issue, newest first.
+func (s *Store) TasksWithIssue() ([]Task, error) {
+	return s.tasks(`SELECT ` + columns + ` FROM tasks WHERE issue != '' ORDER BY created_at DESC, rowid DESC`)
+}
+
 // List returns the latest tasks, newest first.
 func (s *Store) List(limit int) ([]Task, error) {
 	return s.tasks(`SELECT `+columns+` FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?`, limit)
