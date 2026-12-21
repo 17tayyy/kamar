@@ -42,17 +42,6 @@ export async function subscription(): Promise<PushSubscription | null> {
   return (await reg?.pushManager?.getSubscription()) || null;
 }
 
-// The address the app had while kamar's first web was at /. A device that turned notifications on there still takes
-// them through the service worker it registered under it.
-const oldScope = "/next/";
-
-// oldSubscription is the one this device has from the app's old address.
-export async function oldSubscription(): Promise<PushSubscription | null> {
-  if (!("serviceWorker" in navigator)) return null;
-  const reg = await navigator.serviceWorker.getRegistration(oldScope);
-  return (reg && new URL(reg.scope).pathname === oldScope && (await reg.pushManager?.getSubscription())) || null;
-}
-
 const openKey = "kamar.notify.open";
 let pushing = false;
 
@@ -83,7 +72,7 @@ async function forget(sub: PushSubscription) {
 }
 
 // enable turns notifications on for this device: through its push service when it has one, or else while kamar is open.
-// It says which. They come here alone, not also through the app's old address.
+// It says which.
 export async function enable(key: string): Promise<"push" | "open"> {
   if ((await Notification.requestPermission()) !== "granted") throw new Error(t("notify.denied"));
   const reg = support() === "push" ? await worker() : undefined;
@@ -100,8 +89,6 @@ export async function enable(key: string): Promise<"push" | "open"> {
       await api("/push/subscribe", { endpoint, keys, lang: locale });
       pushing = true;
       store(openKey, "");
-      const old = await oldSubscription().catch(() => null);
-      if (old && old.endpoint !== endpoint) await forget(old);
       return "push";
     } catch (e) {
       // The browser has no push service it can reach.
@@ -110,6 +97,27 @@ export async function enable(key: string): Promise<"push" | "open"> {
   }
   store(openKey, "1");
   return "open";
+}
+
+// The address the app had while kamar's first web was at /. The service worker a device registered there stays behind:
+// its script answers with a redirect now, which a browser does not update a service worker from, so it would never learn
+// to bring an open window to the front.
+const oldScope = "/next/";
+
+// leaveOldAddress unregisters the service worker of the app's old address on this device and, when notifications came
+// through it, has them come here instead, without asking again: the permission is the site's.
+async function leaveOldAddress() {
+  if (!("serviceWorker" in navigator) || !navigator.serviceWorker) return;
+  for (const reg of await navigator.serviceWorker.getRegistrations()) {
+    if (new URL(reg.scope).pathname !== oldScope) continue;
+    const old = await reg.pushManager?.getSubscription().catch(() => null);
+    if (old && "Notification" in window && Notification.permission === "granted") {
+      const key = (await api<{ key?: string }>("/push").catch(() => undefined))?.key;
+      if (key) await enable(key).catch(() => {});
+    }
+    if (old) await forget(old);
+    await reg.unregister().catch(() => false);
+  }
 }
 
 // disable turns notifications off for this device.
@@ -122,7 +130,8 @@ export async function disable() {
 
 const looking = () => document.visibilityState === "visible" && document.hasFocus();
 
-// startNotices tells kamar whether the user is looking at it here, so that the other devices keep quiet then.
+// startNotices tells kamar whether the user is looking at it here, so that the other devices keep quiet then. It also
+// takes this device off the app's old address.
 export function startNotices() {
   let last: boolean | undefined;
   const tell = (visible: boolean) =>
@@ -148,7 +157,9 @@ export function startNotices() {
   window.addEventListener("pagehide", leave);
   const again = window.setInterval(() => looking() && tell(true), 20_000);
   say();
-  subscription()
+  leaveOldAddress()
+    .catch(() => {})
+    .then(subscription)
     .then((s) => (pushing = !!s))
     .catch(() => {});
   return () => {
