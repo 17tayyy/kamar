@@ -284,7 +284,7 @@ export function Composer({
                   type="file"
                 />
                 <div className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2" data-chat-composer-actions="right">
-                  <div className="relative flex min-w-0 flex-1 items-center justify-start gap-0.5" data-chat-composer-controls="footer">
+                  <div className="relative flex min-w-0 flex-1 items-center justify-end gap-0.5" data-chat-composer-controls="footer">
                     {tools}
                   </div>
                   <div className="flex shrink-0 items-center justify-end gap-2">

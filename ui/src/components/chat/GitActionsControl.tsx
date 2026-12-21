@@ -17,7 +17,7 @@ export interface GitView {
   head?: string;
   base: string;
   commits: { sha: string; subject: string }[];
-  uncommitted: { files: { path: string; additions: number; deletions: number }[]; additions: number; deletions: number; more: number };
+  uncommitted: { files: { path: string; additions: number; deletions: number }[]; additions: number; deletions: number; more?: number };
   pushed: boolean;
   up_to_date: boolean;
   folder?: string;
@@ -33,7 +33,7 @@ type QuickAction = { kind: "commit" | "push" | "pr" | "merge" | "view" | "hint";
 // quickActionOf is the one thing to do next with the worktree, as T3 Code's resolveQuickAction picks it.
 export function quickActionOf(g: GitView): QuickAction | null {
   if (g.unread) return { kind: "hint", label: t("git.commit"), disabled: t("git.unread", { why: g.unread }) };
-  const changes = g.uncommitted.files.length + g.uncommitted.more > 0;
+  const changes = g.uncommitted.files.length + (g.uncommitted.more || 0) > 0;
   const pr = g.pr;
   if (changes) return { kind: "commit", label: t("git.commit"), disabled: g.in_turn ? t("git.inTurn") : undefined };
   if (pr?.merged) return { kind: "view", label: t("git.merged") };
@@ -115,7 +115,7 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
     else if (kind === "pr" || kind === "push") run("pr", t("git.pushing"));
     else if (kind === "view" && pr) window.open(pr.url, "_blank", "noopener");
   };
-  const changes = git.uncommitted.files.length + git.uncommitted.more > 0;
+  const changes = git.uncommitted.files.length + (git.uncommitted.more || 0) > 0;
   const refusal = mergeRefusal(git);
   const onServer = !chat.machine;
   return (
@@ -267,7 +267,7 @@ function CommitDialog({ git, onClose, onCommit }: { git: GitView; onClose: () =>
                 <span className="shrink-0 text-destructive-foreground tabular-nums">-{f.deletions}</span>
               </li>
             ))}
-            {git.uncommitted.more > 0 && <li className="text-muted-foreground text-xs">{t("chat.moreFiles", { n: git.uncommitted.more })}</li>}
+            {(git.uncommitted.more || 0) > 0 && <li className="text-muted-foreground text-xs">{t("chat.moreFiles", { n: git.uncommitted.more || 0 })}</li>}
           </ul>
         </div>
         <label className="space-y-1">

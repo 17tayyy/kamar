@@ -16,7 +16,8 @@ const pr = { repo: "acme/api", number: 7, url: "https://github.com/acme/api/pull
 
 test("the quick action is the next thing to do with the worktree, from committing to merging", () => {
   expect(quickActionOf(clean)).toBeNull();
-  const changed = { ...clean, uncommitted: { files: [{ path: "greet.sh", additions: 2, deletions: 1 }], additions: 2, deletions: 1, more: 0 } };
+  // kamar leaves out how many more files there are when there are none.
+  const changed = { ...clean, uncommitted: { files: [{ path: "greet.sh", additions: 2, deletions: 1 }], additions: 2, deletions: 1 } };
   expect(quickActionOf(changed)).toMatchObject({ kind: "commit", disabled: undefined });
   expect(quickActionOf({ ...changed, in_turn: true })?.disabled).toBe("Claude is working: commit once its turn ends");
   const committed = { ...clean, commits: [{ sha: "abc1234", subject: "Greet by name" }] };

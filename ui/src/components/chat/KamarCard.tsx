@@ -106,15 +106,15 @@ function TaskCard({ id }: { id: string }) {
   if (!task) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id })}</p> : <div className={box} data-card="task" aria-busy="true" />;
   return (
     <div className={box} data-card="task" data-state={task.state}>
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <StatusIcon state={task.state} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <p className="line-clamp-2 font-medium">{task.task}</p>
           <p className="text-muted-foreground text-xs">
             {stateName(task.state)} · {task.repo} · {task.id}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ms-auto flex shrink-0 items-center gap-1">
           <Follow id={task.id} />
           {ended.has(task.state) && !asks(task) && <AskChanges onClick={() => setChanging(!changing)} open={changing} state={task.state} />}
           {running.has(task.state) && (
@@ -139,9 +139,9 @@ function PullCard({ pull }: { pull: string }) {
   if (!p) return error ? <p className="text-muted-foreground text-xs">{t("card.gone", { id: pull })}</p> : <div className={box} data-card="pull" aria-busy="true" />;
   return (
     <div className={box} data-card="pull" data-state={p.state}>
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <PullIcon state={p.state} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <p className="line-clamp-2 font-medium">{p.title}</p>
           <p className="text-muted-foreground text-xs">
             {p.pull} · +{p.additions} −{p.deletions}
