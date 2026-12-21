@@ -41,7 +41,6 @@ export function Factory({ s }: { s: Settings }) {
           </Opt>
         </Box>
         <AgentRuns s={s} />
-        <TaskHarness s={s} />
       </Section>
       <Section desc={t("settings.onItsOwnDesc")} title={t("settings.onItsOwn")}>
         <Box>
@@ -101,7 +100,7 @@ const efforts = ["low", "medium", "high", "xhigh", "max"];
 function AgentRuns({ s }: { s: Settings }) {
   const put = (name: string, next: Partial<AgentRun>) => keep({ agents: { ...s.agents, [name]: { ...s.agents[name], ...next } } });
   return (
-    <Advanced n={agentNames.length * 2}>
+    <Advanced n={agentNames.length * 2 + 3}>
       {agentNames.map((name) => {
         const run = s.agents?.[name] || { model: "", effort: "" };
         return (
@@ -113,6 +112,7 @@ function AgentRuns({ s }: { s: Settings }) {
           </Fragment>
         );
       })}
+      <TaskHarness s={s} />
     </Advanced>
   );
 }
@@ -127,11 +127,11 @@ function TaskHarness({ s }: { s: Settings }) {
       .map((x) => x.trim())
       .filter(Boolean);
   return (
-    <Advanced n={3}>
+    <>
       <SwitchOpt k="agents.harness.user_settings" on={h.user_settings !== false} set={(user_settings) => put({ user_settings })} />
       <TextOpt k="agents.harness.user_mcp" mono now={(h.user_mcp || []).join(", ")} set={(v) => put({ user_mcp: list(v) })} />
-      <TextOpt k="agents.harness.denied" mono now={(h.denied || []).join(", ")} set={(v) => put({ denied: list(v) })} />
-    </Advanced>
+      <TextOpt k="agents.harness.denied" mono now={(h.denied || []).join(", ")} placeholder="Bash(git push *)" set={(v) => put({ denied: list(v) })} />
+    </>
   );
 }
 
