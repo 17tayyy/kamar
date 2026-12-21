@@ -296,3 +296,35 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","sessi
 		t.Errorf("the log lacks what the user said:\n%s", log.String())
 	}
 }
+
+func TestTheUsersSkillsAndPluginsStayReadableWithTheDefaultTools(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	config := filepath.Join(home, ".claude")
+	for _, d := range []string{"skills/notes", "plugins/cache/kit", "plugins/data", "projects"} {
+		if err := os.MkdirAll(filepath.Join(config, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work := t.TempDir()
+	s := Spec{Dir: work, Prompt: "go", Tools: []string{DefaultTools}, Allowed: []string{"Read"}, Trusted: true, UserSettings: true}
+	s.readOnly = ClaudeReadable(config, work)
+	skills, plugins := filepath.Join(config, "skills"), filepath.Join(config, "plugins", "cache")
+	for _, f := range []string{skills, plugins} {
+		if rule := "Read(/" + filepath.ToSlash(f) + "/**)"; !slices.Contains(s.allowed(), rule) {
+			t.Errorf("%s is not allowed: %v", rule, s.allowed())
+		}
+	}
+	for _, r := range s.readDenied() {
+		denied := strings.TrimSuffix(strings.TrimPrefix(r, "Read(/"), "/**)")
+		for _, f := range []string{skills, filepath.Join(skills, "notes"), plugins} {
+			if f = filepath.ToSlash(f); f == denied || strings.HasPrefix(f, denied+"/") {
+				t.Errorf("the rule %s denies reading %s", r, f)
+			}
+		}
+	}
+	// The plugins' data, where they keep their state, stays denied.
+	if !slices.Contains(s.readDenied(), "Read(/"+filepath.ToSlash(filepath.Join(config, "plugins", "data"))+"/**)") {
+		t.Errorf("the plugins' data is readable: %v", s.readDenied())
+	}
+}
