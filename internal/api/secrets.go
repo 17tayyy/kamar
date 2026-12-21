@@ -139,7 +139,7 @@ func (s *Server) GiveTaskSecret(id, name, value string) (store.Task, int, error)
 	if err := s.Vault.Set(t.Source, name, strings.TrimSpace(value)); err != nil {
 		return t, http.StatusBadRequest, err
 	}
-	note := "Kamar: the user stored the secret " + name + ". It is in your environment as $" + name + ": use it through the variable and never print it. Go on with the task."
+	note := store.SecretStored + name + ". It is in your environment as $" + name + ": use it through the variable and never print it. Go on with the task."
 	if err := s.Store.Answer(t.ID, note); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return t, http.StatusConflict, err
 	}

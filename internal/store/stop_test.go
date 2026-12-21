@@ -114,7 +114,10 @@ func TestKamarKeepsWhyItStoppedATaskOnItsOwn(t *testing.T) {
 		t.Errorf("a task that ended short on its own before it stopped keeps %+v", got)
 	}
 
+	// Stopped twice before its agent started: kamar has it start anew only once.
 	worker := run("worker", "desk")
+	s.Finish(worker.ID, Cancelled, nil, "kamar worker was stopped on desk")
+	s.ClaimFor("desk", "dev-desk")
 	s.Finish(worker.ID, Cancelled, nil, "kamar worker was stopped on desk")
 	if got := stopOf(t, s, worker.ID); got.By != StopByKamar || got.Name != PartWorker || got.Machine != "desk" || got.Reason != "kamar worker was stopped on desk" {
 		t.Errorf("a task whose kamar worker was stopped keeps %+v", got)
