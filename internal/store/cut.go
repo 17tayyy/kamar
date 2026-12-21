@@ -231,10 +231,12 @@ func (s *Store) StillRuns(id, worker string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	// Its time at work goes on from when the cut counted it. One the user left to any computer runs on where it is.
-	res, err := tx.Exec(`UPDATE tasks SET state = ?, started_at = ?, lease = ?, `+keepsWorktree+`
+	// The time at work the cut counted, up to at, is counted again as the run ends, from the same start. One the user left
+	// to any computer runs on where it is.
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, lease = ?,
+		worked = max(0, worked - max(0, CAST(round((julianday(?) - julianday(started_at)) * 86400) AS INTEGER))), `+keepsWorktree+`
 		WHERE id = ? AND state = ? AND worker = ? AND worker != '' AND lease != '' AND report = '' AND reply = '' AND machine IN (ran_on, ?)`,
-		Running, at, stamp(time.Now()), id, Queued, worker, AnyMachine)
+		Running, stamp(time.Now()), at, id, Queued, worker, AnyMachine)
 	if n, err := rows(res, err); err != nil || n == 0 {
 		return false, err
 	}

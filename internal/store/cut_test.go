@@ -259,7 +259,8 @@ func TestARunThatWentOnWhileItsComputerWasQuietRunsOn(t *testing.T) {
 
 	task := quiet("one")
 	// Its run took a minute until the laptop went quiet.
-	_, err := s.db.Exec(`UPDATE tasks SET started_at = ? WHERE id = ?`, stamp(time.Now().Add(-time.Minute)), task.ID)
+	began := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	_, err := s.db.Exec(`UPDATE tasks SET started_at = ? WHERE id = ?`, stamp(began), task.ID)
 	must(t, err)
 	lapse(task.ID)
 	if renewed(d["desk"], task.ID) {
@@ -277,8 +278,8 @@ func TestARunThatWentOnWhileItsComputerWasQuietRunsOn(t *testing.T) {
 		t.Error("the laptop, quiet twice, is told to stop the run that went on")
 	}
 	must(t, s.Finish(task.ID, Done, json.RawMessage(`{"Machine":"laptop","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), ""))
-	if got, _ = s.Get(task.ID); got.State != Done || got.Worked < time.Minute || got.Worked > 90*time.Second {
-		t.Errorf("it ended %s after %s at work", got.State, got.Worked)
+	if got, _ = s.Get(task.ID); got.State != Done || !got.Started.Equal(began) || got.Worked < time.Minute || got.Worked > 90*time.Second {
+		t.Errorf("it ended %s after %s at work, started at %s, not %s", got.State, got.Worked, got.Started, began)
 	}
 
 	// The user left it to any computer while it ran: it runs on where it is, and its next round may run elsewhere.
