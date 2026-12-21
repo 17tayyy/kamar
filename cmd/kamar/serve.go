@@ -248,7 +248,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				say(fmt.Sprintf("kamar cannot send notifications: %v", err))
 			}
-			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(), Sources: sources(cfg, k.data),
+			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(release), Sources: sources(cfg, k.data),
 				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
 				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide, Pause: w.Pause,
 					Update: up.Status, Started: time.Now(), GitHub: github.Connected,
