@@ -82,7 +82,7 @@ function Follow({ id }: { id: string }) {
   return (
     <Button aria-pressed={following} data-action="follow" onClick={flip} size="xs" title={t(following ? "card.followingWhy" : "card.followWhy")} variant="ghost-muted">
       {following ? <Bell /> : <BellOff />}
-      {t(following ? "card.following" : "card.follow")}
+      <span className="max-sm:sr-only">{t(following ? "card.following" : "card.follow")}</span>
     </Button>
   );
 }

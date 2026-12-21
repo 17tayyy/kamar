@@ -67,7 +67,11 @@ Preconditions:
   markdown three words every quarter of a second, about fifteen seconds. A running task: `echo 900 >
   $RUN/plan-frees-in` and `$V cli add -- kamar add --repo $RUN/src/demo --task "Greet in French [plan-limit]"` (the
   `--repo` has to be the local path). The webm of a journey that sends it and waits shows the text arriving a few
-  words at a time; `[data-streaming]` is on the message while it does.
+  words at a time; `[data-streaming]` is on the message while it does. It also names the conversation "Greet whoever
+  is named", as Claude Code titles one, which is the message the header's Commit proposes.
+- **Commit and pull request.** In a conversation with its own worktree and changes, `click='[data-quick=commit]'`
+  opens the commit dialog, `click='[data-action=commit]'` commits as kamar's `--author` and the thread says
+  "Committed …"; then `[data-quick=pr]` pushes and opens a draft, which stops at the GitHub boundary (no token).
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings/appearance
   click='role=button[name="Dark"]' wait='html[data-theme=dark]'`.
 - **Scheduled tasks and guards.** `goto=/next/schedules?open=new fill='#sched-name::Review'

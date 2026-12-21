@@ -256,6 +256,7 @@ for k in range(0, len(thought), 24):
     delta({"type": "thinking_delta", "thinking": thought[k:k + 24]})
     time.sleep(0.1)
 said({"type": "thinking", "thinking": thought})
+out({"type": "system", "subtype": "session_title", "title": "Greet whoever is named"})
 call("t-read-1", "Read", {"file_path": "greet.sh"}, run("cat greet.sh"))
 call("t-read-2", "Read", {"file_path": "test.sh"}, run("cat test.sh"))
 call("t-grep", "Grep", {"pattern": "hello", "path": "."}, run("grep -rn hello --exclude-dir=.git . | head -5"))
