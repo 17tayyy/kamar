@@ -1537,7 +1537,7 @@ function ScheduledQuick({ task, onClose }: { task: TaskLine; onClose: () => void
 
 // Conditions are what a pull request of one of kamar's tasks must meet to merge by itself, in the order kamar checks
 // them.
-const conditions = ["task", "review", "gates", "proofs", "head", "checks", "protected", "size", "brief"];
+const conditions = ["task", "review", "gates", "proofs", "head", "checks", "tests", "protected", "size", "brief"];
 
 // missed is how far a pull request is from merging by itself: the codes it misses.
 function missed(v: AutoMerge | undefined, code: string): AutoMerge["missing"][number] | undefined {
