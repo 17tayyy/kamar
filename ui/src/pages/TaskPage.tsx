@@ -48,7 +48,7 @@ import { TaskChanges } from "~/components/work/Changes";
 import { Chip, type Tone } from "~/components/work/Chip";
 import { DoneWhen } from "~/components/work/DoneWhen";
 import { Evidence } from "~/components/work/Evidence";
-import { Findings } from "~/components/work/Findings";
+import { Findings, stillOpen, verdictText } from "~/components/work/Findings";
 import { GoOn, Reply } from "~/components/work/GoOn";
 import { LearnedNotes } from "~/components/work/Learned";
 import { anyMachine, MachinePicker, PlaceIcon, placeName, useHome } from "~/components/work/MachinePicker";
@@ -336,7 +336,8 @@ function Fill({ children }: { children: ReactNode }) {
 }
 
 // Open are the findings of the review that stands, the last round's or, when that round changed nothing, the one's before
-// it, that the user can still send back to the agent: to fix, or as not real.
+// it, that the user can still send back to the agent: to fix, or as not real. Those a second reading did not confirm are
+// not open: nobody has to fix them, and the reviewer's tab shows them with why.
 interface Open {
   round: Round;
   findings: Finding[];
@@ -345,8 +346,9 @@ interface Open {
 function openFindings(task: TaskView): Open | undefined {
   const rounds = task.rounds || [];
   const r = task.judged_round ? rounds.find((x) => x.number === task.judged_round) : rounds[rounds.length - 1];
-  if (!r?.review?.findings?.length || !(task.can_go_on || task.state === "running")) return undefined;
-  return { round: r, findings: r.review.findings };
+  const findings = stillOpen(r?.review?.findings);
+  if (!r || !findings.length || !(task.can_go_on || task.state === "running")) return undefined;
+  return { round: r, findings };
 }
 
 // Meta is the line under a task's title: its repository, its branch, the computer that runs it, its pull request, and
@@ -606,7 +608,7 @@ function Summary({
           <div>
             <div className="flex items-baseline gap-2 text-muted-foreground text-xs font-medium">{tn("task.fact.findingsN", open.findings.length)}</div>
             <div className="mt-2">
-              <Findings findings={open.findings} task={task.id} round={open.round.number} actionable running={task.state === "running"} />
+              <Findings findings={open.round.review!.findings!} task={task.id} round={open.round.number} actionable running={task.state === "running"} onlyOpen />
             </div>
           </div>
         )}
@@ -693,13 +695,6 @@ function Written({ task }: { task: TaskView }) {
       )}
     </section>
   );
-}
-
-// verdictText is what the reviewer made of the task's change, or of its report when it ends with one.
-function verdictText(task: TaskView, approved: boolean, minors: number): string {
-  if (!approved) return t("activity.changesAsked");
-  if (task.report_only) return minors ? tn("review.reportMinors", minors) : t("review.reportClean");
-  return minors ? tn("review.minors", minors) : t("review.clean");
 }
 
 // Resume is how to go on with the task's session in Claude Code, and where.
@@ -868,7 +863,6 @@ const riskTone: Record<string, string> = { high: "text-destructive-foreground", 
 function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; risks?: Risk[]; first: boolean }) {
   const r = round.review!;
   const rounds = task.rounds || [];
-  const minors = r.findings?.length || 0;
   const sorted = [...(risks || [])].sort((a, b) => (level[a.level] ?? 3) - (level[b.level] ?? 3)).slice(0, 3);
   return (
     <section className={cn("mt-5" + (first ? "" : " mt-5 pt-5 border-t"))}>
@@ -876,7 +870,7 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
         <Tile icon={ShieldCheck} tone={r.approved ? "green" : "orange"} size={26} />
         <div className="flex-1 min-w-0">
           <div className="pt-[3px] text-muted-foreground [&_b]:text-foreground [&_b]:font-medium">
-            <b>{t("review.reviewer")}</b> {verdictText(task, r.approved, minors)}
+            <b>{t("review.reviewer")}</b> {verdictText(r, task.report_only)}
             {rounds.length > 1 && <span className="text-muted-foreground"> · {t("review.round", { n: round.number })}</span>}
             {r.at && <span className="text-muted-foreground tabular-nums"> · {at(r.at)}</span>}
           </div>

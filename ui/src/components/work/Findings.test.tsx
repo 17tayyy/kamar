@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
-import { Findings } from "./Findings";
+import { Findings, verdictText } from "./Findings";
 
 test("a finding marked as not real is crossed out, and one to fix is not", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -28,4 +28,15 @@ test("a finding a second reading did not confirm says what it was and why it is 
   await act(async () => root.render(<Findings findings={findings} task="t1" round={1} actionable={false} running={false} />));
   expect(document.body.textContent).toContain("Found as «Blocker»; a second reading of the code did not confirm it: a.go:3 checks it");
   await act(async () => root.unmount());
+});
+
+test("what the reviewer made of a change counts apart the findings a second reading did not confirm", () => {
+  const minor = { severity: "minor", file: "a.go", problem: "a typo" };
+  const dropped = { ...minor, was: "blocker", unconfirmed: "a.go:3 checks it" };
+  const says = (approved: boolean, findings: object[], report = false) => verdictText({ approved, summary: "", findings: findings as never }, report);
+  expect(says(true, [])).toBe("approved the change with no findings");
+  expect(says(true, [minor])).toBe("approved the change with 1 minor finding");
+  expect(says(true, [dropped])).toBe("approved the change with no open findings · 1 not confirmed");
+  expect(says(true, [dropped, minor, dropped], true)).toBe("approved the report with 1 minor finding · 2 not confirmed");
+  expect(says(false, [{ ...minor, severity: "major" }, dropped])).toBe("asked for changes · 1 not confirmed");
 });

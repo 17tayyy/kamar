@@ -42,6 +42,7 @@ import { alertSays, guardNoticeText, tryAgain } from "~/work/notices";
 import { librarianWords } from "~/work/notices";
 import { brainPath } from "~/work/notes";
 import { DoneWhen } from "~/components/work/DoneWhen";
+import { verdictText } from "~/components/work/Findings";
 import { Reply } from "~/components/work/GoOn";
 import { Kbd } from "~/components/work/Kbd";
 import { Markdown } from "~/components/work/Markdown";
@@ -1883,7 +1884,6 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
   const reviewed = [...rounds].reverse().find((r) => r.review);
   const proved = [...rounds].reverse().find((r) => r.proofs?.length);
   const review = reviewed?.review;
-  const minors = review?.findings?.length || 0;
   return (
     <>
       <QuickHead
@@ -1947,7 +1947,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
                 <Tile icon={ShieldCheck} tone={review.approved ? "green" : "orange"} size={24} />
                 <div className="flex-1 min-w-0">
                   <div className="pt-[3px] text-muted-foreground [&_b]:text-foreground [&_b]:font-medium">
-                    <b>{t("review.reviewer")}</b> {review.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+                    <b>{t("review.reviewer")}</b> {verdictText(review)}
                   </div>
                   {review.summary && (
                     <div className="mt-1.5 text-foreground">
