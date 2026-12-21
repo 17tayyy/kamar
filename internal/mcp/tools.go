@@ -262,9 +262,11 @@ var tools = []tool{
 		run:         setMachine,
 	},
 	{
-		Name:        "start_task",
-		Title:       "Start a task of the backlog",
-		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. Only when the user asked to start it.",
+		Name:  "start_task",
+		Title: "Start a task of the backlog",
+		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. " +
+			"When another task at work or an open pull request touches the files it names or changed already, overlaps says which: " +
+			"tell the user. Only when the user asked to start it.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":      str(taskArg),
 			"machine": str(machineArg + " Default the one the task has."),
@@ -560,6 +562,8 @@ type taskLine struct {
 	ReportOnly bool `json:"report_only,omitempty"`
 	Proposed   int  `json:"proposed_issues,omitempty"`
 	Left       int  `json:"left_files,omitempty"`
+	// Overlaps, while it runs, are the other tasks at work and the open pull requests on the files it touches.
+	Overlaps []factory.Overlap `json:"overlaps,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -670,6 +674,10 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		if t.ReportOnly && !t.Finished.IsZero() {
 			l.Proposed, l.Left = len(r.Issues), len(r.Unpublished)
 		}
+	}
+	if t.State == store.Running {
+		// What a task's line says stands without them.
+		l.Overlaps, _ = s.overlaps(ctx, t)
 	}
 	if t.State == store.Running && s.Data != "" {
 		var round int
@@ -1647,8 +1655,23 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if t.Machine == store.AnyMachine {
 		runs = "the first computer that can take it runs it"
 	}
-	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
+	return s.started(ctx, t, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
+		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
+}
+
+func (s *Server) overlaps(ctx context.Context, t store.Task) ([]factory.Overlap, error) {
+	return watch.OverlapsOf(s.Store, s.repoOf(ctx, t.Source), t)
+}
+
+// started is what starting a task answers, with the other work on the files it is to touch, if any, for the user.
+func (s *Server) started(ctx context.Context, t store.Task, out map[string]any) map[string]any {
+	overlaps, err := s.overlaps(ctx, t)
+	if err != nil || len(overlaps) == 0 {
+		return out
+	}
+	out["overlaps"] = overlaps
+	out["warning"] = "other work touches the files this task names or changed already: tell the user, who may rather have it go after that"
+	return out
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1681,7 +1704,7 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}, nil
+	return s.started(ctx, t, map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}), nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

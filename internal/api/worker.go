@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // The user's computers run the tasks meant for them: each asks kamar for work, sends the logs of its agents as they
@@ -864,6 +865,20 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
+}
+
+// workOverlaps is the other work on the files a computer's task touches, for the pull request it writes there.
+func (s *Server) workOverlaps(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	overlaps, err := watch.OverlapsOf(s.Store, repoName(r.Context(), t.Source), t)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"overlaps": overlaps})
 }
 
 // workInbox hands a computer's running task what the user said to its agent since it last asked.

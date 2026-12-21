@@ -136,6 +136,13 @@ func open() (*kamar, error) {
 func (k *kamar) Close() error { return k.store.Close() }
 
 func (k *kamar) exec(f factory.Factory) queue.Exec {
+	f.Overlaps = func(id string) []factory.Overlap {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		// Without them the pull request goes all the same.
+		overlaps, _ := watch.Overlapping(ctx, k.store, id)
+		return overlaps
+	}
 	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor, PublicFor: publicFor}
 }
 

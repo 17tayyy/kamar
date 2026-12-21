@@ -172,7 +172,7 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 			Title: publicTitle(r),
 			Head:  r.Worktree.Branch,
 			Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-			Body:  publicBody(r),
+			Body:  publicBody(r, f.overlaps(r.ID)),
 			Draft: true,
 		}
 	}
@@ -184,7 +184,7 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-		Body:  prBody(r, t, f.language(), f.address(), f.pages(r.ID)),
+		Body:  prBody(r, t, f.language(), f.address(), f.pages(r.ID), f.overlaps(r.ID)...),
 		Draft: true,
 	}
 }
@@ -311,10 +311,11 @@ var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 // kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
 // task's report, which change from one round to the next: the task, below the agent's description, under a heading no
 // template for pull requests would have, whether it needs a person, what its agent says and verified, what it chose
-// not to fix, the shortcuts it declares, its review, its checks, and what kamar found in the branch before pushing it.
+// not to fix, the shortcuts it declares, its review, its checks, what kamar found in the branch before pushing it, and the other
+// work on the same files.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt, w.shortcuts} {
+		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt, w.shortcuts, w.overlaps} {
 			if line == "## "+h {
 				return true
 			}
@@ -377,7 +378,7 @@ func publicTitle(r Report) string {
 
 // publicBody is the text of a task's pull request on a public repository: the description its agent wrote for anyone
 // to read and, below it, the shortcuts its agent declares and each check by its name and whether it passed.
-func publicBody(r Report) string {
+func publicBody(r Report, overlaps []Overlap) string {
 	var b strings.Builder
 	d := strings.TrimSpace(r.Description)
 	if c := mainCommit(r, true); d == "" && c != "" {
@@ -393,6 +394,12 @@ func publicBody(r Report) string {
 			look = strings.TrimPrefix(look, "\n")
 		}
 		b.WriteString(look)
+	}
+	if other := overlapsSection(overlaps, english, true); other != "" {
+		if b.Len() == 0 {
+			other = strings.TrimPrefix(other, "\n")
+		}
+		b.WriteString(other)
 	}
 	if sc := shortcutsSection(r, english); sc != "" {
 		if b.Len() == 0 {
@@ -414,6 +421,55 @@ func publicBody(r Report) string {
 			}
 			fmt.Fprintf(&b, "- %s: %s\n", g.Gate.Name, state)
 		}
+	}
+	return b.String()
+}
+
+// Overlap is other work that touches files a task touches too: an open pull request, by its number, a task at work, by
+// its id, or both for a task that goes on with its pull request. More is how many files Files leaves out.
+type Overlap struct {
+	Pull  int      `json:"pull,omitempty"`
+	Task  string   `json:"task,omitempty"`
+	Title string   `json:"title"`
+	Files []string `json:"files"`
+	More  int      `json:"more_files,omitempty"`
+}
+
+func (f *Factory) overlaps(id string) []Overlap {
+	if f.Overlaps == nil {
+		return nil
+	}
+	return f.Overlaps(id)
+}
+
+// overlapsSection is the section of a pull request that names the other work on the same files, for whoever merges
+// them to know. On a public repository it names no task of kamar's. It is empty when there is none, and starts with a
+// blank line otherwise.
+func overlapsSection(overlaps []Overlap, w prWords, public bool) string {
+	if len(overlaps) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## " + w.overlaps + "\n\n")
+	for _, o := range overlaps {
+		what := fmt.Sprintf("#%d", o.Pull)
+		switch {
+		case public && o.Pull == 0:
+			what = w.inProgress
+		case public || o.Task == "":
+		case o.Pull == 0:
+			what = fmt.Sprintf(w.atWork, o.Task, codeSpan(o.Title))
+		default:
+			what = fmt.Sprintf(w.atWorkOn, o.Pull, o.Task)
+		}
+		files := make([]string, len(o.Files))
+		for i, f := range o.Files {
+			files[i] = codeSpan(f)
+		}
+		if o.More > 0 {
+			files = append(files, fmt.Sprintf(w.more, o.More))
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", what, strings.Join(files, ", "))
 	}
 	return b.String()
 }
@@ -440,6 +496,10 @@ type prWords struct {
 	lookAt, ci, dependencies, urls string
 	// shortcuts heads what the agent says it took as shortcuts.
 	shortcuts string
+	// overlaps heads the other work that touches the same files: atWork is a task that runs, by its id and title,
+	// atWorkOn the one that goes on with a pull request, inProgress a task a public repository does not name, and more
+	// how many files it leaves out.
+	overlaps, atWork, atWorkOn, inProgress, more string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -450,7 +510,8 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"Still open: the reviewer approved the change with these minor findings.",
 	"Still open after %s at the minor findings: the reviewer approved the change with these.",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
-	"Shortcuts the agent declares"}
+	"Shortcuts the agent declares",
+	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "another change in progress", "%d more"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -460,7 +521,8 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
 	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
-	"Atajos que declara el agente"}
+	"Atajos que declara el agente",
+	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "otro cambio en marcha", "%d más"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -479,7 +541,7 @@ var githubIssue = regexp.MustCompile(`^[\w.-]+/[\w.-]+#[0-9]+$`)
 // agent wrote none, as for a task done before kamar asked for one; and, unless its repository says not to, the line
 // that links its issue, of Linear or GitHub, when it has one. Its evidence stays in kamar, which address links to: the
 // pull request carries only what the agent says it verified.
-func prBody(r Report, t Task, language, address string, pages []PageLink) string {
+func prBody(r Report, t Task, language, address string, pages []PageLink, overlaps ...Overlap) string {
 	w := wordsFor(language)
 	var b strings.Builder
 	task := strings.TrimSpace(t.Text)
@@ -501,6 +563,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
 	}
 	b.WriteString(lookAt(r.Scan, w))
+	b.WriteString(overlapsSection(overlaps, w, false))
 	last := r.Last()
 	if r.NeedsHuman {
 		b.WriteString("\n## " + w.needsHuman + "\n\n" + nested(upper(r.Why)) + ".\n")
