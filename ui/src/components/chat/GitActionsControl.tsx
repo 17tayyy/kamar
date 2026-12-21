@@ -5,8 +5,9 @@ import type { OpenChat } from "~/chat/types";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Hint } from "~/components/ui/tooltip";
+import { toast } from "~/components/Toast";
 import { act } from "~/data/act";
-import { api, seldom, useData } from "~/data/api";
+import { api, ApiError, seldom, useData } from "~/data/api";
 import { t } from "~/i18n";
 import { useEscape } from "~/lib/escape";
 import { cn } from "~/lib/utils";
@@ -23,7 +24,17 @@ export interface GitView {
   folder?: string;
   wsl?: string;
   in_turn: boolean;
-  pr: null | { repo: string; number: number; url: string; state: string; draft: boolean; merged: boolean; mergeable?: boolean | null; ci: string };
+  pr: null | {
+    repo: string;
+    number: number;
+    url: string;
+    state: string;
+    draft: boolean;
+    merged: boolean;
+    head_sha?: string;
+    mergeable?: boolean | null;
+    ci: string;
+  };
   message: string;
   unread?: string;
   unread_code?: string;
@@ -37,22 +48,44 @@ export function quickActionOf(g: GitView): QuickAction | null {
   const changes = g.uncommitted.files.length + (g.uncommitted.more || 0) > 0;
   const pr = g.pr;
   if (changes) return { kind: "commit", label: t("git.commit"), disabled: g.in_turn ? t("git.inTurn") : undefined };
+  if (opensPr(g)) return { kind: "pr", label: t("git.createPr") };
   if (pr?.merged) return { kind: "view", label: t("git.merged") };
-  if (!pr && g.commits.length > 0) return { kind: "pr", label: t("git.createPr") };
   if (pr && pr.state === "open" && !g.up_to_date) return { kind: "push", label: t("git.push") };
-  if (pr && pr.state === "open" && pr.ci === "success" && pr.mergeable !== false) return { kind: "merge", label: t("git.merge") };
+  if (pr && !mergeRefusal(g)) return { kind: "merge", label: t("git.merge") };
   if (pr) return { kind: "view", label: t("git.viewPr") };
   return null;
 }
 
-// mergeRefusal says why the pull request cannot be merged now, or nothing when it can.
+// opensPr says whether a pull request can be opened of the worktree's branch: it has commits and none open, either
+// because it never had one, because the one it had was closed, or because it was merged before the commits it has now.
+export function opensPr(g: GitView): boolean {
+  const pr = g.pr;
+  if (g.commits.length === 0) return false;
+  if (!pr) return true;
+  if (pr.state === "open") return false;
+  return !pr.merged || (!!g.head && !!pr.head_sha && g.head !== pr.head_sha);
+}
+
+// mergeRefusal says why the pull request cannot be merged now, or nothing when it can. A draft can, as kamar marks it
+// ready for review first, which may start the checks its repository skips on drafts, and merges it when asked again.
 export function mergeRefusal(g: GitView): string | undefined {
   const pr = g.pr;
   if (!pr || pr.state !== "open" || pr.merged) return t("git.notMergeable");
   if (pr.ci === "pending") return t("git.ci.pending");
   if (pr.ci === "failure") return t("git.ci.failure");
   if (pr.mergeable === false) return t("git.notMergeable");
+  if (pr.draft) return undefined;
+  if (pr.ci === "none") return t("git.ci.none");
+  if (pr.ci !== "success") return t("git.notMergeable");
   return undefined;
+}
+
+// explained is the error of a git action, told in the user's language when kamar says why it refused it.
+function explained(e: unknown, branch: string): unknown {
+  const code = e instanceof ApiError ? e.data.code : undefined;
+  if (code === "other_branch") return new Error(t("git.refused.otherBranch", { branch }));
+  if (code === "no_checks") return new Error(t("git.ci.none"));
+  return e;
 }
 
 const editors = [
@@ -88,9 +121,12 @@ type EditorLink = (path: string, line?: number) => string;
 export const EditorLinkCtx = createContext<EditorLink | undefined>(undefined);
 
 // editorLink is the address that opens path in the editor, on the computer the browser is on; through WSL when the
-// path is in the distribution wsl.
+// path is in the distribution wsl. Each part of the path is encoded, so that a name such as notes#1.md stays whole.
 export const editorLink = (editor: string, path: string, line?: number, wsl?: string) =>
-  `${editor}://${wsl ? "vscode-remote/wsl+" + encodeURIComponent(wsl) : "file"}${path.startsWith("/") ? "" : "/"}${path}${line ? ":" + line : ""}`;
+  `${editor}://${wsl ? "vscode-remote/wsl+" + encodeURIComponent(wsl) : "file"}${path.startsWith("/") ? "" : "/"}${path
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")}${line ? ":" + line : ""}`;
 
 function GitActionItemIcon({ kind, className = "size-3.5" }: { kind: QuickAction["kind"]; className?: string }) {
   if (kind === "commit") return <GitCommitIcon className={className} />;
@@ -117,7 +153,13 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
   const pr = git.pr;
   const run = (path: string, says: string, body: unknown = {}) => {
     setBusy(true);
-    void act(() => api(`/chats/${chat.id}/${path}`, body), { says }).then(() => {
+    const ask = async () => {
+      const done = await api<{ ready?: boolean }>(`/chats/${chat.id}/${path}`, body).catch((e: unknown) => {
+        throw explained(e, `kamar/chat-${chat.id}`);
+      });
+      if (done.ready && pr) toast(t("git.readied", { n: pr.number }), { kind: "info" });
+    };
+    void act(ask, { says }).then(() => {
       setBusy(false);
       reload();
     });
@@ -168,7 +210,7 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
             <CloudUploadIcon />
             {t("git.push")}
           </MenuItem>
-          <MenuItem disabled={!!pr || git.commits.length === 0} onClick={() => run("pr", t("git.pushing"))}>
+          <MenuItem disabled={!opensPr(git)} onClick={() => run("pr", t("git.pushing"))}>
             <GitPullRequestIcon />
             {t("git.createPr")}
           </MenuItem>
@@ -210,6 +252,7 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
       {dialog === "merge" && pr && (
         <MergeDialog
           base={git.base}
+          draft={pr.draft}
           number={pr.number}
           onClose={() => setDialog(null)}
           onMerge={() => {
@@ -312,16 +355,16 @@ function CommitDialog({ git, onClose, onCommit }: { git: GitView; onClose: () =>
   );
 }
 
-function MergeDialog({ number, base, onClose, onMerge }: { number: number; base: string; onClose: () => void; onMerge: () => void }) {
+function MergeDialog({ number, base, draft, onClose, onMerge }: { number: number; base: string; draft: boolean; onClose: () => void; onMerge: () => void }) {
   return (
-    <DialogFrame description={t("git.mergeWhat", { base })} onClose={onClose} title={t("git.mergeTitle", { n: number })}>
+    <DialogFrame description={draft ? t("git.readyWhat", { base }) : t("git.mergeWhat", { base })} onClose={onClose} title={t("git.mergeTitle", { n: number })}>
       <div className="flex items-center justify-end gap-2 px-6 pb-6">
         <Button onClick={onClose} size="sm" variant="outline">
           {t("git.cancel")}
         </Button>
         <Button autoFocus data-action="merge" onClick={onMerge} size="sm">
           <GitMergeIcon />
-          {t("git.merge")}
+          {draft ? t("git.markReady") : t("git.merge")}
         </Button>
       </div>
     </DialogFrame>

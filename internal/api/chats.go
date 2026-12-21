@@ -2151,7 +2151,7 @@ func (s *Server) lendGitHub(ctx context.Context, cmds []store.ChatCommand) {
 			if json.Unmarshal(cmd.Data, &o) != nil || o.Op != chat.GitPush {
 				continue
 			}
-			o.Token = s.tokenFor(ctx, o.Repo)
+			o.Token = s.tokenFor(ctx, o.URL)
 			lent = o
 		default:
 			continue

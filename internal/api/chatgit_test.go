@@ -22,17 +22,22 @@ import (
 )
 
 // hub is GitHub as far as a conversation's pull request goes: acme/shop, whose branches are those of the bare repository
-// at bare, when it has one. Its pull request is number 7, and it says whatever its fields hold of it.
+// at bare, when it has one. Its pull request is number 7, or the next one once that is merged, and it says whatever its
+// fields hold of it.
 type hub struct {
-	bare string
-	mu   sync.Mutex
-	seen hubSeen
+	bare   string
+	number int
+	mu     sync.Mutex
+	seen   hubSeen
 	// head is the branch of the pull request once open; sha, its head when bare has none.
 	head, sha      string
 	draft, merged  bool
 	mergeable      *bool
 	mergeableState string
 	checks         []map[string]string
+	// statuses are the commit statuses of its head, which it fails to give when unread.
+	statuses []map[string]string
+	unread   bool
 }
 
 // hubSeen is what a hub was asked: the pull requests to open, with the tokens it was reached with, how many times to
@@ -45,7 +50,7 @@ type hubSeen struct {
 }
 
 func newHub(t *testing.T, bare string) (*hub, string) {
-	h := &hub{bare: bare, mergeableState: "clean"}
+	h := &hub{bare: bare, number: 7, mergeableState: "clean"}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return h, srv.URL
@@ -61,12 +66,18 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(v)
 	}
-	opened := map[string]any{"number": 7, "html_url": hubPull}
+	pull := fmt.Sprintf("/repos/acme/shop/pulls/%d", h.number)
+	opened := map[string]any{"number": h.number, "html_url": fmt.Sprintf("https://github.com/acme/shop/pull/%d", h.number)}
 	switch p := r.URL.Path; {
 	case r.Method == "POST" && p == "/repos/acme/shop/pulls":
 		var pr github.PR
 		json.NewDecoder(r.Body).Decode(&pr)
 		h.seen.PRs = append(h.seen.PRs, pr)
+		if h.merged {
+			h.number++
+			h.head, h.merged, h.mergeable, h.checks = "", false, nil, nil
+			opened = map[string]any{"number": h.number, "html_url": fmt.Sprintf("https://github.com/acme/shop/pull/%d", h.number)}
+		}
 		if h.head != "" {
 			answer(http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed",
 				"errors": []map[string]string{{"message": "A pull request already exists for acme:" + pr.Head + "."}}})
@@ -80,22 +91,26 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(http.StatusOK, []any{opened})
-	case r.Method == "GET" && p == "/repos/acme/shop/pulls/7":
+	case r.Method == "GET" && p == pull:
 		state := "open"
 		if h.merged {
 			state = "closed"
 		}
 		answer(http.StatusOK, map[string]any{"node_id": "PR_7", "draft": h.draft, "state": state, "merged": h.merged, "mergeable": h.mergeable,
-			"mergeable_state": h.mergeableState, "head": map[string]string{"sha": h.headSHA()}})
+			"mergeable_state": h.mergeableState, "head": map[string]string{"sha": h.headSHA(), "ref": h.head}})
 	case r.Method == "GET" && strings.HasSuffix(p, "/check-runs"):
 		answer(http.StatusOK, map[string]any{"check_runs": h.checks})
 	case r.Method == "GET" && strings.HasSuffix(p, "/status"):
-		answer(http.StatusOK, map[string]any{"statuses": []any{}})
+		if h.unread {
+			answer(http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
+			return
+		}
+		answer(http.StatusOK, map[string]any{"statuses": h.statuses})
 	case r.Method == "POST" && p == "/graphql":
 		h.seen.Readied++
 		h.draft = false
 		answer(http.StatusOK, map[string]any{"data": map[string]any{}})
-	case r.Method == "PUT" && p == "/repos/acme/shop/pulls/7/merge":
+	case r.Method == "PUT" && p == pull+"/merge":
 		var in map[string]string
 		json.NewDecoder(r.Body).Decode(&in)
 		if h.draft || in["sha"] != h.headSHA() {
@@ -289,6 +304,27 @@ func TestAConversationCommitsItsWorktreeOpensAPullRequestAndMergesIt(t *testing.
 	}
 
 	merge := func() (int, string) { return k.do("POST", "/api/chats/"+c.ID+"/merge", `{}`) }
+	no := false
+	gh.set(func(h *hub) { h.mergeable, h.mergeableState = &no, "dirty" })
+	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "not_mergeable" || !strings.Contains(body, "conflicts") || gh.got().Readied != 0 {
+		t.Errorf("merging a draft with conflicts = %d %s", code, body)
+	}
+	gh.set(func(h *hub) { h.mergeable, h.mergeableState = nil, "draft" })
+	// A draft is only marked ready, which may start checks its repository skips on drafts.
+	code, body = merge()
+	if got := gh.got(); code != http.StatusOK || !strings.Contains(body, `"ready":true`) || got.Readied != 1 || len(got.Merges) != 0 {
+		t.Fatalf("merging a draft = %d %s, GitHub readied it %d times and merged %+v", code, body, got.Readied, got.Merges)
+	}
+	gh.set(func(h *hub) { h.mergeableState = "clean" })
+	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "no_checks" {
+		t.Errorf("merging before any check ran = %d %s", code, body)
+	}
+	gh.set(func(h *hub) {
+		h.checks = []map[string]string{{"name": "test", "status": "completed", "conclusion": "skipped"}}
+	})
+	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "no_checks" {
+		t.Errorf("merging with only skipped checks = %d %s", code, body)
+	}
 	gh.set(func(h *hub) {
 		h.checks = []map[string]string{{"name": "test", "status": "completed", "conclusion": "failure"}}
 	})
@@ -301,14 +337,21 @@ func TestAConversationCommitsItsWorktreeOpensAPullRequestAndMergesIt(t *testing.
 	}
 	gh.set(func(h *hub) {
 		h.checks = []map[string]string{{"name": "test", "status": "completed", "conclusion": "success"}}
+		h.unread = true
 	})
+	if code, body := merge(); code != http.StatusBadGateway || codeOf(body) != "github_failed" || !strings.Contains(body, "statuses") {
+		t.Errorf("merging with statuses kamar cannot read = %d %s", code, body)
+	}
+	gh.set(func(h *hub) {
+		h.unread = false
+		h.statuses = []map[string]string{{"context": "deploy/preview", "state": "failure"}}
+	})
+	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "checks_failed" || !strings.Contains(body, "deploy/preview") {
+		t.Errorf("merging with a status that failed = %d %s", code, body)
+	}
+	gh.set(func(h *hub) { h.statuses = nil })
 	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "not_mergeable" {
 		t.Errorf("merging before GitHub says it can = %d %s", code, body)
-	}
-	no := false
-	gh.set(func(h *hub) { h.mergeable, h.mergeableState = &no, "dirty" })
-	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "not_mergeable" || !strings.Contains(body, "conflicts") {
-		t.Errorf("merging with conflicts = %d %s", code, body)
 	}
 	if merges := gh.got().Merges; len(merges) != 0 {
 		t.Fatalf("GitHub merged it: %+v", merges)
@@ -324,8 +367,21 @@ func TestAConversationCommitsItsWorktreeOpensAPullRequestAndMergesIt(t *testing.
 		t.Errorf("merging it again = %d %s", code, body)
 	}
 
+	// GitHub deletes the branch of the pull request it merged, and a change after it goes up again in a new one.
+	exec.Command("git", "--git-dir", bare, "update-ref", "-d", "refs/heads/kamar/chat-"+c.ID).Run()
+	os.WriteFile(filepath.Join(dir, "plan.txt"), []byte("one\nmore\nagain\n"), 0o644)
+	k.do("POST", "/api/chats/"+c.ID+"/commit", `{"message":"Say it again"}`)
+	code, body = k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`)
+	if json.Unmarshal([]byte(body), &opened) != nil || code != http.StatusOK || !opened.Opened || opened.PR.Number != 8 {
+		t.Errorf("a pull request after the merge = %d %s", code, body)
+	}
+	if got, _ := exec.Command("git", "--git-dir", bare, "rev-parse", "kamar/chat-"+c.ID).Output(); strings.TrimSpace(string(got)) != opened.State.Head {
+		t.Errorf("GitHub has the branch at %q, not at %s", got, opened.State.Head)
+	}
+
 	want := []string{"committed Write the plan down", "pushed kamar/chat-" + c.ID, "pr_opened kamar/chat-" + c.ID + "acme/shop/pull/7",
-		"committed Say more", "pushed kamar/chat-" + c.ID, "merged acme/shop/pull/7"}
+		"committed Say more", "pushed kamar/chat-" + c.ID, "ready acme/shop/pull/7", "merged acme/shop/pull/7",
+		"committed Say it again", "pushed kamar/chat-" + c.ID, "pr_opened kamar/chat-" + c.ID + "acme/shop/pull/8"}
 	if got := k.gitEvents(c.ID); !slices.Equal(got, want) {
 		t.Errorf("its thread says\n%q\nnot\n%q", got, want)
 	}
@@ -504,5 +560,122 @@ func TestAConversationOnAComputerIsCommittedAndPushedThere(t *testing.T) {
 	want := []string{"committed Write the plan down", "pushed kamar/chat-" + c.ID, "pr_opened kamar/chat-" + c.ID + "acme/shop/pull/7", "push_failed"}
 	if got := k.gitEvents(c.ID); !slices.Equal(got, want) {
 		t.Errorf("its thread says\n%q\nnot\n%q", got, want)
+	}
+}
+
+func TestAFolderOnAComputerGoesToTheRepositoryThatComputerSays(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	gh, _ := k.gitHubOf()
+	// Here the folder is another repository, as it may be on kamar's server at the same path.
+	folder := filepath.Join(t.TempDir(), "shop")
+	if out, err := exec.Command("git", "clone", "-q", gitRepo(t), folder).CombinedOutput(); err != nil {
+		t.Fatalf("git clone: %v: %s", err, out)
+	}
+	exec.Command("git", "-C", folder, "remote", "set-url", "origin", "https://github.com/other/thing.git").Run()
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: folder})
+		return nil
+	})
+	w := k.worker("desk", 1)
+	w.pollGit()
+	c := k.newChat(`{"where":"desk","repo":"shop","worktree":true}`)
+	w.pollGit(c.ID)
+
+	ask := func() chan [2]string {
+		out := make(chan [2]string, 1)
+		go func() {
+			code, body := k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`)
+			out <- [2]string{fmt.Sprint(code), body}
+		}()
+		return out
+	}
+	made := repo.Made{SHA: "c0ffee", Subject: "Write the plan down"}
+	st := chat.GitState{Branch: "kamar/chat-" + c.ID, Head: "c0ffee", Base: "main", Commits: []repo.Made{made}}
+
+	// A computer that does not say it, as one whose folder has no origin on GitHub, pushes nothing.
+	done := ask()
+	o := w.gitOrder(c.ID)
+	if o.Op != chat.GitStatus {
+		t.Fatalf("the first order = %+v", o)
+	}
+	w.answerGit(c.ID, chat.GitAnswer{Request: o.Request, Op: o.Op, State: &st})
+	if got := <-done; got[0] != "409" || codeOf(got[1]) != "no_github" || !strings.Contains(got[1], "desk") {
+		t.Errorf("a pull request of a folder the computer says nothing of = %s %s", got[0], got[1])
+	}
+
+	done = ask()
+	o = w.gitOrder(c.ID)
+	there := st
+	there.Upstream = "acme/shop"
+	w.answerGit(c.ID, chat.GitAnswer{Request: o.Request, Op: o.Op, State: &there})
+	o = w.gitOrder(c.ID)
+	if o.Op != chat.GitPush || o.URL != "https://github.com/acme/shop.git" || o.Token != "ghp_test" {
+		t.Fatalf("the push order = %+v", o)
+	}
+	pushed := there
+	pushed.Pushed, pushed.UpToDate = true, true
+	w.answerGit(c.ID, chat.GitAnswer{Request: o.Request, Op: o.Op, State: &pushed})
+	if got := <-done; got[0] != "200" || !strings.Contains(got[1], `"repo":"acme/shop"`) {
+		t.Errorf("the pull request = %s %s", got[0], got[1])
+	}
+	if asked := gh.got().PRs; len(asked) != 1 || asked[0].Head != "kamar/chat-"+c.ID {
+		t.Errorf("GitHub was asked %+v", asked)
+	}
+}
+
+func TestOnlyTheConversationsBranchGoesUpAndIsMerged(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	gh, bare := k.gitHubShop()
+	c := k.newChat(`{"where":"server","repo":"shop","worktree":true,"text":"Write the plan down"}`)
+	k.waitChat(c.ID, "its turn", turns(1))
+	dir := filepath.Join(k.s.Data, "chats", c.ID)
+	os.WriteFile(filepath.Join(dir, "plan.txt"), []byte("one\n"), 0o644)
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/commit", `{"message":"Write the plan down"}`); code != http.StatusOK {
+		t.Fatalf("the commit = %d %s", code, body)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	branches := func() string {
+		out, _ := exec.Command("git", "--git-dir", bare, "branch", "--format=%(refname:short)").Output()
+		return strings.TrimSpace(string(out))
+	}
+	before := branches()
+
+	// The agent moved to a branch of its own: kamar pushes nothing and opens nothing.
+	git("checkout", "-q", "-b", "release")
+	git("commit", "-q", "--allow-empty", "-m", "Release it")
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`); code != http.StatusConflict || codeOf(body) != chat.GitOtherBranch {
+		t.Errorf("a pull request from another branch = %d %s", code, body)
+	}
+	if got := branches(); got != before || len(gh.got().PRs) != 0 {
+		t.Fatalf("GitHub has the branches %q, not %q, and was asked %+v", got, before, gh.got().PRs)
+	}
+
+	git("checkout", "-q", "kamar/chat-"+c.ID)
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`); code != http.StatusOK {
+		t.Fatalf("the pull request = %d %s", code, body)
+	}
+	if asked := gh.got().PRs; len(asked) != 1 || asked[0].Head != "kamar/chat-"+c.ID {
+		t.Errorf("GitHub was asked %+v", asked)
+	}
+
+	// A pull request of another branch, as one kept from before, is not merged.
+	yes := true
+	gh.set(func(h *hub) {
+		h.head, h.sha, h.bare, h.draft = "release", "f00d", "", false
+		h.mergeable, h.mergeableState = &yes, "clean"
+		h.checks = []map[string]string{{"name": "test", "status": "completed", "conclusion": "success"}}
+	})
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/merge", `{}`); code != http.StatusConflict || codeOf(body) != chat.GitOtherBranch {
+		t.Errorf("merging a pull request of another branch = %d %s", code, body)
+	}
+	if got := gh.got(); len(got.Merges) != 0 || got.Readied != 0 {
+		t.Errorf("GitHub readied it %d times and merged %+v", got.Readied, got.Merges)
 	}
 }

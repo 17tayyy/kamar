@@ -492,6 +492,13 @@ func pushedRef(branch string) string {
 	return "refs/kamar/pushed/" + branch
 }
 
+// ForgetPushed forgets what kamar pushed last of the worktree's branch, so that its next push leases on what the remote
+// has of it, if anything, as when the branch's pull request was merged and its repository may have deleted it.
+func (w Worktree) ForgetPushed(ctx context.Context) error {
+	_, err := git(ctx, w.Dir, "update-ref", "-d", pushedRef(w.Branch))
+	return err
+}
+
 // Push sends the branch to url, where it gets the same name, with token as the password when url asks for one. The
 // branch is the task's alone, so a branch whose agent rebased it is pushed over what it had, but only while url's
 // branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.

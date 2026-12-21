@@ -6,6 +6,7 @@ import { withMentions, type Mention } from "~/chat/mention";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
 import { openPanel } from "~/components/chat/DiffPanel";
+import { Toaster } from "~/components/Toast";
 import { ChatPage } from "./ChatPage";
 
 const chat = (id: string, title: string): Chat => ({ id, title, repo: "", state: "idle", updated: "2026-12-17T12:00:00Z" });
@@ -17,12 +18,17 @@ const plan = { id: "p1", title: "Plan", version: 1, updated: "2026-12-17T12:00:0
 // Where the worktree of each conversation is, as kamar says.
 const gits: Record<string, unknown> = {};
 
+// What kamar refuses, by the path it is asked at, and why.
+const refused: Record<string, { status: number; code: string; error: string }> = {};
+
 // kamar has one conversation the list leaves out, as an archived one, and fails with another.
 const asked: string[] = [];
 const told: { url: string; body: unknown }[] = [];
 async function kamar(url: string, init?: RequestInit): Promise<Response> {
   if (init?.method === "POST") {
     told.push({ url, body: JSON.parse(String(init.body)) });
+    const no = refused[url];
+    if (no) return Response.json({ error: no.error, code: no.code }, { status: no.status });
     return Response.json({});
   }
   if (url.startsWith("/api/chats/commands")) return Response.json([{ name: "compact", description: "Free up context" }]);
@@ -73,6 +79,7 @@ beforeEach(() => {
   told.length = 0;
   for (const chat in published) delete published[chat];
   for (const chat in gits) delete gits[chat];
+  for (const path in refused) delete refused[path];
   localStorage.clear();
   Stream.open = [];
   vi.stubGlobal("fetch", kamar);
@@ -513,4 +520,33 @@ test("a file a turn changed opens in the editor of the computer the conversation
   await say(state({ state: "idle", worktree: true, machine: "" }));
   expect(card().querySelector('[data-file="greet.sh"]')).not.toBeNull();
   expect(card().querySelector("[data-editor-link]")).toBeNull();
+});
+
+test("a push kamar refuses because the agent moved the worktree to another branch says so in the user's words", async () => {
+  gits.listed = {
+    branch: "release",
+    base: "main",
+    commits: [{ sha: "abc1234", subject: "Release it" }],
+    uncommitted: { files: [], additions: 0, deletions: 0 },
+    pushed: false,
+    up_to_date: false,
+    in_turn: false,
+    pr: null,
+    message: "",
+  };
+  refused["/api/chats/listed/pr"] = { status: 409, code: "other_branch", error: "the worktree is on release, not on the conversation's branch kamar/chat-listed" };
+  const shelf = document.body.appendChild(document.createElement("div"));
+  const toasts = createRoot(shelf);
+  onTestFinished(() => {
+    act(() => toasts.unmount());
+    shelf.remove();
+  });
+  await act(async () => toasts.render(<Toaster />));
+  await show("listed", list);
+  await say(state({ state: "idle", worktree: true, machine: "desk" }));
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  await act(async () => (box.querySelector('[data-quick="pr"]') as HTMLElement).click());
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  expect(told.map((x) => x.url)).toContain("/api/chats/listed/pr");
+  expect(shelf.textContent).toContain(t("git.refused.otherBranch", { branch: "kamar/chat-listed" }));
 });

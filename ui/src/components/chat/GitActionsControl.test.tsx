@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { editorLink, mergeRefusal, quickActionOf, type GitView } from "./GitActionsControl";
+import { editorLink, mergeRefusal, opensPr, quickActionOf, type GitView } from "./GitActionsControl";
 
 const clean: GitView = {
   branch: "kamar/chat-a",
@@ -28,15 +28,38 @@ test("the quick action is the next thing to do with the worktree, from committin
   expect(quickActionOf({ ...committed, pr: { ...pr, merged: true, state: "merged" }, up_to_date: true })?.label).toBe("Merged");
 });
 
+test("once its pull request is merged or closed, a change after it opens a new one", () => {
+  const merged = { ...pr, state: "closed", merged: true, draft: false, head_sha: "abc1234" };
+  const committed = { ...clean, head: "abc1234", commits: [{ sha: "abc1234", subject: "Greet by name" }], up_to_date: true };
+  expect(opensPr({ ...committed, pr: merged })).toBe(false);
+  expect(quickActionOf({ ...committed, pr: merged })?.label).toBe("Merged");
+  const more = { ...committed, head: "def5678", commits: [...committed.commits, { sha: "def5678", subject: "Greet louder" }], up_to_date: false };
+  expect(opensPr({ ...more, pr: merged })).toBe(true);
+  expect(quickActionOf({ ...more, pr: merged })).toMatchObject({ kind: "pr", label: "Create PR" });
+  const closed = { ...pr, state: "closed", head_sha: "abc1234" };
+  expect(opensPr({ ...committed, pr: closed })).toBe(true);
+  expect(opensPr({ ...committed, pr })).toBe(false);
+  expect(opensPr({ ...clean, pr: closed })).toBe(false);
+});
+
 test("a pull request merges only once its checks pass and GitHub can", () => {
   expect(mergeRefusal({ ...clean, pr })).toBeUndefined();
   expect(mergeRefusal({ ...clean, pr: { ...pr, ci: "failure" } })).toBe("Its checks failed");
   expect(mergeRefusal({ ...clean, pr: { ...pr, mergeable: false } })).toBe("GitHub cannot merge it yet");
   expect(mergeRefusal(clean)).toBe("GitHub cannot merge it yet");
+  // With no checks yet, as right after it opens or on a repository whose checks skip drafts, only a draft goes on: to be
+  // marked ready, which may start them.
+  const ready = { ...pr, draft: false, ci: "none" };
+  expect(mergeRefusal({ ...clean, pr: ready })).toBe("No check has run on it yet: merge it once they have run and passed");
+  expect(quickActionOf({ ...clean, pr: ready, up_to_date: true })?.kind).toBe("view");
+  expect(mergeRefusal({ ...clean, pr: { ...pr, ci: "none" } })).toBeUndefined();
+  expect(mergeRefusal({ ...clean, pr: { ...ready, ci: "success" } })).toBeUndefined();
 });
 
 test("a file opens in the editor by its path where the worktree is", () => {
   expect(editorLink("vscode", "/data/chats/a/greet.sh", 3)).toBe("vscode://file/data/chats/a/greet.sh:3");
   expect(editorLink("cursor", "/data/chats/a")).toBe("cursor://file/data/chats/a");
   expect(editorLink("vscode", "/home/ada/chats/a/greet.sh", 3, "Ubuntu-24.04")).toBe("vscode://vscode-remote/wsl+Ubuntu-24.04/home/ada/chats/a/greet.sh:3");
+  expect(editorLink("vscode", "/data/chats/a/notes#1.md", 2)).toBe("vscode://file/data/chats/a/notes%231.md:2");
+  expect(editorLink("vscode", "/data/chats/a/my notes/50%.md")).toBe("vscode://file/data/chats/a/my%20notes/50%25.md");
 });

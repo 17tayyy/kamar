@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -35,6 +36,8 @@ const (
 	GitNoCommits = "no_commits"
 	// GitDetached says the worktree is on no branch to push.
 	GitDetached = "no_branch"
+	// GitOtherBranch says the worktree is on a branch that is not the conversation's, which kamar does not push.
+	GitOtherBranch = "other_branch"
 	// GitUnread says the worktree could not be read.
 	GitUnread = "unread"
 )
@@ -51,6 +54,9 @@ type GitOrder struct {
 	Message string `json:"message,omitempty"`
 	URL     string `json:"url,omitempty"`
 	Token   string `json:"token,omitempty"`
+	// Anew says the pull request of the branch ended, merged or closed, so a push takes the branch up again: over what
+	// URL has of it now, or as a new branch there when its repository deleted it.
+	Anew bool `json:"anew,omitempty"`
 }
 
 // GitState is where the worktree of a conversation stands: the Branch it is on, empty when on none, and the commit at
@@ -69,6 +75,9 @@ type GitState struct {
 	Folder string `json:"folder,omitempty"`
 	// WSL is the WSL distribution the computer runs kamar in, through which an editor on Windows opens Folder.
 	WSL string `json:"wsl,omitempty"`
+	// Upstream is the repository on GitHub, as owner/name, that the conversation's repository is of, as its computer
+	// sees it; empty when it is on none.
+	Upstream string `json:"upstream,omitempty"`
 }
 
 // GitAnswer is what came of a GitOrder, by its Request and Op: the worktree as it stands after it and the commit it made,
@@ -149,11 +158,18 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 		case err != nil:
 			a.Code, a.Error = GitUnread, err.Error()
 		case st.Branch == "":
-			a.Code, a.Error = GitDetached, "the worktree is on no branch: switch to one to push it"
+			a.Code, a.Error = GitDetached, fmt.Sprintf("the worktree is on no branch: switch back to %s to push it", Branch(id))
+		case st.Branch != Branch(id):
+			a.Code, a.Error = GitOtherBranch, fmt.Sprintf("the worktree is on %s, not on the conversation's branch %s: kamar pushes only that one, so switch back to it",
+				st.Branch, Branch(id))
 		case len(st.Commits) == 0:
 			a.Code, a.Error = GitNoCommits, fmt.Sprintf("%s has no commits over %s: commit first", st.Branch, st.Base)
 		default:
-			if err := (repo.Worktree{Dir: dir, Branch: st.Branch}).Push(ctx, o.URL, o.Token); err != nil {
+			wt := repo.Worktree{Dir: dir, Branch: Branch(id)}
+			if o.Anew {
+				_ = wt.ForgetPushed(ctx)
+			}
+			if err := wt.Push(ctx, o.URL, o.Token); err != nil {
 				a.Code, a.Error = GitPushFailed, err.Error()
 			}
 		}
@@ -170,6 +186,9 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 		a.Code, a.Error = GitUnread, err.Error()
 	case err == nil:
 		st.Folder, st.WSL = dir, wslDistro()
+		if up, err := github.Upstream(ctx, o.Repo); o.Repo != "" && err == nil {
+			st.Upstream = up.String()
+		}
 		a.State = &st
 	}
 	return a

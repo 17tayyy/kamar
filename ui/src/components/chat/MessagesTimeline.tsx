@@ -142,8 +142,8 @@ function QuestionAnswerRow({ row }: { row: Extract<TimelineRow, { kind: "answere
 
 const notices = ["ended", "restarted", "not_started", "lost", "interrupted", "no_files", "worktree_kept", "model_kept", "mode_kept", "not_resumed", "model_refused"] as const;
 
-const gitNotices = ["committed", "pushed", "pr_opened", "merged", "commit_failed", "push_failed", "pr_failed", "merge_failed"] as const;
-const gitIcons = { committed: GitCommitIcon, pushed: CloudUploadIcon, pr_opened: GitPullRequestIcon, merged: GitMergeIcon };
+const gitNotices = ["committed", "pushed", "pr_opened", "ready", "merged", "commit_failed", "push_failed", "pr_failed", "merge_failed"] as const;
+const gitIcons = { committed: GitCommitIcon, pushed: CloudUploadIcon, pr_opened: GitPullRequestIcon, ready: GitPullRequestIcon, merged: GitMergeIcon };
 
 // GitNoticeRow is what a commit, a push, a pull request or a merge the user asked for did, as a line of the work log.
 function GitNoticeRow({ item }: { item: Extract<TimelineRow, { kind: "notice" }>["item"] }) {

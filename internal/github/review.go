@@ -22,6 +22,8 @@ type State struct {
 	MergeableState string `json:"mergeable_state"`
 	HeadSHA        string `json:"head_sha"`
 	BaseSHA        string `json:"base_sha"`
+	// HeadRef is the branch the pull request is of.
+	HeadRef string `json:"head_ref"`
 }
 
 // PullState reads where a pull request stands.
@@ -36,6 +38,7 @@ func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error
 		MergeableState string `json:"mergeable_state"`
 		Head           struct {
 			SHA string `json:"sha"`
+			Ref string `json:"ref"`
 		} `json:"head"`
 		Base struct {
 			SHA string `json:"sha"`
@@ -49,7 +52,7 @@ func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error
 		return State{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
 	}
 	return State{NodeID: a.NodeID, Body: a.Body, Draft: a.Draft, State: a.State, Merged: a.Merged, Mergeable: a.Mergeable,
-		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA, BaseSHA: a.Base.SHA}, nil
+		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA, BaseSHA: a.Base.SHA, HeadRef: a.Head.Ref}, nil
 }
 
 // Check is a check run or a commit status on a pull request's head.
@@ -104,8 +107,24 @@ func (c Client) orApp(ctx context.Context, r Repo) (Client, bool) {
 	return Client{Token: app, API: c.API}, true
 }
 
-// Checks lists the check runs and commit statuses of a commit.
+// Checks lists the check runs and commit statuses of a commit. The statuses it cannot read it leaves out.
 func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error) {
+	out, _, err := c.checks(ctx, r, sha)
+	return out, err
+}
+
+// AllChecks lists them as Checks does, but fails when it cannot read the statuses either, for what must not miss one
+// that failed, such as a merge.
+func (c Client) AllChecks(ctx context.Context, r Repo, sha string) ([]Check, error) {
+	out, unread, err := c.checks(ctx, r, sha)
+	if err == nil {
+		err = unread
+	}
+	return out, err
+}
+
+// checks lists the check runs and commit statuses of a commit, and says why it could not read the statuses.
+func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error, error) {
 	var runs struct {
 		CheckRuns []struct {
 			ID         int64  `json:"id"`
@@ -121,15 +140,15 @@ func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error)
 	}
 	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", r, sha), nil, &runs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if status == http.StatusForbidden {
 		if app, ok := c.orApp(ctx, r); ok {
-			return app.Checks(ctx, r, sha)
+			return app.checks(ctx, r, sha)
 		}
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
+		return nil, nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
 	}
 	out := []Check{}
 	for _, cr := range runs.CheckRuns {
@@ -143,7 +162,15 @@ func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error)
 			TargetURL string `json:"target_url"`
 		} `json:"statuses"`
 	}
-	if status, _, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/status", r, sha), nil, &combined); err == nil && status == http.StatusOK {
+	status, body, err = c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/status", r, sha), nil, &combined)
+	var unread error
+	switch {
+	case err != nil:
+		unread = err
+	case status != http.StatusOK:
+		unread = fmt.Errorf("github: reading the statuses of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
+	}
+	if unread == nil {
 		for _, st := range combined.Statuses {
 			ck := Check{Name: st.Context, Status: "completed", URL: st.TargetURL}
 			switch st.State {
@@ -157,7 +184,7 @@ func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error)
 			out = append(out, ck)
 		}
 	}
-	return out, nil
+	return out, unread, nil
 }
 
 // Review is a review of a pull request.

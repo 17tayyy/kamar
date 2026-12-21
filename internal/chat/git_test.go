@@ -2,7 +2,9 @@ package chat
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/agent"
@@ -121,5 +123,52 @@ func TestAWSLFolderIsKnownByItsDistribution(t *testing.T) {
 		if got := distroOf(path); got != want {
 			t.Errorf("distroOf(%q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
+	for _, v := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
+		t.Setenv(v+"_NAME", "Ada")
+		t.Setenv(v+"_EMAIL", "ada@example.com")
+	}
+	h, _, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	origin := gitMust(t, folder, "remote", "get-url", "origin")
+	gitMust(t, folder, "remote", "set-url", "origin", "https://github.com/acme/shop.git")
+	dir, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(o GitOrder) GitAnswer {
+		t.Helper()
+		o.Repo = folder
+		return h.Git("a", o)
+	}
+	if a := do(GitOrder{Op: GitStatus}); a.State == nil || a.State.Upstream != "acme/shop" {
+		t.Fatalf("where its repository goes on GitHub = %+v", a.State)
+	}
+	os.WriteFile(filepath.Join(dir, "plan.txt"), []byte("one\n"), 0o644)
+	if a := do(GitOrder{Op: GitCommit, Message: "Add the plan"}); a.Code != "" {
+		t.Fatalf("the commit = %+v", a)
+	}
+	branches := func() string { return gitMust(t, origin, "branch", "--format=%(refname:short)") }
+	tip := gitMust(t, origin, "rev-parse", "main")
+	for _, away := range [][]string{{"checkout", "-q", "-b", "release"}, {"checkout", "-q", "--ignore-other-worktrees", "main"}, {"checkout", "-q", "--detach"}} {
+		gitMust(t, dir, away...)
+		gitMust(t, dir, "commit", "-q", "--allow-empty", "--amend", "-m", "Rewritten")
+		want := GitOtherBranch
+		if away[2] == "--detach" {
+			want = GitDetached
+		}
+		if a := do(GitOrder{Op: GitPush, URL: origin}); a.Code != want || !strings.Contains(a.Error, "kamar/chat-a") {
+			t.Errorf("a push after git %v = %s %q", away, a.Code, a.Error)
+		}
+		if got := branches(); got != "main\nnext" || gitMust(t, origin, "rev-parse", "main") != tip {
+			t.Fatalf("after git %v the origin has %q, main at %s", away, got, gitMust(t, origin, "rev-parse", "main"))
+		}
+	}
+	gitMust(t, dir, "checkout", "-q", "kamar/chat-a")
+	if a := do(GitOrder{Op: GitPush, URL: origin}); a.Code != "" || !strings.Contains(branches(), "kamar/chat-a") {
+		t.Errorf("the push of its own branch = %+v, the origin has %q", a, branches())
 	}
 }

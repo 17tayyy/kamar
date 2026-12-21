@@ -44,6 +44,8 @@ const (
 	// GitOpened says it opened the draft pull request Number of Repo, at URL, from Branch.
 	GitOpened     = "pr_opened"
 	GitOpenFailed = "pr_failed"
+	// GitReady says it marked the draft pull request Number of Repo, at URL, ready for review, for its checks to run.
+	GitReady = "ready"
 	// GitMerged says it merged the pull request Number of Repo, at URL.
 	GitMerged      = "merged"
 	GitMergeFailed = "merge_failed"

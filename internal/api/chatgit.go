@@ -40,7 +40,7 @@ func gitFail(w http.ResponseWriter, err error) {
 // gitStatuses are the answers' statuses for the codes of chat.Host.Git; any other is 500.
 var gitStatuses = map[string]int{chat.GitNoWorktree: http.StatusConflict, chat.GitInTurn: http.StatusConflict,
 	chat.GitNothing: http.StatusConflict, chat.GitNoCommits: http.StatusConflict, chat.GitDetached: http.StatusConflict,
-	chat.GitPushFailed: http.StatusBadGateway}
+	chat.GitOtherBranch: http.StatusConflict, chat.GitPushFailed: http.StatusBadGateway}
 
 func refusedBy(a chat.GitAnswer) gitRefused {
 	status, ok := gitStatuses[a.Code]
@@ -79,7 +79,7 @@ func (s *Server) askGit(ctx context.Context, c store.ClaudeChat, o chat.GitOrder
 			return chat.GitAnswer{}, gitRefused{http.StatusConflict, "not_connected", "kamar's server runs no conversations"}
 		}
 		if o.Op == chat.GitPush {
-			o.Token = s.tokenFor(ctx, c.Repo)
+			o.Token = s.tokenFor(ctx, o.URL)
 		}
 		a := h.Git(c.ID, o)
 		s.gitEvent(c.ID, a)
@@ -175,15 +175,16 @@ func (p chatPull) repo() github.Repo {
 	return github.Repo{Owner: owner, Name: name}
 }
 
-// pullView is a conversation's pull request as GitHub has it now: whether it is open, a draft or merged, whether GitHub
-// can merge it and why not, in mergeable_state, and its checks on its head, with ci, which sums them up: none, pending,
-// success or failure. Error says why GitHub could not be read.
+// pullView is a conversation's pull request as GitHub has it now: whether it is open, a draft or merged, the branch it is
+// of, whether GitHub can merge it and why not, in mergeable_state, and its checks on its head, with ci, which sums them
+// up: none, pending, success or failure. Error says why GitHub could not be read, its checks included.
 type pullView struct {
 	chatPull
 	State          string         `json:"state,omitempty"`
 	Draft          bool           `json:"draft"`
 	Merged         bool           `json:"merged"`
 	HeadSHA        string         `json:"head_sha,omitempty"`
+	HeadRef        string         `json:"head_ref,omitempty"`
 	Mergeable      *bool          `json:"mergeable"`
 	MergeableState string         `json:"mergeable_state,omitempty"`
 	CI             string         `json:"ci,omitempty"`
@@ -205,18 +206,20 @@ func (s *Server) readPull(ctx context.Context, p chatPull) pullView {
 		v.Error = err.Error()
 		return v
 	}
-	v.State, v.Draft, v.Merged, v.HeadSHA, v.Mergeable, v.MergeableState = st.State, st.Draft, st.Merged, st.HeadSHA, st.Mergeable, st.MergeableState
-	checks, err := c.Checks(ctx, p.repo(), st.HeadSHA)
+	v.State, v.Draft, v.Merged, v.HeadSHA, v.HeadRef, v.Mergeable, v.MergeableState = st.State, st.Draft, st.Merged, st.HeadSHA, st.HeadRef,
+		st.Mergeable, st.MergeableState
+	checks, err := c.AllChecks(ctx, p.repo(), st.HeadSHA)
+	if checks != nil {
+		v.Checks, v.CI = checks, ciOf(checks)
+	}
 	if err != nil {
 		v.Error = err.Error()
-		return v
 	}
-	v.Checks, v.CI = checks, ciOf(checks)
 	return v
 }
 
-// ciOf sums up the checks of a commit: none when it has none, failure when one failed, pending while one has not ended,
-// and else success.
+// ciOf sums up the checks of a commit: failure when one failed, pending while one has not ended, success when one
+// passed and the rest passed or were skipped, and else none: no check ran, as when its repository skips them on drafts.
 func ciOf(checks []github.Check) string {
 	ci := "none"
 	for _, c := range checks {
@@ -225,7 +228,7 @@ func ciOf(checks []github.Check) string {
 			return "failure"
 		case c.Status != "completed":
 			ci = "pending"
-		case ci == "none":
+		case ci == "none" && c.Conclusion == "success":
 			ci = "success"
 		}
 	}
@@ -371,15 +374,21 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 		gitFail(w, errNoWorktree)
 		return
 	}
-	gr, err := github.Upstream(r.Context(), c.Repo)
-	if err == nil && s.tokenFor(r.Context(), c.Repo) == "" {
-		err = github.ErrNotConnected
+	gr, err := s.chatUpstream(r.Context(), c)
+	if err == nil && s.tokenFor(r.Context(), gr.CloneURL()) == "" {
+		err = gitRefused{http.StatusConflict, "no_github", github.ErrNotConnected.Error()}
 	}
 	if err != nil {
-		gitFail(w, gitRefused{http.StatusConflict, "no_github", err.Error()})
+		gitFail(w, err)
 		return
 	}
-	a, err := s.askGit(r.Context(), c, chat.GitOrder{Op: chat.GitPush, URL: gr.CloneURL()}, nil)
+	o := chat.GitOrder{Op: chat.GitPush, URL: gr.CloneURL()}
+	if was, ok := s.pullOfChat(c.ID); ok {
+		// Its pull request merged or closed, the branch goes up again for a new one.
+		st, err := s.gitHubFor(r.Context(), was.repo()).PullState(r.Context(), was.repo(), was.Number)
+		o.Anew = err == nil && st.State != "open"
+	}
+	a, err := s.askGit(r.Context(), c, o, nil)
 	if err == nil && a.Code != "" {
 		err = refusedBy(a)
 	}
@@ -388,7 +397,12 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := *a.State
-	pr := github.PR{Title: strings.TrimSpace(in.Title), Head: st.Branch, Base: st.Base, Body: strings.TrimSpace(in.Body), Draft: true}
+	if st.Branch != chat.Branch(c.ID) {
+		gitFail(w, gitRefused{http.StatusConflict, chat.GitOtherBranch, fmt.Sprintf("the worktree is on %s, not on the conversation's branch %s",
+			st.Branch, chat.Branch(c.ID))})
+		return
+	}
+	pr := github.PR{Title: strings.TrimSpace(in.Title), Head: chat.Branch(c.ID), Base: st.Base, Body: strings.TrimSpace(in.Body), Draft: true}
 	if pr.Title == "" {
 		pr.Title = pullTitle(c.Title, st.Commits)
 	}
@@ -426,6 +440,35 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"pr": p, "opened": fresh, "state": st})
 }
 
+// chatUpstream is the repository on GitHub the branch of the conversation c goes to: the one its repository's source
+// names, or, for a source that is a folder, the origin of that folder on the computer the conversation runs on, which
+// that computer says when it is not kamar's server, since the server cannot look there and may have another repository
+// at the same path.
+func (s *Server) chatUpstream(ctx context.Context, c store.ClaudeChat) (github.Repo, error) {
+	if r, ok := github.ParseRemote(c.Repo); ok {
+		return r, nil
+	}
+	if c.Machine == "" {
+		r, err := github.Upstream(ctx, c.Repo)
+		if err != nil {
+			return r, gitRefused{http.StatusConflict, "no_github", err.Error()}
+		}
+		return r, nil
+	}
+	a, err := s.askGit(ctx, c, chat.GitOrder{Op: chat.GitStatus}, nil)
+	if err != nil {
+		return github.Repo{}, err
+	}
+	if a.State != nil && a.State.Upstream != "" {
+		if r, ok := github.ParseRemote("https://github.com/" + a.State.Upstream); ok {
+			return r, nil
+		}
+	}
+	return github.Repo{}, gitRefused{http.StatusConflict, "no_github",
+		fmt.Sprintf("%s does not say which repository on GitHub its folder %s is of: give that folder an origin on GitHub, or update kamar there",
+			c.Machine, c.Repo)}
+}
+
 // pullTitle is the title of the pull request of a conversation's branch: the subject of its first commit, the one of its
 // main change, as a task's has, or else the conversation's title.
 func pullTitle(title string, commits []repo.Made) string {
@@ -438,8 +481,10 @@ func pullTitle(title string, commits []repo.Made) string {
 	return "Changes"
 }
 
-// mergeChatPull merges the pull request a conversation opened, as kamar merges those of tasks, squashed: only when
-// GitHub says it can, and once its checks passed. A draft is marked ready first. The app asks the user before.
+// mergeChatPull merges the pull request a conversation opened, as kamar merges those of tasks, squashed: only the one of
+// the conversation's branch, when GitHub says it can, and once its checks ran and passed, read whole. A draft it marks
+// ready for review instead, which may start checks its repository skips on drafts, and merges only when asked again. The
+// app asks the user before.
 func (s *Server) mergeChatPull(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.GetChat(r.PathValue("id"))
 	if err != nil {
@@ -462,15 +507,21 @@ func (s *Server) mergeChatPull(w http.ResponseWriter, r *http.Request) {
 		refuse("merged", fmt.Sprintf("#%d is merged already", p.Number))
 	case v.State != "open":
 		refuse("closed", fmt.Sprintf("#%d is closed", p.Number))
+	case v.HeadRef != chat.Branch(c.ID):
+		refuse(chat.GitOtherBranch, fmt.Sprintf("#%d is of %s, not of the conversation's branch %s", p.Number, v.HeadRef, chat.Branch(c.ID)))
 	case v.CI == "failure":
 		refuse("checks_failed", fmt.Sprintf("the checks of #%d failed: %s", p.Number, checkNames(v.Checks, github.Check.Failed)))
 	case v.CI == "pending":
 		refuse("checks_pending", fmt.Sprintf("the checks of #%d have not ended: %s", p.Number,
 			checkNames(v.Checks, func(c github.Check) bool { return c.Status != "completed" })))
+	case v.Mergeable != nil && !*v.Mergeable || v.MergeableState == "dirty":
+		refuse("not_mergeable", fmt.Sprintf("#%d conflicts with its base", p.Number))
+	case v.Draft:
+		s.ready(ctx, w, c, p, v)
+	case v.CI == "none":
+		refuse("no_checks", fmt.Sprintf("no check has run on #%d yet: kamar merges it once they have run and passed", p.Number))
 	case v.Mergeable == nil:
 		refuse("not_mergeable", fmt.Sprintf("GitHub has yet to say whether #%d can be merged: try again in a moment", p.Number))
-	case !*v.Mergeable || v.MergeableState == "dirty":
-		refuse("not_mergeable", fmt.Sprintf("#%d conflicts with its base", p.Number))
 	case v.MergeableState == "behind":
 		refuse("not_mergeable", fmt.Sprintf("#%d is behind its base, and the base asks for it to be up to date", p.Number))
 	case v.MergeableState == "blocked":
@@ -480,16 +531,21 @@ func (s *Server) mergeChatPull(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ready marks the conversation's draft pull request ready for review, and its thread says so.
+func (s *Server) ready(ctx context.Context, w http.ResponseWriter, c store.ClaudeChat, p chatPull, v pullView) {
+	if err := s.gitHubFor(ctx, p.repo()).Ready(ctx, p.repo(), p.Number); err != nil {
+		gitFail(w, gitRefused{http.StatusBadGateway, "github_failed", err.Error()})
+		return
+	}
+	s.addChatEvent(c.ID, chat.Event{Kind: chat.Git, Code: chat.GitReady, Git: &chat.GitDone{Repo: p.Repo, Number: p.Number, URL: p.URL}})
+	s.Hub.Publish(Event{Type: "changed"})
+	v.Draft = false
+	reply(w, http.StatusOK, map[string]any{"merged": false, "ready": true, "pr": v})
+}
+
 func (s *Server) merge(ctx context.Context, w http.ResponseWriter, c store.ClaudeChat, p chatPull, v pullView) {
-	gh := s.gitHubFor(ctx, p.repo())
-	var err error
-	if v.Draft {
-		err = gh.Ready(ctx, p.repo(), p.Number)
-	}
-	if err == nil {
-		// Only the head GitHub judged: a commit pushed meanwhile waits for its own checks.
-		err = gh.Merge(ctx, p.repo(), p.Number, "squash", v.HeadSHA)
-	}
+	// Only the head GitHub judged: a commit pushed meanwhile waits for its own checks.
+	err := s.gitHubFor(ctx, p.repo()).Merge(ctx, p.repo(), p.Number, "squash", v.HeadSHA)
 	done := &chat.GitDone{Repo: p.Repo, Number: p.Number, URL: p.URL}
 	if err != nil {
 		s.addChatEvent(c.ID, chat.Event{Kind: chat.Git, Code: chat.GitMergeFailed, Git: done, Text: clip(err.Error(), 2000)})
