@@ -18,22 +18,18 @@ func TestWithoutTheInterfaceItSaysHowToBuildIt(t *testing.T) {
 	}
 }
 
-func TestTheNewInterfaceIsAtNextAndTheOldOneEverywhereElse(t *testing.T) {
+func TestTheInterfaceIsAtTheRootWithItsPageForEveryAddress(t *testing.T) {
 	file := func(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
-	h := handler(
-		fstest.MapFS{"index.html": file("old page"), "assets/a.js": file("old script")},
-		fstest.MapFS{"index.html": file("new page"), "assets/b.js": file("new script"), "theme.js": file("new theme")},
-	)
+	h := handler(fstest.MapFS{"index.html": file("page"), "assets/a.js": file("script"), "sw.js": file("worker")})
 	for _, c := range []struct{ path, body, cache string }{
-		{"/", "old page", "no-cache"},
-		{"/tasks/1", "old page", "no-cache"},
-		{"/nextdoor", "old page", "no-cache"},
-		{"/assets/a.js", "old script", "public, max-age=31536000, immutable"},
-		{"/next/", "new page", "no-cache"},
-		{"/next/chat/1", "new page", "no-cache"},
-		{"/next/assets", "new page", "no-cache"},
-		{"/next/theme.js", "new theme", "no-cache"},
-		{"/next/assets/b.js", "new script", "public, max-age=31536000, immutable"},
+		{"/", "page", "no-cache"},
+		// The address of a task that pull requests link to, and those of notifications.
+		{"/tasks/1a2b3c4d", "page", "no-cache"},
+		{"/pulls/acme/api/3", "page", "no-cache"},
+		{"/nextdoor", "page", "no-cache"},
+		{"/assets", "page", "no-cache"},
+		{"/sw.js", "worker", "no-cache"},
+		{"/assets/a.js", "script", "public, max-age=31536000, immutable"},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", c.path, nil))
@@ -48,9 +44,36 @@ func TestTheNewInterfaceIsAtNextAndTheOldOneEverywhereElse(t *testing.T) {
 			t.Errorf("GET %s: Content-Security-Policy = %q", c.path, csp)
 		}
 	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/next", nil))
-	if w.Code < 300 || w.Code > 399 || w.Header().Get("Location") != "/next/" {
-		t.Errorf("GET /next = %d to %q, want a redirect to /next/", w.Code, w.Header().Get("Location"))
+}
+
+func TestWhatWasUnderNextOpensTheSamePageAtTheRoot(t *testing.T) {
+	h := handler(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("page")}})
+	for path, want := range map[string]string{
+		"/next":                                  "/",
+		"/next/":                                 "/",
+		"/next/tasks/1a2b?tab=proofs":            "/tasks/1a2b?tab=proofs",
+		"/next/pages/p1":                         "/pages/p1",
+		"/next/settings/github?github=connected": "/settings/github?github=connected",
+		"/next/sw.js":                            "/sw.js",
+		"/next/a%20b%3Fc":                        "/a%20b%3Fc",
+		// Never to another site.
+		"/next//evil.example/x":  "/evil.example/x",
+		"/next/%5Cevil.example/": "/%5Cevil.example/",
+	} {
+		// The redirects it takes, as a browser would, until it leaves /next.
+		at, code := path, 0
+		for range 3 {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("GET", at, nil))
+			if code = w.Code; code < 300 || code > 399 {
+				break
+			}
+			if at = w.Header().Get("Location"); at != oldBase && !strings.HasPrefix(at, oldBase+"/") {
+				break
+			}
+		}
+		if code != 302 || at != want {
+			t.Errorf("GET %s = %d to %q, want a redirect to %q", path, code, at, want)
+		}
 	}
 }

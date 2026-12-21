@@ -1,4 +1,4 @@
-// Command icons makes every icon of kamar, for the web and the desktop app, from the two SVGs beside it:
+// Command icons makes every icon of kamar, for its interface and the desktop app, from the two SVGs beside it:
 // icon.svg for 48 px and up, icon-small.svg, thicker, for 32 px and less. Run it from the repository's root:
 //
 //	go run ./scripts/icons
@@ -100,17 +100,16 @@ func generate(root string) (map[string][]byte, error) {
 		win = append(win, sized{px, draw(px, plain)})
 	}
 	out := map[string][]byte{
-		"web/public/icon.svg":              small,
-		"ui/public/icon.svg":               small,
-		"web/public/icon-192.png":          draw(192, plain),
-		"web/public/icon-512.png":          draw(512, plain),
-		"web/public/icon-maskable-192.png": draw(192, mask),
-		"web/public/icon-maskable-512.png": draw(512, mask),
-		"web/public/apple-touch-icon.png":  draw(180, bleed),
-		"app/icon.png":                     draw(512, plain),
-		"app/icon-tray.png":                draw(32, plain),
-		"app/icon.ico":                     ico(win),
-		"app/rsrc_windows_amd64.syso":      syso(winResources(win, "Kamar", manifest)),
+		"ui/public/icon.svg":              small,
+		"ui/public/icon-192.png":          draw(192, plain),
+		"ui/public/icon-512.png":          draw(512, plain),
+		"ui/public/icon-maskable-192.png": draw(192, mask),
+		"ui/public/icon-maskable-512.png": draw(512, mask),
+		"ui/public/apple-touch-icon.png":  draw(180, bleed),
+		"app/icon.png":                    draw(512, plain),
+		"app/icon-tray.png":               draw(32, plain),
+		"app/icon.ico":                    ico(win),
+		"app/rsrc_windows_amd64.syso":     syso(winResources(win, "Kamar", manifest)),
 		"app/icon.icns": icns([]icnsEntry{
 			{"icp4", draw(16, plain)},
 			{"icp5", draw(32, plain)},

@@ -7,15 +7,11 @@ import (
 	"io/fs"
 )
 
-//go:embed all:dist all:next
+//go:embed all:dist
 var files embed.FS
 
-func dist() fs.FS { return built("dist") }
-
-func next() fs.FS { return built("next") }
-
-func built(folder string) fs.FS {
-	sub, err := fs.Sub(files, folder)
+func dist() fs.FS {
+	sub, err := fs.Sub(files, "dist")
 	if err != nil {
 		return nil
 	}

@@ -235,7 +235,7 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/keys?github=connected" {
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/github?github=connected" {
 		t.Fatalf("once the user installed it: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 
@@ -246,7 +246,7 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 			t.Errorf("coming back to %s: %d", back, code)
 		}
 	}
-	if code, body := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`","back":"/next/settings/github"}`); code != 200 {
+	if code, body := k.do("POST", "/api/github/connect", `{"origin":"`+k.url+`","back":"/settings/github"}`); code != 200 {
 		t.Fatalf("connecting from the new app: %d %s", code, body)
 	}
 	k.token = ""
@@ -255,7 +255,7 @@ func TestGitHubConnectsWithoutAToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 303 || res.Header.Get("Location") != "/next/settings/github?github=connected" {
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/github?github=connected" {
 		t.Fatalf("once installed from the new app: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 

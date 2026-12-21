@@ -1,6 +1,5 @@
-// Package web serves kamar's interface: the pages the desktop app, a phone and a browser show, built from web/ into
-// dist/ and kept in the binary when it is built with the webui tag; and, at /next/, the one that will replace it,
-// built from ui/ into next/.
+// Package web serves kamar's interface: the pages the desktop app, a phone and a browser show, built from ui/ into
+// dist/ and kept in the binary when it is built with the webui tag.
 package web
 
 import (
@@ -11,32 +10,42 @@ import (
 	"strings"
 )
 
-// policy is the Content-Security-Policy of both interfaces; the dev server of ui/ reads the same file.
+// policy is the Content-Security-Policy of the interface; the dev server of ui/ reads the same file.
 //
 //go:embed csp.txt
 var policy string
 
-// nextBase is where the new interface, built from ui/ into next/, is served until it takes the place of web/.
-const nextBase = "/next/"
+// oldBase is where the interface was served while it took the place of the first one; links and installed apps of
+// that time still use it.
+const oldBase = "/next"
 
-// Handler serves the interface at /, and the new one at /next/. Built without them, it serves a page that says how to
-// build them.
-func Handler() http.Handler { return handler(dist(), next()) }
+// Handler serves the interface at /, and sends what is under /next/ to the same page without it. Built without the
+// interface, it serves a page that says how to build it.
+func Handler() http.Handler { return handler(dist()) }
 
-func handler(old, new fs.FS) http.Handler {
-	if old == nil || new == nil {
+func handler(files fs.FS) http.Handler {
+	if files == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(missing))
 		})
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/", pages(old))
-	mux.Handle(nextBase, http.StripPrefix(strings.TrimSuffix(nextBase, "/"), pages(new)))
+	mux.Handle("/", pages(files))
+	// The path stays as it came, escaped, and starts with one slash alone, so that it names a page of kamar's.
+	moved := func(w http.ResponseWriter, r *http.Request) {
+		to := "/" + strings.TrimLeft(strings.TrimPrefix(r.URL.EscapedPath(), oldBase), "/")
+		if r.URL.RawQuery != "" {
+			to += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, to, http.StatusFound)
+	}
+	mux.HandleFunc(oldBase, moved)
+	mux.HandleFunc(oldBase+"/", moved)
 	return mux
 }
 
-// pages serves the files of an interface, and its page for any other path, so that its own links work when opened
+// pages serves the files of the interface, and its page for any other path, so that its own links work when opened
 // afresh.
 func pages(files fs.FS) http.Handler {
 	server := http.FileServerFS(files)
@@ -63,4 +72,4 @@ func pages(files fs.FS) http.Handler {
 const missing = `<!doctype html><meta charset="utf-8"><title>kamar</title>
 <body style="font:16px system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem">
 <h1>kamar</h1><p>This kamar was built without its interface. Build it with <code>make</code> in kamar's repository,
-which builds web/ and ui/, and then kamar with the <code>webui</code> tag.</p></body>`
+which builds ui/, and then kamar with the <code>webui</code> tag.</p></body>`

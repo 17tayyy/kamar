@@ -19,6 +19,9 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 - Terminal actions go through `$V cli <name> -- kamar <args>`, MCP calls through `$V mcp <name> <tool> '<json>'`;
   `--worker` for the worker computer.
 - Stable handles only: routes, `href`s, the landmarks named in SKILL.md, visible English text.
+- The app at `/` is built from `ui/` since the first web, `web/`, was removed. Recipes whose selectors came from that
+  web (`.tk-tab`, `.ib-…`, `.evidence-shot`, `.feed`, `/memory/…` and the like) no longer match: drive those pages by
+  their roles and visible text, and fix the recipe as you go.
 - After a mutation, read the result from a second view: the terminal, the MCP tools or `$V api GET`.
 - Note each check with `$V log "…"`.
 
@@ -70,7 +73,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   what is said in the middle of a turn and a worktree for a conversation, through the API.
 - [MCP servers of a repository](./mcp-servers.md): a repository's MCP servers set in its settings, a task that waits
   for the secret one names, and its agent calling a tool of a local test server, on the server and on the worker.
-- [The new interface](./new-interface.md): the interface at `/next/` that will replace the web, for now its sidebar:
-  the counts of its sections, the two views of the conversations, its keys and its themes.
+- [The interface](./new-interface.md): the app at `/`, built from `ui/`, which took the place of the first web: its
+  sidebar, the counts of its sections, the two views of the conversations, its keys and its themes, and the old
+  addresses it still opens.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

@@ -144,9 +144,7 @@ cmd_launch() {
 	local version
 	version="verify-$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD || echo -dirty)"
 	if [ "$web" = 1 ]; then
-		say "building the interface (web/)"
-		(cd "$REPO/web" && pnpm install --frozen-lockfile --silent && VITE_KAMAR_VERSION="$version" pnpm run build >/dev/null) || die "building web/ failed"
-		say "building the new interface (ui/), served at /next/"
+		say "building the interface (ui/)"
 		(cd "$REPO/ui" && pnpm install --frozen-lockfile --silent && pnpm run build >/dev/null) || die "building ui/ failed"
 	fi
 	say "building kamar $version and kamar-seed"

@@ -112,7 +112,7 @@ afterEach(async () => {
 
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 async function open(search = "") {
-  history.replaceState(null, "", import.meta.env.BASE_URL + "settings/brain" + search);
+  history.replaceState(null, "", "/settings/brain" + search);
   await act(async () =>
     root.render(
       <>

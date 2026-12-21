@@ -84,29 +84,7 @@ jobs:
       - run: GOWORK=off go test $(GOWORK=off go list ./... | grep -v '^github.com/17tayyy/kamar/app$')
         working-directory: app
 
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
-      - run: pnpm test
-
-  # ui checks the new interface, served at /next/: its types, its format and its tests, all in pnpm check.
+  # ui checks the interface: its types, its format and its tests, all in pnpm check.
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -133,7 +111,7 @@ jobs:
   # storage for artifacts, which is measured over the month.
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go, web, ui, app]
+    needs: [go, ui, app]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -150,14 +128,12 @@ jobs:
           cache: true
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          package_json_file: web/package.json
+          package_json_file: ui/package.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: |
-            web/pnpm-lock.yaml
-            ui/pnpm-lock.yaml
+          cache-dependency-path: ui/pnpm-lock.yaml
       - id: version
         run: echo "version=$(git describe --always --dirty --exclude='*')" >> "$GITHUB_OUTPUT"
       - run: make server VERSION="$VERSION"

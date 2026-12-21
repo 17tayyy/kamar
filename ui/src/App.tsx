@@ -82,7 +82,7 @@ function Shell() {
   useEffect(() => {
     if (trayAsked() === "newTask") openNewTask();
   }, []);
-  // A page opened by its address in the web at /, as that of a notification or an old link.
+  // A page opened by an address of kamar's first web, as that of a notification or an old link.
   useEffect(() => {
     if (moved(address) !== address) navigate(address, true);
   }, [address]);

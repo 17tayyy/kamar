@@ -31,13 +31,9 @@ export function support(): Support {
 
 let registered: Promise<ServiceWorkerRegistration | undefined> | undefined;
 
-// worker registers the service worker of this app, once. Its scope is this app's path, so that the web at / keeps its
-// own.
+// worker registers the service worker of this app, once.
 function worker(): Promise<ServiceWorkerRegistration | undefined> {
-  registered ??=
-    "serviceWorker" in navigator && window.isSecureContext
-      ? navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js").catch(() => undefined)
-      : Promise.resolve(undefined);
+  registered ??= "serviceWorker" in navigator && window.isSecureContext ? navigator.serviceWorker.register("/sw.js").catch(() => undefined) : Promise.resolve(undefined);
   return registered;
 }
 
@@ -46,14 +42,17 @@ export async function subscription(): Promise<PushSubscription | null> {
   return (await reg?.pushManager?.getSubscription()) || null;
 }
 
-// webSubscription is the one this device has through the web at /, whose notifications open there.
-export async function webSubscription(): Promise<PushSubscription | null> {
-  if (import.meta.env.BASE_URL === "/" || !("serviceWorker" in navigator)) return null;
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  return (reg && new URL(reg.scope).pathname === "/" && (await reg.pushManager?.getSubscription())) || null;
+// The address the app had while kamar's first web was at /. A device that turned notifications on there still takes
+// them through the service worker it registered under it.
+const oldScope = "/next/";
+
+// oldSubscription is the one this device has from the app's old address.
+export async function oldSubscription(): Promise<PushSubscription | null> {
+  if (!("serviceWorker" in navigator)) return null;
+  const reg = await navigator.serviceWorker.getRegistration(oldScope);
+  return (reg && new URL(reg.scope).pathname === oldScope && (await reg.pushManager?.getSubscription())) || null;
 }
 
-// The web at / keeps it under the same key, as it is of the device.
 const openKey = "kamar.notify.open";
 let pushing = false;
 
@@ -84,7 +83,7 @@ async function forget(sub: PushSubscription) {
 }
 
 // enable turns notifications on for this device: through its push service when it has one, or else while kamar is open.
-// It says which. They come to this app alone, not also to the web at /.
+// It says which. They come here alone, not also through the app's old address.
 export async function enable(key: string): Promise<"push" | "open"> {
   if ((await Notification.requestPermission()) !== "granted") throw new Error(t("notify.denied"));
   const reg = support() === "push" ? await worker() : undefined;
@@ -101,7 +100,7 @@ export async function enable(key: string): Promise<"push" | "open"> {
       await api("/push/subscribe", { endpoint, keys, lang: locale });
       pushing = true;
       store(openKey, "");
-      const old = await webSubscription().catch(() => null);
+      const old = await oldSubscription().catch(() => null);
       if (old && old.endpoint !== endpoint) await forget(old);
       return "push";
     } catch (e) {
@@ -171,7 +170,7 @@ export function notice(n: Notice, page: string) {
   }
   if (n.looking || pushing || !whileOpen()) return;
   try {
-    const shown = new Notification(n.title, { body: n.body, tag: n.tag, icon: import.meta.env.BASE_URL + "icon-192.png" });
+    const shown = new Notification(n.title, { body: n.body, tag: n.tag, icon: "/icon-192.png" });
     shown.onclick = () => {
       window.focus();
       open?.();
