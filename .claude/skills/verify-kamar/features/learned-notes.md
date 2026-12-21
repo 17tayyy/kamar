@@ -59,10 +59,10 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - A reviewer that runs out of turns: the double does at the first change whose note says `[cut]`. With it third, the
   run gives the verdicts of the two before it and the next one starts with it; with nothing before it the run fails,
   `$RUN/logs/server.log` says when it tries again, 10 minutes later and then twice as long each time, and the changes of
-  that run then go one in each, so only that one is left. The third run of its own with no verdict drops it: its
-  proposal is `superseded` and says so, and the next change goes at once. With two or more that say `[cut]` and no
-  other, the fourth failure in a row leaves instead an alert `notes_reviewer` in `status`, which Now shows under Notices
-  and "Try again" clears.
+  that run then go one in each. One that gets no verdict goes again before the next, and the third run of its own drops
+  it: its proposal is `superseded` and says so, and the next change goes at once. With two that say `[cut]` and no other,
+  both are dropped so and no alert is left. With three or more and no other, the third dropped leaves an alert
+  `notes_reviewer` in `status`, which Now shows under Notices and "Try again" clears.
 - Performance: `$V browse trust goto=/settings/performance 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas

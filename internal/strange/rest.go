@@ -14,18 +14,43 @@ import (
 const ReviewerAlert = store.AlertNotesReviewer
 
 // restFirst is how long the reviewer of the notes waits after a run of its fails, twice as long after each one more in
-// a row, up to restMost.
+// a row, up to restMost, until it judges a change or drops the one it waited for.
 const (
 	restFirst = 10 * time.Minute
 	restMost  = 4 * time.Hour
+)
+
+// The failures that raise ReviewerAlert, each on its own, once there are several in a row with a verdict on no change in
+// between: the runs that failed whatever their change, and the changes dropped as ones it could not judge. A run of one
+// change that gets no verdict is in neither until the change is dropped, as the change may be why.
+const (
+	runsFailed     = ReviewerAlert + " runs"
+	changesDropped = ReviewerAlert + " dropped"
 )
 
 // rest is how the reviewer of the notes waits after its runs that fail. A restart forgets it, as it does a Streak.
 type rest struct {
 	mu     sync.Mutex
 	streak *store.Streak
-	wait   time.Duration
-	until  time.Time
+	// times is how many runs failed in a row, whatever why, and since when.
+	times int
+	since time.Time
+	wait  time.Duration
+	until time.Time
+}
+
+// clear forgets every failure.
+func (r *rest) clear() {
+	r.streak, r.times, r.wait, r.until = store.DefaultStreak(), 0, 0, time.Time{}
+}
+
+// failed counts a failure of what, one of those that raise the alert, and says whether they are too many in a row.
+func (r *rest) failed(what string, now time.Time) bool {
+	if r.streak == nil {
+		r.streak = store.DefaultStreak()
+	}
+	_, _, due := r.streak.Fail(what, now)
+	return due
 }
 
 // errPlanFull is a run the plan's limit stopped, which is no failure of the reviewer's.
@@ -37,6 +62,8 @@ var (
 	errNoAnswer  = errors.New("the agent gave no answer")
 	errNoVerdict = errors.New("the agent gave no verdict")
 )
+
+func unanswered(err error) bool { return errors.Is(err, errNoAnswer) || errors.Is(err, errNoVerdict) }
 
 // unjudgedRuns is how many runs of its own, with no verdict, a change gets before kamar drops it.
 const unjudgedRuns = 3
@@ -56,19 +83,16 @@ func (s *Strange) reviewerRests() bool {
 	return s.clock().Before(s.rest.until)
 }
 
-// reviewerRan keeps how a run of the reviewer of the notes went, err being nil when it answered: after a failure the
-// next one waits longer each time, and after too many in a row, as Streak says, an alert stops it. After one the plan's
-// limit stopped it waits a little, and Held says the rest, by the plan of the account the next one would run with.
-func (s *Strange) reviewerRan(err error) {
+// reviewerRan keeps how a run of the reviewer of the notes on so many changes went, err being nil when it judged any:
+// after a failure the next one waits longer each time, and after too many in a row, as Streak says, an alert stops it.
+// After one the plan's limit stopped it waits a little, and Held says the rest, by the plan of the account the next one
+// would run with.
+func (s *Strange) reviewerRan(err error, changes int) {
 	r := &s.rest
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.streak == nil {
-		r.streak = store.DefaultStreak()
-	}
 	if err == nil {
-		r.streak.Clear(ReviewerAlert)
-		r.wait, r.until = 0, time.Time{}
+		r.clear()
 		return
 	}
 	now := s.clock()
@@ -76,35 +100,50 @@ func (s *Strange) reviewerRan(err error) {
 		r.until = now.Add(restFirst)
 		return
 	}
-	times, since, due := r.streak.Fail(ReviewerAlert, now)
-	if due {
-		aerr := s.Store.RaiseAlert(store.Alert{Key: ReviewerAlert, Kind: store.AlertNotesReviewer, Name: "the reviewer of the notes",
-			Fix: "retry", Why: clip(err.Error(), 1000), Times: times, Since: since, At: now})
-		if aerr == nil {
-			r.streak.Clear(ReviewerAlert)
-			r.wait, r.until = 0, time.Time{}
-			log.Printf("the reviewer of the notes failed %d times in a row: kamar stops it until the user has it try again", times)
-			return
-		}
-		log.Printf("raising the alert of the reviewer of the notes: %v", aerr)
+	if r.times == 0 {
+		r.since = now
+	}
+	r.times++
+	if (changes > 1 || !unanswered(err)) && r.failed(runsFailed, now) && s.stopReviewer(err.Error(), now) {
+		return
 	}
 	r.wait = min(max(2*r.wait, restFirst), restMost)
 	r.until = now.Add(r.wait)
-	log.Printf("the reviewer of the notes failed %d times in a row: it tries again in %s", times, r.wait)
+	log.Printf("the reviewer of the notes failed %d times in a row: it tries again in %s", r.times, r.wait)
 }
 
-// reviewerGoesOn ends the wait after a failure, as the change it failed on no longer waits. The failure still counts for
-// the alert, until the reviewer judges another.
-func (s *Strange) reviewerGoesOn() {
-	s.rest.mu.Lock()
-	defer s.rest.mu.Unlock()
-	s.rest.until = time.Time{}
+// reviewerDropped counts a change kamar drops as the reviewer of the notes could not judge it, err being how its last
+// run ended. The waits were for that change, so the next one goes at once and has its own; but when it could judge none
+// of several in a row the changes are not why, and an alert stops it.
+func (s *Strange) reviewerDropped(err error) {
+	r := &s.rest
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.wait, r.until = 0, time.Time{}
+	if now := s.clock(); r.failed(changesDropped, now) {
+		s.stopReviewer(fmt.Sprintf("it could judge none of the last changes, each dropped after %d runs of its own; the last one: %v",
+			unjudgedRuns, err), now)
+	}
+}
+
+// stopReviewer raises the alert that stops the reviewer of the notes, and says whether it could. It is called with
+// s.rest locked.
+func (s *Strange) stopReviewer(why string, now time.Time) bool {
+	r := &s.rest
+	if err := s.Store.RaiseAlert(store.Alert{Key: ReviewerAlert, Kind: store.AlertNotesReviewer, Name: "the reviewer of the notes",
+		Fix: "retry", Why: clip(why, 1000), Times: r.times, Since: r.since, At: now}); err != nil {
+		log.Printf("raising the alert of the reviewer of the notes: %v", err)
+		return false
+	}
+	log.Printf("the reviewer of the notes failed %d times in a row: kamar stops it until the user has it try again", r.times)
+	r.clear()
+	return true
 }
 
 // reviewerOff forgets the failures of the reviewer of the notes and its alert, as the user turned it off: it starts
 // afresh once they turn it on.
 func (s *Strange) reviewerOff() error {
-	s.reviewerRan(nil)
+	s.reviewerRan(nil, 0)
 	if _, err := s.Store.ClearAlert(ReviewerAlert); err != nil {
 		return fmt.Errorf("clearing the alert of the reviewer of the notes: %w", err)
 	}

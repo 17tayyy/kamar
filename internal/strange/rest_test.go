@@ -20,7 +20,8 @@ import (
 )
 
 // cutDouble stands for a claude whose runs of the reviewer run out of turns before their answer: once told to close,
-// in the session it had, it answers what answer-close holds, or runs out again while there is none.
+// in the session it had, it answers what answer-close holds, or runs out again while there is none. With a file error it
+// ends in an error instead.
 const cutDouble = `#!/bin/sh
 S="{{state}}"
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
@@ -29,6 +30,8 @@ printf '%s\n' '{"type":"system","subtype":"init","session_id":"s'$n'"}'
 if [ -f "$S/limit" ]; then
   cat "$S/limit"
   printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"limit","session_id":"s'$n'"}'
+elif [ -f "$S/error" ]; then
+  printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s'$n'"}'
 elif grep -q "Your run was cut" "$S/prompt-$n" && [ -f "$S/answer-close" ]; then
   printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","structured_output":'"$(cat "$S/answer-close")"'}'
 else
@@ -111,29 +114,29 @@ func TestAReviewerThatRunsOutOfTurnsWaitsLongerEachTimeAndThenStopsWithAnAlert(t
 	}
 	got := tries(24)
 	t.Logf("in a day of failures it tried at minutes %v", got)
-	if !slices.Equal(got, []int{0, 10, 30, 70}) {
-		t.Fatalf("it tried at minutes %v, not 10, 20 and 40 after the one before", got)
+	// The whole batch first, and then three of its changes, each alone until it is dropped at its third run.
+	if !slices.Equal(got, []int{0, 10, 30, 70, 71, 81, 101, 102, 112, 132}) {
+		t.Fatalf("it tried at minutes %v, not 10, 20 and 40 after the one before with each change", got)
 	}
 	a, err := s.Store.AlertOf(ReviewerAlert)
 	if err != nil || a == nil {
 		t.Fatalf("it stopped with no alert: %v", err)
 	}
 	t.Logf("the alert: %+v", *a)
-	if a.Kind != store.AlertNotesReviewer || a.Times != 4 || !a.Since.Equal(start) || a.Fix != "retry" || !strings.Contains(a.Why, "gave no answer") {
+	if a.Kind != store.AlertNotesReviewer || a.Times != 10 || !a.Since.Equal(start) || a.Fix != "retry" ||
+		!strings.Contains(a.Why, "could judge none of the last changes") || !strings.Contains(a.Why, "gave no answer, on "+paths[2]+" (proposal ") {
 		t.Errorf("the alert = %+v", a)
 	}
-	ps, _ := s.Store.Proposals("", true, 10)
-	if len(ps) != len(paths) {
-		t.Fatalf("%d of the %d changes wait: %+v", len(ps), len(paths), ps)
+	for _, p := range paths[:3] {
+		dropped(t, s, p)
 	}
-	// The whole batch failed first, and then the first two alone. The proposals come newest first.
-	if on := paths[2] + " (proposal " + ps[len(ps)-3].ID + ")"; !strings.Contains(a.Why, on) {
-		t.Errorf("the alert says %q, not that it failed on %s", a.Why, on)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 2 {
+		t.Fatalf("%d changes wait, not the 2 it had not tried alone: %+v", len(ps), ps)
 	}
 
 	// The user has it try again: it does at once, from nothing.
 	s.Store.ClearAlert(ReviewerAlert)
-	if got := tries(1); !slices.Equal(got, []int{0, 10, 30}) {
+	if got := tries(1); !slices.Equal(got, []int{0, 10, 30, 31, 41}) {
 		t.Errorf("told to try again, it tried at minutes %v", got)
 	}
 }
@@ -148,9 +151,12 @@ func TestAReviewerThatAnswersForgetsItsFailures(t *testing.T) {
 			t.Fatal("it did not run, or did not fail")
 		}
 	}
+	broken := filepath.Join(state, "error")
+	os.WriteFile(broken, nil, 0o644)
 	fail(0)
 	fail(10 * time.Minute)
 	fail(20 * time.Minute)
+	os.Remove(broken)
 	say(t, state, "close", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "ok"}}})
 	c.add(40 * time.Minute)
 	if n, err := s.ReviewWaiting(ctx, 1); n != 1 || err != nil {
@@ -159,7 +165,7 @@ func TestAReviewerThatAnswersForgetsItsFailures(t *testing.T) {
 	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
 		t.Errorf("one that answered raised %+v", a)
 	}
-	os.Remove(filepath.Join(state, "answer-close"))
+	os.WriteFile(broken, nil, 0o644)
 	fail(0)
 	before := ran(state)
 	c.add(9 * time.Minute)
@@ -261,17 +267,23 @@ func TestTheChangesOfARunThatFailedGoAfterTheOthers(t *testing.T) {
 	}
 }
 
-func TestAChangeTheReviewerCannotFinishKeepsNoOtherFromItsVerdict(t *testing.T) {
-	s, state, c, paths := cutReviewer(t, reviewBatch+1)
-	ctx := context.Background()
-	// The first change of all leaves without turns any run it is in, before it judges another.
+// cutsAt has only the runs with a change to a note whose name matches the pattern names run out of turns, before they
+// judge any other.
+func cutsAt(t *testing.T, s *Strange, state, names string) {
+	t.Helper()
 	double := strings.Replace(strings.ReplaceAll(cutDouble, "{{state}}", state), `elif grep -q "Your run was cut"`,
-		`elif grep -q "<change n=" "$S/prompt-$n" && ! grep -q limit-00 "$S/prompt-$n"; then
+		`elif grep -q "<change n=" "$S/prompt-$n" && ! grep -qE '`+names+`' "$S/prompt-$n"; then
   printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","structured_output":'"$(cat "$S/answer-review")"'}'
 elif grep -q "Your run was cut"`, 1)
 	if err := os.WriteFile(s.Runner.Binary, []byte(double), 0o755); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestAChangeTheReviewerCannotFinishKeepsNoOtherFromItsVerdict(t *testing.T) {
+	s, state, c, paths := cutReviewer(t, reviewBatch+1)
+	ctx := context.Background()
+	cutsAt(t, s, state, "limit-00")
 	approving(t, state)
 	for range 24 * 60 {
 		s.ReviewWaiting(ctx, reviewBatch)
@@ -348,12 +360,77 @@ func TestAChangeAloneThatGetsNoVerdictIsDroppedAndTheReviewerGoesOn(t *testing.T
 	}
 }
 
-func TestAnAgentThatEndsInAnErrorDropsNoChangeAndLeavesAnAlert(t *testing.T) {
-	s, state, c, _ := cutReviewer(t, 1)
-	double := strings.ReplaceAll(strings.ReplaceAll(cutDouble, "{{state}}", state), `"subtype":"error_max_turns"`, `"subtype":"error_during_execution"`)
-	if err := os.WriteFile(s.Runner.Binary, []byte(double), 0o755); err != nil {
+func TestTwoChangesTheReviewerCannotJudgeAreDroppedWithNoAlert(t *testing.T) {
+	s, state, c, paths := cutReviewer(t, 2)
+	ctx := context.Background()
+	var alone []string
+	for range 24 * 60 {
+		before := ran(state)
+		s.ReviewWaiting(ctx, reviewBatch)
+		if ran(state) != before {
+			prompt := readFile(t, state, "prompt-"+strconv.Itoa(before+1))
+			on := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !strings.Contains(prompt, "The note at "+p) })
+			alone = append(alone, strings.Join(on, "+"))
+		}
+		c.add(time.Minute)
+	}
+	t.Logf("the changes of each run: %v", alone)
+	if a, b := paths[0], paths[1]; !slices.Equal(alone, []string{a + "+" + b, a, a, a, b, b, b}) {
+		t.Errorf("the runs were on %v, not on both and then on each until it was dropped", alone)
+	}
+	for _, p := range paths {
+		dropped(t, s, p)
+	}
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
+		t.Errorf("they left the user the alert %+v", a)
+	}
+}
+
+func TestAFailureTheDayAfterAChangeWasDroppedRaisesNoAlert(t *testing.T) {
+	s, _, c, paths := cutReviewer(t, 1)
+	ctx := context.Background()
+	for range 24 * 60 {
+		s.ReviewWaiting(ctx, reviewBatch)
+		c.add(time.Minute)
+	}
+	dropped(t, s, paths[0])
+	f, _ := s.Store.BrainFile(paths[0])
+	if _, err := s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha,
+		Note: strings.Replace(string(f.Content), "100", "300", 1), Task: "300"}}}); err != nil {
 		t.Fatal(err)
 	}
+	if n, err := s.ReviewWaiting(ctx, reviewBatch); n != 1 || err == nil {
+		t.Fatalf("the next day: ReviewWaiting = %d, %v", n, err)
+	}
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
+		t.Errorf("one failure the day after raised %+v", a)
+	}
+}
+
+func TestAVerdictBetweenTheDroppedChangesKeepsTheAlertAway(t *testing.T) {
+	s, state, c, paths := cutReviewer(t, reviewBatch)
+	cutsAt(t, s, state, "limit-0[0134]")
+	approving(t, state)
+	for range 24 * 60 {
+		s.ReviewWaiting(context.Background(), reviewBatch)
+		c.add(time.Minute)
+	}
+	for i, p := range paths {
+		if i != 2 {
+			dropped(t, s, p)
+		}
+	}
+	if f, _ := s.Store.BrainFile(paths[2]); !strings.Contains(string(f.Content), "takes 200 jobs") {
+		t.Errorf("%s was not written:\n%s", paths[2], f.Content)
+	}
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
+		t.Errorf("four dropped, with a verdict after the second, left the alert %+v", a)
+	}
+}
+
+func TestAnAgentThatEndsInAnErrorDropsNoChangeAndLeavesAnAlert(t *testing.T) {
+	s, state, c, _ := cutReviewer(t, 1)
+	os.WriteFile(filepath.Join(state, "error"), nil, 0o644)
 	for range 24 * 60 {
 		s.ReviewWaiting(context.Background(), reviewBatch)
 		c.add(time.Minute)

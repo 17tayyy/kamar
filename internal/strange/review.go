@@ -1,6 +1,7 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -271,7 +272,7 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stri
 			err = fmt.Errorf("%w, on %s", err, strings.Join(on, ", "))
 		}
 		if ctx.Err() == nil {
-			s.reviewerRan(err)
+			s.reviewerRan(err, len(at))
 		}
 		if err != nil {
 			return out, fmt.Errorf("the reviewer of the notes: %w", err)
@@ -702,9 +703,9 @@ func (s *Strange) changeText(n int, c []store.Item) string {
 // ReviewWaiting hands the reviewer of the notes up to max of the changes to the brain that wait, the oldest first, when
 // the plan lets agents start and it does not rest after a failure: kamar keeps those it approves and drops the rest,
 // each staying on a settled proposal with what came of it. The changes of a run that failed go after the others, one in
-// each run, so that one the reviewer cannot finish keeps none of the rest from its verdict, and kamar drops one that got
-// no verdict in unjudgedRuns runs of its own: no change to the brain waits for the user. It returns how many it looked
-// at.
+// each run, so that one the reviewer cannot finish keeps none of the rest from its verdict. One that gets no verdict goes
+// again before the next of them, and after unjudgedRuns runs of its own kamar drops it: no change to the brain waits for
+// the user. It returns how many it looked at.
 func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	if !s.Config.Get().ReviewsNotes() {
 		return 0, s.reviewerOff()
@@ -744,7 +745,9 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	}
 	s.failed = failed
 	if len(fresh) == 0 && len(again) > 0 {
-		fresh = []waiting{slices.MinFunc(again, func(a, b waiting) int { return a.failed.runs - b.failed.runs })}
+		fresh = []waiting{slices.MinFunc(again, func(a, b waiting) int {
+			return cmp.Or(b.failed.unjudged-a.failed.unjudged, a.failed.runs-b.failed.runs)
+		})}
 	}
 	var from []store.Proposal
 	var asked [][]store.Item
@@ -762,15 +765,15 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		if j.failed {
 			f := s.failed[key(from[i], asked[i][0])]
 			f.runs++
-			if len(asked) == 1 && (errors.Is(jerr, errNoAnswer) || errors.Is(jerr, errNoVerdict)) {
+			if len(asked) == 1 && unanswered(jerr) {
 				f.unjudged++
 			}
 			s.failed[key(from[i], asked[i][0])] = f
 			if f.unjudged >= unjudgedRuns {
 				j = judged{items: slices.Clone(asked[i]), judged: true, why: fmt.Sprintf("it could not judge it in %d runs of its own", f.unjudged)}
 				j.drop()
-				s.reviewerGoesOn()
 				log.Printf("the reviewer of the notes drops the change to %s of the proposal %s: %s", notePath(asked[i][0]), from[i].ID, j.why)
+				s.reviewerDropped(errors.Unwrap(jerr))
 			}
 		}
 		if !j.judged {
