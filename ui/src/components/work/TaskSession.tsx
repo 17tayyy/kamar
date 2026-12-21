@@ -17,14 +17,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { unconfirmed } from "~/components/work/Findings";
+import { countText, unconfirmed } from "~/components/work/Findings";
 import { Markdown } from "~/components/work/Markdown";
 import { Tag } from "~/components/work/Status";
 import { Button } from "~/components/ui/button";
 import { act, onTasks } from "~/data/act";
 import { api, useData, useEvents } from "~/data/api";
 import type { Round, TaskView } from "~/data/work";
-import { t, tn, type Key } from "~/i18n";
+import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import {
@@ -443,7 +443,7 @@ function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
       </p>
       {r.summary && <Markdown className="mt-2" text={r.summary} />}
       {!!r.findings?.length && (
-        <ul className="mt-2 flex flex-col gap-1.5" aria-label={tn("task.fact.findingsN", r.findings.length)}>
+        <ul className="mt-2 flex flex-col gap-1.5" aria-label={countText(r.findings)}>
           {r.findings.map((f, i) => (
             <li className="wrap-anywhere" key={i}>
               <Tag color={f.severity === "blocker" ? "red" : f.severity === "major" ? "orange" : undefined}>{t(("severity." + f.severity) as Key)}</Tag> {f.problem}

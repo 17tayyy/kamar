@@ -202,6 +202,26 @@ test("a finding a second reading did not confirm is not open, and the reviewer's
   history.replaceState(null, "", "/");
 });
 
+test("the session counts apart the findings a second reading did not confirm, and lists them all", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  const reviews = [[dropped], [dropped, minor], [minor]];
+  answers = (path) => {
+    if (path.startsWith("/tasks/t1/log")) return { steps: reviews.map((_, i) => ({ name: `review-${i + 1}`, from: 0, size: 1, events: [] })) };
+    if (path !== "/tasks/t1") return work(path);
+    const rounds = reviews.map((findings, i) => ({ number: i + 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }));
+    return { ...task("t1", "done", { ended: "2026-01-01T11:00:00Z" }), asked: "Task t1", rounds };
+  };
+  history.replaceState(null, "", "/tasks/t1?tab=session");
+  await show(<pages.TaskPage id="t1" />);
+  await vi.waitFor(() => expect(document.querySelectorAll("ul[aria-label]")).toHaveLength(3));
+  const lists = [...document.querySelectorAll("ul[aria-label]")];
+  expect(lists.map((l) => l.getAttribute("aria-label"))).toEqual(["1 not confirmed", "1 finding unresolved · 1 not confirmed", "1 finding unresolved"]);
+  expect(lists.map((l) => l.children.length)).toEqual([1, 2, 1]);
+  expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
+  history.replaceState(null, "", "/");
+});
+
 test("a tab of a task's page opens as it is pressed, with nothing new from kamar", async () => {
   answers = (path) =>
     path === "/tasks/t1"

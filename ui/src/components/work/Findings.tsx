@@ -26,6 +26,13 @@ export const unconfirmed = (f: Finding) => t("findings.unconfirmed", { was: t(("
 // stillOpen are the findings somebody has to look at: not those a second reading of the code showed do not hold.
 export const stillOpen = (findings: Finding[] = []) => findings.filter((f) => !f.unconfirmed);
 
+// countText is how many findings are open, and how many a second reading did not confirm.
+export function countText(findings: Finding[]): string {
+  const open = stillOpen(findings).length;
+  const dropped = findings.length - open;
+  return [open && tn("task.fact.findingsN", open), dropped && tn("review.unconfirmedN", dropped)].filter(Boolean).join(" · ");
+}
+
 // verdictText is what the reviewer made of a task's change, or of its report, and how many of its findings a second
 // reading did not confirm.
 export function verdictText(r: NonNullable<Round["review"]>, report = false): string {
