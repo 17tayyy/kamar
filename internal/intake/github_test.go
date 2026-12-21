@@ -341,7 +341,14 @@ type toFake struct{ github.Publisher }
 func (toFake) Push(context.Context, repo.Worktree) error { return nil }
 
 func TestAnIssueOfGitHubGoesFromItsLabelToClosedByTheMerge(t *testing.T) {
-	f := &fakeGitHub{issues: map[string]map[int]*ghIssue{"acme/api": {
+	for name, public := range map[string]bool{"private": false, "public": true} {
+		t.Run(name, func(t *testing.T) { fromLabelToMerge(t, public) })
+	}
+}
+
+func fromLabelToMerge(t *testing.T, public bool) {
+	t.Helper()
+	f := &fakeGitHub{public: map[string]bool{"acme/api": public}, issues: map[string]map[int]*ghIssue{"acme/api": {
 		7: {title: "The pager skips the last page", body: "With 21 items and 10 a page, page 3 is missing.", labels: []string{"kamar"}},
 		8: {title: "Another one"}}}}
 	src := pagerRepo(t)
@@ -358,7 +365,8 @@ func TestAnIssueOfGitHubGoesFromItsLabelToClosedByTheMerge(t *testing.T) {
 	c.set(t, "plan-1", readyPlan)
 	c.set(t, "points", "2")
 	e := queue.Exec{Store: g.Store, IssueFor: g.IssueText,
-		Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: c.bin}, Review: true, Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}},
+		Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: c.bin}, Review: true, Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"},
+			Visibility: func(context.Context, string) (bool, error) { return public, nil }},
 		Publisher: func(ctx context.Context, source string) (factory.Publisher, error) {
 			r, gc, err := g.Access(ctx, source)
 			return toFake{github.Publisher{Repo: r, Client: gc}}, err

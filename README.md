@@ -224,12 +224,13 @@ notify:
   `Task:`; the pull request that undoes a merge says only what it undoes and why; a draft
   comment on a pull request's decision carries nothing of the brain; and the issues a report
   proposes there are written with nothing internal, whose evidence stays in the report, and
-  their proposal says anyone will be able to read them. Kamar asks GitHub each time, and a repository it cannot tell of counts as public. A private one
-  you are about to open goes the same way, whatever GitHub says, with `public: true` under it
-  in `kamar.yaml`, "Write as public" in its settings or `public` in `edit_repo`: mark it
-  before opening it: what kamar wrote there before stays as it was, and a task whose branch
-  was made before waits for you instead of pushing more. Once GitHub says the repository is
-  public, kamar rewrites the title and text of its tasks' open pull requests, once.
+  their proposal says anyone will be able to read them. Kamar asks GitHub each time, and a
+  repository it cannot tell of counts as public. A private one you are about to open goes the
+  same way, whatever GitHub says, with `public: true` under it in `kamar.yaml`, "Write as
+  public" in its settings or `public` in `edit_repo`: mark it before opening it: what
+  kamar wrote there before stays as it was, and a task whose branch was made before waits for
+  you instead of pushing more. Once GitHub says the repository is public, kamar rewrites the
+  title and text of its tasks' open pull requests, once.
   Briefing pull requests on its own still goes by what GitHub says.
 - A repository's issues come from GitHub, or from Linear when it names a team under `linear:`;
   `issues: github` or `issues: linear` under it in `kamar.yaml`, or "Where its issues come
