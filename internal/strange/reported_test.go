@@ -8,12 +8,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/store"
 )
+
+func init() { network.Waits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond} }
 
 // fakeLinear is a Linear that has the team OPS with the label bug, and keeps the issues it is asked to create.
 func fakeLinear(t *testing.T) *[]map[string]any {
