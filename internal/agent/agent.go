@@ -239,6 +239,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	cmd.Dir = s.Dir
 	cmd.Env = append(proc.ClaudeEnvIn(r.ConfigDir), proc.RunEnvFor(r.ConfigDir, s.Env)...)
 	r.folder = proc.ClaudeFolder(cmd.Env)
+	defer proc.ClaudeRuns(r.folder)()
 	var stdin io.WriteCloser
 	if s.Inbox == nil && !s.asks() {
 		cmd.Stdin = strings.NewReader(s.Prompt)

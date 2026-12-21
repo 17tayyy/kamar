@@ -294,6 +294,7 @@ func (k *Keeper) Run(ctx context.Context) {
 			case <-wake:
 				again = true
 			case <-time.After(look):
+				dropKeys()
 				if spent := spentHere(k.Data, time.Now()); spent != nil && !maps.Equal(spent, r.Accounts.Spent) {
 					if told {
 						r = r.withoutUsage()

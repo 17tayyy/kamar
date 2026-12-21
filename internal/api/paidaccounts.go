@@ -107,7 +107,11 @@ func (s *Server) RunPaid() error {
 	if p == nil {
 		return nil
 	}
-	if err := account.UsePaid([]account.Paid{*p}); err != nil {
+	if lacks := p.Missing(); lacks != "" {
+		return fmt.Errorf("the Claude account in %s: it has not %s", p.Folder, lacks)
+	}
+	// With the others too, as kamar serve may run with them here and the key of one kamar does not know goes.
+	if err := s.SettlePaid(); err != nil {
 		return err
 	}
 	dir, err := account.Dir(p.Folder)
@@ -302,7 +306,6 @@ func (s *Server) forgetPaid(folder string) error {
 			return err
 		}
 	}
-	account.ForgetKey(p.Folder)
 	return s.Config.Update(func(c *config.Config) error {
 		c.ClaudeAccounts = slices.DeleteFunc(slices.Clone(c.ClaudeAccounts), func(q account.Paid) bool { return q.Folder == p.Folder })
 		return nil

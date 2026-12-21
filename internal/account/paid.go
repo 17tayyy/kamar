@@ -153,12 +153,22 @@ var (
 	paidMu    sync.RWMutex
 	paid      = map[string]Paid{}
 	sweepKeys sync.Once
+	// oldKeys are the folders with a key of Vertex their account no longer has here.
+	oldKeys = map[string]bool{}
 )
 
-// ForgetKey removes the key of Vertex kamar wrote in folder, once nothing runs with its account.
-func ForgetKey(folder string) {
-	if dir, err := Dir(folder); err == nil {
-		_ = os.Remove(filepath.Join(dir, vertexKeyFile))
+// dropKeys removes the keys of Vertex kamar wrote for accounts that no longer have them here, each once nothing runs with
+// it: Claude Code reads it again as it goes.
+func dropKeys() {
+	paidMu.Lock()
+	defer paidMu.Unlock()
+	for dir := range oldKeys {
+		if proc.RunsClaude(dir) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, vertexKeyFile)); err == nil || errors.Is(err, os.ErrNotExist) {
+			delete(oldKeys, dir)
+		}
 	}
 }
 
@@ -183,18 +193,30 @@ func UsePaid(ps []Paid) error {
 		}
 		envs[dir], now[dir] = p.env(dir), p
 	}
+	paidMu.Lock()
+	for dir, p := range paid {
+		if p.Secrets[VertexKey] != "" {
+			oldKeys[dir] = true
+		}
+	}
 	sweepKeys.Do(func() {
-		// Nothing runs yet with a key an account no longer has, left by the kamar before.
-		for _, d := range Discover() {
-			if now[d].Secrets[VertexKey] == "" {
-				ForgetKey(d)
+		// The kamar before may have left some.
+		if home, err := os.UserHomeDir(); err == nil {
+			left, _ := filepath.Glob(filepath.Join(globEscape(home), "*", vertexKeyFile))
+			for _, f := range left {
+				oldKeys[filepath.Dir(f)] = true
 			}
 		}
 	})
-	paidMu.Lock()
-	defer paidMu.Unlock()
+	for dir, p := range now {
+		if p.Secrets[VertexKey] != "" {
+			delete(oldKeys, dir)
+		}
+	}
 	paid = now
 	proc.SetClaudeAccounts(envs)
+	paidMu.Unlock()
+	dropKeys()
 	return errors.Join(errs...)
 }
 

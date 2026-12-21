@@ -173,21 +173,93 @@ func TestEachKindOfAccountStartsClaudeCodeWithItsOwn(t *testing.T) {
 	}
 }
 
-func TestTheKeyOfVertexIsReadableOnlyByTheUser(t *testing.T) {
-	home := t.TempDir()
+// withVertex has kamar know an account on Vertex in a home folder of the test's own, and gives where its key is.
+func withVertex(t *testing.T) (home, key string) {
+	t.Helper()
+	home = t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Cleanup(func() { account.UsePaid(nil) })
 	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-vertex", Kind: account.Vertex, Region: "global", Project: "p",
 		Secrets: map[string]string{account.VertexKey: `{"type":"service_account"}`}}}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := os.Stat(filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json"))
+	return home, filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json")
+}
+
+func there(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestTheKeyOfVertexIsReadableOnlyByTheUser(t *testing.T) {
+	_, key := withVertex(t)
+	st, err := os.Stat(key)
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("the key: %v, %v", st, err)
 	}
-	account.ForgetKey("~/.claude-vertex")
-	if _, err := os.Stat(filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json")); err == nil {
-		t.Error("the key of an account the user removed stayed")
+	account.UsePaid(nil)
+	if there(key) {
+		t.Error("the key of an account the computer no longer runs with stayed")
+	}
+}
+
+// TestTheKeyOfVertexStaysWhileARunReadsIt takes the account off in the middle of a run with it: Claude Code reads the
+// key again as it goes, and once it ended the Keeper removes it.
+func TestTheKeyOfVertexStaysWhileARunReadsIt(t *testing.T) {
+	home, key := withVertex(t)
+	bin := filepath.Join(home, "claude")
+	write(t, bin, `#!/bin/sh
+cat > /dev/null
+touch "$HOME/started"
+while [ ! -e "$HOME/go" ]; do sleep 0.01; done
+cat "$GOOGLE_APPLICATION_CREDENTIALS" > "$HOME/read"
+echo '{"type":"result","subtype":"success","result":"ok","session_id":"s-1"}'
+`)
+	os.Chmod(bin, 0o700)
+	ran := make(chan error, 1)
+	go func() {
+		_, err := (agent.Runner{Binary: bin, ConfigDir: filepath.Dir(key)}).Run(context.Background(), agent.Spec{Dir: home, Prompt: "x"})
+		ran <- err
+	}()
+	for i := 0; !there(filepath.Join(home, "started")); i++ {
+		if i > 1000 {
+			t.Fatal("the run did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	account.UsePaid(nil)
+	write(t, filepath.Join(home, "go"), "")
+	if err := <-ran; err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(home, "read")); !strings.Contains(string(raw), "service_account") {
+		t.Errorf("the run read %q as its key", raw)
+	}
+	var r reports
+	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Look: 5 * time.Millisecond}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	defer func() { stop(); <-done }()
+	for i := 0; there(key); i++ {
+		if i > 1000 {
+			t.Fatal("the key stayed once nothing ran with it")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestAKeyOfVertexTheKamarBeforeLeftGoes(t *testing.T) {
+	home, key := withVertex(t)
+	other := filepath.Join(home, "vertex", "kamar-vertex-key.json")
+	write(t, other, "{}")
+	account.StartOver()
+	if err := account.UsePaid(nil); err != nil {
+		t.Fatal(err)
+	}
+	if there(key) || there(other) {
+		t.Errorf("a key no account has stayed: %v, %v", there(key), there(other))
 	}
 }
 

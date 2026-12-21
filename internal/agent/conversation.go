@@ -98,7 +98,9 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	v := &Conversation{cmd: cmd, stdin: stdin, done: make(chan struct{}), grace: 10 * time.Second}
 	cmd.Stderr = &v.stderr
 	proc.OwnGroup(cmd)
+	ended := proc.ClaudeRuns(folder)
 	if err := proc.Start(cmd); err != nil {
+		ended()
 		return nil, err
 	}
 	go func() {
@@ -116,6 +118,7 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 			}
 		}
 		werr := cmd.Wait()
+		ended()
 		v.mu.Lock()
 		closed := v.closed
 		v.closed = true

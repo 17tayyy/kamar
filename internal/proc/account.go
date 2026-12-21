@@ -72,6 +72,30 @@ func accountEnv(dir string) []string {
 	return slices.Clone(paidEnvs[filepath.Clean(dir)])
 }
 
+// claudeRuns are how many Claude Code kamar runs with the configuration in each folder, as Fold gives it.
+var claudeRuns = map[string]int{}
+
+// ClaudeRuns says a Claude Code runs with the configuration in folder, as ClaudeFolder gives it, until ended is called.
+func ClaudeRuns(folder string) (ended func()) {
+	paidMu.Lock()
+	defer paidMu.Unlock()
+	claudeRuns[folder]++
+	return sync.OnceFunc(func() {
+		paidMu.Lock()
+		defer paidMu.Unlock()
+		if claudeRuns[folder]--; claudeRuns[folder] == 0 {
+			delete(claudeRuns, folder)
+		}
+	})
+}
+
+// RunsClaude says whether some Claude Code of kamar's runs with the configuration in dir.
+func RunsClaude(dir string) bool {
+	paidMu.RLock()
+	defer paidMu.RUnlock()
+	return claudeRuns[Fold(filepath.Clean(dir))] > 0
+}
+
 // The variables of the clouds that would change whose account a Claude Code on Bedrock or Vertex signs its calls with.
 var (
 	awsRegionNames     = []string{"AWS_REGION", "AWS_DEFAULT_REGION"}
