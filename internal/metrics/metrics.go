@@ -59,6 +59,8 @@ type Input struct {
 	MergedAlone bool
 	// Learned is what came of the notes it learned for the user's brain.
 	Learned []store.LearnedNote
+	// After is what mended its pull request in the days after it merged, once they passed.
+	After []store.AfterMerge
 }
 
 // Interventions count the times a person stepped in on a task: answering its agent's question, telling it something
@@ -110,6 +112,8 @@ type Task struct {
 	ToMerge *int64 `json:"to_merge_seconds,omitempty"`
 	// MergedAlone says kamar merged its pull request by itself, with no person asking.
 	MergedAlone bool `json:"merged_alone,omitempty"`
+	// AfterMerge is what mended its pull request in the days after it merged, once they passed.
+	AfterMerge []store.AfterMerge `json:"after_merge,omitempty"`
 	// NotesKept are the notes it learned that kamar kept in the brain on its own, and NotesStale those of them a later
 	// check of the brain found out of date.
 	NotesKept  int `json:"notes_kept,omitempty"`
@@ -129,6 +133,17 @@ const (
 	PlanReady  = "ready"
 	PlanWaited = "waited"
 )
+
+// Mended is how many of the pull requests that merged at least Days ago were mended in those days: Fixed by later fixes
+// that changed lines they wrote, Fixes in all, and Reverted.
+type Mended struct {
+	Days      int      `json:"days"`
+	Pulls     int      `json:"pulls"`
+	Fixed     int      `json:"fixed"`
+	FixedRate *float64 `json:"fixed_rate"`
+	Fixes     int      `json:"fixes"`
+	Reverted  int      `json:"reverted"`
+}
 
 // Why is how many tasks ended in a state for one reason.
 type Why struct {
@@ -165,6 +180,8 @@ type Summary struct {
 	Merged     int `json:"merged"`
 	// MergedAlone are the pull requests kamar merged by itself, with no person asking.
 	MergedAlone int `json:"merged_alone"`
+	// AfterMerge is what mended their pull requests after they merged, by the days measured.
+	AfterMerge []Mended `json:"after_merge,omitempty"`
 	// NotesKept are the notes its tasks learned that kamar kept in the brain on its own, and NotesStale those of them a
 	// later check of the brain found out of date.
 	NotesKept    int    `json:"notes_kept"`
@@ -341,7 +358,7 @@ func Measure(in Input, loc *time.Location) Task {
 	if !in.Merged.IsZero() && !t.Finished.IsZero() {
 		m.ToMerge = seconds(in.Merged.Sub(t.Finished))
 	}
-	m.MergedAlone = in.MergedAlone
+	m.MergedAlone, m.AfterMerge = in.MergedAlone, in.After
 	for _, n := range in.Learned {
 		if n.Outcome == store.NoteKept {
 			m.NotesKept++
@@ -498,6 +515,9 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		if t.MergedAlone {
 			s.MergedAlone++
 		}
+		for _, a := range t.AfterMerge {
+			s.mended(a)
+		}
 		s.NotesKept += t.NotesKept
 		s.NotesStale += t.NotesStale
 		switch t.Plan {
@@ -568,8 +588,28 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		}
 		return x.Why < y.Why
 	})
+	slices.SortFunc(s.AfterMerge, func(a, b Mended) int { return a.Days - b.Days })
 	sumCost(&s, tasks)
 	return s
+}
+
+// mended counts what mended one pull request in the days a measures.
+func (s *Summary) mended(a store.AfterMerge) {
+	i := slices.IndexFunc(s.AfterMerge, func(m Mended) bool { return m.Days == a.Days })
+	if i < 0 {
+		i = len(s.AfterMerge)
+		s.AfterMerge = append(s.AfterMerge, Mended{Days: a.Days})
+	}
+	m := &s.AfterMerge[i]
+	m.Pulls++
+	m.Fixes += len(a.Fixes)
+	if len(a.Fixes) > 0 {
+		m.Fixed++
+	}
+	if len(a.Reverts) > 0 {
+		m.Reverted++
+	}
+	m.FixedRate = rate(m.Fixed, m.Pulls)
 }
 
 var digits = regexp.MustCompile(`\d+`)

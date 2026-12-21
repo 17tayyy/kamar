@@ -210,3 +210,33 @@ func TestMetricsGroupWhatEachRunCostAndSaidByItsConfiguration(t *testing.T) {
 		t.Errorf("configs without asking: %v", without["configs"])
 	}
 }
+
+func TestMetricsCountWhatMendedTheMergedPullRequests(t *testing.T) {
+	s, ids := world(t)
+	if err := s.Store.SetAfterMerge(ids["done"], []store.AfterMerge{
+		{Pull: "acme/api#7", Days: 14, Fixes: []store.LaterCommit{{SHA: "a", Subject: "fix: one"}, {SHA: "b", Subject: "fix: two"}}},
+		{Pull: "acme/api#7", Days: 30, Fixes: []store.LaterCommit{{SHA: "a"}, {SHA: "b"}}, Reverts: []store.LaterCommit{{SHA: "c"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.SetAfterMerge(ids["running"], []store.AfterMerge{{Pull: "acme/api#8", Days: 14}}); err != nil {
+		t.Fatal(err)
+	}
+	var rep metrics.Report
+	callOK(t, s, "get_metrics", `{"tasks":true}`, &rep)
+	got := rep.Summaries[0].AfterMerge
+	if len(got) != 2 {
+		t.Fatalf("after_merge = %+v", got)
+	}
+	if m := got[0]; m.Days != 14 || m.Pulls != 2 || m.Fixed != 1 || m.Fixes != 2 || m.Reverted != 0 || *m.FixedRate != 0.5 {
+		t.Errorf("14 days after the merge = %+v", m)
+	}
+	if m := got[1]; m.Days != 30 || m.Pulls != 1 || m.Fixed != 1 || m.Reverted != 1 {
+		t.Errorf("30 days after the merge = %+v", m)
+	}
+	for _, m := range rep.Tasks {
+		if m.ID == ids["done"] && (len(m.AfterMerge) != 2 || m.AfterMerge[0].Fixes[1].Subject != "fix: two") {
+			t.Errorf("the task's after_merge = %+v", m.AfterMerge)
+		}
+	}
+}

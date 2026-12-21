@@ -80,6 +80,9 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
 }
 
+// mendedEvery is how often kamar looks for merged pull requests whose days after the merge passed.
+const mendedEvery = 6 * time.Hour
+
 // watchEvery syncs and briefs every interval until ctx ends, briefing at most a few at a time and none while the plan
 // is at its limits.
 // watchEvery follows the pull requests every so often, and at once when woken, as when the user asks for a brief.
@@ -90,6 +93,7 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		return do()
 	}
 	var unconnected saidOnce
+	var counted time.Time
 	for {
 		decide(ctx)
 		if err := unconnected.filter(w.Sync(ctx), say); err != nil && ctx.Err() == nil {
@@ -97,6 +101,12 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		}
 		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
 			say(err.Error())
+		}
+		if time.Since(counted) >= mendedEvery {
+			counted = time.Now()
+			if err := w.AfterMerge(ctx); err != nil && ctx.Err() == nil {
+				say(err.Error())
+			}
 		}
 		// While an update of kamar holds the server, the briefs and notes wait for the new kamar.
 		held, _, _, _ := s.ServerHeld()
