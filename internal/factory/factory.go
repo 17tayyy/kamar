@@ -248,6 +248,9 @@ type Round struct {
 	Asked   string        `json:",omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
+	// Shortcuts is what the agent says it took as shortcuts: special cases for one particular case, tests it changed
+	// or removed and why, and what it did not try; "none" when it says it took none.
+	Shortcuts string `json:",omitempty"`
 	// Tried says the agent had a turn to try its change end to end, Trial is that run, and Evidence is what it left to
 	// show it, with what kamar removed from it and why in Dropped, and what it moved out of a subfolder or renamed, and as
 	// what, in Flattened.
@@ -431,6 +434,20 @@ func (r Report) Verified() (verified, minors string) {
 		}
 	}
 	return verified, strings.Join(said, "\n")
+}
+
+// Shortcuts is what the agent says it took as shortcuts, as of the last round that said it, or nothing when it says
+// it took none.
+func (r Report) Shortcuts() string {
+	for i := len(r.Rounds) - 1; i >= 0; i-- {
+		if said := r.Rounds[i].Shortcuts; said != "" {
+			if noShortcuts(said) {
+				return ""
+			}
+			return said
+		}
+	}
+	return ""
 }
 
 // Proven is the round whose evidence map stands for the change as of the task's last round: that round, or, when it is
@@ -910,6 +927,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
 			prompt += minorsReminder(earlier)
 		}
+		if said := r.Shortcuts(); said != "" && !t.ReportOnly {
+			prompt += shortcutsReminder(said)
+		}
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
 			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
@@ -1033,6 +1053,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			round.Agent.Text, work = workOf(round.Agent.Text)
 		}
 		round.Verified = verifiedOf(round.Agent.Text)
+		round.Shortcuts = shortcutsOf(round.Agent.Text)
 		if t.ReportOnly && !round.Agent.IsError {
 			round.Agent.Text, r.Issues = issuesOf(round.Agent.Text)
 			r.Written = strings.TrimSpace(round.Agent.Text)
