@@ -186,8 +186,10 @@ func (d draft) movedTo(seq int64) draft {
 }
 
 // aside says an event says nothing of the turn it comes in the middle of, which goes on as it was: Claude Code answers a
-// change of model while it writes.
-func aside(e chat.Event) bool { return e.Kind == chat.Notice && e.Code == chat.NoticeModelKept }
+// change of model while it writes, and kamar pushes or merges what the user asked.
+func aside(e chat.Event) bool {
+	return (e.Kind == chat.Notice && e.Code == chat.NoticeModelKept) || e.Kind == chat.Git
+}
 
 // addChatEvent keeps an event of a conversation and shows it. A turn that ends or is cut with a draft keeps the draft
 // first, as Claude Code sends no whole block of what it was writing when it stops: what it changed and its cost come before
@@ -353,6 +355,9 @@ func (s *Server) chatChanged(id string) {
 // chatLine takes a line of a conversation's Claude Code.
 func (s *Server) chatLine(id string, line []byte) {
 	r := s.readChatLine(id, line)
+	if r.Git != nil {
+		s.gitAnswered(id, *r.Git)
+	}
 	if r.Worktree != nil {
 		s.tidied(id, *r.Worktree)
 	}
@@ -2127,19 +2132,31 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// lendGitHub gives each command that starts a conversation in a repository the GitHub token to clone it with, as it
-// is handed, so that the token is never kept in the store.
+// lendGitHub gives each command that starts a conversation in a repository the GitHub token to clone it with, and each
+// that pushes a conversation's branch the one to push it with, as it is handed, so that the token is never kept in the
+// store.
 func (s *Server) lendGitHub(ctx context.Context, cmds []store.ChatCommand) {
 	for i, cmd := range cmds {
-		if cmd.Kind != "start" {
+		var lent any
+		switch cmd.Kind {
+		case "start":
+			var spec chat.Spec
+			if json.Unmarshal(cmd.Data, &spec) != nil || spec.Repo == "" {
+				continue
+			}
+			spec.GitHub = s.tokenFor(ctx, spec.Repo)
+			lent = spec
+		case "git":
+			var o chat.GitOrder
+			if json.Unmarshal(cmd.Data, &o) != nil || o.Op != chat.GitPush {
+				continue
+			}
+			o.Token = s.tokenFor(ctx, o.Repo)
+			lent = o
+		default:
 			continue
 		}
-		var spec chat.Spec
-		if json.Unmarshal(cmd.Data, &spec) != nil || spec.Repo == "" {
-			continue
-		}
-		spec.GitHub = s.tokenFor(ctx, spec.Repo)
-		if data, err := json.Marshal(spec); err == nil {
+		if data, err := json.Marshal(lent); err == nil {
 			cmds[i].Data = data
 		}
 	}

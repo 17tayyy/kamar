@@ -1,0 +1,272 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/repo"
+)
+
+// What a GitOrder asks for.
+const (
+	GitStatus = "status"
+	GitCommit = "commit"
+	GitPush   = "push"
+)
+
+// Why Host.Git did not do what it was asked, as the Code of its answer says it; it says too GitCommitFailed and
+// GitPushFailed, as the events do.
+const (
+	// GitNoWorktree says the conversation has no worktree on this computer, or no longer.
+	GitNoWorktree = "no_worktree"
+	// GitInTurn says the agent is in a turn, and a commit would race with what it does.
+	GitInTurn = "in_turn"
+	// GitNothing says the worktree has nothing to commit.
+	GitNothing = "nothing_to_commit"
+	// GitNoCommits says the branch has no commits over its base to push.
+	GitNoCommits = "no_commits"
+	// GitDetached says the worktree is on no branch to push.
+	GitDetached = "no_branch"
+	// GitUnread says the worktree could not be read.
+	GitUnread = "unread"
+)
+
+// GitOrder is what kamar asks of the worktree of a conversation, where it is: Op, one of GitStatus, GitCommit and
+// GitPush, on the worktree of the conversation on the repository at Repo, compared with its branch Base, the default one
+// when empty. A commit takes everything in it, with Message; a push sends its branch to URL with Token, which the server
+// lends as it hands the order over and never keeps. Request names the order in its answer.
+type GitOrder struct {
+	Request string `json:"request,omitempty"`
+	Op      string `json:"op"`
+	Repo    string `json:"repo,omitempty"`
+	Base    string `json:"base,omitempty"`
+	Message string `json:"message,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Token   string `json:"token,omitempty"`
+}
+
+// GitState is where the worktree of a conversation stands: the Branch it is on, empty when on none, and the commit at
+// Head; the Base it is compared with and the Commits it has over it, oldest first; what is changed in it and not
+// committed, without diffs; and whether its branch was pushed, by kamar or to the origin of the folder it is of, and
+// that push is its Head (UpToDate).
+type GitState struct {
+	Branch      string      `json:"branch"`
+	Head        string      `json:"head,omitempty"`
+	Base        string      `json:"base"`
+	Commits     []repo.Made `json:"commits"`
+	Uncommitted Changes     `json:"uncommitted"`
+	Pushed      bool        `json:"pushed"`
+	UpToDate    bool        `json:"up_to_date"`
+}
+
+// GitAnswer is what came of a GitOrder, by its Request and Op: the worktree as it stands after it and the commit it made,
+// or, when it did not do it, why in Code and Error.
+type GitAnswer struct {
+	Request string     `json:"request,omitempty"`
+	Op      string     `json:"op,omitempty"`
+	State   *GitState  `json:"state,omitempty"`
+	Commit  *repo.Made `json:"commit,omitempty"`
+	Code    string     `json:"code,omitempty"`
+	Error   string     `json:"error,omitempty"`
+}
+
+// gitLine is the type of the line of kamar's own that carries a GitAnswer from the computer of the worktree.
+const gitLine = "kamar_git"
+
+// GitLine is the line of kamar's own that carries a, for the server to read among the conversation's.
+func GitLine(a GitAnswer) []byte {
+	line, _ := json.Marshal(struct {
+		Type string    `json:"type"`
+		Git  GitAnswer `json:"git"`
+	}{gitLine, a})
+	return line
+}
+
+// GitTime is the most an order of op may take where the worktree is: a push reaches the network, and tries again while
+// it fails.
+func GitTime(op string) time.Duration {
+	if op == GitPush {
+		return 5 * time.Minute
+	}
+	return time.Minute
+}
+
+// errGone is how Git says the conversation has no worktree here.
+var errGone = errors.New("this conversation's worktree is not here any more")
+
+// Git does what o asks of the worktree of the conversation id here, and says how the worktree stands after it. What reads
+// or changes its folder goes one at a time with whatever else does, such as Start and Tidy; a push holds it only to read
+// the branch, so that it does not hold them up while it reaches the network. It commits nothing while the conversation's
+// agent is in a turn here, and pushes only a branch with commits over its base.
+func (h *Host) Git(id string, o GitOrder) GitAnswer {
+	ctx, cancel := context.WithTimeout(context.Background(), GitTime(o.Op))
+	defer cancel()
+	a := GitAnswer{Request: o.Request, Op: o.Op}
+	dir := worktreeDir(h.Data, id)
+	read := func() (GitState, error) {
+		defer h.holdFolder(id)()
+		if !isWorktree(dir) {
+			return GitState{}, errGone
+		}
+		return readGit(ctx, sourceDir(h.Data, o.Repo), dir, o.Base)
+	}
+	switch o.Op {
+	case GitStatus:
+	case GitCommit:
+		made, err := h.commit(ctx, id, dir, o.Message)
+		switch {
+		case errors.Is(err, errGone):
+			a.Code = GitNoWorktree
+		case errors.Is(err, errInTurn):
+			a.Code = GitInTurn
+		case errors.Is(err, errNothing):
+			a.Code = GitNothing
+		case err != nil:
+			a.Code = GitCommitFailed
+		default:
+			a.Commit = &made
+		}
+		if err != nil {
+			a.Error = err.Error()
+		}
+	case GitPush:
+		st, err := read()
+		switch {
+		case errors.Is(err, errGone):
+			a.Code, a.Error = GitNoWorktree, err.Error()
+		case err != nil:
+			a.Code, a.Error = GitUnread, err.Error()
+		case st.Branch == "":
+			a.Code, a.Error = GitDetached, "the worktree is on no branch: switch to one to push it"
+		case len(st.Commits) == 0:
+			a.Code, a.Error = GitNoCommits, fmt.Sprintf("%s has no commits over %s: commit first", st.Branch, st.Base)
+		default:
+			if err := (repo.Worktree{Dir: dir, Branch: st.Branch}).Push(ctx, o.URL, o.Token); err != nil {
+				a.Code, a.Error = GitPushFailed, err.Error()
+			}
+		}
+	default:
+		a.Code, a.Error = GitUnread, fmt.Sprintf("kamar does no %q with a worktree", o.Op)
+		return a
+	}
+	st, err := read()
+	switch {
+	case a.Code == GitNoWorktree:
+	case errors.Is(err, errGone):
+		a.Code, a.Error = GitNoWorktree, err.Error()
+	case err != nil && a.Code == "":
+		a.Code, a.Error = GitUnread, err.Error()
+	case err == nil:
+		a.State = &st
+	}
+	return a
+}
+
+// errInTurn is how commit says the conversation's agent is in a turn.
+var errInTurn = errors.New("the agent is in a turn: commit once it ends")
+
+// commit commits everything in the worktree at dir of the conversation id with message, unless its agent is in a turn.
+func (h *Host) commit(ctx context.Context, id, dir, message string) (repo.Made, error) {
+	defer h.holdFolder(id)()
+	switch {
+	case !isWorktree(dir):
+		return repo.Made{}, errGone
+	case h.InTurn(id):
+		return repo.Made{}, errInTurn
+	}
+	return commitAll(ctx, dir, message)
+}
+
+// readGit is where the worktree at dir, of the repository at from, stands over its branch base, the default one when
+// empty.
+func readGit(ctx context.Context, from, dir, base string) (GitState, error) {
+	if base == "" {
+		base = repo.DefaultBranchOf(ctx, from)
+	}
+	st := GitState{Base: base, Commits: []repo.Made{}, Uncommitted: changesOf(nil)}
+	var err error
+	if st.Branch, err = gitOut(ctx, dir, "branch", "--show-current"); err != nil {
+		return st, err
+	}
+	if st.Head, err = gitOut(ctx, dir, "rev-parse", "HEAD"); err != nil {
+		return st, err
+	}
+	w := repo.Worktree{Dir: dir, Branch: st.Branch}
+	_, start, err := forkOf(ctx, dir, from, base)
+	switch {
+	case err == nil:
+		w.Base = start
+		made, err := w.Log(ctx)
+		if err != nil {
+			return st, err
+		}
+		if made != nil {
+			st.Commits = made
+		}
+	case !errors.Is(err, ErrNoBranch):
+		return st, err
+	}
+	snap, err := w.Snapshot(ctx)
+	if err != nil {
+		return st, err
+	}
+	files, more, err := w.ChangesUpTo(ctx, "HEAD", snap, filesSaid, 0)
+	if err != nil {
+		return st, err
+	}
+	st.Uncommitted = changesOf(files)
+	st.Uncommitted.More = more
+	if st.Branch != "" {
+		for _, sha := range []string{w.LastPushed(ctx), revOf(ctx, dir, "refs/remotes/origin/"+st.Branch)} {
+			if sha != "" {
+				st.Pushed, st.UpToDate = true, st.UpToDate || sha == st.Head
+			}
+		}
+	}
+	return st, nil
+}
+
+// revOf is the commit ref points to in the repository at dir, or "" when it has no such ref.
+func revOf(ctx context.Context, dir, ref string) string {
+	sha, err := gitOut(ctx, dir, "rev-parse", "--verify", "--quiet", ref)
+	if err != nil {
+		return ""
+	}
+	return sha
+}
+
+// errNothing is how commitAll says the worktree holds nothing to commit.
+var errNothing = errors.New("there is nothing to commit")
+
+// commitAll commits everything in the worktree at dir with message, as this computer's git says who commits, and
+// returns the commit.
+func commitAll(ctx context.Context, dir, message string) (repo.Made, error) {
+	w := repo.Worktree{Dir: dir}
+	dirty, err := w.Dirty(ctx)
+	if err != nil {
+		return repo.Made{}, err
+	}
+	if !dirty {
+		return repo.Made{}, errNothing
+	}
+	if strings.TrimSpace(message) == "" {
+		return repo.Made{}, errors.New("a commit needs a message")
+	}
+	if err := w.CommitAll(ctx, repo.Identity{}, message); err != nil {
+		return repo.Made{}, err
+	}
+	out, err := gitOut(ctx, dir, "log", "-1", "--format=%H%x1f%s%x1f%an%x1f%aI")
+	if err != nil {
+		return repo.Made{}, err
+	}
+	f := strings.Split(out, "\x1f")
+	if len(f) != 4 {
+		return repo.Made{}, fmt.Errorf("git log: %q is no commit", out)
+	}
+	at, _ := time.Parse(time.RFC3339, f[3])
+	return repo.Made{SHA: f[0], Subject: f[1], Author: f[2], Date: at}, nil
+}

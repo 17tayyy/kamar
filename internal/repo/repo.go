@@ -546,6 +546,15 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	return nil
 }
 
+// LastPushed is the head of the worktree's branch that kamar pushed last from this repository, or "" when it pushed none.
+func (w Worktree) LastPushed(ctx context.Context) string {
+	sha, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch))
+	if err != nil {
+		return ""
+	}
+	return sha
+}
+
 // maxLacks is how many of the commits url's branch has over the local one behind lists, the newest first.
 const maxLacks = 10
 

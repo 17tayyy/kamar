@@ -135,8 +135,8 @@ type Server struct {
 	feeds        map[string]*Hub
 	chatWake     map[string]chan struct{}
 	// chatTakes is what the kamar worker of each paired device says it takes besides what every one does: say, a message
-	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own, and
-	// account, the Claude account of its conversations.
+	// with its files, worktree, a conversation in a worktree of a folder of the user's or from a base of its own,
+	// account, the Claude account of its conversations, and git, reading, committing and pushing a conversation's worktree.
 	chatTakes map[string][]string
 	// orders are what each paired device is to do about signing in to the account of its conversations, until it takes
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
@@ -153,6 +153,9 @@ type Server struct {
 	modes sync.Map
 	// fast is how the fast mode of each running conversation's Claude Code stands, by conversation, for those that have one.
 	fast sync.Map
+	// gitWaits are the answers to git commands that requests wait for from the user's computers, by conversation and
+	// request, as "id:request".
+	gitWaits sync.Map
 	// untold is why kamar could not tell each pull request's task to change what it decided alone, by "owner/name#n",
 	// so that trying it again on each pass says it once.
 	untold sync.Map
@@ -368,6 +371,10 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/chats/{id}/archive", s.archiveChat)
 	paired("GET /api/chats/{id}/follows", s.chatFollows)
 	paired("POST /api/chats/{id}/follow", s.followFromChat)
+	paired("GET /api/chats/{id}/git", s.chatGit)
+	paired("POST /api/chats/{id}/commit", s.commitChat)
+	paired("POST /api/chats/{id}/pr", s.doing(busy.Publish, s.openChatPull))
+	paired("POST /api/chats/{id}/merge", s.doing(busy.Merge, s.mergeChatPull))
 	paired("GET /api/releases", s.tool("list_releases", query("repo", "limit", "project")))
 	paired("GET /api/releases/{owner}/{name}/{tag}", s.release)
 	paired("POST /api/releases/notes", s.writeNotes)
