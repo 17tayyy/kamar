@@ -48,8 +48,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   then looks every minute and as soon as something is proposed, so once it is done
   `$V api GET '/memory/note?path=me/answers-without-tables.md'` answers the note in a couple of minutes at most.
   Meanwhile `$V api GET /proposals` is `[]`. `$V api GET /wong/changes` has it `created` by `reviewer`, with its `seq`:
-  `$V api POST /wong/changes/<seq>/undo '{}'`, or in the app `$V browse learned-undo 'goto=/settings/brain?view=history' 'click=[aria-label="Undo the change of answers-without-tables"]' sleep=1500 shot=undone`,
-  takes it out of the brain again.
+  `$V api POST /wong/changes/<seq>/undo '{}'`, or in the app `$V browse learned-undo 'goto=/settings/brain?view=history&change=<seq>' 'click=main >> role=button[name="Delete the note"]' sleep=1500 shot=undone`,
+  takes it out of the brain again: a note just created has its undo on the change's page, not in the history's row.
 - What waits and the plan: put proposals in the server's store with `python3 -I`, rows of `proposals` with `state`
   `pending` and an `items` of one `{"kind":"note","shelf":"demo","note":"…","task":"…"}` each, on subjects that differ
   (one whose note says `[drop]` is dropped). With the plan's usage over its limits, sent as the worker does to

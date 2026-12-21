@@ -2,7 +2,7 @@
 
 The user talks with Claude Code from kamar: a conversation runs on one of the user's computers when one has a free
 slot, or else on kamar's server, stays alive between messages, asks the user each permission Claude Code would ask,
-can be stopped in the middle of a turn, and goes on in its session after kamar worker restarts. The web's Chat
+can be stopped in the middle of a turn, and goes on in its session after kamar worker restarts. The app's chat
 (`/chat`, `/chat/<id>`) is the user's path; the API below reads it back.
 
 ## Sub-features
@@ -21,11 +21,9 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
   message; the thread shows a thumbnail or a chip, served by `GET /api/chats/<id>/files/<file>`.
 - `chat-mention` picks with `@` a task, pull request, release or note, which reaches Claude as a `<kamar-mentions>`
   block (kamar's tool, its arguments and its path) and shows as a chip in the message.
-- `chat-menus` is the right click: on a conversation of the list (open in a new tab, rename, pin, copy the resume
-  command and the link, archive, close, which asks first while Claude answers), long-pressed on a phone
-  (`VK_TOUCH=1`, `longpress=`); on a message (`.ch-msg`: copy its text or its Markdown); on a tool's card (`.ch-tool`:
-  copy the command, the output or the file's path). Each item is `[data-action=…]` in `.ctx-menu`. Archived ones
-  leave the list for the one `.ch-archived-btn` opens, from `POST /api/chats/<id>/archive`; `/pin` and `/title` too.
+- `chat-menus` is the right click on a conversation of the sidebar (`[data-chat="<id>"]`): open, open beside, mark as
+  unread, pin, fork, export as Markdown and archive, each a `role=menuitem`. Archived ones leave the list for the one
+  «How to list the chats» › Archived opens. Closing one and its title go through the API (`/close`, `/title`).
 - `chat-queue` keeps what the user says in the middle of a turn until it ends, one message a turn, in order. Each can be
   taken out, or sent now, which stops the turn; a turn that fails or that the user stops holds the queue until they say
   something more.
@@ -37,8 +35,8 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 - `chat-subagents` has what a subagent does come under the call that launched it, by its `parent`. What it writes, and
   its end when it went on in the background, come only to an app that asks for them with `subagents=1`.
 - `chat-tasks` lists the tasks of kamar a conversation made.
-- `chat-phone` is the chat at 390 px: the list and the thread full screen with a way back, the tools as chips that
-  open, the box at the bottom above the keyboard, and Chat in the tab bar.
+- `chat-phone` is the chat at 390 px: the thread full screen, the box at the bottom, and the conversations in the
+  sidebar that «Open the sidebar» slides in.
 
 ## How to get to it (user POV)
 
@@ -46,8 +44,9 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
   `/interrupt`, `/permissions/<request>`, `/archive` (`archived`), `/close`, `/continue`, and `/queue/<n>/send` and
   `/queue/<n>/remove` for the message `n` of its `queue`; `GET /api/chats/<id>` and its stream
   `GET /api/chats/<id>/events`; `GET /api/chats/<id>/changes`, `/changes/<seq>` with the `seq` of a `files_changed` event,
-  and `/tasks`. No app has buttons for the queue or the worktree, nor shows the changes, the subagents' steps as theirs or
-  the tasks, yet: they are driven through the API.
+  and `/tasks`. The app has the queue over the box (`[data-slot=queue]`), the worktree in a new conversation and the
+  changes in the thread's Changes (`[data-slot=diff-panel]`); its recipe is in [the interface](./new-interface.md). The
+  bullets below drive the same through the API, which also gives the subagents' steps and the tasks.
   Files go in `files` of a message or a new conversation, each `{"name","type","data"}` with `data` in base64, up to
   `chat.attach_mb` (20 MB) a message.
 
@@ -66,10 +65,13 @@ Preconditions:
   message with files or mentions has it `Read` each file at the path kamar gave and call `get_task` for each task
   mentioned, and answer `I was shown N image(s), read <file> (<bytes> bytes), read task <id> with get_task.`
 
-- **The screen.** `$V browse chat goto=/chat fill=.ch-input::"TOUR the repo" press=Enter url=…`: the conversation
-  opens at `/chat/<id>` and its turn ends with the tool cards (`.ch-tool`), the task card (`.ch-kamar`) and the
-  answer. With `STREAM`, a `goto=` of the same page in the middle shows what was written so far (the stream's `draft`)
-  and goes on; a second `$V browse` journey open at once shows the same. The stop button is `.ch-send.stop`.
+- **The screen.** Say `TOUR` with `$V api POST /chats '{"repo":"demo","text":"TOUR the repo"}'`, `C`, and
+  `$V browse chat goto=/chat/C "wait=[data-slot=turn-fold] button" sleep=400 shot=folded "click=[data-slot=turn-fold] button" "wait=[data-tool=Bash]" "wait=[data-card=task]" sleep=400 shot=tour`:
+  the turn ends with its tools folded behind «Worked for …», the task's card and the answer. With `STREAM`, a `goto=` of
+  the same page in the middle shows what was written so far (the stream's `draft`) and goes on; a second `$V browse`
+  journey open at once shows the same. The stop button is `role=button[name="Stop Claude"]`.
+- **The menu of a conversation.** `$V browse chat-menu goto=/ "rclick=[data-chat=\"C\"]" "wait=role=menuitem[name=\"Fork\"]" sleep=400 shot=menu "click=role=menuitem[name=\"Archive\"]" "gone=[data-chat=\"C\"]" sleep=400 shot=archived`;
+  `$V api GET /chats/C` says it is archived, and `$V api POST /chats/C/archive '{"archived":false}'` brings it back.
 
 - **Create on the worker.** `$V api POST /chats '{"repo":"demo","text":"LIST the files"}'` answers the conversation,
   `C`, with `"machine":"verify-worker"`; the worker log says `conversation C runs here`. `$V api GET /chats/C` shows
@@ -81,12 +83,15 @@ Preconditions:
   last event is a `permission` with its `request`, `R`. `$V api POST /chats/C/permissions/R '{"decision":"allow"}'`;
   the turn ends with `Made chat-made.txt.` and the file is in the repository's folder, `$RUN/src/demo`: its source is a
   folder on this machine, which a conversation runs in as it is.
-- **Cards.** In the thread, a permission is `.ch-ask` with Allow (Enter), Allow in this conversation and Deny (Esc), and
-  `.ch-ask-instead` puts the cursor in the box, where what is sent denies it with those words. A question is
-  `.ch-ask.ch-question` with the options as `.dc-opt` (the recommended one `.primary`) and the keys 1 to 4. While one
-  waits, `GET /chats?state=waiting` lists it with `asks`, the Inbox lists it under questions (`chat:<id>:<request>`)
-  with the same card, the sidebar's Chat has `.sb-dot` (the phone's tab bar, `.rail-dot`), and a device with notifications gets one (`chats` in
-  Settings, Notifications).
+- **Cards.** In the thread, a permission is `[data-ask=permission]` with Allow, Always allow when Claude Code offers it
+  and Don't allow, and a box, «Say what to do instead», whose words deny it. A question is `[data-ask=question]` with a
+  button per option, the recommended one marked «Recommended», a box for the user's own words, Answer and Don't answer:
+  `$V api POST /chats/C/messages '{"text":"QUESTION"}'`, then `$V browse chat-question goto=/chat/C "expect=[data-ask=question]::Recommended" sleep=400 shot=question "click=[data-ask=question] button:has-text(\"README.md\")" sleep=400 shot=picked`,
+  and Answer if the pick alone does not send it.
+- **In the Inbox.** While one waits, `GET /chats?state=waiting` lists it with `asks`, and the Inbox under questions. With
+  a new `ASK` waiting: `$V browse chat-inbox goto=/ "click=[data-ib^=\"chat:C:\"]" "expect=aside[aria-label=\"Quick view\"]::Allow in this conversation" sleep=400 shot=ask "click=aside[aria-label=\"Quick view\"] >> role=button[name=/^Allow( ↵)?$/]" "gone=[data-ib^=\"chat:C:\"]" sleep=400 shot=allowed`.
+  There Enter allows, Esc denies and 1 to 4 pick an option. A device with notifications gets one (`chats` in Settings,
+  Notifications).
 - **Interrupt.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then `$V api POST /chats/C/interrupt '{}'`: the
   turn ends with `turn_end` `error_during_execution` and an `interrupted` notice.
 - **Queue.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then say `one`, `two` and `three`: `GET /chats/C` has the
@@ -122,14 +127,14 @@ Preconditions:
   `Hello`, and the double's new `$RUN/agent/args-<n>` has `--resume` and the session of the first ones.
 - **The server.** `$V api POST /chats '{"where":"server"}'` twice works, a third answers 409 `no_room`.
 - **Files and a mention.** `$V api POST /chats/C/messages` with `{"text":"…","files":[{"name":"shot.png",
-  "type":"image/png","data":"<base64>"}]}` and a text ending in a `<kamar-mentions>` block (as the web's `@` writes
+  "type":"image/png","data":"<base64>"}]}` and a text ending in a `<kamar-mentions>` block (as the app's `@` writes
   it): the double's `$RUN/agent/chat-<n>` has the image block and the path, and the turn has a `Read` of that path,
-  a `get_task` of the task, and the answer above. In the web, the box's clip (`.ch-tool-btn`) or a paste attaches,
-  `@` opens `.ch-mentions`, and the message shows `.ch-thumb` and `.ch-said-chip`.
-- **Phone.** `VK_SIZE=390x844 $V browse …`: `/chat` is the list, `/chat/<id>` the thread
-  without the tab bar, with `.ch-back`, `.ch-chips` for the tools and `.ch-plus`, the input and the send or the
-  microphone in a row at the bottom. A headless browser shows no keyboard: the box above it is `html.kb-open` and
-  `--vv-height`, set from `visualViewport` by the thread (`ThreadView`).
+  a `get_task` of the task, and the answer above. In the app, Attach files or a paste attaches, `@` opens
+  `role=listbox[name="Suggestions"]`, and the message shows `[data-file="shot.png"]` and `[data-mention=task]`:
+  `$V browse chat-files goto=/chat/C "wait=[data-file=\"shot.png\"]" "wait=[data-mention=task]" sleep=400 shot=files`.
+- **Phone.** `VK_SIZE=390x844 $V browse chat-phone goto=/chat/C "wait=[data-slot=thread]" sleep=400 shot=thread "click=role=button[name=\"Open the sidebar\"]" "wait=[data-chat=\"C\"]" sleep=400 shot=sidebar`:
+  the thread takes the screen with the box at the bottom, and the conversations are in the sidebar. A headless browser
+  shows no keyboard.
 
 ## Gotchas
 

@@ -43,9 +43,9 @@ decision against the brain's `greetings-stay-lowercase` (`$V seed` says its path
 technical one. With the default mode kamar answers them on start, so the questions need "Ask me" first and its answers
 deleted, as told above; the first two bullets do both.
 
-- As kamar's: `$V browse decided-alone 'goto=/pulls/verify-kamar-seed/demo/8?part=decisiones' "expect=#fd-decisiones::kamar decided
-  it with the recommended option" sleep=400 shot=by-kamar`, before anything else: each answer says kamar gave it, with a
-  button for the other option.
+- As kamar's: `$V browse decided-alone 'goto=/pulls/verify-kamar-seed/demo/8?part=decisiones'
+  'expect=#fd-decisiones::kamar decided it with the recommended option' sleep=400 shot=by-kamar`, before anything else:
+  each answer says kamar gave it, with a button for the other option.
 - Ask me: `$V browse ask-me goto=/settings/factory 'click=#opt-pull_decisions-mode button' 'click=role=menuitemradio[name=/^Ask me/]'
   'expect=#opt-pull_decisions-mode::Ask me' sleep=400 shot=ask`, then the `DELETE` above on the run's database.
 - The questions: `$V browse pull-decisions goto=/pulls/verify-kamar-seed/demo/8 'expect=#fd-decisiones::Decisions to settle'
@@ -59,9 +59,11 @@ deleted, as told above; the first two bullets do both.
   `greetings-stay-lowercase` with `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources, `pending` until
   the reviewer settles it, a couple of minutes after the launch at most: then its item is `kept`, with its `outcome`, and
   `$V api GET /wong/changes` has the change by `reviewer`, to undo with `POST /wong/changes/<seq>/undo`.
-- The inbox: `$V browse decisions-inbox goto=/ 'expect=[data-ib^="decisions:verify-kamar-seed/demo#8:"]::a comment waits for your
-  OK' 'click=[data-ib^="decisions:verify-kamar-seed/demo#8:"]' 'expect=aside[aria-label="Quick view"]::Review comment, waiting
-  for your OK' sleep=400 shot=inbox` shows the draft in the quick view.
+- The inbox: `$V browse decisions-inbox goto=/
+  'expect=[data-ib^="decisions:verify-kamar-seed/demo#8:"]::a comment waits for your OK'
+  'click=[data-ib^="decisions:verify-kamar-seed/demo#8:"]'
+  'expect=aside[aria-label="Quick view"]::Review comment, waiting for your OK' sleep=400 shot=inbox` shows the draft in the
+  quick view.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.
 - The reviewer of a task: once the note is kept (or at once, by hand: `$V api POST /proposals/<id>/decide '{"keep":[1]}'`), `$V mcp add-task
