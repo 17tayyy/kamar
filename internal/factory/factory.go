@@ -852,6 +852,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if minorsCut = cut && r.Last().Minors; minorsCut {
 			minors = true
 			minorsRun++
+			if v := r.lastReview(); v.Head != "" {
+				reviewed, reviewedAt = &v, v.Head
+			}
 		}
 	}
 	if finishing {
@@ -987,11 +990,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, err
 		}
 		// changed says the round's agent changed the branch, as a round at the minor findings that left them all may not;
-		// one that goes on with a round cut at them may have before the cut.
-		changed := minorsCut && n+extra == 1
-		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" && ended != started {
-			changed = true
-			round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
+		// for one that goes on with a round cut at them, whether either did, since the review that found them.
+		changed, since := false, started
+		if minorsCut && n+extra == 1 {
+			since = reviewedAt
+		}
+		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" {
+			changed = ended != since
+			if ended != started {
+				round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
+			}
 		}
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 			if cutShort(ctx) {
@@ -1220,7 +1228,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round, approved)
 		}
-		review.At = time.Now().UTC()
+		review.At, review.Head = time.Now().UTC(), head
 		round.Review = &review
 		if agent.Unavailable(rerr) != nil {
 			// Claude Code could not run the reviewer: there is no review, and an empty one would read as approved.
@@ -1936,6 +1944,16 @@ func (r Report) soFar(reply string) (spent, minors int, unread bool) {
 		unread = rd.Unread
 	}
 	return spent, minors, unread
+}
+
+// lastReview is the last review of a whole round, or a zero one before any.
+func (r Report) lastReview() Review {
+	for _, rd := range slices.Backward(r.Rounds) {
+		if !rd.Cut && rd.Review != nil {
+			return *rd.Review
+		}
+	}
+	return Review{}
 }
 
 // onlyBack says what a task was told is only that its computer is back, without anything it was told before and had

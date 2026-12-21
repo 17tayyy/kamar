@@ -75,6 +75,8 @@ type Review struct {
 	Decisions []string `json:",omitempty"`
 	// At is when the reviewer gave its verdict.
 	At time.Time `json:",omitzero"`
+	// Head is the commit it read the change at; empty in the reports of before kamar kept it.
+	Head string `json:",omitempty"`
 }
 
 // Approved reports whether the change may merge as the reviewer sees it: a verdict, no files changed, nothing that

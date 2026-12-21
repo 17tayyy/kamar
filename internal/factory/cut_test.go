@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -389,23 +390,61 @@ func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
 	}
 }
 
-// A round at the minor findings cut once its agent had fixed them, as while its reviewer reads them, goes on with
-// nothing left to change: what the reviewer finds then still goes back.
-func TestARoundAtTheMinorFindingsCutOnceTheyWereFixedStillGoesBack(t *testing.T) {
-	fk := newFake(t)
-	fk.set(t, "verdict-1", "minor")
-	f, task := fk.factory(t, true), Task{Source: source(t), Text: "Add work.txt"}
-	r, err := f.Run(context.Background(), task)
-	if err != nil || len(r.Rounds) != 2 || !r.Rounds[1].Minors || len(r.Rounds[1].Changes) == 0 {
-		t.Fatalf("report = %+v, %v", r, err)
-	}
-	r.Rounds[1].Cut, r.Rounds[1].Review = true, nil
-	fk.set(t, "implementer", "true")
-	fk.set(t, "verdict-3", "minor")
-	task.Prior, task.Reply = &r, store.ComputerBack
-	again, err := f.Run(context.Background(), task)
-	if err != nil || !again.Done() || len(again.Rounds) != 4 || !again.Rounds[2].Minors || !again.Rounds[3].Minors {
-		t.Errorf("after going on, %d rounds, %q, %v", len(again.Rounds), again.Why, err)
+// A round at the minor findings cut while its reviewer read it goes on with nothing left to change. Its reviewer reads
+// what changed since the review that found them, told of them and of the trial that stands, and what it still finds goes
+// back only when the round before the cut changed something, as without the cut.
+func TestARoundAtTheMinorFindingsThatWasCutIsReviewedFromTheReviewThatFoundThem(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// fixes says the round changed something before it was cut, and before that the report is of before kamar kept
+		// what commit a review read.
+		fixes, before bool
+		rounds        int
+	}{
+		{name: "it had fixed them", fixes: true, rounds: 4},
+		{name: "it had left them", rounds: 3},
+		{name: "kamar did not keep what commit was reviewed", before: true, rounds: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "says-1", `Did it.\nVerified: ran it first.`)
+			fk.set(t, "verdict-1", "minor")
+			if !tc.fixes {
+				fk.set(t, "implementer", `if [ ! -f work.txt ]; then echo change > work.txt && git add work.txt && git commit --quiet -m work; fi`)
+			}
+			f, task := fk.factory(t, true), Task{Source: source(t), Text: "Add work.txt"}
+			r, err := f.Run(context.Background(), task)
+			if err != nil || len(r.Rounds) != 2 || !r.Rounds[1].Minors || len(r.Rounds[1].Changes) > 0 != tc.fixes {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			at := git(t, r.Worktree.Dir, "rev-list", "--reverse", "origin/main..HEAD")[:40]
+			if got := r.Rounds[0].Review.Head; got != at {
+				t.Errorf("the first review read %s, not %s", got, at)
+			}
+			r.Rounds[1].Cut, r.Rounds[1].Review = true, nil
+			if tc.before {
+				r.Rounds[0].Review.Head = ""
+			}
+			calls, _ := strconv.Atoi(strings.TrimSpace(fk.get(t, "count")))
+			fk.set(t, "implementer", "true")
+			fk.set(t, "verdict-3", "minor")
+			task.Prior, task.Reply = &r, store.ComputerBack
+			again, err := f.Run(context.Background(), task)
+			if err != nil || !again.Done() || len(again.Rounds) != tc.rounds || !again.Rounds[2].Minors || !again.Last().Minors {
+				t.Fatalf("after going on, %d rounds, not %d: %q, %v", len(again.Rounds), tc.rounds, again.Why, err)
+			}
+			review := fk.get(t, fmt.Sprintf("prompt-%d", calls+2))
+			if !strings.Contains(review, "that trial stands for what changed since: ran it first.") {
+				t.Errorf("its reviewer was not told of the trial that stands:\n%s", review)
+			}
+			if since := strings.Contains(review, "git diff "+at+"..HEAD") && strings.Contains(review, "already read this change") &&
+				strings.Contains(review, "[minor] work.txt:1: the minor problem"); since == tc.before {
+				t.Errorf("its reviewer was asked as:\n%s", review)
+			}
+			if tc.before && !strings.Contains(review, "git diff origin/main...HEAD") {
+				t.Errorf("with no commit to read from, its reviewer was not asked to read it whole:\n%s", review)
+			}
+		})
 	}
 }
 
