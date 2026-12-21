@@ -68,7 +68,11 @@ Its report:
 <report>
 {{.Report}}
 </report>
-{{if .Issues}}
+{{if .Last}}
+You, or another reviewer, already read an earlier version of this report and found:
+{{.Last}}
+The agent then wrote it again, as it is above. Check whether those findings are fixed. Do not repeat one that is, nor one a second reading did not confirm unless you can show what that reading missed. Mark a finding of those that is still not fixed as again.
+{{end}}{{if .Issues}}
 The issues of Linear it proposes, which kamar creates only once the user approves each:
 {{.Issues}}{{end}}
 {{if .Left}}
@@ -192,8 +196,9 @@ func listIssues(drafts []IssueDraft) string {
 
 // reviewReport has a reviewer that knows nothing of the agent's run judge its report: that it does what the task asks
 // and that the agent left the repository as it was. A reviewer that changes the worktree is caught, but what it changed
-// stays: nothing of it is published, and the agent's own changes are there too.
-func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, said []string, round Round) (Review, error) {
+// stays: nothing of it is published, and the agent's own changes are there too. last is the review of its report
+// before, if any, and what it finds that blocks is confirmed before it counts, as review does.
+func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, last *Review, said []string, round Round) (Review, error) {
 	w := r.Worktree
 	before, err := w.Snapshot(ctx)
 	if err != nil {
@@ -207,8 +212,12 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	if r.Closing != nil {
 		closing = r.Closing.Text()
 	}
+	found, left := "", strings.Join(r.Unpublished, ", ")
+	if last != nil {
+		found = listFindings(last.Findings)
+	}
 	prompt, err := execute(reportReviewTemplate, map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
-		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", "),
+		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": left, "Last": found,
 		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped})
 	if err != nil {
 		return Review{}, err
@@ -235,11 +244,12 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 		Trusted: true,
 	}, w)
-	if after, serr := w.Snapshot(ctx); serr != nil || after != before {
-		v.Tampered = true
-	} else if now, herr := w.Head(ctx); herr != nil || now != head {
-		v.Tampered = true
+	tampered := func() (bool, error) {
+		after, serr := w.Snapshot(ctx)
+		now, herr := w.Head(ctx)
+		return serr != nil || herr != nil || after != before || now != head, nil
 	}
+	v.Tampered, _ = tampered()
 	if err != nil {
 		return v, err
 	}
@@ -258,7 +268,11 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		}
 		v.Summary, v.Findings = verdict.Summary, verdict.Findings
 	}
-	return v, nil
+	if v.Tampered || v.Invalid != "" {
+		return v, nil
+	}
+	err = f.confirm(ctx, t, id, w, &v, round.Number, subject{said: said, dirs: dirs, report: r.Written, left: left, tampered: tampered})
+	return v, err
 }
 
 // reportFeedback tells the agent what the reviewer found in its report.

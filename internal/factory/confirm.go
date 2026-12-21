@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -23,10 +24,19 @@ const confirmSchema = `{"type":"object","additionalProperties":false,"required":
 	`"stands":{"type":"boolean","description":"false only when what you read shows the finding is wrong."},` +
 	`"why":{"type":"string","description":"One sentence on what you read, with its file and line."}}}}}}`
 
+// subject is what a review judged, for the second reading of its findings: what the user said after the task, the
+// folders besides the worktree, the report when it was one, with the files its agent changed all the same, and what says
+// whether the reader changed the worktree.
+type subject struct {
+	said, dirs   []string
+	report, left string
+	tampered     func() (bool, error)
+}
+
 // confirm has another agent read the code for each finding of v that blocks, and makes minor, with why, those it shows
-// to be wrong. One it says nothing of stands, and all do when it ends without a verdict. It changes no file: what it
-// changes is undone, and the review counts as tampered with.
-func (f Factory) confirm(ctx context.Context, t Task, id string, w repo.Worktree, head string, v *Review, said []string, round Round, dirs []string) error {
+// to be wrong. One it says nothing of stands, and all do when it ends without a verdict. It changes no file: when it
+// does, the review counts as tampered with.
+func (f Factory) confirm(ctx context.Context, t Task, id string, w repo.Worktree, v *Review, n int, j subject) error {
 	var blocking []int
 	for i, fd := range v.Findings {
 		if fd.Blocks() {
@@ -36,13 +46,13 @@ func (f Factory) confirm(ctx context.Context, t Task, id string, w repo.Worktree
 	if len(blocking) == 0 {
 		return nil
 	}
-	res, log, err := f.run(ctx, t, id, fmt.Sprintf("review-%d-confirm", round.Number), agent.Spec{
-		Prompt: confirmPrompt(w, t.Text, v.Findings, blocking, said, dirs) + f.writeIn("Write each why in %s."),
-		Tools:  reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: confirmSchema, Dirs: dirs,
+	res, log, err := f.run(ctx, t, id, fmt.Sprintf("review-%d-confirm", n), agent.Spec{
+		Prompt: confirmPrompt(w, t.Text, v.Findings, blocking, j) + f.writeIn("Write each why in %s."),
+		Tools:  reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: confirmSchema, Dirs: j.dirs,
 		MaxTurns: confirmTurns, Trusted: true,
 	}, w)
 	v.Confirm, v.ConfirmLog = &res, log
-	tampered, rerr := undoChanges(ctx, w, head)
+	tampered, rerr := j.tampered()
 	if rerr != nil {
 		return rerr
 	}
@@ -77,30 +87,43 @@ func (f Factory) confirm(ctx context.Context, t Task, id string, w repo.Worktree
 	return nil
 }
 
-func confirmPrompt(w repo.Worktree, task string, all []Finding, blocking []int, said, dirs []string) string {
+func confirmPrompt(w repo.Worktree, task string, all []Finding, blocking []int, j subject) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Confirm the findings of a review: a reviewer read the change on the branch %s, made from %s, in this git "+
-		"worktree, and says that each finding below must be fixed before it merges. You wrote neither the change nor the "+
-		"review, and you change nothing: you only read. A wrong finding costs a whole round of work.\n\nThe task the change "+
-		"is for:\n%s\n", w.Branch, w.Base, strings.TrimSpace(task))
-	if len(said) > 0 {
+	what, before := "the change on the branch "+w.Branch+", made from "+w.Base+", in this git worktree", "it merges"
+	if j.report != "" {
+		what, before = "the report another agent wrote on the repository in this git worktree", "the user reads it"
+	}
+	fmt.Fprintf(&b, "Confirm the findings of a review: a reviewer read %s, and says that each finding below must be fixed "+
+		"before %s. You wrote neither it nor the review, and you change nothing: you only read. A wrong finding costs a whole "+
+		"round of work.\n\nThe task it is for:\n%s\n", what, before, strings.TrimSpace(task))
+	if len(j.said) > 0 {
 		b.WriteString("\nWhat the user said after it, in this order, which wins where it differs:\n")
-		for _, s := range said {
+		for _, s := range j.said {
 			b.WriteString("- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n")
+		}
+	}
+	if j.report != "" {
+		b.WriteString("\nThe report:\n<report>\n" + strings.TrimSpace(j.report) + "\n</report>\n")
+		if j.left != "" {
+			b.WriteString("\nkamar found that its agent changed the repository all the same, which it must not: " + j.left + ". A finding on that stands.\n")
 		}
 	}
 	b.WriteString("\nThe findings:\n")
 	for n, i := range blocking {
 		fmt.Fprintf(&b, "%d. %s", n+1, strings.TrimPrefix(listFindings(all[i:i+1]), "- "))
 	}
-	fmt.Fprintf(&b, "\nFor each, open the file it names and the code that calls it or that it calls, and see the change with "+
-		"git diff %s...HEAD -- <file>. Then say whether it stands:\n"+
-		"- It stands when the code, or what the task asks, bears it out, or when what you can read does not settle it.\n"+
-		"- It does not stand only when what you read shows it is wrong: the code does not do what it says, the case is "+
-		"handled elsewhere, the task asks for it as it is, or it was already so before this change. Say what shows it, with "+
-		"its file and line.\n\nDo not look for new problems, and do not judge how much a true one matters. Keep it short.\n", w.Base)
-	if len(dirs) > 0 {
-		fmt.Fprintf(&b, "\nWhat the agent left to show its change, which a finding on the file %q is about, is in %s.\n", evidenceFile, strings.Join(dirs, ", "))
+	look := "open the file it names and the code that calls it or that it calls, and see the change with git diff " + w.Base + "...HEAD -- <file>"
+	wrong := "the code does not do what it says, the case is handled elsewhere, the task asks for it as it is, or it was already so before this change"
+	if j.report != "" {
+		look = "read what the report says of it, and check that against the code, its history or what the report cites"
+		wrong = "the report does not say what it says, or already has what it misses, or the code bears the report out"
+	}
+	b.WriteString("\nFor each, " + look + ". Then say whether it stands:\n" +
+		"- It stands when what you read, or what the task asks, bears it out, or when what you can read does not settle it.\n" +
+		"- It does not stand only when what you read shows it is wrong: " + wrong + ". Say what shows it, with its file and " +
+		"line.\n\nDo not look for new problems, and do not judge how much a true one matters. Keep it short.\n")
+	if len(j.dirs) > 0 {
+		fmt.Fprintf(&b, "\nWhat the agent left to show its work, which a finding on the file %q is about, is in %s.\n", evidenceFile, strings.Join(j.dirs, ", "))
 	}
 	return b.String()
 }
@@ -128,20 +151,55 @@ func asksForCode(fs []Finding) bool {
 	return slices.ContainsFunc(fs, func(f Finding) bool { return f.Blocks() && f.File != evidenceFile })
 }
 
-// repeated is the first finding that blocks in now that the agent already had a round to fix, since last: one the
-// reviewer says is still not fixed, on a file that had one, or the same words on the same file.
-func repeated(last *Review, now []Finding) (Finding, bool) {
-	if last == nil {
-		return Finding{}, false
-	}
+// repeated is the first finding that blocks in now that already blocked in a review of the rounds before, whatever came
+// between: one the reviewer says is still not fixed, on a file that had one, or the same words on the same file.
+func repeated(before []Round, now []Finding) (Finding, bool) {
 	for _, f := range now {
-		if f.Blocks() && slices.ContainsFunc(last.Findings, func(l Finding) bool {
-			return l.Blocks() && l.File == f.File && (f.Again || plain(l.Problem) == plain(f.Problem))
-		}) {
-			return f, true
+		if !f.Blocks() {
+			continue
+		}
+		for _, rd := range before {
+			if rd.Review != nil && slices.ContainsFunc(rd.Review.Findings, func(l Finding) bool {
+				return l.Blocks() && l.File == f.File && (f.Again || plain(l.Problem) == plain(f.Problem))
+			}) {
+				return f, true
+			}
 		}
 	}
 	return Finding{}, false
+}
+
+// anotherRound says the user had the task go on with the option of its decision that gives the agent another round at
+// what stopped it.
+func (r Report) anotherRound(reply string) bool {
+	return r.Decision != nil && slices.ContainsFunc(r.Decision.Options, func(o Option) bool {
+		say := strings.TrimSpace(o.Say)
+		return o.Do == DoGoOn && say != "" && strings.Contains(reply, say)
+	})
+}
+
+// owes is what another round of a task that stopped goes on from: the review whose findings it is at, what it has to
+// change in the branch, and the feedback with it. It owes nothing when the branch, now at head, moved since it stopped:
+// what changed then is not what was judged.
+func (r Report) owes(head string) (last *Review, owed int, feedback string) {
+	j := r.Judged()
+	if r.ReportOnly {
+		if j.Review == nil || j.Review.Approved() {
+			return nil, owesNothing, ""
+		}
+		return j.Review, owesNothing, reportFeedback(*j.Review)
+	}
+	switch n := len(r.Log); {
+	case n == 0 || r.Log[n-1].SHA != head:
+		return nil, owesNothing, ""
+	case !gates.Passed(j.Gates):
+		return nil, owesGates, gateFeedback(j.Gates)
+	case j.Review == nil || j.Review.Approved():
+		return nil, owesNothing, ""
+	case asksForCode(j.Review.Findings):
+		owed = owesReview
+	}
+	return j.Review, owed, reviewFeedback(*j.Review)
 }
 
 func plain(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }

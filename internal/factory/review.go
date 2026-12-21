@@ -205,7 +205,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	if v.Tampered || v.Invalid != "" {
 		return v, nil
 	}
-	err = f.confirm(ctx, t, id, w, head, &v, said, round, dirs)
+	err = f.confirm(ctx, t, id, w, &v, n, subject{said: said, dirs: dirs, tampered: func() (bool, error) { return undoChanges(ctx, w, head) }})
 	return v, err
 }
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -208,6 +209,20 @@ func pathInBranch(cited, worktree string) string {
 		name = strings.TrimPrefix(name, filepath.ToSlash(worktree)+"/")
 	}
 	return strings.TrimPrefix(name, "./")
+}
+
+// differs says the reply gave a work map or a list of what the change removes other than those the last review of rounds
+// read: they may be all a finding asks for.
+func (w workSaid) differs(rounds []Round, points []string, worktree string) bool {
+	var read Round
+	for _, rd := range rounds {
+		if rd.Review != nil && rd.Work != nil {
+			read = rd
+		}
+	}
+	same := func(a, b WorkPoint) bool { return a.NotDone == b.NotDone && slices.Equal(a.Where, b.Where) }
+	return w.Map != nil && !slices.EqualFunc(mapWork(points, w.Map, worktree), read.Work, same) ||
+		w.listed() && (w.Nothing != read.RemovesNothing || !slices.Equal(w.Removes, read.Removes))
 }
 
 // undone is what a round's work map and its list of what the change removes lack: each point the map does not cover,

@@ -37,8 +37,15 @@ func TestABlockerTheSecondReadingDoesNotConfirmBecomesMinorAndCostsNoRound(t *te
 	if p := fk.get(t, "confirm-prompt-1"); !strings.Contains(p, "1. [blocker] work.txt:1: it loses the last line") || !strings.Contains(p, "Add work.txt") {
 		t.Errorf("the second reading was asked as:\n%s", p)
 	}
-	if body := prBody(r, Task{Text: "Add work.txt"}, "", "", nil); !strings.Contains(body, "Found as blocker; a second reading of the code did not confirm it: work.txt:1 keeps every line") {
-		t.Errorf("the pull request does not say why it is minor:\n%s", body)
+	for language, want := range map[string]string{
+		"": "One problem.\n\nNot confirmed: a second reading of the code showed that these findings of the reviewer do not hold, and nobody has to fix them.\n\n" +
+			"- [minor] work.txt:1: it loses the last line Fix: keep it (found as blocker; work.txt:1 keeps every line)\n",
+		"español": "One problem.\n\nSin confirmar: una segunda lectura del código vio que estos hallazgos del revisor no se sostienen, y nadie tiene que arreglarlos.\n\n" +
+			"- [minor] work.txt:1: it loses the last line Fix: keep it (era blocker; work.txt:1 keeps every line)\n",
+	} {
+		if body := prBody(r, Task{Text: "Add work.txt"}, language, "", nil); !strings.Contains(body, want) || strings.Contains(body, "Still open") || strings.Contains(body, "Siguen abiertos") {
+			t.Errorf("the pull request in %q says of it:\n%s", language, body)
+		}
 	}
 }
 
@@ -175,5 +182,136 @@ func stuckDecision(t *testing.T, r Report, context string, options int) {
 	if !strings.HasPrefix(d.Context, context) || len(d.Options) != options || d.Recommended != 1 || d.Options[0].Do != DoLook ||
 		d.Options[1].Do != DoGoOn || !strings.Contains(d.Options[1].Say, "\n- ") {
 		t.Errorf("decision = %+v", d)
+	}
+}
+
+// stuckOnce is a task that stopped with rounds left, the reviewer's finding found twice, and its factory.
+func stuckOnce(t *testing.T, fk fake) (Factory, Task, Report) {
+	t.Helper()
+	f := roundsOf(t, fk, 5)
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.NeedsHuman || r.Decision == nil || len(r.Rounds) != 2 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	return f, task, r
+}
+
+func TestAFindingThatComesBackAfterAnotherRoundTheUserGaveGoesToTheUserAtOnce(t *testing.T) {
+	fk := newFake(t)
+	for _, n := range []string{"1", "2", "3", "4"} {
+		fk.set(t, "verdict-"+n, "major")
+	}
+	f, task, r := stuckOnce(t, fk)
+	task.Prior, task.Reply = &r, r.Decision.Chosen(2, "Use the first line.")
+	r2, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r2.NeedsHuman || len(r2.Rounds) != 3 || !strings.HasPrefix(r2.Why, "the reviewer finds again a problem") {
+		t.Fatalf("after another round: %+v", r2)
+	}
+	stuckDecision(t, r2, "Found again: work.txt:", 4)
+	// Two rounds and the pull request's description ran before the agent's third.
+	if p := fk.get(t, "prompt-7"); !strings.Contains(p, "already read this change and found:\n- [major] work.txt:1: the major problem") || !strings.Contains(p, r.Log[1].SHA+"..HEAD") {
+		t.Errorf("the reviewer of the round the user gave was asked:\n%s", p)
+	}
+}
+
+func TestAnotherRoundTheUserGaveThatChangesNothingGoesToTheUser(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", firstRoundOnly)
+	fk.set(t, "verdict-1", "major")
+	f, task, r := stuckOnce(t, fk)
+	task.Prior, task.Reply = &r, r.Decision.Chosen(2, "")
+	r2, err := f.Run(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r2.NeedsHuman || len(r2.Rounds) != 3 || r2.Rounds[2].Review != nil || !strings.Contains(r2.Why, "the last round changed nothing: work.txt:1") {
+		t.Fatalf("after another round: %+v", r2)
+	}
+	stuckDecision(t, r2, "Its agent said: ", 4)
+
+	// Told something else, the agent may change nothing: the reviewer hears what the user said and judges it.
+	task.Prior, task.Reply = &r, "The finding is wrong: leave it as it is."
+	r3, err := f.Run(context.Background(), task)
+	if err != nil || !r3.Done() || len(r3.Rounds) != 3 {
+		t.Errorf("after the user's own words: %+v, %v", r3, err)
+	}
+}
+
+func TestAFindingThatComesBackAfterOtherRoundsGoesToTheUser(t *testing.T) {
+	for name, between := range map[string]string{"another finding": newMajor(2), "the round at the minor ones": "minor"} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "verdict-1", "major")
+			fk.set(t, "verdict-2", between)
+			fk.set(t, "verdict-3", "major")
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !r.NeedsHuman || len(r.Rounds) != 3 || !strings.HasPrefix(r.Why, "the reviewer finds again a problem") {
+				t.Errorf("report = %+v", r)
+			}
+		})
+	}
+}
+
+func TestARoundThatOnlyCorrectsWhatItRemovesIsReviewed(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
+`+firstRoundOnly)
+	maps := `Did it.\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n3: work.txt:1\n\nREMOVED\n- %s\n\nVerified: ran it.`
+	fk.set(t, "says-1", strings.Replace(maps, "%s", "nothing", 1))
+	fk.set(t, "says-3", strings.Replace(maps, "%s", "the old pager: the new one replaces it", 1))
+	fk.set(t, "verdict-1", `{"summary":"It hides a removal.","findings":[{"file":"work.txt","severity":"major","problem":"the list does not name the old pager"}]}`)
+	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask})
+	if err != nil || !r.Done() || len(r.Rounds) != 2 || r.Rounds[1].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+
+	fk = newFake(t)
+	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
+`+firstRoundOnly)
+	fk.set(t, "says-1", strings.Replace(maps, "%s", "nothing", 1))
+	fk.set(t, "says-3", strings.Replace(maps, "%s", "nothing", 1))
+	fk.set(t, "verdict-1", "major")
+	r, err = roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask})
+	if err != nil || !r.NeedsHuman || len(r.Rounds) != 2 || r.Rounds[1].Review != nil {
+		t.Errorf("with the same maps, report = %+v, %v", r, err)
+	}
+}
+
+func TestWhatBlocksAReportIsReadAgainToo(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", "The cache is stale: cache.go:3.")
+	fk.set(t, "verdict-1", `{"summary":"A guess.","findings":[{"file":"report","severity":"blocker","problem":"it cites nothing"}]}`)
+	fk.set(t, "confirm-1", `{"verdicts":[{"finding":1,"stands":false,"why":"it cites cache.go:3"}]}`)
+	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Say why it is slow.", ReportOnly: true})
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || r.Rounds[0].Review.Findings[0].Was != "blocker" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if p := fk.get(t, "confirm-prompt-1"); !strings.Contains(p, "<report>\nThe cache is stale: cache.go:3.\n</report>") || !strings.Contains(p, "1. [blocker] report: it cites nothing") ||
+		strings.Contains(p, "git diff") {
+		t.Errorf("the second reading of the report was asked as:\n%s", p)
+	}
+}
+
+func TestAFindingThatComesBackOnAReportGoesToTheUser(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "verdict-1", `{"summary":"A guess.","findings":[{"file":"report","severity":"major","problem":"it cites nothing"}]}`)
+	fk.set(t, "verdict-2", `{"summary":"Still.","findings":[{"file":"report","severity":"major","problem":"no source for the cache","again":true}]}`)
+	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Say why it is slow.", ReportOnly: true})
+	if err != nil || !r.NeedsHuman || len(r.Rounds) != 2 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	// A report has no pull request to open.
+	stuckDecision(t, r, "Found again: report no source for the cache", 3)
+	if p := fk.get(t, "prompt-4"); !strings.Contains(p, "already read an earlier version of this report and found:\n- [major] report: it cites nothing") {
+		t.Errorf("the second reviewer of the report was asked:\n%s", p)
 	}
 }

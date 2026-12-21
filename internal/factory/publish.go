@@ -430,6 +430,9 @@ type prWords struct {
 	// stillOpen says the minor findings of an approved change that it ends with are still open, and stillOpenAfter
 	// after how many rounds at them.
 	stillOpen, stillOpenAfter string
+	// dropped heads the findings a second reading of the code did not confirm, and unconfirmed says of each the severity
+	// it had and why.
+	dropped, unconfirmed string
 	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
 	lookAt, ci, dependencies, urls string
 }
@@ -441,6 +444,8 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"The pages it published, in kamar: %s",
 	"Still open: the reviewer approved the change with these minor findings.",
 	"Still open after %s at the minor findings: the reviewer approved the change with these.",
+	"Not confirmed: a second reading of the code showed that these findings of the reviewer do not hold, and nobody has to fix them.",
+	"found as %s; %s",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
@@ -450,6 +455,8 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Las páginas que publicó, en kamar: %s",
 	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
 	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
+	"Sin confirmar: una segunda lectura del código vio que estos hallazgos del revisor no se sostienen, y nadie tiene que arreglarlos.",
+	"era %s; %s",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
@@ -525,11 +532,27 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
-			if v.Approved() {
-				// kamar sent them back to the agent no more: they are still open, for the user to see before merging.
-				b.WriteString(stillOpen(w, r.Rounds) + "\n\n")
+			var open, dropped []Finding
+			for _, f := range v.Findings {
+				if f.open() {
+					open = append(open, f)
+				} else {
+					dropped = append(dropped, f)
+				}
 			}
-			b.WriteString(listFindings(v.Findings))
+			if len(open) > 0 {
+				if v.Approved() {
+					// kamar sent them back to the agent no more: they are still open, for the user to see before merging.
+					b.WriteString(stillOpen(w, r.Rounds) + "\n\n")
+				}
+				b.WriteString(listFindings(open))
+			}
+			if len(dropped) > 0 {
+				if len(open) > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString(w.dropped + "\n\n" + findingLines(dropped, w.unconfirmed))
+			}
 		} else {
 			b.WriteString(w.noFindings + "\n")
 		}

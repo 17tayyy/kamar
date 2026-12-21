@@ -210,10 +210,11 @@ func UnchangedStop(said, feedback string) *Decision {
 		Context: context, Options: stuckOptions(feedback, true), Recommended: 1}
 }
 
-// RepeatStop is the decision of a task whose reviewer finds again, in what, a problem its agent had a round to fix.
-func RepeatStop(what, feedback string) *Decision {
+// RepeatStop is the decision of a task whose reviewer finds again, in what, a problem its agent had a round to fix, with
+// opening its pull request among the options when publish says it can have one.
+func RepeatStop(what, feedback string, publish bool) *Decision {
 	return &Decision{Question: "The reviewer finds a problem again that the agent had a round to fix. How does the task go on?",
-		Context: clipRunes("Found again: "+what, maxContext), Options: stuckOptions(feedback, true), Recommended: 1}
+		Context: clipRunes("Found again: "+what, maxContext), Options: stuckOptions(feedback, publish), Recommended: 1}
 }
 
 // GatesUnchangedStop is the decision of a task whose gates still fail after a round to fix them that changed nothing.

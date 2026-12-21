@@ -892,7 +892,7 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
                 findings={r.findings}
                 task={task.id}
                 round={round.number}
-                actionable={round.number === rounds[rounds.length - 1].number && (!!task.can_go_on || task.state === "running")}
+                actionable={round.number === (task.judged_round || rounds[rounds.length - 1].number) && (!!task.can_go_on || task.state === "running")}
                 running={task.state === "running"}
               />
             </div>

@@ -653,7 +653,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Decision.NoAgent = canGoOn(t, r, "") != nil
 	}
 	if r, ok := report(t); ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
-		last := r.Rounds[len(r.Rounds)-1]
+		last := r.Judged()
 		if len(last.Gates) > 0 {
 			passed := !slices.ContainsFunc(last.Gates, func(g gates.Outcome) bool { return !g.OK })
 			l.GatesPassed = &passed

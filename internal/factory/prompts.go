@@ -274,6 +274,12 @@ func reviewFeedback(v Review) string {
 }
 
 func listFindings(fs []Finding) string {
+	return findingLines(fs, "Found as %s; a second reading of the code did not confirm it: %s")
+}
+
+// findingLines are findings, one a line, and unconfirmed is how it says the severity one had and why a second reading
+// did not confirm it.
+func findingLines(fs []Finding, unconfirmed string) string {
 	var b strings.Builder
 	for _, f := range fs {
 		where := f.File
@@ -285,7 +291,7 @@ func listFindings(fs []Finding) string {
 			b.WriteString(" Fix: " + f.Fix)
 		}
 		if f.Unconfirmed != "" {
-			fmt.Fprintf(&b, " (Found as %s; a second reading of the code did not confirm it: %s)", f.Was, f.Unconfirmed)
+			fmt.Fprintf(&b, " ("+unconfirmed+")", f.Was, f.Unconfirmed)
 		}
 		b.WriteString("\n")
 	}
