@@ -3,12 +3,15 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -509,6 +512,94 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","
 	}
 	if n := strings.Count(setups(), "\n"); n != 1 || strings.TrimSpace(setups()) != r.Worktree.Dir {
 		t.Errorf("its worktree was set up %d times, in %q", n, setups())
+	}
+}
+
+// network is a computer's way to kamar's server, which a test cuts, and counts how many times the end of a task was
+// lost in it.
+type network struct{ cut, lost atomic.Int64 }
+
+func (n *network) RoundTrip(r *http.Request) (*http.Response, error) {
+	if n.cut.Load() == 0 {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	if strings.HasSuffix(r.URL.Path, "/finish") {
+		n.lost.Add(1)
+	}
+	return nil, errors.New("no network")
+}
+
+// A run that ends with no network for longer than its end is tried is heard once the network is back, though kamar had
+// queued its task to start anew: it does not start again, which would delete its commits. A worker stopped meanwhile
+// does not wait for the network.
+func TestARunThatEndsWithNoNetworkIsHeardOnceItIsBack(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		t.Run("stopped "+strconv.FormatBool(stopped), func(t *testing.T) {
+			s, st, url, token := server(t)
+			src, seen, data := t.TempDir(), t.TempDir(), t.TempDir()
+			git(t, src, "init", "--quiet", "--initial-branch=main")
+			git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+			setup := `echo once >> '` + seen + `/setups'; while [ ! -f '` + seen + `/go' ]; do sleep 0.05; done`
+			s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
+			bin := filepath.Join(t.TempDir(), "claude")
+			os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
+echo '{"type":"system","subtype":"init","session_id":"s-off"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":4102444800,"status":"allowed"}}},"session_id":"s-off"}'
+echo work > work.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-off","num_turns":1}'
+`), 0o755)
+			setups := func() int {
+				raw, _ := os.ReadFile(filepath.Join(seen, "setups"))
+				return strings.Count(string(raw), "\n")
+			}
+			task, _ := st.Add(store.Task{Source: src, Text: "Make work.txt", Machine: "desk"})
+			n := &network{}
+			w := deskWorker(url, token, data, bin)
+			w.Client.HTTP, w.recordWait = &http.Client{Transport: n}, time.Millisecond
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- w.Run(ctx) }()
+			ended := false
+			defer func() {
+				os.WriteFile(filepath.Join(seen, "go"), nil, 0o644)
+				cancel()
+				if !ended {
+					<-done
+				}
+			}()
+			waitState(t, st, task.ID, func(t store.Task) bool { return setups() == 1 && strings.Contains(string(t.Report), `"Worktree"`) })
+			n.cut.Store(1)
+			lapse(t, st)
+			// Its end is tried seven times, for about two minutes with the waits kamar worker has.
+			waitState(t, st, task.ID, func(store.Task) bool { return w.away.Load() })
+			os.WriteFile(filepath.Join(seen, "go"), nil, 0o644)
+			waitState(t, st, task.ID, func(store.Task) bool { return n.lost.Load() >= 7 })
+			if got := n.lost.Load(); got != 7 {
+				t.Fatalf("the end of the task was tried %d times", got)
+			}
+			if stopped {
+				cancel()
+				select {
+				case <-done:
+					ended = true
+				case <-time.After(10 * time.Second):
+					t.Fatal("the worker, stopped, waits for the network")
+				}
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+			n.cut.Store(0)
+			got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+			var r factory.Report
+			json.Unmarshal(got.Report, &r)
+			if got.State != store.Done || len(r.Commits) != 1 || setups() != 1 {
+				t.Fatalf("once the network is back, it is %s after %d setups, %q: %s", got.State, setups(), got.Error, got.Report)
+			}
+			if head, err := exec.Command("git", "-C", r.Worktree.Dir, "log", "-1", "--format=%s").CombinedOutput(); err != nil || strings.TrimSpace(string(head)) == "init" {
+				t.Errorf("its worktree lost its commit: %s, %v", head, err)
+			}
+		})
 	}
 }
 

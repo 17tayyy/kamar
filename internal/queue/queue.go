@@ -251,10 +251,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	r.Unpushed = nil
 	l.stop()
 	p.stop()
+	// The plan's usage is read again with the next run; how the task ended is not, so it is recorded all the same.
 	if u := r.Usage(); u.Status != "" {
-		if uerr := e.record().SetUsage(u); uerr != nil {
-			return r, uerr
-		}
+		_ = e.record().SetUsage(u)
 	}
 	state, failure := store.NotDone, r.Why
 	switch {
