@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -619,5 +620,38 @@ func TestATaskThatStartsAsNewKeepsTheCommitsOfTheRunBefore(t *testing.T) {
 	}
 	if left := git(t, clone, "branch", "--list", asideOf(task.ID)+"*"); left != "" {
 		t.Errorf("a run that did nothing left %s", left)
+	}
+}
+
+// A new task whose repository another task is cloning here waits for that clone, rather than read it half made.
+func TestANewTaskWaitsForTheCloneAnotherTaskMakes(t *testing.T) {
+	src := source(t)
+	f := newFake(t).factory(t, false)
+	type end struct {
+		r   Report
+		err error
+	}
+	ended := make(chan end, 1)
+	dir := repo.CloneDir(f.Data, src)
+	repo.Locked(dir, func() {
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+			ended <- end{r, err}
+		}()
+		select {
+		case got := <-ended:
+			t.Errorf("it did not wait for the clone: %v", got.err)
+			ended <- got
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := <-ended; got.err != nil || !got.r.Done() {
+		t.Errorf("once the clone is made: %+v, %v", got.r, got.err)
 	}
 }

@@ -288,39 +288,57 @@ func (f Factory) leftHere(ctx context.Context, clone repo.Clone, t Task, id stri
 // stopped, before kamar heard of them. It returns every branch the task has set aside here.
 func (f Factory) setCommitsAside(ctx context.Context, t Task, id string) ([]string, error) {
 	clone := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source), Source: t.Source}
-	if _, err := os.Stat(filepath.Join(clone.Dir, ".git")); err != nil {
-		return nil, nil
-	}
-	names, err := clone.LocalBranches(ctx, branchesOf(id)...)
-	if err != nil {
-		return nil, err
-	}
-	all, err := clone.Worktrees(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range names {
-		if commits, err := clone.Unpublished(ctx, name); err != nil {
-			return nil, err
-		} else if len(commits) == 0 {
-			continue
+	var left []repo.Worktree
+	var aside []string
+	var err error
+	// Read with its lock: another task may be making the clone.
+	repo.Locked(clone.Dir, func() {
+		if _, serr := os.Stat(filepath.Join(clone.Dir, ".git")); serr != nil {
+			return
 		}
-		w := repo.Worktree{Branch: name}
-		if i := slices.IndexFunc(all, func(x repo.Worktree) bool { return x.Branch == name }); i >= 0 {
-			if _, err := os.Stat(all[i].Dir); err == nil {
-				w.Dir = all[i].Dir
-				if err := stopCutRound(ctx, w.Dir); err != nil {
-					return nil, err
+		var names []string
+		var all []repo.Worktree
+		if names, err = clone.LocalBranches(ctx, branchesOf(id)...); err != nil {
+			return
+		}
+		if all, err = clone.Worktrees(ctx); err != nil {
+			return
+		}
+		for _, name := range names {
+			var commits []string
+			if commits, err = clone.Unpublished(ctx, name); err != nil {
+				return
+			} else if len(commits) == 0 {
+				continue
+			}
+			w := repo.Worktree{Branch: name}
+			if i := slices.IndexFunc(all, func(x repo.Worktree) bool { return x.Branch == name }); i >= 0 {
+				if _, serr := os.Stat(all[i].Dir); serr == nil {
+					w.Dir = all[i].Dir
 				}
 			}
+			left = append(left, w)
 		}
-		was := t
-		was.Prior = &Report{Public: strings.HasPrefix(name, publicPrefix)}
-		if _, err := f.setAside(ctx, clone, was, id, w); err != nil {
+		aside, err = clone.LocalBranches(ctx, asideOf(id)+"*")
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range left {
+		if err := stopCutRound(ctx, w.Dir); err != nil {
 			return nil, err
 		}
+		was := t
+		was.Prior = &Report{Public: strings.HasPrefix(w.Branch, publicPrefix)}
+		to, err := f.setAside(ctx, clone, was, id, w)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(aside, to) {
+			aside = append(aside, to)
+		}
 	}
-	return clone.LocalBranches(ctx, asideOf(id)+"*")
+	return aside, nil
 }
 
 // asideNote is what the agent of a task that starts as a new one would is told of the branches an earlier run left.
