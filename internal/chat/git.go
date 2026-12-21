@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/repo"
@@ -63,6 +67,8 @@ type GitState struct {
 	UpToDate    bool        `json:"up_to_date"`
 	// Folder is where the worktree is on its computer, for an editor there to open its files.
 	Folder string `json:"folder,omitempty"`
+	// WSL is the WSL distribution the computer runs kamar in, through which an editor on Windows opens Folder.
+	WSL string `json:"wsl,omitempty"`
 }
 
 // GitAnswer is what came of a GitOrder, by its Request and Op: the worktree as it stands after it and the commit it made,
@@ -163,7 +169,7 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 	case err != nil && a.Code == "":
 		a.Code, a.Error = GitUnread, err.Error()
 	case err == nil:
-		st.Folder = dir
+		st.Folder, st.WSL = dir, wslDistro()
 		a.State = &st
 	}
 	return a
@@ -272,4 +278,32 @@ func commitAll(ctx context.Context, dir, message string, id repo.Identity) (repo
 	}
 	at, _ := time.Parse(time.RFC3339, f[3])
 	return repo.Made{SHA: f[0], Subject: f[1], Author: f[2], Date: at}, nil
+}
+
+// wslDistro is the WSL distribution kamar runs in, or nothing outside WSL. A service may run without WSL_DISTRO_NAME,
+// which wslpath then says.
+var wslDistro = sync.OnceValue(func() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	if d := os.Getenv("WSL_DISTRO_NAME"); d != "" {
+		return d
+	}
+	out, err := exec.Command("wslpath", "-w", "/").Output()
+	if err != nil {
+		return ""
+	}
+	return distroOf(string(out))
+})
+
+// distroOf is the distribution of the Windows path of a WSL folder, such as \\wsl.localhost\Ubuntu\.
+func distroOf(path string) string {
+	path = strings.TrimSpace(path)
+	for _, root := range []string{`\\wsl.localhost\`, `\\wsl$\`} {
+		if rest, ok := strings.CutPrefix(path, root); ok {
+			d, _, _ := strings.Cut(rest, `\`)
+			return d
+		}
+	}
+	return ""
 }

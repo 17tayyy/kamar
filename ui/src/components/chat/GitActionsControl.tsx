@@ -1,6 +1,6 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
 import { ChevronDownIcon, CloudUploadIcon, ExternalLinkIcon, GitCommitIcon, GitMergeIcon, GitPullRequestIcon, InfoIcon, SquareArrowOutUpRightIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import type { OpenChat } from "~/chat/types";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -21,6 +21,7 @@ export interface GitView {
   pushed: boolean;
   up_to_date: boolean;
   folder?: string;
+  wsl?: string;
   in_turn: boolean;
   pr: null | { repo: string; number: number; url: string; state: string; draft: boolean; merged: boolean; mergeable?: boolean | null; ci: string };
   message: string;
@@ -69,15 +70,27 @@ export function preferredEditor(): string {
 
 // useEditorLink is how a file of a conversation's worktree opens in the user's editor, when the worktree is on one of
 // their computers; on kamar's server, or before kamar says where the worktree is, there is none.
-export function useEditorLink(chat: Pick<OpenChat, "id" | "machine" | "worktree" | "lost">): ((path: string, line?: number) => string) | undefined {
+export function useEditorLink(chat: Pick<OpenChat, "id" | "machine" | "worktree" | "lost">): EditorLink | undefined {
   const { data: git } = useData<GitView>(chat.worktree && !chat.lost ? `/chats/${chat.id}/git` : null, seldom);
-  const folder = git?.folder;
-  if (!chat.machine || !folder) return undefined;
-  return (path, line) => editorLink(preferredEditor(), folder.replace(/\/$/, "") + "/" + path.replace(/^\//, ""), line);
+  const folder = chat.machine ? git?.folder : undefined;
+  const wsl = git?.wsl;
+  return (
+    useMemo(
+      () => folder && ((path: string, line?: number) => editorLink(preferredEditor(), folder.replace(/\/$/, "") + "/" + path.replace(/^\//, ""), line, wsl)),
+      [folder, wsl],
+    ) || undefined
+  );
 }
 
-// editorLink is the address that opens path in the editor, on the computer the browser is on.
-export const editorLink = (editor: string, path: string, line?: number) => `${editor}://file${path.startsWith("/") ? "" : "/"}${path}${line ? ":" + line : ""}`;
+type EditorLink = (path: string, line?: number) => string;
+
+// EditorLinkCtx is useEditorLink of the conversation on screen, for its thread.
+export const EditorLinkCtx = createContext<EditorLink | undefined>(undefined);
+
+// editorLink is the address that opens path in the editor, on the computer the browser is on; through WSL when the
+// path is in the distribution wsl.
+export const editorLink = (editor: string, path: string, line?: number, wsl?: string) =>
+  `${editor}://${wsl ? "vscode-remote/wsl+" + encodeURIComponent(wsl) : "file"}${path.startsWith("/") ? "" : "/"}${path}${line ? ":" + line : ""}`;
 
 function GitActionItemIcon({ kind, className = "size-3.5" }: { kind: QuickAction["kind"]; className?: string }) {
   if (kind === "commit") return <GitCommitIcon className={className} />;
@@ -174,7 +187,7 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
               disabled={onServer || !git.folder}
               key={e.id}
               onClick={() => localStorage.setItem(editorKey, e.id)}
-              render={onServer || !git.folder ? undefined : <a data-editor={e.id} href={editorLink(e.id, git.folder)} />}
+              render={onServer || !git.folder ? undefined : <a data-editor={e.id} href={editorLink(e.id, git.folder, undefined, git.wsl)} />}
               title={onServer ? t("git.onServer") : t("git.onComputer", { machine: chat.machine || "" })}
             >
               <SquareArrowOutUpRightIcon />

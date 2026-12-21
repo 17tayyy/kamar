@@ -18,7 +18,7 @@ import { FilePanel, useFileOpener, type FileSource } from "~/components/chat/Fil
 import { FastToggle, ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
-import { GitActionsControl, useEditorLink } from "~/components/chat/GitActionsControl";
+import { EditorLinkCtx, GitActionsControl, useEditorLink } from "~/components/chat/GitActionsControl";
 import { TimelineEntry } from "~/components/chat/MessagesTimeline";
 import { Chapters, NextStepBox, Steps } from "~/components/chat/TurnExtras";
 import { StateDot, stateText } from "~/components/ChatList";
@@ -219,9 +219,11 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
           <div className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]" data-slot="thread" onScroll={bottom.onScroll} ref={bottom.box}>
             <div aria-busy={!read} className="px-3 sm:px-5" ref={bottom.inside}>
               <div className="h-3 sm:h-4" />
-              {thread.rows.map((row, i) => (
-                <TimelineEntry agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
-              ))}
+              <EditorLinkCtx.Provider value={openIn}>
+                {thread.rows.map((row, i) => (
+                  <TimelineEntry agent={agent || undefined} chat={id} key={row.key} row={row} waits={waits && i === thread.rows.length - 1} />
+                ))}
+              </EditorLinkCtx.Provider>
               <div className="chat-content-lane flex flex-col gap-2 pb-4 empty:hidden">
                 {read && !thread.rows.length && <p className="py-10 text-center text-muted-foreground text-sm">{t("chat.empty")}</p>}
                 {steps.length > 0 && (running || steps.some((s) => s.status !== "completed")) && <Steps steps={steps} />}

@@ -115,3 +115,11 @@ func TestAWorktreeIsNotCommittedWhileItsAgentIsInATurn(t *testing.T) {
 		t.Errorf("a commit once the turn ended = %+v", a)
 	}
 }
+
+func TestAWSLFolderIsKnownByItsDistribution(t *testing.T) {
+	for path, want := range map[string]string{`\\wsl.localhost\Ubuntu-24.04\`: "Ubuntu-24.04", `\\wsl$\Debian\home` + "\n": "Debian", `C:\Users`: "", "": ""} {
+		if got := distroOf(path); got != want {
+			t.Errorf("distroOf(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

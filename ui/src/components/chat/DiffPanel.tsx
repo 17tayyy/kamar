@@ -201,9 +201,9 @@ function FileDiffView({
           </span>
         </button>
         {openIn && file.status !== "deleted" && (
-          <Hint label={t("git.openInEditor", { editor: "" }).trim()}>
+          <Hint label={t("git.inEditor")}>
             <a
-              aria-label={t("git.openInEditor", { editor: file.path })}
+              aria-label={t("git.openFile", { file: file.path })}
               className="me-2 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               data-editor-link
               href={openIn(file.path)}

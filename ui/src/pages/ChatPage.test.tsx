@@ -14,6 +14,9 @@ const chat = (id: string, title: string): Chat => ({ id, title, repo: "", state:
 const published: Record<string, unknown[]> = {};
 const plan = { id: "p1", title: "Plan", version: 1, updated: "2026-12-17T12:00:00Z" };
 
+// Where the worktree of each conversation is, as kamar says.
+const gits: Record<string, unknown> = {};
+
 // kamar has one conversation the list leaves out, as an archived one, and fails with another.
 const asked: string[] = [];
 const told: { url: string; body: unknown }[] = [];
@@ -24,6 +27,8 @@ async function kamar(url: string, init?: RequestInit): Promise<Response> {
   }
   if (url.startsWith("/api/chats/commands")) return Response.json([{ name: "compact", description: "Free up context" }]);
   if (url.startsWith("/api/pages?")) return Response.json({ pages: published[new URLSearchParams(url.split("?")[1]).get("chat") || ""] || [] });
+  const worktree = /^\/api\/chats\/(\w+)\/git$/.exec(url);
+  if (worktree && gits[worktree[1]]) return Response.json(gits[worktree[1]]);
   if (url.startsWith("/api/pages/p1")) return Response.json({ page: plan, versions: [{ version: 1, frame: "/p/p1/1/x-y/", files: ["index.html"] }], comments: [] });
   asked.push(url);
   if (url.startsWith("/api/chats/archived?")) return Response.json({ chat: chat("archived", "Name the release"), events: [] });
@@ -67,6 +72,7 @@ beforeEach(() => {
   asked.length = 0;
   told.length = 0;
   for (const chat in published) delete published[chat];
+  for (const chat in gits) delete gits[chat];
   localStorage.clear();
   Stream.open = [];
   vi.stubGlobal("fetch", kamar);
@@ -481,4 +487,30 @@ test("a page its agent published opens in the conversation's one right panel, wh
   await act(async () => root.render(<ChatPage beside chats={list} id="listed" />));
   await act(() => new Promise((shown) => setTimeout(shown, 50)));
   expect(box.querySelector("[data-slot=chat-pages] header")?.classList.contains("pe-12")).toBe(true);
+});
+
+test("a file a turn changed opens in the editor of the computer the conversation runs on, through WSL, and not on the server", async () => {
+  gits.listed = {
+    branch: "kamar/chat-listed",
+    base: "main",
+    commits: [],
+    uncommitted: { files: [], additions: 0, deletions: 0 },
+    folder: "/home/ada/chats/listed",
+    wsl: "Ubuntu-24.04",
+  };
+  await show("listed", list);
+  await say(
+    state({ state: "answering", worktree: true, machine: "desk" }),
+    event({ kind: "user", text: "Greet them" }),
+    event({ kind: "text", text: "Done." }),
+    event({ kind: "files_changed", changes: { files: [{ path: "greet.sh", additions: 2, deletions: 1 }] } }),
+    event({ kind: "turn_end", stop: "end_turn" }),
+    state({ state: "idle", worktree: true, machine: "desk" }),
+  );
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  const card = () => box.querySelector('[data-slot="turn-changes"]')!;
+  expect(card().querySelector('[data-file="greet.sh"] [data-editor-link]')?.getAttribute("href")).toBe("vscode://vscode-remote/wsl+Ubuntu-24.04/home/ada/chats/listed/greet.sh");
+  await say(state({ state: "idle", worktree: true, machine: "" }));
+  expect(card().querySelector('[data-file="greet.sh"]')).not.toBeNull();
+  expect(card().querySelector("[data-editor-link]")).toBeNull();
 });

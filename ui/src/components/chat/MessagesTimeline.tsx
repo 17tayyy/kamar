@@ -1,12 +1,24 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
-import { CircleAlertIcon, CloudUploadIcon, FileDiffIcon, GitCommitIcon, GitMergeIcon, GitPullRequestIcon, MessageCircleIcon, ZapIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  CloudUploadIcon,
+  FileDiffIcon,
+  GitCommitIcon,
+  GitMergeIcon,
+  GitPullRequestIcon,
+  MessageCircleIcon,
+  SquareArrowOutUpRightIcon,
+  ZapIcon,
+} from "lucide-react";
 import { memo, use, useState } from "react";
 import { cardOf } from "~/chat/cards";
 import { answerText, questionsOf, type Changed, type Item, type Row } from "~/chat/thread";
 import { firstSeq, lastSeq, turnRows, type TimelineRow, type Turn } from "~/chat/timeline";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { Hint } from "~/components/ui/tooltip";
 import { openPanel } from "./DiffPanel";
+import { EditorLinkCtx } from "./GitActionsControl";
 import { CardChat, KamarCard } from "./KamarCard";
 import { AssistantMetaTimelineRow, AssistantTimelineRow } from "./TimelineAssistantRows";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
@@ -214,15 +226,18 @@ function TurnChangesRow({ changed }: { changed: Changed }) {
   const shown = changed.files.slice(0, 6);
   const more = changed.files.length - shown.length + changed.more;
   const sum = (k: "additions" | "deletions") => changed.files.reduce((n, f) => n + f[k], 0);
+  const openIn = use(EditorLinkCtx);
+  const see = () => openPanel({ kind: "turn", chat: ctx.chat, seq: changed.seq });
   return (
-    <button
-      className="mx-1 block w-[calc(100%-0.5rem)] cursor-pointer rounded-xl border border-border bg-card px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-      data-seq={changed.seq}
-      data-slot="turn-changes"
-      onClick={() => openPanel({ kind: "turn", chat: ctx.chat, seq: changed.seq })}
-      type="button"
-    >
-      <span className="flex items-center gap-3">
+    <div className="mx-1 rounded-xl border border-border bg-card text-sm" data-seq={changed.seq} data-slot="turn-changes">
+      <button
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70",
+          shown.length > 0 && "rounded-b-none pb-1.5",
+        )}
+        onClick={see}
+        type="button"
+      >
         <FileDiffIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">
@@ -231,21 +246,38 @@ function TurnChangesRow({ changed }: { changed: Changed }) {
           {changed.files.length > 0 ? <Lines add={sum("additions")} className="block text-xs" del={sum("deletions")} /> : null}
         </span>
         <span className="shrink-0 text-muted-foreground text-xs">{t("chat.seeChanges")}</span>
-      </span>
+      </button>
       {shown.length > 0 ? (
-        <span className="ms-7 mt-1.5 block">
+        <div className="ms-10 me-3 pb-2.5">
           {shown.map((f) => (
-            <span className="flex items-center gap-2 py-0.5 text-xs" key={f.path}>
-              <span className="min-w-0 truncate font-mono text-2xs text-secondary-label" title={f.path}>
+            <div className="flex min-h-5 items-center gap-2 text-xs" data-file={f.path} key={f.path}>
+              <button
+                className="min-w-0 cursor-pointer truncate text-left font-mono text-2xs text-secondary-label hover:text-foreground"
+                onClick={see}
+                title={f.path}
+                type="button"
+              >
                 {f.path}
-              </span>
+              </button>
               <Lines add={f.additions} del={f.deletions} />
-            </span>
+              {openIn && (
+                <Hint label={t("git.inEditor")}>
+                  <a
+                    aria-label={t("git.openFile", { file: f.path })}
+                    className="-me-1 flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    data-editor-link
+                    href={openIn(f.path)}
+                  >
+                    <SquareArrowOutUpRightIcon className="size-3" />
+                  </a>
+                </Hint>
+              )}
+            </div>
           ))}
-          {more > 0 ? <span className="block py-0.5 text-muted-foreground text-xs">{t("chat.moreFiles", { n: more })}</span> : null}
-        </span>
+          {more > 0 ? <p className="py-0.5 text-muted-foreground text-xs">{t("chat.moreFiles", { n: more })}</p> : null}
+        </div>
       ) : null}
-    </button>
+    </div>
   );
 }
 

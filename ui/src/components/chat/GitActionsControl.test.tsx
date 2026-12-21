@@ -38,4 +38,5 @@ test("a pull request merges only once its checks pass and GitHub can", () => {
 test("a file opens in the editor by its path where the worktree is", () => {
   expect(editorLink("vscode", "/data/chats/a/greet.sh", 3)).toBe("vscode://file/data/chats/a/greet.sh:3");
   expect(editorLink("cursor", "/data/chats/a")).toBe("cursor://file/data/chats/a");
+  expect(editorLink("vscode", "/home/ada/chats/a/greet.sh", 3, "Ubuntu-24.04")).toBe("vscode://vscode-remote/wsl+Ubuntu-24.04/home/ada/chats/a/greet.sh:3");
 });
