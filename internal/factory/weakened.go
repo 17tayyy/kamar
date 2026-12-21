@@ -159,12 +159,10 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		addOnce(&w.Skips, s)
 	}
-	type key struct{ file, name string }
-	group := func(fs []testFunc) map[key][]testFunc {
-		m := map[key][]testFunc{}
+	byName := func(fs []testFunc) map[string][]testFunc {
+		m := map[string][]testFunc{}
 		for _, f := range fs {
-			k := key{f.file, f.name}
-			m[k] = append(m[k], f)
+			m[f.name] = append(m[f.name], f)
 		}
 		return m
 	}
@@ -175,33 +173,65 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		return n
 	}
-	// fewest are the n tests of fs with the fewest assertions, and the rest.
-	fewest := func(fs []testFunc, n int) ([]testFunc, []testFunc) {
+	in := func(fs []testFunc, file string) []testFunc {
+		return slices.DeleteFunc(slices.Clone(fs), func(f testFunc) bool { return f.file != file })
+	}
+	files := func(fs []testFunc) []string {
+		var out []string
+		for _, f := range fs {
+			if !slices.Contains(out, f.file) {
+				out = append(out, f.file)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	// fewest are the n tests of fs with the fewest assertions.
+	fewest := func(fs []testFunc, n int) []testFunc {
 		fs = slices.Clone(fs)
 		slices.SortStableFunc(fs, func(a, b testFunc) int { return a.asserts - b.asserts })
-		return fs[:n], fs[n:]
+		return fs[:min(n, len(fs))]
 	}
-	old, now := group(before), group(after)
-	// Tests of the same name in the same file are taken together, in whatever order: those a side has more of are
-	// taken to be the ones of fewest assertions, each with its own, and the rest lose no assertions in all.
-	var gone, added []testFunc
-	for k, fs := range old {
-		kept := now[k]
+	without := func(fs, taken []testFunc) []testFunc {
+		fs = slices.Clone(fs)
+		for _, t := range taken {
+			if i := slices.Index(fs, t); i >= 0 {
+				fs = slices.Delete(fs, i, i+1)
+			}
+		}
+		return fs
+	}
+	// spare are the n tests of fs that the other side lacks: of those in the files that have more of them than the
+	// other side has there, the ones of fewest assertions, each with its own.
+	spare := func(fs, other []testFunc, n int) []testFunc {
 		var more []testFunc
-		switch {
-		case len(fs) > len(kept):
-			more, fs = fewest(fs, len(fs)-len(kept))
-			gone = append(gone, more...)
-		case len(kept) > len(fs):
-			more, kept = fewest(kept, len(kept)-len(fs))
-			added = append(added, more...)
+		for _, file := range files(fs) {
+			if d := len(in(fs, file)) - len(in(other, file)); d > 0 {
+				more = append(more, fewest(in(fs, file), d)...)
+			}
+		}
+		return fewest(more, n)
+	}
+	// Tests of one name are taken together in all the files the change touches, so that one moved, to wherever and
+	// beside whatever, loses nothing. Those a side has more of go to the renamed, and the rest of the name loses
+	// assertions only when its total falls.
+	old, now := byName(before), byName(after)
+	var gone, added []testFunc
+	for name, fs := range old {
+		kept := now[name]
+		if n := len(fs) - len(kept); n > 0 {
+			taken := spare(fs, kept, n)
+			gone, fs = append(gone, taken...), without(fs, taken)
+		} else if n < 0 {
+			taken := spare(kept, fs, -n)
+			added, kept = append(added, taken...), without(kept, taken)
 		}
 		if had, has := sum(fs), sum(kept); has < had {
-			addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", k.file, k.name, had, has))
+			addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", lostIn(fs, kept, files(kept), in), name, had, has))
 		}
 	}
-	for k, fs := range now {
-		if _, ok := old[k]; !ok {
+	for name, fs := range now {
+		if _, ok := old[name]; !ok {
 			added = append(added, fs...)
 		}
 	}
@@ -226,12 +256,6 @@ func weakenedIn(changes []testChange) *Weakened {
 			added = slices.Delete(added, i, i+1)
 			continue
 		}
-		// One of its name elsewhere is the test moved, with fewer assertions.
-		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.name == g.name }); i >= 0 {
-			addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", added[i].file, g.name, g.asserts, added[i].asserts))
-			added = slices.Delete(added, i, i+1)
-			continue
-		}
 		if _, ok := deletedFiles[g.file]; ok {
 			deletedFiles[g.file] = true
 			continue
@@ -247,6 +271,28 @@ func weakenedIn(changes []testChange) *Weakened {
 		return nil
 	}
 	return &w
+}
+
+// lostIn is the file where the tests of a name, as fs before and kept after, lost the most assertions, when it still
+// has some of them; else the first file that has them now, where they went.
+func lostIn(fs, kept []testFunc, now []string, in func([]testFunc, string) []testFunc) string {
+	file, most := "", 0
+	for _, f := range fs {
+		had, has := 0, 0
+		for _, t := range in(fs, f.file) {
+			had += t.asserts
+		}
+		for _, t := range in(kept, f.file) {
+			has += t.asserts
+		}
+		if lost := had - has; lost > most || file == "" {
+			file, most = f.file, lost
+		}
+	}
+	if len(in(kept, file)) == 0 && len(now) > 0 {
+		return now[0]
+	}
+	return file
 }
 
 func addOnce(list *[]string, item string) {
