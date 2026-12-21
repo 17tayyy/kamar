@@ -32,9 +32,9 @@ each in its own git worktree, judges each change with your checks and a reviewer
 every piece of work ends in a draft pull request that kamar follows to the merge. Kamar's own
 app shows what needs you, the tasks, the pull requests and what reached production.
 
-**Status:** early. The factory, the intake from GitHub and Linear, the pull request briefs, the plugin and
-its MCP server, the API and a first desktop app work; mobile is the same interface opened
-from the phone.
+**Status:** early. The factory, the intake from GitHub and Linear, the pull request briefs,
+the plugin and its MCP server, the API and a first desktop app work; mobile is the same
+interface opened from the phone.
 
 ## Install
 
@@ -107,8 +107,8 @@ app: the first time, it lists the git checkouts in your home folder and the repo
 your GitHub token reaches to choose from, so kamar can run on a server with none checked
 out, and Settings changes them later, along with Linear and the keys. It
 runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
-takes GitHub and Linear issues that carry the `kamar` label, and follows every pull request and
-release of those repositories. The app keeps all of it in `kamar.yaml` in the same
+takes GitHub and Linear issues that carry the `kamar` label, and follows every pull
+request and release of those repositories. The app keeps all of it in `kamar.yaml` in the same
 folder, which you can also write by hand; kamar reads it again when it changes:
 
 ```yaml
@@ -130,8 +130,8 @@ notify:
 ```
 
 - Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
-  GitHub or Linear, wait in the backlog until you start each, from its page, on the server or one of
-  your computers; the app and Claude Code can also create and start at once. A task you mark
+  GitHub or Linear, wait in the backlog until you start each, from its page, on the server or
+  one of your computers; the app and Claude Code can also create and start at once. A task you mark
   automatic, with the tasks it goes after, starts by itself once "the factory works alone" is
   on (`autostart.on` in `kamar.yaml`, off by default), each task it goes after is merged into
   main or done with no pull request, its computer has a free slot and the plan is below
@@ -155,8 +155,8 @@ notify:
   makes tasks that only read: no gates and no pull request, the reviewer judges the report,
   what the agent changed in the repository stays unpublished and the task says so, and the
   issues the report proposes wait in the Inbox, each created only once you approve it: in
-  Linear, in its team or else the repository's `linear.team`, or on GitHub, in the repository. Scheduled tasks live in
-  kamar's database: Work, Scheduled, in the app; `kamar schedules` and
+  Linear, in its team or else the repository's `linear.team`, or on GitHub, in the
+  repository. Scheduled tasks live in kamar's database: Work, Scheduled, in the app; `kamar schedules` and
   `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
   `kamar mcp`.
 - Guards have kamar act when something happens. When the CI of a main branch goes red it runs
