@@ -12,17 +12,32 @@ import (
 
 // Weakened is what a change takes away from its tests, as its diff over its base shows it: the test files it deletes,
 // the tests it removes, the tests left with fewer assertions and the skips it adds. A test renamed or moved, or an
-// assertion changed for another, is none of them.
+// assertion changed for another, is none of them. Unread is why kamar could not read them, which counts as weakening
+// them: kamar does not merge by itself what it could not look at.
 type Weakened struct {
 	Deleted []string `json:",omitempty"`
 	Removed []string `json:",omitempty"`
 	Fewer   []string `json:",omitempty"`
 	Skips   []string `json:",omitempty"`
+	Unread  string   `json:",omitempty"`
 }
 
-// Any says the change weakens a test.
+// Any says the change weakens a test, or kamar could not tell.
 func (w *Weakened) Any() bool {
-	return w != nil && len(w.Deleted)+len(w.Removed)+len(w.Fewer)+len(w.Skips) > 0
+	return w != nil && (len(w.Deleted)+len(w.Removed)+len(w.Fewer)+len(w.Skips) > 0 || w.Unread != "")
+}
+
+// CheckTests keeps in r.Weakened what the change of r's worktree takes away from its tests, or why kamar could not
+// read them. A report with no worktree folder is left as it is.
+func CheckTests(ctx context.Context, r *Report) {
+	if r.Worktree.Dir == "" {
+		return
+	}
+	w, err := WeakenedTests(ctx, r.Worktree.Dir, r.Worktree.Base)
+	if err != nil {
+		w = &Weakened{Unread: clip(err.Error(), 200)}
+	}
+	r.Weakened = w
 }
 
 // Lines are the findings, each in a line, as a reviewer reads them.
@@ -31,6 +46,9 @@ func (w *Weakened) Lines() []string {
 		return nil
 	}
 	var out []string
+	if w.Unread != "" {
+		out = append(out, "tests kamar could not read: "+w.Unread)
+	}
 	for _, d := range w.Deleted {
 		out = append(out, "test file deleted: "+d)
 	}
@@ -144,18 +162,32 @@ func weakenedIn(changes []testChange) *Weakened {
 		return m
 	}
 	old, now := byName(before), byName(after)
-	// What is left of a name on one side once the tests of the same name on the other are paired with them.
+	sum := func(fs []testFunc) int {
+		n := 0
+		for _, f := range fs {
+			n += f.asserts
+		}
+		return n
+	}
+	// Tests of the same name are taken together, wherever they are and in whatever order: what a name loses in
+	// assertions goes with the tests of it that are gone, or else is fewer assertions.
 	var gone, added []testFunc
 	for name, fs := range old {
 		kept := now[name]
-		for i, f := range fs {
-			if i < len(kept) {
-				if kept[i].asserts < f.asserts {
-					addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", kept[i].file, name, f.asserts, kept[i].asserts))
-				}
-				continue
+		lost := sum(fs) - sum(kept)
+		if len(kept) >= len(fs) {
+			if lost > 0 {
+				addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", kept[0].file, name, sum(fs), sum(kept)))
 			}
-			gone = append(gone, f)
+			continue
+		}
+		for i := range len(fs) - len(kept) {
+			g := fs[len(kept)+i]
+			g.asserts = 0
+			if i == 0 {
+				g.asserts = max(lost, 0)
+			}
+			gone = append(gone, g)
 		}
 	}
 	for name, fs := range now {
@@ -163,8 +195,14 @@ func weakenedIn(changes []testChange) *Weakened {
 			added = append(added, fs[n:]...)
 		}
 	}
-	slices.SortFunc(gone, func(a, b testFunc) int { return strings.Compare(a.file+a.name, b.file+b.name) })
-	slices.SortFunc(added, func(a, b testFunc) int { return b.asserts - a.asserts })
+	// Each test gone, the one with fewest assertions first, takes the new test with fewest that has as many.
+	slices.SortFunc(gone, func(a, b testFunc) int {
+		if a.asserts != b.asserts {
+			return a.asserts - b.asserts
+		}
+		return strings.Compare(a.file+a.name, b.file+b.name)
+	})
+	slices.SortFunc(added, func(a, b testFunc) int { return a.asserts - b.asserts })
 	deletedFiles := map[string]bool{}
 	for _, c := range changes {
 		if c.New == "" && testLanguage(c.Old) != "" {
@@ -238,12 +276,12 @@ var (
 )
 
 // testsOf are the tests of a file in language l: each runs to the end of its body as Go and Python mark it, or to the
-// next test in JavaScript.
+// end of its call in JavaScript.
 func testsOf(l, file, text string) []testFunc {
 	lines := strings.Split(text, "\n")
 	var out []testFunc
 	var cur *testFunc
-	indent := -1
+	indent, depth := -1, 0
 	assert := map[string]*regexp.Regexp{"go": goAssert, "python": pyAssert, "js": jsAssert}[l]
 	if assert == nil {
 		// Of Java, kamar reads only the skips.
@@ -266,8 +304,11 @@ func testsOf(l, file, text string) []testFunc {
 				cur = nil
 			}
 		case "js":
-			if m := jsTest.FindStringSubmatch(line); m != nil {
-				name = m[1] + m[2] + m[3]
+			if at := jsTest.FindStringSubmatchIndex(line); at != nil {
+				m := jsTest.FindStringSubmatch(line)
+				name, depth = m[1]+m[2]+m[3], parens(line[at[0]:])
+			} else if cur != nil {
+				depth += parens(line)
 			}
 		}
 		if name != "" {
@@ -277,8 +318,38 @@ func testsOf(l, file, text string) []testFunc {
 		if cur != nil && assert.MatchString(line) {
 			cur.asserts++
 		}
+		if l == "js" && depth <= 0 {
+			// The call of the test closed: what follows, such as a hook or a helper, is none of its.
+			cur = nil
+		}
 	}
 	return out
+}
+
+// parens is how many more parentheses a line of JavaScript opens than it closes, outside its strings.
+func parens(line string) int {
+	n := 0
+	var quote rune
+	escaped := false
+	for _, c := range line {
+		switch {
+		case escaped:
+			escaped = false
+		case quote != 0 && c == '\\':
+			escaped = true
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '(':
+			n++
+		case c == ')':
+			n--
+		}
+	}
+	return n
 }
 
 // skipsOf are the lines of a file in language l that skip a test, or run some alone, as they read without spaces

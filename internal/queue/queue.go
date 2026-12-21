@@ -249,6 +249,10 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	r, err := f.Run(ctx, ft)
 	// A failed push of the round before is behind: this round's branch is pushed anew.
 	r.Unpushed = nil
+	if err == nil && r.Publishable() {
+		// Kept with the report, for its pull request and automerge to read: never only in a copy made to publish it.
+		factory.CheckTests(ctx, &r)
+	}
 	l.stop()
 	p.stop()
 	if u := r.Usage(); u.Status != "" {

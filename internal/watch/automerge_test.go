@@ -259,7 +259,7 @@ func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
 		}},
 		{"it weakens a test", Missing{Code: MissTests, Detail: "skip added: retry_test.go: t.Skip(\"flaky\")"}, func(t *testing.T, w *safeWorld) {
 			w.finish(t, store.Done, func(r *factory.Report) {
-				r.Scan = &factory.PatchScan{Weakened: &factory.Weakened{Skips: []string{`retry_test.go: t.Skip("flaky")`}}}
+				r.Weakened = &factory.Weakened{Skips: []string{`retry_test.go: t.Skip("flaky")`}}
 			})
 		}},
 		{"its brief read another commit", Missing{Code: MissBrief, Detail: "stale"}, func(t *testing.T, w *safeWorld) {

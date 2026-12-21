@@ -137,6 +137,9 @@ func TestWeakenedTestsFindsWhatAChangeTakesFromItsTests(t *testing.T) {
 		{"a test removed", map[string]string{"tests/test_app.py": pyTests},
 			map[string]*string{"tests/test_app.py": text(strings.Replace(pyTests, "def test_parse():\n    assert parse(\"1\") == 1\n", "", 1))},
 			func(w *Weakened) []string { return w.Removed }, "tests/test_app.py: test_parse"},
+		{"an expect removed from a test of a name another has", map[string]string{"web/sum.test.ts": jsTests + "\nit(\"adds\", () => {\n  expect(sum(0, 0)).toBe(0)\n})\n"},
+			map[string]*string{"web/sum.test.ts": text(jsTests + "\nit(\"adds\", () => {\n  sum(0, 0)\n})\n")},
+			func(w *Weakened) []string { return w.Fewer }, "web/sum.test.ts: adds (2 → 1)"},
 		{"an assertion removed in Python", map[string]string{"tests/test_app.py": pyTests},
 			map[string]*string{"tests/test_app.py": text(strings.Replace(pyTests, "        assert format(2) == \"2\"\n", "", 1))},
 			func(w *Weakened) []string { return w.Fewer }, "tests/test_app.py: test_format (2 → 1)"},
@@ -175,6 +178,14 @@ func TestWeakenedTestsLeavesARenamedMovedOrChangedTestAlone(t *testing.T) {
 			map[string]*string{"app_test.go": text(goTests)}},
 		{"a skip in a string", map[string]string{"app_test.go": goTests},
 			map[string]*string{"app_test.go": text(goTests + "\nvar marks = []string{\"it.skip(\", \"t.Skip(\"}\n\nconst skipped = `if slow { t.Skip(\"later\") }`\n")}},
+		{"two tests renamed", map[string]string{"tests/test_app.py": pyTests},
+			map[string]*string{"tests/test_app.py": text(strings.NewReplacer("def test_parse", "def test_parses", "def test_format", "def test_formats").Replace(pyTests))}},
+		{"two tests renamed, the one of fewer assertions first", map[string]string{"tests/test_ab.py": "def test_a():\n    assert a()\n\n\ndef test_b():\n    assert b()\n    assert b(1)\n    assert b(2)\n"},
+			map[string]*string{"tests/test_ab.py": text("def test_c():\n    assert a()\n\n\ndef test_d():\n    assert b()\n    assert b(1)\n    assert b(2)\n")}},
+		{"a test of a name another has, added before it", map[string]string{"web/sum.test.ts": jsTests},
+			map[string]*string{"web/sum.test.ts": text(strings.Replace(jsTests, `  it("adds", () => {`, "  it(\"adds\", () => {\n    sum(0, 0)\n  })\n\n  it(\"adds\", () => {", 1))}},
+		{"a hook after the last test changed", map[string]string{"web/sum.test.ts": jsTests + "\nafterAll(() => {\n  expect(calls()).toBe(2)\n})\n"},
+			map[string]*string{"web/sum.test.ts": text(jsTests)}},
 		{"a test added", map[string]string{"app_test.go": goTests},
 			map[string]*string{"app_test.go": text(goTests + "\nfunc TestMul(t *testing.T) {\n\tif mul(2, 3) != 6 {\n\t\tt.Fatal(\"2*3\")\n\t}\n}\n")}},
 	} {
@@ -188,8 +199,8 @@ func TestWeakenedTestsLeavesARenamedMovedOrChangedTestAlone(t *testing.T) {
 
 func TestAPullRequestThatWeakensTestsSaysWhichAndKeepsItsSectionUpToDate(t *testing.T) {
 	r := doneReport()
-	r.Scan = &PatchScan{Weakened: &Weakened{Deleted: []string{"web/sum.test.ts"}, Fewer: []string{"app_test.go: TestAdd (2 → 1)"},
-		Skips: []string{`app_test.go: t.Skip("flaky")`}}}
+	r.Weakened = &Weakened{Deleted: []string{"web/sum.test.ts"}, Fewer: []string{"app_test.go: TestAdd (2 → 1)"},
+		Skips: []string{`app_test.go: t.Skip("flaky")`}}
 	task := Task{ID: "ab12", Text: "Add x"}
 	f := Factory{Language: func() string { return "español" }}
 	body := f.PullRequest(r, task, false).Body
@@ -203,7 +214,7 @@ func TestAPullRequestThatWeakensTestsSaysWhichAndKeepsItsSectionUpToDate(t *test
 		t.Errorf("the public body lacks the section:\n%s", public)
 	}
 	// The section is kamar's: the next round writes it anew, and takes it out once the tests are whole again.
-	r.Scan = nil
+	r.Weakened = nil
 	p := &editingPublisher{body: "Mine.\n" + body}
 	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
 		t.Fatal(err)
@@ -211,7 +222,7 @@ func TestAPullRequestThatWeakensTestsSaysWhichAndKeepsItsSectionUpToDate(t *test
 	if b := p.edited.Body; strings.Contains(b, "Tests que debilita") || strings.Contains(b, "TestAdd") || !strings.HasPrefix(b, "Mine.") {
 		t.Errorf("after a round that weakens no test:\n%s", b)
 	}
-	if weakenedSection(nil, english) != "" || weakenedSection(&PatchScan{}, english) != "" {
+	if weakenedSection(nil, english) != "" || weakenedSection(&Weakened{}, english) != "" {
 		t.Error("a change that weakens no test has the section")
 	}
 }

@@ -388,7 +388,7 @@ func publicBody(r Report) string {
 	if d != "" {
 		b.WriteString(d + "\n")
 	}
-	for _, part := range []string{lookAt(r.Scan, english), weakenedSection(r.Scan, english)} {
+	for _, part := range []string{lookAt(r.Scan, english), weakenedSection(r.Weakened, english)} {
 		if part == "" {
 			continue
 		}
@@ -436,7 +436,7 @@ type prWords struct {
 	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
 	lookAt, ci, dependencies, urls string
 	// weakened heads the tests the change weakens, and deleted, removed, fewer and skips name each kind.
-	weakened, deleted, removed, fewer, skips string
+	weakened, deleted, removed, fewer, skips, unread string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -448,7 +448,7 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"Still open after %s at the minor findings: the reviewer approved the change with these.",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
 	"Tests it weakens", "Test files it deletes", "Tests it removes", "Tests left with fewer assertions",
-	"Skips it adds, or tests it runs alone"}
+	"Skips it adds, or tests it runs alone", "kamar could not read its tests"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -459,7 +459,7 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
 	"Tests que debilita", "Ficheros de test que borra", "Tests que quita", "Tests con menos aserciones",
-	"Tests que salta, o que corre solos"}
+	"Tests que salta, o que corre solos", "kamar no pudo leer sus tests"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -500,7 +500,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
 	}
 	b.WriteString(lookAt(r.Scan, w))
-	b.WriteString(weakenedSection(r.Scan, w))
+	b.WriteString(weakenedSection(r.Weakened, w))
 	last := r.Last()
 	if r.NeedsHuman {
 		b.WriteString("\n## " + w.needsHuman + "\n\n" + nested(upper(r.Why)) + ".\n")
@@ -703,16 +703,20 @@ func lookAt(s *PatchScan, w prWords) string {
 
 // weakenedSection is the section of a pull request that lists the tests the change weakens, which kamar never merges by
 // itself. It is empty when it weakens none, and starts with a blank line otherwise.
-func weakenedSection(s *PatchScan, w prWords) string {
-	if s == nil || !s.Weakened.Any() {
+func weakenedSection(s *Weakened, w prWords) string {
+	if !s.Any() {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("\n## " + w.weakened + "\n\n")
+	var unread []string
+	if s.Unread != "" {
+		unread = []string{s.Unread}
+	}
 	for _, kind := range []struct {
 		name  string
 		items []string
-	}{{w.deleted, s.Weakened.Deleted}, {w.removed, s.Weakened.Removed}, {w.fewer, s.Weakened.Fewer}, {w.skips, s.Weakened.Skips}} {
+	}{{w.unread, unread}, {w.deleted, s.Deleted}, {w.removed, s.Removed}, {w.fewer, s.Fewer}, {w.skips, s.Skips}} {
 		if len(kind.items) == 0 {
 			continue
 		}
