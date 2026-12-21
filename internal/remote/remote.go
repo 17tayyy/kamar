@@ -29,6 +29,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -529,6 +530,9 @@ func (r Recorder) Finish(id string, state store.State, report json.RawMessage, f
 			status, err := r.Client.postStatus(ctx, "/api/worker/tasks/"+url.PathEscape(id)+"/finish",
 				map[string]any{"state": state, "report": report, "failure": failure}, nil)
 			away = err != nil && !refused(status) && r.Away != nil && r.Away()
+			if status == http.StatusConflict {
+				err = fmt.Errorf("%w: %w", queue.ErrNotKept, err)
+			}
 			return status, err
 		})
 		if err == nil || !away {

@@ -371,8 +371,10 @@ func TestALateRunEndsItsTaskOnlyAsKamarLeftIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.meanwhile(t, st, task.ID)
-			if err := rec.Finish(task.ID, tc.state, done, tc.failure); err != nil {
-				t.Fatal(err)
+			// The computer is told when how the run ended was not kept, for it not to publish what the run did.
+			if err := rec.Finish(task.ID, tc.state, done, tc.failure); errors.Is(err, queue.ErrNotKept) != (tc.state == store.Done && tc.want != store.Done) ||
+				err != nil && !errors.Is(err, queue.ErrNotKept) {
+				t.Fatalf("ending %s: %v", tc.state, err)
 			}
 			got, _ := st.Get(task.ID)
 			by := ""
@@ -442,8 +444,10 @@ func TestALateRunOfATaskThatWasToStartAnewIsHeard(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := rec.Finish(task.ID, tc.state, done, tc.failure); err != nil {
-				t.Fatal(err)
+			// The computer is told when how the run ended was not kept, for it not to publish what the run did.
+			if err := rec.Finish(task.ID, tc.state, done, tc.failure); errors.Is(err, queue.ErrNotKept) != (tc.state == store.Done && tc.want != store.Done) ||
+				err != nil && !errors.Is(err, queue.ErrNotKept) {
+				t.Fatalf("ending %s: %v", tc.state, err)
 			}
 			got, _ := st.Get(task.ID)
 			var r factory.Report
@@ -456,6 +460,10 @@ func TestALateRunOfATaskThatWasToStartAnewIsHeard(t *testing.T) {
 				t.Errorf("the task is %s, told %q, stopped by %q, with %s", got.State, got.Reply, by, got.Report)
 			}
 			if tc.want == store.Done {
+				// Said again, as when the server's answer was lost on the way, it is the end the server has.
+				if err := rec.Finish(task.ID, tc.state, done, tc.failure); err != nil {
+					t.Errorf("ending %s again: %v", tc.state, err)
+				}
 				select {
 				case <-finished:
 				case <-time.After(10 * time.Second):
@@ -530,77 +538,116 @@ func (n *network) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // A run that ends with no network for longer than its end is tried is heard once the network is back, though kamar had
-// queued its task to start anew: it does not start again, which would delete its commits. A worker stopped meanwhile
-// does not wait for the network.
+// queued its task to start anew: it does not start again, and its pull request is opened. Not once somebody did something
+// with the task meanwhile: nothing that run did is published then.
 func TestARunThatEndsWithNoNetworkIsHeardOnceItIsBack(t *testing.T) {
-	for _, stopped := range []bool{false, true} {
-		t.Run("stopped "+strconv.FormatBool(stopped), func(t *testing.T) {
-			s, st, url, token := server(t)
-			src, seen, data := t.TempDir(), t.TempDir(), t.TempDir()
-			git(t, src, "init", "--quiet", "--initial-branch=main")
-			git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
-			setup := `echo once >> '` + seen + `/setups'; while [ ! -f '` + seen + `/go' ]; do sleep 0.05; done`
-			s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
-			bin := filepath.Join(t.TempDir(), "claude")
-			os.WriteFile(bin, []byte(`#!/bin/sh
-case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
-echo '{"type":"system","subtype":"init","session_id":"s-off"}'
-echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":4102444800,"status":"allowed"}}},"session_id":"s-off"}'
-echo work > work.txt
-echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-off","num_turns":1}'
-`), 0o755)
-			setups := func() int {
-				raw, _ := os.ReadFile(filepath.Join(seen, "setups"))
-				return strings.Count(string(raw), "\n")
-			}
-			task, _ := st.Add(store.Task{Source: src, Text: "Make work.txt", Machine: "desk"})
-			n := &network{}
-			w := deskWorker(url, token, data, bin)
-			w.Client.HTTP, w.recordWait = &http.Client{Transport: n}, time.Millisecond
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan error, 1)
-			go func() { done <- w.Run(ctx) }()
-			ended := false
-			defer func() {
-				os.WriteFile(filepath.Join(seen, "go"), nil, 0o644)
-				cancel()
-				if !ended {
-					<-done
+	for _, tc := range []struct {
+		name      string
+		meanwhile func(st *store.Store, id string) error
+		want      store.State
+		setups    int
+		// titles are those of the pull requests opened, each of a branch pushed.
+		titles []string
+	}{
+		{"nobody did anything", nil, store.Done, 1, []string{"Make work.txt"}},
+		{"a person cancelled it", func(st *store.Store, id string) error {
+			_, err := st.Cancel(id, store.Stop{By: store.StopByUser, Name: "phone"})
+			return err
+		}, store.Cancelled, 1, nil},
+		{"a person moved it", func(st *store.Store, id string) error {
+			_, err := st.ChangeMachine(id, "")
+			return err
+		}, store.Queued, 1, nil},
+		{"a guard added to it", func(st *store.Store, id string) error {
+			_, err := st.AddToGuardTask(id, " and more")
+			return err
+		}, store.Done, 2, []string{"Make work.txt and more"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := offline(t)
+			if tc.meanwhile != nil {
+				if err := tc.meanwhile(o.st, o.task); err != nil {
+					t.Fatal(err)
 				}
-			}()
-			waitState(t, st, task.ID, func(t store.Task) bool { return setups() == 1 && strings.Contains(string(t.Report), `"Worktree"`) })
-			n.cut.Store(1)
-			lapse(t, st)
-			// Its end is tried seven times, for about two minutes with the waits kamar worker has.
-			waitState(t, st, task.ID, func(store.Task) bool { return w.away.Load() })
-			os.WriteFile(filepath.Join(seen, "go"), nil, 0o644)
-			waitState(t, st, task.ID, func(store.Task) bool { return n.lost.Load() >= 7 })
-			if got := n.lost.Load(); got != 7 {
-				t.Fatalf("the end of the task was tried %d times", got)
-			}
-			if stopped {
-				cancel()
-				select {
-				case <-done:
-					ended = true
-				case <-time.After(10 * time.Second):
-					t.Fatal("the worker, stopped, waits for the network")
-				}
-				return
 			}
 			time.Sleep(300 * time.Millisecond)
-			n.cut.Store(0)
-			got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
-			var r factory.Report
-			json.Unmarshal(got.Report, &r)
-			if got.State != store.Done || len(r.Commits) != 1 || setups() != 1 {
-				t.Fatalf("once the network is back, it is %s after %d setups, %q: %s", got.State, setups(), got.Error, got.Report)
+			o.network.cut.Store(0)
+			got := waitState(t, o.st, o.task, func(got store.Task) bool {
+				return got.State == tc.want && o.setups() == tc.setups && o.idle.Load() && (tc.titles == nil || got.PRURL != "")
+			})
+			var titles []string
+			o.pub.mu.Lock()
+			defer o.pub.mu.Unlock()
+			for _, pr := range o.pub.opened {
+				titles = append(titles, pr.Title)
 			}
-			if head, err := exec.Command("git", "-C", r.Worktree.Dir, "log", "-1", "--format=%s").CombinedOutput(); err != nil || strings.TrimSpace(string(head)) == "init" {
-				t.Errorf("its worktree lost its commit: %s, %v", head, err)
+			if got.State != tc.want || o.setups() != tc.setups || !o.idle.Load() || !slices.Equal(titles, tc.titles) || len(o.pub.pushed) != len(tc.titles) {
+				t.Errorf("once the network is back, it is %s after %d setups, %q, with %v pushed and %q opened: %s", got.State, o.setups(), got.Error, o.pub.pushed, titles, got.Report)
 			}
 		})
 	}
+}
+
+// offlineRun is a task of the desk whose run ended done with no network, after kamar had queued it to start anew, and
+// whose end was tried as many times as one is.
+type offlineRun struct {
+	st      *store.Store
+	task    string
+	seen    string
+	network *network
+	pub     *deskPublisher
+	// idle says no task runs on the desk; start has a worker run there, and stop stops it.
+	idle        atomic.Bool
+	start, stop func()
+}
+
+// setups is how many times a worktree of the task was set up.
+func (o *offlineRun) setups() int {
+	raw, _ := os.ReadFile(filepath.Join(o.seen, "setups"))
+	return strings.Count(string(raw), "\n")
+}
+
+func offline(t *testing.T) *offlineRun {
+	t.Helper()
+	s, st, url, token := server(t)
+	o := &offlineRun{st: st, seen: t.TempDir(), network: &network{}, pub: &deskPublisher{}}
+	s.Tools = &mcp.Server{Store: st}
+	src, data := t.TempDir(), t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	setup := `echo once >> '` + o.seen + `/setups'; while [ ! -f '` + o.seen + `/go' ]; do sleep 0.05; done`
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" >> '`+o.seen+`/told' ;; *) cat >> '`+o.seen+`/told' ;; esac
+echo '{"type":"system","subtype":"init","session_id":"s-off"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":4102444800,"status":"allowed"}}},"session_id":"s-off"}'
+[ -f work.txt ] || echo "work $(wc -l < '`+o.seen+`/setups' | tr -d ' ')" > work.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-off","num_turns":1}'
+`), 0o755)
+	task, _ := st.Add(store.Task{Source: src, Text: "Make work.txt", Machine: "desk", WantsPR: true, Guard: "errors"})
+	o.task = task.ID
+	var w *Worker
+	o.start = func() {
+		w = deskWorker(url, token, data, bin)
+		w.Client.HTTP, w.recordWait = &http.Client{Transport: o.network}, time.Millisecond
+		w.Exec.Publisher = func(context.Context, string) (factory.Publisher, error) { return o.pub, nil }
+		w.Running = func(ids []string, _ bool) { o.idle.Store(len(ids) == 0) }
+		o.stop = run(t, w)
+	}
+	o.start()
+	t.Cleanup(func() { os.WriteFile(filepath.Join(o.seen, "go"), nil, 0o644) })
+	waitState(t, st, task.ID, func(t store.Task) bool { return o.setups() == 1 && strings.Contains(string(t.Report), `"Worktree"`) })
+	o.network.cut.Store(1)
+	lapse(t, st)
+	waitState(t, st, task.ID, func(store.Task) bool { return w.away.Load() })
+	os.WriteFile(filepath.Join(o.seen, "go"), nil, 0o644)
+	// Its end is tried seven times, for about two minutes with the waits kamar worker has.
+	waitState(t, st, task.ID, func(store.Task) bool { return o.network.lost.Load() >= 7 })
+	if got := o.network.lost.Load(); got != 7 {
+		t.Fatalf("the end of the task was tried %d times", got)
+	}
+	return o
 }
 
 // startAnew has the desk go quiet once before the agent of the task starts, so that it starts anew there and waits for a

@@ -669,7 +669,13 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 	if t.State != store.Running && !store.HeardLate(t, in.State, in.Failure) {
 		// A run its computer ended after kamar took the task back from it, as when it stopped answering, that says
 		// nothing kamar does not know, or of a task someone did something with since: kamar queued it again to go on in
-		// its session or to start anew, or a person cancelled it or had it go on. The task stays as it is.
+		// its session or to start anew, or a person cancelled it or had it go on. The task stays as it is, and the
+		// computer is told so, for it not to publish what that run did; not of an end the server has, whose answer
+		// was lost, nor of a run that was stopped, which publishes nothing.
+		if in.State != store.Cancelled && !(t.State == in.State && bytes.Equal(t.Report, in.Report)) {
+			fail(w, http.StatusConflict, fmt.Errorf("task %s is %s now, so how that run ended was not kept", t.ID, strings.ReplaceAll(string(t.State), "_", " ")))
+			return
+		}
 		reply(w, http.StatusOK, map[string]any{})
 		return
 	}
