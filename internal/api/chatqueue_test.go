@@ -678,6 +678,52 @@ func TestAServerThatStoppedBeforeItTidiedAWorktreeDoesItAsItStarts(t *testing.T)
 	}
 }
 
+func TestAServerThatStopsWaitsForTheWorktreesItTidiesAndStartsNoOther(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	repo, _ := k.shopChats()
+	var ids []string
+	for range 3 {
+		c, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto", Repo: repo, Worktree: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := chat.Dir(k.s.Data, c.ID, chat.Spec{Repo: repo, Worktree: true}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	archive := func(id string) {
+		t.Helper()
+		if code, out := k.do("POST", "/api/chats/"+id+"/archive", `{"archived":true}`); code != http.StatusOK {
+			t.Fatalf("archiving it = %d %s", code, out)
+		}
+	}
+	there := func(id string) bool {
+		_, err := os.Stat(filepath.Join(k.s.Data, "chats", id))
+		return err == nil || strings.Contains(branchesOf(t, repo), id)
+	}
+	// The answers do not wait for the worktrees of one archived and one closed to go; kamar's server, once it stops,
+	// does, before it is gone.
+	archive(ids[0])
+	if code, out := k.do("POST", "/api/chats/"+ids[1]+"/close", `{}`); code != http.StatusOK {
+		t.Fatalf("closing it = %d %s", code, out)
+	}
+	k.stop()
+	k.s.waitChores()
+	for _, id := range ids[:2] {
+		if there(id) {
+			t.Errorf("once kamar's server stopped, the worktree or the branch of %s is still there: %s", id, branchesOf(t, repo))
+		}
+	}
+	// One archived while it stops is left for it to tidy as it starts again.
+	archive(ids[2])
+	k.s.waitChores()
+	if !there(ids[2]) || k.s.countTidies(ids[2], 0) != 0 {
+		t.Errorf("one archived while kamar's server stops is tidied, or counted as tidied, there: %s", branchesOf(t, repo))
+	}
+}
+
 func TestAConversationThatCannotStartLeavesNoWorktree(t *testing.T) {
 	k := setup(t)
 	k.pair()

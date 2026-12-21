@@ -6,6 +6,7 @@ import { withMentions, type Mention } from "~/chat/mention";
 import type { Chat } from "~/data/types";
 import { t } from "~/i18n";
 import { openPanel } from "~/components/chat/DiffPanel";
+import { Toaster } from "~/components/Toast";
 import { ChatPage } from "./ChatPage";
 
 const chat = (id: string, title: string): Chat => ({ id, title, repo: "", state: "idle", updated: "2026-12-17T12:00:00Z" });
@@ -14,16 +15,26 @@ const chat = (id: string, title: string): Chat => ({ id, title, repo: "", state:
 const published: Record<string, unknown[]> = {};
 const plan = { id: "p1", title: "Plan", version: 1, updated: "2026-12-17T12:00:00Z" };
 
+// Where the worktree of each conversation is, as kamar says.
+const gits: Record<string, unknown> = {};
+
+// What kamar refuses, by the path it is asked at, and why.
+const refused: Record<string, { status: number; code: string; error: string }> = {};
+
 // kamar has one conversation the list leaves out, as an archived one, and fails with another.
 const asked: string[] = [];
 const told: { url: string; body: unknown }[] = [];
 async function kamar(url: string, init?: RequestInit): Promise<Response> {
   if (init?.method === "POST") {
     told.push({ url, body: JSON.parse(String(init.body)) });
+    const no = refused[url];
+    if (no) return Response.json({ error: no.error, code: no.code }, { status: no.status });
     return Response.json({});
   }
   if (url.startsWith("/api/chats/commands")) return Response.json([{ name: "compact", description: "Free up context" }]);
   if (url.startsWith("/api/pages?")) return Response.json({ pages: published[new URLSearchParams(url.split("?")[1]).get("chat") || ""] || [] });
+  const worktree = /^\/api\/chats\/(\w+)\/git$/.exec(url);
+  if (worktree && gits[worktree[1]]) return Response.json(gits[worktree[1]]);
   if (url.startsWith("/api/pages/p1")) return Response.json({ page: plan, versions: [{ version: 1, frame: "/p/p1/1/x-y/", files: ["index.html"] }], comments: [] });
   asked.push(url);
   if (url.startsWith("/api/chats/archived?")) return Response.json({ chat: chat("archived", "Name the release"), events: [] });
@@ -67,6 +78,8 @@ beforeEach(() => {
   asked.length = 0;
   told.length = 0;
   for (const chat in published) delete published[chat];
+  for (const chat in gits) delete gits[chat];
+  for (const path in refused) delete refused[path];
   localStorage.clear();
   Stream.open = [];
   vi.stubGlobal("fetch", kamar);
@@ -144,12 +157,13 @@ test("the thread shows what the user said and what Claude thought, did and wrote
   );
   expect(box.querySelector('[data-file="a.txt"]')?.getAttribute("href")).toBe("/api/chats/listed/files/f1");
   expect(box.querySelector("strong")?.textContent).toBe("one");
+  expect(box.querySelector('[data-timeline-row-kind="working"]')?.textContent).toContain(t("tl.workingFor", { time: "" }).trim());
   expect(box.textContent).not.toContain("Which ones?");
   expect(box.textContent).not.toContain("greet.sh");
-  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] button')!.click());
-  expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("greet.sh");
-  await act(async () => box.querySelector<HTMLElement>('[data-slot="thinking"] button')!.click());
+  await act(async () => box.querySelector<HTMLElement>('[data-slot="work"]')!.click());
   expect(box.textContent).toContain("Which ones?");
+  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] [role="button"]')!.click());
+  expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("greet.sh");
   await say(
     event({ kind: "text", text: "There is one." }),
     event({ kind: "cost", cost_usd: 0.25, tokens: { input: 1000, output: 500 } }),
@@ -188,7 +202,8 @@ test("what a subagent in the background did shows its result after its turn", as
     event({ kind: "turn_end", stop: "end_turn" }),
     state({ state: "idle" }),
   );
-  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] button')!.click());
+  await act(async () => box.querySelector<HTMLElement>('[data-slot="turn-fold"] button')!.click());
+  await act(async () => box.querySelector<HTMLElement>('[data-tool="Bash"] [role="button"]')!.click());
   expect(box.querySelector('[data-slot="tool-result"]')).toBeNull();
   await say(event({ kind: "tool_result", tool_id: "b1", parent: "a1", text: "made" }));
   expect(box.querySelector('[data-slot="tool-result"]')?.textContent).toBe("made");
@@ -479,4 +494,59 @@ test("a page its agent published opens in the conversation's one right panel, wh
   await act(async () => root.render(<ChatPage beside chats={list} id="listed" />));
   await act(() => new Promise((shown) => setTimeout(shown, 50)));
   expect(box.querySelector("[data-slot=chat-pages] header")?.classList.contains("pe-12")).toBe(true);
+});
+
+test("a file a turn changed opens in the editor of the computer the conversation runs on, through WSL, and not on the server", async () => {
+  gits.listed = {
+    branch: "kamar/chat-listed",
+    base: "main",
+    commits: [],
+    uncommitted: { files: [], additions: 0, deletions: 0 },
+    folder: "/home/ada/chats/listed",
+    wsl: "Ubuntu-24.04",
+  };
+  await show("listed", list);
+  await say(
+    state({ state: "answering", worktree: true, machine: "desk" }),
+    event({ kind: "user", text: "Greet them" }),
+    event({ kind: "text", text: "Done." }),
+    event({ kind: "files_changed", changes: { files: [{ path: "greet.sh", additions: 2, deletions: 1 }] } }),
+    event({ kind: "turn_end", stop: "end_turn" }),
+    state({ state: "idle", worktree: true, machine: "desk" }),
+  );
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  const card = () => box.querySelector('[data-slot="turn-changes"]')!;
+  expect(card().querySelector('[data-file="greet.sh"] [data-editor-link]')?.getAttribute("href")).toBe("vscode://vscode-remote/wsl+Ubuntu-24.04/home/ada/chats/listed/greet.sh");
+  await say(state({ state: "idle", worktree: true, machine: "" }));
+  expect(card().querySelector('[data-file="greet.sh"]')).not.toBeNull();
+  expect(card().querySelector("[data-editor-link]")).toBeNull();
+});
+
+test("a push kamar refuses because the agent moved the worktree to another branch says so in the user's words", async () => {
+  gits.listed = {
+    branch: "release",
+    base: "main",
+    commits: [{ sha: "abc1234", subject: "Release it" }],
+    uncommitted: { files: [], additions: 0, deletions: 0 },
+    pushed: false,
+    up_to_date: false,
+    in_turn: false,
+    pr: null,
+    message: "",
+  };
+  refused["/api/chats/listed/pr"] = { status: 409, code: "other_branch", error: "the worktree is on release, not on the conversation's branch kamar/chat-listed" };
+  const shelf = document.body.appendChild(document.createElement("div"));
+  const toasts = createRoot(shelf);
+  onTestFinished(() => {
+    act(() => toasts.unmount());
+    shelf.remove();
+  });
+  await act(async () => toasts.render(<Toaster />));
+  await show("listed", list);
+  await say(state({ state: "idle", worktree: true, machine: "desk" }));
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  await act(async () => (box.querySelector('[data-quick="pr"]') as HTMLElement).click());
+  await act(() => new Promise((shown) => setTimeout(shown, 50)));
+  expect(told.map((x) => x.url)).toContain("/api/chats/listed/pr");
+  expect(shelf.textContent).toContain(t("git.refused.otherBranch", { branch: "kamar/chat-listed" }));
 });

@@ -26,9 +26,40 @@ const (
 	SubagentEnd = "subagent_end"
 	// ToolDetail is more of a call to a tool that came apart from its result, such as the instructions of a skill.
 	ToolDetail = "tool_detail"
-	Delta      = "delta"
-	State      = "state"
+	// Git says what kamar did with the conversation's worktree or its pull request, as the user asked, by code.
+	Git   = "git"
+	Delta = "delta"
+	State = "state"
 )
+
+// The codes of the git events: what kamar did with a conversation's worktree and pull request, with what in Git, and
+// what it could not do, with why in Text.
+const (
+	// GitCommitted says it committed what the worktree held: SHA and Subject.
+	GitCommitted    = "committed"
+	GitCommitFailed = "commit_failed"
+	// GitPushed says it pushed the Branch at SHA.
+	GitPushed     = "pushed"
+	GitPushFailed = "push_failed"
+	// GitOpened says it opened the draft pull request Number of Repo, at URL, from Branch.
+	GitOpened     = "pr_opened"
+	GitOpenFailed = "pr_failed"
+	// GitReady says it marked the draft pull request Number of Repo, at URL, ready for review, for its checks to run.
+	GitReady = "ready"
+	// GitMerged says it merged the pull request Number of Repo, at URL.
+	GitMerged      = "merged"
+	GitMergeFailed = "merge_failed"
+)
+
+// GitDone is what a git event is about: the commit made, the branch pushed, or the pull request opened or merged.
+type GitDone struct {
+	SHA     string `json:"sha,omitempty"`
+	Subject string `json:"subject,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	Repo    string `json:"repo,omitempty"`
+	Number  int    `json:"number,omitempty"`
+	URL     string `json:"url,omitempty"`
+}
 
 // The notices kamar adds to a conversation, by code, for the apps to say in the user's language.
 const (
@@ -119,7 +150,9 @@ type Event struct {
 	Worktree *Left `json:"worktree,omitempty"`
 	// Changes are the files the turn changed, kept without their diffs, which the API gives by the event's Seq.
 	Changes *Changes `json:"changes,omitempty"`
-	// Code names a notice; State is a conversation's new state.
+	// Git is what a git event is about.
+	Git *GitDone `json:"git,omitempty"`
+	// Code names a notice, or what a git event says; State is a conversation's new state.
 	Code  string `json:"code,omitempty"`
 	State string `json:"state,omitempty"`
 }
@@ -161,6 +194,8 @@ type Read struct {
 	Config *string
 	// Changes are what the turn, and the whole conversation, changed in its worktree, in the line the Host gives.
 	Changes *TurnChanges
+	// Git is the answer to a GitOrder, in the line GitLine gives.
+	Git *GitAnswer
 }
 
 // AgentModel is a model an agent of the Agent Client Protocol offers: its id, which a conversation names, and its name.
@@ -280,6 +315,12 @@ func (rd *Reader) Line(line []byte) Read {
 		r.Config = &head.Config
 	case changesLine:
 		_ = json.Unmarshal(line, &r.Changes)
+	case gitLine:
+		var g struct {
+			Git *GitAnswer `json:"git"`
+		}
+		_ = json.Unmarshal(line, &g)
+		r.Git = g.Git
 	case "system":
 		if head.Subtype == "init" {
 			r.Starts, r.SessionID, r.Model, r.Fast = true, head.SessionID, head.Model, head.Fast

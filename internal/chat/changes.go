@@ -135,9 +135,14 @@ func (t *turnWatch) between(ctx context.Context, from, to string) *Changes {
 // fork is the branch the conversation's worktree starts from and the latest commit it has in common with it, here or in
 // origin.
 func (t *turnWatch) fork(ctx context.Context) (base, start string, err error) {
-	dir := t.w.Dir
-	if base = t.base; base == "" {
-		base = repo.DefaultBranchOf(ctx, t.repo)
+	return forkOf(ctx, t.w.Dir, t.repo, t.base)
+}
+
+// forkOf is the branch the worktree at dir starts from, base or else the default branch of the repository at from, and
+// the latest commit it has in common with it, here or in origin.
+func forkOf(ctx context.Context, dir, from, base string) (string, string, error) {
+	if base == "" {
+		base = repo.DefaultBranchOf(ctx, from)
 	}
 	args := []string{"merge-base", "HEAD"}
 	for _, ref := range []string{"refs/remotes/origin/" + base, "refs/heads/" + base} {
@@ -148,6 +153,6 @@ func (t *turnWatch) fork(ctx context.Context) (base, start string, err error) {
 	if len(args) == 2 {
 		return "", "", ErrNoBranch
 	}
-	start, err = gitOut(ctx, dir, args...)
+	start, err := gitOut(ctx, dir, args...)
 	return base, start, err
 }

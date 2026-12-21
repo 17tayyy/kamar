@@ -33,7 +33,7 @@ func (c Client) ChatPoll(ctx context.Context, running []string, folder, tasks *s
 	}
 	var out ChatOrders
 	err := c.post(ctx, "/api/worker/chats/poll", map[string]any{"running": running, "wait": int(wait.Seconds()),
-		"takes": []string{"say", "worktree", "account", "acp", "tasks"}, "account_folder": folder, "tasks_folder": tasks}, &out)
+		"takes": []string{"say", "worktree", "account", "acp", "tasks", "git"}, "account_folder": folder, "tasks_folder": tasks}, &out)
 	return out, err
 }
 
@@ -164,6 +164,19 @@ func (c *Chats) do(cmd store.ChatCommand) {
 			c.say("conversation " + cmd.Chat + ": giving Claude Code the files attached: " + err.Error())
 			c.notHere(cmd.Chat, err)
 		}
+	case "git":
+		var o chat.GitOrder
+		if err := json.Unmarshal(cmd.Data, &o); err != nil {
+			c.say("conversation " + cmd.Chat + ": the server's git command: " + err.Error())
+			return
+		}
+		answer := func() { c.out.add(sent{id: cmd.Chat, line: chat.GitLine(c.Host.Git(cmd.Chat, o))}) }
+		if o.Op == chat.GitCommit {
+			// What the server hands over after it, such as a message that starts a turn, waits for the commit.
+			answer()
+			return
+		}
+		go answer()
 	case "close", "tidy":
 		var in struct {
 			Repo string `json:"repo"`

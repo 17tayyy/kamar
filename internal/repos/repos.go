@@ -89,14 +89,15 @@ func defaultProject(src string) string {
 }
 
 // Add adds the sources, read with Source, that kamar does not have yet, each to the project ProjectFor gives it with
-// login, the user's on GitHub, and says which it added.
+// login, the user's on GitHub, and, for a folder, with the repository on GitHub its origin is of, and says which it
+// added.
 func Add(live *config.Live, sources []string, login string) ([]config.Repo, error) {
 	var added []config.Repo
 	err := live.Update(func(c *config.Config) error {
 		added = nil
 		for _, src := range sources {
 			if !slices.ContainsFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == src }) {
-				rp := config.Repo{Source: src, Project: ProjectFor(c, src, login)}
+				rp := config.Repo{Source: src, Project: ProjectFor(c, src, login), GitHub: gitHubOfFolder(src)}
 				c.Repos = append(c.Repos, rp)
 				added = append(added, rp)
 			}
@@ -104,6 +105,48 @@ func Add(live *config.Live, sources []string, login string) ([]config.Repo, erro
 		return nil
 	})
 	return added, err
+}
+
+// gitHubOfFolder is the repository on GitHub, as owner/name, that the folder source is of by its origin, or nothing
+// for a source that is no folder or a folder with no origin on GitHub.
+func gitHubOfFolder(source string) string {
+	if _, ok := github.ParseRemote(source); ok {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if r, err := github.Upstream(ctx, source); err == nil {
+		return r.String()
+	}
+	return ""
+}
+
+// NoteGitHub notes, for each of kamar's repositories that is a folder and has none noted, the repository on GitHub its
+// origin is of, as Add does for those it adds, and says which it noted.
+func NoteGitHub(live *config.Live) ([]string, error) {
+	found := map[string]string{}
+	for _, rp := range live.Get().Repos {
+		if rp.GitHub == "" {
+			if gh := gitHubOfFolder(rp.Source); gh != "" {
+				found[rp.Source] = gh
+			}
+		}
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	var noted []string
+	err := live.Update(func(c *config.Config) error {
+		noted = nil
+		for i, rp := range c.Repos {
+			if gh := found[rp.Source]; gh != "" && rp.GitHub == "" {
+				c.Repos[i].GitHub = gh
+				noted = append(noted, rp.Source)
+			}
+		}
+		return nil
+	})
+	return noted, err
 }
 
 // Reach checks that token reaches a repository on GitHub and may push to it, as kamar's tasks need to, saying what

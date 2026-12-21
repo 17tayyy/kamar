@@ -303,9 +303,35 @@ func (s *Server) sendQueuedNow(w http.ResponseWriter, r *http.Request) {
 // the user's, and otherwise say what it holds. One in a turn waits for it to end, and one on a computer, for the computer
 // to take it. The caller holds the conversation's lock, so that no turn starts in between.
 func (s *Server) tidyChat(id string) {
-	if tidy := s.orderTidy(id); tidy != nil {
-		go tidy()
+	if tidy := s.orderTidy(id); tidy != nil && !s.chore(tidy) {
+		// kamar's server is stopping: it tidies it once it starts again.
+		s.countTidies(id, -1)
 	}
+}
+
+// chore runs f in a goroutine of its own that ServeListener waits for before it returns, and says so. Once kamar's
+// server is stopping it runs nothing, and says it did not.
+func (s *Server) chore(f func()) bool {
+	s.mu.Lock()
+	if s.ctx != nil && s.ctx.Err() != nil {
+		s.mu.Unlock()
+		return false
+	}
+	s.chores.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.chores.Done()
+		f()
+	}()
+	return true
+}
+
+// waitChores waits for the chores under way, once kamar's server is stopping.
+func (s *Server) waitChores() {
+	// Once this lock is had, every chore that started before kamar stopped is counted, and no other starts.
+	s.mu.Lock()
+	s.mu.Unlock()
+	s.chores.Wait()
 }
 
 // orderTidy is tidyChat, but that on kamar's server it returns what tidies the worktree, for the caller to run once it
@@ -411,10 +437,10 @@ func (s *Server) tidyEnded(id string) {
 		return
 	}
 	// The line that says so is still being read: what it starts does not hold the next lines.
-	go func() {
+	s.chore(func() {
 		defer s.lockChat(id)()
 		s.goOnWithQueue(id)
-	}()
+	})
 }
 
 // tidied takes what the worktree of a conversation held when it was archived: nothing, and it went, or what the user

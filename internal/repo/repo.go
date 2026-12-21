@@ -492,6 +492,101 @@ func pushedRef(branch string) string {
 	return "refs/kamar/pushed/" + branch
 }
 
+// replayingRef marks the rebase Replay started on the branch until it ends: one left, as when kamar's git was stopped
+// halfway through it, is kamar's to undo.
+func replayingRef(branch string) string {
+	return "refs/kamar/replaying/" + branch
+}
+
+// FetchBase brings the tip of base at url into refs/remotes/origin/<base>, for Replay, with token as the password when
+// url asks for one.
+func (w Worktree) FetchBase(ctx context.Context, url, token, base string) error {
+	if out, err := w.remoteGit(ctx, token, "fetch", "--quiet", "--no-tags", url, "+refs/heads/"+base+":refs/remotes/origin/"+base); err != nil {
+		return fmt.Errorf("git fetch %s %s: %v: %s", url, base, err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// Replay moves the commits of the worktree's branch after the commit after onto the tip of base FetchBase brought, which
+// has what after had, merged or squashed, so that the branch carries only what came since. A branch that is not after
+// it is left as it is. When the commits do not apply there, when ctx ends before they did, or when the worktree holds
+// changes not committed, the branch stays as it was and Replay says why. The commits it makes are committed as id, or
+// as this computer's git says when it is empty. A rebase of its own it finds left halfway it undoes first.
+func (w Worktree) Replay(ctx context.Context, base, after string, id Identity) error {
+	if err := w.EndReplay(); err != nil {
+		return err
+	}
+	ref := "refs/heads/" + w.Branch
+	head, err := git(ctx, w.Dir, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return err
+	}
+	if _, err := git(ctx, w.Dir, "merge-base", "--is-ancestor", after, head); err != nil {
+		return nil
+	}
+	if dirty, err := w.Dirty(ctx); err != nil || dirty {
+		return fmt.Errorf("the worktree has changes not committed: commit them, or leave them out, before %s goes over %s", w.Branch, base)
+	}
+	if _, err := git(ctx, w.Dir, "update-ref", replayingRef(w.Branch), head); err != nil {
+		return err
+	}
+	var env []string
+	if id.Name != "" && id.Email != "" {
+		env = []string{"GIT_COMMITTER_NAME=" + id.Name, "GIT_COMMITTER_EMAIL=" + id.Email}
+	}
+	_, err = gitEnv(ctx, w.Dir, env, "rebase", "--quiet", "--onto", "refs/remotes/origin/"+base, after, w.Branch)
+	undone := w.EndReplay()
+	switch {
+	case err == nil:
+		return undone
+	case ctx.Err() != nil:
+		err = fmt.Errorf("kamar ran out of time moving the commits of %s after %.7s onto %s, and left the branch as it was: %v", w.Branch, after, base, err)
+	default:
+		err = fmt.Errorf("the commits of %s after %.7s do not apply on %s as it is now: %v", w.Branch, after, base, err)
+	}
+	if undone != nil {
+		return fmt.Errorf("%w; and %v", err, undone)
+	}
+	return err
+}
+
+// EndReplay undoes what is left of a rebase Replay started on the branch, as when kamar's git was stopped halfway
+// through it, which leaves the branch as it was before it. It has a time of its own, as the time of what stopped it may
+// be over.
+func (w Worktree) EndReplay() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	marker := replayingRef(w.Branch)
+	if _, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", marker); err != nil {
+		return nil
+	}
+	for _, state := range []string{"rebase-merge", "rebase-apply"} {
+		path, err := git(ctx, w.Dir, "rev-parse", "--git-path", state)
+		if err != nil {
+			return err
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(w.Dir, path)
+		}
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		if _, err := git(ctx, w.Dir, "rebase", "--abort"); err != nil {
+			return fmt.Errorf("undoing the rebase kamar left halfway in %s: %v", w.Dir, err)
+		}
+		break
+	}
+	_, err := git(ctx, w.Dir, "update-ref", "-d", marker)
+	return err
+}
+
+// ForgetPushed forgets what kamar pushed last of the worktree's branch, so that its next push leases on what the remote
+// has of it, if anything, as when the branch's pull request was merged and its repository may have deleted it.
+func (w Worktree) ForgetPushed(ctx context.Context) error {
+	_, err := git(ctx, w.Dir, "update-ref", "-d", pushedRef(w.Branch))
+	return err
+}
+
 // Push sends the branch to url, where it gets the same name, with token as the password when url asks for one. The
 // branch is the task's alone, so a branch whose agent rebased it is pushed over what it had, but only while url's
 // branch is still the head kamar pushed last from here: that lease keeps whatever somebody else pushed there since.
@@ -544,6 +639,15 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	// the branch was there.
 	_, _ = git(ctx, w.Dir, "update-ref", pushedRef(w.Branch), head)
 	return nil
+}
+
+// LastPushed is the head of the worktree's branch that kamar pushed last from this repository, or "" when it pushed none.
+func (w Worktree) LastPushed(ctx context.Context) string {
+	sha, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch))
+	if err != nil {
+		return ""
+	}
+	return sha
 }
 
 // maxLacks is how many of the commits url's branch has over the local one behind lists, the newest first.

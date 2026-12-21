@@ -16,6 +16,7 @@ const buttonVariants = cva(
         icon: "size-8",
         "icon-sm": "size-7",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3.5",
+        xs: "h-7 gap-1.5 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5",
       },
       variant: {
         default: "border-primary bg-primary text-primary-foreground shadow-xs [:hover,[data-pressed]]:bg-primary/90",
@@ -23,6 +24,8 @@ const buttonVariants = cva(
         "destructive-outline":
           "border-input bg-popover text-destructive-foreground shadow-xs/5 dark:bg-input/32 [:hover,[data-pressed]]:border-destructive/32 [:hover,[data-pressed]]:bg-destructive/4",
         "destructive-ghost": "border-transparent text-destructive-foreground [:hover,[data-pressed]]:bg-destructive/8",
+        ghost: "border-transparent text-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent",
+        secondary: "border-transparent bg-secondary text-secondary-foreground [:active,[data-pressed]]:bg-secondary/80 [:hover,[data-pressed]]:bg-secondary/90",
         "ghost-muted": "border-transparent text-muted-foreground data-popup-open:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-foreground",
       },
     },

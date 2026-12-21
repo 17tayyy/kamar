@@ -22,6 +22,8 @@ type State struct {
 	MergeableState string `json:"mergeable_state"`
 	HeadSHA        string `json:"head_sha"`
 	BaseSHA        string `json:"base_sha"`
+	// HeadRef is the branch the pull request is of.
+	HeadRef string `json:"head_ref"`
 }
 
 // PullState reads where a pull request stands.
@@ -36,6 +38,7 @@ func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error
 		MergeableState string `json:"mergeable_state"`
 		Head           struct {
 			SHA string `json:"sha"`
+			Ref string `json:"ref"`
 		} `json:"head"`
 		Base struct {
 			SHA string `json:"sha"`
@@ -49,7 +52,7 @@ func (c Client) PullState(ctx context.Context, r Repo, number int) (State, error
 		return State{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
 	}
 	return State{NodeID: a.NodeID, Body: a.Body, Draft: a.Draft, State: a.State, Merged: a.Merged, Mergeable: a.Mergeable,
-		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA, BaseSHA: a.Base.SHA}, nil
+		MergeableState: a.MergeableState, HeadSHA: a.Head.SHA, BaseSHA: a.Base.SHA, HeadRef: a.Head.Ref}, nil
 }
 
 // Check is a check run or a commit status on a pull request's head.
@@ -61,7 +64,12 @@ type Check struct {
 	// ID is a check run's, and Summary what it said of itself, for an agent to fix a failure with.
 	ID      int64  `json:"-"`
 	Summary string `json:"-"`
+	// At is when it ended, or, while it runs, when it started or last changed.
+	At time.Time `json:"-"`
 }
+
+// checkPages is how many pages of check runs, and of commit statuses, kamar reads of a commit at most.
+const checkPages = 10
 
 // Failed says whether a check ended in a way that blocks a merge.
 func (c Check) Failed() bool {
@@ -104,48 +112,96 @@ func (c Client) orApp(ctx context.Context, r Repo) (Client, bool) {
 	return Client{Token: app, API: c.API}, true
 }
 
-// Checks lists the check runs and commit statuses of a commit.
+// Checks lists the check runs and commit statuses of a commit. The statuses it cannot read it leaves out.
 func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error) {
-	var runs struct {
-		CheckRuns []struct {
-			ID         int64  `json:"id"`
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			HTMLURL    string `json:"html_url"`
-			Output     struct {
-				Title   string `json:"title"`
-				Summary string `json:"summary"`
-			} `json:"output"`
-		} `json:"check_runs"`
+	out, _, err := c.checks(ctx, r, sha)
+	return out, err
+}
+
+// AllChecks lists them as Checks does, but fails when it cannot read the statuses either, for what must not miss one
+// that failed, such as a merge.
+func (c Client) AllChecks(ctx context.Context, r Repo, sha string) ([]Check, error) {
+	out, unread, err := c.checks(ctx, r, sha)
+	if err == nil {
+		err = unread
 	}
-	status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", r, sha), nil, &runs)
-	if err != nil {
-		return nil, err
-	}
-	if status == http.StatusForbidden {
-		if app, ok := c.orApp(ctx, r); ok {
-			return app.Checks(ctx, r, sha)
+	return out, err
+}
+
+// checks lists the check runs and commit statuses of a commit, every page of them, and says why it could not read the
+// statuses, or all of them.
+func (c Client) checks(ctx context.Context, r Repo, sha string) ([]Check, error, error) {
+	out := []Check{}
+	var unread error
+	for page, seen := 1, 0; ; page++ {
+		var runs struct {
+			TotalCount int `json:"total_count"`
+			CheckRuns  []struct {
+				ID          int64     `json:"id"`
+				Name        string    `json:"name"`
+				Status      string    `json:"status"`
+				Conclusion  string    `json:"conclusion"`
+				HTMLURL     string    `json:"html_url"`
+				StartedAt   time.Time `json:"started_at"`
+				CompletedAt time.Time `json:"completed_at"`
+				Output      struct {
+					Title   string `json:"title"`
+					Summary string `json:"summary"`
+				} `json:"output"`
+			} `json:"check_runs"`
+		}
+		path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100&page=%d", r, sha, page)
+		status, body, err := c.call(ctx, http.MethodGet, path, nil, &runs)
+		if err != nil {
+			return nil, nil, err
+		}
+		if status == http.StatusForbidden && page == 1 {
+			if app, ok := c.orApp(ctx, r); ok {
+				return app.checks(ctx, r, sha)
+			}
+		}
+		if status != http.StatusOK {
+			return nil, nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
+		}
+		for _, cr := range runs.CheckRuns {
+			at := cr.CompletedAt
+			if at.IsZero() {
+				at = cr.StartedAt
+			}
+			out = append(out, Check{Name: cr.Name, Status: cr.Status, Conclusion: cr.Conclusion, URL: cr.HTMLURL, ID: cr.ID,
+				Summary: strings.TrimSpace(cr.Output.Title + "\n" + cr.Output.Summary), At: at})
+		}
+		seen += len(runs.CheckRuns)
+		if len(runs.CheckRuns) == 0 || seen >= runs.TotalCount {
+			break
+		}
+		if page == checkPages {
+			unread = fmt.Errorf("github: %s@%s has %d check runs, more than the %d kamar reads", r, sha, runs.TotalCount, seen)
+			break
 		}
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("github: reading the checks of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body))
-	}
-	out := []Check{}
-	for _, cr := range runs.CheckRuns {
-		out = append(out, Check{Name: cr.Name, Status: cr.Status, Conclusion: cr.Conclusion, URL: cr.HTMLURL, ID: cr.ID,
-			Summary: strings.TrimSpace(cr.Output.Title + "\n" + cr.Output.Summary)})
-	}
-	var combined struct {
-		Statuses []struct {
-			Context   string `json:"context"`
-			State     string `json:"state"`
-			TargetURL string `json:"target_url"`
-		} `json:"statuses"`
-	}
-	if status, _, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/status", r, sha), nil, &combined); err == nil && status == http.StatusOK {
+	failed := false
+	for page, seen := 1, 0; ; page++ {
+		var combined struct {
+			State      string `json:"state"`
+			TotalCount int    `json:"total_count"`
+			Statuses   []struct {
+				Context   string    `json:"context"`
+				State     string    `json:"state"`
+				TargetURL string    `json:"target_url"`
+				UpdatedAt time.Time `json:"updated_at"`
+			} `json:"statuses"`
+		}
+		path := fmt.Sprintf("/repos/%s/commits/%s/status?per_page=100&page=%d", r, sha, page)
+		status, body, err := c.call(ctx, http.MethodGet, path, nil, &combined)
+		switch {
+		case err != nil:
+			return out, err, nil
+		case status != http.StatusOK:
+			return out, fmt.Errorf("github: reading the statuses of %s@%s: %d %s", r, sha, status, strings.TrimSpace(body)), nil
+		}
 		for _, st := range combined.Statuses {
-			ck := Check{Name: st.Context, Status: "completed", URL: st.TargetURL}
+			ck := Check{Name: st.Context, Status: "completed", URL: st.TargetURL, At: st.UpdatedAt}
 			switch st.State {
 			case "pending":
 				ck.Status = "in_progress"
@@ -153,11 +209,26 @@ func (c Client) Checks(ctx context.Context, r Repo, sha string) ([]Check, error)
 				ck.Conclusion = "success"
 			default:
 				ck.Conclusion = "failure"
+				failed = true
 			}
 			out = append(out, ck)
 		}
+		seen += len(combined.Statuses)
+		if len(combined.Statuses) == 0 || seen >= combined.TotalCount {
+			// GitHub sums them up too: a failure it counts that kamar did not read is one kamar cannot leave out.
+			if (combined.State == "failure" || combined.State == "error") && !failed && unread == nil {
+				unread = fmt.Errorf("github: a status of %s@%s failed that kamar did not read", r, sha)
+			}
+			break
+		}
+		if page == checkPages {
+			if unread == nil {
+				unread = fmt.Errorf("github: %s@%s has %d statuses, more than the %d kamar reads", r, sha, combined.TotalCount, seen)
+			}
+			break
+		}
 	}
-	return out, nil
+	return out, unread, nil
 }
 
 // Review is a review of a pull request.
