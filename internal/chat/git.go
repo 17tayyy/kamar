@@ -61,6 +61,8 @@ type GitState struct {
 	Uncommitted Changes     `json:"uncommitted"`
 	Pushed      bool        `json:"pushed"`
 	UpToDate    bool        `json:"up_to_date"`
+	// Folder is where the worktree is on its computer, for an editor there to open its files.
+	Folder string `json:"folder,omitempty"`
 }
 
 // GitAnswer is what came of a GitOrder, by its Request and Op: the worktree as it stands after it and the commit it made,
@@ -161,6 +163,7 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 	case err != nil && a.Code == "":
 		a.Code, a.Error = GitUnread, err.Error()
 	case err == nil:
+		st.Folder = dir
 		a.State = &st
 	}
 	return a

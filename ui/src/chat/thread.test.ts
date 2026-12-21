@@ -151,3 +151,14 @@ test("a call to a tool is named by its tool and what it is about", () => {
     { sign: "+", text: "c" },
   ]);
 });
+
+test("what a commit, a push or a merge did shows in the thread where it happened", () => {
+  const rows = threadOf([
+    { seq: 1, kind: "user", at: "2026-12-21T10:00:00Z", text: "Hi" },
+    { seq: 2, kind: "text", at: "2026-12-21T10:00:01Z", text: "Done" },
+    { seq: 3, kind: "turn_end", at: "2026-12-21T10:00:02Z", stop: "end_turn" },
+    { seq: 4, kind: "git", at: "2026-12-21T10:01:00Z", code: "committed", git: { sha: "abc1234def", subject: "Greet by name" } },
+  ]).rows;
+  const last = rows.at(-1)!;
+  expect(last.type === "turn" && last.items).toEqual([{ type: "notice", key: "4", code: "git.committed", text: "", git: { sha: "abc1234def", subject: "Greet by name" } }]);
+});

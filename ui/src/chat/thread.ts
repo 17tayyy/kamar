@@ -37,7 +37,7 @@ export type Item =
       at?: string;
       answered?: Answered;
     }
-  | { type: "notice"; key: string; code: string; text: string; branch?: string };
+  | { type: "notice"; key: string; code: string; text: string; branch?: string; git?: ChatEvent["git"] };
 
 export type Row =
   | { type: "user"; key: string; text: string; files: ChatFile[]; at: string }
@@ -184,6 +184,9 @@ export function threadOf(events: ChatEvent[], draft: Draft | null = null, runnin
         break;
       case "notice":
         open(e).items.push({ type: "notice", key, code: e.code || "", text: e.text || "", branch: e.worktree?.branch });
+        break;
+      case "git":
+        open(e).items.push({ type: "notice", key, code: "git." + (e.code || ""), text: e.text || "", git: e.git || {} });
         break;
       case "turn_end": {
         const t = open(e);

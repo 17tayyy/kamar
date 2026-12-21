@@ -62,6 +62,8 @@ export interface ChatEvent {
   stop?: string;
   code?: string;
   worktree?: { branch?: string; folder?: string };
+  // git is what a commit, a push, a pull request or a merge of the user's did, in a git event.
+  git?: { sha?: string; subject?: string; branch?: string; repo?: string; number?: number; url?: string };
   // changes are the files a turn changed, without their diffs, in its files_changed event.
   changes?: { files?: { path: string; status?: string; additions?: number; deletions?: number }[]; more?: number; unread?: boolean };
 }

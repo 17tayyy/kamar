@@ -29,6 +29,7 @@ uses, without T3 Code's runtime; the theme keeps its light and dark tokens, with
   ui/src/components/chat/Composer.tsx      the message box, with its menu, its files and its buttons
   ui/src/components/chat/Markdown.tsx      markdown and blocks of code
   ui/src/components/chat/ComposerSurface.tsx  the glass surface of the message box
+  ui/src/components/chat/GitActionsControl.tsx  committing, pushing, opening and merging the pull request, and opening in an editor
   ui/src/components/chat/MessagesTimeline.tsx  the timeline of a conversation, row by row
   ui/src/components/chat/TimelineUserMessageRow.tsx  what the user said
   ui/src/components/chat/TimelineAssistantRows.tsx  what the agent wrote, with its copy and fork

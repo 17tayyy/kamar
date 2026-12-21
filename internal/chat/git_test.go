@@ -32,6 +32,9 @@ func TestAConversationsWorktreeIsCommittedAndPushedWhereItIs(t *testing.T) {
 		len(a.State.Uncommitted.Files) != 0 || a.State.Pushed {
 		t.Fatalf("a worktree just made = %+v %+v", a, a.State)
 	}
+	if a.State.Folder != dir {
+		t.Errorf("its folder = %q, not %q, where an editor would open it", a.State.Folder, dir)
+	}
 	if a = do(GitOrder{Op: GitCommit, Message: "Nothing"}); a.Code != GitNothing || a.Commit != nil {
 		t.Errorf("committing nothing = %+v", a)
 	}

@@ -1,5 +1,5 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code, commit 9a20dd5e5). MIT License, Copyright (c) 2026 T3 Tools Inc. See third_party/t3code/LICENSE.
-import { CircleAlertIcon, FileDiffIcon, MessageCircleIcon, ZapIcon } from "lucide-react";
+import { CircleAlertIcon, CloudUploadIcon, FileDiffIcon, GitCommitIcon, GitMergeIcon, GitPullRequestIcon, MessageCircleIcon, ZapIcon } from "lucide-react";
 import { memo, use, useState } from "react";
 import { cardOf } from "~/chat/cards";
 import { answerText, questionsOf, type Changed, type Item, type Row } from "~/chat/thread";
@@ -130,8 +130,46 @@ function QuestionAnswerRow({ row }: { row: Extract<TimelineRow, { kind: "answere
 
 const notices = ["ended", "restarted", "not_started", "lost", "interrupted", "no_files", "worktree_kept", "model_kept", "mode_kept", "not_resumed", "model_refused"] as const;
 
+const gitNotices = ["committed", "pushed", "pr_opened", "merged", "commit_failed", "push_failed", "pr_failed", "merge_failed"] as const;
+const gitIcons = { committed: GitCommitIcon, pushed: CloudUploadIcon, pr_opened: GitPullRequestIcon, merged: GitMergeIcon };
+
+// GitNoticeRow is what a commit, a push, a pull request or a merge the user asked for did, as a line of the work log.
+function GitNoticeRow({ item }: { item: Extract<TimelineRow, { kind: "notice" }>["item"] }) {
+  const code = gitNotices.find((c) => "git." + c === item.code);
+  if (!code) return null;
+  const git = item.git || {};
+  const failed = code.endsWith("_failed");
+  const Icon = failed ? CircleAlertIcon : gitIcons[code as keyof typeof gitIcons];
+  const label = t(`git.ev.${code}`, { sha: (git.sha || "").slice(0, 7), subject: git.subject || "", branch: git.branch || "", n: git.number || "" });
+  return (
+    <WorkLogRow
+      data-git={code}
+      icon={
+        <span className={cn("flex size-4 items-center justify-center", failed ? "text-destructive" : "text-icon-muted")}>
+          <Icon aria-hidden className="block size-4 shrink-0 stroke-2 opacity-70 light:brightness-60" />
+        </span>
+      }
+      label={
+        <span className={cn("text-sm", failed ? "font-medium text-destructive-foreground" : "text-secondary-label")} role={failed ? "alert" : "note"}>
+          {git.url ? (
+            <a className="hover:text-foreground hover:underline" href={git.url} rel="noreferrer" target="_blank">
+              {label}
+            </a>
+          ) : (
+            label
+          )}
+        </span>
+      }
+      wrapLabel
+    >
+      {failed && item.text ? <p className="ms-7.5 whitespace-pre-wrap break-words py-1 text-foreground/80 text-sm leading-relaxed">{item.text}</p> : null}
+    </WorkLogRow>
+  );
+}
+
 function NoticeRow({ row }: { row: Extract<TimelineRow, { kind: "notice" }> }) {
   const item = row.item;
+  if (item.code.startsWith("git.")) return <GitNoticeRow item={item} />;
   const code = notices.find((n) => n === item.code);
   return (
     <WorkLogRow

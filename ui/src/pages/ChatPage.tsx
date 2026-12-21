@@ -18,6 +18,7 @@ import { FilePanel, useFileOpener, type FileSource } from "~/components/chat/Fil
 import { FastToggle, ModePicker } from "~/components/chat/ModePicker";
 import { ModelPicker, providers } from "~/components/chat/ModelPicker";
 import { Queue } from "~/components/chat/Queue";
+import { GitActionsControl, useEditorLink } from "~/components/chat/GitActionsControl";
 import { TimelineEntry } from "~/components/chat/MessagesTimeline";
 import { Chapters, NextStepBox, Steps } from "~/components/chat/TurnExtras";
 import { StateDot, stateText } from "~/components/ChatList";
@@ -99,6 +100,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
   const box = useRef<HTMLDivElement>(null);
   const pages = useChatPages(id, box, (page) => setPanel((now) => (now && now.kind !== "page" ? now : page)));
   const chat: OpenChat = live || listed;
+  const openIn = useEditorLink(chat);
   const agent = providers[chat.provider || ""] || "";
   const composer = useRef<ComposerHandle>(null);
   const bottom = useBottom();
@@ -205,6 +207,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
               {t("pages.title")}
             </Button>
           )}
+          {chat.worktree && <GitActionsControl chat={chat} />}
           {chat.branch && (
             <Button aria-pressed={diffing} onClick={togglePanel} size="sm" variant="ghost-muted">
               <FileDiff />
@@ -309,6 +312,7 @@ function Conversation({ chat: listed, id, beside }: { chat: Chat; id: string; be
             onClose={() => setPanel(null)}
             onComment={closed || chat.lost ? undefined : (text) => send(text, [])}
             onSource={setPanel}
+            openIn={openIn}
             source={panel}
             turns={turns}
           />
