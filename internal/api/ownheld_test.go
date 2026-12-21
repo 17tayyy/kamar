@@ -89,3 +89,36 @@ func TestTheServersPlanIsNeverThatOfAnotherAccount(t *testing.T) {
 		t.Errorf("held, as %q, not for the account the server's tasks run with", why)
 	}
 }
+
+// TestTheServersAgentsRunWithTheAccountWhosePlanLetsThem: kamar mcp, another process, moves the server's tasks from an
+// account over its limit to one with room, which kamar serve has not heard of yet when its reviewer looks.
+func TestTheServersAgentsRunWithTheAccountWhosePlanLetsThem(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	full, roomy := filepath.Join(home, ".claude-full"), filepath.Join(home, ".claude-roomy")
+	for _, dir := range []string{full, roomy} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", full)
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
+	k.serverTells("~/.claude-full", signedIn("~/.claude-full", "server@example.com", used(0.95, 48*time.Hour)),
+		signedIn("~/.claude-roomy", "spare@example.com", used(0.10, 48*time.Hour)))
+	if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") || os.Getenv("CLAUDE_CONFIG_DIR") != full {
+		t.Fatalf("held, as %q, with the account in %s", why, os.Getenv("CLAUDE_CONFIG_DIR"))
+	}
+
+	for _, to := range []string{"~/.claude-roomy", account.MostRoom} {
+		t.Setenv("CLAUDE_CONFIG_DIR", full)
+		if _, err := (&Server{Store: k.s.Store, Config: k.s.Config}).ChooseAccounts("", &to, nil); err != nil {
+			t.Fatal(err)
+		}
+		if why, with := k.s.OwnHeld(), os.Getenv("CLAUDE_CONFIG_DIR"); why != "" || with != roomy {
+			t.Errorf("moved to %s: held, as %q, and an agent that starts runs with %s", to, why, with)
+		}
+	}
+}

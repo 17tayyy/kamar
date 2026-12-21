@@ -243,8 +243,13 @@ func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 
 // OwnHeld says why the plan keeps the agents kamar's server runs of its own, such as the reviewer of the notes, the
 // librarian and those that write briefs and release notes, from starting now, or "". They run with the account of the
-// server's tasks, so they go by its plan, whatever account the tasks of the user's computers spend.
+// server's tasks, so they go by its plan, whatever account the tasks of the user's computers spend. That is the account
+// its Settings name for the next step, so it moves the tasks there first: an agent that starts now runs with the account
+// whose plan this looked at, not with the one before, which may be the full one.
 func (s *Server) OwnHeld() string {
+	if s.Accounts != nil {
+		s.Accounts.SettleTasks(s.tasksFolderFor(""))
+	}
 	u, _, err := s.TasksUsage()
 	if err != nil {
 		return ""
