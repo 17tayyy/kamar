@@ -316,13 +316,15 @@ func (n NoteUse) Ignored() int {
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
 // backlog's order, once the tasks it goes after are in, its computer has a free slot and the plan allows it; and the
-// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic. Fallback is where an
-// automatic task runs while the computer it is for is off: "server" for kamar's server, the name of another computer,
+// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic, and GitHub those it
+// takes from GitHub. Fallback is where an automatic task runs while the computer it is for is off: "server" for kamar's
+// server, the name of another computer,
 // or, left empty, nowhere: it waits for its computer.
 type Autostart struct {
 	On       bool   `yaml:"on,omitempty" json:"on"`
 	Manual   bool   `yaml:"manual,omitempty" json:"manual"`
 	Linear   bool   `yaml:"linear,omitempty" json:"linear"`
+	GitHub   bool   `yaml:"github,omitempty" json:"github"`
 	Fallback string `yaml:"fallback,omitempty" json:"fallback"`
 }
 

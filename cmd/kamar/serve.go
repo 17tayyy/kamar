@@ -240,7 +240,7 @@ func newServeCmd() *cobra.Command {
 				}
 				return env
 			}
-			w.Exec.OnStart, w.Exec.OnPlanned, w.Exec.IssueFor = in.Started, in.Planned, in.IssueText
+			w.Exec.OnStart, w.Exec.OnPlanned, w.Exec.IssueFor = in.Started, in.Planned, issueText(in.IssueText, onGitHub.IssueText)
 			var ln net.Listener
 			if listen != "" {
 				if ln, err = listenRetrying(cmd.Context(), listen, 30*time.Second, say); err != nil {

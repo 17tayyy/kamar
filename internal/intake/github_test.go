@@ -29,6 +29,15 @@ type ghIssue struct {
 	labels      []string
 	closed      bool
 	pull        bool
+	comments    []string
+}
+
+func (i *ghIssue) json(n int) map[string]any {
+	one := map[string]any{"number": n, "title": i.title, "body": i.body, "state": "open", "user": map[string]any{"login": "ada"}, "comments": len(i.comments)}
+	if i.pull {
+		one["pull_request"] = map[string]any{}
+	}
+	return one
 }
 
 // fakeGitHub is a GitHub with the issues and pull requests of its repositories. As GitHub does, merging a pull request
@@ -37,6 +46,9 @@ type fakeGitHub struct {
 	mu     sync.Mutex
 	issues map[string]map[int]*ghIssue
 	pulls  []string
+	// public are the repositories anyone reads, and mute has GitHub refuse to give any comments.
+	public map[string]bool
+	mute   bool
 	// denied are the repositories whose issues the token may not read, and wrote each request that changed something.
 	denied map[string]bool
 	wrote  []string
@@ -44,6 +56,7 @@ type fakeGitHub struct {
 
 var (
 	ghPath = regexp.MustCompile(`^/repos/([^/]+/[^/]+)(/.*)?$`)
+	oneOf  = regexp.MustCompile(`^/issues/(\d+)(/comments)?$`)
 	closes = regexp.MustCompile(`(?im)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) ([\w.-]+/[\w.-]+)#(\d+)`)
 )
 
@@ -61,7 +74,25 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case rest == "":
-		w.Write([]byte(`{"private":true}`))
+		fmt.Fprintf(w, `{"private":%v}`, !f.public[name])
+	case oneOf.MatchString(rest) && r.Method == http.MethodGet:
+		m := oneOf.FindStringSubmatch(rest)
+		n, _ := strconv.Atoi(m[1])
+		i := f.issues[name][n]
+		switch {
+		case i == nil:
+			http.NotFound(w, r)
+		case m[2] == "":
+			json.NewEncoder(w).Encode(i.json(n))
+		case f.mute:
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			out := []map[string]any{}
+			for _, c := range i.comments {
+				out = append(out, map[string]any{"body": c, "created_at": "2026-12-01T09:00:00Z", "user": map[string]any{"login": "grace"}})
+			}
+			json.NewEncoder(w).Encode(out)
+		}
 	case rest == "/issues" && r.Method == http.MethodGet:
 		if f.denied[name] {
 			w.WriteHeader(http.StatusForbidden)
@@ -73,11 +104,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if i.closed || label != "" && !slices.Contains(i.labels, label) {
 				continue
 			}
-			one := map[string]any{"number": n, "title": i.title, "body": i.body, "state": "open", "user": map[string]any{"login": "ada"}}
-			if i.pull {
-				one["pull_request"] = map[string]any{}
-			}
-			out = append(out, one)
+			out = append(out, i.json(n))
 		}
 		json.NewEncoder(w).Encode(out)
 	case rest == "/pulls" && r.Method == http.MethodPost:
@@ -228,6 +255,86 @@ func TestARepositoryKamarCannotReadIsSaidOnceAndKeepsNoOther(t *testing.T) {
 	}
 }
 
+func TestThePlannerReadsTheCommentsOfAnIssueOfGitHub(t *testing.T) {
+	pager := &ghIssue{title: "Fix the pager", body: "Page 3 is missing.", labels: []string{"kamar"}, comments: []string{"Only with 21 items."}}
+	f := &fakeGitHub{mute: true, issues: map[string]map[int]*ghIssue{"acme/api": {7: pager, 8: {title: "Fix the header", labels: []string{"kamar"}}}}}
+	g := gitHubIntake(t, f, config.Config{Repos: []config.Repo{{Source: apiSource}}})
+	var said []string
+	g.Say = func(s string) { said = append(said, s) }
+	ctx := context.Background()
+	// While GitHub does not give its comments the issue waits, and the others do not wait for it.
+	if n, err := g.Poll(ctx); err != nil || n != 1 {
+		t.Fatalf("Poll = %d, %v", n, err)
+	}
+	if _, had, _ := g.Store.ForIssue("acme/api#7"); had || !strings.Contains(strings.Join(said, "\n"), "reading the comments of acme/api#7") {
+		t.Errorf("taken without its comments: %v; kamar said %q", had, said)
+	}
+	f.mute = false
+	if n, err := g.Poll(ctx); err != nil || n != 1 {
+		t.Fatalf("Poll = %d, %v", n, err)
+	}
+	const read = "Fix the pager\n\nPage 3 is missing.\n\nComments:\n\ngrace, 2026-12-01:\nOnly with 21 items."
+	if task, _, _ := g.Store.ForIssue("acme/api#7"); task.Text != read || task.IssueRead != read {
+		t.Errorf("its task reads:\n%s", task.Text)
+	}
+}
+
+func TestThePlannerRereadsAnIssueOfGitHubOnlyInAPrivateRepository(t *testing.T) {
+	const then, now = "Fix the pager\n\nPage 3 is missing.", "Fix the pager\n\nPages 3 and 4 are missing.\n\nComments:\n\ngrace, 2026-12-01:\nOnly with 21 items."
+	for name, c := range map[string]struct {
+		public, marked bool
+		want           string
+	}{
+		"private":       {want: now},
+		"public":        {public: true, want: then},
+		"marked public": {marked: true, want: then},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pager := &ghIssue{title: "Fix the pager", body: "Page 3 is missing.", labels: []string{"kamar"}}
+			f := &fakeGitHub{public: map[string]bool{"acme/api": c.public}, issues: map[string]map[int]*ghIssue{"acme/api": {7: pager}}}
+			g := gitHubIntake(t, f, config.Config{Repos: []config.Repo{{Source: apiSource, Public: c.marked}}})
+			ctx := context.Background()
+			if _, err := g.Poll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pager.body, pager.comments = "Pages 3 and 4 are missing.", []string{"Only with 21 items."}
+			task, _, _ := g.Store.ForIssue("acme/api#7")
+			if got := g.IssueText(ctx, task); got != c.want {
+				t.Errorf("the planner reads:\n%s", got)
+			}
+			// What the user wrote in the task goes first.
+			task.Text = "Only page 3."
+			if got := g.IssueText(ctx, task); !strings.HasPrefix(got, "Only page 3.\n") || !strings.HasSuffix(got, c.want) || !strings.Contains(got, "on GitHub") {
+				t.Errorf("once edited, the planner reads:\n%s", got)
+			}
+			// While GitHub does not answer, it is the text kamar has.
+			task.Text = task.IssueRead
+			delete(f.issues["acme/api"], 7)
+			if got := g.IssueText(ctx, task); got != then {
+				t.Errorf("without GitHub, the planner reads:\n%s", got)
+			}
+			// Neither is it read again once the planner made the task.
+			task.Text, task.Report = "Fix the pager of the list.", json.RawMessage(`{"Rounds":[{}]}`)
+			if got := g.IssueText(ctx, task); got != task.Text {
+				t.Errorf("once made, the task reads:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestIssuesOfGitHubComeInManualUnlessTheSettingsSayAutomatic(t *testing.T) {
+	for auto, want := range map[bool]store.Start{false: store.Manual, true: store.Auto} {
+		f := &fakeGitHub{issues: map[string]map[int]*ghIssue{"acme/api": {7: {title: "Fix the pager", labels: []string{"kamar"}}}}}
+		g := gitHubIntake(t, f, config.Config{Autostart: config.Autostart{Linear: !auto, GitHub: auto}, Repos: []config.Repo{{Source: apiSource}}})
+		if n, err := g.Poll(context.Background()); err != nil || n != 1 {
+			t.Fatalf("Poll = %d, %v", n, err)
+		}
+		if task, _, _ := g.Store.ForIssue("acme/api#7"); task.Start != want || task.State != store.Backlog {
+			t.Errorf("with autostart.github %v the issue's task is %s, %s", auto, task.State, task.Start)
+		}
+	}
+}
+
 // toFake publishes on the fake GitHub, with no branch to push there.
 type toFake struct{ github.Publisher }
 
@@ -250,7 +357,7 @@ func TestAnIssueOfGitHubGoesFromItsLabelToClosedByTheMerge(t *testing.T) {
 	c := newPlanClaude(t)
 	c.set(t, "plan-1", readyPlan)
 	c.set(t, "points", "2")
-	e := queue.Exec{Store: g.Store, IssueFor: (&Linear{Store: g.Store, Config: g.Config}).IssueText,
+	e := queue.Exec{Store: g.Store, IssueFor: g.IssueText,
 		Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: c.bin}, Review: true, Identity: repo.Identity{Name: "Ada", Email: "ada@example.com"}},
 		Publisher: func(ctx context.Context, source string) (factory.Publisher, error) {
 			r, gc, err := g.Access(ctx, source)

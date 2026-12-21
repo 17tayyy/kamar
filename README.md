@@ -237,7 +237,10 @@ notify:
   becomes a task in the backlog, once; kamar writes nothing on the issue, and merging the
   task's pull request closes it. `github:` in `kamar.yaml` changes the `label`, how often
   kamar looks (`every`, `2m` unless set) and whether a planner turns the issue into the task
-  first (`plan`), as `linear:` does for Linear:
+  first (`plan`), as `linear:` does for Linear. That planner reads the issue with its
+  comments, and reads both again when the task starts; on a public repository, where
+  anyone may write on it after the label, the task keeps the text of when kamar took it.
+  `autostart.github` has these tasks come in automatic, as `autostart.linear` does Linear's:
 
   ```yaml
   github:
