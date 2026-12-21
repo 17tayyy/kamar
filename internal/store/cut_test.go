@@ -185,6 +185,28 @@ func TestANewTaskCutBeforeItsAgentStartedStartsAnew(t *testing.T) {
 	}
 }
 
+// A task the user moved while it planned, cut as it plans again on its new computer, starts anew there: what kamar told
+// it of the move is nothing a person said.
+func TestATaskMovedAsItPlannedStartsAnewWhereItWasMoved(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "desk", "laptop")
+	task, _ := s.Add(Task{Source: "/src/demo", Text: "one", Machine: "desk", Plan: true})
+	claims(t, s, "desk", d["desk"])
+	planning := `{"Machine":"desk","Worktree":{"Dir":"/w/desk"},"Plan":{"issue":"one"}}`
+	must(t, s.Progress(task.ID, json.RawMessage(planning)))
+	if _, err := s.ChangeMachine(task.ID, "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	must(t, s.Finish(task.ID, Cancelled, json.RawMessage(planning), "stopped on request"))
+	if got, _ := s.Get(task.ID); got.State != Queued || got.Reply != MovedOn {
+		t.Fatalf("moved as it planned, it is %s, told %q", got.State, got.Reply)
+	}
+	got, _ := cutOn(t, s, task, "stopped", `{"Machine":"laptop","Worktree":{"Dir":"/w/laptop"},"Plan":{"issue":"one"}}`)
+	if got.State != Queued || got.Machine != "laptop" || len(got.Report) != 0 || got.Reply != "" {
+		t.Errorf("cut as it planned there, it is %s on %q, told %q: %s", got.State, got.Machine, got.Reply, got.Report)
+	}
+}
+
 // A task that starts anew after a cut and gets its agent started goes on in its session when it is cut again.
 func TestATaskThatStartedAnewGoesOnInItsSessionOnceItHasOne(t *testing.T) {
 	s, _ := open(t)
