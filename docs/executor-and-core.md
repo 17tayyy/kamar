@@ -287,6 +287,8 @@ schedules and guards; they go with `automations`.
 - **kamar does not write the block by itself.** `LoadFile` (`internal/config/config.go`) refuses a key it does not know,
   so a block written as kamar updates would keep the version before from starting, and that is the one
   `Updater.Failed` (`internal/upgrade/upgrade.go`) goes back to. The block is written when the user changes a module.
+  Other things kamar does write there as it starts, such as the GitHub repository of a folder: `repos.NoteGitHub`
+  (`internal/repos/repos.go`).
 - **A switch holds at once.** The loops ask on every pass, as `Strange.KeepBrain` (`internal/strange/maintain.go`)
   does with `brain.off`, because kamar.yaml is read again when it changes: `Live.Get` (`internal/config/live.go`).
   What runs ends; nothing new starts.
@@ -302,15 +304,16 @@ Each is one task, in this order. None depends on the steps of the first plan.
 
 1. **Add the `modules` block, with nothing obeying it yet.** In `config.Config` (`internal/config/config.go`), in the
    catalogue of Settings (`internal/settings/options.go`) and in `status`. *Done when* tests show that a data folder
-   with tasks and no block has every module on, that an empty one has them all off, that starting kamar leaves
-   kamar.yaml as it was, and that Settings refuses the two pairs above with a text that says what to change.
+   with tasks and no block has every module on, that an empty one has them all off, that starting kamar writes no
+   `modules` block in kamar.yaml, and that Settings refuses the two pairs above with a text that says what to change.
 2. **Take the tools, routes and sections of a module away with it.** *Done when* with every module off `tools/list`
    gives the 30 tools of the core, a tool or a route of one that is off answers which module to turn on, and the app
    shows no link to it; and with all on, the list is today's.
 3. **Turn off `conversations`.** *Done when* with it off no agent starts for a conversation, on the server or on a
    connected computer, one that was open closes with a notice that says why, and it goes on once the module is back.
 4. **Turn off `brain` and `librarian`.** *Done when* a test with a `claude` that counts its runs takes a task from an
-   issue to its pull request with only plan, implement, verify, review and describe, its prompts carry no notes, and
+   issue to its pull request with only plan, implement, verify, review and describe, its prompts carry no notes, the
+   figures count describe apart from learn, which `costOf` (`internal/metrics/cost.go`) adds as one part today, and
    no loop of `internal/strange` launches an agent in a day of a test's clock.
 5. **Turn off `briefs`.** *Done when* with it off nobody's pull request gets a brief nor a decision, and the CI of a
    task's pull request that fails, or its conflict with the base, still sends its agent back.
