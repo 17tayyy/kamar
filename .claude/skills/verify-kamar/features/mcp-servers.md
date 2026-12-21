@@ -27,15 +27,17 @@ Preconditions:
   `Authorization: Bearer <token>`, with the token in `$RUN/mcp/token`. It logs each request in the evidence as
   `mcp-server.log`, with whether the header was right and a hash of it, never its value. Its port is in its output.
 
-- **Add the server.** `$V browse settings-mcp goto=/settings/repos/demo/agents "wait=text=MCP servers"
-  'click=.set-section:has(h2:text-is("MCP servers")) button:has-text("Add")' 'fill=.rp-mcp input[aria-label="Name"]::tracker'
-  'fill=.rp-mcp input[aria-label="Address"]::http://127.0.0.1:<port>/mcp' 'fill=.rp-mcp textarea::Authorization: Bearer ${TRACKER_TOKEN}'
-  click=h1 "expect=.rp-saved::Saved" "expect=.rp-mcp-hint::has no secret TRACKER_TOKEN" shot=saved`; the server's
-  kamar.yaml, `$RUN/server/home/.config/kamar/kamar.yaml`, has it under `mcp_servers`.
+- **Add the server.** With `MCP='section:has(h2:text-is("MCP servers"))'`: `$V browse settings-mcp goto=/settings/repos/demo/agents
+  "click=$MCP >> role=button[name=\"Add\"]" "fill=$MCP >> input[aria-label=\"Name\"]::tracker"
+  "fill=$MCP >> input[aria-label=\"Address\"]::http://127.0.0.1:<port>/mcp" "fill=$MCP >> textarea::Authorization: Bearer \${TRACKER_TOKEN}"
+  click=h1 'wait=text="Saved"' "expect=$MCP::has no secret TRACKER_TOKEN" sleep=400 shot=saved`; the server's
+  kamar.yaml, `$RUN/server/home/.config/kamar/kamar.yaml`, has it under `mcp_servers`. The row keeps itself once the focus
+  leaves it, which `click=h1` does.
 - **It waits for the secret.** `$V mcp add-on-server add_task '{"repo":"demo","task":"Fix the error ERR-1","start":true}'`
-  gives `T`; `$V cli t-waits -- kamar task $T` says `waiting`, and `$RUN/agent/` has no call. In the web:
-  `goto=/tasks/$T "expect=.secret-form::TRACKER_TOKEN" "expect=.secret-form::The MCP server tracker of this repository needs it." shot=waits`.
-- **Give it.** In the same journey, `"fill=.secret-form input[type=password]::$(cat $RUN/mcp/token)" "click=.secret-form button.primary" "expect=.tk-band::Open its draft pull request::60"`.
+  gives `T`; `$V cli t-waits -- kamar task $T` says `waiting`, and `$RUN/agent/` has no call. In the app, with
+  `NEXT='section[aria-label="Next"]'`:
+  `$V browse mcp-secret goto=/tasks/$T "expect=$NEXT::The agent needs the secret TRACKER_TOKEN" "expect=$NEXT::The MCP server tracker of this repository needs it." sleep=400 shot=waits`.
+- **Give it.** In the same journey, `"fill=$NEXT input[type=password]::$(cat $RUN/mcp/token)" "click=$NEXT >> role=button[name=\"Store and go on\"]" "expect=$NEXT::Open its draft pull request::60" sleep=400 shot=given`.
 - **The call.** `mcp-server.log` has `initialize`, `tools/list` and `tools/call ... tool=read_error` with
   `authorization=ok` from `verify-kamar-double`; `$RUN/agent/mcp-file-<n>` says the config was in
   `server/data/mcp/<pid>-$T.json`, mode 600, folder 700, outside the worktree, with `mcp__tracker` in `allowed`, and

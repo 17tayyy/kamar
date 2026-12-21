@@ -35,7 +35,7 @@ as the librarian double says it", a map of one topic, "The demo", with every not
 a note of state rewritten as a decision that cites `file:demo/greet.sh`, and that each note to review holds.
 
 - Leave the changes to the user: `$V api POST /settings '{"review_notes":false}'`. Left on, the double approves them all:
-  the run says `reviewed` with the notes it changed, and there is no card nor notice.
+  the run says `reviewed` with the notes it changed, and there is no proposal nor notice.
 - An example shelf, `demo`: the app and a computer's push refuse a note on the same subject as another, so write it
   into the server's store, as history, with `python3 -I` (there is no sqlite3), while the server runs:
 
@@ -120,5 +120,5 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
 - A second "Run now" right after the first does nothing new: the keys are up to date, the map's notes did not change
   and it does not ask again about what it already proposed.
 - The server checks the brain every 30 minutes only while `brain.off` is false; with launch's `brain: {off: true}` the
-  check never ran, so there are no notes to review and no fixes on the card.
+  check never ran, so there are no notes to review and no fixes in the proposal.
 - The run is per shelf: notes the server got from `kamar-seed` on other shelves are kept too.
