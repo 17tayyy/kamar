@@ -134,7 +134,12 @@ func weakenedIn(changes []testChange) *Weakened {
 	var skipsAfter []string
 	for _, c := range changes {
 		if l := testLanguage(c.Old); l != "" {
-			before = append(before, testsOf(l, c.Old, c.Before)...)
+			// A test of a file renamed is where the file is now.
+			file := c.Old
+			if c.New != "" {
+				file = c.New
+			}
+			before = append(before, testsOf(l, file, c.Before)...)
 			for _, s := range skipsOf(l, c.Before) {
 				skipsBefore[s]++
 			}
@@ -154,14 +159,15 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		addOnce(&w.Skips, s)
 	}
-	byName := func(fs []testFunc) map[string][]testFunc {
-		m := map[string][]testFunc{}
+	type key struct{ file, name string }
+	group := func(fs []testFunc) map[key][]testFunc {
+		m := map[key][]testFunc{}
 		for _, f := range fs {
-			m[f.name] = append(m[f.name], f)
+			k := key{f.file, f.name}
+			m[k] = append(m[k], f)
 		}
 		return m
 	}
-	old, now := byName(before), byName(after)
 	sum := func(fs []testFunc) int {
 		n := 0
 		for _, f := range fs {
@@ -169,40 +175,45 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		return n
 	}
-	// Tests of the same name are taken together, wherever they are and in whatever order: what a name loses in
-	// assertions goes with the tests of it that are gone, or else is fewer assertions.
+	// fewest are the n tests of fs with the fewest assertions, and the rest.
+	fewest := func(fs []testFunc, n int) ([]testFunc, []testFunc) {
+		fs = slices.Clone(fs)
+		slices.SortStableFunc(fs, func(a, b testFunc) int { return a.asserts - b.asserts })
+		return fs[:n], fs[n:]
+	}
+	old, now := group(before), group(after)
+	// Tests of the same name in the same file are taken together, in whatever order: those a side has more of are
+	// taken to be the ones of fewest assertions, each with its own, and the rest lose no assertions in all.
 	var gone, added []testFunc
-	for name, fs := range old {
-		kept := now[name]
-		lost := sum(fs) - sum(kept)
-		if len(kept) >= len(fs) {
-			if lost > 0 {
-				addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", kept[0].file, name, sum(fs), sum(kept)))
-			}
-			continue
+	for k, fs := range old {
+		kept := now[k]
+		var more []testFunc
+		switch {
+		case len(fs) > len(kept):
+			more, fs = fewest(fs, len(fs)-len(kept))
+			gone = append(gone, more...)
+		case len(kept) > len(fs):
+			more, kept = fewest(kept, len(kept)-len(fs))
+			added = append(added, more...)
 		}
-		for i := range len(fs) - len(kept) {
-			g := fs[len(kept)+i]
-			g.asserts = 0
-			if i == 0 {
-				g.asserts = max(lost, 0)
-			}
-			gone = append(gone, g)
+		if had, has := sum(fs), sum(kept); has < had {
+			addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", k.file, k.name, had, has))
 		}
 	}
-	for name, fs := range now {
-		if n := len(old[name]); len(fs) > n {
-			added = append(added, fs[n:]...)
+	for k, fs := range now {
+		if _, ok := old[k]; !ok {
+			added = append(added, fs...)
 		}
 	}
 	// Each test gone, the one with fewest assertions first, takes the new test with fewest that has as many.
-	slices.SortFunc(gone, func(a, b testFunc) int {
+	order := func(a, b testFunc) int {
 		if a.asserts != b.asserts {
 			return a.asserts - b.asserts
 		}
-		return strings.Compare(a.file+a.name, b.file+b.name)
-	})
-	slices.SortFunc(added, func(a, b testFunc) int { return a.asserts - b.asserts })
+		return strings.Compare(a.file+"\x00"+a.name, b.file+"\x00"+b.name)
+	}
+	slices.SortFunc(gone, order)
+	slices.SortFunc(added, order)
 	deletedFiles := map[string]bool{}
 	for _, c := range changes {
 		if c.New == "" && testLanguage(c.Old) != "" {
@@ -212,6 +223,12 @@ func weakenedIn(changes []testChange) *Weakened {
 	for _, g := range gone {
 		// A new test with as many assertions stands for one renamed or moved.
 		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.asserts >= g.asserts }); i >= 0 {
+			added = slices.Delete(added, i, i+1)
+			continue
+		}
+		// One of its name elsewhere is the test moved, with fewer assertions.
+		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.name == g.name }); i >= 0 {
+			addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", added[i].file, g.name, g.asserts, added[i].asserts))
 			added = slices.Delete(added, i, i+1)
 			continue
 		}
@@ -281,7 +298,7 @@ func testsOf(l, file, text string) []testFunc {
 	lines := strings.Split(text, "\n")
 	var out []testFunc
 	var cur *testFunc
-	indent, depth := -1, 0
+	indent, depth, comment := -1, 0, false
 	assert := map[string]*regexp.Regexp{"go": goAssert, "python": pyAssert, "js": jsAssert}[l]
 	if assert == nil {
 		// Of Java, kamar reads only the skips.
@@ -306,9 +323,12 @@ func testsOf(l, file, text string) []testFunc {
 		case "js":
 			if at := jsTest.FindStringSubmatchIndex(line); at != nil {
 				m := jsTest.FindStringSubmatch(line)
-				name, depth = m[1]+m[2]+m[3], parens(line[at[0]:])
+				name = m[1] + m[2] + m[3]
+				depth, comment = parens(line[at[0]:], false)
 			} else if cur != nil {
-				depth += parens(line)
+				var d int
+				d, comment = parens(line, comment)
+				depth += d
 			}
 		}
 		if name != "" {
@@ -326,30 +346,72 @@ func testsOf(l, file, text string) []testFunc {
 	return out
 }
 
-// parens is how many more parentheses a line of JavaScript opens than it closes, outside its strings.
-func parens(line string) int {
+// parens is how many more parentheses a line of JavaScript opens than it closes, outside its strings, comments and
+// regular expressions. Comment says a block comment is open where the line starts, and it returns whether one is open
+// where it ends.
+func parens(line string, comment bool) (int, bool) {
+	rs := []rune(line)
 	n := 0
-	var quote rune
-	escaped := false
-	for _, c := range line {
+	// last is the last rune outside spaces and comments, which tells a regular expression from a division.
+	var last rune
+	for i := 0; i < len(rs); i++ {
+		c, next := rs[i], rune(0)
+		if i+1 < len(rs) {
+			next = rs[i+1]
+		}
 		switch {
-		case escaped:
-			escaped = false
-		case quote != 0 && c == '\\':
-			escaped = true
-		case quote != 0:
-			if c == quote {
-				quote = 0
+		case comment:
+			if c == '*' && next == '/' {
+				comment = false
+				i++
 			}
+			continue
+		case c == '/' && next == '/':
+			return n, false
+		case c == '/' && next == '*':
+			comment = true
+			i++
+			continue
 		case c == '"' || c == '\'' || c == '`':
-			quote = c
+			i = closing(rs, i, func(r rune) bool { return r == c })
+		case c == '/' && (last == 0 || strings.ContainsRune("(,=:[!&|?{};+-*%<>~^", last)):
+			inClass := false
+			end := closing(rs, i, func(r rune) bool {
+				switch r {
+				case '[':
+					inClass = true
+				case ']':
+					inClass = false
+				}
+				return r == '/' && !inClass
+			})
+			if end < len(rs) {
+				i = end
+			}
 		case c == '(':
 			n++
 		case c == ')':
 			n--
 		}
+		if c != ' ' && c != '\t' {
+			last = c
+		}
 	}
-	return n
+	return n, comment
+}
+
+// closing is where, after rs[start], the first rune that ends is, past the escaped ones, or len(rs) when none does.
+func closing(rs []rune, start int, ends func(rune) bool) int {
+	for j := start + 1; j < len(rs); j++ {
+		if rs[j] == '\\' {
+			j++
+			continue
+		}
+		if ends(rs[j]) {
+			return j
+		}
+	}
+	return len(rs)
 }
 
 // skipsOf are the lines of a file in language l that skip a test, or run some alone, as they read without spaces

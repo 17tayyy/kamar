@@ -58,6 +58,11 @@ describe("sum", () => {
 })
 `
 
+// renders is a file of JavaScript tests with one test, "renders", that makes n assertions.
+func renders(n int) string {
+	return "it(\"renders\", () => {\n" + strings.Repeat("  expect(view()).toBeTruthy()\n", n) + "})\n"
+}
+
 // weakenedBy commits files on main, then edits on a branch, and gives what WeakenedTests finds in the branch's diff
 // over main. An edit of nil deletes the file.
 func weakenedBy(t *testing.T, files map[string]string, edits map[string]*string) *Weakened {
@@ -140,6 +145,12 @@ func TestWeakenedTestsFindsWhatAChangeTakesFromItsTests(t *testing.T) {
 		{"an expect removed from a test of a name another has", map[string]string{"web/sum.test.ts": jsTests + "\nit(\"adds\", () => {\n  expect(sum(0, 0)).toBe(0)\n})\n"},
 			map[string]*string{"web/sum.test.ts": text(jsTests + "\nit(\"adds\", () => {\n  sum(0, 0)\n})\n")},
 			func(w *Weakened) []string { return w.Fewer }, "web/sum.test.ts: adds (2 → 1)"},
+		{"an assertion removed from a test of a name another file has", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(2)},
+			map[string]*string{"web/b.test.ts": text(renders(1))},
+			func(w *Weakened) []string { return w.Fewer }, "web/b.test.ts: renders (2 → 1)"},
+		{"an assertion removed after a comment with a parenthesis", map[string]string{"web/sum.test.ts": jsTests},
+			map[string]*string{"web/sum.test.ts": text(strings.Replace(jsTests, "    expect(sum(-1, -2)).toBe(-3)\n", "    // 1) negatives\n", 1))},
+			func(w *Weakened) []string { return w.Fewer }, "web/sum.test.ts: adds negatives (1 → 0)"},
 		{"an assertion removed in Python", map[string]string{"tests/test_app.py": pyTests},
 			map[string]*string{"tests/test_app.py": text(strings.Replace(pyTests, "        assert format(2) == \"2\"\n", "", 1))},
 			func(w *Weakened) []string { return w.Fewer }, "tests/test_app.py: test_format (2 → 1)"},
@@ -186,6 +197,14 @@ func TestWeakenedTestsLeavesARenamedMovedOrChangedTestAlone(t *testing.T) {
 			map[string]*string{"web/sum.test.ts": text(strings.Replace(jsTests, `  it("adds", () => {`, "  it(\"adds\", () => {\n    sum(0, 0)\n  })\n\n  it(\"adds\", () => {", 1))}},
 		{"a hook after the last test changed", map[string]string{"web/sum.test.ts": jsTests + "\nafterAll(() => {\n  expect(calls()).toBe(2)\n})\n"},
 			map[string]*string{"web/sum.test.ts": text(jsTests)}},
+		{"tests of one name in two files, each renamed", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(2)},
+			map[string]*string{
+				"web/a.test.ts": text(strings.Replace(renders(3), `it("renders"`, `it("renders the label"`, 1)),
+				"web/b.test.ts": text(strings.Replace(renders(2), `it("renders"`, `it("renders the title"`, 1)),
+			}},
+		{"a comment and a regular expression with a parenthesis in a test", map[string]string{"web/sum.test.ts": jsTests},
+			map[string]*string{"web/sum.test.ts": text(strings.Replace(jsTests, "    expect(sum(1, 2)).toBe(3)\n",
+				"    // 1) small numbers\n    /* 2) more ( later */\n    const closes = /\\)$/\n    expect(sum(1, 2)).toBe(3)\n    expect(\"f(1)\").toMatch(closes)\n", 1))}},
 		{"a test added", map[string]string{"app_test.go": goTests},
 			map[string]*string{"app_test.go": text(goTests + "\nfunc TestMul(t *testing.T) {\n\tif mul(2, 3) != 6 {\n\t\tt.Fatal(\"2*3\")\n\t}\n}\n")}},
 	} {
