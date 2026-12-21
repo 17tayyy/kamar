@@ -1755,10 +1755,15 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	if err != nil || !dirty {
 		return false, err
 	}
-	if t.public {
-		return true, w.CommitAll(ctx, f.Identity, publicLeftoversSubject)
+	return true, w.CommitAll(ctx, f.Identity, leftoversMessage(t, t.public))
+}
+
+// leftoversMessage is the message of a commit kamar makes of what an agent of the task left uncommitted.
+func leftoversMessage(t Task, public bool) string {
+	if public {
+		return publicLeftoversSubject
 	}
-	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
+	return leftoversSubject + "\n\nTask: " + firstLine(t.Text)
 }
 
 // minorFindings are the minor findings that went back to the agent in the task's rounds at them, each once, or none.

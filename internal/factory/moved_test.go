@@ -673,28 +673,7 @@ func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommitted(t *testing.T) {
 	f := fk.factory(t, false)
 	clone := repo.CloneDir(f.Data, src)
 	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
-	fk.set(t, "implementer", `echo half > half.txt; touch "`+fk.state+`/working"; sleep 60`)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	ended := make(chan Report, 1)
-	go func() {
-		r, _ := f.Run(ctx, task)
-		ended <- r
-	}()
-	for range 400 {
-		if _, err := os.Stat(filepath.Join(fk.state, "working")); err == nil {
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	cancel()
-	cut := <-ended
-	if out := git(t, cut.Worktree.Dir, "status", "--porcelain"); out != "?? half.txt" || git(t, cut.Worktree.Dir, "rev-list", "--count", cut.Worktree.Base+"..HEAD") != "0" {
-		t.Fatalf("the run cut in its first round left %q: %+v", out, cut)
-	}
-	if err := os.Remove(filepath.Join(fk.state, "implementer")); err != nil {
-		t.Fatal(err)
-	}
+	cutHalfway(t, fk, f, task)
 
 	asides := func() []string {
 		return strings.Fields(git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*"))
@@ -724,4 +703,87 @@ func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommitted(t *testing.T) {
 	if now := asides(); len(now) != len(had) {
 		t.Errorf("what a setup left is set aside: %q, before %q", now, had)
 	}
+}
+
+// What an agent had not committed is kept though the repository's hook refuses work half done, git was killed as it
+// wrote the index, or the agent left another branch of its own with commits, which is kept too.
+func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommittedWhateverIsThere(t *testing.T) {
+	for name, tc := range map[string]struct {
+		leave func(t *testing.T, w repo.Worktree)
+		// aside is how many branches it sets aside.
+		aside int
+	}{
+		"a hook that refuses it": {func(t *testing.T, w repo.Worktree) {
+			hook := git(t, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit")
+			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\n! git diff --cached --name-only | grep -q half.txt\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+		"an index locked": {func(t *testing.T, w repo.Worktree) {
+			if err := os.WriteFile(git(t, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+		"another branch with commits": {func(t *testing.T, w repo.Worktree) {
+			git(t, w.Dir, "branch", w.Branch+"-backup", git(t, w.Dir, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "backup"))
+		}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			f := fk.factory(t, false)
+			task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+			tc.leave(t, cutHalfway(t, fk, f, task).Worktree)
+			prompt := "prompt-" + next(t, strings.TrimSpace(fk.get(t, "count")))
+			r, err := f.Run(context.Background(), task)
+			if err != nil || !r.Done() || len(r.Commits) != 1 {
+				t.Fatalf("started again: %+v, %v", r, err)
+			}
+			clone, told := repo.CloneDir(f.Data, src), fk.get(t, prompt)
+			aside := strings.Fields(git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*"))
+			half := 0
+			for _, b := range aside {
+				if strings.Contains(git(t, clone, "ls-tree", "--name-only", b), "half.txt") {
+					half++
+				}
+				if !strings.Contains(told, b) {
+					t.Errorf("its agent is not told of %s:\n%s", b, told)
+				}
+			}
+			if len(aside) != tc.aside || half != 1 {
+				t.Errorf("set aside %q, %d with what its agent had not committed", aside, half)
+			}
+		})
+	}
+}
+
+// cutHalfway runs the task until its agent wrote half.txt in its first round, and cuts it there, with nothing committed.
+func cutHalfway(t *testing.T, fk fake, f Factory, task Task) Report {
+	t.Helper()
+	fk.set(t, "implementer", `echo half > half.txt; touch "`+fk.state+`/working"; sleep 60`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan Report, 1)
+	go func() {
+		r, _ := f.Run(ctx, task)
+		ended <- r
+	}()
+	for range 400 {
+		if _, err := os.Stat(filepath.Join(fk.state, "working")); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	cut := <-ended
+	if out := git(t, cut.Worktree.Dir, "status", "--porcelain"); out != "?? half.txt" || git(t, cut.Worktree.Dir, "rev-list", "--count", cut.Worktree.Base+"..HEAD") != "0" {
+		t.Fatalf("the run cut in its first round left %q: %+v", out, cut)
+	}
+	if err := os.Remove(filepath.Join(fk.state, "implementer")); err != nil {
+		t.Fatal(err)
+	}
+	return cut
 }

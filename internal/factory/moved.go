@@ -327,20 +327,23 @@ func (f Factory) setWorkAside(ctx context.Context, t Task, id string) ([]string,
 	if err != nil {
 		return nil, err
 	}
+	// Everything is committed before the first branch goes aside, which takes the task's folders with it.
+	var kept []string
 	for i, w := range slices.Concat(left, half) {
-		if err := stopCutRound(ctx, w.Dir); err != nil {
-			return nil, err
-		}
-		if i >= len(left) {
-			if dirty, err := w.Dirty(ctx); err != nil {
+		if w.Dir != "" {
+			if err := stopCutRound(ctx, w.Dir); err != nil {
 				return nil, err
-			} else if !dirty {
+			}
+			if had, err := f.commitAside(ctx, w, t, strings.HasPrefix(w.Branch, publicPrefix)); err != nil {
+				return nil, err
+			} else if !had && i >= len(left) {
 				continue
 			}
 		}
-		was := t
-		was.Prior = &Report{Public: strings.HasPrefix(w.Branch, publicPrefix)}
-		to, err := f.setAside(ctx, clone, was, id, w)
+		kept = append(kept, w.Branch)
+	}
+	for _, branch := range kept {
+		to, err := f.setAside(ctx, clone, t, id, repo.Worktree{Branch: branch})
 		if err != nil {
 			return nil, err
 		}
@@ -379,8 +382,7 @@ func asideNote(aside []string) string {
 // says which.
 func (f Factory) setAside(ctx context.Context, clone repo.Clone, t Task, id string, w repo.Worktree) (string, error) {
 	if w.Dir != "" {
-		t.public = t.Prior.Public
-		if _, err := f.commitLeftovers(ctx, w, t); err != nil {
+		if _, err := f.commitAside(ctx, w, t, t.Prior.Public); err != nil {
 			return "", err
 		}
 	}
@@ -402,6 +404,15 @@ func (f Factory) setAside(ctx context.Context, clone repo.Clone, t Task, id stri
 		}
 	})
 	return to, err
+}
+
+// commitAside commits what a run left uncommitted on w, for setAside to keep it, and reports whether there was anything.
+func (f Factory) commitAside(ctx context.Context, w repo.Worktree, t Task, public bool) (bool, error) {
+	dirty, err := w.Dirty(ctx)
+	if err != nil || !dirty {
+		return false, err
+	}
+	return true, w.CommitAside(ctx, f.Identity, leftoversMessage(t, public))
 }
 
 // stillHere is the worktree of a task this computer ran last: the one it has, as when its setup failed, or, when only
