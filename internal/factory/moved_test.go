@@ -602,6 +602,15 @@ func TestATaskThatStartsAsNewKeepsTheCommitsOfTheRunBefore(t *testing.T) {
 	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, aside) {
 		t.Errorf("its agent is not told of %s:\n%s", aside, prompt)
 	}
+	// Set aside before, as when it was cut in between, the same commit does not keep the task from starting.
+	head := git(t, again.Worktree.Dir, "rev-parse", "HEAD")
+	git(t, clone, "branch", asideOf(task.ID)+head[:12], head)
+	if third, err := f.Run(context.Background(), task); err != nil || !third.Done() || len(third.Commits) != 1 {
+		t.Fatalf("started once more: %+v, %v", third, err)
+	}
+	if prompt := fk.get(t, "prompt-5"); !strings.Contains(prompt, aside) || !strings.Contains(prompt, asideOf(task.ID)+head[:12]) {
+		t.Errorf("its agent is not told of both branches:\n%s", prompt)
+	}
 	if err := f.Cleanup(context.Background(), src, task.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -708,7 +708,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		movedNote = asideNote(aside)
 		// It may have worked in a worktree of its own or in one that was ready.
 		_, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID))
-		if serr == nil || again != "" || len(takenBy(f.Data, r.ID)) > 0 {
+		if serr == nil || again != "" || len(aside) > 0 || len(takenBy(f.Data, r.ID)) > 0 {
 			if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
 				return r, err
 			}
