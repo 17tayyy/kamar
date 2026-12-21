@@ -223,6 +223,7 @@ func newServeCmd() *cobra.Command {
 				}
 				return false
 			}
+			w.Exec.GitHubIssuesFor = func(source string) bool { return github.IssuesFor(cfg.Get().Repos, source) }
 			w.Exec.VerifyFor = func(source string) string {
 				for _, rp := range cfg.Get().Repos {
 					if rp.Source == source {

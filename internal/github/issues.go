@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
 )
 
 // Issue is an issue of a repository: what it says, whose it is, its labels and where it stands.
@@ -53,6 +55,25 @@ func (a apiIssue) issue() Issue {
 		i.Assignees = append(i.Assignees, u.Login)
 	}
 	return i
+}
+
+// IssuesOf is the repository on GitHub the issues of a configured repository come from, and whether they do.
+func IssuesOf(ctx context.Context, r config.Repo) (Repo, bool) {
+	if r.IssuesFrom() != config.IssuesGitHub {
+		return Repo{}, false
+	}
+	gr, err := Upstream(ctx, r.Source)
+	return gr, err == nil
+}
+
+// IssuesFor says whether the issues of the repository of source, as repos have it, come from GitHub.
+func IssuesFor(repos []config.Repo, source string) bool {
+	i := slices.IndexFunc(repos, func(r config.Repo) bool { return r.Source == source })
+	if i < 0 {
+		i, repos = 0, []config.Repo{{Source: source}}
+	}
+	_, ok := IssuesOf(context.Background(), repos[i])
+	return ok
 }
 
 // Issues returns a repository's open issues, the most recently updated first, without its pull requests, which

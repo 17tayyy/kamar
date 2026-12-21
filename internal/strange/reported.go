@@ -3,11 +3,13 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/store"
@@ -67,9 +69,16 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 		}
 		return
 	}
+	open := onGitHub != "" && slices.ContainsFunc(items, func(it store.Item) bool { return it.Repo != "" }) && s.readByAnyone(ctx, rp, t.Source)
 	why := fmt.Sprintf("Issues of %s the report of task %s (%s) proposes.", strings.Join(places, " and "), t.ID, clip(firstLine(t.Text), 80))
+	if open {
+		why += fmt.Sprintf(" %s is public: anyone will be able to read those created there.", onGitHub)
+	}
 	if s.speaksSpanish() {
 		why = fmt.Sprintf("Issues de %s que propone el informe del trabajo %s (%s).", strings.Join(places, " y "), t.ID, clip(firstLine(t.Text), 80))
+		if open {
+			why += fmt.Sprintf(" %s es público: cualquiera podrá leer las que se creen ahí.", onGitHub)
+		}
 	}
 	p, err := s.Store.Propose(store.Proposal{Why: why, Items: items})
 	if err != nil {
@@ -80,6 +89,20 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 			_ = s.Store.Decide(e, store.Superseded)
 		}
 	}
+}
+
+// readByAnyone says whether anyone can read the issues of a repository on GitHub, as factory.WritesPublic decides.
+func (s *Strange) readByAnyone(ctx context.Context, rp config.Repo, source string) bool {
+	return factory.WritesPublic(rp.Public, func() (bool, error) {
+		if s.GitHub == nil {
+			return false, errors.New("this kamar has no access to GitHub")
+		}
+		r, c, err := s.GitHub(ctx, source)
+		if err != nil {
+			return false, err
+		}
+		return c.Public(ctx, r)
+	})
 }
 
 // issuesWaiting are the pending proposals of the issues of a task's report.

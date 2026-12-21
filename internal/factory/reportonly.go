@@ -98,6 +98,21 @@ Report only real problems; for a problem with the report itself, put "report" as
 How to write it: the summary in one or two sentences on the report as a whole. At most six findings, the ones that matter most first; each problem in one or two sentences, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
+// publicIssuesNote goes after each prompt of a task that ends with its report when the issues it proposes are created on
+// GitHub for anyone to read.
+const publicIssuesNote = "\nThe issues you propose go to this repository on GitHub, which is public: once the user approves one, anyone can read it. " +
+	"Write the title and the body of each for someone who knows nothing of this task, in plain and neutral terms, with no evidence but what the repository itself shows, such as the file and line. " +
+	"Name nothing internal in them: no people, machines, paths outside the repository, domains, customers or tasks, nothing of what production, its logs or its data show, and no secret. " +
+	"Keep that evidence in your report, which only the user reads.\n"
+
+// publicIssuesReview has the reviewer of a report hold its issues to publicIssuesNote.
+const publicIssuesReview = "\nThe issues go to this repository on GitHub, which is public, so anyone can read them once the user approves them. " +
+	"Anything internal in the title or the body of one is a blocker: people, machines, paths outside the repository, domains, customers, tasks, what production, its logs or its data show, or a secret. " +
+	"That evidence belongs in the report alone, so its absence from an issue is not a finding.\n"
+
+// publicIssues says whether anyone can read the issues the task's report proposes, once the user approves them.
+func (t Task) publicIssues() bool { return t.ReportOnly && t.GitHubIssues && t.public }
+
 func reportPrompt(w repo.Worktree, task, notes string, secrets []string) (string, error) {
 	p, err := execute(reportTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task),
 		"Secrets": strings.Join(secrets, ", ")})
@@ -214,6 +229,9 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped})
 	if err != nil {
 		return Review{}, err
+	}
+	if t.publicIssues() && len(r.Issues) > 0 {
+		prompt += publicIssuesReview
 	}
 	if len(said) > 0 {
 		prompt += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"

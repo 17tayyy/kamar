@@ -119,6 +119,8 @@ type ClaimedTask struct {
 	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
 	// GitHub says.
 	Public bool `json:"public,omitempty"`
+	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
+	GitHubIssues bool `json:"github_issues,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
 	// it reads or changes.
 	Shelves []string `json:"shelves"`

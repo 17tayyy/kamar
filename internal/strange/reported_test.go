@@ -232,6 +232,52 @@ func TestTheIssuesOfAReportGoToGitHubInARepositoryWithoutLinear(t *testing.T) {
 	}
 }
 
+func TestTheProposalSaysWhenAnyoneWillReadTheIssues(t *testing.T) {
+	const toGitHub, toBoth = `{"Issues":[{"title":"Expire the cache"}]}`, `{"Issues":[{"title":"Expire the cache","team":"ops"},{"title":"Rotate the logs"}]}`
+	const toLinear = `{"Issues":[{"title":"Expire the cache","team":"ops"}]}`
+	for name, c := range map[string]struct {
+		visibility string
+		marked     bool
+		report     string
+		language   string
+		want       string
+	}{
+		"public on GitHub":      {visibility: `{"private":false}`, report: toGitHub, want: "acme/api is public: anyone will be able to read"},
+		"public, in Spanish":    {visibility: `{"private":false}`, report: toGitHub, language: "español", want: "acme/api es público: cualquiera podrá leer"},
+		"marked public":         {visibility: `{"private":true}`, marked: true, report: toGitHub, want: "acme/api is public"},
+		"GitHub cannot tell":    {report: toGitHub, want: "acme/api is public"},
+		"some to Linear":        {visibility: `{"private":false}`, report: toBoth, want: "acme/api is public"},
+		"private":               {visibility: `{"private":true}`, report: toGitHub},
+		"public, all to a team": {visibility: `{"private":false}`, report: toLinear},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := setup(t)
+			s.Config = config.Fixed(config.Config{Strange: config.Strange{Language: c.language}, Repos: []config.Repo{{Source: apiOnGitHub, Public: c.marked}}})
+			s.LinearKey = func() (string, error) { return "lin_key", nil }
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/acme/api" || c.visibility == "" {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				w.Write([]byte(c.visibility))
+			}))
+			defer srv.Close()
+			s.GitHub = func(ctx context.Context, source string) (github.Repo, github.Client, error) {
+				r, err := github.Upstream(ctx, source)
+				return r, github.Client{Token: "t", API: srv.URL}, err
+			}
+			s.Reported(context.Background(), doneReportOn(t, s, apiOnGitHub, c.report).ID)
+			ps, _ := s.Store.Proposals("", true, 10)
+			if len(ps) != 1 {
+				t.Fatalf("proposals = %+v", ps)
+			}
+			if c.want != "" && !strings.Contains(ps[0].Why, c.want) || c.want == "" && strings.Contains(ps[0].Why, "public") {
+				t.Errorf("the proposal says %q", ps[0].Why)
+			}
+		})
+	}
+}
+
 func TestWhereTheIssuesOfAReportGo(t *testing.T) {
 	const issue, ofOps = `{"Issues":[{"title":"Expire the cache"}]}`, `{"Issues":[{"title":"Expire the cache","team":"ops"}]}`
 	eng := config.LinearRepo{Team: "ENG"}

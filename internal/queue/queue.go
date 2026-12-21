@@ -72,6 +72,9 @@ type Exec struct {
 	// PublicFor, when set, says whether kamar.yaml marks a task's repository public, so that what kamar writes in it is
 	// for anyone to read whatever GitHub says; with none, GitHub alone decides.
 	PublicFor func(source string) bool
+	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
+	// proposes are created.
+	GitHubIssuesFor func(source string) bool
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -177,7 +180,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
 		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, MarkedPublic: e.markedPublic(t.Source),
-		Machine: store.MachineKey(t.Machine), Moved: t.Moved()}
+		GitHubIssues: t.ReportOnly && e.GitHubIssuesFor != nil && e.GitHubIssuesFor(t.Source),
+		Machine:      store.MachineKey(t.Machine), Moved: t.Moved()}
 	ft.Planned = func(text string) {
 		t.Text = text
 		if err := e.record().SetPlanned(t.ID, text); err != nil {

@@ -147,6 +147,8 @@ type ClaimedTask struct {
 	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
 	// GitHub says.
 	Public bool `json:"public,omitempty"`
+	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
+	GitHubIssues bool `json:"github_issues,omitempty"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
@@ -474,6 +476,7 @@ func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
 	if s.Config != nil {
 		c := s.Config.Get()
+		ct.GitHubIssues = t.ReportOnly && github.IssuesFor(c.Repos, t.Source)
 		ct.Language = c.Strange.Language
 		ct.LiveEvery, ct.LiveLimit = c.Live.Interval(), c.Live.Limit()
 		for _, rp := range c.Repos {
