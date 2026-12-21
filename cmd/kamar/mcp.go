@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 func newMCPCmd() *cobra.Command {
@@ -88,11 +90,13 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
 				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
 				Reach:   reachRepo, GitHub: github.Connected, Errors: k.errorTrackers(cfg)}
-			apps := &api.Server{Store: k.store, Strange: st, Config: cfg, Data: k.data, Tools: s}
+			apps := &api.Server{Store: k.store, Strange: st, Config: cfg, Data: k.data, Tools: s,
+				Vault: &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}}
 			s.PullQuestions, s.AnswerPull = apps.PullQuestions, apps.AnswerPull
 			s.DecideAllAlone = apps.DecideAllAlone
 			// What it chooses goes to the store and kamar.yaml, which kamar serve reads at each computer's next call.
 			s.Accounts = apps.ChooseAccounts
+			s.Usage = func() (agent.Usage, time.Time, error) { return apps.PlanUsage(cfg.Get().Machine) }
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
