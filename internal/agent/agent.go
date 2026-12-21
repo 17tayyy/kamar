@@ -57,6 +57,8 @@ type Spec struct {
 	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
 	// not loaded, so its hooks and env never run. Leaving it out is the safe choice: only mark a run that needs them.
 	Trusted bool
+	// UserSettings loads the user's own Claude Code settings too, their skills and plugins with them, on a Trusted run.
+	UserSettings bool
 	// Partial has Claude Code send what it writes as it writes it, in stream events, besides each whole message.
 	Partial bool
 	// Inbox, when set, is asked every second while the agent works for what the user says to it meanwhile, which
@@ -73,6 +75,9 @@ type Spec struct {
 	// Ephemeral keeps no session of the run on disk, so it cannot be resumed.
 	Ephemeral bool
 }
+
+// DefaultTools, as the whole of a Spec's Tools, gives the agent every tool Claude Code gives a session by default.
+const DefaultTools = "default"
 
 // Result is how a run ended, as its last event says. CostUSD is its total_cost_usd, what the run's whole session cost
 // up to its end, which counts the runs before it in the session too.
@@ -342,7 +347,10 @@ func (r Runner) grace() time.Duration {
 
 func (s Spec) args() []string {
 	sources := "user"
-	if s.Trusted {
+	switch {
+	case s.Trusted && s.UserSettings:
+		sources = "user,project"
+	case s.Trusted:
 		sources = "project"
 	}
 	mode := "dontAsk"
@@ -466,7 +474,7 @@ func (s Spec) folders() []string {
 // do. A run with bypass permissions is the user's own, and has none.
 func (s Spec) readDenied() []string {
 	var out []string
-	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash"}, t) }) {
+	if s.Bypass || !slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains([]string{"Read", "Grep", "Glob", "Bash", DefaultTools}, t) }) {
 		return out
 	}
 	folders, roots := slices.Concat(s.folders(), s.readable()), privateFolders()

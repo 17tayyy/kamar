@@ -116,6 +116,10 @@ type Task struct {
 	// mcp is the --mcp-config of the task's agent, written for this run of the task, and kamarMCP says it has kamar's.
 	mcp      string
 	kamarMCP bool
+	// harness is what the agents in its worktree work with besides Claude Code's defaults, and userMCP the user's own
+	// MCP servers its --mcp-config has, as harness chose them.
+	harness config.Harness
+	userMCP map[string]any
 }
 
 // Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
@@ -506,8 +510,13 @@ func (r Report) Done() bool {
 }
 
 var (
-	implementTools = []string{"Read", "Edit", "Write", "Bash"}
-	noPush         = []string{"Bash(git push *)"}
+	// workTools are Claude Code's default tools, which the agents in a task's worktree work with as a session does,
+	// and workAllowed those they use without asking: the file tools only in the run's folders, as agent.Spec.allowed
+	// makes them. Any other use that would ask, such as NotebookEdit, is denied.
+	workTools   = []string{agent.DefaultTools}
+	workAllowed = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "Agent", "Task", "Skill", "WebSearch", "WebFetch",
+		"ToolSearch", "TodoWrite", "BashOutput", "KillShell", "Monitor"}
+	noPush = []string{"Bash(git push *)"}
 	// skillsDir is the only folder of .claude/ the task's agent may write in.
 	skillsDir = filepath.Join(".claude", "skills")
 )
@@ -516,13 +525,13 @@ var (
 // and the hook that tells it the notes on the files it touches. Claude Code only reuses the session's prompt cache
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
-	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Writable: []string{skillsDir}, Resume: session,
-		Trusted: true, Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+	s := agent.Spec{Tools: workTools, Allowed: workAllowed, Denied: t.harness.Denials(), Writable: []string{skillsDir}, Resume: session,
+		Trusted: true, UserSettings: t.harness.LoadsUserSettings(), Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}
 	if t.mcp != "" {
-		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(implementTools, mcpAllowed(t.MCP, t.kamarMCP))
+		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(workAllowed, mcpAllowed(t.MCP, t.kamarMCP), userMCPAllowed(t.userMCP))
 	}
 	return s
 }
@@ -567,6 +576,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		return r, nil
 	}
 	f.SweepMCP()
+	t.harness = f.harness()
+	t.userMCP = userMCPServers(t.harness.UserMCP)
 	if path, err := f.writeMCP(r.ID, t); err != nil {
 		return r, fmt.Errorf("writing the config of its MCP servers: %w", err)
 	} else if path != "" {
@@ -1621,6 +1632,14 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	}
 	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
 	return res, path, err
+}
+
+// harness is what the agents of a task work with besides Claude Code's defaults, as Agents says.
+func (f Factory) harness() config.Harness {
+	if f.Agents == nil {
+		return config.Harness{}
+	}
+	return f.Agents().Harness
 }
 
 // agentRun is the model and effort the agent of a name runs with: the factory's own when it has them, or what

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,10 +37,13 @@ func mcpMissing(t Task) (name, question string) {
 // mcp/ in the factory's data, outside every worktree, named by this process and the task, for SweepMCP to tell those
 // a process that died left. It is the file's path, or "" when the repository has no servers.
 func (f Factory) writeMCP(id string, t Task) (string, error) {
-	if len(t.MCP) == 0 && f.Kamar == "" {
+	if len(t.MCP) == 0 && f.Kamar == "" && len(t.userMCP) == 0 {
 		return "", nil
 	}
 	servers := map[string]any{}
+	for name, s := range t.userMCP {
+		servers[name] = s
+	}
 	if f.Kamar != "" {
 		// kamar's own, with the tools of the task's pages alone, for its agent to publish pages and read what the
 		// user says of them.
@@ -119,6 +123,49 @@ func mcpAllowed(servers []config.MCPServer, kamar bool) []string {
 	for _, m := range servers {
 		out = append(out, "mcp__"+m.Name)
 	}
+	return out
+}
+
+// userMCPServers are the user's own MCP servers of those names, as their Claude Code config keeps them at the user's
+// scope, in .claude.json of CLAUDE_CONFIG_DIR or of the home; a name it lacks is left out.
+func userMCPServers(names []string) map[string]any {
+	if len(names) == 0 {
+		return nil
+	}
+	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".claude.json")
+	if os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		path = filepath.Join(home, ".claude.json")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var cfg struct {
+		Servers map[string]any `json:"mcpServers"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return nil
+	}
+	out := map[string]any{}
+	for _, n := range names {
+		if s, ok := cfg.Servers[n]; ok && n != kamarMCP {
+			out[n] = s
+		}
+	}
+	return out
+}
+
+// userMCPAllowed are the rules that let the agent use the tools of the user's MCP servers without asking.
+func userMCPAllowed(servers map[string]any) []string {
+	var out []string
+	for name := range servers {
+		out = append(out, "mcp__"+name)
+	}
+	slices.Sort(out)
 	return out
 }
 

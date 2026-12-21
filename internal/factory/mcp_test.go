@@ -48,9 +48,12 @@ func taskFileRules(f Factory, r Report) string {
 	return read + ",Edit(/" + r.Worktree.Dir + "/**),Edit(/" + evidence + "/**)"
 }
 
+// workRules are the rules of workAllowed after the file tools', which agent.Spec turns into rules on folders.
+const workRules = ",Bash,Agent,Task,Skill,WebSearch,WebFetch,ToolSearch,TodoWrite,BashOutput,KillShell,Monitor"
+
 func TestWithoutMCPServersTheAgentsArgumentsStayTheSame(t *testing.T) {
 	s := workSpec(Task{}, "s1", "/evidence")
-	if s.MCPConfig != "" || !slices.Equal(s.Allowed, implementTools) {
+	if s.MCPConfig != "" || !slices.Equal(s.Allowed, workAllowed) {
 		t.Errorf("the spec of a task without MCP servers = %+v", s)
 	}
 	fk := newFake(t)
@@ -61,7 +64,7 @@ func TestWithoutMCPServersTheAgentsArgumentsStayTheSame(t *testing.T) {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
 	args := argsOf(t, fk, "1")
-	if slices.Contains(args, "--mcp-config") || flag(args, "--allowedTools") != taskFileRules(f, r)+",Bash" || !slices.Contains(args, "--strict-mcp-config") {
+	if slices.Contains(args, "--mcp-config") || flag(args, "--allowedTools") != taskFileRules(f, r)+workRules || !slices.Contains(args, "--strict-mcp-config") {
 		t.Errorf("the agent's arguments without MCP servers = %q", args)
 	}
 	if _, err := os.Stat(filepath.Join(f.Data, "mcp")); !os.IsNotExist(err) {
@@ -87,7 +90,7 @@ func TestTheAgentGetsItsRepositorysMCPServersWithTheirSecrets(t *testing.T) {
 	if flag(args, "--mcp-config") != path || !slices.Contains(args, "--strict-mcp-config") {
 		t.Errorf("the agent's arguments = %q", args)
 	}
-	if got := flag(args, "--allowedTools"); got != taskFileRules(f, r)+",Bash,mcp__errors,mcp__local" {
+	if got := flag(args, "--allowedTools"); got != taskFileRules(f, r)+workRules+",mcp__errors,mcp__local" {
 		t.Errorf("--allowedTools = %q", got)
 	}
 	if strings.Contains(strings.Join(args, " "), "s3cret") {

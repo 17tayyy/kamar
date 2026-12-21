@@ -130,6 +130,26 @@ func TestAnUnmarkedSpecLoadsNoProjectSettings(t *testing.T) {
 	if got := sources(Spec{Prompt: "go", Trusted: true}); got != "project" {
 		t.Errorf("a trusted spec loads the settings of %q", got)
 	}
+	if got := sources(Spec{Prompt: "go", Trusted: true, UserSettings: true}); got != "user,project" {
+		t.Errorf("a trusted spec with the user's settings loads the settings of %q", got)
+	}
+	// The user's settings come with the project's only: an unmarked spec loads the user's alone, as ever.
+	if got := sources(Spec{Prompt: "go", UserSettings: true}); got != "user" {
+		t.Errorf("an unmarked spec with the user's settings loads the settings of %q", got)
+	}
+}
+
+func TestASpecWithTheDefaultToolsHasThemAllAndItsReadsKeptOut(t *testing.T) {
+	work := t.TempDir()
+	s := Spec{Dir: work, Prompt: "go", Tools: []string{DefaultTools}, Trusted: true}
+	a := s.args()
+	if i := slices.Index(a, "--tools"); i < 0 || i+1 >= len(a) || a[i+1] != "default" {
+		t.Errorf("args = %v, want --tools default", a)
+	}
+	// Default tools read files as Read and Bash do, so the user's home stays out of their reach the same.
+	if len(s.readDenied()) == 0 {
+		t.Error("a spec with the default tools denies reading nothing of the user's home")
+	}
 }
 
 func TestToolsCanBeNone(t *testing.T) {

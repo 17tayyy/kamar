@@ -1,0 +1,101 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/config"
+)
+
+func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	args := argsOf(t, fk, "1")
+	for flagName, want := range map[string]string{
+		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": "Bash(git push *)",
+		"--permission-mode": "default", "--permission-prompt-tool": "stdio",
+	} {
+		if got := flag(args, flagName); got != want {
+			t.Errorf("%s = %q, want %q", flagName, got, want)
+		}
+	}
+	allowed := strings.Split(flag(args, "--allowedTools"), ",")
+	for _, tool := range []string{"Agent", "Task", "Skill", "WebSearch", "WebFetch", "ToolSearch", "Bash"} {
+		if !slices.Contains(allowed, tool) {
+			t.Errorf("--allowedTools lacks %s: %v", tool, allowed)
+		}
+	}
+	// Edit and Write are allowed only in the run's folders; .claude/ but its skills stays closed, as Claude Code
+	// asks for it and kamar answers yes only for the Writable folders.
+	if slices.Contains(allowed, "Edit") || slices.Contains(allowed, "Write") || slices.Contains(allowed, "Read") {
+		t.Errorf("a file tool is allowed bare: %v", allowed)
+	}
+	if !slices.Contains(args, "--strict-mcp-config") || slices.Contains(args, "--mcp-config") {
+		t.Errorf("the agent gets MCP servers it was not given: %q", args)
+	}
+}
+
+func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
+	cfgDir := t.TempDir()
+	servers := map[string]any{"mcpServers": map[string]any{
+		"docs":  map[string]any{"type": "http", "url": "https://docs.example.com/mcp"},
+		"inbox": map[string]any{"type": "stdio", "command": "inbox-mcp"},
+	}}
+	data, _ := json.Marshal(servers)
+	if err := os.WriteFile(filepath.Join(cfgDir, ".claude.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", cfgDir)
+	fk := newFake(t)
+	keepsMCP(t, fk)
+	f := fk.factory(t, false)
+	off := false
+	f.Agents = func() config.Agents {
+		return config.Agents{Harness: config.Harness{Denied: []string{"Bash(git push *)", "WebFetch"}, UserSettings: &off,
+			UserMCP: []string{"docs", "missing"}}}
+	}
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	args := argsOf(t, fk, "1")
+	if got := flag(args, "--setting-sources"); got != "project" {
+		t.Errorf("--setting-sources = %q with the user's settings off", got)
+	}
+	if got := flag(args, "--disallowedTools"); got != "Bash(git push *),WebFetch" {
+		t.Errorf("--disallowedTools = %q", got)
+	}
+	if got := flag(args, "--allowedTools"); !strings.HasSuffix(got, workRules+",mcp__docs") {
+		t.Errorf("--allowedTools = %q, want the chosen server's tools last", got)
+	}
+	var cfg struct {
+		Servers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(fk.get(t, "mcp-1")), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Servers["docs"]; !ok || len(cfg.Servers) != 1 {
+		t.Errorf("the agent's MCP servers = %v, want only the one the user chose", cfg.Servers)
+	}
+	if !slices.Contains(args, "--strict-mcp-config") {
+		t.Errorf("args lack --strict-mcp-config: %q", args)
+	}
+}
+
+func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {
+	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)"}) {
+		t.Errorf("the default denials = %v", got)
+	}
+	if !(config.Harness{}).LoadsUserSettings() {
+		t.Error("the user's settings are off by default")
+	}
+}
