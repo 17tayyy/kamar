@@ -587,8 +587,9 @@ export function taskMessages(
     out.push(...toMessages(events, { running: live }));
     if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
-    // The verdict comes once, after the run that confirms what blocks when the review had one.
-    if (what === "review" && round?.review && steps[i + 1]?.name !== s.name + "-confirm") note({ kind: "verdict", round: n });
+    // The verdict comes once, after the run that confirms what blocks when the review had one, wherever that run is: the
+    // logs of another computer may come out of order.
+    if (what === "review" && round?.review && !steps.some((x) => x.name === s.name + "-confirm")) note({ kind: "verdict", round: n });
   });
   for (const text of opts.told || []) note({ kind: "kamar", round: latest, text });
   for (const [i, p] of (opts.pending || []).entries())
