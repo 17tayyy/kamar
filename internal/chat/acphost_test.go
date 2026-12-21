@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // TestFakeACPAgent is an agent of the Agent Client Protocol for the tests of Host, run as a process of its own.
@@ -34,6 +36,9 @@ func TestFakeACPAgent(t *testing.T) {
 	}
 	say := func(text string) {
 		update(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}})
+	}
+	if file := os.Getenv("KAMAR_FAKE_ACP_ENV"); file != "" {
+		_ = os.WriteFile(file, []byte(strings.Join(os.Environ(), "\n")), 0o600)
 	}
 	if pidFile := os.Getenv("KAMAR_FAKE_ACP_CHILD"); pidFile != "" {
 		// A child that outlives the agent unless its group is stopped, as an agent's own tools may: one that holds the
@@ -410,6 +415,44 @@ func TestAnACPAgentRunsWithoutTheAccountOfTheConversations(t *testing.T) {
 		if strings.Contains(string(line), accountLine) {
 			t.Errorf("it said an account: %s", line)
 		}
+	}
+}
+
+// The key kamar's tasks run with is Claude Code's alone: an agent of the protocol is started without it.
+func TestAnACPAgentNeverGetsTheKeyOfTheTasks(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "env")
+	f := newFakeACP(t, "KAMAR_FAKE_ACP_ENV="+file)
+	folder := filepath.Join(os.Getenv("HOME"), ".claude-api")
+	t.Setenv("CLAUDE_CONFIG_DIR", folder)
+	t.Cleanup(func() { account.UsePaid(nil) })
+	for _, p := range []account.Paid{
+		{Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-ant-acp"}},
+		{Kind: account.Bedrock, Region: "us-east-1", Secrets: map[string]string{account.BedrockKey: "sk-ant-acp"}},
+	} {
+		p.Folder = "~/.claude-api"
+		if err := account.UsePaid([]account.Paid{p}); err != nil {
+			t.Fatal(err)
+		}
+		if env := strings.Join(proc.ClaudeEnv(), "\n"); !strings.Contains(env, "sk-ant-acp") {
+			t.Fatalf("Claude Code does not run with the %s", p.Kind)
+		}
+		if err := f.h.Start("c1", Spec{Provider: "fake"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.h.Say("c1", Message{Text: "list my tasks"}); err != nil {
+			t.Fatal(err)
+		}
+		f.wait(TurnEnd)
+		f.h.Close("c1")
+		<-f.ended
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env := string(raw); strings.Contains(env, "sk-ant-acp") || strings.Contains(env, "ANTHROPIC_") || strings.Contains(env, "AWS_") || strings.Contains(env, "CLAUDE_CODE_USE_") {
+			t.Errorf("with the %s, the agent was given the account's variables", p.Kind)
+		}
+		os.Remove(file)
 	}
 }
 

@@ -78,7 +78,7 @@ func StartChat(bin string, c Chat, out func(line []byte)) (*Conversation, error)
 	}
 	cmd := proc.Command(bin, c.Args()...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(chatEnv(c.ConfigDir), proc.RunEnvFor(c.ConfigDir, c.Env)...)
+	cmd.Env = append(chatEnv(proc.ClaudeEnvIn(c.ConfigDir)), proc.RunEnvFor(c.ConfigDir, c.Env)...)
 	folder := proc.ClaudeFolder(cmd.Env)
 	// What a subagent writes comes too, besides what it does: as a variable and not its flag, which a Claude Code from
 	// before it would refuse to start with.
@@ -149,14 +149,12 @@ func chatSpent(folder string, line []byte) {
 	}
 }
 
-// ChatEnv is what any agent of a conversation of the user's gets of kamar's environment, as chatEnv with the
-// configuration kamar runs with.
-func ChatEnv() []string { return chatEnv("") }
+// ChatEnv is what an agent of a conversation of the user's that is not Claude Code gets of kamar's environment.
+func ChatEnv() []string { return chatEnv(proc.AgentEnv()) }
 
-// chatEnv is what a conversation gets of kamar's environment: what ClaudeEnvIn keeps, and what the user's tools may need
-// besides, such as the shell and the SSH agent; never the variables of a Claude Code session that started kamar.
-func chatEnv(configDir string) []string {
-	env := proc.ClaudeEnvIn(configDir)
+// chatEnv is env with what the user's tools may need in a conversation besides, such as the shell and the SSH agent;
+// never the variables of a Claude Code session that started kamar.
+func chatEnv(env []string) []string {
 	for _, k := range []string{"SHELL", "TERM", "TZ", "LC_ALL", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
