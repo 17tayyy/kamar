@@ -121,6 +121,15 @@ func TestAnAPIKeyTheUserChoosesReachesOnlyItsComputerAndIsNeverShown(t *testing.
 		t.Errorf("the laptop, which runs with no key, got %d", len(paid))
 	}
 
+	// What it spent there is told also once the computer runs with another account.
+	data, _ := json.Marshal(account.Report{Accounts: &account.Accounts{Tasks: "~/.claude",
+		Known: []account.Known{signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour))},
+		Spent: map[string]account.Spent{"~/.claude-api": {MonthUSD: 1.25, TotalUSD: 3.5}}}})
+	desk.do("POST", "/api/worker/account", string(data))
+	if _, machines := k.do("GET", "/api/machines", ""); !strings.Contains(machines, `"month_usd":1.25,"total_usd":3.5`) {
+		t.Errorf("what the key spent is not told: %s", machines)
+	}
+
 	// In use it is not forgotten; a new key takes the place of the one before.
 	if code, _ := k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-api","delete":true}`); code != http.StatusBadRequest {
 		t.Errorf("forgetting the key the tasks run with: %d", code)

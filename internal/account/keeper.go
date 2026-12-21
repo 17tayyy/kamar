@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -293,27 +294,27 @@ func (k *Keeper) Run(ctx context.Context) {
 			case <-wake:
 				again = true
 			case <-time.After(look):
-				if as, more := k.spentMore(*r.Accounts); more {
-					r.Accounts, told, next = &as, false, time.Time{}
+				if spent := spentHere(k.Data, time.Now()); spent != nil && !maps.Equal(spent, r.Accounts.Spent) {
+					if told {
+						r = r.withoutUsage()
+					}
+					as := *r.Accounts
+					as.Spent = spent
+					r.Accounts, told = &as, false
 				}
 			}
 		}
 	}
 }
 
-// spentMore is as with what its accounts paid by use spent up to now, and whether any spent since as was read.
-func (k *Keeper) spentMore(as Accounts) (Accounts, bool) {
-	more := false
+// withoutUsage is r to tell again later, when the plan's usage it had may be older than what kamar's server knows by then.
+func (r Report) withoutUsage() Report {
+	as := *r.Accounts
 	as.Known = slices.Clone(as.Known)
-	for i, a := range as.Known {
-		if a.Spent == nil {
-			continue
-		}
-		if now := spentOf(k.Data, a.Folder, time.Now()); now != nil && *now != *a.Spent {
-			as.Known[i].Spent, more = now, true
-		}
+	for i := range as.Known {
+		as.Known[i].Usage = nil
 	}
-	return as, more
+	return Report{Accounts: &as}
 }
 
 // reading is the plan's usage of an account, read at at.
@@ -327,7 +328,7 @@ type reading struct {
 func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) Report {
 	st := &State{Folder: folder}
 	tasks := tasksDir()
-	r := Report{State: st, Accounts: &Accounts{Tasks: Fold(tasks)}}
+	r := Report{State: st, Accounts: &Accounts{Tasks: Fold(tasks), Spent: spentHere(k.Data, time.Now())}}
 	k.mu.Lock()
 	r.Accounts.Problem = k.problem
 	k.mu.Unlock()
@@ -360,7 +361,7 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 		var err error
 		if byUse {
 			id = Identity{SignedIn: true}
-			a.Kind, a.Spent = p.Kind, spentOf(k.Data, a.Folder, time.Now())
+			a.Kind = p.Kind
 			// Its folder is new, with no sign-in that readied it for the conversations.
 			if _, serr := os.Stat(filepath.Join(d, "plugins")); d == dir && k.SignedIn != nil && errors.Is(serr, os.ErrNotExist) {
 				k.SignedIn(ctx, d)

@@ -144,9 +144,9 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 		if lacks := p.Missing(); lacks != "" {
 			kv.Problem = "it has not " + lacks
 		}
-		for _, k := range a.Accounts.Known {
-			if sameDir(k.Folder, p.Folder) {
-				kv.Spent = k.Spent
+		for folder, spent := range a.Accounts.Spent {
+			if sameDir(folder, p.Folder) {
+				kv.Spent = &spent
 			}
 		}
 		v.Known = append(v.Known, kv)

@@ -237,19 +237,26 @@ func TestTheKeeperTellsWhatAnAccountPaidByUseSpends(t *testing.T) {
 		t.Fatalf("known = %+v", got.Accounts.Known)
 	}
 	api := got.Accounts.Known[i]
-	if api.Kind != account.APIKey || !api.SignedIn || api.Usage != nil || api.Spent == nil || api.Spent.MonthUSD != 1.25 || api.Spent.TotalUSD != 1.25 {
-		t.Errorf("the API key: %+v, spent %+v", api, api.Spent)
+	if api.Kind != account.APIKey || !api.SignedIn || api.Usage != nil {
+		t.Errorf("the API key: %+v", api)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude-api", "asked")); err == nil {
 		t.Error("an account paid by use was asked for its plan")
 	}
-	if sub := got.Accounts.Known[1-i]; sub.Kind != "" || sub.Usage == nil || sub.Spent != nil {
+	if sub := got.Accounts.Known[1-i]; sub.Kind != "" || sub.Usage == nil {
 		t.Errorf("the subscription: %+v", sub)
+	}
+
+	if spent := got.Accounts.Spent["~/.claude-api"]; spent.MonthUSD != 1.25 || spent.TotalUSD != 1.25 {
+		t.Errorf("the API key spent %+v", spent)
 	}
 
 	// What a run spends later is told without reading the accounts again.
 	agent.OnSpent("~/.claude-api", "s-3", 2)
-	r.wait(t, "what the run spent", func(r account.Report) bool { return r.Accounts.Known[i].Spent.MonthUSD == 3.25 })
+	got = r.wait(t, "what the run spent", func(r account.Report) bool { return r.Accounts.Spent["~/.claude-api"].MonthUSD == 3.25 })
+	if len(got.Accounts.Known) != 2 || got.TasksUsage != nil || slices.ContainsFunc(got.Accounts.Known, func(k account.Known) bool { return k.Usage != nil }) {
+		t.Errorf("what was spent came with a plan's usage read before: %+v", got)
+	}
 	if asked, _ := os.ReadFile(filepath.Join(home, ".claude-tasks", "asked")); strings.Count(string(asked), "\n") != 1 {
 		t.Errorf("the subscription's plan was read %d times", strings.Count(string(asked), "\n"))
 	}

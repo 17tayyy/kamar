@@ -20,9 +20,8 @@ type Known struct {
 	Identity
 	Usage   *agent.Usage `json:"usage,omitempty"`
 	Problem string       `json:"problem,omitempty"`
-	// Kind is that of an account paid by use, empty for a subscription, and Spent what it spent on the computer.
-	Kind  string `json:"kind,omitempty"`
-	Spent *Spent `json:"spent,omitempty"`
+	// Kind is that of an account paid by use, empty for a subscription.
+	Kind string `json:"kind,omitempty"`
 	// Unread says claude -p no longer reads this subscription there, so that no task can run with it.
 	Unread bool `json:"unread,omitempty"`
 }
@@ -32,11 +31,13 @@ type Known struct {
 const MostRoom = "auto"
 
 // Accounts are the Claude accounts of a computer: Tasks is the folder its tasks run with now, and Problem why they do
-// not run with the one kamar's Settings name, when they do not.
+// not run with the one kamar's Settings name, when they do not. Spent is what kamar's runs cost there on each account, by
+// its folder, also on those the computer runs nothing with now.
 type Accounts struct {
-	Tasks   string  `json:"tasks"`
-	Known   []Known `json:"known"`
-	Problem string  `json:"problem,omitempty"`
+	Tasks   string           `json:"tasks"`
+	Known   []Known          `json:"known"`
+	Problem string           `json:"problem,omitempty"`
+	Spent   map[string]Spent `json:"spent,omitempty"`
 }
 
 // Fold is how the user writes dir: from ~ when it is in the home folder.

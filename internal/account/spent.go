@@ -107,15 +107,18 @@ func (l *ledger) add(folder, session string, usd float64) error {
 	return os.Rename(l.path+".new", l.path)
 }
 
-// spentOf is what the account in folder, as ~/…, spent here, by what data keeps.
-func spentOf(data, folder string, now time.Time) *Spent {
+// spentHere is what each account spent here, by its folder, as data keeps it; nil when it cannot be read.
+func spentHere(data string, now time.Time) map[string]Spent {
 	k, err := (&ledger{path: filepath.Join(data, spentFile)}).read()
 	if err != nil {
 		return nil
 	}
-	a := k.Accounts[folder]
-	if month := now.UTC().Format("2006-01"); a.Month != month {
-		a.Month, a.MonthUSD = month, 0
+	month := now.UTC().Format("2006-01")
+	for f, a := range k.Accounts {
+		if a.Month != month {
+			a.Month, a.MonthUSD = month, 0
+			k.Accounts[f] = a
+		}
 	}
-	return &a
+	return k.Accounts
 }
