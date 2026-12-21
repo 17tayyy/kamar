@@ -97,6 +97,8 @@ func TestAConversationsWorktreeIsCommittedAndPushedWhereItIs(t *testing.T) {
 
 func TestAWorktreeIsNotCommittedWhileItsAgentIsInATurn(t *testing.T) {
 	h, hd, _ := newHost(t)
+	// As kamar runs it: the commits made from a conversation are kamar's, as a task's are, whatever git says here.
+	h.Identity = repo.Identity{Name: "Kamar", Email: "kamar@example.com"}
 	folder := folderWithOrigin(t)
 	if err := h.Start("a", Spec{Repo: folder, Worktree: true}); err != nil {
 		t.Fatal(err)
@@ -114,8 +116,8 @@ func TestAWorktreeIsNotCommittedWhileItsAgentIsInATurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	chattest.Eventually(t, "the turn's end", func() bool { return hd.count("a", `"type":"result"`) == 1 && !h.InTurn("a") })
-	if a = h.Git("a", GitOrder{Op: GitCommit, Repo: folder, Message: "Add the notes"}); a.Code != "" || a.Commit == nil {
-		t.Errorf("a commit once the turn ended = %+v", a)
+	if a = h.Git("a", GitOrder{Op: GitCommit, Repo: folder, Message: "Add the notes"}); a.Code != "" || a.Commit == nil || a.Commit.Author != "Kamar" {
+		t.Errorf("a commit once the turn ended = %+v %+v", a, a.Commit)
 	}
 }
 
