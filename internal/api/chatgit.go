@@ -372,6 +372,9 @@ func (s *Server) openChatPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gr, err := github.Upstream(r.Context(), c.Repo)
+	if err == nil && s.tokenFor(r.Context(), c.Repo) == "" {
+		err = github.ErrNotConnected
+	}
 	if err != nil {
 		gitFail(w, gitRefused{http.StatusConflict, "no_github", err.Error()})
 		return

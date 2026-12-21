@@ -334,6 +334,29 @@ func TestAConversationCommitsItsWorktreeOpensAPullRequestAndMergesIt(t *testing.
 	}
 }
 
+func TestABranchGoesUpOnlyOnceKamarReachesGitHub(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, bare := k.gitHubShop()
+	c := k.newChat(`{"where":"server","repo":"shop","worktree":true,"text":"Write the plan down"}`)
+	k.waitChat(c.ID, "its turn", turns(1))
+	os.WriteFile(filepath.Join(k.s.Data, "chats", c.ID, "plan.txt"), []byte("one\n"), 0o644)
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/commit", `{"message":"Write the plan down"}`); code != http.StatusOK {
+		t.Fatalf("the commit = %d %s", code, body)
+	}
+	os.Remove(filepath.Join(os.Getenv("HOME"), "github-token"))
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`); code != http.StatusConflict || codeOf(body) != "no_github" ||
+		!strings.Contains(body, "connect GitHub") {
+		t.Errorf("a pull request with no token = %d %s", code, body)
+	}
+	if out, _ := exec.Command("git", "-C", bare, "branch", "--list", "kamar/chat-"+c.ID).Output(); len(out) != 0 {
+		t.Errorf("the branch went up with no token: %s", out)
+	}
+	if got := k.gitEvents(c.ID); len(got) != 1 || !strings.HasPrefix(got[0], chat.GitCommitted) {
+		t.Errorf("its thread says %v, not only the commit", got)
+	}
+}
+
 func TestAWorktreeIsNotCommittedWhileItsAgentWorks(t *testing.T) {
 	k := setup(t)
 	k.pair()
