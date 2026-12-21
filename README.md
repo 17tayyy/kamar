@@ -219,12 +219,12 @@ notify:
 - On a public repository, where anyone can read its pull requests, kamar writes nothing
   internal there: a task's branch is `change/<token>`, with a Linear issue in front if it has
   one, and names neither the task nor kamar; its pull request has a neutral description in
-  English its agent writes, and its checks, but not the task's text nor a link to kamar; its
-  commits carry no `Task:`; the pull request that undoes a merge says only what it undoes and
-  why; a draft comment on a pull request's decision carries nothing of the brain; and the
-  issues a report proposes there are written with nothing internal, whose evidence stays in
-  the report, and their proposal says anyone will be able to read them. Kamar
-  asks GitHub each time, and a repository it cannot tell of counts as public. A private one
+  English its agent writes, its checks and, when its issue is one of that repository on GitHub,
+  the line that closes it, but not the task's text nor a link to kamar; its commits carry no
+  `Task:`; the pull request that undoes a merge says only what it undoes and why; a draft
+  comment on a pull request's decision carries nothing of the brain; and the issues a report
+  proposes there are written with nothing internal, whose evidence stays in the report, and
+  their proposal says anyone will be able to read them. Kamar asks GitHub each time, and a repository it cannot tell of counts as public. A private one
   you are about to open goes the same way, whatever GitHub says, with `public: true` under it
   in `kamar.yaml`, "Write as public" in its settings or `public` in `edit_repo`: mark it
   before opening it: what kamar wrote there before stays as it was, and a task whose branch
