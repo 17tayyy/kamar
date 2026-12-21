@@ -1,4 +1,4 @@
-import { Bell, BellOff, ExternalLink, Hand, MessageSquarePlus, PanelRight } from "lucide-react";
+import { Bell, BellOff, CornerDownRight, ExternalLink, Hand, MessageSquarePlus, PanelRight } from "lucide-react";
 import { createContext, useContext, useEffect, useState } from "react";
 import { viewPath, visualDoc, type Card } from "~/chat/cards";
 import { act } from "~/data/act";
@@ -117,11 +117,17 @@ function TaskCard({ id }: { id: string }) {
         <div className="flex shrink-0 items-center gap-1">
           <Follow id={task.id} />
           {ended.has(task.state) && !asks(task) && <AskChanges onClick={() => setChanging(!changing)} open={changing} state={task.state} />}
+          {running.has(task.state) && (
+            <Button aria-expanded={changing} data-action="tell" onClick={() => setChanging(!changing)} size="xs" variant="ghost-muted">
+              <CornerDownRight />
+              {t("card.tell")}
+            </Button>
+          )}
           <Open to={"/tasks/" + encodeURIComponent(task.id)} />
         </div>
       </div>
       {ended.has(task.state) && (asks(task) || changing) && <GoOn task={task} />}
-      {running.has(task.state) && <Reply label={t("card.tell")} placeholder={t("card.tellWhat")} task={task} />}
+      {running.has(task.state) && changing && <Reply focus label={t("card.tell")} onCancel={() => setChanging(false)} placeholder={t("card.tellWhat")} task={task} />}
     </div>
   );
 }

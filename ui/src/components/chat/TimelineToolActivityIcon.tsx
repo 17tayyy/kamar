@@ -18,7 +18,7 @@ import {
   XIcon,
   ZapIcon,
 } from "lucide-react";
-import type { Action } from "~/chat/timeline";
+import type { GroupKind } from "~/chat/timeline";
 import { cn } from "~/lib/utils";
 
 export const failedToolIconClassName = "text-tool-error-icon/40";
@@ -42,7 +42,7 @@ export type WorkEntryIconName =
   | "x"
   | "zap";
 
-export function toolGroupSummaryIconName(kind: Action): WorkEntryIconName {
+export function toolGroupSummaryIconName(kind: GroupKind): WorkEntryIconName {
   switch (kind) {
     case "read":
       return "eye";
@@ -56,6 +56,8 @@ export function toolGroupSummaryIconName(kind: Action): WorkEntryIconName {
     case "code-search":
       return "search";
     case "other":
+      return "wrench";
+    case "mixed":
       return "hammer";
     case "reasoning":
       return "brain";

@@ -27,7 +27,7 @@ export type TimelineRow =
   | { kind: "assistant-meta"; id: string; meta: Meta }
   | { kind: "work"; id: string; entries: Entry[]; expandedGroup: boolean; displayLabel?: string; continues?: boolean }
   | { kind: "work-live"; id: string; groupId: string; entry: Entry; expanded: boolean; continues?: boolean }
-  | { kind: "work-toggle"; id: string; groupId: string; summary: string; action: Action; expanded: boolean; failed: boolean; at?: string; continues?: boolean }
+  | { kind: "work-toggle"; id: string; groupId: string; summary: string; action: GroupKind; expanded: boolean; failed: boolean; at?: string; continues?: boolean }
   | { kind: "thinking"; id: string; continues?: boolean }
   | { kind: "working"; id: string; since?: string }
   | { kind: "turn-fold"; id: string; label: string; expanded: boolean; at?: string }
@@ -154,7 +154,8 @@ export function entryLabel(entry: Entry, chat: string, live = entry.type === "to
         break;
       }
       const query = str(input.pattern);
-      const target = relative(str(input.path) || str(input.glob), chat);
+      const where = relative(str(input.path) || str(input.glob), chat);
+      const target = where === "." || where === "./" ? "" : where;
       if (query) return target ? t("tl.searchedIn", { query, target }) : t("tl.searched", { query });
       break;
     }
@@ -217,7 +218,10 @@ function join(labels: string[]): string {
 }
 
 // summary sums up a group of steps as T3 Code does: the two that matter most, and how many other things it did.
-export function summary(entries: Entry[], chat: string): { summary: string; action: Action } {
+// GroupKind is what a group of steps did, for its icon: one kind of action, or a mix of them.
+export type GroupKind = Action | "mixed";
+
+export function summary(entries: Entry[], chat: string): { summary: string; action: GroupKind } {
   const tools = entries.filter((e): e is ToolItem => e.type === "tool");
   if (!tools.length) return { summary: entries.length === 1 ? t("tl.thought") : t("tl.thoughtMany", { n: entries.length }), action: "reasoning" };
   const groups = new Map<Action, ToolItem[]>();
@@ -233,7 +237,7 @@ export function summary(entries: Entry[], chat: string): { summary: string; acti
   const labels = chosen.map((g) => actionLabel(g.a, g.list, chat));
   const rest = tools.length - chosen.reduce((n, g) => n + g.list.length, 0);
   if (rest > 0) labels.push(tn("tl.other", rest));
-  return { summary: join(labels), action: groups.size === 1 ? chosen[0].a : "other" };
+  return { summary: join(labels), action: groups.size === 1 ? chosen[0].a : "mixed" };
 }
 
 export interface TurnView {

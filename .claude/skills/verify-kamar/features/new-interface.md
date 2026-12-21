@@ -59,8 +59,15 @@ Preconditions:
 - **A new conversation.** `goto=/next/chat click='role=button[name="Repository"]' click='role=menuitemradio[name=/demo/]'
   click='role=button[name="Own worktree"]' click='.tiptap' fill='.tiptap::ASK' press=Enter wait='[data-ask=permission]'
   click='role=button[name="Allow"]' expect='[data-slot=thread]::Made'`. The double's words for the rest are QUESTION
-  (`[data-ask=question]`), TOUR (`[data-slot=work] button` opens its steps, then `[data-tool=Bash] button` a tool) and
+  (`[data-ask=question]`), TOUR (a finished turn folds behind `[data-slot=turn-fold] button`, "Worked for …"; then
+  `[data-slot=work]` opens a group of steps and `[data-tool=Bash] [role=button]` a step), SHOWCASE (below) and
   SLOW, during which what is sent goes to `[data-slot=queue]` and `click='role=button[name="Stop Claude"]'` stops it.
+- **The thread to look at.** `SHOWCASE running=<id> done=<id> pull=<repo>#<n>` thinks, reads, searches, edits
+  greet.sh, runs the tests, shows those two tasks and that pull request as kamar's cards, and streams a long answer in
+  markdown three words every quarter of a second, about fifteen seconds. A running task: `echo 900 >
+  $RUN/plan-frees-in` and `$V cli add -- kamar add --repo $RUN/src/demo --task "Greet in French [plan-limit]"` (the
+  `--repo` has to be the local path). The webm of a journey that sends it and waits shows the text arriving a few
+  words at a time; `[data-streaming]` is on the message while it does.
 - **The themes.** The same journey with `VK_SCHEME=dark`, or `goto=/next/settings/appearance
   click='role=button[name="Dark"]' wait='html[data-theme=dark]'`.
 - **Scheduled tasks and guards.** `goto=/next/schedules?open=new fill='#sched-name::Review'
