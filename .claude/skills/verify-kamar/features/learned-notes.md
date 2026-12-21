@@ -58,8 +58,9 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   plan, whatever the worker's says.
 - A reviewer that runs out of turns: the double does at the first change whose note says `[cut]`. With it third, the
   run gives the verdicts of the two before it and the next one starts with it; with nothing before it the run fails,
-  `$RUN/logs/server.log` says when it tries again, 10 minutes later and then twice as long each time, and after the
-  fourth `status` has an alert `notes_reviewer`, which the Inbox shows and "Try again" clears.
+  `$RUN/logs/server.log` says when it tries again, 10 minutes later and then twice as long each time, and the changes of
+  that run then go one in each, so only that one is left. After the fourth failure in a row `status` has an alert
+  `notes_reviewer`, which Now shows under Notices and "Try again" clears.
 - Performance: `$V browse trust goto=/settings/performance 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas
