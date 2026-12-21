@@ -106,7 +106,7 @@ interface Notice {
   at: string;
   to?: string;
   task?: TaskLine;
-  asks?: { what: string; steps?: string[]; act: { label: string; to?: string; run?: () => Promise<unknown> } };
+  asks?: { what: string; steps?: string[]; act?: { label: string; to?: string; run?: () => Promise<unknown> } };
   // stays says it stays in the inbox, unread, until what it tells is seen to: it cannot be read or taken off.
   stays?: boolean;
 }
@@ -344,6 +344,8 @@ function noticesOf(
   for (const a of status.alerts || []) {
     if (a.repo && !kept(a.repo)) continue;
     const said = alertSays(a);
+    // Its steps say all of why, and only its computer can look again.
+    const planUnread = a.kind === "plan_unread";
     out.push({
       key: `notice:alert:${a.key}:${a.at}`,
       kind: "kamar",
@@ -351,11 +353,11 @@ function noticesOf(
       tone: "red",
       icon: ShieldAlert,
       title: said.title,
-      detail: a.why,
+      detail: planUnread ? undefined : a.why,
       place: a.name,
       at: a.at,
       to: said.to,
-      asks: { what: said.what, steps: said.steps, act: { label: t("alert.retry"), run: () => tryAgain(a) } },
+      asks: { what: said.what, steps: said.steps, act: planUnread ? undefined : { label: t("alert.retry"), run: () => tryAgain(a) } },
       stays: true,
     });
   }

@@ -411,6 +411,22 @@ test("the alert of a guard without its secret opens the secrets of its repositor
   history.replaceState(null, "", "/");
 });
 
+test("the alert that Claude Code no longer reads the subscription says what to do once, and opens the accounts", async () => {
+  const at = new Date().toISOString();
+  const alert = { key: "plan_unread:desk", kind: "plan_unread", name: "desk", machine: "desk", fix: "account", why: "claude -p reads no plan", times: 1, since: at, at };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), alerts: [alert] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect(document.body.textContent).toContain("Claude Code no longer reads the subscription on desk");
+  expect(document.body.textContent).not.toContain("claude -p reads no plan");
+  expect([...document.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Try again");
+  expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/settings/computers");
+  history.replaceState(null, "", "/");
+});
+
 test("the decisions left of a pull request stay picked as one of them is settled", async () => {
   const ask = { options: [{ label: "Leave it", do: "keep" }], recommended: 1 };
   const decisions = (ids: string[]) => [
