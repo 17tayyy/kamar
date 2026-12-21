@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -1293,5 +1294,30 @@ func TestTheListSaysWhenAConversationLastSettled(t *testing.T) {
 	}
 	if again, updated := settled(); !again.Equal(end) || !updated.After(end) {
 		t.Errorf("after it stopped running: settled %v, updated %v, the turn ended %v", again, updated, end)
+	}
+}
+
+func TestTheStreamsAskWhatIsInBetweenNeitherToCompressNorToHoldThem(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.chats()
+	c := k.newChat(`{"where":"server","text":"hi"}`)
+	for _, path := range []string{"/api/chats/" + c.ID + "/events", "/api/events"} {
+		req, _ := http.NewRequest("GET", k.url+path, nil)
+		req.AddCookie(&http.Cookie{Name: cookie, Value: k.token})
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		res, err := k.client.Do(req.WithContext(ctx))
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if got := res.Header.Get("Cache-Control"); !strings.Contains(got, "no-transform") || !strings.Contains(got, "no-cache") {
+			t.Errorf("%s: Cache-Control = %q", path, got)
+		}
+		if got := res.Header.Get("X-Accel-Buffering"); got != "no" {
+			t.Errorf("%s: X-Accel-Buffering = %q", path, got)
+		}
+		res.Body.Close()
+		cancel()
 	}
 }

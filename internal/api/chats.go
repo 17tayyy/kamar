@@ -1923,7 +1923,8 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 	s.drafts.mu.Unlock()
 	defer stop()
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	// A proxy in between, such as Cloudflare's, must neither compress nor hold the stream: either would show it in bursts.
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
 	fmt.Fprint(w, "retry: 3000\n\n")
 	send := func(e Event) bool {
