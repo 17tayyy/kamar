@@ -502,12 +502,11 @@ var (
 
 func isBash(tool string) bool { return strings.HasPrefix(tool, "Bash") }
 
-// What a run of the reviewer of the notes may take: turns to find its way around, and more for each change, as checking
-// one against the code and the brain takes several reads; and the time for them all. closeReviewTurns are for its
-// answer once it was cut.
+// What a run of the reviewer of the notes may take: turns to find its way around, enough for one change that takes many
+// reads, and more for each change; and the time for them all. closeReviewTurns are for its answer once it was cut.
 const (
-	reviewTurnsBase   = 10
-	reviewTurnsChange = 12
+	reviewTurnsBase   = 30
+	reviewTurnsChange = 8
 	reviewTime        = 15 * time.Minute
 	closeReviewTurns  = 5
 	closeReviewTime   = 5 * time.Minute
@@ -690,9 +689,10 @@ func (s *Strange) changeText(n int, c []store.Item) string {
 // askAgain is how long the reviewer of the notes leaves a change it gave no verdict before it looks at it again.
 const askAgain = time.Hour
 
-// ReviewWaiting hands the reviewer of the notes up to max of the changes to the brain that wait, the oldest first and
-// those whose run failed last, when the plan lets agents start and it does not rest after a failure: kamar keeps those
-// it approves and drops the rest, each staying on a settled proposal with what came of it. It returns how many it
+// ReviewWaiting hands the reviewer of the notes up to max of the changes to the brain that wait, the oldest first, when
+// the plan lets agents start and it does not rest after a failure: kamar keeps those it approves and drops the rest,
+// each staying on a settled proposal with what came of it. The changes of a run that failed go after the others, one in
+// each run, so that one the reviewer cannot finish keeps none of the rest from its verdict. It returns how many it
 // looked at.
 func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	if !s.Config.Get().ReviewsNotes() {
@@ -714,30 +714,31 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	type waiting struct {
 		from   store.Proposal
 		change []store.Item
+		failed int
 	}
-	var first, last []waiting
-	failed := map[string]bool{}
+	var fresh, again []waiting
+	failed := map[string]int{}
 	for _, p := range slices.Backward(ps) {
 		for _, c := range changesOf(p.Items) {
 			k := key(p, c[0])
 			if at, ok := s.unanswered[k]; ok && now.Sub(at) < askAgain || !s.reviewable(c) {
 				continue
 			}
-			if s.failed[k] {
-				failed[k] = true
-				last = append(last, waiting{p, c})
+			if n := s.failed[k]; n > 0 {
+				failed[k] = n
+				again = append(again, waiting{p, c, n})
 			} else {
-				first = append(first, waiting{p, c})
+				fresh = append(fresh, waiting{p, c, 0})
 			}
 		}
 	}
 	s.failed = failed
+	if len(fresh) == 0 && len(again) > 0 {
+		fresh = []waiting{slices.MinFunc(again, func(a, b waiting) int { return a.failed - b.failed })}
+	}
 	var from []store.Proposal
 	var asked [][]store.Item
-	for _, w := range append(first, last...) {
-		if len(asked) == max {
-			break
-		}
+	for _, w := range fresh[:min(max, len(fresh))] {
 		from, asked = append(from, w.from), append(asked, w.change)
 	}
 	if len(asked) == 0 {
@@ -756,7 +757,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 			case j.silent:
 				s.unanswered[k] = now
 			case j.failed:
-				s.failed[k] = true
+				s.failed[k]++
 			}
 			continue
 		}

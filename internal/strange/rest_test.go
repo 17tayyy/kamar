@@ -254,6 +254,37 @@ func TestTheChangesOfARunThatFailedGoAfterTheOthers(t *testing.T) {
 	}
 }
 
+func TestAChangeTheReviewerCannotFinishKeepsNoOtherFromItsVerdict(t *testing.T) {
+	s, state, c, paths := cutReviewer(t, reviewBatch+1)
+	ctx := context.Background()
+	// The first change of all leaves without turns any run it is in, before it judges another.
+	double := strings.Replace(strings.ReplaceAll(cutDouble, "{{state}}", state), `elif grep -q "Your run was cut"`,
+		`elif grep -q "<change n=" "$S/prompt-$n" && ! grep -q limit-00 "$S/prompt-$n"; then
+  printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","structured_output":'"$(cat "$S/answer-review")"'}'
+elif grep -q "Your run was cut"`, 1)
+	if err := os.WriteFile(s.Runner.Binary, []byte(double), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	approving(t, state)
+	for range 24 * 60 {
+		s.ReviewWaiting(ctx, reviewBatch)
+		c.add(time.Minute)
+	}
+	ps, _ := s.Store.Proposals("", true, 10)
+	if len(ps) != 1 || ps[0].Items[0].Path != paths[0] {
+		t.Errorf("what still waits is not that change alone: %+v", ps)
+	}
+	for _, p := range paths[1:] {
+		if f, _ := s.Store.BrainFile(p); !strings.Contains(string(f.Content), "takes 200 jobs") {
+			t.Errorf("%s was not written:\n%s", p, f.Content)
+		}
+	}
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a == nil || a.Times != 4 {
+		t.Errorf("the one it cannot finish left the alert %+v", a)
+	}
+	t.Logf("%d changes, one the reviewer cannot finish: %d runs in a day, %d waits", len(paths), ran(state), len(ps))
+}
+
 func TestARunThePlanStopsIsNoFailureOfTheReviewer(t *testing.T) {
 	s, state, c, _ := cutReviewer(t, 1)
 	os.WriteFile(filepath.Join(state, "limit"), nil, 0o644)
