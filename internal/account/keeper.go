@@ -293,9 +293,27 @@ func (k *Keeper) Run(ctx context.Context) {
 			case <-wake:
 				again = true
 			case <-time.After(look):
+				if as, more := k.spentMore(*r.Accounts); more {
+					r.Accounts, told, next = &as, false, time.Time{}
+				}
 			}
 		}
 	}
+}
+
+// spentMore is as with what its accounts paid by use spent up to now, and whether any spent since as was read.
+func (k *Keeper) spentMore(as Accounts) (Accounts, bool) {
+	more := false
+	as.Known = slices.Clone(as.Known)
+	for i, a := range as.Known {
+		if a.Spent == nil {
+			continue
+		}
+		if now := spentOf(k.Data, a.Folder, time.Now()); now != nil && *now != *a.Spent {
+			as.Known[i].Spent, more = now, true
+		}
+	}
+	return as, more
 }
 
 // reading is the plan's usage of an account, read at at.

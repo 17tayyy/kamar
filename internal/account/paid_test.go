@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
@@ -226,7 +227,7 @@ func TestTheKeeperTellsWhatAnAccountPaidByUseSpends(t *testing.T) {
 	agent.OnSpent("~/.claude-api", "s-2", 0.25)
 	agent.OnSpent("~/.claude-api", "s-2", 0.75)
 	var r reports
-	k := &account.Keeper{Bin: bin, Data: data, Tell: r.tell}
+	k := &account.Keeper{Bin: bin, Data: data, Tell: r.tell, Look: 5 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go k.Run(ctx)
@@ -244,6 +245,13 @@ func TestTheKeeperTellsWhatAnAccountPaidByUseSpends(t *testing.T) {
 	}
 	if sub := got.Accounts.Known[1-i]; sub.Kind != "" || sub.Usage == nil || sub.Spent != nil {
 		t.Errorf("the subscription: %+v", sub)
+	}
+
+	// What a run spends later is told without reading the accounts again.
+	agent.OnSpent("~/.claude-api", "s-3", 2)
+	r.wait(t, "what the run spent", func(r account.Report) bool { return r.Accounts.Known[i].Spent.MonthUSD == 3.25 })
+	if asked, _ := os.ReadFile(filepath.Join(home, ".claude-tasks", "asked")); strings.Count(string(asked), "\n") != 1 {
+		t.Errorf("the subscription's plan was read %d times", strings.Count(string(asked), "\n"))
 	}
 }
 

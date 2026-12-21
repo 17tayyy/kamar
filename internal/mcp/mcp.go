@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/guard"
@@ -175,6 +176,9 @@ type Server struct {
 
 	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
 	Pause plan.Limits
+	// Usage, when set, is the plan's usage the tasks wait for, with no status while they go with an account paid by use;
+	// the last one read when nil.
+	Usage func() (agent.Usage, time.Time, error)
 
 	// Update, when set, says what version of kamar its update of itself installed, and Started is when this kamar
 	// started; they say what runs of the repository kamar updates itself from.

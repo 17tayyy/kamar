@@ -888,6 +888,14 @@ func (s *Server) usageView(u agent.Usage, read time.Time) *planView {
 	return v
 }
 
+// planUsage is the plan's usage the tasks wait for, as Usage says.
+func (s *Server) planUsage() (agent.Usage, time.Time, error) {
+	if s.Usage != nil {
+		return s.Usage()
+	}
+	return s.Store.Usage()
+}
+
 // planView is where the plan of the tasks stands, and whether it holds the queue.
 func (s *Server) planView(u agent.Usage, read time.Time) *planView {
 	now, v := s.clock(), s.usageView(u, read)
@@ -1015,7 +1023,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	// for the plan and why the queue does not start.
 	v.Pending.Newest = []pullLine{}
 	if a.Followed {
-		if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
+		if u, read, err := s.planUsage(); err == nil && u.Status != "" {
 			v.Plan = s.planView(u, read)
 		}
 		return v.short(a.Whole), nil
@@ -1083,7 +1091,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 			v.Held = append(v.Held, heldLine{Repo: h.Repo, Holder: s.holderView(ctx, h)})
 		}
 	}
-	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
+	if u, read, err := s.planUsage(); err == nil && u.Status != "" {
 		v.Plan = s.planView(u, read)
 	}
 	apart := false
@@ -3068,7 +3076,7 @@ func (s *Server) happened(ctx context.Context, since time.Time, repoRef string, 
 			v.Releases = append(v.Releases, s.releaseView(r))
 		}
 	}
-	if u, read, err := s.Store.Usage(); err == nil && u.Status != "" {
+	if u, read, err := s.planUsage(); err == nil && u.Status != "" {
 		v.Plan = s.planView(u, read)
 	}
 	return v, nil

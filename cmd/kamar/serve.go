@@ -274,6 +274,7 @@ func newServeCmd() *cobra.Command {
 			w.Usage, w.Blocked = apps.TasksUsage, func() string { return apps.PlanUnread("") }
 			// What makes tasks goes by the account of the computer new ones run on.
 			planUsage := func() (agent.Usage, time.Time, error) { return apps.PlanUsage(cfg.Get().Machine) }
+			apps.Tools.Usage = planUsage
 			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
 			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
