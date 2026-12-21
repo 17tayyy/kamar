@@ -236,4 +236,23 @@ func TestARunOutsideKamarServeGoesWithTheAccountPaidByUseOfKamarYAML(t *testing.
 	if !slices.Contains(proc.ClaudeEnv(), "ANTHROPIC_API_KEY=sk-test-1") {
 		t.Error("the run has no API key")
 	}
+
+	// The key of another account, which kamar serve may run with here, stays.
+	if code, body := k.do("POST", "/api/machines/accounts/paid",
+		`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"p","secrets":{"GOOGLE_CREDENTIALS_JSON":"{\"type\":\"service_account\"}"}}`); code != http.StatusOK {
+		t.Fatalf("adding Vertex: %d %s", code, body)
+	}
+	key := filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json")
+	if err := k.s.RunPaid(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Errorf("the run took the key of another account: %v", err)
+	}
+	if code, body := k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-vertex","delete":true}`); code != http.StatusOK {
+		t.Fatalf("removing Vertex: %d %s", code, body)
+	}
+	if _, err := os.Stat(key); err == nil {
+		t.Error("the key of the account removed stayed on kamar's server")
+	}
 }
