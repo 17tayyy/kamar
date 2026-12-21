@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -215,20 +216,29 @@ func (s *Server) keepPaid(p account.Paid) error {
 	if err := s.subscribedIn(p.Folder); err != nil {
 		return err
 	}
-	given := map[string]string{}
+	given, off := map[string]string{}, []string{}
 	for name, value := range p.Secrets {
 		if !slices.Contains(account.SecretNames(p.Kind), name) {
 			return fmt.Errorf("an account of kind %s has no secret %q", p.Kind, name)
 		}
 		if value = strings.TrimSpace(value); value != "" {
 			given[name] = value
+		} else {
+			off = append(off, name)
 		}
 	}
+	if p.Profile != "" && len(given) > 0 {
+		return errors.New("give the account a key or an AWS profile, not both")
+	}
 	had := s.paidNamed(p.Folder)
-	// Without new secrets, one already kept goes on with its own.
+	// Without new secrets, one already kept goes on with its own, but for those given empty, which it leaves, and for all
+	// once it signs in with a profile.
 	p.Secrets = given
-	if had != nil && had.Kind == p.Kind && len(given) == 0 {
-		p.Secrets = had.Secrets
+	if had != nil && had.Kind == p.Kind && len(given) == 0 && p.Profile == "" {
+		p.Secrets = maps.Clone(had.Secrets)
+		for _, name := range off {
+			delete(p.Secrets, name)
+		}
 	}
 	if lacks := p.Missing(); lacks != "" {
 		return fmt.Errorf("the account needs %s", lacks)

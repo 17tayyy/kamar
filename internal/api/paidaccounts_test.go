@@ -256,3 +256,49 @@ func TestARunOutsideKamarServeGoesWithTheAccountPaidByUseOfKamarYAML(t *testing.
 		t.Error("the key of the account removed stayed on kamar's server")
 	}
 }
+
+// TestAnAccountSavedAgainLeavesTheKeyItNoLongerSignsInWith saves an account again in its folder: with nothing said of its
+// key it keeps it, and with a profile, or with the key given empty, kamar forgets it.
+func TestAnAccountSavedAgainLeavesTheKeyItNoLongerSignsInWith(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	save := func(body string, want int) {
+		t.Helper()
+		if code, got := k.do("POST", "/api/machines/accounts/paid", body); code != want {
+			t.Fatalf("saving %s: %d %s", body, code, got)
+		}
+	}
+	kept := func(folder string) int {
+		t.Helper()
+		env, err := k.s.Vault.Env(paidScope(folder))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(env)
+	}
+	save(`{"folder":"~/.claude-bedrock","kind":"bedrock","region":"us-east-1","secrets":{"AWS_BEARER_TOKEN_BEDROCK":"bedrock-key"}}`, http.StatusOK)
+	save(`{"folder":"~/.claude-bedrock","kind":"bedrock","region":"eu-west-1"}`, http.StatusOK)
+	if kept("~/.claude-bedrock") != 1 {
+		t.Error("another region took the key away")
+	}
+	save(`{"folder":"~/.claude-bedrock","kind":"bedrock","region":"eu-west-1","profile":"claude","secrets":{"AWS_BEARER_TOKEN_BEDROCK":"other-key"}}`, http.StatusBadRequest)
+	save(`{"folder":"~/.claude-bedrock","kind":"bedrock","region":"eu-west-1","profile":"claude"}`, http.StatusOK)
+	if p := k.s.paidNamed("~/.claude-bedrock"); kept("~/.claude-bedrock") != 0 || p == nil || p.Profile != "claude" || len(p.Secrets) != 0 {
+		t.Error("with a profile the account keeps the key it had")
+	}
+
+	save(`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"p","secrets":{"GOOGLE_CREDENTIALS_JSON":"{\"type\":\"service_account\"}"}}`, http.StatusOK)
+	save(`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"q"}`, http.StatusOK)
+	if kept("~/.claude-vertex") != 1 {
+		t.Error("another project took the key away")
+	}
+	save(`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"q","secrets":{"GOOGLE_CREDENTIALS_JSON":""}}`, http.StatusOK)
+	if p := k.s.paidNamed("~/.claude-vertex"); kept("~/.claude-vertex") != 0 || p == nil || len(p.Secrets) != 0 {
+		t.Error("with its key given empty the account keeps the one it had")
+	}
+	save(`{"folder":"~/.claude-api","kind":"api_key","secrets":{"ANTHROPIC_API_KEY":""}}`, http.StatusBadRequest)
+	if kept("~/.claude-api") != 1 {
+		t.Error("an API key given empty was taken away")
+	}
+}

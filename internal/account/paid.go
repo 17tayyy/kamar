@@ -131,13 +131,13 @@ func (p Paid) env(dir string) []string {
 		add("AWS_REGION", p.Region)
 		// One way to sign in alone, so that none left from before goes over the one the user gave.
 		switch {
+		case p.Profile != "":
+			add("AWS_PROFILE", p.Profile)
 		case p.Secrets[BedrockKey] != "":
 			add(BedrockKey, p.Secrets[BedrockKey])
 		case p.Secrets[AWSKeyID] != "":
 			add(AWSKeyID, p.Secrets[AWSKeyID])
 			add(AWSSecretKey, p.Secrets[AWSSecretKey])
-		default:
-			add("AWS_PROFILE", p.Profile)
 		}
 	case Vertex:
 		add("CLAUDE_CODE_USE_VERTEX", "1")
