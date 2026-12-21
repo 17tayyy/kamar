@@ -25,8 +25,8 @@ export const unconfirmed = (f: Finding) => t("findings.unconfirmed", { was: t(("
 
 const where = (f: Finding) => f.file + (f.line ? ":" + f.line : "");
 
-// Findings are what a task's reviewer found. On the last round it judged the user marks each to fix or as not real, and sends
-// them to the agent, which goes on with them: it fixes the ones marked and leaves the others.
+// Findings are what a task's reviewer found. On the last round it judged the user marks each to fix or as not real, and
+// sends them to the agent, which goes on with them: it fixes the ones marked and leaves the others.
 export function Findings({ findings, task, round, actionable, running }: { findings: Finding[]; task: string; round: number; actionable: boolean; running: boolean }) {
   const key = `kamar:findings:${task}:${round}`;
   const [marks, setMarks] = useState<Record<number, Mark>>(() => readMarks(key));

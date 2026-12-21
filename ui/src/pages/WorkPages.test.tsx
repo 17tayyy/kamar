@@ -144,6 +144,28 @@ test("a task's page shows its texts whole, and the round under way as under way"
   history.replaceState(null, "", "/");
 });
 
+test("the findings of the review that stands take marks when the round after it changed nothing", async () => {
+  const review = (problem: string) => ({ approved: false, findings: [{ severity: "major", file: "a.go", line: 3, problem }] });
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? {
+          ...task("t1", "needs_human", { ended: "2026-01-01T11:00:00Z", can_go_on: true, judged_round: 2 }),
+          asked: "Task t1",
+          rounds: [
+            { number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: review("It loses a line.") },
+            { number: 2, turns: 9, ended: "2026-01-01T10:04:00Z", review: review("It reads twice.") },
+            { number: 3, turns: 2, ended: "2026-01-01T10:06:00Z" },
+          ],
+        }
+      : work(path);
+  history.replaceState(null, "", "/tasks/t1?tab=reviewer");
+  await show(<pages.TaskPage id="t1" />);
+  const marks = [...document.querySelectorAll("button")].filter((b) => b.textContent!.trim() === "Not real");
+  expect(marks).toHaveLength(1);
+  expect(marks[0].closest("section")!.textContent).toContain("It reads twice.");
+  history.replaceState(null, "", "/");
+});
+
 test("a tab of a task's page opens as it is pressed, with nothing new from kamar", async () => {
   answers = (path) =>
     path === "/tasks/t1"
