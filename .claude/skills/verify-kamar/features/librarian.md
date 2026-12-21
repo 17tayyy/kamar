@@ -84,7 +84,7 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   true}` the brain was never checked: "Run now" checks it first, as it does whenever the last check is over an hour
   old, so that what it writes never hides a note to review.
 - Run it: `$V browse librarian-run 'goto=/settings/brain?view=health' 'wait=role=button[name="Run now"]' sleep=400 shot=before 'click=role=button[name="Run now"]'
-  'expect=main >> section:has(h2:has-text("Librarian"))::The librarian kept::30' sleep=400 shot=after`. The section lists the run,
+  'expect=section[aria-label="Librarian"]::The librarian kept::30' sleep=400 shot=after`. The section lists the run,
   `demo: keys for …, 1 description rewritten, 1 archived unused, a map of 1 subject`; the counts of keys follow the seed.
   What it proposes is only in the run's `ops` and in the proposal.
 - What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
@@ -104,7 +104,7 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   same approval) and a rewrite of `greeting-rollout.md` and `greetings-on-production.md` as `kind: decision`. Approve it
   with `$V api POST /proposals/<id>/decide '{"keep":[1,2,3,4,5,6]}'`, a number for each of its items: then
   `projects/demo/archive/greet-says-hello.md` exists and the notes it rewrote read as the proposal said.
-- Undo: `$V browse librarian-undo 'goto=/settings/brain?view=health' 'click=main >> section:has(h2:has-text("Librarian")) >> role=button[name="Undo"]' 'expect=main >> section:has(h2:has-text("Librarian"))::you undid what it wrote' sleep=400 shot=undone`;
+- Undo: `$V browse librarian-undo 'goto=/settings/brain?view=health' 'click=section[aria-label="Librarian"] >> role=button[name="Undo"]' 'expect=section[aria-label="Librarian"]::you undid what it wrote' sleep=400 shot=undone`;
   then `old-test-runner.md` is back on the shelf, the notes have no keys and
   `MEMORY.md` no map, as `$V api GET` shows. Undoing after approving the proposal fails: a later change rewrote one of the
   notes; undo before approving, or from a fresh launch. Undoing also writes the shelf's index again from its notes, so

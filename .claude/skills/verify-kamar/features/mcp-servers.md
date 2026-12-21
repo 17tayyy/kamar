@@ -27,7 +27,7 @@ Preconditions:
   `Authorization: Bearer <token>`, with the token in `$RUN/mcp/token`. It logs each request in the evidence as
   `mcp-server.log`, with whether the header was right and a hash of it, never its value. Its port is in its output.
 
-- **Add the server.** With `MCP='section:has(h2:text-is("MCP servers"))'`: `$V browse settings-mcp goto=/settings/repos/demo/agents
+- **Add the server.** With `MCP='section[aria-label="MCP servers"]'`: `$V browse settings-mcp goto=/settings/repos/demo/agents
   "click=$MCP >> role=button[name=\"Add\"]" "fill=$MCP >> input[aria-label=\"Name\"]::tracker"
   "fill=$MCP >> input[aria-label=\"Address\"]::http://127.0.0.1:<port>/mcp" "fill=$MCP >> textarea::Authorization: Bearer \${TRACKER_TOKEN}"
   click=h1 'wait=text="Saved"' "expect=$MCP::has no secret TRACKER_TOKEN" sleep=400 shot=saved`; the server's
