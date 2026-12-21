@@ -533,7 +533,8 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 // reviewer approves with minor findings, the agent has a round outside the limit to fix them or say why not, which
 // the reviewer reads too: what it still finds goes back again, up to MinorRounds in a run, unless the round at them
 // changed nothing. When the agent asks the user something, the task stops there and waits for the answer, which
-// goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
+// goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error; one
+// its computer cut that goes on with ComputerBack goes on with the rounds that run had left.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
 	r, err := f.runTask(ctx, t)
@@ -838,7 +839,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// A report changes no line for a work map to point at.
 		todo = nil
 	}
-	limit := f.rounds()
+	// spent is how many rounds of its limit the run its computer cut had spent, when kamar has the task go on with it:
+	// this one goes on with what is left, and with one at least, to finish the round that was cut.
+	limit, spent := f.rounds(), 0
+	if strings.HasPrefix(t.Reply, ComputerBack) {
+		spent = r.spent(t.Reply)
+		limit = max(limit-spent, 1)
+	}
 	if finishing {
 		limit = 0
 	}
@@ -1136,8 +1143,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", n, strings.Join(failedGates(round.Gates), ", "))
-				r.Decision = GatesStop(n, failedGates(round.Gates), feedback)
+				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", spent+n, strings.Join(failedGates(round.Gates), ", "))
+				r.Decision = GatesStop(spent+n, failedGates(round.Gates), feedback)
 			}
 			continue
 		}
@@ -1175,9 +1182,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)+lacking(round.Unproven)
+				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", spent+n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
-					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n) + lacking(round.Undone)
+					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", spent+n) + lacking(round.Undone)
 				}
 			}
 			continue
@@ -1228,11 +1235,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			n--
 			continue
 		case !review.Approved() && n == limit:
-			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
+			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", spent+n)
 			if f, ok := firstBlocker(review.Findings); ok {
 				r.Why += ": " + f
 			}
-			r.Decision = ReviewerStop(n, reviewFeedback(review))
+			r.Decision = ReviewerStop(spent+n, reviewFeedback(review))
 		case !review.Approved() && t.ReportOnly:
 			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head
 			continue
@@ -1886,6 +1893,28 @@ func (f Factory) rounds() int {
 		}
 	}
 	return config.DefaultRounds
+}
+
+// spent is how many rounds of its limit the run its computer cut had spent, as the task goes on with reply, which
+// starts with ComputerBack: the whole ones since what started that run, neither those cut nor those at the minor
+// findings. What started it is the last thing its agent was told besides that its computer was back, or the task.
+func (r Report) spent(reply string) int {
+	n := 0
+	for i := len(r.Rounds) - 1; i >= 0 && onlyBack(reply); i-- {
+		if rd := r.Rounds[i]; !rd.Cut && !rd.Minors {
+			n++
+		}
+		if told := r.Rounds[i].Told; told != "" {
+			reply = told
+		}
+	}
+	return n
+}
+
+// onlyBack says what a task was told is only that its computer is back, without anything it was told before and had
+// not heard, which started a run of its own.
+func onlyBack(told string) bool {
+	return strings.HasPrefix(told, ComputerBack) && !strings.Contains(told, unfinishedBefore)
 }
 
 func firstLine(s string) string {
