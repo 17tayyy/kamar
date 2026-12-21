@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
@@ -60,6 +61,7 @@ func newRunCmd() *cobra.Command {
 			if err := accounts.RunPaid(); err != nil {
 				return err
 			}
+			account.CountSpent(k.data, func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), "kamar: "+line) })
 			e := k.exec(f)
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

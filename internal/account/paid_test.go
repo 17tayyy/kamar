@@ -2,10 +2,13 @@ package account_test
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -331,6 +334,43 @@ func TestTheKeeperTellsWhatAnAccountPaidByUseSpends(t *testing.T) {
 	}
 	if asked, _ := os.ReadFile(filepath.Join(home, ".claude-tasks", "asked")); strings.Count(string(asked), "\n") != 1 {
 		t.Errorf("the subscription's plan was read %d times", strings.Count(string(asked), "\n"))
+	}
+}
+
+// TestEveryKamarHereCountsInOneFile has several kamars of one computer, as kamar run beside kamar serve, count at once.
+func TestEveryKamarHereCountsInOneFile(t *testing.T) {
+	const each = 40
+	if data := os.Getenv("KAMAR_TEST_SPENDS"); data != "" {
+		if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-api", Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-test"}}}); err != nil {
+			t.Fatal(err)
+		}
+		account.CountSpent(data, func(line string) { t.Error(line) })
+		for i := range each {
+			agent.OnSpent("~/.claude-api", fmt.Sprintf("s-%d-%d", os.Getpid(), i), 1)
+		}
+		return
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Cleanup(func() { account.UsePaid(nil) })
+	data := filepath.Join(home, "data")
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestEveryKamarHereCountsInOneFile$")
+			cmd.Env = append(os.Environ(), "KAMAR_TEST_SPENDS="+data)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("%v\n%s", err, out)
+			}
+		})
+	}
+	all.Wait()
+	raw, err := os.ReadFile(filepath.Join(data, "claude-spent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), `"s-`); n != 4*each {
+		t.Errorf("%d of %d sessions were counted", n, 4*each)
 	}
 }
 

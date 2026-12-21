@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/filelock"
 )
 
 // Spent is what kamar's runs cost on an account paid by use here, in dollars, as Claude Code estimates it: in Month,
@@ -25,7 +26,8 @@ const spentFile = "claude-spent.json"
 // sessionLife is how long a session is remembered after its last run: one that goes on later counts whole again.
 const sessionLife = 90 * 24 * time.Hour
 
-// ledger keeps what the runs of this computer cost, by the folder of their account.
+// ledger keeps what the runs of this computer cost, by the folder of their account: those of every kamar here, as kamar
+// run may go beside kamar serve.
 type ledger struct {
 	path string
 	now  func() time.Time
@@ -70,6 +72,11 @@ func (l *ledger) read() (spentKept, error) {
 func (l *ledger) add(folder, session string, usd float64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	unlock, err := filelock.Lock(l.path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	k, err := l.read()
 	if err != nil {
 		return err
@@ -96,9 +103,6 @@ func (l *ledger) add(folder, session string, usd float64) error {
 	k.Accounts[folder] = a
 	raw, err := json.Marshal(k)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return err
 	}
 	if err := os.WriteFile(l.path+".new", raw, 0o600); err != nil {

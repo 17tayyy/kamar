@@ -1,6 +1,7 @@
 //go:build unix
 
-package github
+// Package filelock keeps two kamars on one computer, such as the server and a command, from writing a file at once.
+package filelock
 
 import (
 	"os"
@@ -8,7 +9,8 @@ import (
 	"syscall"
 )
 
-func lock(path string) (func(), error) {
+// Lock waits for the lock of the file at path, which it makes, and gives what lets it go.
+func Lock(path string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}

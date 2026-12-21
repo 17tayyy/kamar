@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -119,6 +121,41 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 	}
 	if _, err := execute(t, "run", "--repo", src); err == nil {
 		t.Error("a run without a task was accepted")
+	}
+}
+
+// TestRunCountsWhatItSpendsOnAnAccountPaidByUse has kamar run count its cost where kamar serve does.
+func TestRunCountsWhatItSpendsOnAnAccountPaidByUse(t *testing.T) {
+	src, home, data := source(t), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Cleanup(func() { account.UsePaid(nil); agent.OnSpent = nil })
+	write := func(path, text string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(home, ".config", "kamar", "kamar.yaml"),
+		"claude_config: ~/.claude-bedrock\nclaude_accounts:\n  - folder: ~/.claude-bedrock\n    kind: bedrock\n    region: us-east-1\n    profile: claude\n", 0o600)
+	bin := filepath.Join(home, "claude")
+	write(bin, `#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
+test "$AWS_PROFILE" = claude || exit 1
+echo hello > done.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done.txt.","session_id":"s-1","num_turns":2,"total_cost_usd":0.12}'
+`, 0o755)
+	if out, err := execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--no-review"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	raw, err := os.ReadFile(filepath.Join(data, "claude-spent.json"))
+	if err != nil || !strings.Contains(string(raw), "~/.claude-bedrock") || !strings.Contains(string(raw), "0.12") {
+		t.Errorf("counted %s, %v", raw, err)
 	}
 }
 

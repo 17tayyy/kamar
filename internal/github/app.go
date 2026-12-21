@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/filelock"
 )
 
 // kamar reaches GitHub through an app of the user's own: it registers it for them in one step, from a manifest, they
@@ -303,7 +304,7 @@ func lockFile() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	return lock(path)
+	return filelock.Lock(path)
 }
 
 // Installation is an account the app is installed on, as the user sees it.
