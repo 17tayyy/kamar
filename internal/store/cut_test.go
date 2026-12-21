@@ -319,6 +319,37 @@ func TestARunThatWentOnWhileItsComputerWasQuietRunsOn(t *testing.T) {
 	}
 }
 
+// A guard that adds another error to its task, queued to start anew, has it start so, with the whole text: the run that
+// went on while its computer was quiet does not know of that error, and is told to stop.
+func TestATaskAGuardAddsToWhileItsComputerIsQuietStartsAnew(t *testing.T) {
+	for how, add := range map[string]func(s *Store, id string) (bool, error){
+		"rewritten": func(s *Store, id string) (bool, error) { return s.SetGuardTaskText(id, "Fix A", "Fix A and B") },
+		"added to":  func(s *Store, id string) (bool, error) { return s.AddToGuardTask(id, " and B") },
+	} {
+		t.Run(how, func(t *testing.T) {
+			s, _ := open(t)
+			d := computers(t, s, "laptop")
+			task, _ := s.Add(Task{Source: "/src/demo", Text: "Fix A", Machine: "laptop", Guard: "errors"})
+			claims(t, s, "laptop", d["laptop"])
+			if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+				t.Fatalf("Lapse = %d, %v", n, err)
+			}
+			if ok, err := add(s, task.ID); !ok || err != nil {
+				t.Fatalf("adding to the queued task: %v, %v", ok, err)
+			}
+			stop, err := s.Renew(d["laptop"], []string{task.ID})
+			must(t, err)
+			if got, _ := s.Get(task.ID); len(stop) != 1 || got.State != Queued {
+				t.Fatalf("the run that does not know of B goes on: told to stop %v, the task is %s", stop, got.State)
+			}
+			claims(t, s, "laptop", d["laptop"])
+			if got, _ := s.Get(task.ID); got.State != Running || got.Text != "Fix A and B" {
+				t.Errorf("it starts anew %s, asked %q", got.State, got.Text)
+			}
+		})
+	}
+}
+
 // A task that starts anew after a cut and gets its agent started goes on in its session when it is cut again.
 func TestATaskThatStartedAnewGoesOnInItsSessionOnceItHasOne(t *testing.T) {
 	s, _ := open(t)
