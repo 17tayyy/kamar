@@ -318,7 +318,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 			if lacks := p.Missing(); lacks != "" {
 				return fmt.Errorf("the Claude account in %s has not %s: give it in Settings", folder, lacks)
 			}
-			if machine != "" && !s.deviceTakes(m.Device, takesPaid) {
+			if machine != "" && !s.deviceTakes(m.Device, takesPaid) && !a.Accounts.TakesPaid {
 				return fmt.Errorf("%s has to update kamar first", machine)
 			}
 			return nil

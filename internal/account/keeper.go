@@ -328,7 +328,7 @@ type reading struct {
 func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) Report {
 	st := &State{Folder: folder}
 	tasks := tasksDir()
-	r := Report{State: st, Accounts: &Accounts{Tasks: Fold(tasks), Spent: spentHere(k.Data, time.Now())}}
+	r := Report{State: st, Accounts: &Accounts{Tasks: Fold(tasks), Spent: spentHere(k.Data, time.Now()), TakesPaid: true}}
 	k.mu.Lock()
 	r.Accounts.Problem = k.problem
 	k.mu.Unlock()

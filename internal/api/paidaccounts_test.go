@@ -147,6 +147,29 @@ func TestAnAPIKeyTheUserChoosesReachesOnlyItsComputerAndIsNeverShown(t *testing.
 	}
 }
 
+// TestKamarMCPChoosesAnAPIKeyForAComputer has another process of kamar's server, which no computer calls, choose the key:
+// it knows by what the computer told whether it can run with one.
+func TestKamarMCPChoosesAnAPIKeyForAComputer(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	desk := k.worker("workstation", 1)
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
+	apart := &Server{Store: k.s.Store, Config: k.s.Config, Vault: k.s.Vault}
+	key := "~/.claude-api"
+	if _, err := apart.ChooseAccounts("workstation", &key, nil); err == nil || !strings.Contains(err.Error(), "update kamar") {
+		t.Errorf("a computer whose kamar takes no key: %v", err)
+	}
+	data, _ := json.Marshal(account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", TakesPaid: true}})
+	desk.do("POST", "/api/worker/account", string(data))
+	if _, err := apart.ChooseAccounts("workstation", &key, nil); err != nil {
+		t.Errorf("choosing the key: %v", err)
+	}
+	if tasks, paid, _ := desk.pollPaid(""); tasks != key || len(paid) != 1 {
+		t.Errorf("the workstation got %q and %d keys", tasks, len(paid))
+	}
+}
+
 func TestAnAccountPaidByUseIsRefusedWhenItCannotWork(t *testing.T) {
 	k := setup(t)
 	k.pair()

@@ -32,12 +32,13 @@ const MostRoom = "auto"
 
 // Accounts are the Claude accounts of a computer: Tasks is the folder its tasks run with now, and Problem why they do
 // not run with the one kamar's Settings name, when they do not. Spent is what kamar's runs cost there on each account, by
-// its folder, also on those the computer runs nothing with now.
+// its folder, also on those the computer runs nothing with now, and TakesPaid that its kamar can run with one paid by use.
 type Accounts struct {
-	Tasks   string           `json:"tasks"`
-	Known   []Known          `json:"known"`
-	Problem string           `json:"problem,omitempty"`
-	Spent   map[string]Spent `json:"spent,omitempty"`
+	Tasks     string           `json:"tasks"`
+	Known     []Known          `json:"known"`
+	Problem   string           `json:"problem,omitempty"`
+	Spent     map[string]Spent `json:"spent,omitempty"`
+	TakesPaid bool             `json:"takes_paid,omitempty"`
 }
 
 // Fold is how the user writes dir: from ~ when it is in the home folder.
