@@ -218,7 +218,8 @@ notify:
 - On a public repository, where anyone can read its pull requests, kamar writes nothing
   internal there: a task's branch is `change/<token>`, with a Linear issue in front if it has
   one, and names neither the task nor kamar; its pull request has a neutral description in
-  English its agent writes, and its checks, but not the task's text nor a link to kamar; its
+  English its agent writes, its checks and the other work on the same files, its pull requests
+  by number and its tasks unnamed, but not the task's text nor a link to kamar; its
   commits carry no `Task:`; the pull request that undoes a merge says only what it undoes and
   why; and a draft comment on a pull request's decision carries nothing of the brain. Kamar
   asks GitHub each time, and a repository it cannot tell of counts as public. A private one
@@ -234,6 +235,14 @@ notify:
   task's page and goes to the issue as a comment. An issue that needs a decision of yours,
   contradicts itself or is done already waits for your answer instead, with its questions
   on the issue too. `plan: false` under `linear:` in `kamar.yaml` takes issues as they are.
+- Every hour kamar compares its tasks with their issues, on Linear and GitHub, and `status`
+  lists those that no longer agree: a task still to finish whose issue is closed, and an open
+  issue whose task merged its pull request. It changes neither: you settle them.
+- Starting a task says which other tasks at work and open pull requests touch the files its
+  text names, or that it changed already; `status` says it of the ones running, and its pull
+  request names them.
+- `get_metrics` also counts, 14 and 30 days after a task's pull request merged, the fixes that
+  changed lines it wrote and its reverts, by the titles of the commits that came after it.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks by area of the code and what it
   does beyond what it was asked. When a pull request gets new commits, its next brief says

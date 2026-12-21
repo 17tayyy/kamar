@@ -60,7 +60,7 @@ func TestWhatMendsAMergedPullRequestIsCountedAt14And30Days(t *testing.T) {
 	at := func(days int) []store.AfterMerge {
 		t.Helper()
 		w.watcher.now = func() time.Time { return day(days) }
-		if err := w.watcher.AfterMerge(ctx); err != nil {
+		if _, err := w.watcher.AfterMerge(ctx); err != nil {
 			t.Fatal(err)
 		}
 		all, err := w.store.AfterMerges()
@@ -101,7 +101,7 @@ func TestAFixMergedWithAMergeCommitCountsOnceByItsTitle(t *testing.T) {
 	commitAt(t, w.src, day(2), "Merge pull request #9 from acme/nine\n\nFix the retries", nil)
 
 	w.watcher.now = func() time.Time { return day(14) }
-	if err := w.watcher.AfterMerge(context.Background()); err != nil {
+	if _, err := w.watcher.AfterMerge(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := w.store.AfterMerges()

@@ -117,7 +117,8 @@ var tools = []tool{
 			"request; kamar changes neither on its own), the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
-			"repository was last read from GitHub. What kamar keeps in the user's brain never waits for them while " +
+			"repository was last read from GitHub. A task that runs says in overlaps the other tasks at work and the open pull " +
+			"requests that touch its files. What kamar keeps in the user's brain never waits for them while " +
 			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
@@ -562,7 +563,8 @@ type taskLine struct {
 	ReportOnly bool `json:"report_only,omitempty"`
 	Proposed   int  `json:"proposed_issues,omitempty"`
 	Left       int  `json:"left_files,omitempty"`
-	// Overlaps, while it runs, are the other tasks at work and the open pull requests on the files it touches.
+	// Overlaps, for one that runs, in status and get_task, are the other tasks at work and the open pull requests on the
+	// files it touches.
 	Overlaps []factory.Overlap `json:"overlaps,omitempty"`
 }
 
@@ -675,10 +677,6 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			l.Proposed, l.Left = len(r.Issues), len(r.Unpublished)
 		}
 	}
-	if t.State == store.Running {
-		// What a task's line says stands without them.
-		l.Overlaps, _ = s.overlaps(ctx, t)
-	}
 	if t.State == store.Running && s.Data != "" {
 		var round int
 		if l.Phase, round = phaseOf(s.Data, t.ID); round > 0 {
@@ -776,10 +774,22 @@ func (s *Server) drifted(ctx context.Context, takes func(store.Task) bool) ([]dr
 			continue
 		}
 		l := driftLine{ID: t.ID, State: string(t.State), Repo: s.repoOf(ctx, t.Source), Task: clip(firstLine(t.Text), 120), PR: t.PRURL, Drift: d}
+		// Linear's teams name their own states; GitHub's say no more than closed and open.
+		in := ""
+		if !strings.Contains(d.Issue, "#") {
+			in = ", " + d.State
+		}
 		if d.What == intake.IssueClosed {
-			l.Why = "its issue " + d.Issue + " is closed (" + d.State + ") and the task is still " + strings.ReplaceAll(l.State, "_", " ")
+			still := strings.ReplaceAll(l.State, "_", " ")
+			if t.State == store.Backlog {
+				still = "in the backlog"
+			}
+			if in != "" {
+				in += ","
+			}
+			l.Why = "its issue " + d.Issue + " is closed" + in + " and the task is still " + still
 		} else {
-			l.Why = "its pull request merged and its issue " + d.Issue + " is still open (" + d.State + ")"
+			l.Why = "its pull request merged and its issue " + d.Issue + " is still open" + in
 		}
 		out = append(out, l)
 	}
@@ -1034,13 +1044,21 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	takes := func(t store.Task) bool {
 		return s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) && (!a.Followed || s.takes(ctx, fs, t))
 	}
+	work, err := watch.ReadAtWork(s.Store)
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range tasks {
 		if !takes(t) {
 			continue
 		}
 		switch {
 		case t.State == store.Running:
-			v.Running = append(v.Running, s.taskLine(ctx, t))
+			l := s.taskLine(ctx, t)
+			if l.Overlaps, err = work.Overlaps(l.Repo, t); err != nil {
+				return nil, err
+			}
+			v.Running = append(v.Running, l)
 		case t.State == store.Queued:
 			v.Queued = append(v.Queued, s.taskLine(ctx, t))
 		case t.State == store.Backlog:
@@ -1524,6 +1542,11 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, ReportOnly: t.ReportOnly}
 	for _, g := range t.Gates {
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
+	}
+	if t.State == store.Running {
+		if v.Overlaps, err = s.overlaps(ctx, t); err != nil {
+			return nil, err
+		}
 	}
 	r, ok := report(t)
 	v.CanGoOn = goesOn(t, r, ok, s.prState(t))

@@ -1,9 +1,11 @@
 package watch
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/factory"
@@ -43,7 +45,8 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 		}
 		var live repo.Live
 		for _, c := range changes {
-			live.Files = append(live.Files, repo.Touched{Change: repo.Change{Path: c}})
+			from, to, _ := strings.Cut(c, " -> ")
+			live.Files = append(live.Files, repo.Touched{Change: repo.Change{Path: cmp.Or(to, from), Previous: from}})
 		}
 		data, _ := json.Marshal(live)
 		if err := st.LiveChanges(task.ID, data); err != nil {
@@ -61,7 +64,7 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 		}
 	}
 	changing := add("/api", "Rework the retries\nof cmd/pager.go")
-	running(changing, "internal/retry.go")
+	running(changing, "internal/retry.go -> internal/again.go")
 	naming := add("/api", "Tidy internal/retry.go")
 	running(naming)
 	withPull := add("/api", "Go on with the pager")

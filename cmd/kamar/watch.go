@@ -103,9 +103,12 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 			say(err.Error())
 		}
 		if time.Since(counted) >= mendedEvery {
-			counted = time.Now()
-			if err := w.AfterMerge(ctx); err != nil && ctx.Err() == nil {
+			more, err := w.AfterMerge(ctx)
+			if err != nil && ctx.Err() == nil {
 				say(err.Error())
+			}
+			if !more {
+				counted = time.Now()
 			}
 		}
 		// While an update of kamar holds the server, the briefs and notes wait for the new kamar.

@@ -43,7 +43,7 @@ func (c Clone) After(ctx context.Context, commit, branch string, until time.Time
 		return nil, err
 	}
 	out, err = git(ctx, c.Dir, "-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "--reverse", "-M",
-		"--name-status", "--format=%x01%H%x00%cI%x00%s%x00%b%x00", commit+".."+tip)
+		"--until="+until.Format(time.RFC3339), "--name-status", "--format=%x01%H%x00%cI%x00%s%x00%b%x00", commit+".."+tip)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ var oldSide = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+`)
 // touches says whether commit changed or removed, in the files at paths, a line that one of wrote, which came after
 // before, had written.
 func (c Clone) touches(ctx context.Context, commit, before string, wrote, paths []string) (bool, error) {
-	out, err := git(ctx, c.Dir, append([]string{"-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M",
+	out, err := git(ctx, c.Dir, append([]string{"-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--ignore-submodules", "-M",
 		commit + "^1", commit, "--"}, paths...)...)
 	if err != nil {
 		return false, err

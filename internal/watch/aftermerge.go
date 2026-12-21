@@ -16,14 +16,19 @@ import (
 // AfterDays are the days after the merge of a task's pull request at which kamar counts what mended it since.
 var AfterDays = []int{14, 30}
 
+// mendedAtOnce is the most pull requests AfterMerge counts at once, for the first time not to hold what else kamar does.
+const mendedAtOnce = 20
+
 // AfterMerge counts, for each merged pull request of a task and each of AfterDays that passed since, the fixes that
-// changed lines it wrote and its reverts, once each: what came in until then no longer changes.
-func (w *Watcher) AfterMerge(ctx context.Context) error {
+// changed lines it wrote and its reverts, once each: what came in until then no longer changes. It counts mendedAtOnce at most, and says
+// whether it left more for the next time.
+func (w *Watcher) AfterMerge(ctx context.Context) (more bool, err error) {
 	kept, err := w.Store.AfterMerges()
 	if err != nil {
-		return err
+		return false, err
 	}
 	var errs []error
+	counted := 0
 	for _, r := range w.Config.Get().Repos {
 		gr, client, err := w.GitHub(ctx, r.Source)
 		if err != nil {
@@ -32,7 +37,7 @@ func (w *Watcher) AfterMerge(ctx context.Context) error {
 		name := gr.String()
 		pulls, err := w.Store.Pulls(name, false, 10000)
 		if err != nil {
-			return err
+			return false, err
 		}
 		var due []store.Pull
 		for _, p := range pulls {
@@ -54,6 +59,11 @@ func (w *Watcher) AfterMerge(ctx context.Context) error {
 			if !clone.Has(ctx, p.Pull.MergeCommit) {
 				continue
 			}
+			if counted == mendedAtOnce {
+				more = true
+				break
+			}
+			counted++
 			after, err := w.mended(ctx, clone, p)
 			if err == nil {
 				err = w.Store.SetAfterMerge(p.TaskID, after)
@@ -64,9 +74,9 @@ func (w *Watcher) AfterMerge(ctx context.Context) error {
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("counting what mended the merged pull requests: %w", err)
+		return more, fmt.Errorf("counting what mended the merged pull requests: %w", err)
 	}
-	return nil
+	return more, nil
 }
 
 // passed is how many of AfterDays have passed since a merge.

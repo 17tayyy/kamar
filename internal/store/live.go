@@ -34,3 +34,13 @@ func (s *Store) LiveChangesOf(id string) (json.RawMessage, time.Time, error) {
 	}
 	return json.RawMessage(data), parse(at), nil
 }
+
+// LiveFiles are the paths of the files a task's worktree changed when its run last said, with those they had before.
+func (s *Store) LiveFiles(id string) ([]string, error) {
+	return many(s.db, `WITH files AS (SELECT value FROM live_changes, json_each(CASE WHEN json_valid(data) THEN data ELSE '{}' END, '$.files') WHERE task = ?)
+		SELECT json_extract(value, '$.path') FROM files
+		UNION SELECT json_extract(value, '$.previous') FROM files WHERE COALESCE(json_extract(value, '$.previous'), '') != ''`, func(row scanner) (string, error) {
+		var path string
+		return path, row.Scan(&path)
+	}, id)
+}

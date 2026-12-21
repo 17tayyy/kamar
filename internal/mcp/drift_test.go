@@ -28,7 +28,7 @@ type trackers struct {
 func (f *trackers) drifts(t *testing.T, s *Server) *intake.Drifts {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if f.down {
-			w.WriteHeader(http.StatusBadGateway)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		if n, ok := strings.CutPrefix(r.URL.Path, "/repos/acme/api/issues/"); ok {
@@ -128,7 +128,10 @@ func TestStatusShowsTheTasksThatNoLongerAgreeWithTheirIssue(t *testing.T) {
 	if len(got) != 5 {
 		t.Errorf("drifted = %+v", got)
 	}
-	if l := got[closed]; l.Why != "its issue ENG-1 is closed (In completed) and the task is still backlog" {
+	if l := got[closed]; l.Why != "its issue ENG-1 is closed, In completed, and the task is still in the backlog" {
+		t.Errorf("why = %q", l.Why)
+	}
+	if l := got[openOnGitHub]; l.Why != "its pull request merged and its issue acme/api#2 is still open" {
 		t.Errorf("why = %q", l.Why)
 	}
 	text, _ := call(t, s, "status", `{}`)

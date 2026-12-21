@@ -17,30 +17,61 @@ import (
 // overlapFiles is the most files an overlap names.
 const overlapFiles = 10
 
-// OverlapsOf are the other tasks at work and the open pull requests of a task's repository, called name on GitHub,
-// that touch files it touches too: those it and they changed so far or, for a task that changed none yet, those its
-// text names by their path.
+// AtWork is the work going on: the tasks that run and, read as they are needed, the open pull requests of their
+// repositories and the files each task touches.
+type AtWork struct {
+	store   *store.Store
+	running []store.Task
+	open    map[string][]store.Pull
+	touched map[string][]string
+}
+
+// ReadAtWork reads the tasks that run now.
+func ReadAtWork(s *store.Store) (*AtWork, error) {
+	running, err := s.Running()
+	return &AtWork{store: s, running: running, open: map[string][]store.Pull{}, touched: map[string][]string{}}, err
+}
+
+// OverlapsOf is Overlaps with the work going on now.
 func OverlapsOf(s *store.Store, name string, t store.Task) ([]factory.Overlap, error) {
+	w, err := ReadAtWork(s)
+	if err != nil {
+		return nil, err
+	}
+	return w.Overlaps(name, t)
+}
+
+// Overlaps are the other tasks at work and the open pull requests of a task's repository, called name on GitHub, that
+// touch files it touches too: those it and they changed so far or, for a task that changed none yet, those its text
+// names by their path.
+func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) {
 	if t.ReportOnly {
 		return nil, nil
 	}
-	open, err := s.Pulls(name, true, 1000)
-	if err != nil {
-		return nil, err
-	}
-	running, err := s.Running()
-	if err != nil {
-		return nil, err
+	open, ok := w.open[name]
+	if !ok {
+		var err error
+		if open, err = w.store.OpenPulls(name); err != nil {
+			return nil, err
+		}
+		w.open[name] = open
 	}
 	pullOf := func(t store.Task) int {
 		return slices.IndexFunc(open, func(p store.Pull) bool { return p.TaskID == t.ID || t.PRNumber != 0 && p.Pull.Number == t.PRNumber })
 	}
 	touched := func(t store.Task) ([]string, error) {
-		var files []github.File
-		if i := pullOf(t); i >= 0 {
-			files = open[i].Files
+		if files, ok := w.touched[t.ID]; ok {
+			return files, nil
 		}
-		return touchedBy(s, t, files)
+		var pull []github.File
+		if i := pullOf(t); i >= 0 {
+			pull = open[i].Files
+		}
+		files, err := touchedBy(w.store, t, pull)
+		if err == nil {
+			w.touched[t.ID] = files
+		}
+		return files, err
 	}
 	mine, err := touched(t)
 	if err != nil || len(mine) == 0 {
@@ -61,7 +92,7 @@ func OverlapsOf(s *store.Store, name string, t store.Task) ([]factory.Overlap, e
 		}
 	}
 	working := map[int]bool{}
-	for _, r := range running {
+	for _, r := range w.running {
 		if r.ID == t.ID || r.Source != t.Source || r.ReportOnly {
 			continue
 		}
@@ -103,29 +134,24 @@ func Overlapping(ctx context.Context, s *store.Store, id string) ([]factory.Over
 // changed none.
 func touchedBy(s *store.Store, t store.Task, pull []github.File) ([]string, error) {
 	files := pathsOf(pull)
-	add := func(cs ...repo.Change) {
-		for _, c := range cs {
+	// The report has the diffs too, which are not read.
+	var r struct {
+		Changes []struct{ Path, Previous string }
+	}
+	if json.Unmarshal(t.Report, &r) == nil {
+		for _, c := range r.Changes {
 			files = append(files, c.Path)
 			if c.Previous != "" {
 				files = append(files, c.Previous)
 			}
 		}
 	}
-	var r factory.Report
-	if json.Unmarshal(t.Report, &r) == nil {
-		add(r.Changes...)
-	}
 	if t.State == store.Running {
-		data, _, err := s.LiveChangesOf(t.ID)
+		live, err := s.LiveFiles(t.ID)
 		if err != nil {
 			return nil, err
 		}
-		var live repo.Live
-		if json.Unmarshal(data, &live) == nil {
-			for _, f := range live.Files {
-				add(f.Change)
-			}
-		}
+		files = append(files, live...)
 	}
 	if len(files) == 0 {
 		files = namedFiles(t.Text)
