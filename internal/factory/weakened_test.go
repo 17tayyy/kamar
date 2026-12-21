@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 const goTests = `package app
@@ -179,5 +181,65 @@ func TestWeakenedTestsLeavesARenamedMovedOrChangedTestAlone(t *testing.T) {
 				t.Fatalf("it should find nothing, and found %+v", w)
 			}
 		})
+	}
+}
+
+func TestAPullRequestThatWeakensTestsSaysWhichAndKeepsItsSectionUpToDate(t *testing.T) {
+	r := doneReport()
+	r.Scan = &PatchScan{Weakened: &Weakened{Deleted: []string{"web/sum.test.ts"}, Fewer: []string{"app_test.go: TestAdd (2 → 1)"},
+		Skips: []string{`app_test.go: t.Skip("flaky")`}}}
+	task := Task{ID: "ab12", Text: "Add x"}
+	f := Factory{Language: func() string { return "español" }}
+	body := f.PullRequest(r, task, false).Body
+	for _, want := range []string{"## Tests que debilita\n\n- Ficheros de test que borra:\n  - `web/sum.test.ts`\n",
+		"- Tests con menos aserciones:\n  - `app_test.go: TestAdd (2 → 1)`\n", "- Tests que salta, o que corre solos:\n  - `" + `app_test.go: t.Skip("flaky")` + "`\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the body lacks %q:\n%s", want, body)
+		}
+	}
+	if public := f.PullRequest(r, task, true).Body; !strings.Contains(public, "## Tests it weakens\n\n- Test files it deletes:\n  - `web/sum.test.ts`") {
+		t.Errorf("the public body lacks the section:\n%s", public)
+	}
+	// The section is kamar's: the next round writes it anew, and takes it out once the tests are whole again.
+	r.Scan = nil
+	p := &editingPublisher{body: "Mine.\n" + body}
+	if _, err := f.UpdatePR(context.Background(), r, task, 9, false, p); err != nil {
+		t.Fatal(err)
+	}
+	if b := p.edited.Body; strings.Contains(b, "Tests que debilita") || strings.Contains(b, "TestAdd") || !strings.HasPrefix(b, "Mine.") {
+		t.Errorf("after a round that weakens no test:\n%s", b)
+	}
+	if weakenedSection(nil, english) != "" || weakenedSection(&PatchScan{}, english) != "" {
+		t.Error("a change that weakens no test has the section")
+	}
+}
+
+func TestTheReviewerHearsOfTheTestsTheChangeWeakens(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(dir, "app_test.go"), []byte(goTests), 0o644)
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "kamar/t1")
+	os.WriteFile(filepath.Join(dir, "app_test.go"), []byte(strings.Replace(goTests, "func TestSub(t *testing.T) {\n", "func TestSub(t *testing.T) {\n\tt.Skip(\"flaky\")\n", 1)), 0o644)
+	git("commit", "-qam", "change")
+	w := repo.Worktree{Dir: dir, Base: "main", Branch: "kamar/t1"}
+	prompt := weakenedPrompt(context.Background(), w)
+	for _, want := range []string{"found that it weakens these tests:\n- skip added: app_test.go: t.Skip(\"flaky\")\n", "one it does not ask for is a blocker"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+	git("checkout", "-q", "main")
+	git("checkout", "-q", "-b", "kamar/t2")
+	if p := weakenedPrompt(context.Background(), repo.Worktree{Dir: dir, Base: "main", Branch: "kamar/t2"}); p != "" {
+		t.Errorf("a change that weakens no test: %q", p)
 	}
 }

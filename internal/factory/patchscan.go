@@ -21,6 +21,8 @@ type PatchScan struct {
 	CI           []string `json:",omitempty"`
 	Dependencies []string `json:",omitempty"`
 	URLs         []string `json:",omitempty"`
+	// Weakened is what the change takes away from its tests, which keeps kamar from merging it by itself.
+	Weakened *Weakened `json:",omitempty"`
 }
 
 // Warns says the scan has something for the pull request to say.
@@ -53,8 +55,8 @@ func CheckPatch(ctx context.Context, r *Report) error {
 // ScanBranch keeps in r.Scan what kamar finds in the branch of r's worktree, for its pull request to say: the
 // credentials each of its commits adds, since a push takes every commit to the remote's history, even one a later
 // commit took out, and those its whole diff adds that no commit shows, as one a merge brought in resolving a conflict,
-// since git shows no diff of a merge; and the files of CI, the dependencies and the URLs its whole change adds, from
-// its diff over its base. A report with no worktree folder is left as it is.
+// since git shows no diff of a merge; the files of CI, the dependencies and the URLs its whole change adds, from its
+// diff over its base; and the tests it weakens. A report with no worktree folder is left as it is.
 func ScanBranch(ctx context.Context, r *Report) error {
 	if r.Worktree.Dir == "" {
 		return nil
@@ -69,6 +71,8 @@ func ScanBranch(ctx context.Context, r *Report) error {
 	}
 	scan := ScanPatch(diff)
 	scan.Secrets = mergeSecrets(secretsIn(diff), commitSecrets(commits))
+	// A branch whose tests kamar cannot read is still pushed: its scan only says what it weakens when it can tell.
+	scan.Weakened, _ = WeakenedTests(ctx, r.Worktree.Dir, r.Worktree.Base)
 	r.Scan = &scan
 	return nil
 }

@@ -136,6 +136,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"change must be what the task asks for. Tests may be added or made stricter; one weakened, skipped or deleted, or a " +
 			"check loosened, so that the change passes, is a blocker.\n"
 	}
+	prompt += weakenedPrompt(ctx, w)
 	switch {
 	case round.Minors && approved != "":
 		prompt += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
@@ -197,6 +198,18 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Summary, v.Findings = verdict.Summary, verdict.Findings
 	}
 	return v, nil
+}
+
+// weakenedPrompt is the part of a reviewer's prompt on the tests the change weakens, as kamar finds them in its diff
+// over its base, or nothing when it weakens none.
+func weakenedPrompt(ctx context.Context, w repo.Worktree) string {
+	weak, err := WeakenedTests(ctx, w.Dir, w.Base)
+	if err != nil || !weak.Any() {
+		return ""
+	}
+	return "\nkamar read the change's diff over " + w.Base + " and found that it weakens these tests:\n- " +
+		strings.Join(weak.Lines(), "\n- ") + "\nEach of them the task must ask for: one it does not ask for is a blocker, " +
+		"on its file. kamar never merges this change by itself, whatever you say.\n"
 }
 
 // evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its
