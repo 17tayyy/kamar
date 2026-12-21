@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -61,6 +62,13 @@ func TestAConversationFollowsATaskFromItsCard(t *testing.T) {
 	k.pair()
 	dir := k.chats()
 	c := k.slow(dir)
+	// Each line of its Claude Code names its session: the last one before it waits must be in before the test takes it off.
+	chattest.Eventually(t, "the first fragment", func() bool {
+		k.s.drafts.mu.Lock()
+		defer k.s.drafts.mu.Unlock()
+		d := k.s.drafts.of[c.ID]
+		return d != nil && len(d.Parts) == 1
+	})
 	task, err := k.s.Store.Add(store.Task{Source: "app", Text: "Fix the login"})
 	if err != nil {
 		t.Fatal(err)
