@@ -62,7 +62,7 @@ func Manifest(origin, name string) map[string]any {
 	return map[string]any{
 		"name":                     name,
 		"url":                      origin,
-		"description":              "Lets its owner's kamar read pull requests and issues, push branches and open pull requests, as them.",
+		"description":              "Lets its owner's kamar read pull requests and issues, push branches, and open pull requests and issues, as them.",
 		"hook_attributes":          map[string]any{"url": origin + "/api/github/hook", "active": false},
 		"redirect_url":             origin + "/api/github/created",
 		"callback_urls":            []string{origin + "/api/github/callback"},
@@ -71,8 +71,9 @@ func Manifest(origin, name string) map[string]any {
 		"default_permissions": map[string]string{
 			"contents":      "write",
 			"pull_requests": "write",
-			"issues":        "read",
-			"metadata":      "read",
+			// To create the issues of a report the user approved.
+			"issues":   "write",
+			"metadata": "read",
 			// To follow a pull request's CI and fix it when it fails.
 			"checks":   "read",
 			"statuses": "read",

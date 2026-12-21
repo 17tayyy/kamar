@@ -576,8 +576,9 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		AutoMerge          *string   `json:"automerge"`
 		AutoMergeProtected *[]string `json:"automerge_protected"`
 		AutoMergeLines     *int      `json:"automerge_lines"`
-		// Marking it public changes only when it comes, as from an app older than it.
-		Public *bool `json:"public"`
+		// Marking it public and where its issues come from change only when they come, as from an app older than them.
+		Public *bool   `json:"public"`
+		Issues *string `json:"issues"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -615,6 +616,9 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		// The MCP servers change only when they come, as from an app older than them.
 		if in.MCP != nil {
 			c.Repos[i].MCP = mcpServers(in.MCP)
+		}
+		if in.Issues != nil {
+			c.Repos[i].Issues = trim(*in.Issues)
 		}
 		c.Repos[i].Linear = config.LinearRepo{Team: trim(in.Linear.Team), Project: trim(in.Linear.Project),
 			Started: trim(in.Linear.Started), Review: trim(in.Linear.Review)}

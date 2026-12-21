@@ -12,8 +12,9 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-// IssueDraft is an issue of Linear a report proposes, which kamar creates only once the user approves it: its title,
-// its text in Markdown, the key of its team, empty for the repository's, and the names of its labels.
+// IssueDraft is an issue a report proposes, in Linear or on GitHub, which kamar creates only once the user approves it:
+// its title, its text in Markdown, the key of its team in Linear, empty for where the repository's issues are, and the
+// names of its labels.
 type IssueDraft struct {
 	Title  string   `json:"title"`
 	Body   string   `json:"body,omitempty"`
@@ -21,7 +22,8 @@ type IssueDraft struct {
 	Labels []string `json:"labels,omitempty"`
 }
 
-// issuesMarker is the line after which an agent gives, as a JSON array, the issues of Linear its report proposes.
+// issuesMarker is the line after which an agent gives, as a JSON array, the issues its report proposes, also when they
+// go to GitHub.
 const issuesMarker = "ISSUES FOR LINEAR"
 
 // reportIn has an agent write its report in the user's language.
@@ -44,7 +46,7 @@ How to work:
 
 When you finish, reply with your report, in Markdown, which the user reads on the task's page: what you found, with the evidence for each point, such as the file and line or the command and what it printed, and what you recommend. No introduction and no closing remarks.
 
-When the task asks you to propose issues of Linear, or what you found calls for one, end your reply with a line that says only ` + issuesMarker + `, in these words whatever language you write in, followed by a JSON array of the issues, each of this form: {"title": "...", "body": "...", "team": "...", "labels": ["..."]}. The title says what to do in a line; the body, in Markdown, why and what is done when, with the evidence; team is the key of the Linear team the task names, or empty for the repository's own; labels are the names of labels the task names, or none. They are drafts: kamar creates each only once the user approves it. Leave the line out when you propose none.
+When the task asks you to propose issues, of Linear or of GitHub, or what you found calls for one, end your reply with a line that says only ` + issuesMarker + `, in these words wherever the issues go and whatever language you write in, followed by a JSON array of the issues, each of this form: {"title": "...", "body": "...", "team": "...", "labels": ["..."]}. The title says what to do in a line; the body, in Markdown, why and what is done when, with the evidence; team is the key of the Linear team the task names, or empty for where the repository's own issues are, in Linear or on GitHub; labels are the names of labels the task names, or none. They are drafts: kamar creates each only once the user approves it. Leave the line out when you propose none.
 `))
 
 var reportFixTemplate = template.Must(template.New("report-fix").Parse(`Your report on {{.Branch}} needs another round.
@@ -52,12 +54,12 @@ var reportFixTemplate = template.Must(template.New("report-fix").Parse(`Your rep
 {{.Feedback}}
 Go on with the task, and reply with your report again, whole, as before: it takes the place of the last one. The same rules as before hold: only read, change nothing in the repository, do not commit nor push, and ask the user as before only if you must. If you changed files of the repository, put them back as they were with git, and say so. If you think a point is wrong, leave it and say why in the report.
 
-End it, as before, with the issues of Linear you propose, all of them again, after a line that says only ` + issuesMarker + `, or without that line when you propose none.
+End it, as before, with the issues you propose, all of them again, after a line that says only ` + issuesMarker + `, or without that line when you propose none.
 `))
 
 // reportReminder goes after what the user says to go on with a task that ends with its report.
 const reportReminder = "\nThis task ends with your report, not with a change: change nothing in the repository, and reply with your report again, " +
-	"whole, ending as before with the issues of Linear you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
+	"whole, ending as before with the issues you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
 
 var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
 
@@ -69,7 +71,7 @@ Its report:
 {{.Report}}
 </report>
 {{if .Issues}}
-The issues of Linear it proposes, which kamar creates only once the user approves each:
+The issues it proposes, which kamar creates only once the user approves each:
 {{.Issues}}{{end}}
 {{if .Left}}
 kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names.
@@ -109,7 +111,7 @@ func reportFixPrompt(w repo.Worktree, feedback string) (string, error) {
 	return execute(reportFixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
 }
 
-// issuesOf splits an agent's reply at the line that proposes issues of Linear: what it says besides, and the issues,
+// issuesOf splits an agent's reply at the line that proposes issues: what it says besides, and the issues,
 // none when it proposes none or they are not a JSON array kamar can read.
 func issuesOf(reply string) (string, []IssueDraft) {
 	lines := strings.Split(reply, "\n")

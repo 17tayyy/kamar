@@ -1,4 +1,5 @@
-// Package intake takes the issues handed to kamar in Linear as tasks, and tells each issue how its task went.
+// Package intake takes the issues handed to kamar in Linear and on GitHub as tasks, and tells those of Linear how their
+// tasks went.
 package intake
 
 import (
@@ -39,7 +40,7 @@ type Candidate struct {
 func (l *Linear) Teams() []string {
 	var teams []string
 	for _, r := range l.Config.Get().Repos {
-		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
+		if t := r.LinearTeam(); t != "" && !slices.Contains(teams, t) {
 			teams = append(teams, t)
 		}
 	}
@@ -412,7 +413,7 @@ func (l *Linear) RepoFor(i linear.Issue) *config.Repo { return l.repoFor(i) }
 func (l *Linear) repoFor(i linear.Issue) *config.Repo {
 	repos := l.Config.Get().Repos
 	for k, r := range repos {
-		if strings.EqualFold(r.Linear.Team, i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
+		if strings.EqualFold(r.LinearTeam(), i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
 			return &repos[k]
 		}
 	}

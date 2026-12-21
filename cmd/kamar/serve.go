@@ -190,7 +190,10 @@ func newServeCmd() *cobra.Command {
 				say(fmt.Sprintf("superseded %d proposals whose notes newer ones are about", n))
 			}
 			in := &liveLinear{store: k.store, cfg: cfg, say: say, address: f.Address}
-			w.Intake, w.PollEvery = in, 30*time.Second
+			reach := githubAccess()
+			onGitHub := &liveGitHub{GitHub: intake.GitHub{Access: reach, Store: k.store, Config: cfg, Say: say}}
+			w.Intake, w.PollEvery = intakes{in, onGitHub}, 30*time.Second
+			st.GitHub = reach
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
 				in.Finished(ctx, id)
 				st.Learned(ctx, id)
@@ -342,6 +345,9 @@ func newServeCmd() *cobra.Command {
 				} else {
 					say(fmt.Sprintf("taking open issues labeled %q from Linear teams %v", cfg.Get().Linear.Label, teams))
 				}
+			}
+			if _, names := onGitHub.Repos(ctx); len(names) > 0 && github.Connected() {
+				say(fmt.Sprintf("taking open issues labeled %q from GitHub: %v", cfg.Get().GitHub.Label, names))
 			}
 			watched := make(chan struct{})
 			if watchTime > 0 {

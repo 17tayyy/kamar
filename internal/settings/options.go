@@ -31,6 +31,7 @@ const (
 	PageChat      = "chat"
 	PageBrain     = "brain"
 	PageLinear    = "linear"
+	PageGitHub    = "github"
 	PageErrors    = "errors"
 	PageNotify    = "notifications"
 	PageLanguage  = "language"
@@ -249,6 +250,17 @@ var Options = []Option{
 			Desc: "On, an agent turns each issue into a task ready for an agent, or asks you when the issue is not clear. Off, the task is the issue as it is."},
 		Es: Text{Label: "Preparar cada issue antes de trabajarla",
 			Desc: "Encendido, un agente convierte cada issue en una tarea lista para un agente, o te pregunta si la issue no está clara. Apagado, la tarea es la issue tal cual."}},
+	{Key: "github.label", Page: PageGitHub,
+		En: Text{Label: "Label on GitHub", Desc: "An open issue with this label, in a repository whose issues come from GitHub, becomes a task in the backlog, once."},
+		Es: Text{Label: "Etiqueta en GitHub", Desc: "Una issue abierta con esta etiqueta, en un repositorio cuyas issues salen de GitHub, se convierte en una tarea del backlog, una sola vez."}},
+	{Key: "github.every", Page: PageGitHub,
+		En: Text{Label: "Look for issues on GitHub every", Desc: "How often kamar asks GitHub for new labeled issues, 30s at least. Less brings them sooner and asks GitHub more.", Default: "2m"},
+		Es: Text{Label: "Buscar issues en GitHub cada", Desc: "Cada cuánto pregunta kamar a GitHub por issues nuevas con la etiqueta, 30s como poco. Menos las trae antes y pregunta más a GitHub.", Default: "2m"}},
+	{Key: "github.plan", Page: PageGitHub,
+		En: Text{Label: "Plan each issue of GitHub before working on it",
+			Desc: "On, an agent turns each labeled issue into a task ready for an agent, or asks you when the issue is not clear. Off, the task is the issue as it is."},
+		Es: Text{Label: "Preparar cada issue de GitHub antes de trabajarla",
+			Desc: "Encendido, un agente convierte cada issue con la etiqueta en una tarea lista para un agente, o te pregunta si la issue no está clara. Apagado, la tarea es la issue tal cual."}},
 	{Key: "error_trackers", Page: PageErrors,
 		En: Text{Label: "Error trackers",
 			Desc: "Where the guards of new errors read them: an issues API compatible with Sentry, its address, the secret with its token and what to read.", Default: "None"},

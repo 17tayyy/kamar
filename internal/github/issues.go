@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -56,8 +58,17 @@ func (a apiIssue) issue() Issue {
 // Issues returns a repository's open issues, the most recently updated first, without its pull requests, which
 // GitHub lists as issues too.
 func (c Client) Issues(ctx context.Context, r Repo, limit int) ([]Issue, error) {
+	return c.issues(ctx, r, fmt.Sprintf("sort=updated&per_page=%d", min(limit, 100)))
+}
+
+// Labeled returns a repository's open issues that carry the label, the newest hundred, without its pull requests.
+func (c Client) Labeled(ctx context.Context, r Repo, label string) ([]Issue, error) {
+	return c.issues(ctx, r, "sort=created&per_page=100&labels="+url.QueryEscape(label))
+}
+
+func (c Client) issues(ctx context.Context, r Repo, query string) ([]Issue, error) {
 	var page []apiIssue
-	status, body, err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/issues?state=open&sort=updated&per_page=%d", r.Owner, r.Name, min(limit, 100)), nil, &page)
+	status, body, err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/issues?state=open&%s", r.Owner, r.Name, query), nil, &page)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +98,47 @@ func (c Client) Issue(ctx context.Context, r Repo, number int) (Issue, error) {
 		return Issue{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))
 	}
 	return a.issue(), nil
+}
+
+// CreateIssue opens an issue in a repository, with those of the labels the repository has, and returns it with the names
+// of the labels it goes without.
+func (c Client) CreateIssue(ctx context.Context, r Repo, title, text string, labels []string) (Issue, []string, error) {
+	// GitHub makes the labels a repository lacks, so kamar asks for each first.
+	known := []string{}
+	for _, l := range labels {
+		status, body, err := c.call(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/labels/%s", r, url.PathEscape(l)), nil, nil)
+		switch {
+		case err != nil:
+			return Issue{}, nil, err
+		case status == http.StatusOK:
+			known = append(known, l)
+		case status != http.StatusNotFound:
+			return Issue{}, nil, fmt.Errorf("github: looking for the label %s of %s: %d %s", l, r, status, strings.TrimSpace(body))
+		}
+	}
+	var a apiIssue
+	status, body, err := c.callOnce(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues", r), map[string]any{"title": title, "body": text, "labels": known}, &a)
+	if err != nil {
+		return Issue{}, nil, err
+	}
+	switch status {
+	case http.StatusCreated:
+	case http.StatusForbidden, http.StatusNotFound:
+		return Issue{}, nil, fmt.Errorf("github: the token may not create issues in %s: give it Issues, read and write, under its Repository permissions", r)
+	case http.StatusGone:
+		return Issue{}, nil, fmt.Errorf("github: %s has its issues turned off", r)
+	default:
+		return Issue{}, nil, fmt.Errorf("github: creating an issue in %s: %d %s", r, status, strings.TrimSpace(body))
+	}
+	i := a.issue()
+	// GitHub drops the labels of an issue made by someone who may not set them, and says nothing.
+	var missing []string
+	for _, l := range labels {
+		if !slices.ContainsFunc(i.Labels, func(has string) bool { return strings.EqualFold(has, l) }) {
+			missing = append(missing, l)
+		}
+	}
+	return i, missing, nil
 }
 
 // Comment is what someone said on an issue, and when.

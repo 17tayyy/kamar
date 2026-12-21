@@ -50,8 +50,11 @@ func written(c Config, old []byte) Config {
 	c = c.clone()
 	var raw Config
 	_ = yaml.Unmarshal(old, &raw)
-	if c.Linear.Label == "kamar" && raw.Linear.Label != "kamar" {
+	if c.Linear.Label == DefaultLabel && raw.Linear.Label != DefaultLabel {
 		c.Linear.Label = ""
+	}
+	if c.GitHub.Label == DefaultLabel && raw.GitHub.Label != DefaultLabel {
+		c.GitHub.Label = ""
 	}
 	home, _ := os.UserHomeDir()
 	for i, r := range c.Repos {
@@ -119,7 +122,7 @@ func edited(c Config, old []byte) ([]byte, bool) {
 
 // reads says whether data is a kamar.yaml that says c.
 func reads(data []byte, c Config) bool {
-	got := Config{Linear: Linear{Label: "kamar"}}
+	got := Config{Linear: Linear{Label: DefaultLabel}, GitHub: Linear{Label: DefaultLabel}}
 	if err := yaml.Unmarshal(data, &got); err != nil {
 		return false
 	}

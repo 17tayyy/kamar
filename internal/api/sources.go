@@ -147,7 +147,7 @@ func (g *GitHubIssues) List(ctx context.Context, q string) ([]Candidate, error) 
 		issues []github.Issue
 		err    error
 	}
-	repos := g.Config.Get().Repos
+	repos := slices.DeleteFunc(g.Config.Get().Repos, func(r config.Repo) bool { return r.Issues == config.IssuesLinear })
 	got := make([]read, len(repos))
 	var wg sync.WaitGroup
 	for i, r := range repos {
@@ -255,7 +255,7 @@ func (l LinearIssues) List(ctx context.Context, q string) ([]Candidate, error) {
 	}
 	var teams []string
 	for _, r := range l.Config.Get().Repos {
-		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
+		if t := r.LinearTeam(); t != "" && !slices.Contains(teams, t) {
 			teams = append(teams, t)
 		}
 	}

@@ -718,9 +718,10 @@ func (s *Store) Get(id string) (Task, error) {
 	return found[0], nil
 }
 
-// ForIssue returns the latest task of a Linear issue, and whether it has one.
+// ForIssue returns the latest task of an issue, of Linear or GitHub, whatever case it is written in, and whether it has
+// one.
 func (s *Store) ForIssue(issue string) (Task, bool, error) {
-	t, err := scan(s.db.QueryRow(`SELECT `+columns+` FROM tasks WHERE issue = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
+	t, err := scan(s.db.QueryRow(`SELECT `+columns+` FROM tasks WHERE issue = ? COLLATE NOCASE ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
 	}

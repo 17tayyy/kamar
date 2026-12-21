@@ -197,6 +197,8 @@ var oldValues = map[string]any{
 	"brief_wait": 30, "briefs_per_day": 3,
 	// Nor a memory limit for the server's tasks: they run with none, as they did.
 	"memory": "",
+	// Nor how it takes issues from GitHub: as by default.
+	"github.label": "kamar", "github.every": "", "github.plan": true,
 	// Nor an account of the server's tasks: they run with the one kamar serve started with.
 	"claude_config": "",
 	// Nor an account of the server's conversations: they run with that of its tasks.
@@ -255,7 +257,7 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
 		t.Fatal(err)
 	}
-	for _, block := range []string{"strange", "linear", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
+	for _, block := range []string{"strange", "linear", "github", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
 		"oom_score_adj", "memory", "claude_config", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
 		"inbox_review", "autostart", "error_trackers", "agents"} {
 		if view[block] == nil {

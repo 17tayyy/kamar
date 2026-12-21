@@ -85,7 +85,8 @@ const (
 	ItemPublish = "publish"
 	// ItemNote writes a note in the user's brain: a new one on a shelf, or over a note it names by its path.
 	ItemNote = "note"
-	// ItemIssue creates an issue of Linear the report of the task Target proposes, with Title, Body, Team and Labels.
+	// ItemIssue creates an issue the report of the task Target proposes, with Title, Body and Labels: on GitHub, in Repo,
+	// when it is set, and in Linear, in Team, otherwise.
 	ItemIssue = "issue"
 )
 

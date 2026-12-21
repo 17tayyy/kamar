@@ -439,3 +439,23 @@ repos:
 		}
 	}
 }
+
+func TestWhereTheIssuesOfARepositoryComeFrom(t *testing.T) {
+	c, err := LoadFile(write(t, "github:\n  label: for agents\nrepos:\n  - source: /a\n  - source: /b\n    linear: {team: ENG}\n"+
+		"  - source: /c\n    issues: github\n    linear: {team: ENG}\n  - source: /d\n    issues: linear\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range c.Repos {
+		got = append(got, r.IssuesFrom()+":"+r.LinearTeam())
+	}
+	if strings.Join(got, " ") != "github: linear:ENG github: linear:" || c.GitHub.Label != "for agents" || c.Linear.Label != DefaultLabel {
+		t.Errorf("from %v, with the labels %q and %q", got, c.GitHub.Label, c.Linear.Label)
+	}
+	for _, bad := range []string{"repos:\n  - source: /a\n    issues: jira\n", "github:\n  every: 5s\n"} {
+		if _, err := LoadFile(write(t, bad)); err == nil {
+			t.Errorf("kamar took %q", bad)
+		}
+	}
+}

@@ -25,6 +25,7 @@ type PullDecisionsChange struct {
 type Change struct {
 	Strange *config.Strange        `json:"strange"`
 	Linear  *LinearIn              `json:"linear"`
+	GitHub  *LinearIn              `json:"github"`
 	Notify  *NotifyIn              `json:"notify"`
 	Machine *string                `json:"machine"`
 	Learn   *bool                  `json:"learn"`
@@ -54,11 +55,23 @@ type Change struct {
 	Agents  *config.Agents         `json:"agents"`
 }
 
-// LinearIn is the label and the time of Linear; a plan left out keeps the one kamar.yaml has.
+// LinearIn is the label and the time of the issues of Linear, or of GitHub; a plan left out keeps the one kamar.yaml has.
 type LinearIn struct {
 	Label string `json:"label"`
 	Every string `json:"every"`
 	Plan  *bool  `json:"plan"`
+}
+
+// over is what the change makes of how kamar takes issues now.
+func (in LinearIn) over(now config.Linear) config.Linear {
+	plan := now.Plan
+	if in.Plan != nil {
+		plan = nil
+		if !*in.Plan {
+			plan = in.Plan
+		}
+	}
+	return config.Linear{Label: strings.TrimSpace(in.Label), Every: strings.TrimSpace(in.Every), Plan: plan}
 }
 
 // UpdateIn is how long kamar's updates of itself may hold its server and the user's computers.
@@ -450,14 +463,10 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			c.Agents = c.TrimAgents(*in.Agents)
 		}
 		if in.Linear != nil {
-			plan := c.Linear.Plan
-			if in.Linear.Plan != nil {
-				plan = nil
-				if !*in.Linear.Plan {
-					plan = in.Linear.Plan
-				}
-			}
-			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every), Plan: plan}
+			c.Linear = in.Linear.over(c.Linear)
+		}
+		if in.GitHub != nil {
+			c.GitHub = in.GitHub.over(c.GitHub)
 		}
 		if in.Notify != nil {
 			release := c.Notify.Release

@@ -32,7 +32,7 @@ each in its own git worktree, judges each change with your checks and a reviewer
 every piece of work ends in a draft pull request that kamar follows to the merge. Kamar's own
 app shows what needs you, the tasks, the pull requests and what reached production.
 
-**Status:** early. The factory, the Linear intake, the pull request briefs, the plugin and
+**Status:** early. The factory, the intake from GitHub and Linear, the pull request briefs, the plugin and
 its MCP server, the API and a first desktop app work; mobile is the same interface opened
 from the phone.
 
@@ -99,14 +99,15 @@ Each `--gate` is a command run in the worktree after the agent, as `NAME=COMMAND
 The GitHub token goes in `github-token` in kamar's config folder (`~/.config/kamar` on
 Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 (`chmod 600`): a fine-grained token with Contents and Pull requests set to read and
-write. Agents never see it. `kamar run --help` has the rest.
+write, and Issues too, to read, or to read and write for kamar to create the ones you
+approve. Agents never see it. `kamar run --help` has the rest.
 
 For more than one task, leave `kamar serve` running and pick your repositories in the
 app: the first time, it lists the git checkouts in your home folder and the repositories
 your GitHub token reaches to choose from, so kamar can run on a server with none checked
 out, and Settings changes them later, along with Linear and the keys. It
 runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
-takes Linear issues that carry the `kamar` label, and follows every pull request and
+takes GitHub and Linear issues that carry the `kamar` label, and follows every pull request and
 release of those repositories. The app keeps all of it in `kamar.yaml` in the same
 folder, which you can also write by hand; kamar reads it again when it changes:
 
@@ -129,7 +130,7 @@ notify:
 ```
 
 - Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
-  Linear, wait in the backlog until you start each, from its page, on the server or one of
+  GitHub or Linear, wait in the backlog until you start each, from its page, on the server or one of
   your computers; the app and Claude Code can also create and start at once. A task you mark
   automatic, with the tasks it goes after, starts by itself once "the factory works alone" is
   on (`autostart.on` in `kamar.yaml`, off by default), each task it goes after is merged into
@@ -153,8 +154,8 @@ notify:
   server was off it runs once, not once for each time it missed. One of report (`--report`)
   makes tasks that only read: no gates and no pull request, the reviewer judges the report,
   what the agent changed in the repository stays unpublished and the task says so, and the
-  Linear issues the report proposes wait in the Inbox, each created only once you approve it,
-  in its team or else the repository's `linear.team`. Scheduled tasks live in
+  issues the report proposes wait in the Inbox, each created only once you approve it: in
+  Linear, in its team or else the repository's `linear.team`, or on GitHub, in the repository. Scheduled tasks live in
   kamar's database: Work, Scheduled, in the app; `kamar schedules` and
   `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
   `kamar mcp`.
@@ -228,6 +229,22 @@ notify:
   was made before waits for you instead of pushing more. Once GitHub says the repository is
   public, kamar rewrites the title and text of its tasks' open pull requests, once.
   Briefing pull requests on its own still goes by what GitHub says.
+- A repository's issues come from GitHub, or from Linear when it names a team under `linear:`;
+  `issues: github` or `issues: linear` under it in `kamar.yaml`, or "Where its issues come
+  from" in its settings, says it outright. An open issue on GitHub with the `kamar` label
+  becomes a task in the backlog, once; kamar writes nothing on the issue, and merging the
+  task's pull request closes it. `github:` in `kamar.yaml` changes the `label`, how often
+  kamar looks (`every`, `2m` unless set) and whether a planner turns the issue into the task
+  first (`plan`), as `linear:` does for Linear:
+
+  ```yaml
+  github:
+    label: kamar
+    every: 2m
+  repos:
+    - source: https://github.com/acme/api.git
+      issues: github              # or linear; left out, linear if it has a team there
+  ```
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the
