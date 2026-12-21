@@ -105,6 +105,11 @@ type Result struct {
 	Round  int    `json:",omitempty"`
 	Model  string `json:",omitempty"`
 	Effort string `json:",omitempty"`
+	// Tools, Denied and MCP are the rest of the harness it ran with: the tools it had, as --tools named them, the
+	// uses denied it and the MCP servers it reached, by name.
+	Tools  []string `json:",omitempty"`
+	Denied []string `json:",omitempty"`
+	MCP    []string `json:",omitempty"`
 	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
 	// said the plan rejects it.
 	hitLimit, rejected bool

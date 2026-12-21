@@ -93,7 +93,8 @@ case " $* " in
 	case $v in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
-	tamper) echo x > tampered.txt; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
+	tamper) o=${PWD##*/review-}; o=${o%-*}; echo x > "../$o/tampered.txt"; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
+	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	none) out='"x":0' ;;
 	"{"*) out='"structured_output":'"$v" ;;
 	esac
@@ -179,11 +180,13 @@ func TestADoneTaskWasCheckedAndReviewed(t *testing.T) {
 	if !strings.Contains(impl, "Add work.txt\nwith more detail.") || !strings.Contains(impl, "Do not push") {
 		t.Errorf("the implementer was told:\n%s", impl)
 	}
-	if !strings.Contains(rev, "you change nothing") || !strings.Contains(rev, "git diff origin/main...HEAD") || !strings.Contains(rev, "Add work.txt") {
+	if !strings.Contains(rev, "thrown away when you end") || !strings.Contains(rev, "git diff origin/main...HEAD") || !strings.Contains(rev, "Add work.txt") ||
+		!strings.Contains(rev, "would you merge it?") {
 		t.Errorf("the reviewer was told:\n%s", rev)
 	}
 	args := fk.get(t, "args-2")
-	if !strings.Contains(args, "--json-schema") || !strings.Contains(args, "Bash(git diff *)") || strings.Contains(args, "Edit") || strings.Contains(args, "--resume") {
+	if !strings.Contains(args, "--json-schema") || !strings.Contains(args, "--tools\ndefault\n") || !strings.Contains(args, workRules) ||
+		strings.Contains(args, "Edit(/"+r.Worktree.Dir+"/**)") || strings.Contains(args, "--resume") {
 		t.Errorf("the reviewer ran with:\n%s", args)
 	}
 	if !strings.Contains(fk.get(t, "args-1"), `"autoMemoryEnabled":false`) {
@@ -424,6 +427,29 @@ func TestAReviewerThatChangesFilesIsUndone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.Worktree.Dir, "tampered.txt")); err == nil {
 		t.Error("the reviewer's file is still there")
+	}
+}
+
+func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "scratch")
+	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Done() || r.Rounds[0].Review.Tampered || len(r.Commits) != 1 {
+		t.Errorf("report = %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(r.Worktree.Dir, "scratch.txt")); err == nil {
+		t.Error("what the reviewer wrote in its copy reached the task's worktree")
+	}
+	dir := strings.TrimSpace(fk.get(t, "review-dir"))
+	if dir == r.Worktree.Dir {
+		t.Errorf("the reviewer worked in the task's worktree %s", dir)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the reviewer's copy %s is still there: %v", dir, err)
 	}
 }
 

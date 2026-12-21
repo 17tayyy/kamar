@@ -197,14 +197,14 @@ func ranOutPrompt(w repo.Worktree, what string) (string, error) {
 	return execute(ranOutTemplate, map[string]string{"Branch": w.Branch, "What": what})
 }
 
-var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
+var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, start the repository's trial, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. What you change here reaches nobody, so put what must change in your findings.
 
 The task it was given:
 {{.Task}}
 {{if .Last}}
 You, or another reviewer, already read this change and found:
 {{.Last}}
-The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
+The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed. Before you approve, review the whole change again, git diff {{.Base}}...HEAD, not just the fix: a problem anywhere in it counts.
 {{else}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
@@ -214,7 +214,13 @@ Judge the change against the task:
 - Were tests changed only where the task is about them? Were any weakened so they pass?
 - Does it follow the repository's conventions, and its CLAUDE.md if it has one?
 
-The checks (build, lint, tests) already passed: do not run them again. What was already wrong before this change is not part of this review.
+Then answer: would you merge it? Look at it as it would go out:
+- Does it live with the version before it while it deploys, such as an old process reading what the new one writes, or a queue retrying a job the new code half did?
+- Does it work with the data and the indexes that already exist, not only on an empty database? An index or a schema that changes its options over one already there, or a migration that never runs, is a blocker.
+- Can it be rolled back without losing or breaking data?
+When you suspect one of these, reproduce it if you can, such as against a database that already holds the old state, and say what you saw.
+
+The checks (build, lint, tests) already passed: run them again only to try something they do not cover. What was already wrong before this change is not part of this review.
 
 Report only real problems, each with its file and line, what is wrong and what would fix it. A blocker or major finding is something that must change before this merges; a minor one is worth fixing, and the agent gets one round to fix it or say why not. No findings is a fine answer: do not make up problems to have something to say.
 

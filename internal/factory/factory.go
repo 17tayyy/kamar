@@ -1631,7 +1631,27 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		}
 	}
 	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
+	res.Tools, res.Denied, res.MCP = s.Tools, s.Denied, t.mcpServers(s)
 	return res, path, err
+}
+
+// mcpServers are the names of the MCP servers a run of the task reaches: those of its --mcp-config, kamar's only when
+// the run may use its tools.
+func (t Task) mcpServers(s agent.Spec) []string {
+	if s.MCPConfig == "" || s.MCPConfig != t.mcp {
+		return nil
+	}
+	var out []string
+	if t.kamarMCP && slices.ContainsFunc(s.Allowed, func(a string) bool { return strings.HasPrefix(a, "mcp__"+kamarMCP+"__") }) {
+		out = append(out, kamarMCP)
+	}
+	for _, m := range t.MCP {
+		out = append(out, m.Name)
+	}
+	for _, a := range userMCPAllowed(t.userMCP) {
+		out = append(out, strings.TrimPrefix(a, "mcp__"))
+	}
+	return out
 }
 
 // harness is what the agents of a task work with besides Claude Code's defaults, as Agents says.

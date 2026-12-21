@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -165,10 +167,12 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
 	}
-	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
-		Trusted: true,
-	}, w)
+	cp, drop, err := f.reviewCopy(ctx, t, id, n, w, head)
+	if err != nil {
+		return v, fmt.Errorf("copying the worktree for the reviewer: %w", err)
+	}
+	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs), cp)
+	drop()
 	if after, herr := w.Head(ctx); herr == nil {
 		dirty, derr := w.Dirty(ctx)
 		if after != head || dirty || derr != nil {
@@ -197,6 +201,42 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Summary, v.Findings = verdict.Summary, verdict.Findings
 	}
 	return v, nil
+}
+
+// reviewSpec is the run of a task's reviewer: the tools of the task's agent, Claude Code's defaults but what the harness
+// denies, on a copy of its worktree. The folders it reads besides, as the evidence, it may not change, and of the MCP
+// servers it uses the repository's and the user's, not kamar's, whose tools publish the task's pages.
+func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
+	denied := t.harness.Denials()
+	for _, d := range dirs {
+		denied = append(denied, "Edit(/"+filepath.ToSlash(d)+"/**)")
+	}
+	s := agent.Spec{Prompt: prompt, Tools: workTools, Allowed: workAllowed, Denied: denied, Schema: reviewSchema, Dirs: dirs,
+		Trusted: true, UserSettings: t.harness.LoadsUserSettings()}
+	if t.mcp != "" {
+		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(workAllowed, mcpAllowed(t.MCP, false), userMCPAllowed(t.userMCP))
+	}
+	return s
+}
+
+// reviewCopy is a worktree of kamar's clone at head, the task's branch's commit, for its reviewer to work in, and what
+// removes it. It has no branch, so nothing the reviewer commits there reaches the task's.
+func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w repo.Worktree, head string) (repo.Worktree, func(), error) {
+	dir := repo.CloneDir(f.Data, t.Source)
+	at := filepath.Join(f.Data, "worktrees", fmt.Sprintf("review-%s-%d", id, n))
+	clone := repo.Clone{Dir: dir, Source: t.Source}
+	var cp repo.Worktree
+	var err error
+	repo.Locked(dir, func() {
+		_ = os.RemoveAll(at)
+		_ = clone.PruneWorktrees(ctx)
+		cp, err = clone.AddDetached(ctx, at, head)
+	})
+	if err != nil {
+		return repo.Worktree{}, nil, err
+	}
+	cp.Branch, cp.Base = w.Branch, w.Base
+	return cp, func() { repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), cp) }) }, nil
 }
 
 // evidencePrompt is the part of a reviewer's prompt on the evidence the agent left while working and trying its
