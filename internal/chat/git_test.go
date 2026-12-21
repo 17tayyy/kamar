@@ -3,6 +3,7 @@ package chat
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -228,6 +229,15 @@ func TestAfterAMergeOnlyWhatCameSinceGoesUpOverTheBase(t *testing.T) {
 	}
 	if got := gitMust(t, origin, "rev-parse", "kamar/chat-a"); got != merged {
 		t.Errorf("the origin has the branch at %s, not at what was merged", got)
+	}
+
+	// kamar stopped halfway through a rebase of its own: the worktree shows on the conversation's branch again, as it was.
+	gitMust(t, dir, "update-ref", "refs/kamar/replaying/kamar/chat-a", head)
+	if out, err := exec.Command("git", "-C", dir, "rebase", "--exec", "false", merged).CombinedOutput(); err == nil {
+		t.Fatalf("the rebase left halfway: %s", out)
+	}
+	if a := do(GitOrder{Op: GitStatus}); a.State == nil || a.State.Branch != "kamar/chat-a" || a.State.Head != head {
+		t.Errorf("the worktree after a rebase left halfway = %+v %+v", a, a.State)
 	}
 
 	// What came since does not clash: only it goes up, over main as it is now.

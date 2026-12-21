@@ -34,6 +34,8 @@ export interface GitView {
     head_sha?: string;
     mergeable?: boolean | null;
     ci: string;
+    // waits_until is until when kamar waits for the checks skipped on the draft, once it marked it ready.
+    waits_until?: string;
     // error says why kamar could not read it, or all its checks, on GitHub.
     error?: string;
   };
@@ -54,6 +56,7 @@ export function quickActionOf(g: GitView): QuickAction | null {
   if (pr?.merged) return { kind: "view", label: t("git.merged") };
   if (pr && pr.state === "open" && !g.up_to_date) return { kind: "push", label: t("git.push") };
   if (pr?.error) return { kind: "hint", label: t("git.merge"), disabled: t("git.prUnread", { why: pr.error }) };
+  if (pr?.waits_until && pr.ci === "pending") return { kind: "hint", label: t("git.merge"), disabled: t("git.ci.readying") };
   if (pr && !mergeRefusal(g)) return { kind: "merge", label: t("git.merge") };
   if (pr) return { kind: "view", label: t("git.viewPr") };
   return null;
@@ -76,7 +79,7 @@ export function mergeRefusal(g: GitView): string | undefined {
   const pr = g.pr;
   if (pr?.error) return t("git.prUnread", { why: pr.error });
   if (!pr || pr.state !== "open" || pr.merged) return t("git.notMergeable");
-  if (pr.ci === "pending") return t("git.ci.pending");
+  if (pr.ci === "pending") return t(pr.waits_until ? "git.ci.readying" : "git.ci.pending");
   if (pr.ci === "failure") return t("git.ci.failure");
   if (pr.mergeable === false) return t("git.notMergeable");
   if (pr.draft) return undefined;
@@ -156,6 +159,14 @@ export function GitActionsControl({ chat }: { chat: OpenChat }) {
     if (was.current && !running) reload();
     was.current = running;
   }, [running, reload]);
+  // Once kamar stops waiting for the checks of a pull request it marked ready, it may merge.
+  const waits = git?.pr?.waits_until;
+  useEffect(() => {
+    if (!waits) return;
+    const left = Date.parse(waits) - Date.now();
+    const timer = setTimeout(reload, Math.max(left, 0) + 1_000);
+    return () => clearTimeout(timer);
+  }, [waits, reload]);
   if (!git?.uncommitted) return null;
   const quick = quickActionOf(git);
   const pr = git.pr;

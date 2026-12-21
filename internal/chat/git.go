@@ -122,7 +122,8 @@ var errGone = errors.New("this conversation's worktree is not here any more")
 
 // Git does what o asks of the worktree of the conversation id here, and says how the worktree stands after it. What reads
 // or changes its folder goes one at a time with whatever else does, such as Start and Tidy; a push holds it only to read
-// the branch, so that it does not hold them up while it reaches the network. It commits nothing while the conversation's
+// the branch and, after its pull request merged, to move it over its base, so that it does not hold them up while it
+// reaches the network. It commits nothing while the conversation's
 // agent is in a turn here, and pushes only a branch with commits over its base.
 func (h *Host) Git(id string, o GitOrder) GitAnswer {
 	ctx, cancel := context.WithTimeout(context.Background(), GitTime(o.Op))
@@ -133,6 +134,10 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 		defer h.holdFolder(id)()
 		if !isWorktree(dir) {
 			return GitState{}, errGone
+		}
+		// A rebase of kamar's left halfway would show the branch as none.
+		if err := (repo.Worktree{Dir: dir, Branch: Branch(id)}).EndReplay(); err != nil {
+			return GitState{}, err
 		}
 		return readGit(ctx, sourceDir(h.Data, o.Repo), dir, o.Base)
 	}
@@ -172,12 +177,21 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 		case o.Merged != "" && st.Head == o.Merged:
 			a.Code, a.Error = GitNoCommits, fmt.Sprintf("%s has no commits after the pull request merged at %.7s: commit first", st.Branch, o.Merged)
 		case o.Merged != "" && h.InTurn(id):
-			a.Code, a.Error = GitInTurn, "Claude is in a turn, and bringing the branch over its base would race with it"
+			a.Code, a.Error = GitInTurn, errReplayInTurn.Error()
 		default:
 			wt := repo.Worktree{Dir: dir, Branch: Branch(id)}
 			if o.Merged != "" {
-				if err := wt.Replay(ctx, o.URL, o.Token, st.Base, o.Merged, h.Identity); err != nil {
+				err := wt.FetchBase(ctx, o.URL, o.Token, st.Base)
+				if err == nil {
+					err = h.replay(ctx, id, wt, st.Base, o.Merged)
+				}
+				switch {
+				case errors.Is(err, errReplayInTurn):
+					a.Code, a.Error = GitInTurn, err.Error()
+				case err != nil:
 					a.Code, a.Error = GitRebaseFailed, err.Error()
+				}
+				if err != nil {
 					break
 				}
 			}
@@ -207,6 +221,21 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 		a.State = &st
 	}
 	return a
+}
+
+// errReplayInTurn is how replay says the conversation's agent is in a turn.
+var errReplayInTurn = errors.New("Claude is in a turn, and bringing the branch over its base would race with it")
+
+// replay moves the commits of the conversation id's branch after the head that merged onto base, holding its folder and
+// its turns meanwhile: no commit, Start or Tidy comes in the middle, and what the user says waits for it to end.
+func (h *Host) replay(ctx context.Context, id string, wt repo.Worktree, base, merged string) error {
+	defer h.holdFolder(id)()
+	release, busy := h.holdTurns(id)
+	defer release()
+	if busy {
+		return errReplayInTurn
+	}
+	return wt.Replay(ctx, base, merged, h.Identity)
 }
 
 // errInTurn is how commit says the conversation's agent is in a turn.

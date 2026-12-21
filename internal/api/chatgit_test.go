@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -266,6 +267,8 @@ func (k *kit) gitEvents(id string) []string {
 
 func TestAConversationCommitsItsWorktreeOpensAPullRequestAndMergesIt(t *testing.T) {
 	k := setup(t)
+	var ahead atomic.Int64
+	k.s.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	k.pair()
 	gh, bare := k.gitHubShop()
 	woken := 0
@@ -360,12 +363,24 @@ func TestAConversationCommitsItsWorktreeOpensAPullRequestAndMergesIt(t *testing.
 	}
 	yes := true
 	gh.set(func(h *hub) { h.mergeable, h.mergeableState = &yes, "clean" })
-	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "checks_pending" || !strings.Contains(body, "test") {
+	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "checks_pending" || !strings.Contains(body, "may run now that it is ready") ||
+		!strings.Contains(body, "for test,") {
 		t.Errorf("merging before the check it skipped as a draft runs = %d %s", code, body)
 	}
-	if code, v, _ := k.gitOf(c.ID); code != http.StatusOK || v.PR == nil || v.PR.CI != "pending" {
+	if code, v, _ := k.gitOf(c.ID); code != http.StatusOK || v.PR == nil || v.PR.CI != "pending" || v.PR.WaitsUntil.IsZero() {
 		t.Errorf("its pull request once ready = %d %+v", code, v.PR)
 	}
+	// It waits for it only a moment: past it, with no run of test since, as with a workflow that does not run on a pull
+	// request marked ready, its skip on the draft stands, and GitHub alone keeps it from merging now.
+	ahead.Store(int64(readyWait + time.Second))
+	gh.set(func(h *hub) { h.mergeable, h.mergeableState = nil, "unknown" })
+	if code, v, _ := k.gitOf(c.ID); code != http.StatusOK || v.PR == nil || v.PR.CI != "success" || !v.PR.WaitsUntil.IsZero() {
+		t.Errorf("its pull request once kamar waited for the checks = %d %+v", code, v.PR)
+	}
+	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "not_mergeable" {
+		t.Errorf("merging once kamar waited for the checks = %d %s", code, body)
+	}
+	ahead.Store(0)
 	gh.set(func(h *hub) { h.mergeable, h.mergeableState, h.checks = nil, "clean", nil })
 	if code, body := merge(); code != http.StatusConflict || codeOf(body) != "no_checks" {
 		t.Errorf("merging before any check ran = %d %s", code, body)

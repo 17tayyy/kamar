@@ -63,6 +63,10 @@ test("a pull request merges only once its checks pass and GitHub can", () => {
   expect(quickActionOf({ ...clean, pr: ready, up_to_date: true })?.kind).toBe("view");
   expect(mergeRefusal({ ...clean, pr: { ...pr, ci: "none" } })).toBeUndefined();
   expect(mergeRefusal({ ...clean, pr: { ...ready, ci: "success" } })).toBeUndefined();
+  // Once marked ready, it waits a moment for the checks skipped on the draft, and says so.
+  const readying = { ...ready, ci: "pending", waits_until: "2026-03-01T09:01:30Z" };
+  expect(mergeRefusal({ ...clean, pr: readying })).toBe("Now that it is ready, GitHub may run the checks it skipped on the draft: kamar waits a minute and a half for them");
+  expect(quickActionOf({ ...clean, pr: readying, up_to_date: true })).toMatchObject({ kind: "hint", disabled: mergeRefusal({ ...clean, pr: readying }) });
   // Statuses kamar cannot read block it, and the app says why rather than offer it.
   const unread = { ...ready, ci: "success", error: "github: reading the statuses of acme/api@abc1234: 403 Forbidden" };
   expect(mergeRefusal({ ...clean, pr: unread })).toBe("kamar cannot read the pull request on GitHub now: github: reading the statuses of acme/api@abc1234: 403 Forbidden");

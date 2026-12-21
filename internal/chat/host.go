@@ -549,6 +549,22 @@ func (h *Host) Busy() int {
 	return n
 }
 
+// holdTurns keeps the conversation id from starting a turn here until the function it returns is called: what is
+// written to it meanwhile waits. It says whether it is in one already.
+func (h *Host) holdTurns(id string) (release func(), busy bool) {
+	h.mu.Lock()
+	r, ok := h.convs[id]
+	h.mu.Unlock()
+	if !ok {
+		return func() {}, false
+	}
+	r.writing.Lock()
+	h.mu.Lock()
+	busy = r.busy || r.asking
+	h.mu.Unlock()
+	return r.writing.Unlock, busy
+}
+
 // InTurn says whether the conversation id runs here and is in a turn or asks the user something now.
 func (h *Host) InTurn(id string) bool {
 	h.mu.Lock()

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func run(t *testing.T, dir string, args ...string) string {
@@ -757,5 +758,97 @@ func TestAPushWhoseRemoteBranchCannotBeCheckedSaysWhy(t *testing.T) {
 	err = w.Push(ctx, bare, "")
 	if err == nil || !strings.Contains(err.Error(), "stale info") || !strings.Contains(err.Error(), "(checking kamar/t1 there: git fetch "+bare) {
 		t.Errorf("Push = %v", err)
+	}
+}
+
+// rebasing says whether a rebase is under way in the worktree at dir.
+func rebasing(t *testing.T, dir string) bool {
+	t.Helper()
+	for _, state := range []string{"rebase-merge", "rebase-apply"} {
+		path := run(t, dir, "git", "rev-parse", "--git-path", state)
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func TestARebaseKamarCouldNotEndLeavesTheBranchAsItWas(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	data := t.TempDir()
+	c, err := Sync(ctx, src, filepath.Join(data, "repos", Name(src)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := Identity{Name: "Ada", Email: "ada@example.com"}
+	commit := func(file, message string) string {
+		t.Helper()
+		os.WriteFile(filepath.Join(w.Dir, file), []byte(message+"\n"), 0o644)
+		if err := w.CommitAll(ctx, ada, message); err != nil {
+			t.Fatal(err)
+		}
+		return run(t, w.Dir, "git", "rev-parse", "HEAD")
+	}
+	merged := commit("task.txt", "add task.txt")
+	head := commit("more.txt", "add more.txt")
+	// main squashed the first commit, and moved on.
+	os.WriteFile(filepath.Join(src, "task.txt"), []byte("add task.txt\n"), 0o644)
+	os.WriteFile(filepath.Join(src, "main.txt"), []byte("main\n"), 0o644)
+	run(t, src, "git", "add", ".")
+	run(t, src, "git", "commit", "--quiet", "-m", "add task.txt (#7)")
+	if err := w.FetchBase(ctx, src, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	stands := func(when string) {
+		t.Helper()
+		if rebasing(t, w.Dir) || run(t, w.Dir, "git", "rev-parse", "HEAD") != head || run(t, w.Dir, "git", "branch", "--show-current") != "kamar/t1" {
+			t.Errorf("%s the worktree is rebasing, or not on kamar/t1 at %s: %s", when, head, run(t, w.Dir, "git", "status", "--short", "--branch"))
+		}
+		if _, err := exec.Command("git", "-C", w.Dir, "rev-parse", "--verify", "--quiet", replayingRef("kamar/t1")).Output(); err == nil {
+			t.Errorf("%s kamar's rebase is still marked", when)
+		}
+	}
+
+	// kamar stopped halfway through a rebase of its own, before it could undo it.
+	run(t, w.Dir, "git", "update-ref", replayingRef("kamar/t1"), head)
+	stop := exec.Command("git", "rebase", "--quiet", "--exec", "false", "--onto", "refs/remotes/origin/main", merged, "kamar/t1")
+	stop.Dir = w.Dir
+	stop.Env = append(os.Environ(), "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := stop.CombinedOutput(); err == nil || !rebasing(t, w.Dir) {
+		t.Fatalf("the rebase left halfway: %v %s", err, out)
+	}
+	// And then a hook of the worktree's is slow, so that kamar's git runs out of time halfway through the next one: the
+	// one before is undone first, and this one after, though its time is over.
+	hooks := run(t, w.Dir, "git", "rev-parse", "--git-path", "hooks")
+	if !filepath.IsAbs(hooks) {
+		hooks = filepath.Join(w.Dir, hooks)
+	}
+	os.MkdirAll(hooks, 0o755)
+	hook := filepath.Join(hooks, "post-checkout")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec >/dev/null 2>&1\nsleep 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	err = w.Replay(short, "main", merged, ada)
+	cancel()
+	if err == nil || !strings.Contains(err.Error(), "ran out of time") {
+		t.Errorf("a rebase that runs out of time = %v", err)
+	}
+	stands("after it")
+
+	os.Remove(hook)
+	if err := w.Replay(ctx, "main", merged, ada); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, w.Dir, "git", "log", "--format=%s", "refs/remotes/origin/main..kamar/t1"); got != "add more.txt" {
+		t.Errorf("over main the branch has %q", got)
 	}
 }

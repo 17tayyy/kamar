@@ -163,26 +163,40 @@ type chatPull struct {
 // same says whether p is the pull request o, whatever kamar noted of each.
 func (p chatPull) same(o chatPull) bool { return p.Repo == o.Repo && p.Number == o.Number }
 
-// afterReady is checks as they stand once kamar marked their pull request ready for review at the time at: one skipped
-// before then, as a repository may skip a check on drafts, has yet to run, unless a later one of its name took its place.
-func afterReady(checks []github.Check, at time.Time) []github.Check {
+// readyWait is how long, after kamar marks a pull request ready for review, a check its repository skipped on the draft
+// counts as yet to run: enough for GitHub to queue the runs that marking it ready starts. One that no later run took the
+// place of by then stays skipped, as when the workflow it is of does not run on a pull request marked ready, or skips it
+// for another reason.
+const readyWait = 90 * time.Second
+
+// afterReady is checks as they stand at now, once kamar marked their pull request ready for review at the time at: until
+// readyWait after it, one skipped before then, as a repository may skip a check on drafts, has yet to run, unless a later
+// one of its name took its place. It says until when it waits for one, if it does.
+func afterReady(checks []github.Check, at, now time.Time) ([]github.Check, time.Time) {
+	until := at.Add(readyWait)
+	if at.IsZero() || !now.Before(until) {
+		return checks, time.Time{}
+	}
 	later := map[string]bool{}
 	for _, c := range checks {
 		if c.Status != "completed" || c.At.After(at) {
 			later[c.Name] = true
 		}
 	}
-	out := []github.Check{}
+	out, waits := []github.Check{}, false
 	for _, c := range checks {
 		if c.Conclusion == "skipped" && !c.At.After(at) {
 			if later[c.Name] {
 				continue
 			}
-			c.Status, c.Conclusion = "queued", ""
+			c.Status, c.Conclusion, waits = "queued", "", true
 		}
 		out = append(out, c)
 	}
-	return out
+	if !waits {
+		until = time.Time{}
+	}
+	return out, until
 }
 
 func chatPullFlag(id string) string { return "chat-pr:" + id }
@@ -216,7 +230,9 @@ type pullView struct {
 	MergeableState string         `json:"mergeable_state,omitempty"`
 	CI             string         `json:"ci,omitempty"`
 	Checks         []github.Check `json:"checks"`
-	Error          string         `json:"error,omitempty"`
+	// WaitsUntil is until when kamar takes the checks skipped on the draft as yet to run, once it marked it ready.
+	WaitsUntil time.Time `json:"waits_until,omitzero"`
+	Error      string    `json:"error,omitempty"`
 }
 
 // gitHubFor is a client of GitHub's API with the token kamar has for the repository r.
@@ -237,9 +253,7 @@ func (s *Server) readPull(ctx context.Context, p chatPull) pullView {
 		st.Mergeable, st.MergeableState
 	checks, err := c.AllChecks(ctx, p.repo(), st.HeadSHA)
 	if checks != nil {
-		if !p.ReadyAt.IsZero() {
-			checks = afterReady(checks, p.ReadyAt)
-		}
+		checks, v.WaitsUntil = afterReady(checks, p.ReadyAt, s.now())
 		v.Checks, v.CI = checks, ciOf(checks)
 	}
 	if err != nil {
@@ -567,6 +581,9 @@ func (s *Server) mergeChatPull(w http.ResponseWriter, r *http.Request) {
 		refuse(chat.GitOtherBranch, fmt.Sprintf("#%d is of %s, not of the conversation's branch %s", p.Number, v.HeadRef, chat.Branch(c.ID)))
 	case v.CI == "failure":
 		refuse("checks_failed", fmt.Sprintf("the checks of #%d failed: %s", p.Number, checkNames(v.Checks, github.Check.Failed)))
+	case v.CI == "pending" && !v.WaitsUntil.IsZero():
+		refuse("checks_pending", fmt.Sprintf("the checks of #%d skipped on the draft may run now that it is ready: kamar waits %s more for %s, and then takes them as skipped",
+			p.Number, v.WaitsUntil.Sub(s.now()).Round(time.Second), checkNames(v.Checks, func(c github.Check) bool { return c.Status == "queued" })))
 	case v.CI == "pending":
 		refuse("checks_pending", fmt.Sprintf("the checks of #%d have not ended: %s", p.Number,
 			checkNames(v.Checks, func(c github.Check) bool { return c.Status != "completed" })))
@@ -594,7 +611,7 @@ func (s *Server) ready(ctx context.Context, w http.ResponseWriter, c store.Claud
 		return
 	}
 	// The checks it had are of the draft: those its repository skipped then have yet to run.
-	p.ReadyAt = time.Now()
+	p.ReadyAt = s.now()
 	if data, err := json.Marshal(p); err == nil {
 		if err := s.Store.SetFlag(chatPullFlag(c.ID), string(data)); err != nil {
 			fail(w, http.StatusInternalServerError, err)
@@ -604,7 +621,7 @@ func (s *Server) ready(ctx context.Context, w http.ResponseWriter, c store.Claud
 	s.addChatEvent(c.ID, chat.Event{Kind: chat.Git, Code: chat.GitReady, Git: &chat.GitDone{Repo: p.Repo, Number: p.Number, URL: p.URL}})
 	s.Hub.Publish(Event{Type: "changed"})
 	v.chatPull, v.Draft = p, false
-	v.Checks = afterReady(v.Checks, p.ReadyAt)
+	v.Checks, v.WaitsUntil = afterReady(v.Checks, p.ReadyAt, p.ReadyAt)
 	v.CI = ciOf(v.Checks)
 	reply(w, http.StatusOK, map[string]any{"merged": false, "ready": true, "pr": v})
 }
