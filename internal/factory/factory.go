@@ -1081,14 +1081,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			break
 		}
-		if fixing == owesReview && !changed && !t.ReportOnly && !work.differs(r.Rounds, todo, r.Worktree.Dir) {
+		if fixing == owesReview && !changed && !t.ReportOnly && !work.differs(r.Rounds, todo) {
 			// The code is as the reviewer read it, and so are the work map and the list of what it removes: the gates, the
 			// trial and the reviewer would say the same again.
 			end(round)
-			r.NeedsHuman, r.Why = true, "the reviewer still finds problems and the last round changed nothing"
-			if f, ok := firstBlocker(reviewed.Findings); ok {
-				r.Why += ": " + f
-			}
+			r.NeedsHuman, r.Why = true, unchangedWhy(*reviewed)
 			r.Decision = UnchangedStop(withoutVerified(round.Agent.Text), feedback)
 			break
 		}
@@ -1257,6 +1254,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
 		}
 		again, back := repeated(r.Rounds[:len(r.Rounds)-1], review.Findings)
+		// The reviewer read again the code it had asked to change, for what the agent said of it, such as its work map.
+		same := !t.ReportOnly && reviewed != nil && asksForCode(reviewed.Findings) && head == reviewedAt
 		if asksForCode(review.Findings) {
 			owed = owesReview
 		}
@@ -1271,6 +1270,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			what, _ := firstBlocker([]Finding{again})
 			r.NeedsHuman, r.Why = true, "the reviewer finds again a problem the agent had a round to fix: "+what
 			r.Decision = RepeatStop(what, reviewFeedback(review), !t.ReportOnly)
+		case !review.Approved() && same:
+			r.NeedsHuman, r.Why = true, unchangedWhy(review)
+			r.Decision = UnchangedStop(withoutVerified(round.Agent.Text), reviewFeedback(review))
 		case !review.Approved() && round.Minors:
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			extra++

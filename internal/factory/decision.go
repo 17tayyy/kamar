@@ -202,7 +202,7 @@ func stuckOptions(say string, publish bool) []Option {
 // UnchangedStop is the decision of a task whose agent changed nothing in the round it had for what the reviewer found,
 // with what the agent said of it and the feedback another round gives it.
 func UnchangedStop(said, feedback string) *Decision {
-	context := "The reviewer's findings are in the round before the last."
+	context := "The reviewer's findings are in the last round it read."
 	if said = strings.Join(strings.Fields(said), " "); said != "" {
 		context = clipRunes("Its agent said: "+said, maxContext)
 	}

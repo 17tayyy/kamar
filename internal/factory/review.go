@@ -49,6 +49,15 @@ func lacking(items []string) string {
 	return ": " + first
 }
 
+// unchangedWhy says why a task stops when its last round changed nothing for v, the review that stands.
+func unchangedWhy(v Review) string {
+	why := "the reviewer still finds problems and the last round changed nothing"
+	if f, ok := firstBlocker(v.Findings); ok {
+		why += ": " + f
+	}
+	return why
+}
+
 // firstBlocker is the first finding that must be fixed, in a line: where it is and what, cut short.
 func firstBlocker(fs []Finding) (string, bool) {
 	for _, f := range fs {

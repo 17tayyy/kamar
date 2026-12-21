@@ -269,28 +269,53 @@ func TestAFindingThatComesBackAfterOtherRoundsGoesToTheUser(t *testing.T) {
 	}
 }
 
-func TestARoundThatOnlyCorrectsWhatItRemovesIsReviewed(t *testing.T) {
-	fk := newFake(t)
-	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
-`+firstRoundOnly)
-	maps := `Did it.\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n3: work.txt:1\n\nREMOVED\n- %s\n\nVerified: ran it.`
-	fk.set(t, "says-1", strings.Replace(maps, "%s", "nothing", 1))
-	fk.set(t, "says-3", strings.Replace(maps, "%s", "the old pager: the new one replaces it", 1))
-	fk.set(t, "verdict-1", `{"summary":"It hides a removal.","findings":[{"file":"work.txt","severity":"major","problem":"the list does not name the old pager"}]}`)
-	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask})
-	if err != nil || !r.Done() || len(r.Rounds) != 2 || r.Rounds[1].Review == nil {
-		t.Fatalf("report = %+v, %v", r, err)
+func TestARoundThatChangesOnlyItsMaps(t *testing.T) {
+	maps := func(third, removes string) string {
+		return `Did it.\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n3: ` + third + `\n\nREMOVED\n` + removes + `\n\nVerified: ran it.`
 	}
-
-	fk = newFake(t)
-	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
+	hides := `{"summary":"It hides a removal.","findings":[{"file":"work.txt","severity":"major","problem":"the list does not name the old pager"}]}`
+	other := `{"summary":"Another thing.","findings":[{"file":"work.txt","severity":"major","problem":"it has no title"}]}`
+	first := maps("not done: it waits for the next change", "- the old menu: nothing opens it\\n- `less`: the pager does it")
+	for name, c := range map[string]struct {
+		says, verdict  string
+		done, reviewed bool
+	}{
+		"the same":                        {says: first},
+		"the same in other words":         {says: maps("not done: left for a later one", "- Less: it is the pager's now\\n- the `old menu`: nobody uses it")},
+		"another line cited":              {says: strings.Replace(first, "2: work.txt:1", "2: work.txt:1-1", 1)},
+		"another thing removed":           {says: maps("not done: it waits", "- the old menu: nothing opens it\\n- less: the pager does it\\n- the old pager: the new one replaces it"), done: true, reviewed: true},
+		"another point done":              {says: maps("work.txt:1", "- the old menu: nothing opens it\\n- less: the pager does it"), done: true, reviewed: true},
+		"another thing, and still blocks": {says: maps("not done: it waits", "- the old pager: the new one replaces it"), verdict: other, reviewed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
 `+firstRoundOnly)
-	fk.set(t, "says-1", strings.Replace(maps, "%s", "nothing", 1))
-	fk.set(t, "says-3", strings.Replace(maps, "%s", "nothing", 1))
-	fk.set(t, "verdict-1", "major")
-	r, err = roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask})
-	if err != nil || !r.NeedsHuman || len(r.Rounds) != 2 || r.Rounds[1].Review != nil {
-		t.Errorf("with the same maps, report = %+v, %v", r, err)
+			fk.set(t, "says-1", first)
+			fk.set(t, "says-3", c.says)
+			fk.set(t, "verdict-1", hides)
+			if c.verdict != "" {
+				fk.set(t, "verdict-2", c.verdict)
+			}
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask})
+			if err != nil || len(r.Rounds) != 2 || r.Done() != c.done || (r.Rounds[1].Review != nil) != c.reviewed {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if c.done {
+				return
+			}
+			what := "the list does not name the old pager"
+			if c.verdict != "" {
+				what = "it has no title"
+			}
+			if want := "the reviewer still finds problems and the last round changed nothing: work.txt " + what; r.Why != want {
+				t.Errorf("why = %q, not %q", r.Why, want)
+			}
+			stuckDecision(t, r, "Its agent said: Did it.", 4)
+			if say := r.Decision.Options[1].Say; !strings.Contains(say, what) {
+				t.Errorf("another round would be at:\n%s", say)
+			}
+		})
 	}
 }
 

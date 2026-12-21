@@ -211,18 +211,39 @@ func pathInBranch(cited, worktree string) string {
 	return strings.TrimPrefix(name, "./")
 }
 
-// differs says the reply gave a work map or a list of what the change removes other than those the last review of rounds
-// read: they may be all a finding asks for.
-func (w workSaid) differs(rounds []Round, points []string, worktree string) bool {
+// differs says the reply gave a work map or a list of what the change removes that says something else than those the
+// last review of rounds read, which may be all a finding asks for: another point done or not done, or another thing
+// removed. The agent writes both again each round, so the lines it cites and its reasons do not count.
+func (w workSaid) differs(rounds []Round, points []string) bool {
 	var read Round
 	for _, rd := range rounds {
 		if rd.Review != nil && rd.Work != nil {
 			read = rd
 		}
 	}
-	same := func(a, b WorkPoint) bool { return a.NotDone == b.NotDone && slices.Equal(a.Where, b.Where) }
-	return w.Map != nil && !slices.EqualFunc(mapWork(points, w.Map, worktree), read.Work, same) ||
-		w.listed() && (w.Nothing != read.RemovesNothing || !slices.Equal(w.Removes, read.Removes))
+	if read.Work == nil {
+		return w.Map != nil || w.listed()
+	}
+	done := func(p WorkPoint) bool { return p.NotDone == "" && len(p.Where) > 0 }
+	if w.Map != nil {
+		for i := range points {
+			if i >= len(read.Work) || done(w.Map[i+1]) != done(read.Work[i]) {
+				return true
+			}
+		}
+	}
+	return w.listed() && !slices.Equal(things(w.Removes), things(read.Removes))
+}
+
+// things are what a list of removals names, in order and once each, without why: "- thing: why".
+func things(removes []string) []string {
+	var out []string
+	for _, r := range removes {
+		name, _, _ := strings.Cut(r, ": ")
+		out = append(out, plain(strings.Trim(strings.ReplaceAll(name, "`", ""), " *_.:")))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // undone is what a round's work map and its list of what the change removes lack: each point the map does not cover,
