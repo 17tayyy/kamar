@@ -1,13 +1,10 @@
 VERSION ?= $(shell git describe --always --dirty --exclude='*')
 
-.PHONY: build web ui test commits plugin-version app server dist release deploy icons
+.PHONY: build ui test commits plugin-version app server dist release deploy icons
 
-# build makes kamar with its interface inside: the pages of web/, and those of ui/ for /next/, built first.
-build: web ui
+# build makes kamar with its interface inside, the pages of ui/, built first.
+build: ui
 	go build -tags webui -ldflags "-X main.release=$(VERSION)" -o kamar ./cmd/kamar
-
-web:
-	cd web && pnpm install --frozen-lockfile && VITE_KAMAR_VERSION=$(VERSION) pnpm run build
 
 ui:
 	cd ui && pnpm install --frozen-lockfile && pnpm run build
@@ -16,7 +13,6 @@ ui:
 test:
 	go vet ./...
 	go test ./...
-	cd web && pnpm install --frozen-lockfile && pnpm run check && pnpm test
 	cd ui && pnpm install --frozen-lockfile && pnpm check
 	go run ./scripts/pluginversion $(BASE)
 	go run ./scripts/commits $(BASE)
@@ -32,11 +28,11 @@ plugin-version:
 commits:
 	go run ./scripts/commits $(BASE)
 
-# icons makes every icon of the web and the desktop app from scripts/icons/icon.svg and icon-small.svg.
+# icons makes every icon of the interface and the desktop app from scripts/icons/icon.svg and icon-small.svg.
 icons:
 	go run ./scripts/icons
 
-# app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of web/. Wails drops
+# app makes the desktop app for Windows; it shows kamar serve's interface, so it needs no build of ui/. Wails drops
 # the messages a page posts that are not file drops when WebView2 can attach objects to them, as recent runtimes can;
 # app/patches/wails-raw-messages.patch passes them on, in a copy of Wails under app/build that a go.work uses.
 # The module cache may lack Wails, and go list then names no folder: it is downloaded first, and an empty folder
@@ -56,7 +52,7 @@ app:
 
 # server makes kamar for a Linux server with its interface and the desktop app for Windows inside, which the apps
 # download and update themselves from.
-server: web ui app dist
+server: ui app dist
 	cp app/build/bin/Kamar.exe internal/desktop/Kamar.exe
 	echo $(VERSION) > internal/desktop/version.txt
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags webui,desktop -trimpath -ldflags "-X main.release=$(VERSION)" -o build/kamar-linux-amd64 ./cmd/kamar
@@ -75,7 +71,7 @@ dist:
 # install.sh installs on, and their SHA256SUMS, which .github/workflows/release.yml signs. Its first line, a comment
 # that sha256sum -c skips, names the version, so that the signature ties the checksums to it.
 RELEASE = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
-release: web ui
+release: ui
 	rm -rf build/release && mkdir -p build/release
 	for p in $(RELEASE); do \
 		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -tags webui -trimpath -ldflags "-s -w -X main.release=$(VERSION)" \

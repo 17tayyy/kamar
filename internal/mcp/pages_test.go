@@ -35,7 +35,7 @@ func TestAConversationPublishesAPageAndItsNextVersion(t *testing.T) {
 	}
 	asOK(t, s, "session-a", "publish_page", `{"title":"Plan","files":[{"path":"index.html","text":"<img src=logo.png>"},`+
 		`{"path":"logo.png","base64":"iVBORw=="}]}`, &page)
-	if page.Chat != c.ID || page.Version != 1 || page.URL != "https://kamar.example/next/pages/"+page.ID {
+	if page.Chat != c.ID || page.Version != 1 || page.URL != "https://kamar.example/pages/"+page.ID {
 		t.Fatalf("the page = %+v", page)
 	}
 	if b, err := s.Store.PageFile(page.ID, 1, "logo.png"); err != nil || string(b) != "\x89PNG" {

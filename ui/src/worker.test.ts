@@ -9,7 +9,7 @@ function worker(open: string[]) {
   const self = {
     addEventListener: (type: string, run: (e: unknown) => void) => void (handlers[type] = run),
     location: { origin: "https://kamar.example" },
-    registration: { scope: "https://kamar.example/next/", showNotification: vi.fn(async () => {}) },
+    registration: { scope: "https://kamar.example/", showNotification: vi.fn(async () => {}) },
     clients: { matchAll: async () => windows, openWindow: vi.fn(async () => {}), claim: async () => {} },
     skipWaiting: () => {},
   };
@@ -30,17 +30,16 @@ test("a push shows its notification, with the page it is about", async () => {
   expect(self.registration.showNotification).toHaveBeenCalledWith("Task done", expect.objectContaining({ body: "Greet", tag: "task:1a2b", data: { url: "/tasks/1a2b" } }));
 });
 
-test("a notification opens its page in this app when no window of it is open, also beside one of the web at /", async () => {
-  const { self, windows, send } = worker(["https://kamar.example/tasks"]);
+test("a notification opens its page in the app when no window of it is open", async () => {
+  const { self, send } = worker([]);
   await send("notificationclick", pressed);
-  expect(self.clients.openWindow).toHaveBeenCalledWith("/next/tasks/1a2b");
-  expect(windows[0].postMessage).not.toHaveBeenCalled();
+  expect(self.clients.openWindow).toHaveBeenCalledWith("/tasks/1a2b");
 });
 
 test("a notification takes the window of this app to its page", async () => {
-  const { self, windows, send } = worker(["https://kamar.example/", "https://kamar.example/next/pulls"]);
+  const { self, windows, send } = worker(["https://kamar.example/pulls"]);
   await send("notificationclick", pressed);
-  expect(windows[1].focus).toHaveBeenCalled();
-  expect(windows[1].postMessage).toHaveBeenCalledWith({ type: "open", path: "/tasks/1a2b" });
+  expect(windows[0].focus).toHaveBeenCalled();
+  expect(windows[0].postMessage).toHaveBeenCalledWith({ type: "open", path: "/tasks/1a2b" });
   expect(self.clients.openWindow).not.toHaveBeenCalled();
 });

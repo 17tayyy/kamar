@@ -426,10 +426,10 @@ kamar up; restart the ones open now.
 ## The app
 
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default
-(`--listen`): what needs you, the tasks as a list or a board with their agents at work, the
-pull requests with their briefs, and what reached production. Build kamar with
-it inside with `make` (it needs Node and pnpm for `web/` and `ui/`). The interface that will
-replace it, built from `ui/`, is at `/next/` while it is made: for now, its sidebar and your conversations with Claude. Open it from:
+(`--listen`): what needs you, the tasks with their agents at work, the pull requests with
+their briefs, your conversations with Claude Code, and the settings. Build kamar with it
+inside with `make` (it needs Node and pnpm for `ui/`). Links to kamar's pages from before,
+such as those of pull requests to a task's evidence, still open their page. Open it from:
 
 - **The desktop app**, in `app/`: a window on that interface with an icon in the tray, built
   with [Wails](https://wails.io). `make app` builds it for Windows.
@@ -498,12 +498,12 @@ When a computer stops its `kamar worker`, as when it shuts down or restarts or a
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
 is back; stopping it by hand, with Ctrl-C or Cancel them and stop in the desktop app (SIGINT),
 cancels them.
-kamar reads the plan's usage of both accounts every 15 minutes, and the new interface shows each by
+kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by
 its name; only that of the tasks holds the queue. A conversation open when the account changes goes
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With
 no folder, everything runs with the one account.
 
-In the new interface, Settings, Computers lists the Claude accounts each computer and kamar's server
+In the interface, Settings, Computers lists the Claude accounts each computer and kamar's server
 have signed in to (`~/.claude` and each `~/.claude-*` folder with Claude Code's login), with how much
 of each plan is used and when it starts over. One click sends a computer's tasks to another of its
 accounts and another click its conversations, with no restart: a task's round in flight ends with the
@@ -620,7 +620,7 @@ they hold nothing, and your computers keep taking tasks all along. When somethin
 the server after `wait` (30m by default), the server starts no task or conversation of its own,
 saying why, for up to `max_hold` (15m by default, also in Settings, Server); past that it goes on,
 and the update waits until nothing runs there. It cuts nothing. The status of the queue in the
-web says which version waits, for what, and since when the server is held. Then it downloads the build, checks it against its `SHA256SUMS` and that its
+app says which version waits, for what, and since when the server is held. Then it downloads the build, checks it against its `SHA256SUMS` and that its
 kamar says the version expected, puts `dist/` in the data folder, renames the new kamar over its
 own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
 lets the server start its own tasks again once it answers.
@@ -628,7 +628,7 @@ lets the server start its own tasks again once it answers.
 Your computers follow it. One whose kamar is older than the server's, on a system the server has
 kamar for, takes no new tasks, also on the first time it asks after starting: it ends those it
 runs, updates and goes on. Its tasks, and those you start there, wait in its queue meanwhile, and
-the web shows it as updating. It waits so for up to `update.machine_hold` (1h by default, also
+the app shows it as updating. It waits so for up to `update.machine_hold` (1h by default, also
 in Settings, Server); past that it takes tasks again and updates as soon as it is free.
 
 A version that does not answer within two minutes, stops before it does, or starts a fourth
@@ -653,7 +653,6 @@ which is, one by one:
 ```sh
 go vet ./...
 go test ./...
-cd web && pnpm install --frozen-lockfile && pnpm run check
 cd ui && pnpm install --frozen-lockfile && pnpm check
 go run ./scripts/pluginversion origin/main
 ```

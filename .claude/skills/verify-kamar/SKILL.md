@@ -26,15 +26,14 @@ by hand, go through `V cli`, never with your own environment.
 ## Launch
 
 ```sh
-$V launch            # builds web/, ui/ and kamar; about a minute the first time, seconds after
-$V launch --no-web   # when neither web/ nor ui/ changed since the last launch: reuses internal/web/{dist,next}
+$V launch            # builds ui/ and kamar; about a minute the first time, seconds after
+$V launch --no-web   # when ui/ did not change since the last launch: reuses internal/web/dist, or runs without the web
 $V launch --linear   # also a local Linear that kamar serve takes labeled issues from; goes with --no-web too
 ```
 
 Launch, from nothing:
 
-1. Builds the interface (`pnpm install --frozen-lockfile && pnpm run build` in `web/`), the new one at `/next/` (the
-   same in `ui/`) and then
+1. Builds the interface (`pnpm install --frozen-lockfile && pnpm run build` in `ui/`) and then
    `go build -tags webui -ldflags "-X main.release=verify-<sha>[-dirty]"` of `./cmd/kamar` and `./cmd/kamar-seed`
    into the run's `bin/`, with the agent double beside them.
 2. Makes the run's folder, `/tmp/verify-kamar-<uid>/<hash of this checkout>/` (`$RUN`), one per checkout, with a
@@ -122,13 +121,12 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `shot=<name>` | keeps a screenshot as `<journey>-<name>.png` |
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
-Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/tasks`,
-`/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/memory`, `/chat`,
-`/settings/<page>`, `/settings/agents`, `/settings/performance`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
-landmarks: `h1`, `.feed` (a task's activity, in its Rounds tab), `.tk-band` (a task's state, facts and what to do),
-`.tk-where` (its repository, branch, computer and pull request), `.tk-tab.on` (its open tab), `.go-on` (the box to answer or go on),
-`.evidence`, `.scroll` (the page's content), `.description` (a task's text, when it says more than its title). Assert
-text in English: the interface follows the browser's language.
+Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`,
+`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|reviewer|rounds|changes|session`, `/pulls`,
+`/pulls/<owner>/<name>/<n>`, `/chat`, `/chat/<id>`, `/schedules`, `/guards`, `/pages`, `/settings/<page>`,
+`/settings/brain`), links by `href` (`a[href="/tasks/<id>"]`), `h1`, `main`, roles with their names, visible text
+(`main >> text=Proofs` for a task's tab) and the `data-*` attributes of [features/new-interface.md](features/new-interface.md).
+The classes are Tailwind's and say nothing. Assert text in English: the interface follows the browser's language.
 
 To compare with a mockup, `VK_SIZE=1440x900`, `VK_SCHEME=dark` and `VK_LOCALE=es-ES` before `$V browse` change the
 window, the color scheme and the language of that journey (a phone: `VK_SIZE=390x844`, with `VK_TOUCH=1` for a touch
@@ -292,8 +290,9 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 ## Gotchas
 
 - The run's folder is per checkout: two worktrees can each run one at once, on different ports; one checkout cannot.
-- `launch --no-web` serves whatever `internal/web/dist` and `internal/web/next` hold: after changing `web/` or `ui/`,
-  launch without it.
+- `launch --no-web` puts in `internal/web/dist` only when the last launch here built it from `ui/` as it is now;
+  else kamar runs without its interface, `doctor` says so with `--` and `browse` refuses. The terminal and MCP tools
+  still go.
 - Every launch seeds anew, with new ids: read them with `$V seed`, never from an earlier run's evidence.
 - Times on the pages are relative to the seed: "24 seconds ago", not fixed dates.
 - `kamar pair` refuses to run under an agent, by design: the browser signs in with the device `kamar-seed` made, and

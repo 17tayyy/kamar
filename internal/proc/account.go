@@ -3,7 +3,7 @@ package proc
 import "strings"
 
 // claudeAccountPrefixes and claudeAccountNames are the variables Claude Code reads to choose the account it bills, the
-// provider it calls (Anthropic's API, Bedrock, Vertex, Foundry) or the way it runs. web/src/claudeenv.ts holds the same
+// provider it calls (Anthropic's API, Bedrock, Vertex, Foundry) or the way it runs. ui/src/work/claudeenv.ts holds the same
 // list, to warn of a secret named so: the two go together.
 var (
 	claudeAccountPrefixes = []string{"ANTHROPIC_", "CLAUDE_CODE_", "VERTEX_REGION_"}

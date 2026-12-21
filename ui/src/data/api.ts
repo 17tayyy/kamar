@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { locale } from "~/i18n";
+import { catchUp } from "~/version";
 import { Live, type Change, type LiveEvent, type Loaded, type Pending } from "./live";
 
 export class ApiError extends Error {
@@ -131,8 +132,10 @@ export function startLive() {
       } catch {
         return;
       }
-      // The first hello comes with the lists just asked for; a later one, after events that may have been missed.
+      // The first hello comes with the lists just asked for; a later one, after events that may have been missed. Each
+      // says the version kamar runs, which may be newer than the page's.
       if (e.type === "hello") {
+        catchUp((e.data as { version?: string } | undefined)?.version);
         if (greeted) live.changed(true);
         greeted = true;
       } else live.take(e);

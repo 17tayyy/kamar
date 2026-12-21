@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { followNotifications } from "./notifications";
+import { afterEach, expect, test, vi } from "vitest";
+import { followNotifications, startNotices } from "./notifications";
 
 test("a notification pressed with the app open takes the window to its page, and to no other site", () => {
   const worker = new EventTarget();
@@ -15,4 +15,55 @@ test("a notification pressed with the app open takes the window to its page, and
 
 test("a browser with no service worker has nothing to listen to", () => {
   expect(() => followNotifications(undefined)).not.toThrow();
+});
+
+// A device that turned notifications on while the app was at /next/ has a service worker there, which the browser never
+// updates again now that its script answers with a redirect.
+function oldDevice(subscribed: boolean) {
+  const calls: { url: string; body?: unknown }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return Response.json(url === "/api/push" ? { ready: true, key: "AQAB", subscriptions: [] } : {});
+  });
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("PushManager", class {});
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("Notification", Object.assign(class {}, { permission: "granted", requestPermission: async () => "granted" }));
+  const before = { endpoint: "https://push.example/old", unsubscribe: vi.fn(async () => true) };
+  const now = { endpoint: "https://push.example/new", options: {}, toJSON: () => ({ endpoint: "https://push.example/new", keys: { p256dh: "k", auth: "a" } }) };
+  const old = { scope: "https://kamar.example/next/", pushManager: { getSubscription: async () => (subscribed ? before : null) }, unregister: vi.fn(async () => true) };
+  const here = { scope: "https://kamar.example/", pushManager: { getSubscription: async () => null, subscribe: vi.fn(async () => now) }, unregister: vi.fn(async () => true) };
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: { getRegistrations: async () => [old, here], register: async () => here, addEventListener() {} },
+  });
+  return { calls, before, old, here };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+});
+
+test("the app unregisters the service worker of its old address, and the notifications that came through it come here", async () => {
+  const { calls, before, old, here } = oldDevice(true);
+  const stop = startNotices();
+  await vi.waitFor(() => expect(old.unregister).toHaveBeenCalled());
+  stop();
+  expect(here.unregister).not.toHaveBeenCalled();
+  expect(here.pushManager.subscribe).toHaveBeenCalledTimes(1);
+  const pushed = calls.filter((c) => c.url.startsWith("/api/push/"));
+  expect(pushed.map((c) => c.url)).toEqual(["/api/push/subscribe", "/api/push/unsubscribe"]);
+  expect(pushed[0].body).toMatchObject({ endpoint: "https://push.example/new" });
+  expect(pushed[1].body).toEqual({ endpoint: "https://push.example/old" });
+  expect(before.unsubscribe).toHaveBeenCalled();
+});
+
+test("a service worker of the old address that took no notifications is only unregistered", async () => {
+  const { calls, old, here } = oldDevice(false);
+  const stop = startNotices();
+  await vi.waitFor(() => expect(old.unregister).toHaveBeenCalled());
+  stop();
+  expect(here.pushManager.subscribe).not.toHaveBeenCalled();
+  expect(calls.filter((c) => c.url.startsWith("/api/push"))).toEqual([]);
 });
