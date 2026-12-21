@@ -127,3 +127,16 @@ func TestReadUsageWithoutAnyUsageFails(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestABareClaudeDoesNotReadThePlan has claude -p answer /usage as it does in its bare mode: that is told apart from a
+// text kamar cannot read, and no run that spends is made to find out more.
+func TestABareClaudeDoesNotReadThePlan(t *testing.T) {
+	bin, dir := fakeClaude(t, `echo run >> "$(dirname "$0")/runs"
+printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nTotal duration (API):  0s"}'`)
+	if _, _, err := (Runner{Binary: bin}).ReadUsage(context.Background(), filepath.Join(dir, "usage")); !errors.Is(err, ErrNotThePlan) {
+		t.Errorf("err = %v, want ErrNotThePlan", err)
+	}
+	if runs := strings.Count(read(t, filepath.Join(dir, "runs")), "run"); runs != 1 {
+		t.Errorf("kamar ran claude %d times", runs)
+	}
+}

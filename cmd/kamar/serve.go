@@ -441,7 +441,16 @@ func newServeCmd() *cobra.Command {
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
-				go keepTasksAccount(ctx, accounts, apps.TasksFolder)
+				problem := ""
+				go keepTasksAccount(ctx, accounts, func() *string {
+					// kamar.yaml may have changed by hand.
+					err := apps.SettlePaid()
+					if err != nil && err.Error() != problem {
+						say(err.Error())
+					}
+					problem = fmt.Sprint(err)
+					return apps.TasksFolder()
+				})
 				accounts.Run(ctx)
 			}()
 			guarded := make(chan struct{})

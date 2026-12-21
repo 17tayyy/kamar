@@ -184,6 +184,10 @@ func TestTheKeyOfVertexIsReadableOnlyByTheUser(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("the key: %v, %v", st, err)
 	}
+	account.ForgetKey("~/.claude-vertex")
+	if _, err := os.Stat(filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json")); err == nil {
+		t.Error("the key of an account the user removed stayed")
+	}
 }
 
 func TestAnAccountPaidByUseSaysWhatIsWrongWithIt(t *testing.T) {

@@ -42,7 +42,8 @@ func newDoctorWorld(t *testing.T) *doctorWorld {
 	w.program(t, "git", `exec "`+git+`" "$@"`)
 	w.program(t, "claude", `case "$1" in
 --version) echo "2.1.0 (Claude Code)" ;;
-auth) echo '{"loggedIn": true, "authMethod": "claude.ai"}' ;;
+auth) echo '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}' ;;
+-p) printf '%s\n' '{"type":"result","subtype":"success","result":"Current session: 5% used\nCurrent week (all models): 9% used"}' ;;
 esac`)
 	w.program(t, "gh", "exit 0")
 	w.program(t, "systemctl", "exit 0")
@@ -121,6 +122,18 @@ func TestDoctorFindsEachFailure(t *testing.T) {
 		{"claude signed out", "Claude Code's sign-in", checkFail, "not signed in", "/login",
 			func(t *testing.T, w *doctorWorld) {
 				w.program(t, "claude", `case "$1" in --version) echo "2.1.0 (Claude Code)" ;; *) echo '{"loggedIn": false}'; exit 1 ;; esac`)
+			}},
+		{"a claude -p that does not read the subscription", "Claude Code's plan", checkFail, "does not read the max subscription", "API key",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "claude", `case "$1" in --version) echo "3.0.0 (Claude Code)" ;;
+auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
+-p) printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nUsage:                 0 input, 0 output"}' ;; esac`)
+			}},
+		{"a claude -p that says something else", "Claude Code's plan", checkWarn, "nothing kamar can read", "claude -p /usage",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "claude", `case "$1" in --version) echo "3.0.0 (Claude Code)" ;;
+auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
+-p) printf '%s\n' '{"type":"result","subtype":"success","result":"Your plan is fine."}' ;; esac`)
 			}},
 		{"a claude too old to say", "Claude Code's sign-in", checkWarn, "could not tell", "claude update",
 			func(t *testing.T, w *doctorWorld) {

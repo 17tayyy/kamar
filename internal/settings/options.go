@@ -137,9 +137,9 @@ var Options = []Option{
 
 	{Key: "claude_config", Page: PageComputers,
 		En: Text{Label: "Claude account of the server's tasks", Default: "the one kamar started with",
-			Desc: "The folder of the Claude Code configuration and login the tasks on kamar's server run with, such as ~/.claude-work, or auto for whichever of its accounts has the most room left in its plan. A change takes from the next step of each task; what runs goes on."},
+			Desc: "The folder of the Claude Code configuration and login the tasks on kamar's server run with, such as ~/.claude-work, or auto for whichever of its subscriptions has the most room left in its plan. It may be one of claude_accounts, paid by use with an API key, Bedrock or Vertex. A change takes from the next step of each task; what runs goes on."},
 		Es: Text{Label: "Cuenta de Claude de las tareas del servidor", Default: "con la que arrancó kamar",
-			Desc: "La carpeta con la configuración y el login de Claude Code que usan las tareas del servidor de kamar, por ejemplo ~/.claude-work, o auto para la de sus cuentas que tenga más margen en su plan. Un cambio vale desde el siguiente paso de cada tarea; lo que está en marcha sigue."}},
+			Desc: "La carpeta con la configuración y el login de Claude Code que usan las tareas del servidor de kamar, por ejemplo ~/.claude-work, o auto para la de sus suscripciones que tenga más margen en su plan. Puede ser una de claude_accounts, de pago por uso con una API key, Bedrock o Vertex. Un cambio vale desde el siguiente paso de cada tarea; lo que está en marcha sigue."}},
 	{Key: "chat.claude_config", Page: PageComputers,
 		En: Text{Label: "Claude account of the server's chats", Default: "the one of its tasks",
 			Desc: "The folder of the Claude Code configuration and login the conversations on kamar's server run with, such as ~/.claude-chats, so that they spend another plan than its tasks; empty for the account of its tasks."},

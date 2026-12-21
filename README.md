@@ -423,6 +423,76 @@ date. `kamar setup --agent <agent> --remove` takes out what it added and nothing
 runs a hook only once you trust it: open `/hooks` in Codex and trust kamar's. New sessions pick
 kamar up; restart the ones open now.
 
+## The Claude account kamar uses
+
+Every agent of kamar's is your own Claude Code, run as `claude -p` on your computer with the
+account it is signed in to there. With a Claude subscription they spend its plan, the same one you
+use yourself, and nothing is billed apart.
+
+**What runs, and what it spends.** A task runs an agent that writes the change, another that
+reviews it, and, in each round the gates or the reviewer send it back, both again; at the end, one
+writes the pull request's description and one what the task learned. Outside the tasks, kamar runs
+agents to brief each pull request and release, keep the brain, propose the setup of a new
+repository and look into what a guard found, and each conversation you open is one more. Settings,
+Agents says the model and effort of each. Each task says the tokens and the dollars its agents
+took, and Settings, Performance adds them up: with a subscription those dollars are what the same
+work would cost by the API, not a bill.
+
+**The plan's usage.** Every 15 minutes kamar asks Claude Code's `/usage`, which spends nothing, and
+Settings, Computers shows how much of the five hours and of the week each account has used, and when
+each starts over. `kamar serve` starts no task past `--pause-5h` and `--pause-week`, and goes on
+once the window starts over.
+
+**The accounts.** An account is a folder of Claude Code's configuration: `~/.claude`,
+`~/.claude-work`. A computer may have several, one for its tasks and another for its conversations,
+and with `auto` its tasks go to the subscription with the most room left. Settings, Computers signs
+in to them and chooses; [The app](#the-app) has the detail.
+
+**An API key, Bedrock or Vertex.** An account may also be paid by use. Add it in Settings,
+Computers, "Add an API key, Bedrock or Vertex", and choose it there for the tasks or the
+conversations of any computer, or of the server. `kamar.yaml` keeps it without its key:
+
+```yaml
+claude_accounts:
+  - folder: ~/.claude-api
+    kind: api_key
+  - folder: ~/.claude-bedrock
+    kind: bedrock
+    region: us-east-1
+    profile: claude               # an AWS profile of the computer, when there is no key
+  - folder: ~/.claude-vertex
+    kind: vertex
+    region: global
+    project: my-project
+claude_config: ~/.claude-api      # the account of the server's tasks: a folder, or auto
+```
+
+- Its key is kept as the other secrets are, sealed in the server's vault, never shown again, and
+  given only to the computers whose tasks or conversations run with that account. An API key is
+  Anthropic's; Bedrock takes a Bedrock API key or an AWS profile, and Vertex a service account's key
+  in JSON, which kamar writes in the account's folder, readable only by you, or the computer's own
+  sign-in with gcloud. Once you remove the account, a computer deletes that file the next time its
+  `kamar worker` starts.
+- Claude Code has the key in its environment, so the commands an agent runs can read it, as they can
+  the secrets of its repository: give it a spending limit where its provider lets you.
+- The secrets of a repository never change the account. With Bedrock on a profile, its agents do not
+  get the repository's own `AWS_*` credentials, nor with Vertex its `GOOGLE_*` ones; its gates and
+  setup do.
+- With `auto`, an account paid by use takes the tasks only on a computer with no subscription. With
+  one at its limit the tasks wait for it, unless you choose the other account.
+- No plan holds its tasks. Settings, Computers says what kamar's runs cost on it on each computer, in
+  dollars, this month and in all, as Claude Code estimates it; the bill is its provider's.
+- On Bedrock and Vertex, set in Settings, Agents models the provider has, by an alias such as `opus`
+  or by its own name for them.
+- Remote Control needs a subscription.
+
+**If `claude -p` stops reading the subscription.** Its `--bare` mode takes only an API key, and
+Claude Code has no option yet to ask for the other mode, should bare become the default. kamar looks
+for it with `/usage`: `kamar doctor` says so, and so do `kamar serve` and `kamar worker` when they
+start and every 15 minutes, with an alert in the app. The tasks of that computer wait, instead of
+failing one by one, until you go back to a Claude Code that reads the subscription
+(`claude install <version>`), update kamar, or choose an account paid by use.
+
 ## The app
 
 `kamar serve` also serves kamar's interface and its API, on `127.0.0.1:7473` by default

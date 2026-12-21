@@ -1,16 +1,16 @@
-import { Copy, ExternalLink, ListChecks, LogIn, MessageCircle, RotateCcw, UserRound } from "lucide-react";
+import { Copy, ExternalLink, KeyRound, ListChecks, LogIn, MessageCircle, RotateCcw, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
 import { toast } from "~/components/Toast";
 import { Button } from "~/components/ui/button";
 import { Chip } from "~/components/work/Chip";
 import { contextMenu } from "~/components/work/ContextMenu";
-import { Input, Switch } from "~/components/work/Form";
+import { Input, Labeled, Segments, Switch, Textarea } from "~/components/work/Form";
 import { act } from "~/data/act";
 import { api } from "~/data/api";
-import type { Accounts, KnownAccount } from "~/data/work";
+import type { Accounts, KnownAccount, PaidKind } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { ago, at } from "~/work/format";
+import { ago, at, usd } from "~/work/format";
 
 // MostRoom is what Settings name for the tasks of a computer to go to the account with the most room in its plan.
 const MostRoom = "auto";
@@ -54,6 +54,7 @@ function Account({
   busy,
   why,
   choose,
+  remove,
 }: {
   k: KnownAccount;
   tasks: boolean;
@@ -62,8 +63,9 @@ function Account({
   busy: boolean;
   why?: string;
   choose: (body: { tasks?: string; chats?: string }, says: string) => void;
+  remove: (folder: string) => void;
 }) {
-  const who = k.email || k.folder;
+  const who = k.email || (k.kind ? t(`accounts.kind.${k.kind}`) : k.folder);
   const toTasks = () => choose({ tasks: k.folder }, t("accounts.moved", { email: who }));
   const toChats = () => choose({ chats: k.folder }, t("accounts.chatsMoved", { email: who }));
   const item = (close: () => void, run: () => void) => ({
@@ -98,13 +100,19 @@ function Account({
           <button {...item(close, copy)}>
             <Copy size={13} /> {t("accounts.copyFolder")}
           </button>
+          {k.kind && !tasks && !chats && (
+            <button {...item(close, () => remove(k.folder))} disabled={busy}>
+              <Trash2 size={13} /> {t("accounts.removePaid")}
+            </button>
+          )}
         </>
       ))}
     >
-      <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      {k.kind ? <KeyRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
       <div className="min-w-0 flex-1 basis-48">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <span className={cn("min-w-0 truncate font-medium", !k.signed_in && "text-muted-foreground")}>{k.email || t("accounts.signedOut")}</span>
+          <span className={cn("min-w-0 truncate font-medium", !k.signed_in && "text-muted-foreground")}>{k.kind ? who : k.email || t("accounts.signedOut")}</span>
+          {k.kind && <span className="text-muted-foreground text-xs">{t("accounts.byUse")}</span>}
           {k.plan && <span className="text-muted-foreground text-xs capitalize">{k.plan}</span>}
           {tasks && <Chip tone="green">{t("accounts.tasks")}</Chip>}
           {chats && (
@@ -113,28 +121,37 @@ function Account({
             </Chip>
           )}
         </div>
-        <div className="truncate font-mono text-muted-foreground text-xs">{k.folder}</div>
+        <div className="truncate font-mono text-muted-foreground text-xs">{[k.folder, k.region, k.project, k.profile].filter(Boolean).join(" · ")}</div>
+        {k.kind && (
+          <div className="mt-1 text-muted-foreground text-xs tabular-nums">{t("accounts.spent", { month: usd(k.spent?.month_usd || 0), total: usd(k.spent?.total_usd || 0) })}</div>
+        )}
         {u ? (
           <div className="@container mt-1.5 flex flex-col gap-1">
             <Window label={t("plan.fiveHours")} over={u.five_hour_started_over} pause={u.five_hour_pause_percent} percent={u.five_hour_used_percent} resets={u.five_hour_resets} />
             <Window label={t("plan.week")} over={u.week_started_over} pause={u.week_pause_percent} percent={u.week_used_percent} resets={u.week_resets} />
           </div>
         ) : (
-          k.signed_in && <div className="mt-1 text-muted-foreground text-xs">{t("accounts.noUsage")}</div>
+          k.signed_in && !k.kind && !k.unread && <div className="mt-1 text-muted-foreground text-xs">{t("accounts.noUsage")}</div>
         )}
+        {k.unread && <p className="mt-1 text-destructive-foreground text-xs">{t("accounts.unread")}</p>}
         {tasks && u?.held_until && <p className="mt-1 text-warning-foreground text-xs">{t("accounts.held", { when: at(u.held_until) })}</p>}
         {k.problem && <p className="wrap-anywhere mt-1 text-destructive-foreground text-xs">{k.problem}</p>}
       </div>
-      {k.signed_in && (!tasks || !chats) && (
+      {(k.signed_in || k.kind) && (!tasks || !chats) && (
         <div className="flex shrink-0 flex-wrap gap-1.5 max-sm:ps-7">
-          {!tasks && (
+          {k.signed_in && !tasks && (
             <Button disabled={busy || !!why} onClick={toTasks} size="sm" title={why} variant="outline">
               {t("accounts.useTasks")}
             </Button>
           )}
-          {!chats && (
+          {k.signed_in && !chats && (
             <Button disabled={busy} onClick={toChats} size="sm" variant="ghost-muted">
               {t("accounts.useChats")}
+            </Button>
+          )}
+          {k.kind && !tasks && !chats && (
+            <Button aria-label={t("accounts.removePaid")} disabled={busy} onClick={() => remove(k.folder)} size="sm" title={t("accounts.removePaid")} variant="ghost-muted">
+              <Trash2 />
             </Button>
           )}
         </div>
@@ -209,12 +226,111 @@ function SignIn({
   );
 }
 
+const kinds: PaidKind[] = ["api_key", "bedrock", "vertex"];
+const folders: Record<PaidKind, string> = { api_key: "~/.claude-api", bedrock: "~/.claude-bedrock", vertex: "~/.claude-vertex" };
+
+// AddPaid is the form of an account paid by use: its kind, the folder it is kept in, and what it signs in with, which
+// kamar never shows again.
+function AddPaid({ id, taken, onClose }: { id: string; taken: string[]; onClose: () => void }) {
+  const [kind, setKind] = useState<PaidKind>("api_key");
+  const [folder, setFolder] = useState("");
+  const [secret, setSecret] = useState("");
+  const [region, setRegion] = useState("");
+  const [project, setProject] = useState("");
+  const [profile, setProfile] = useState("");
+  const [busy, setBusy] = useState(false);
+  const free = (base: string) => (taken.includes(base) ? [2, 3, 4, 5, 6, 7, 8, 9].map((n) => base + "-" + n).find((f) => !taken.includes(f)) || base : base);
+  const where = folder.trim() || free(folders[kind]);
+  const ready = { api_key: !!secret.trim(), bedrock: !!region.trim() && (!!secret.trim() || !!profile.trim()), vertex: !!region.trim() && !!project.trim() }[kind];
+  const name = { api_key: "ANTHROPIC_API_KEY", bedrock: "AWS_BEARER_TOKEN_BEDROCK", vertex: "GOOGLE_CREDENTIALS_JSON" }[kind];
+  async function add() {
+    setBusy(true);
+    const body = {
+      folder: where,
+      kind,
+      region: kind === "api_key" ? undefined : region.trim(),
+      project: kind === "vertex" ? project.trim() : undefined,
+      profile: kind === "bedrock" && !secret.trim() ? profile.trim() : undefined,
+      secrets: secret.trim() ? { [name]: secret.trim() } : undefined,
+    };
+    if (await act(() => api("/machines/accounts/paid", body))) {
+      toast(t("accounts.added", { folder: where }));
+      onClose();
+    }
+    setBusy(false);
+  }
+  const input = (key: string, label: string, value: string, set: (v: string) => void, placeholder?: string, type = "text") => (
+    <Labeled htmlFor={id + key} label={label}>
+      <Input
+        autoComplete={type === "password" ? "new-password" : "off"}
+        className="h-8 w-full font-mono"
+        id={id + key}
+        onChange={(e) => set(e.target.value)}
+        placeholder={placeholder}
+        type={type}
+        value={value}
+      />
+    </Labeled>
+  );
+  return (
+    <form
+      className="flex flex-col gap-3 border-t px-3 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready && !busy) add();
+      }}
+    >
+      <Segments
+        label={t("accounts.kind")}
+        onChange={(k) => {
+          setKind(k);
+          setSecret("");
+        }}
+        options={kinds.map((k) => ({ value: k, label: t(`accounts.kind.${k}`) }))}
+        value={kind}
+      />
+      <p className="text-muted-foreground text-xs leading-normal">{t("accounts.paidHow")}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {kind === "api_key" && input("key", t("accounts.key"), secret, setSecret, "sk-ant-…", "password")}
+        {kind !== "api_key" && input("region", t("accounts.region"), region, setRegion, kind === "bedrock" ? "us-east-1" : "global")}
+        {kind === "vertex" && input("project", t("accounts.project"), project, setProject, "my-project")}
+        {kind === "bedrock" && input("key", t("accounts.bedrockKey"), secret, setSecret, undefined, "password")}
+        {kind === "bedrock" && !secret.trim() && input("profile", t("accounts.profile"), profile, setProfile, "default")}
+        {input("folder", t("accounts.folder"), folder, setFolder, free(folders[kind]))}
+      </div>
+      {kind === "vertex" && (
+        <Labeled htmlFor={id + "key"} label={t("accounts.vertexKey")}>
+          <Textarea
+            autoComplete="off"
+            className="min-h-20 w-full font-mono text-xs"
+            id={id + "key"}
+            onChange={(e) => setSecret(e.target.value)}
+            placeholder={t("accounts.vertexKeyNone")}
+            spellCheck={false}
+            value={secret}
+          />
+        </Labeled>
+      )}
+      {kind !== "api_key" && <p className="text-muted-foreground text-xs leading-normal">{t("accounts.models")}</p>}
+      <div className="flex flex-wrap gap-1.5">
+        <Button disabled={!ready || busy} size="sm" type="submit">
+          {t("accounts.add")}
+        </Button>
+        <Button disabled={busy} onClick={onClose} size="sm" type="button" variant="ghost-muted">
+          {t("accounts.cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 // AccountsOf are the Claude accounts of a computer, or of kamar's server when name is empty: each with how much of its
 // plan is used and whether its tasks or its chats run with it, one click to send them to another, kamar choosing the
 // one with the most room on its own, and signing in to one more. A change takes from the next step of each task.
 export function AccountsOf({ name, who, a, online = true }: { name: string; who: string; a: Accounts; online?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState("");
+  const [adding, setAdding] = useState(false);
   const tasks = a.next || a.in_use || "";
   const chats = a.chats || tasks;
   const auto = a.tasks === MostRoom;
@@ -227,6 +343,11 @@ export function AccountsOf({ name, who, a, online = true }: { name: string; who:
   async function sign(what: "start" | "code" | "cancel") {
     setBusy(true);
     if ((await act(() => api("/machines/accounts/login", { name, do: what, code: what === "code" ? code.trim() : undefined }))) && what === "code") setCode("");
+    setBusy(false);
+  }
+  async function remove(folder: string) {
+    setBusy(true);
+    if (await act(() => api("/machines/accounts/paid", { folder, delete: true }))) toast(t("accounts.removed", { folder }));
     setBusy(false);
   }
   const signedIn = a.known.filter((k) => k.signed_in).length;
@@ -252,17 +373,24 @@ export function AccountsOf({ name, who, a, online = true }: { name: string; who:
       <div className="divide-y border-t">
         {a.known.length === 0 && <p className="px-3 py-2.5 text-muted-foreground text-xs">{t("accounts.none", { who })}</p>}
         {a.known.map((k) => (
-          <Account busy={busy} chats={k.folder === chats} choose={choose} k={k} key={k.folder} tasks={k.folder === tasks} why={why} withTasks={!a.chats} />
+          <Account busy={busy} chats={k.folder === chats} choose={choose} k={k} key={k.folder} remove={remove} tasks={k.folder === tasks} why={why} withTasks={!a.chats} />
         ))}
       </div>
+      {adding && <AddPaid id={"paid-" + (name || "server") + "-"} onClose={() => setAdding(false)} taken={a.known.map((k) => k.folder)} />}
       {a.login ? (
         <SignIn a={a} busy={busy} code={code} setCode={setCode} sign={sign} who={who} />
       ) : (
-        <div className="border-t px-1.5 py-1.5">
+        <div className="flex flex-wrap border-t px-1.5 py-1.5">
           <Button disabled={busy || !!why || !online} onClick={() => sign("start")} size="sm" title={!online ? t("accounts.off", { who }) : why} variant="ghost-muted">
             <LogIn />
             {t("accounts.signIn")}
           </Button>
+          {!adding && (
+            <Button disabled={busy || !!why} onClick={() => setAdding(true)} size="sm" title={why} variant="ghost-muted">
+              <KeyRound />
+              {t("accounts.addPaid")}
+            </Button>
+          )}
         </div>
       )}
     </div>

@@ -1084,6 +1084,12 @@ export const en = {
   "alert.mergeCheck.title": "The check of {name} stopped",
   "alert.mergeCheck.what":
     "Checking it merged into its base as it is now failed {n} times in a row since {since}, so kamar stopped trying it, and it waits to merge, until you see to it. The last error: {why}",
+  "alert.planUnread.title": "Claude Code no longer reads the subscription on {who}",
+  "alert.planUnread.what":
+    "claude -p, which runs kamar's agents, answers there as if there were no subscription, although the account is signed in. The tasks of {who} wait instead of failing one by one.",
+  "alert.planUnread.version": "Go back there to a Claude Code that reads it, with claude install and its version, or update kamar.",
+  "alert.fix.account": "Or choose an account with an API key, Bedrock or Vertex for its tasks, in Settings › Computers.",
+  "alert.planUnread.then": "kamar looks again every 15 minutes, and the tasks go on by themselves.",
   "alert.noComputer.title": "{name} waits for a computer kamar does not know",
   "alert.noComputer.what":
     "Its task ran on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
@@ -2200,6 +2206,12 @@ export const es: Record<keyof typeof en, string> = {
   "alert.mergeCheck.title": "La comprobación de {name} se ha parado",
   "alert.mergeCheck.what":
     "Comprobarlo unido a su base tal como está falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo, y no se mergea, hasta que lo mires. El último error: {why}",
+  "alert.planUnread.title": "Claude Code ya no lee la suscripción en {who}",
+  "alert.planUnread.what":
+    "claude -p, con el que corren los agentes de kamar, contesta ahí como si no hubiera suscripción, aunque la cuenta tiene la sesión iniciada. Las tareas de {who} esperan en vez de fallar una a una.",
+  "alert.planUnread.version": "Vuelve ahí a un Claude Code que la lea, con claude install y su versión, o actualiza kamar.",
+  "alert.fix.account": "O elige para sus tareas una cuenta con API key, Bedrock o Vertex, en Ajustes › Ordenadores.",
+  "alert.planUnread.then": "kamar vuelve a mirarlo cada 15 minutos, y las tareas siguen solas.",
   "alert.noComputer.title": "{name} espera a un ordenador que kamar no conoce",
   "alert.noComputer.what":
     "Su tarea corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",

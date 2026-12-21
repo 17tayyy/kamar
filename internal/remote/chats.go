@@ -100,7 +100,8 @@ func (c *Chats) Run(ctx context.Context) error {
 	}
 	backoff, failing := time.Second, false
 	var folder, tasks *string
-	paid := ""
+	// No sum is this one: the first answer always settles the accounts, even with none.
+	paid := "none yet"
 	// The first answer comes at once, for what waits to know the account of the conversations.
 	next := time.Duration(0)
 	for ctx.Err() == nil {

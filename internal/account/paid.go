@@ -150,9 +150,17 @@ func (p Paid) env(dir string) []string {
 }
 
 var (
-	paidMu sync.RWMutex
-	paid   = map[string]Paid{}
+	paidMu    sync.RWMutex
+	paid      = map[string]Paid{}
+	sweepKeys sync.Once
 )
+
+// ForgetKey removes the key of Vertex kamar wrote in folder, once nothing runs with its account.
+func ForgetKey(folder string) {
+	if dir, err := Dir(folder); err == nil {
+		_ = os.Remove(filepath.Join(dir, vertexKeyFile))
+	}
+}
 
 // UsePaid has the Claude Code kamar starts here in the folder of each of ps sign in as that account, from the next run
 // on, in place of those given before. An account that cannot is left out, and the error says why.
@@ -175,6 +183,14 @@ func UsePaid(ps []Paid) error {
 		}
 		envs[dir], now[dir] = p.env(dir), p
 	}
+	sweepKeys.Do(func() {
+		// Nothing runs yet with a key an account no longer has, left by the kamar before.
+		for _, d := range Discover() {
+			if now[d].Secrets[VertexKey] == "" {
+				ForgetKey(d)
+			}
+		}
+	})
 	paidMu.Lock()
 	defer paidMu.Unlock()
 	paid = now

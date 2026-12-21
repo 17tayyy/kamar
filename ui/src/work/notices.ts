@@ -60,6 +60,15 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
       to: "/settings/computers",
     };
   }
+  if (a.kind === "plan_unread") {
+    const who = a.machine || t("mem.theServer");
+    return {
+      title: t("alert.planUnread.title", { who }),
+      what: t("alert.planUnread.what", { who }),
+      steps: [t("alert.planUnread.version"), t("alert.fix.account"), t("alert.planUnread.then")],
+      to: "/settings/computers",
+    };
+  }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
   // Without its repository the list of them is the page, as the secrets of another would take the token.
   const secrets = a.source ? "/settings/secrets?repo=" + encodeURIComponent(a.source) : "/settings/repos";

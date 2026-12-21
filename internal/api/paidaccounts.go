@@ -285,6 +285,7 @@ func (s *Server) forgetPaid(folder string) error {
 			return err
 		}
 	}
+	account.ForgetKey(p.Folder)
 	return s.Config.Update(func(c *config.Config) error {
 		c.ClaudeAccounts = slices.DeleteFunc(slices.Clone(c.ClaudeAccounts), func(q account.Paid) bool { return q.Folder == p.Folder })
 		return nil

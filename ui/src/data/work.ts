@@ -185,16 +185,16 @@ export interface Guard {
 
 // AlertFix is what the user can do about something kamar stopped trying: add the error tracker, the secret with its
 // token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, look at the
-// error and try again, or connect again the computer a check waits for.
-export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer";
+// error and try again, connect again the computer a check waits for, or choose another Claude account.
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer" | "account";
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
 // stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
 // merge_check is the check of a pull request on its moved base, named owner/repo#n, and a no_computer one that waits for
-// machine, a computer kamar does not know.
+// machine, a computer kamar does not know. A plan_unread says claude -p no longer reads the subscription there.
 export interface Alert {
   key: string;
-  kind: "guard" | "merge_check" | "no_computer";
+  kind: "guard" | "merge_check" | "no_computer" | "plan_unread";
   ref?: string;
   name?: string;
   repo?: string;
@@ -334,7 +334,19 @@ export interface KnownAccount {
   plan?: string;
   problem?: string;
   usage?: Plan;
+  // kind is that of an account paid by use, none for a subscription; region, project and profile are how it was set, and
+  // spent what kamar's runs cost on it on this computer, in dollars.
+  kind?: PaidKind;
+  region?: string;
+  project?: string;
+  profile?: string;
+  spent?: { month: string; month_usd: number; total_usd: number };
+  // unread says claude -p no longer reads this subscription there, so that no task can run with it.
+  unread?: boolean;
 }
+
+// PaidKind is what bills an account that is no subscription: Anthropic's API, Amazon Bedrock or Google Vertex AI.
+export type PaidKind = "api_key" | "bedrock" | "vertex";
 
 // AccountLogin is how signing in to an account goes: kamar asks Claude Code for its page, waits for the code that page
 // gives, checks it, and ends done or failed, with why.

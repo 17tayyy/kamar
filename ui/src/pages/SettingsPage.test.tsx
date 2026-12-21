@@ -90,6 +90,11 @@ function answer(path: string, body?: any): unknown {
     if (body.chats !== undefined) accounts = { ...accounts, chats: body.chats };
     return accounts;
   }
+  if (page === "/machines/accounts/paid" && accounts) {
+    const others = accounts.known.filter((k) => k.folder !== body.folder);
+    accounts = { ...accounts, known: body.delete ? others : [...others, { folder: body.folder, kind: body.kind, region: body.region, signed_in: true }] };
+    return { folder: body.folder };
+  }
   if (page === "/machines/join") return { command: "curl -fsS https://kamar.example/join | sh" };
   if (page === "/pair") return { id: "p1", code: "ABCD-EFGH", approve: "kamar pair ABCD-EFGH", expires: new Date(Date.now() + 60_000).toISOString() };
   if (page === "/pair/p1") return { state: paired ? "paired" : "waiting" };
@@ -268,6 +273,48 @@ test("a computer lists its Claude accounts, and a click sends its tasks or its c
   await wait(200);
   expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", tasks: "auto" }]);
   expect(field("The one with the most room").getAttribute("aria-checked")).toBe("true");
+});
+
+test("an API key, Bedrock or Vertex is added as one more account, counted in dollars", async () => {
+  accounts = {
+    in_use: "~/.claude",
+    takes: true,
+    known: [
+      { folder: "~/.claude", signed_in: true, email: "me@example.com", plan: "max", unread: true },
+      { folder: "~/.claude-api", signed_in: true, kind: "api_key", spent: { month: "2030-03", month_usd: 12.5, total_usd: 40 } },
+    ],
+  };
+  await show(<pages.SettingsPage page="computers" />);
+  const box = document.querySelector('[data-accounts="desk"]')!;
+  const row = (folder: string) => box.querySelector(`[data-account="${folder}"]`)!;
+  const click = async (name: string, within: Element = box) => {
+    await act(async () => [...within.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name)!.click());
+    await wait(200);
+  };
+  expect(row("~/.claude-api").textContent).toContain("API key");
+  expect(row("~/.claude-api").textContent).toContain("$12.50 this month · $40.00 in all");
+  expect(row("~/.claude-api").querySelector('[role="meter"]')).toBeNull();
+  expect(row("~/.claude").textContent).toContain("no longer reads this subscription");
+
+  await click("Add an API key, Bedrock or Vertex");
+  const add = () => [...box.querySelectorAll("button")].find((b) => b.textContent === "Add")!;
+  expect(add().disabled).toBe(true);
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-key")!, "sk-test");
+  await click("Add");
+  expect(sent.at(-1)).toEqual(["/machines/accounts/paid", { folder: "~/.claude-api-2", kind: "api_key", secrets: { ANTHROPIC_API_KEY: "sk-test" } }]);
+
+  await click("Add an API key, Bedrock or Vertex");
+  await click("Amazon Bedrock");
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-region")!, "us-east-1");
+  expect(add().disabled).toBe(true);
+  await write(box.querySelector<HTMLInputElement>("#paid-desk-profile")!, "claude");
+  await click("Add");
+  expect(sent.at(-1)).toEqual(["/machines/accounts/paid", { folder: "~/.claude-bedrock", kind: "bedrock", region: "us-east-1", profile: "claude" }]);
+  await click("Use for the tasks", row("~/.claude-bedrock"));
+  expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", tasks: "~/.claude-bedrock" }]);
+
+  await click("Remove the account and its key", row("~/.claude-api"));
+  expect(sent.at(-1)).toEqual(["/machines/accounts/paid", { folder: "~/.claude-api", delete: true }]);
 });
 
 test("another computer connects with the command kamar gives for its name", async () => {
