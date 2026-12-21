@@ -1081,7 +1081,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if f, ok := firstBlocker(reviewed.Findings); ok {
 				r.Why += ": " + f
 			}
-			r.Decision = UnchangedStop(round.Agent.Text, feedback)
+			r.Decision = UnchangedStop(withoutVerified(round.Agent.Text), feedback)
 			break
 		}
 		if !t.ReportOnly {
@@ -1467,9 +1467,9 @@ func worked(rd Round) bool {
 	return rd.Tried || rd.Review != nil || rd.Gates != nil || len(rd.Changes) > 0 || rd.CommittedBy
 }
 
-// judged is the round whose gates and review stand for the change as the task ends: its last one, or the one before when
+// Judged is the round whose gates and review stand for the change as the task ends: its last one, or the one before when
 // the last changed nothing and the task stopped there for a person.
-func (r Report) judged() Round {
+func (r Report) Judged() Round {
 	l, n := r.Last(), len(r.Rounds)
 	if n > 1 && r.NeedsHuman && !l.Cut && !worked(l) {
 		return r.Rounds[n-2]

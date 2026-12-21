@@ -335,8 +335,8 @@ function Fill({ children }: { children: ReactNode }) {
   );
 }
 
-// Open are the findings of the last round's reviewer that the user can still send back to the agent: to fix, or as not
-// real.
+// Open are the findings of the review that stands, the last round's or, when that round changed nothing, the one's before
+// it, that the user can still send back to the agent: to fix, or as not real.
 interface Open {
   round: Round;
   findings: Finding[];
@@ -344,7 +344,7 @@ interface Open {
 
 function openFindings(task: TaskView): Open | undefined {
   const rounds = task.rounds || [];
-  const r = rounds[rounds.length - 1];
+  const r = task.judged_round ? rounds.find((x) => x.number === task.judged_round) : rounds[rounds.length - 1];
   if (!r?.review?.findings?.length || !(task.can_go_on || task.state === "running")) return undefined;
   return { round: r, findings: r.review.findings };
 }

@@ -96,7 +96,7 @@ func TestARoundThatChangesNothingForTheReviewerGoesToTheUserWithRoundsLeft(t *te
 	fk := newFake(t)
 	fk.set(t, "implementer", firstRoundOnly)
 	fk.set(t, "verdict-1", "major")
-	fk.set(t, "says-3", "The finding is wrong.")
+	fk.set(t, "says-3", `The finding is wrong.\n\nVerified: not run, nothing changed.`)
 	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +106,9 @@ func TestARoundThatChangesNothingForTheReviewerGoesToTheUserWithRoundsLeft(t *te
 		t.Fatalf("report = %+v", r)
 	}
 	stuckDecision(t, r, "Its agent said: The finding is wrong.", 4)
+	if strings.Contains(r.Decision.Context, "Verified") || r.Judged().Number != 1 {
+		t.Errorf("the decision says %q, and round %d is the one judged", r.Decision.Context, r.Judged().Number)
+	}
 	if !r.Publishable() {
 		t.Error("its pull request cannot be opened as it is")
 	}

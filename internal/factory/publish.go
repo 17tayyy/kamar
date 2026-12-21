@@ -518,7 +518,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 			b.WriteString("- " + nested(l) + "\n")
 		}
 	}
-	judged := r.judged()
+	judged := r.Judged()
 	if v := judged.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
 		if v.Summary != "" {

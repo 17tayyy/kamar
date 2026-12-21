@@ -222,3 +222,24 @@ func TestATasksReviewNamesTheDecisionsItWasJudgedAgainst(t *testing.T) {
 		t.Errorf("get_task = %+v", out)
 	}
 }
+
+func TestATaskWhoseLastRoundChangedNothingSaysWhichReviewStands(t *testing.T) {
+	s, _ := world(t)
+	review := &factory.Review{Findings: []factory.Finding{{File: "a.go", Severity: "major", Problem: "a nil map"}}}
+	for _, c := range []struct {
+		last factory.Round
+		want int
+	}{{factory.Round{Number: 2}, 1}, {factory.Round{Number: 2, Review: review}, 0}} {
+		task, _ := s.Store.Add(store.Task{Source: src, Text: "Greet twice"})
+		s.Store.Start(task.ID)
+		report, _ := json.Marshal(factory.Report{NeedsHuman: true, Rounds: []factory.Round{{Number: 1, Review: review}, c.last}})
+		s.Store.Finish(task.ID, store.NeedsHuman, report, "")
+		var out struct {
+			JudgedRound int `json:"judged_round"`
+		}
+		callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &out)
+		if out.JudgedRound != c.want {
+			t.Errorf("with the last round %+v, the round judged is %d, not %d", c.last, out.JudgedRound, c.want)
+		}
+	}
+}

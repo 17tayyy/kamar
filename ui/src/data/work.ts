@@ -431,6 +431,8 @@ export interface TaskView extends TaskLine {
   resume?: string;
   resume_on?: string;
   can_go_on?: boolean;
+  // judged_round is the round whose review stands, when the last one changed nothing and the task stopped there.
+  judged_round?: number;
   setup?: { name: string; passed: boolean; timed_out?: boolean; output?: string };
   cost?: Cost;
   cost_note?: string;
