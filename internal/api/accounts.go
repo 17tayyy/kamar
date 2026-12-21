@@ -194,7 +194,8 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 
 // tasksFolderFor is the folder the tasks of machine, kamar's server when empty, go to from their next step, as Settings
 // name it: with account.MostRoom, the subscription of the computer's with the most room left in its plan, by kamar's
-// latest reading of each, or the first account paid by use when the computer has no subscription at all. Nil leaves them to the computer, as when Settings name none or no account has a reading yet.
+// latest reading of each, or the first account paid by use when the computer has no subscription at all. Nil leaves them
+// to the computer, as when Settings name none or no account has a reading yet.
 func (s *Server) tasksFolderFor(machine string) *string {
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
