@@ -191,6 +191,8 @@ var oldValues = map[string]any{
 	"agents.learn.model": "claude-opus-5-5", "agents.learn.effort": "medium", "agents.notes.model": "claude-opus-5-5", "agents.notes.effort": "xhigh",
 	"agents.librarian.model": "sonnet", "agents.librarian.effort": "low", "agents.fix_notes.model": "sonnet", "agents.fix_notes.effort": "medium",
 	"agents.briefs.model": "claude-opus-5-5", "agents.briefs.effort": "medium", "agents.strange.model": "claude-opus-5-5", "agents.strange.effort": "medium",
+	// Nor a harness: the agents of a task deny the push alone, load the user's settings and get none of the user's MCP servers.
+	"agents.harness.user_settings": nil, "agents.harness.user_mcp": nil, "agents.harness.denied": nil,
 	// Nor has it rounds: its tasks take the 2 they took.
 	"rounds": 2,
 	// Nor the quiet time and the daily cap of the briefs of someone else's pull requests.

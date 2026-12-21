@@ -5,7 +5,7 @@ import { Toggles } from "~/components/work/Form";
 import { Select } from "~/components/work/Select";
 import { Box, Field, Row, Section } from "~/components/work/SetField";
 import { seldom, useData } from "~/data/api";
-import type { AgentRun, Machine, Settings, Status } from "~/data/work";
+import type { AgentRun, Harness, Machine, Settings, Status } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { link } from "~/router";
 import { keep, NumberOpt, SwitchOpt, TextOpt } from "./fields";
@@ -41,6 +41,7 @@ export function Factory({ s }: { s: Settings }) {
           </Opt>
         </Box>
         <AgentRuns s={s} />
+        <TaskHarness s={s} />
       </Section>
       <Section desc={t("settings.onItsOwnDesc")} title={t("settings.onItsOwn")}>
         <Box>
@@ -112,6 +113,24 @@ function AgentRuns({ s }: { s: Settings }) {
           </Fragment>
         );
       })}
+    </Advanced>
+  );
+}
+
+// TaskHarness is what the agents of a task work with besides Claude Code's default tools.
+function TaskHarness({ s }: { s: Settings }) {
+  const h = s.agents?.harness || {};
+  const put = (next: Partial<Harness>) => keep({ agents: { ...s.agents, harness: { ...h, ...next } } });
+  const list = (v: string) =>
+    v
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  return (
+    <Advanced n={3}>
+      <SwitchOpt k="agents.harness.user_settings" on={h.user_settings !== false} set={(user_settings) => put({ user_settings })} />
+      <TextOpt k="agents.harness.user_mcp" mono now={(h.user_mcp || []).join(", ")} set={(v) => put({ user_mcp: list(v) })} />
+      <TextOpt k="agents.harness.denied" mono now={(h.denied || []).join(", ")} set={(v) => put({ denied: list(v) })} />
     </Advanced>
   );
 }

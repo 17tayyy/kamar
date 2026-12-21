@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/17tayyy/kamar/internal/config"
 )
@@ -48,6 +49,22 @@ func agentOptions() []Option {
 				Es: Text{Label: "Esfuerzo " + txt.es, Default: def.Effort,
 					Desc: fmt.Sprintf("El esfuerzo, de low a max, con el que corre %s. Más esfuerzo gasta más plan en cada ejecución.", txt.esDoes)}})
 	}
+	out = append(out,
+		Option{Key: "agents.harness.user_settings", Page: PageFactory, Advanced: true,
+			En: Text{Label: "Your Claude Code settings in tasks", Default: "On",
+				Desc: "The agents of a task, its trial and its reviewer load your own Claude Code settings, your skills and plugins with them, besides the repository's."},
+			Es: Text{Label: "Tus ajustes de Claude Code en las tareas", Default: "Encendido",
+				Desc: "Los agentes de una tarea, su prueba y su revisor cargan tus propios ajustes de Claude Code, con tus skills y plugins, además de los del repositorio."}},
+		Option{Key: "agents.harness.user_mcp", Page: PageFactory, Advanced: true,
+			En: Text{Label: "Your MCP servers in tasks", Default: "None",
+				Desc: "Which of your own MCP servers, by name and separated by commas, the agents of a task get besides the repository's. None by default, since tasks read text that others wrote."},
+			Es: Text{Label: "Tus servidores MCP en las tareas", Default: "Ninguno",
+				Desc: "Cuáles de tus servidores MCP, por su nombre y separados por comas, tienen los agentes de una tarea además de los del repositorio. Ninguno por defecto, porque las tareas leen texto de terceros."}},
+		Option{Key: "agents.harness.denied", Page: PageFactory, Advanced: true,
+			En: Text{Label: "Tools denied to tasks", Default: strings.Join(config.DefaultDenied, ", "),
+				Desc: "The uses of a tool the agents of a task may never make, as Claude Code's permission rules write them and separated by commas. They have every other tool of Claude Code, and .claude/ stays closed to them but for its skills."},
+			Es: Text{Label: "Herramientas prohibidas en las tareas", Default: strings.Join(config.DefaultDenied, ", "),
+				Desc: "Los usos de una herramienta que los agentes de una tarea nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y separados por comas. Tienen todas las demás herramientas de Claude Code, y .claude/ les queda cerrada salvo sus skills."}})
 	return out
 }
 

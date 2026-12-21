@@ -794,6 +794,14 @@ export interface AgentRun {
   effort: string;
 }
 
+// Harness is what the agents of a task work with besides Claude Code's default tools: the uses denied them, empty for
+// kamar's default, whether they load the user's Claude Code settings, on unless false, and the user's MCP servers they get.
+export interface Harness {
+  denied?: string[] | null;
+  user_settings?: boolean | null;
+  user_mcp?: string[] | null;
+}
+
 export interface Settings {
   file: string;
   problem?: string;
@@ -805,8 +813,9 @@ export interface Settings {
   // strange.zone is the user's time zone, such as Europe/Madrid, the server's when empty, and language the one kamar
   // writes in; model and effort are what kamar.yaml said of the brain's agents before agents chose them.
   strange: { zone: string; language: string; model: string; effort: string };
-  // agents are the model and effort each of kamar's agents runs with, by its key, defaults filled in.
-  agents: Record<string, AgentRun>;
+  // agents are the model and effort each of kamar's agents runs with, by its key, defaults filled in, and the harness
+  // of the agents of a task.
+  agents: Record<string, AgentRun> & { harness?: Harness };
   keys: Record<string, KeyState>;
   machine: string;
   learn: boolean;
