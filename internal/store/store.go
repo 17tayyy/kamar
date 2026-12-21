@@ -238,7 +238,8 @@ func (s *Store) ClaimFor(machine, worker string, still ...string) (Task, bool, e
 }
 
 // Renew records that the device worker still runs the tasks of ids, and returns those of them it no longer has to:
-// the ones that ended, someone asked to stop, or another device runs.
+// the ones that ended, someone asked to stop, or another device runs. One kamar queued to start anew as the worker's
+// computer stopped answering runs on.
 func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 	now := stamp(time.Now())
 	for _, id := range ids {
@@ -247,8 +248,14 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 		if err != nil {
 			return nil, err
 		}
+		runs := n > 0
+		if !runs {
+			if runs, err = s.StillRuns(id, worker); err != nil {
+				return nil, err
+			}
+		}
 		asked, _ := s.StopAsked(id)
-		if n == 0 || asked {
+		if !runs || asked {
 			stop = append(stop, id)
 		}
 	}

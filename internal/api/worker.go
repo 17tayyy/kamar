@@ -547,6 +547,18 @@ func (s *Server) workTask(w http.ResponseWriter, r *http.Request) (store.Task, b
 	return t, true
 }
 
+// stillRuns is t, a task a computer says something of a run of, as it is now: running there again when kamar had queued
+// it to start anew as that computer stopped answering.
+func (s *Server) stillRuns(t store.Task) (store.Task, error) {
+	if t.State != store.Queued {
+		return t, nil
+	}
+	if ok, err := s.Store.StillRuns(t.ID, t.Worker); err != nil || !ok {
+		return t, err
+	}
+	return s.Store.Get(t.ID)
+}
+
 // appendLog adds to the log of one of a running task's runs what its agent wrote since offset, and shows it live.
 func (s *Server) appendLog(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)
@@ -646,6 +658,14 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
 		return
 	}
+	if in.State != store.Cancelled || strings.HasPrefix(in.Failure, store.WorkerStopped) || strings.HasPrefix(in.Failure, store.WorkerStoppedByHand) {
+		// Its run went on while the computer was quiet, and says how it went.
+		var err error
+		if t, err = s.stillRuns(t); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	if t.State != store.Running && !store.HeardLate(t, in.State, in.Failure) {
 		// A run its computer ended after kamar took the task back from it, as when it stopped answering, that says
 		// nothing kamar does not know, or of a task someone did something with since: kamar queued it again to go on in
@@ -687,6 +707,11 @@ func (s *Server) workReport(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
 	if err := dec.Decode(&in); err != nil || len(in.Report) == 0 || in.Report[0] != '{' {
 		fail(w, http.StatusBadRequest, errors.New("send the task's report so far as a JSON object in report"))
+		return
+	}
+	t, err := s.stillRuns(t)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if t.State != store.Running {
@@ -735,6 +760,10 @@ func (s *Server) workPlanned(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
 		fail(w, http.StatusBadRequest, errors.New("send the task the planner made in text"))
+		return
+	}
+	if _, err := s.stillRuns(t); err != nil {
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := s.Store.SetPlanned(t.ID, in.Text); err != nil {

@@ -207,6 +207,117 @@ func TestATaskMovedAsItPlannedStartsAnewWhereItWasMoved(t *testing.T) {
 	}
 }
 
+// A task that waited for a secret before anything ran is as new once the user stored it: what kamar told it of the
+// secret is nothing a person said.
+func TestATaskThatWaitedForASecretStartsAnew(t *testing.T) {
+	for _, how := range []string{"stopped", "quiet"} {
+		s, _ := open(t)
+		task, _ := s.Add(Task{Source: "/code/api", Text: "Use the key", Machine: "laptop"})
+		if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
+			t.Fatalf("the laptop claimed nothing: %v", err)
+		}
+		must(t, s.Finish(task.ID, Waiting, json.RawMessage(`{"Machine":"laptop","Question":"It needs API_KEY","Secret":"API_KEY"}`), ""))
+		must(t, s.Answer(task.ID, SecretStored+"API_KEY. Go on with the task."))
+		got, _ := cutOn(t, s, task, how, `{"Machine":"laptop","Worktree":{"Dir":"/w/x"}}`)
+		if got.State != Queued || len(got.Report) != 0 || got.Reply != "" {
+			t.Errorf("%s once it had its secret, it is %s, told %q: %s", how, got.State, got.Reply, got.Report)
+		}
+		if got, _ := cutOn(t, s, task, how, `{"Machine":"laptop","Worktree":{"Dir":"/w/x"}}`); got.State != NeedsHuman {
+			t.Errorf("%s again, it is %s", how, got.State)
+		}
+	}
+}
+
+// A run whose computer stopped answering goes on there when that computer answers again and still runs it, though kamar
+// had queued its task to start anew: the task never did, so that it may the next time.
+func TestARunThatWentOnWhileItsComputerWasQuietRunsOn(t *testing.T) {
+	s, _ := open(t)
+	d := computers(t, s, "desk", "laptop")
+	early := `{"Machine":"laptop","Worktree":{"Dir":"/w/early"}}`
+	quiet := func(text string) Task {
+		t.Helper()
+		task, _ := s.Add(Task{Source: "/src/demo", Text: text, Machine: "laptop"})
+		claims(t, s, "laptop", d["laptop"])
+		must(t, s.Progress(task.ID, json.RawMessage(early)))
+		return task
+	}
+	lapse := func(id string) {
+		t.Helper()
+		if n, err := s.Lapse(-time.Second); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
+		if got, _ := s.Get(id); got.State != Queued || len(got.Report) != 0 {
+			t.Fatalf("its computer quiet, it is %s with %s", got.State, got.Report)
+		}
+	}
+	renewed := func(worker, id string) bool {
+		t.Helper()
+		stop, err := s.Renew(worker, []string{id})
+		must(t, err)
+		return len(stop) == 0
+	}
+
+	task := quiet("one")
+	// Its run took a minute until the laptop went quiet.
+	_, err := s.db.Exec(`UPDATE tasks SET started_at = ? WHERE id = ?`, stamp(time.Now().Add(-time.Minute)), task.ID)
+	must(t, err)
+	lapse(task.ID)
+	if renewed(d["desk"], task.ID) {
+		t.Error("the desk runs on the laptop's task")
+	}
+	if !renewed(d["laptop"], task.ID) {
+		t.Error("the laptop is told to stop the run that went on")
+	}
+	got, _ := s.Get(task.ID)
+	if got.State != Running || got.Machine != "laptop" || got.Worker != d["laptop"] || repliesOf(t, s, task.ID) != "" {
+		t.Fatalf("the run that went on is %s on %q, with replies %q", got.State, got.Machine, repliesOf(t, s, task.ID))
+	}
+	lapse(task.ID)
+	if !renewed(d["laptop"], task.ID) {
+		t.Error("the laptop, quiet twice, is told to stop the run that went on")
+	}
+	must(t, s.Finish(task.ID, Done, json.RawMessage(`{"Machine":"laptop","Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`), ""))
+	if got, _ = s.Get(task.ID); got.State != Done || got.Worked < time.Minute || got.Worked > 90*time.Second {
+		t.Errorf("it ended %s after %s at work", got.State, got.Worked)
+	}
+
+	// The user left it to any computer while it ran: it runs on where it is, and its next round may run elsewhere.
+	left := quiet("two")
+	if _, err := s.ChangeMachine(left.ID, AnyMachine); err != nil {
+		t.Fatal(err)
+	}
+	lapse(left.ID)
+	if !renewed(d["laptop"], left.ID) {
+		t.Error("the laptop is told to stop the run of a task left to any computer")
+	}
+	if got, _ := s.Get(left.ID); got.State != Running || got.Machine != "laptop" || got.Next != AnyMachine {
+		t.Errorf("left to any computer, it is %s on %q, next on %q", got.State, got.Machine, got.Next)
+	}
+	must(t, s.Finish(left.ID, Done, json.RawMessage(early), ""))
+
+	// Not once the user moved it, somebody cancelled it, or its run said it was stopped.
+	moved := quiet("three")
+	lapse(moved.ID)
+	if _, err := s.ChangeMachine(moved.ID, "desk"); err != nil {
+		t.Fatal(err)
+	}
+	cancelled := quiet("four")
+	lapse(cancelled.ID)
+	if _, err := s.Cancel(cancelled.ID, Stop{By: ByUser}); err != nil {
+		t.Fatal(err)
+	}
+	stopped := quiet("five")
+	must(t, s.Finish(stopped.ID, Cancelled, json.RawMessage(early), WorkerStopped+"laptop"))
+	for id, want := range map[string]State{moved.ID: Queued, cancelled.ID: Cancelled, stopped.ID: Queued} {
+		if renewed(d["laptop"], id) {
+			t.Errorf("the laptop is not told to stop the run of a %s task", want)
+		}
+		if got, _ := s.Get(id); got.State != want {
+			t.Errorf("the task that was %s is %s", want, got.State)
+		}
+	}
+}
+
 // A task that starts anew after a cut and gets its agent started goes on in its session when it is cut again.
 func TestATaskThatStartedAnewGoesOnInItsSessionOnceItHasOne(t *testing.T) {
 	s, _ := open(t)
@@ -239,6 +350,9 @@ func TestATaskCutWithNoSessionThatIsNotNewWaitsForAPerson(t *testing.T) {
 			{name: "with its task made by its planner", report: `{` + worktree + `,"Plan":{"verdict":"ready","text":"Do it"}}`},
 			{name: "with an answer its planner never heard", report: `{` + worktree + `,"Plan":{"verdict":"unclear"}}`,
 				before: `{` + worktree + `,"Plan":{"verdict":"unclear"},"Question":"Which?"}`, answer: "The second one."},
+			{name: "with an answer its planner heard before it waited for a secret", report: `{` + worktree + `,"Plan":{"verdict":"","answers":["The second one."]}}`,
+				before: `{` + worktree + `,"Plan":{"verdict":"unclear","answers":["The second one."]},"Question":"It needs API_KEY","Secret":"API_KEY"}`,
+				answer: SecretStored + "API_KEY."},
 		} {
 			t.Run(how+" "+tc.name, func(t *testing.T) {
 				s, _ := open(t)

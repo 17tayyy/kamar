@@ -386,6 +386,132 @@ func TestALateRunEndsItsTaskOnlyAsKamarLeftIt(t *testing.T) {
 	}
 }
 
+// A run that went on while its computer was quiet, though kamar had queued its task to start anew, still says how it went
+// once that computer answers again, unless somebody did something with the task meanwhile.
+func TestALateRunOfATaskThatWasToStartAnewIsHeard(t *testing.T) {
+	early := json.RawMessage(`{"Machine":"desk","Worktree":{"Dir":"/work/acme","Branch":"kamar/make-it"}}`)
+	done := json.RawMessage(`{"Machine":"desk","Worktree":{"Dir":"/work/acme","Branch":"kamar/make-it"},"Commits":["Make it"],"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"}}]}`)
+	person := store.Stop{By: store.StopByUser, Name: "phone"}
+	for _, tc := range []struct {
+		name      string
+		meanwhile func(st *store.Store, id string) error
+		state     store.State
+		failure   string
+		want      store.State
+		reply, by string
+		rounds    int
+	}{
+		{name: "it ended done", state: store.Done, want: store.Done, rounds: 1},
+		{name: "it asks the user", state: store.Waiting, want: store.Waiting, rounds: 1},
+		{name: "its computer stopped kamar worker", state: store.Cancelled, failure: store.WorkerStopped + "desk",
+			want: store.Queued, reply: store.ComputerBack, rounds: 1},
+		{name: "a person stopped kamar worker by hand", state: store.Cancelled, failure: store.WorkerStoppedByHand + "desk, and its tasks with it",
+			want: store.Cancelled, by: store.StopByCLI, rounds: 1},
+		{name: "kamar told it to stop", state: store.Cancelled, failure: queue.ErrStopped.Error(), want: store.Queued},
+		{name: "a person cancelled it", meanwhile: func(st *store.Store, id string) error {
+			_, err := st.Cancel(id, person)
+			return err
+		}, state: store.Done, want: store.Cancelled, by: store.StopByUser},
+		{name: "a person moved it", meanwhile: func(st *store.Store, id string) error {
+			_, err := st.ChangeMachine(id, "")
+			return err
+		}, state: store.Done, want: store.Queued},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, st, url, token := server(t)
+			finished := make(chan string, 1)
+			s.OnFinish = func(_ context.Context, id string) { finished <- id }
+			client := Client{Server: url, Token: token}
+			task, _ := st.Add(store.Task{Source: "/src/acme", Text: "Make it", Machine: "desk", WantsPR: true})
+			if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
+				t.Fatalf("claiming the task: %v %+v", err, got)
+			}
+			rec := Recorder{Client: client}
+			if err := rec.Progress(task.ID, early); err != nil {
+				t.Fatal(err)
+			}
+			lapse(t, st)
+			if got, _ := st.Get(task.ID); got.State != store.Queued || len(got.Report) != 0 {
+				t.Fatalf("its computer quiet, it is %s with %s", got.State, got.Report)
+			}
+			if tc.meanwhile != nil {
+				if err := tc.meanwhile(st, task.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := rec.Finish(task.ID, tc.state, done, tc.failure); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := st.Get(task.ID)
+			var r factory.Report
+			json.Unmarshal(got.Report, &r)
+			by := ""
+			if got.Stopped != nil {
+				by = got.Stopped.By
+			}
+			if got.State != tc.want || got.Reply != tc.reply || by != tc.by || len(r.Rounds) != tc.rounds {
+				t.Errorf("the task is %s, told %q, stopped by %q, with %s", got.State, got.Reply, by, got.Report)
+			}
+			if tc.want == store.Done {
+				select {
+				case <-finished:
+				case <-time.After(10 * time.Second):
+					t.Error("nobody heard that the task ended")
+				}
+				if replies, _ := st.RepliesOf(task.ID); len(replies) != 0 || !got.Publishing {
+					t.Errorf("done, it says kamar had it go on, %+v, and publishing it: %v", replies, got.Publishing)
+				}
+			}
+		})
+	}
+}
+
+// A computer that answers again as the run still sets its worktree up goes on with that same run to its end: the setup
+// and the agent run once, and the worktree stays.
+func TestARunGoesOnOnceItsComputerAnswersAgain(t *testing.T) {
+	s, st, url, token := server(t)
+	src, seen, data := t.TempDir(), t.TempDir(), t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	setup := `pwd >> '` + seen + `/setups'; while [ ! -f '` + seen + `/go' ]; do sleep 0.05; done`
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Setup: setup, Ready: new(false)}}})
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line; printf '%s\n' "$line" > /dev/null ;; *) cat > /dev/null ;; esac
+echo '{"type":"system","subtype":"init","session_id":"s-on"}'
+echo work > work.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","session_id":"s-on","num_turns":1}'
+`), 0o755)
+	setups := func() string {
+		raw, _ := os.ReadFile(filepath.Join(seen, "setups"))
+		return string(raw)
+	}
+	task, _ := st.Add(store.Task{Source: src, Text: "Make work.txt", Machine: "desk"})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- deskWorker(url, token, data, bin).Run(ctx) }()
+	defer func() {
+		os.WriteFile(filepath.Join(seen, "go"), nil, 0o644)
+		cancel()
+		<-done
+	}()
+	waitState(t, st, task.ID, func(t store.Task) bool { return setups() != "" && strings.Contains(string(t.Report), `"Worktree"`) })
+	lapse(t, st)
+	if got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State == store.Running }); got.State != store.Running {
+		t.Fatalf("once its computer answered again, the task is %s, %q: %s", got.State, got.Error, got.Report)
+	}
+	os.WriteFile(filepath.Join(seen, "go"), nil, 0o644)
+	got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+	var r factory.Report
+	json.Unmarshal(got.Report, &r)
+	if got.State != store.Done || len(r.Rounds) != 1 || len(r.Commits) != 1 {
+		t.Fatalf("the run that went on ended %s, %q: %s", got.State, got.Error, got.Report)
+	}
+	if n := strings.Count(setups(), "\n"); n != 1 || strings.TrimSpace(setups()) != r.Worktree.Dir {
+		t.Errorf("its worktree was set up %d times, in %q", n, setups())
+	}
+}
+
 // startAnew has the desk go quiet once before the agent of the task starts, so that it starts anew there and waits for a
 // person the next time.
 func startAnew(t *testing.T, st *store.Store, client Client, id string) {

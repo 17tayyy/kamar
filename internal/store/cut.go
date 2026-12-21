@@ -40,8 +40,11 @@ type cutReport struct {
 		Agent struct{ SessionID string }
 	}
 	NewAgent *struct{ After int }
-	// Plan is what the task's planner made: the task its agent starts on, once ready.
-	Plan *struct{ Verdict string }
+	// Plan is what the task's planner made, with what the user answered it: the task its agent starts on, once ready.
+	Plan *struct {
+		Verdict string
+		Answers []string
+	}
 	// Lost says why what its agent did is gone, as its worktree, so that it cannot go on in it.
 	Lost   string
 	WentOn *int `json:"KamarWentOn"`
@@ -90,9 +93,20 @@ func readCut(report json.RawMessage) (c cutReport, ok bool) {
 }
 
 // untouched says whether no agent worked on the task, so that it loses nothing by starting anew: its planner, if it has
-// one, reads the issue again, but not once it made the task, which is the task's text from then on.
+// one, reads the issue again, but not once the user answered it, nor once it made the task, which is the task's text
+// from then on.
 func (c cutReport) untouched() bool {
-	return len(c.Rounds) == 0 && c.NewAgent == nil && c.Lost == "" && (c.Plan == nil || c.Plan.Verdict != planReady)
+	return len(c.Rounds) == 0 && c.NewAgent == nil && c.Lost == "" && (c.Plan == nil || c.Plan.Verdict != planReady && len(c.Plan.Answers) == 0)
+}
+
+// SecretStored starts what kamar tells a task that waited for a secret once the user stored it.
+const SecretStored = "Kamar: the user stored the secret "
+
+// saidByPerson says whether what a cut run never heard, as unfinished has it, is something a person said, which a task
+// that starts anew would lose, and not only kamar telling it that the user moved it or stored its secret.
+func saidByPerson(unheard string) bool {
+	said := strings.TrimPrefix(strings.TrimPrefix(unheard, MovedOn), toldBefore)
+	return said != "" && !strings.HasPrefix(said, SecretStored)
 }
 
 // planReady is the factory's PlanReady, the verdict of a planner that made its task.
@@ -132,8 +146,9 @@ func (c cutReport) unfinished(reply string, round int) string {
 // computer, for kamar, not a person, to have it go on in that session when it answers again, told so by
 // ComputerBack, and told again what it was to go on with and never heard; once a round, as again says. One cut before
 // its agent started, untouched and with nothing a person told it that it never heard, goes back to the queue there with
-// no report nor reply, to start as a new one would; once, as startedAnew says. One that cannot waits for a person with
-// a decision, saying why. It reports whether the task was still running so.
+// no report nor reply, to start as a new one would; once, as startedAnew says. With no report, as its computer stopped
+// answering, it keeps its lease, as that run may go on there: StillRuns has it run again. One that cannot waits for a
+// person with a decision, saying why. It reports whether the task was still running so.
 func cutRun(tx execer, id string, report json.RawMessage, why, still string, args ...any) (bool, error) {
 	var had, reply, machine, ranOn string
 	err := tx.QueryRow(`SELECT report, reply, machine, ran_on FROM tasks WHERE id = ? AND state = ? AND worker != '' AND `+still,
@@ -143,7 +158,8 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	} else if err != nil {
 		return false, err
 	}
-	if report == nil {
+	quiet := report == nil
+	if quiet {
 		report = json.RawMessage(had)
 	}
 	c, read := readCut(report)
@@ -166,10 +182,10 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	// queue has the task go back to the queue there, told reply, with report, SQL with its args, as its report.
-	queue := func(reply, report string, args ...any) (bool, error) {
-		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', `+worked+`,
-			report = `+report+`, `+toNext+` WHERE id = ? AND state = ?`,
+	// queue has the task go back to the queue there, told reply, with set, SQL with its args, for its report and lease.
+	queue := func(reply, set string, args ...any) (bool, error) {
+		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', `+worked+`,
+			`+set+`, `+toNext+` WHERE id = ? AND state = ?`,
 			slices.Concat([]any{Queued, reply, now}, args, []any{id, Running})...)
 		if n, err := rows(res, err); err != nil || n == 0 {
 			return false, err
@@ -184,15 +200,48 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 		if unheard != "" {
 			back += toldBefore + unheard
 		}
-		return queue(back, `json_set(?, '$.`+wentOn+`', ?)`, string(report), len(c.Rounds))
-	case read && readBefore && there && c.untouched() && before.untouched() && (unheard == "" || unheard == MovedOn) && !startedAnew(last):
-		return queue("", `''`)
+		return queue(back, `lease = '', report = json_set(?, '$.`+wentOn+`', ?)`, string(report), len(c.Rounds))
+	case read && readBefore && there && c.untouched() && before.untouched() && !saidByPerson(unheard) && !startedAnew(last):
+		return queue("", `lease = CASE WHEN ? THEN lease ELSE '' END, report = ''`, quiet)
 	}
 	res, err := tx.Exec(`UPDATE tasks SET state = ?, error = ?, finished_at = ?, reply = '', stopped = `+kamarStop+`, `+worked+`,
 		report = ?, `+keepsWorktree+` WHERE id = ? AND state = ?`,
 		NeedsHuman, why, now, PartWorker, now, why, now, waitsForPerson(report, why, machine, c, unheard), id, Running)
 	n, err := rows(res, err)
 	return n > 0, err
+}
+
+// StillRuns has a task kamar queued to start anew, as the computer running it stopped answering, run there again as it
+// did, once that computer, by the device worker, says that run goes on or how it went: nothing of it is lost, and it
+// has not started anew. It reports whether it was so: not once the task started again, somebody stopped it or moved it
+// to another computer, or the run said it was stopped.
+func (s *Store) StillRuns(id, worker string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var last Reply
+	var seq int64
+	var at string
+	err = tx.QueryRow(`SELECT seq, after, by, at, round FROM task_replies WHERE task = ? ORDER BY seq DESC LIMIT 1`, id).
+		Scan(&seq, &last.After, &last.By, &at, &last.Round)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !startedAnew(last) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	// Its time at work goes on from when the cut counted it. One the user left to any computer runs on where it is.
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, started_at = ?, lease = ?, `+keepsWorktree+`
+		WHERE id = ? AND state = ? AND worker = ? AND worker != '' AND lease != '' AND report = '' AND reply = '' AND machine IN (ran_on, ?)`,
+		Running, at, stamp(time.Now()), id, Queued, worker, AnyMachine)
+	if n, err := rows(res, err); err != nil || n == 0 {
+		return false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM task_replies WHERE seq = ?`, seq); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // waitsForPerson is the report of a cut run, c as kamar reads it, whose task cannot go on by itself, which waits for a
@@ -225,7 +274,8 @@ func (t Task) TakenBack() bool {
 // not know: how the run really ended, as a run that went on while its computer was quiet, or that a person stopped
 // kamar worker and the task with it. Not that it ended cancelled because kamar told it to stop, or because its
 // computer stopped kamar worker, which is why kamar took it back. Once anyone did anything with the task, as a person
-// who cancels it or has it go on, or once kamar queued it again, the run that ended says nothing.
+// who cancels it or has it go on, or once kamar queued it again, the run that ended says nothing; but for one queued to
+// start anew, which StillRuns has run again.
 func HeardLate(t Task, state State, failure string) bool {
 	return t.TakenBack() && (state != Cancelled || strings.HasPrefix(failure, WorkerStoppedByHand))
 }
