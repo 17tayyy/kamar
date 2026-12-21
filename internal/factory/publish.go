@@ -681,12 +681,21 @@ func withoutVerified(summary string) string {
 	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
-// withoutShortcuts is an agent's summary without its "Shortcuts:" lines, which the pull request says on their own.
+// withoutShortcuts is an agent's summary without its "Shortcuts:" lines, and the list below one that says nothing else,
+// which the pull request says on their own.
 func withoutShortcuts(summary string) string {
 	var kept []string
-	for _, line := range strings.Split(summary, "\n") {
-		if shortcutsOf(line) == "" {
-			kept = append(kept, line)
+	lines := strings.Split(summary, "\n")
+	for i := 0; i < len(lines); i++ {
+		said, ok := shortcutsLine(lines[i])
+		if !ok {
+			kept = append(kept, lines[i])
+			continue
+		}
+		if said == "" {
+			if items, end := listAfter(lines, i+1); len(items) > 0 {
+				i = end - 1
+			}
 		}
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n"))

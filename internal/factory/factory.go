@@ -927,6 +927,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
 			prompt += minorsReminder(earlier)
 		}
+		if said := r.Shortcuts(); said != "" && !t.ReportOnly {
+			prompt += shortcutsReminder(said)
+		}
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
 			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
