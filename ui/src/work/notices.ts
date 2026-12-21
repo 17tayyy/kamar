@@ -64,7 +64,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
     return {
       title: t("alert.notesReviewer.title"),
       what: t("alert.notesReviewer.what", { n: a.times, since: clockAt(a.since), why: a.why }),
-      steps: [t("alert.fix.retry"), t("alert.then")],
+      steps: [t("alert.fix.notesReviewer"), t("alert.then")],
       to: "/settings/brain",
     };
   }

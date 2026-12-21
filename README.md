@@ -377,11 +377,11 @@ notify:
   as changes of the brain's history you can undo, and drops the rest, keeping why with the
   proposal. It looks at what waits as soon as it is proposed and for as long as the plan of the
   account the server's tasks run with is under the limits that pause the queue, the oldest first,
-  until none is left. When a run of its fails it waits before the next one, longer each time, and
-  after several in a row it stops with a notice in the Inbox until you have it try again. Each note has one
-  change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
-  waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
-  wait for you.
+  until none is left. When a run of its fails, or judges nothing, it waits before the next one,
+  longer each time, and after several in a row it stops with a notice in the Inbox, which names the
+  note and its proposal, until you have it try again. Each note has one change waiting at most, the
+  newest, whatever proposed it. `kamar proposals --all` lists what waits for the reviewer too, to
+  decide by hand; `review_notes: false` in kamar.yaml has everything wait for you.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
   keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
   closest to it: a new note, a change to one of them, those merged into one, or nothing. Every

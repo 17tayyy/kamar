@@ -1088,6 +1088,7 @@ export const en = {
   "alert.noComputer.what":
     "Its task ran on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
   "alert.fix.computer": "Connect {machine} again in Settings › Computers, under that name.",
+  "alert.fix.notesReviewer": "Look at the error and fix its cause. If it is the note it names, decide its proposal yourself in a terminal, with kamar approve or kamar reject.",
   "alert.notesReviewer.name": "The reviewer of the notes",
   "alert.notesReviewer.title": "The reviewer of the notes stopped",
   "alert.notesReviewer.what":
@@ -2208,6 +2209,7 @@ export const es: Record<keyof typeof en, string> = {
   "alert.noComputer.what":
     "Su tarea corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",
   "alert.fix.computer": "Vuelve a conectar {machine} en Ajustes › Ordenadores, con ese nombre.",
+  "alert.fix.notesReviewer": "Mira el error y arregla su causa. Si es la nota que nombra, decide tú su propuesta en una terminal, con kamar approve o kamar reject.",
   "alert.notesReviewer.name": "El revisor de notas",
   "alert.notesReviewer.title": "El revisor de notas se ha parado",
   "alert.notesReviewer.what":
