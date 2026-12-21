@@ -38,8 +38,8 @@ type Strange struct {
 	brainMu     sync.Mutex
 	librarianMu sync.Mutex
 	reviewMu    sync.Mutex
-	// failed is how many runs of the reviewer failed with each change that waits.
-	failed   map[string]int
+	// failed are the failures of the reviewer with each change that waits.
+	failed   map[string]failures
 	rest     rest
 	soonOnce sync.Once
 	soonC    chan struct{}

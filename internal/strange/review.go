@@ -313,12 +313,17 @@ func (s *Strange) carryOut(c []store.Item, v verdict) judged {
 		}
 	}
 	if !j.kept {
-		said := strings.Join(slices.DeleteFunc([]string{j.reason, j.why}, func(s string) bool { return s == "" }), ": ")
-		for i := range j.items {
-			j.items[i].Kept, j.items[i].Outcome = false, "dropped by the reviewer of the notes: "+said
-		}
+		j.drop()
 	}
 	return j
+}
+
+// drop has each item of a change that was not kept say why.
+func (j *judged) drop() {
+	said := strings.Join(slices.DeleteFunc([]string{j.reason, j.why}, func(s string) bool { return s == "" }), ": ")
+	for i := range j.items {
+		j.items[i].Kept, j.items[i].Outcome = false, "dropped by the reviewer of the notes: "+said
+	}
 }
 
 // settle has the reviewer of the notes judge the changes items make, and returns what came of those it judged and the
@@ -626,8 +631,10 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 		return nil, errPlanFull
 	case err != nil:
 		return nil, err
+	case res.IsError && res.Subtype != "error_max_turns":
+		return nil, fmt.Errorf("the agent ended in an error, %s", res.Subtype)
 	case res.IsError || len(res.Structured) == 0:
-		return nil, errors.New("the agent gave no answer")
+		return nil, errNoAnswer
 	}
 	var out struct {
 		Verdicts []verdict `json:"verdicts"`
@@ -647,7 +654,7 @@ func (s *Strange) reviewChanges(ctx context.Context, changes [][]store.Item) (ma
 		got[v.N] = v
 	}
 	if len(got) == 0 {
-		return nil, errors.New("the agent gave no verdict")
+		return nil, errNoVerdict
 	}
 	return got, nil
 }
@@ -695,8 +702,9 @@ func (s *Strange) changeText(n int, c []store.Item) string {
 // ReviewWaiting hands the reviewer of the notes up to max of the changes to the brain that wait, the oldest first, when
 // the plan lets agents start and it does not rest after a failure: kamar keeps those it approves and drops the rest,
 // each staying on a settled proposal with what came of it. The changes of a run that failed go after the others, one in
-// each run, so that one the reviewer cannot finish keeps none of the rest from its verdict. It returns how many it
-// looked at.
+// each run, so that one the reviewer cannot finish keeps none of the rest from its verdict, and kamar drops one that got
+// no verdict in unjudgedRuns runs of its own: no change to the brain waits for the user. It returns how many it looked
+// at.
 func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	if !s.Config.Get().ReviewsNotes() {
 		return 0, s.reviewerOff()
@@ -716,27 +724,27 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	type waiting struct {
 		from   store.Proposal
 		change []store.Item
-		failed int
+		failed failures
 	}
 	var fresh, again []waiting
-	failed := map[string]int{}
+	failed := map[string]failures{}
 	for _, p := range slices.Backward(ps) {
 		for _, c := range changesOf(p.Items) {
 			k := key(p, c[0])
 			if !s.reviewable(c) {
 				continue
 			}
-			if n := s.failed[k]; n > 0 {
-				failed[k] = n
-				again = append(again, waiting{p, c, n})
+			if f, ok := s.failed[k]; ok {
+				failed[k] = f
+				again = append(again, waiting{p, c, f})
 			} else {
-				fresh = append(fresh, waiting{p, c, 0})
+				fresh = append(fresh, waiting{p, c, failures{}})
 			}
 		}
 	}
 	s.failed = failed
 	if len(fresh) == 0 && len(again) > 0 {
-		fresh = []waiting{slices.MinFunc(again, func(a, b waiting) int { return a.failed - b.failed })}
+		fresh = []waiting{slices.MinFunc(again, func(a, b waiting) int { return a.failed.runs - b.failed.runs })}
 	}
 	var from []store.Proposal
 	var asked [][]store.Item
@@ -751,10 +759,21 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	settled := map[string]store.Item{}
 	byProposal := map[string][]judged{}
 	for i, j := range got {
-		if !j.judged {
-			if j.failed {
-				s.failed[key(from[i], asked[i][0])]++
+		if j.failed {
+			f := s.failed[key(from[i], asked[i][0])]
+			f.runs++
+			if len(asked) == 1 && (errors.Is(jerr, errNoAnswer) || errors.Is(jerr, errNoVerdict)) {
+				f.unjudged++
 			}
+			s.failed[key(from[i], asked[i][0])] = f
+			if f.unjudged >= unjudgedRuns {
+				j = judged{items: slices.Clone(asked[i]), judged: true, why: fmt.Sprintf("it could not judge it in %d runs of its own", f.unjudged)}
+				j.drop()
+				s.reviewerGoesOn()
+				log.Printf("the reviewer of the notes drops the change to %s of the proposal %s: %s", notePath(asked[i][0]), from[i].ID, j.why)
+			}
+		}
+		if !j.judged {
 			continue
 		}
 		for k, it := range asked[i] {

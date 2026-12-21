@@ -31,6 +31,20 @@ type rest struct {
 // errPlanFull is a run the plan's limit stopped, which is no failure of the reviewer's.
 var errPlanFull = errors.New("the plan's limit stopped the agent")
 
+// errNoAnswer and errNoVerdict are a run that ended, even once told to close, with no answer or with a verdict on none
+// of its changes. When it had only one, the change may be why.
+var (
+	errNoAnswer  = errors.New("the agent gave no answer")
+	errNoVerdict = errors.New("the agent gave no verdict")
+)
+
+// unjudgedRuns is how many runs of its own, with no verdict, a change gets before kamar drops it.
+const unjudgedRuns = 3
+
+// failures are the runs of the reviewer of the notes that failed with a change that waits, and how many of them were of
+// that change alone and gave it no verdict.
+type failures struct{ runs, unjudged int }
+
 // reviewerRests says whether the reviewer of the notes must not run now: it waits after a run that failed, or it failed
 // so many times in a row that kamar stopped it until the user has it try again.
 func (s *Strange) reviewerRests() bool {
@@ -77,6 +91,14 @@ func (s *Strange) reviewerRan(err error) {
 	r.wait = min(max(2*r.wait, restFirst), restMost)
 	r.until = now.Add(r.wait)
 	log.Printf("the reviewer of the notes failed %d times in a row: it tries again in %s", times, r.wait)
+}
+
+// reviewerGoesOn ends the wait after a failure, as the change it failed on no longer waits. The failure still counts for
+// the alert, until the reviewer judges another.
+func (s *Strange) reviewerGoesOn() {
+	s.rest.mu.Lock()
+	defer s.rest.mu.Unlock()
+	s.rest.until = time.Time{}
 }
 
 // reviewerOff forgets the failures of the reviewer of the notes and its alert, as the user turned it off: it starts

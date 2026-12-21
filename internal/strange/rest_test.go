@@ -86,7 +86,7 @@ func ran(state string) int {
 }
 
 func TestAReviewerThatRunsOutOfTurnsWaitsLongerEachTimeAndThenStopsWithAnAlert(t *testing.T) {
-	s, state, c, paths := cutReviewer(t, 1)
+	s, state, c, paths := cutReviewer(t, reviewBatch)
 	ctx := context.Background()
 	start := c.now()
 	// tries are the minutes at which it ran in the hours from now on, looking every minute as KeepReviewed does.
@@ -123,10 +123,11 @@ func TestAReviewerThatRunsOutOfTurnsWaitsLongerEachTimeAndThenStopsWithAnAlert(t
 		t.Errorf("the alert = %+v", a)
 	}
 	ps, _ := s.Store.Proposals("", true, 10)
-	if len(ps) != 1 {
-		t.Fatalf("the change no longer waits: %+v", ps)
+	if len(ps) != len(paths) {
+		t.Fatalf("%d of the %d changes wait: %+v", len(ps), len(paths), ps)
 	}
-	if on := paths[0] + " (proposal " + ps[0].ID + ")"; !strings.Contains(a.Why, on) {
+	// The whole batch failed first, and then the first two alone. The proposals come newest first.
+	if on := paths[2] + " (proposal " + ps[len(ps)-3].ID + ")"; !strings.Contains(a.Why, on) {
 		t.Errorf("the alert says %q, not that it failed on %s", a.Why, on)
 	}
 
@@ -138,7 +139,7 @@ func TestAReviewerThatRunsOutOfTurnsWaitsLongerEachTimeAndThenStopsWithAnAlert(t
 }
 
 func TestAReviewerThatAnswersForgetsItsFailures(t *testing.T) {
-	s, state, c, _ := cutReviewer(t, 2)
+	s, state, c, _ := cutReviewer(t, 4)
 	ctx := context.Background()
 	fail := func(after time.Duration) {
 		t.Helper()
@@ -276,19 +277,93 @@ elif grep -q "Your run was cut"`, 1)
 		s.ReviewWaiting(ctx, reviewBatch)
 		c.add(time.Minute)
 	}
-	ps, _ := s.Store.Proposals("", true, 10)
-	if len(ps) != 1 || ps[0].Items[0].Path != paths[0] {
-		t.Errorf("what still waits is not that change alone: %+v", ps)
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Errorf("%d changes still wait: %+v", len(ps), ps)
 	}
+	dropped(t, s, paths[0])
 	for _, p := range paths[1:] {
 		if f, _ := s.Store.BrainFile(p); !strings.Contains(string(f.Content), "takes 200 jobs") {
 			t.Errorf("%s was not written:\n%s", p, f.Content)
 		}
 	}
-	if a, _ := s.Store.AlertOf(ReviewerAlert); a == nil || a.Times != 4 {
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
 		t.Errorf("the one it cannot finish left the alert %+v", a)
 	}
-	t.Logf("%d changes, one the reviewer cannot finish: %d runs in a day, %d waits", len(paths), ran(state), len(ps))
+	t.Logf("%d changes, one the reviewer cannot finish: %d runs in a day, none waits", len(paths), ran(state))
+}
+
+// dropped checks that the change to the note at p was dropped as one the reviewer could not judge.
+func dropped(t *testing.T, s *Strange, p string) {
+	t.Helper()
+	all, err := s.Store.Proposals("", false, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(all, func(q store.Proposal) bool { return q.Items[0].Path == p })
+	if i < 0 {
+		t.Fatalf("no proposal changes %s", p)
+	}
+	it := all[i].Items[0]
+	t.Logf("%s, proposal %s: %s", p, all[i].State, it.Outcome)
+	if all[i].State == store.Pending || it.Kept || !strings.Contains(it.Outcome, "it could not judge it in 3 runs of its own") {
+		t.Errorf("the change to %s ended %s, %+v", p, all[i].State, it)
+	}
+	if f, _ := s.Store.BrainFile(p); !strings.Contains(string(f.Content), "takes 100 jobs") {
+		t.Errorf("%s was written:\n%s", p, f.Content)
+	}
+}
+
+func TestAChangeAloneThatGetsNoVerdictIsDroppedAndTheReviewerGoesOn(t *testing.T) {
+	s, state, c, paths := cutReviewer(t, 1)
+	ctx := context.Background()
+	for i, wait := range []time.Duration{0, 10 * time.Minute, 20 * time.Minute} {
+		c.add(wait)
+		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 1 {
+			t.Fatalf("after %d runs it no longer waits", i)
+		}
+		if n, err := s.ReviewWaiting(ctx, reviewBatch); n != 1 || err == nil {
+			t.Fatalf("run %d: ReviewWaiting = %d, %v", i+1, n, err)
+		}
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+		t.Fatalf("it still waits: %+v", ps)
+	}
+	dropped(t, s, paths[0])
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a != nil {
+		t.Errorf("it left the user the alert %+v", a)
+	}
+
+	// The next change is judged at once, as the one the reviewer waited for is gone.
+	f, _ := s.Store.BrainFile(paths[0])
+	other := strings.Replace(string(f.Content), "100", "300", 1)
+	if _, err := s.Store.Propose(store.Proposal{Why: "a fix", Items: []store.Item{{Kind: store.ItemNote, Path: f.Path, Sha: f.Sha, Note: other, Task: "300"}}}); err != nil {
+		t.Fatal(err)
+	}
+	say(t, state, "close", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "ok"}}})
+	if n, err := s.ReviewWaiting(ctx, reviewBatch); n != 1 || err != nil {
+		t.Fatalf("the next change: ReviewWaiting = %d, %v", n, err)
+	}
+	if f, _ := s.Store.BrainFile(paths[0]); !strings.Contains(string(f.Content), "takes 300 jobs") {
+		t.Errorf("the next change was not written:\n%s", f.Content)
+	}
+}
+
+func TestAnAgentThatEndsInAnErrorDropsNoChangeAndLeavesAnAlert(t *testing.T) {
+	s, state, c, _ := cutReviewer(t, 1)
+	double := strings.ReplaceAll(strings.ReplaceAll(cutDouble, "{{state}}", state), `"subtype":"error_max_turns"`, `"subtype":"error_during_execution"`)
+	if err := os.WriteFile(s.Runner.Binary, []byte(double), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for range 24 * 60 {
+		s.ReviewWaiting(context.Background(), reviewBatch)
+		c.add(time.Minute)
+	}
+	if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 1 {
+		t.Errorf("%d changes wait, not the one it never read", len(ps))
+	}
+	if a, _ := s.Store.AlertOf(ReviewerAlert); a == nil || a.Times != 4 || !strings.Contains(a.Why, "ended in an error") {
+		t.Errorf("the alert = %+v", a)
+	}
 }
 
 func TestARunThePlanStopsIsNoFailureOfTheReviewer(t *testing.T) {
