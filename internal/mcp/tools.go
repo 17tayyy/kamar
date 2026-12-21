@@ -1392,6 +1392,38 @@ type roundView struct {
 	Worked  *time.Time `json:"worked,omitempty"`
 	TriedAt *time.Time `json:"tried_at,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
+	// Harness is what each agent of the round ran with: the task's, its trial's and its reviewer's.
+	Harness []harnessView `json:"harness,omitempty"`
+}
+
+// harnessView is what one agent of a round ran with: its model and effort, its tools, the uses denied it and the MCP
+// servers it reached.
+type harnessView struct {
+	Agent  string   `json:"agent"`
+	Model  string   `json:"model,omitempty"`
+	Effort string   `json:"effort,omitempty"`
+	Tools  []string `json:"tools,omitempty"`
+	Denied []string `json:"denied,omitempty"`
+	MCP    []string `json:"mcp,omitempty"`
+}
+
+// harnessOf is what the agents of a round ran with, of those kamar kept it of.
+func harnessOf(rd factory.Round) []harnessView {
+	runs := []agent.Result{rd.Agent}
+	if rd.Trial != nil {
+		runs = append(runs, *rd.Trial)
+	}
+	if rd.Review != nil {
+		runs = append(runs, rd.Review.Agent)
+	}
+	var out []harnessView
+	for _, r := range runs {
+		if r.Agent == "" || r.Model == "" && len(r.Tools) == 0 {
+			continue
+		}
+		out = append(out, harnessView{Agent: r.Agent, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Denied: r.Denied, MCP: r.MCP})
+	}
+	return out
 }
 
 // evidenceView is a file of a round's evidence, with where a paired device reads it.
@@ -1499,7 +1531,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
-			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}
+			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended), Harness: harnessOf(rd)}
 		if rd.Tried || len(rd.Evidence) > 0 {
 			rv.Evidence = s.evidence(t.ID, rd.Number)
 		}

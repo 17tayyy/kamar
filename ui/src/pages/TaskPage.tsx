@@ -43,7 +43,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, useData } from "~/data/api";
-import type { Finding, Machine, Place, PullView, Risk, Round, TaskView } from "~/data/work";
+import type { Finding, HarnessRun, Machine, Place, PullView, Risk, Round, TaskView } from "~/data/work";
 import { TaskChanges } from "~/components/work/Changes";
 import { Chip, type Tone } from "~/components/work/Chip";
 import { DoneWhen } from "~/components/work/DoneWhen";
@@ -952,6 +952,26 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
 // movedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
 const movedOn = "Kamar: the user moved this task to another computer";
 
+// Harness is what each agent of a round ran with: its model, effort, tools, what was denied it and its MCP servers.
+function Harness({ runs }: { runs: HarnessRun[] }) {
+  const list = (v?: string[]) => (v?.length ? v.join(", ") : t("harness.none"));
+  return (
+    <ul className="flex flex-col gap-2" data-harness>
+      {runs.map((h, i) => (
+        <li key={h.agent + i}>
+          <div>
+            <span className="font-medium">{h.agent}</span>
+            <span className="text-muted-foreground"> · {[h.model, h.effort].filter(Boolean).join(" · ")}</span>
+          </div>
+          <div className="font-mono text-muted-foreground text-xs wrap-anywhere">
+            {t("harness.tools")}: {list(h.tools)} · {t("harness.denied")}: {list(h.denied)} · {t("harness.mcp")}: {list(h.mcp)}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // Feed is who did what on a task and when: kamar, its agents, its reviewers and the user. The question the agent
 // waits on is in Next, so here it says only that it asked.
 function Feed({ task }: { task: TaskView }) {
@@ -1043,6 +1063,12 @@ function Feed({ task }: { task: TaskView }) {
               {r.committed_by_kamar && <span className="text-muted-foreground"> · {t("task.committedByKamar")}</span>}
               {r.cut && task.state !== "running" && task.state !== "stopping" && <span className="text-muted-foreground"> · {t("task.roundCut")}</span>}
             </Line>
+            {!!r.harness?.length && (
+              <Line icon={Wrench} who="kamar" when={r.worked} more={<Harness runs={r.harness} />}>
+                {t("act.harness")}
+                <span className="text-muted-foreground"> · {r.harness.map((h) => h.agent).join(", ")}</span>
+              </Line>
+            )}
             {r.agent_asked && (
               <Line icon={MessageCircleQuestionMark} tone="accent" who={agent} when={r.worked} more={!waiting && <Markdown text={r.agent_asked} />}>
                 {waiting ? t("act.asks") : t("act.asked")}

@@ -380,8 +380,21 @@ export interface WorkPoint {
   not_done?: string;
 }
 
+// HarnessRun is what one agent of a round ran with: its model and effort, its tools, the uses denied it and the MCP
+// servers it reached.
+export interface HarnessRun {
+  agent: string;
+  model?: string;
+  effort?: string;
+  tools?: string[];
+  denied?: string[];
+  mcp?: string[];
+}
+
 export interface Round {
   number: number;
+  // harness is what each agent of the round ran with; none in the rounds of before kamar kept it.
+  harness?: HarnessRun[];
   // machine is the computer that ran it, "server" for kamar's server; none in the rounds of before kamar kept it.
   machine?: string;
   agent_said?: string;

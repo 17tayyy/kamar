@@ -144,6 +144,25 @@ test("a task's page shows its texts whole, and the round under way as under way"
   history.replaceState(null, "", "/");
 });
 
+test("a task's page says what each agent of a round ran with", async () => {
+  const harness = [
+    { agent: "task", model: "claude-opus-5-5", effort: "high", tools: ["default"], denied: ["Bash(git push *)"], mcp: ["kamar", "docs"] },
+    { agent: "reviewer", model: "claude-opus-5-5", effort: "xhigh", tools: ["default"], denied: ["Bash(git push *)"] },
+  ];
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? { ...task("t1", "done"), asked: "Task t1", rounds: [{ number: 1, turns: 3, worked: "2026-01-01T10:01:00Z", ended: "2026-01-01T10:02:00Z", harness }] }
+      : work(path);
+  history.replaceState(null, "", "/tasks/t1?tab=rounds");
+  await show(<pages.TaskPage id="t1" />);
+  const says = document.querySelector("[data-harness]")?.textContent || "";
+  expect(says).toContain("task · claude-opus-5-5 · high");
+  expect(says).toContain("tools: default · denied: Bash(git push *) · MCP servers: kamar, docs");
+  expect(says).toContain("reviewer · claude-opus-5-5 · xhigh");
+  expect(says).toContain("MCP servers: none");
+  history.replaceState(null, "", "/");
+});
+
 test("a tab of a task's page opens as it is pressed, with nothing new from kamar", async () => {
   answers = (path) =>
     path === "/tasks/t1"
