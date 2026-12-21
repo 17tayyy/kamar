@@ -585,7 +585,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// again is what the user said to go on with a task that starts again: once Claude Code runs, or after its computer
 	// went off before it said how it went.
 	var again string
-	// movedNote is what the agent of a task that goes on on another computer is told besides the task.
+	// movedNote is what the agent of a task that goes on on another computer, or that starts as a new one would where
+	// it had run, is told besides the task.
 	var movedNote string
 	// extra counts the rounds outside the limit: those at the minor findings of an approved change, which minors says
 	// comes next, minorsRun counts in this run and minorsHad says the task had, in it or before, and the one that fixes
@@ -699,6 +700,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if t.Prior == nil {
 		// One that ran before and never said how it went starts as a new one would, without what it left here.
 		again, t.Reply = strings.TrimSpace(t.Reply), ""
+		// The commits of a run that could not say how it went stay in a branch of their own, which its agent is told of.
+		aside, aerr := f.setCommitsAside(ctx, t, r.ID)
+		if aerr != nil {
+			return r, aerr
+		}
+		movedNote = asideNote(aside)
 		// It may have worked in a worktree of its own or in one that was ready.
 		_, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID))
 		if serr == nil || again != "" || len(takenBy(f.Data, r.ID)) > 0 {
@@ -891,8 +898,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if perr != nil {
 			return r, perr
 		}
-		if n+extra == 1 && startsHere {
+		if n+extra == 1 {
 			prompt += movedNote
+		}
+		if n+extra == 1 && startsHere {
 			if round.Told = r.NewAgent.told(); round.Told != "" {
 				heardMu.Lock()
 				said = append(said, round.Told)

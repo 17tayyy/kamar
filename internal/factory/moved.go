@@ -283,6 +283,56 @@ func (f Factory) leftHere(ctx context.Context, clone repo.Clone, t Task, id stri
 	return repo.Worktree{}, false, nil
 }
 
+// setCommitsAside moves the commits that a run of the task made here, and that origin does not have, to a branch of
+// their own, as setAside does, before the task starts as a new one would: its computer went off, or kamar worker was
+// stopped, before kamar heard of them. It returns every branch the task has set aside here.
+func (f Factory) setCommitsAside(ctx context.Context, t Task, id string) ([]string, error) {
+	clone := repo.Clone{Dir: repo.CloneDir(f.Data, t.Source), Source: t.Source}
+	if _, err := os.Stat(filepath.Join(clone.Dir, ".git")); err != nil {
+		return nil, nil
+	}
+	names, err := clone.LocalBranches(ctx, branchesOf(id)...)
+	if err != nil {
+		return nil, err
+	}
+	all, err := clone.Worktrees(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if commits, err := clone.Unpublished(ctx, name); err != nil {
+			return nil, err
+		} else if len(commits) == 0 {
+			continue
+		}
+		w := repo.Worktree{Branch: name}
+		if i := slices.IndexFunc(all, func(x repo.Worktree) bool { return x.Branch == name }); i >= 0 {
+			if _, err := os.Stat(all[i].Dir); err == nil {
+				w.Dir = all[i].Dir
+				if err := stopCutRound(ctx, w.Dir); err != nil {
+					return nil, err
+				}
+			}
+		}
+		was := t
+		was.Prior = &Report{Public: strings.HasPrefix(name, publicPrefix)}
+		if _, err := f.setAside(ctx, clone, was, id, w); err != nil {
+			return nil, err
+		}
+	}
+	return clone.LocalBranches(ctx, asideOf(id)+"*")
+}
+
+// asideNote is what the agent of a task that starts as a new one would is told of the branches an earlier run left.
+func asideNote(aside []string) string {
+	if len(aside) == 0 {
+		return ""
+	}
+	return "\n\nAn earlier run of this task on this computer never got to say how it went, so you start the work anew. " +
+		"What it did is in the local branch " + strings.Join(aside, " and ") +
+		": look at it with git log and git diff, take from it what the task still needs, and do not push it.\n"
+}
+
 // setAside moves what a run of the task left here on w to a branch of its own, what it had not committed with it, and
 // says which.
 func (f Factory) setAside(ctx context.Context, clone repo.Clone, t Task, id string, w repo.Worktree) (string, error) {
@@ -304,8 +354,9 @@ func (f Factory) setAside(ctx context.Context, clone repo.Clone, t Task, id stri
 		}
 		var head string
 		if head, err = clone.Resolve(ctx, "refs/heads/"+w.Branch); err == nil {
-			to = asideOf(id) + head[:min(len(head), 12)]
-			err = clone.RenameBranch(ctx, w.Branch, to)
+			if to = asideOf(id) + head[:min(len(head), 12)]; !clone.Has(ctx, "refs/heads/"+to) {
+				err = clone.RenameBranch(ctx, w.Branch, to)
+			}
 		}
 	})
 	return to, err

@@ -588,6 +588,38 @@ func TestARunThatEndsWithNoNetworkIsHeardOnceItIsBack(t *testing.T) {
 	}
 }
 
+// A worker stopped while a run that ended waits for the network does not wait for it. The task, whose end nobody heard,
+// starts anew once the worker is back, and keeps the commits of that run, which its agent is told of.
+func TestAWorkerStoppedWithNoNetworkKeepsWhatItsRunDid(t *testing.T) {
+	o := offline(t)
+	stopped := make(chan struct{})
+	go func() { o.stop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker, stopped, waits for the network")
+	}
+	o.network.cut.Store(0)
+	o.start()
+	got := waitState(t, o.st, o.task, func(got store.Task) bool { return got.State == store.Done && got.PRURL != "" })
+	if got.State != store.Done || o.setups() != 2 || len(o.pub.opened) != 1 {
+		t.Fatalf("once the worker is back, it is %s after %d setups, %q, with %d pull requests: %s", got.State, o.setups(), got.Error, len(o.pub.opened), got.Report)
+	}
+	var r factory.Report
+	json.Unmarshal(got.Report, &r)
+	out, err := exec.Command("git", "-C", r.Worktree.Dir, "branch", "--list", "--format=%(refname:short)", "kamar-aside/"+o.task+"/*").Output()
+	aside := strings.TrimSpace(string(out))
+	if err != nil || aside == "" {
+		t.Fatalf("the commits of the run nobody heard of are gone: %q, %v", aside, err)
+	}
+	if out, err := exec.Command("git", "-C", r.Worktree.Dir, "show", aside+":work.txt").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "work 1" {
+		t.Errorf("the branch set aside has %q, %v", out, err)
+	}
+	if told, _ := os.ReadFile(filepath.Join(o.seen, "told")); !strings.Contains(string(told), aside) {
+		t.Errorf("its agent is not told of %s: %s", aside, told)
+	}
+}
+
 // offlineRun is a task of the desk whose run ended done with no network, after kamar had queued it to start anew, and
 // whose end was tried as many times as one is.
 type offlineRun struct {

@@ -566,3 +566,58 @@ func TestATaskThatNeverSaidHowItWentStartsAsNewWithWhatItIsTold(t *testing.T) {
 		t.Errorf("the agent is not told the task and what the user said:\n%s", prompt)
 	}
 }
+
+// What a run that never said how it went committed here stays in a branch of its own, with what it had not committed, as
+// its task starts as a new one would, until the task is done with. A run that committed nothing leaves none.
+func TestATaskThatStartsAsNewKeepsTheCommitsOfTheRunBefore(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if prompt := fk.get(t, "prompt-1"); strings.Contains(prompt, "never got to say how it went") {
+		t.Errorf("a new task is told of a run before:\n%s", prompt)
+	}
+	had := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(r.Worktree.Dir, "half.txt"), []byte("half\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Commits) != 1 {
+		t.Fatalf("started again: %+v, %v", again, err)
+	}
+	clone := repo.CloneDir(f.Data, src)
+	aside := git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*")
+	if aside == "" || strings.Contains(aside, "\n") {
+		t.Fatalf("the branches set aside: %q", aside)
+	}
+	git(t, clone, "merge-base", "--is-ancestor", had, aside)
+	if files := git(t, clone, "ls-tree", "--name-only", aside); !strings.Contains(files, "half.txt") {
+		t.Errorf("what it had not committed is gone: %s", files)
+	}
+	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, aside) {
+		t.Errorf("its agent is not told of %s:\n%s", aside, prompt)
+	}
+	if err := f.Cleanup(context.Background(), src, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left := git(t, clone, "branch", "--list", "kamar*"); left != "" {
+		t.Errorf("once it is done with, its branches stay: %s", left)
+	}
+
+	// Cut before its agent started, a run leaves a worktree with nothing of its own.
+	task.ID, task.Setup = "ef56ab78", "false"
+	if r, err := f.Run(context.Background(), task); err != nil || !r.NeedsHuman {
+		t.Fatalf("with a setup that fails: %+v, %v", r, err)
+	}
+	task.Setup = ""
+	if r, err := f.Run(context.Background(), task); err != nil || !r.Done() {
+		t.Fatalf("started again: %+v, %v", r, err)
+	}
+	if left := git(t, clone, "branch", "--list", asideOf(task.ID)+"*"); left != "" {
+		t.Errorf("a run that did nothing left %s", left)
+	}
+}
