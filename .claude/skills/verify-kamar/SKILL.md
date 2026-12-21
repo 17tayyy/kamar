@@ -27,7 +27,7 @@ by hand, go through `V cli`, never with your own environment.
 
 ```sh
 $V launch            # builds ui/ and kamar; about a minute the first time, seconds after
-$V launch --no-web   # when ui/ did not change since the last launch: reuses internal/web/dist
+$V launch --no-web   # when ui/ did not change since the last launch: reuses internal/web/dist, or runs without the web
 $V launch --linear   # also a local Linear that kamar serve takes labeled issues from; goes with --no-web too
 ```
 
@@ -290,7 +290,9 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 ## Gotchas
 
 - The run's folder is per checkout: two worktrees can each run one at once, on different ports; one checkout cannot.
-- `launch --no-web` serves whatever `internal/web/dist` holds: after changing `ui/`, launch without it.
+- `launch --no-web` puts in `internal/web/dist` only when the last launch here built it from `ui/` as it is now;
+  else kamar runs without its interface, `doctor` says so with `--` and `browse` refuses. The terminal and MCP tools
+  still go.
 - Every launch seeds anew, with new ids: read them with `$V seed`, never from an earlier run's evidence.
 - Times on the pages are relative to the seed: "24 seconds ago", not fixed dates.
 - `kamar pair` refuses to run under an agent, by design: the browser signs in with the device `kamar-seed` made, and

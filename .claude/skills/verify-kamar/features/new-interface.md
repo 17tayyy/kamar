@@ -100,7 +100,8 @@ Preconditions:
 
 ## Gotchas
 
-- `launch --no-web` serves what `internal/web/dist` holds: after changing `ui/`, launch without it.
+- `launch --no-web` has the interface only when the last launch here built it from `ui/` as it is now: after changing
+  `ui/`, launch without it.
 - A conversation on `verify-worker` takes its one slot: close it before a task is to run there.
 - No step presses a notification: with a page at `/`, which registers `/sw.js` by itself once notifications are on,
   send the push with `ServiceWorker.deliverPushMessage` of CDP, its `data` as `internal/api/notify.go` writes it, and

@@ -15,6 +15,17 @@ AUTHOR="Kamar Verify <verify@kamar.invalid>"
 
 die() { echo "verify-kamar: $*" >&2; exit 1; }
 say() { echo "verify-kamar: $*" >&2; }
+# BUILT holds what ui/ was when launch last built internal/web/dist from this checkout.
+BUILT="$REAL_HOME/.cache/verify-kamar/ui-built-$(printf %s "$REPO" | sha1sum | cut -c1-10)"
+# ui_state names ui/ as it is in this checkout, committed or not, so that launch --no-web knows whether
+# internal/web/dist is a build of it.
+ui_state() {
+	{
+		git -C "$REPO" rev-parse HEAD:ui
+		git -C "$REPO" diff HEAD -- ui
+		(cd "$REPO" && git ls-files -o --exclude-standard -z -- ui | xargs -0 -r sha1sum)
+	} | sha1sum | cut -c1-16
+}
 
 evidence_dir() {
 	if [ -n "${KAMAR_EVIDENCE:-}" ]; then
@@ -143,12 +154,25 @@ cmd_launch() {
 
 	local version
 	version="verify-$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD || echo -dirty)"
+	# With --no-web, the interface goes in only when internal/web/dist is a build of this ui/ as it is: otherwise kamar
+	# runs without it, which serves a page that says so, rather than an interface older than the change.
+	local tags=webui
 	if [ "$web" = 1 ]; then
 		say "building the interface (ui/)"
 		(cd "$REPO/ui" && pnpm install --frozen-lockfile --silent && pnpm run build >/dev/null) || die "building ui/ failed"
+		mkdir -p "$(dirname "$BUILT")" && ui_state > "$BUILT"
+	elif [ ! -f "$REPO/internal/web/dist/index.html" ]; then
+		tags=""
+		say "no build of ui/ in internal/web/dist: kamar runs without its interface; launch without --no-web to drive the web"
+	elif [ "$(cat "$BUILT" 2>/dev/null)" != "$(ui_state)" ]; then
+		tags=""
+		say "internal/web/dist is not a build of this ui/: kamar runs without its interface; launch without --no-web to drive the web"
+	else
+		say "reusing internal/web/dist, a build of this ui/"
 	fi
+	set_state WEB "${tags:-none}"
 	say "building kamar $version and kamar-seed"
-	(cd "$REPO" && go build -tags webui -ldflags "-X main.release=$version" -o "$RUN/bin/kamar" ./cmd/kamar \
+	(cd "$REPO" && go build ${tags:+-tags "$tags"} -ldflags "-X main.release=$version" -o "$RUN/bin/kamar" ./cmd/kamar \
 		&& go build -o "$RUN/bin/kamar-seed" ./cmd/kamar-seed) || die "go build failed"
 	cp "$SKILL/bin/claude" "$RUN/bin/claude"
 	cp "$SKILL/bin/linear.py" "$RUN/bin/linear.py"
@@ -266,7 +290,11 @@ cmd_doctor() {
 	check "the seeded device is paired (GET /api/me)" "api GET /me >/dev/null"
 	v="$(api GET /session/repo 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || true)"
 	check "it is the build of this checkout ($VERSION; it says ${v:-nothing})" "[ '$v' = '$VERSION' ]"
-	check "the interface is built in (GET / is the app)" "curl -fsS http://127.0.0.1:$PORT/ | grep -q '<div id=\"root\"'"
+	if [ "${WEB:-webui}" = none ]; then
+		echo "--    no interface: launched with --no-web without a build of this ui/; the terminal and MCP tools still go"
+	else
+		check "the interface is built in (GET / is the app)" "curl -fsS http://127.0.0.1:$PORT/ | grep -q '<div id=\"root\"'"
+	fi
 	check "its HOME and data folder are the run's, not the user's" \
 		"has_env $SERVER_PID 'HOME=$RUN/server/home' && has_env $SERVER_PID 'KAMAR_DATA=$RUN/server/data'"
 	check "Chromium (pid $CHROME_PID) answers CDP on port $CDP_PORT" "ours $CHROME_PID && curl -fsS http://127.0.0.1:$CDP_PORT/json/version >/dev/null"
@@ -410,6 +438,7 @@ cmd_mcp() { # mcp [--worker] [--session ID] NAME TOOL [JSON]
 
 cmd_browse() { # browse JOURNEY STEP...
 	load
+	[ "${WEB:-webui}" != none ] || die "this run has no interface (launched with --no-web without a build of this ui/): launch without --no-web"
 	local mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
 	if [ ! -d "$mods/node_modules/playwright-core" ]; then
 		say "putting playwright-core in $mods, once"
