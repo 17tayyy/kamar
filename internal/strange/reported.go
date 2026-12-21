@@ -15,8 +15,9 @@ import (
 
 // Reported proposes, once a task that ends with its report is done, the issues its report proposes, each an item the
 // user approves or not in the Inbox: none is created before. An issue goes where those of the task's repository come
-// from, its team in Linear or the repository itself on GitHub, unless it names another team of Linear. When the task ran again, an earlier proposal of its issues that still waits is
-// superseded, by the new one or, when the new report proposes none, by nothing.
+// from, its team in Linear or the repository itself on GitHub, unless it names another team of Linear. When the task
+// ran again, an earlier proposal of its issues that still waits is superseded, by the new one or, when the new report
+// proposes none, by nothing.
 func (s *Strange) Reported(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || !t.ReportOnly || t.State != store.Done || len(t.Report) == 0 {
