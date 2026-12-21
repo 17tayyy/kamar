@@ -121,13 +121,12 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `shot=<name>` | keeps a screenshot as `<journey>-<name>.png` |
 | `sleep=<ms>` | waits; only before a screenshot of something animated |
 
-Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/tasks`,
-`/tasks/<id>`, `/tasks/<id>?tab=session|changes`, `/pulls`, `/pulls/<owner>/<name>/<n>`, `/memory`, `/chat`,
-`/settings/<page>`, `/settings/agents`, `/settings/performance`), links by `href` (`a.row[href="/tasks/<id>"]`), and the page's
-landmarks: `h1`, `.feed` (a task's activity, in its Rounds tab), `.tk-band` (a task's state, facts and what to do),
-`.tk-where` (its repository, branch, computer and pull request), `.tk-tab.on` (its open tab), `.go-on` (the box to answer or go on),
-`.evidence`, `.scroll` (the page's content), `.description` (a task's text, when it says more than its title). Assert
-text in English: the interface follows the browser's language.
+Selectors are Playwright's: CSS, `text=…`, `role=button[name="Start"]`. Use the stable handles: routes (`/`,
+`/tasks`, `/tasks/<id>`, `/tasks/<id>?tab=proofs|reviewer|rounds|changes|session`, `/pulls`,
+`/pulls/<owner>/<name>/<n>`, `/chat`, `/chat/<id>`, `/schedules`, `/guards`, `/pages`, `/settings/<page>`,
+`/settings/brain`), links by `href` (`a[href="/tasks/<id>"]`), `h1`, `main`, roles with their names, visible text
+(`main >> text=Proofs` for a task's tab) and the `data-*` attributes of [features/new-interface.md](features/new-interface.md).
+The classes are Tailwind's and say nothing. Assert text in English: the interface follows the browser's language.
 
 To compare with a mockup, `VK_SIZE=1440x900`, `VK_SCHEME=dark` and `VK_LOCALE=es-ES` before `$V browse` change the
 window, the color scheme and the language of that journey (a phone: `VK_SIZE=390x844`, with `VK_TOUCH=1` for a touch
