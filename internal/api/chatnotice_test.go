@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -65,6 +66,8 @@ func TestAConversationFollowsATaskFromItsCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Its claude says its session as it starts, which would undo the next step if it came after it.
+	chattest.Eventually(t, "its session", func() bool { got, err := k.s.Store.GetChat(c.ID); return err == nil && got.Session != "" })
 	if err := k.s.Store.SetChatSession(c.ID, "", ""); err != nil {
 		t.Fatal(err)
 	}
