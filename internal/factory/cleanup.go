@@ -39,7 +39,7 @@ func (f Factory) dropWorktree(ctx context.Context, source, id string) error {
 // dropFolders removes the folders a task worked in on this computer, if it has them, and the local branches that match
 // any of the patterns: without one, its branch stays.
 func (f Factory) dropFolders(ctx context.Context, source, id string, branches ...string) error {
-	branches = append(slices.Clone(branches), subtreeBranches("review-"+id+"-*")+"*")
+	branches = append(slices.Clone(branches), subtreeBranches(f.reviewCopyDir(id, 0))+"*")
 	err := errors.Join(f.dropReviewCopies(ctx, id),
 		f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), branches...))
 	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.

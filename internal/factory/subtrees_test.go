@@ -60,7 +60,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 }
 
 // taskAt makes the worktree of a task in a folder whose name the shell would split, with a commit of the task's.
-func taskAt(t *testing.T, id string) (Factory, string, repo.Clone, repo.Worktree) {
+func taskAt(t *testing.T, id, branch string) (Factory, string, repo.Clone, repo.Worktree) {
 	t.Helper()
 	ctx := context.Background()
 	src, f := source(t), Factory{Data: filepath.Join(t.TempDir(), "kamar's data")}
@@ -68,7 +68,7 @@ func taskAt(t *testing.T, id string) (Factory, string, repo.Clone, repo.Worktree
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), "kamar/"+id, "main")
+	w, err := clone.AddWorktree(ctx, filepath.Join(f.Data, "worktrees", id), branch, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func taskAt(t *testing.T, id string) (Factory, string, repo.Clone, repo.Worktree
 func TestASubagentsWorktreeStartsFromTheTasksAndGoesWithIt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	f, src, clone, w := taskAt(t, "t1")
+	f, src, clone, w := taskAt(t, "t1", "kamar/t1")
 	idle, merged, left, dirty, moved := subagentAt(t, w), subagentAt(t, w), subagentAt(t, w), subagentAt(t, w), subagentAt(t, w)
 	if _, err := os.Stat(filepath.Join(idle, "task.txt")); err != nil {
 		t.Errorf("a subagent's worktree lacks what the task committed: %v", err)
@@ -105,7 +105,7 @@ func TestASubagentsWorktreeStartsFromTheTasksAndGoesWithIt(t *testing.T) {
 		if got := err == nil; got != want {
 			t.Errorf("after the run %s is there: %v, want %v", d, got, want)
 		}
-		if names, _ := clone.LocalBranches(ctx, subtreeBranches(w.Dir)+filepath.Base(d)); (len(names) == 1) != want {
+		if names, _ := clone.LocalBranches(ctx, subtreeBranches(w.Dir)+strings.TrimPrefix(filepath.Base(d), subtreePrefix)); (len(names) == 1) != want {
 			t.Errorf("after the run the branch of %s: %v, want it there: %v", d, names, want)
 		}
 	}
@@ -121,7 +121,7 @@ func TestASubagentsWorktreeStartsFromTheTasksAndGoesWithIt(t *testing.T) {
 	if _, err := os.Stat(subtreesDir(w.Dir)); err == nil {
 		t.Error("the worktrees of the task's subagents outlive it")
 	}
-	if names, _ := clone.LocalBranches(ctx, "kamar-agents/*"); len(names) != 1 || !strings.HasPrefix(names[0], "kamar-agents/t11/") {
+	if names, _ := clone.LocalBranches(ctx, "part/*"); len(names) != 1 || !strings.HasPrefix(names[0], subtreeBranches(other.Dir)) {
 		t.Errorf("the branches left: %v, want only that of the other task", names)
 	}
 	if all, err := clone.Worktrees(ctx); err != nil || len(all) != 2 {
@@ -136,7 +136,7 @@ func TestASubagentsWorktreeStartsFromTheTasksAndGoesWithIt(t *testing.T) {
 func TestAReviewersSubagentsWorktreesGoWithItsCopy(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	f, src, clone, w := taskAt(t, "t1")
+	f, src, clone, w := taskAt(t, "t1", "kamar/t1")
 	head, _ := w.Head(ctx)
 	copyOf := func() (repo.Worktree, func(), string) {
 		cp, drop, err := f.reviewCopy(ctx, Task{Source: src}, "t1", 1, w, head)
@@ -154,7 +154,7 @@ func TestAReviewersSubagentsWorktreesGoWithItsCopy(t *testing.T) {
 				t.Errorf("%s is still there", d)
 			}
 		}
-		if names, _ := clone.LocalBranches(ctx, "kamar-agents/*"); len(names) != branches {
+		if names, _ := clone.LocalBranches(ctx, "part/*"); len(names) != branches {
 			t.Errorf("the branches left: %v, want %d", names, branches)
 		}
 	}
@@ -171,4 +171,26 @@ func TestAReviewersSubagentsWorktreesGoWithItsCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone(cp, 0)
+}
+
+// Git names the branch it merges in the commit it makes, which on a public repository anyone reads.
+func TestWhatTheAgentMergesOfItsSubagentsNamesNeitherKamarNorTheTask(t *testing.T) {
+	t.Parallel()
+	const id = "c0ffee12"
+	_, _, _, w := taskAt(t, id, PublicBranchOf(id, ""))
+	for _, d := range []string{subagentAt(t, w), subagentAt(t, w)} {
+		write(t, filepath.Join(d, filepath.Base(d)+".txt"), "of a subagent\n")
+		gitIn(t, d, "add", ".")
+		gitIn(t, d, "commit", "-qm", "a subagent's")
+		gitIn(t, w.Dir, "merge", "-q", "--no-edit", gitIn(t, d, "branch", "--show-current"))
+	}
+	messages := gitIn(t, w.Dir, "log", "--format=%B", "origin/main..HEAD")
+	if !strings.Contains(messages, "Merge branch 'part/") {
+		t.Fatalf("git made no commit for the second merge:\n%s", messages)
+	}
+	for _, name := range []string{"kamar", id, "agent-"} {
+		if strings.Contains(messages, name) {
+			t.Errorf("the task's commits name %q:\n%s", name, messages)
+		}
+	}
 }
