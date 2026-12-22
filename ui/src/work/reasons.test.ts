@@ -65,3 +65,16 @@ test("the tasks of a cause are those the metrics count with its code, whatever t
   ] as MetricsTask[];
   expect(filtered(tasks, { kind: "why", code: "gates", why: "", state: "needs_human" }).map((x) => x.id)).toEqual(["a", "b"]);
 });
+
+test("the app reads a reason whose text changed, and the text it had before", async () => {
+  vi.resetModules();
+  const reworded = list.reasons.map((r) => ({ ...r, text: `in other words ${r.code} of ${(r.text.match(/\{\w+\}/g) || []).join(" and ")}!`, was: [r.text] }));
+  vi.doMock("./reasons.json", () => ({ default: { ...list, reasons: reworded } }));
+  const { reasonsOf } = await import("./reasons");
+  vi.doUnmock("./reasons.json");
+  for (const c of cases) expect(reasonsOf(c.text), c.text).toEqual(c.reasons.map((r) => ({ ...r, args: r.args || {} })));
+  expect(reasonsOf("in other words gates of 3!: lint; in other words publishing of !: it is down")).toEqual([
+    { code: "gates", args: { n: "3", what: "lint" } },
+    { code: "publishing", args: { what: "it is down" } },
+  ]);
+});
