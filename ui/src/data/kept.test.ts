@@ -12,6 +12,12 @@ test("an answer is kept without any field that would hold a secret", () => {
   expect(kept("/x")).toEqual({ name: "a", deep: [{ secret: "STRIPE_KEY" }], tokens_used: 4 });
 });
 
+test("the tokens a task used are a count and not a secret", () => {
+  const used = { input: 4, output: 2 };
+  keep("/x", { configs: [{ tokens: used }], total: { tokens: 6 }, tokens: ["s3cret"], cookies: { session: "s3cret" } });
+  expect(kept("/x")).toEqual({ configs: [{ tokens: used }], total: { tokens: 6 } });
+});
+
 test("an answer of another version of kamar, a broken one or one too long is not read", () => {
   localStorage.setItem("kamar.kept:/old", JSON.stringify({ built: "before", data: 1 }));
   localStorage.setItem("kamar.kept:/broken", "{");

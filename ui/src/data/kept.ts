@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { built } from "~/version";
-import { load, useLive } from "./api";
+import { load, useData } from "./api";
 import type { Loaded } from "./live";
 
 // What kamar last answered to the frame and the pages of the new app, kept on this device for them to open with it at
@@ -12,7 +12,9 @@ const most = 1_000_000;
 // secretName are the fields that would hold a secret: no answer the app keeps has one, and none is ever written.
 const secretName = /(^|_)(token|password|passphrase|private_?key|api_?key|access_?key|client_?secret|secret_?value|authorization|cookie)s?$/i;
 
-const withoutSecrets = (key: string, value: unknown) => (secretName.test(key) ? undefined : value);
+// holdsText tells a secret from a count, as the tokens a task used.
+const holdsText = (value: unknown): boolean => typeof value === "string" || (!!value && typeof value === "object" && Object.values(value).some(holdsText));
+const withoutSecrets = (key: string, value: unknown) => (secretName.test(key) && holdsText(value) ? undefined : value);
 
 export function keep(path: string, data: unknown) {
   try {
@@ -42,14 +44,17 @@ export function forgetKept() {
   }
 }
 
+export type Kept<T> = Loaded<T> & { fresh: boolean };
+
 // useKept is what a path answers, kept up to date, and what this device kept of it until kamar answers. fresh says
-// kamar answered since the app opened.
-export function useKept<T>(path: string, pace: number): Loaded<T> & { fresh: boolean } {
-  const live = useLive<T>(path, pace);
-  const before = useMemo(() => kept<T>(path), [path]);
+// kamar answered since the app opened, and an error beside the data that the data may be old. A null path is of a page
+// that asks for nothing.
+export function useKept<T>(path: string | null, pace: number): Kept<T> {
+  const live = useData<T>(path, pace);
+  const before = useMemo(() => (path ? kept<T>(path) : undefined), [path]);
   const fresh = live.data !== undefined;
   useEffect(() => {
-    if (live.data !== undefined) keep(path, live.data);
+    if (path && live.data !== undefined) keep(path, live.data);
   }, [path, live.data]);
   useEffect(() => {
     if (live.status === 401) forgetKept();

@@ -1,22 +1,28 @@
-import { Brain, CircleDot, GitPullRequest, Search as SearchIcon, Settings, X, type LucideIcon } from "lucide-react";
+import { Brain, Search as SearchIcon, Settings, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "~/data/api";
 import type { BrainNote } from "~/data/brain";
+import type { FrameData } from "~/data/frame";
 import type { PullLine, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { settingsPages } from "~/pages/SettingsPage";
 import { navigate } from "~/router";
+import { shortRepo } from "~/work/format";
 import { notePath } from "~/work/notes";
 import { Layer } from "./Layer";
 import { touchButton } from "./look";
 import type { AppPage } from "./pages";
+import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 
 interface Hit {
   key: string;
-  icon: LucideIcon;
+  // icon is that of a place, a note or a setting; a task and a pull request have the one of where they stand.
+  icon?: LucideIcon;
+  standing?: Standing;
   text: string;
   kind: string;
+  repo?: string;
   to: string;
 }
 
@@ -30,7 +36,10 @@ interface Found {
   error?: string;
 }
 
-const work = (x: TaskLine): Hit => ({ key: "t" + x.id, icon: CircleDot, text: x.task, kind: t("frame.found.task"), to: "/tasks/" + x.id });
+const work = (x: TaskLine): Hit => {
+  const standing = taskStanding(x);
+  return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: "/tasks/" + x.id };
+};
 
 async function find(q: string): Promise<Found> {
   if (!q) {
@@ -54,9 +63,10 @@ async function find(q: string): Promise<Found> {
       ...got(tasks).map(work),
       ...got(pulls).map((x) => ({
         key: "p" + x.pull,
-        icon: GitPullRequest,
+        standing: pullStanding(x),
         text: x.title,
         kind: `${t("frame.found.pull")} ${x.pull.split("#")[1]}`,
+        repo: x.pull.split("#")[0],
         to: "/pulls/" + x.pull.replace("#", "/"),
       })),
       ...got(notes)
@@ -68,7 +78,7 @@ async function find(q: string): Promise<Found> {
 
 // Search finds tasks, pull requests, notes and settings by their words, and with none has the pages and the latest
 // tasks. What kamar finds comes all together.
-export function Search({ open, onClose, pages, phone }: { open: boolean; onClose: () => void; pages: AppPage[]; phone: boolean }) {
+export function Search({ open, onClose, pages, phone, projects }: { open: boolean; onClose: () => void; pages: AppPage[]; phone: boolean; projects: FrameData["projects"] }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ q: "", hits: [] });
   const [at, setAt] = useState(0);
@@ -101,6 +111,7 @@ export function Search({ open, onClose, pages, phone }: { open: boolean; onClose
   const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q)))] : [...places.slice(0, pages.length), ...known];
   const hot = Math.min(at, hits.length - 1);
 
+  const project = (repo: string) => projects.find((p) => p.repos.includes(repo))?.name || shortRepo(repo);
   const go = (to: string) => {
     onClose();
     navigate(to);
@@ -160,9 +171,11 @@ export function Search({ open, onClose, pages, phone }: { open: boolean; onClose
             tabIndex={-1}
             type="button"
           >
-            <h.icon className="size-4 shrink-0 text-app-mut" />
+            <span className="grid size-4 shrink-0 place-items-center text-app-mut">
+              {h.standing ? <StateIcon standing={h.standing} /> : h.icon && <h.icon className="size-4" />}
+            </span>
             <span className="min-w-0 flex-1 truncate font-medium">{h.text}</span>
-            <span className="shrink-0 text-app-mut text-app-sm">{h.kind}</span>
+            <span className="max-w-1/2 shrink-0 truncate text-app-mut text-app-sm">{h.repo ? `${project(h.repo)} · ${h.kind}` : h.kind}</span>
           </button>
         ))}
         {q && answered && !hits.length && !found.error && <p className="p-5.5 text-center text-app-mut">{t("frame.searchNone")}</p>}

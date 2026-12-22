@@ -40,6 +40,7 @@ let phone = false;
 let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
+let streams = 0;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,11 +49,15 @@ beforeEach(() => {
   sent = [];
   held = undefined;
   phone = false;
+  streams = 0;
   answers = { "/me": {}, "/frame": frame, "/test": { says: "first" }, "/other": { says: "other" } };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal(
     "EventSource",
     class {
+      constructor() {
+        streams++;
+      }
       close() {}
     },
   );
@@ -160,6 +165,58 @@ test("a page that does not load says why, and one with something kept keeps show
   await open();
   await settle();
   expect($('[data-slot="test-page"]')?.textContent).toBe("back");
+  expect($('main [role="status"]')?.textContent).toContain("may be old: no disk");
+});
+
+test("the frame says why it does not load, with a way to try again and to go back, and that it is old when it had something", async () => {
+  localStorage.setItem("kamar.app.new", "on");
+  answers["/frame"] = Response.json({ error: "no disk" }, { status: 500 });
+  await open();
+  await settle();
+  expect($("[data-frame]")).toBeNull();
+  expect(box.textContent).toContain("no disk");
+  answers["/frame"] = frame;
+  await click(button("Try again"));
+  await settle();
+  expect($('[data-page="board"]')?.textContent).toContain("3");
+  expect($('main [role="status"]')).toBeNull();
+  answers["/frame"] = Response.json({ error: "no disk" }, { status: 500 });
+  await open();
+  await settle();
+  expect($('[data-page="board"]')?.textContent).toContain("3");
+  expect($('main [role="status"]')?.textContent).toContain("may be old: no disk");
+  localStorage.removeItem("kamar.kept:/frame");
+  await open();
+  await settle();
+  await click(button("Back to the old one"));
+  expect(localStorage.getItem("kamar.app.new")).toBeNull();
+});
+
+test("without connection it asks whether the device is paired one request at a time, and listens to kamar once", async () => {
+  localStorage.setItem("kamar.app.new", "on");
+  await open();
+  await settle();
+  answers["/me"] = Response.json({ error: "restarting" }, { status: 502 });
+  history.replaceState(null, "", "/chat/none");
+  vi.useFakeTimers();
+  try {
+    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await open("all");
+    await wait(100);
+    const before = asked.filter((p) => p === "/me").length;
+    let answer = () => {};
+    held = new Promise((done) => (answer = done));
+    answers["/me"] = {};
+    await wait(20_000);
+    expect(asked.filter((p) => p === "/me")).toHaveLength(before + 1);
+    expect(streams).toBe(0);
+    await act(async () => answer());
+    await wait(20_000);
+    expect(asked.filter((p) => p === "/me")).toHaveLength(before + 1);
+    expect(streams).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("what the device keeps goes when it is unpaired", async () => {
@@ -277,8 +334,11 @@ test("C notes an idea, which is a task of the backlog that starts by hand", asyn
 
 test("/ searches tasks, pull requests, notes and settings, and Enter opens the first", async () => {
   Object.assign(answers, {
-    "/tasks": [{ id: "t1", task: "Appearance of the cart" }],
-    "/pulls": [{ pull: "acme/shop#7", title: "Fix the login" }],
+    "/tasks": [
+      { id: "t1", task: "Appearance of the cart", state: "running", phase: "gates", repo: "acme/shop" },
+      { id: "t2", task: "Appearance of the posts", state: "done", pr_state: "merged", repo: "acme/theme" },
+    ],
+    "/pulls": [{ pull: "acme/shop#7", title: "Fix the login", state: "open" }],
     "/memory/notes": [{ path: "a.md", name: "a", description: "The cart has a cache" }],
   });
   await open();
@@ -287,13 +347,18 @@ test("/ searches tasks, pull requests, notes and settings, and Enter opens the f
   const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
   await settle(20);
   expect(options().slice(0, 2)).toEqual(["BoardGo to", "PRsGo to"]);
-  expect(options().slice(6)).toEqual(["Appearance of the cartWork"]);
+  // Each task says its project and its column, by an icon of where it stands.
+  const tasks = ["Appearance of the cartshop · Running", "Appearance of the postsblog · Finished"];
+  expect(options().slice(6)).toEqual(tasks);
+  const icons = () => [...document.querySelectorAll('[role="option"] [role="img"]')].map((i) => i.getAttribute("aria-label"));
+  expect(icons()).toEqual(["Check", "Merged"]);
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "linear");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await settle(220);
-  expect(options()).toEqual(["Appearance of the cartWork", "Fix the loginPR 7", "The cart has a cacheBrain", "LinearSettings"]);
+  expect(options()).toEqual([...tasks, "Fix the loginshop · PR 7", "The cart has a cacheBrain", "LinearSettings"]);
+  expect(icons()).toEqual(["Check", "Merged", "Someone else's PR"]);
   await act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   expect(location.pathname).toBe("/tasks/t1");
 });

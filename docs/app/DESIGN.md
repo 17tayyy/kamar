@@ -113,9 +113,12 @@ as its `aria-label`, since no state is told by color alone.
 | To review | Ring with a full pie | `app-green` | PR to review | PR por revisar |
 | Someone else's PR | Ring with a dot of radius 2.6 | `app-green` | Someone else's PR | PR de otra persona |
 | Merged | Ring with a tick | `app-violet` | Merged, not released | Mergeado, sin publicar |
+| Done with no PR | Ring with a tick | `app-green` | Done, with no PR | Hecho, sin PR |
 | In production | Disc with a tick | `app-violet` | In production | En producción |
 | Did not work out | Disc with a cross | `app-red` | Did not work out | No ha salido |
 | Report | Disc with three lines | `app-blue` | Report | Informe |
+
+Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
 
 The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
 
@@ -127,6 +130,7 @@ again.
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
+- At the foot, two accounts share a line when their names fit in it, and else each has its own: a name is not cut.
 - The line across a bar is the time gone of that window. The bar past the line goes faster than the clock.
 - A computer has a square for each slot, full while a task runs in it, and says it in words: "1 of 3".
 
@@ -135,7 +139,9 @@ again.
 - A page asks kamar for one thing and is drawn whole: no skeleton, and no part that comes later.
 - It opens with what the device kept of the last answer and changes by itself once kamar answers.
 - With nothing kept, kamar's mark turns in the place of the whole page, after 150 ms so that it does not flash.
-- When kamar does not answer, what is shown stays, and a line on top says that it may be old.
+- When kamar does not answer, or answers with an error, what is shown stays, and a line on top says that it may be old.
+- When the frame has nothing to show and kamar answers with an error, a message says why, with a way to try again and one
+  to go back to the old app.
 
 ## Words
 

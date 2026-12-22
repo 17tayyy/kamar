@@ -1,14 +1,15 @@
-import { ChevronDown, Ellipsis, Pencil, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
+import { Button } from "~/components/ui/button";
 import { ContextMenuHost } from "~/components/work/ContextMenu";
 import { MoveTask } from "~/components/work/MoveTask";
 import { NewTask } from "~/components/work/NewTask";
 import { StartPanel } from "~/components/work/StartPanel";
 import { StopTask } from "~/components/work/StopTask";
-import { often, seldom, useConnected, useData, useLive } from "~/data/api";
+import { again, often, seldom, useConnected, useLive } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { useAhead, useKept } from "~/data/kept";
 import type { Loaded } from "~/data/live";
@@ -18,6 +19,7 @@ import { t, tn } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
+import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
 import { link, navigate, usePath } from "~/router";
 import { usePhone } from "~/work/phone";
@@ -149,19 +151,21 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
           <Undo2 />
           <span className="min-w-0 flex-1 truncate">{t("frame.before")}</span>
         </button>
-        <div className="flex items-center gap-0.5">
+        <div className="relative flex items-end gap-0.5">
+          {pop === "plan" && <PlanPopped frame={frame} />}
           <button
             aria-label={t("frame.plan")}
             className={cn(
-              "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-app-row px-1.5 text-2xs text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
+              "flex min-h-7 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-app-row px-1.5 py-1 text-2xs text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
               focus,
             )}
             title={t("frame.plan")}
             type="button"
             {...toggles(pop, "plan", setPop)}
           >
+            {/* Two names that do not fit in a line take one each. */}
             {frame.accounts.slice(0, 2).map((a, i) => (
-              <span className="flex min-w-0 items-center gap-0.75" data-ring={a.email || ""} key={a.email || i}>
+              <span className="flex min-w-0 max-w-full items-center gap-0.75" data-ring={a.email || ""} key={a.email || i}>
                 <Ring percent={a.usage?.week_used_percent} />
                 <span className="min-w-0 truncate">{accountName(a)}</span>
                 <span className="shrink-0 whitespace-nowrap text-app-fg2 tabular-nums">{a.usage ? `${a.usage.week_used_percent} %` : "–"}</span>
@@ -316,13 +320,22 @@ function Projects({ frame, project, setPop }: Pick<Parts, "frame" | "project" | 
   );
 }
 
+// PlanPopped is the plan over what opens it, or at the foot of a phone.
+function PlanPopped({ frame, phone = false }: { frame: FrameData; phone?: boolean }) {
+  return (
+    <Popped label={t("frame.plan")} phone={phone} wide>
+      <Plan accounts={frame.accounts} computers={frame.computers} />
+    </Popped>
+  );
+}
+
 function Popped({ label, phone, wide, children }: { label: string; phone: boolean; wide?: boolean; children: ReactNode }) {
   return (
     <div
       aria-label={label}
       className={cn(
-        "fixed z-40 animate-app-pop overflow-y-auto rounded-app-main border border-app-line bg-app-card text-app text-app-fg shadow-app-pop motion-reduce:animate-none",
-        phone ? "inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] max-h-[80dvh]" : "bottom-11 start-2.5 max-h-[calc(100dvh-60px)] w-app-panel",
+        "z-40 animate-app-pop overflow-y-auto rounded-app-main border border-app-line bg-app-card text-app text-app-fg shadow-app-pop motion-reduce:animate-none",
+        phone ? "fixed inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] max-h-[80dvh]" : "absolute start-0 bottom-full mb-2 max-h-[calc(100dvh-76px)] w-app-panel",
         wide && "pt-3.5 pb-2",
       )}
       data-pop=""
@@ -370,7 +383,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const whole = page?.to === path ? page.whole : undefined;
 
   // The page is asked for with the frame and not after it, though it shows once both can.
-  useData(whole?.path ?? null, often);
+  const asked = useKept<unknown>(whole?.path ?? null, often);
   useAround(path, frame.waiting, !!frame.paused);
   useAhead(
     pages.flatMap((p) => (p.whole && p.whole !== whole ? [p.whole.path] : [])),
@@ -394,6 +407,17 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   }, [gone]);
 
   if (!loaded.data && !loaded.error) return <Loading />;
+  if (!loaded.data)
+    return (
+      <Message icon={PlugZap} text={loaded.error!} title={t("frame.failedAll")}>
+        <Button onClick={() => again("/frame")}>{t("gate.retry")}</Button>
+        <Button onClick={goBefore} variant="outline">
+          {t("frame.before")}
+        </Button>
+      </Message>
+    );
+  // What is shown is old when kamar answers with an error, and not only when it does not answer.
+  const failed = loaded.error || (asked.data !== undefined && asked.error);
   const parts: Parts = {
     frame,
     pages,
@@ -411,10 +435,13 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <main
         className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-sm", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
       >
-        {!connected && (
-          <p className="flex shrink-0 items-center justify-center gap-2 border-app-line border-b bg-app-amber-soft px-4 py-2 text-app-amber text-app-sm" role="status">
+        {(!connected || failed) && (
+          <p
+            className="flex shrink-0 items-center wrap-anywhere justify-center gap-2 border-app-line border-b bg-app-amber-soft px-4 py-2 text-app-amber text-app-sm"
+            role="status"
+          >
             <WifiOff className="size-3.5 shrink-0" />
-            {t("live.off")}
+            {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
           </p>
         )}
         {!phone && parts.title && <PageTop {...parts} />}
@@ -422,17 +449,13 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
         <div className="relative flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
             <PageBoundary at={path}>
-              <Suspense fallback={<Loading />}>{whole ? <WholePage key={path} whole={whole} /> : <Before path={path} />}</Suspense>
+              <Suspense fallback={<Loading />}>{whole ? <WholePage key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
             </PageBoundary>
           </div>
         </div>
       </main>
       {phone && <Tabs {...parts} />}
-      {pop === "plan" && (
-        <Popped label={t("frame.plan")} phone={phone} wide>
-          <Plan accounts={frame.accounts} computers={frame.computers} />
-        </Popped>
-      )}
+      {pop === "plan" && phone && <PlanPopped frame={frame} phone />}
       {pop === "more" && phone && (
         <Popped label={t("frame.more")} phone>
           <More {...parts} />
@@ -443,7 +466,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           <Projects {...parts} />
         </Popped>
       )}
-      <Search onClose={() => setOpen("")} open={open === "search"} pages={pages} phone={phone} />
+      <Search onClose={() => setOpen("")} open={open === "search"} pages={pages} phone={phone} projects={frame.projects} />
       <Idea onClose={() => setOpen("")} open={open === "idea"} phone={phone} projects={frame.projects} />
       <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
       <StopTask />
