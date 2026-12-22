@@ -429,11 +429,26 @@ export function titleOf(w: Target): string {
 }
 
 // Outcome is what the user decided on a decision of the review: the option, or later; draft says changes were left in
-// a draft.
+// a draft, and sent that the page closed as it went to kamar, before it heard whether kamar took it.
 export interface Outcome {
   does: Does;
   label: string;
   draft?: boolean;
+  sent?: boolean;
+}
+
+// landed says whether the inbox, as it is now, shows that kamar took what was decided on these waits. What was asked of
+// a task's agent it does not show: that counts as taken.
+export function landed(o: Outcome, d: ReviewDecision, targets: Target[], now: Target[]): boolean {
+  const pulls = new Set(targets.flatMap((w) => (w.kind === "pull" ? [w.pull.pull] : [])));
+  if (o.does === "changes")
+    return !o.draft || now.some((w) => w.kind === "decisions" && pulls.has(w.decisions.pull) && w.decisions.questions.some((q) => q.id.startsWith("changes-") && pending(q)));
+  if (d.part) {
+    const q = questionOf(d, now);
+    return o.does === "decide" ? !q || !!q.answer : !pending(q);
+  }
+  const keys = new Set(targets.map((w) => w.key));
+  return !now.some((w) => keys.has(w.key) || (w.kind === "pull" && pulls.has(w.pull.pull)));
 }
 
 // Tally counts what a review came to: what merged, what was answered, approved or rejected, prepared, left in a draft,

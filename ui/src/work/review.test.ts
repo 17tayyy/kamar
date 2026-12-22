@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { PullLine, PullQuestions, TaskLine } from "~/data/work";
 import type { Wait } from "~/pages/NowPage";
-import { itemOf, noticeOf, pending, questionsOf, run, StepFailed, stillWaiting, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "./review";
+import { itemOf, landed, noticeOf, pending, questionsOf, run, StepFailed, stillWaiting, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "./review";
 
 const now = Date.parse("2026-11-26T12:00:00Z");
 
@@ -267,4 +267,27 @@ test("each decision of a pull request that waits is a decision of the review, an
   ]);
   assert.deepEqual(stepsOf(draft.options[1], [w]), [{ call: "/pulls/acme/web/8/decisions/changes-1/draft", body: { action: "drop" }, item: w.key }]);
   assert.ok(!pending(w.decisions.questions[1]));
+});
+
+test("what went to kamar as the page closed is taken once the inbox no longer waits for it", () => {
+  const d = (items: string[], part?: string): ReviewDecision => ({ title: "", why: "", items, options: [], part }) as unknown as ReviewDecision;
+  const did = (does: ReviewOption["does"], draft?: boolean) => ({ does, label: "", draft, sent: true });
+  const batch = [pull(1), pull(2)];
+  const both = d(batch.map((w) => w.key));
+  assert.equal(landed(did("merge"), both, batch, [asks()]), true);
+  assert.equal(landed(did("merge"), both, batch, [pull(2)]), false);
+  // One pushed to since is another wait of the same pull request, still to merge.
+  assert.equal(landed(did("merge"), both, batch, [{ ...pull(2), key: "pull:acme/web#2:11:3:open" }]), false);
+  assert.equal(landed(did("answer"), d([asks().key]), [asks()], [asks()]), false);
+  assert.equal(landed(did("answer"), d([asks().key]), [asks()], []), true);
+
+  const row = (id: string, answer?: object): Wait =>
+    ({ key: `decisions:acme/web#1:${id}`, type: "questions", kind: "decisions", at: "", decisions: { pull: "acme/web#1", questions: [{ id, answer }] } }) as unknown as Wait;
+  const one = d([row("q1").key], "q1");
+  assert.equal(landed(did("decide"), one, [row("q1")], [row("q1")]), false);
+  assert.equal(landed(did("decide"), one, [row("q1")], [row("q1", { choice: "talk" })]), true);
+  // Changes stay on their pull request: as a draft that waits, or with its task's agent, which the inbox does not show.
+  assert.equal(landed(did("changes", true), d([pull(1).key]), [pull(1)], [pull(1)]), false);
+  assert.equal(landed(did("changes", true), d([pull(1).key]), [pull(1)], [pull(1), row("changes-1", { choice: "change", draft: "Shorter", outcome: "draft" })]), true);
+  assert.equal(landed(did("changes"), d([pull(1).key]), [pull(1)], [pull(1)]), true);
 });

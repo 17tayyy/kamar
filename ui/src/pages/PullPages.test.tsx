@@ -231,6 +231,53 @@ test("the review takes a decision with a key, moves on, and gives it back when i
   expect(JSON.parse(localStorage.getItem("kamar:review:k1")!).outcomes).toEqual({});
 });
 
+test("a batch sent as the page closes counts as merged only once the inbox shows it", async () => {
+  let open = [line(1), line(2), line(3)];
+  const batch = { ...decision(1, options), title: "Decide both", items: [1, 2].map((n) => `pull:acme/api#${n}:10:2:open`) };
+  let gone = false;
+  answers = (path) => {
+    if (path === "/inbox/review") return { state: "ready", key: "k1", review: { decisions: [batch, decision(3, options)], aside: [], written: now() } };
+    // The page is not there to hear how the merges went.
+    if (path.endsWith("/act") && !gone) return new Promise(() => {});
+    return path.startsWith("/pulls?state=open") ? open : inbox(path);
+  };
+  const title = () => document.querySelector("article h2")!.textContent;
+  const reopen = async () => {
+    await act(async () => root.unmount());
+    vi.resetModules();
+    pages = { ...pages, ...(await import("./ReviewPage")) };
+    root = createRoot(document.getElementById("root")!);
+    await show(<pages.ReviewPage />);
+    await wait(500);
+  };
+  await reopen();
+  sent = [];
+  await key("1");
+  await act(async () => void window.dispatchEvent(new Event("pagehide")));
+  expect(sent.map(([p]) => p).filter((p) => p.endsWith("/act"))).toEqual(["/pulls/acme/api/1/act", "/pulls/acme/api/2/act"]);
+
+  // The second did not merge: the batch waits again, and only what is left of it is merged.
+  gone = true;
+  open = [line(2), line(3)];
+  await reopen();
+  expect(title()).toBe("Decide both");
+  expect(document.querySelector("aside")!.textContent).not.toMatch(/Merged/);
+  sent = [];
+  await key("1");
+  await wait(6_000);
+  expect(sent.map(([p]) => p).filter((p) => p.endsWith("/act"))).toEqual(["/pulls/acme/api/2/act"]);
+
+  // Sent again as the page closes, and merged this time.
+  gone = false;
+  open = [line(3)];
+  const kept = JSON.parse(localStorage.getItem("kamar:review:k1")!);
+  for (const o of Object.values<{ sent?: boolean }>(kept.outcomes)) o.sent = true;
+  localStorage.setItem("kamar:review:k1", JSON.stringify(kept));
+  await reopen();
+  expect(title()).toBe("Decide 3");
+  expect(document.querySelector("aside")!.textContent).toMatch(/Merged/);
+});
+
 test("what was written in the review is back in its box when kamar does not take it, also once the user left", async () => {
   answers = (path) => {
     if (path === "/inbox/review") return { state: "ready", key: "k1", review: { decisions: [decision(1, options), decision(2, options)], aside: [], written: now() } };

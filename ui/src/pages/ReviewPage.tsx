@@ -16,6 +16,7 @@ import { ago, shortRepo } from "~/work/format";
 import {
   draftOnly,
   itemOf,
+  landed,
   needsText,
   noticeOf,
   pathOf,
@@ -81,6 +82,13 @@ function keep(key: string, k: Kept) {
   } catch {
     // A device that keeps nothing forgets the review when the page closes.
   }
+}
+
+// outcomeOf is what the user decided on d, but for what went to kamar as the page closed while the inbox still has it: the
+// user decides that again, on what is left.
+function outcomeOf(k: Kept, d: ReviewDecision, waits: Map<string, Wait>, now: Wait[]): Outcome | undefined {
+  const o = k.outcomes[idOf(d)];
+  return o?.sent && !landed(o, d, waitsOf(d, waits), now) ? undefined : o;
 }
 
 function mergeMethod(): string {
@@ -181,7 +189,7 @@ export function ReviewPage() {
     setAt(
       Math.max(
         0,
-        (answer.review?.decisions || []).flatMap((d) => inParts(d, input?.waits || noWaits, k)).findIndex((d) => !k.outcomes[idOf(d)]),
+        (answer.review?.decisions || []).flatMap((d) => inParts(d, input?.waits || noWaits, k)).findIndex((d) => !outcomeOf(k, d, input?.waits || noWaits, inbox.waits)),
       ),
     );
   }, [answer?.state, key]);
@@ -207,8 +215,9 @@ export function ReviewPage() {
   const waits = input?.waits || noWaits;
   const queue = useMemo(() => (review?.decisions || []).flatMap((d) => inParts(d, waits, kept)), [review, kept.split, waits]);
   const now = new Set(inbox.waits.map((w) => w.key));
-  const goneElsewhere = (d: ReviewDecision) => loaded && !kept.outcomes[idOf(d)] && (d.part ? !pending(questionOf(d, inbox.waits)) : d.items.every((id) => !now.has(id)));
-  const decided = (d: ReviewDecision) => !!kept.outcomes[idOf(d)] || goneElsewhere(d);
+  const outcome = (d: ReviewDecision) => outcomeOf(kept, d, waits, inbox.waits);
+  const goneElsewhere = (d: ReviewDecision) => loaded && !outcome(d) && (d.part ? !pending(questionOf(d, inbox.waits)) : d.items.every((id) => !now.has(id)));
+  const decided = (d: ReviewDecision) => !!outcome(d) || goneElsewhere(d);
   const done = queue.filter(decided).length;
   const current = queue[Math.min(at, Math.max(queue.length - 1, 0))];
   const finished = queue.length > 0 && done === queue.length;
@@ -268,7 +277,8 @@ export function ReviewPage() {
     }
     const here = at;
     if (text) setDraft(draftKey(d, o), text);
-    decide(d, { does: o.does, label: label(o), draft: o.does === "changes" && targets.some(draftOnly) });
+    const done: Outcome = { does: o.does, label: label(o), draft: o.does === "changes" && targets.some(draftOnly) };
+    decide(d, done);
     setWriting(undefined);
     setAt(nextPending(here));
     if (o.does === "later") return;
@@ -277,8 +287,11 @@ export function ReviewPage() {
       label(o),
       async (leaving) => {
         try {
-          // With the page gone no step would follow the first: they go together, each on a wait of its own.
+          // With the page gone no step would follow the first: they go together, each on a wait of its own, and nobody
+          // hears of one kamar does not take.
+          if (leaving) decide(d, { ...done, sent: true });
           await (leaving ? Promise.all(steps.map((s) => "call" in s && api(s.call, s.body))) : run(steps, api));
+          if (leaving) decide(d, done);
           setDraft(draftKey(d, o), "");
         } catch (e) {
           failed = true;
@@ -393,7 +406,7 @@ export function ReviewPage() {
         <aside className="flex w-82 flex-none flex-col gap-0.5 overflow-y-auto border-e px-2 pt-3 pb-5 max-lg:w-64 max-md:hidden">
           <SideHead n={queue.length || input?.items.length || 0} title={t("inboxReview.needs")} />
           {queue.map((d, i) => {
-            const o = kept.outcomes[idOf(d)];
+            const o = outcome(d);
             const on = i === at && (!finished || looking);
             const Icon = decided(d) ? CircleCheck : on ? CircleDot : Circle;
             return (
@@ -463,7 +476,7 @@ export function ReviewPage() {
                 </a>
               </div>
             )}
-            {finished && !looking && <Finished kept={kept} now={inbox.waits} queue={queue} waits={waits} />}
+            {finished && !looking && <Finished now={inbox.waits} outcome={outcome} queue={queue} waits={waits} />}
             {finished && looking && (
               <div className={cn(card, "mb-2.5 items-start")}>
                 <button className={textLink} onClick={() => setLooking(false)} type="button">
@@ -481,7 +494,7 @@ export function ReviewPage() {
                 onChoose={choose}
                 onSend={() => writing?.text.trim() && take(current, writing.option, writing.text)}
                 onWrite={(text) => setWriting((w) => w && { ...w, text })}
-                outcome={kept.outcomes[idOf(current)]}
+                outcome={outcome(current)}
                 position={queue.indexOf(current) + 1}
                 waits={waits}
                 writing={writing}
@@ -746,15 +759,15 @@ function DecisionCard({
 }
 
 // Finished is the end of a review: what it came to, and the drafts that wait to be published.
-function Finished({ queue, kept, waits, now }: { queue: ReviewDecision[]; kept: Kept; waits: Map<string, Wait>; now: Wait[] }) {
+function Finished({ queue, outcome, waits, now }: { queue: ReviewDecision[]; outcome: (d: ReviewDecision) => Outcome | undefined; waits: Map<string, Wait>; now: Wait[] }) {
   // The review comments that wait for the user's OK on the pull requests of the review, which their page publishes.
   const pulls = new Set(queue.flatMap((d) => waitsOf(d, waits).flatMap((w) => (w.kind === "pull" ? [w.pull.pull] : w.kind === "decisions" ? [w.decisions.pull] : []))));
   const drafts = now.flatMap((w) =>
     w.kind === "decisions" && pulls.has(w.decisions.pull) && w.decisions.questions.some((q) => q.answer?.draft && pending(q)) ? [w.decisions] : [],
   );
-  const taken = queue.filter((d) => kept.outcomes[idOf(d)]);
+  const taken = queue.filter((d) => outcome(d));
   const sum = tally(
-    taken.map((d) => kept.outcomes[idOf(d)]),
+    taken.map((d) => outcome(d)!),
     taken.map((d) => Math.max(waitsOf(d, waits).length, 1)),
   );
   const lines = (["merged", "answered", "decided", "asked", "drafts", "prepared", "later"] as const).filter((k) => sum[k] > 0);
