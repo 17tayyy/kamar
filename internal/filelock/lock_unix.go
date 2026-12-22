@@ -4,10 +4,40 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 )
+
+// Share waits for a lock of the file or folder at path that others may share, and gives what lets it go.
+func Share(path string) (func(), error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+// Unshared runs do with the file or folder at path locked for it alone, and says whether it did: not while somebody
+// else has a lock of it. Where path takes no lock, nobody has one.
+func Unshared(path string, do func()) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		do()
+		return true
+	}
+	defer f.Close()
+	if errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+		return false
+	}
+	do()
+	return true
+}
 
 // Lock waits for the lock of the file at path, which it makes, and gives what lets it go.
 func Lock(path string) (func(), error) {

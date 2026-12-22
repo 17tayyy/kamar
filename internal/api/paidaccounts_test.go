@@ -247,6 +247,7 @@ func TestARunOutsideKamarServeGoesWithTheAccountPaidByUseOfKamarYAML(t *testing.
 	if _, err := os.Stat(key); err == nil {
 		t.Error("kamar's server wrote the key of an account it does not run with")
 	}
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
 	if code, body := k.do("POST", "/api/machines/accounts", `{"chats":"~/.claude-vertex"}`); code != http.StatusOK {
 		t.Fatalf("choosing Vertex for the conversations: %d %s", code, body)
 	}
@@ -448,5 +449,40 @@ func TestATaskSaysItsAccount(t *testing.T) {
 	k.s.Store.Add(store.Task{Source: "/code/api", Text: "b", Machine: "workstation"})
 	if body := desk.claim("workstation", 2, nil); !strings.Contains(body, `"account":{"folder":"~/.claude-api"}`) || !strings.Contains(body, "sk-test-1") {
 		t.Errorf("with the API key chosen: %s", body)
+	}
+}
+
+// TestKamarMCPLeavesTheKeysToKamarServe has another process than kamar serve choose an account for the server: it runs
+// nothing with it, so it writes no key and removes none.
+func TestKamarMCPLeavesTheKeysToKamarServe(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
+	home, _ := os.UserHomeDir()
+	if code, body := k.do("POST", "/api/machines/accounts/paid",
+		`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"p","secrets":{"GOOGLE_CREDENTIALS_JSON":"{\"type\":\"service_account\"}"}}`); code != http.StatusOK {
+		t.Fatalf("adding Vertex: %d %s", code, body)
+	}
+	key := filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json")
+	vertex, api := "~/.claude-vertex", "~/.claude-api"
+	other := &Server{Store: k.s.Store, Config: k.s.Config, Vault: k.s.Vault}
+	if _, err := other.SetAccounts("", &vertex, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(key); err == nil {
+		t.Error("kamar mcp wrote the key")
+	}
+	if err := k.s.SettlePaid(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Fatalf("kamar serve did not write the key: %v", err)
+	}
+	if _, err := other.SetAccounts("", &api, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Errorf("kamar mcp removed the key: %v", err)
 	}
 }

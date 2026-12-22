@@ -1,12 +1,15 @@
 package account_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -252,6 +255,59 @@ echo '{"type":"result","subtype":"success","result":"ok","session_id":"s-1"}'
 			t.Fatal("the key stayed once nothing ran with it")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestTheKeyOfVertexStaysWhileAnotherKamarRunsWithIt has another kamar of the computer, as kamar run, go with the
+// account this one leaves: its next steps need the key, which goes once that kamar ends.
+func TestTheKeyOfVertexStaysWhileAnotherKamarRunsWithIt(t *testing.T) {
+	vertex := []account.Paid{{Folder: "~/.claude-vertex", Kind: account.Vertex, Region: "global", Project: "p",
+		Secrets: map[string]string{account.VertexKey: `{"type":"service_account"}`}}}
+	if os.Getenv("KAMAR_TEST_HOLDS_KEY") != "" {
+		if err := account.UsePaid(vertex); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("holds it")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("no lock there")
+	}
+	_, key := withVertex(t)
+	other := exec.Command(os.Args[0], "-test.run=^TestTheKeyOfVertexStaysWhileAnotherKamarRunsWithIt$")
+	other.Env = append(os.Environ(), "KAMAR_TEST_HOLDS_KEY=1")
+	in, err := other.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := other.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "holds it\n" {
+		t.Fatalf("the other kamar said %q, %v", line, err)
+	}
+	account.UsePaid(nil)
+	if !there(key) {
+		t.Error("the key went while another kamar runs with it")
+	}
+	// Nor does a kamar that starts meanwhile take it for one left behind.
+	account.StartOver()
+	account.UsePaid(nil)
+	if !there(key) {
+		t.Error("a kamar that started took the key another runs with")
+	}
+	in.Close()
+	if err := other.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	account.UsePaid(nil)
+	if there(key) {
+		t.Error("the key stayed once no kamar runs with it")
 	}
 }
 

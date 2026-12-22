@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/17tayyy/kamar/internal/filelock"
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
@@ -156,13 +157,16 @@ var (
 	sweepKeys sync.Once
 	// oldKeys are the folders with a key of Vertex their account no longer has here.
 	oldKeys = map[string]bool{}
+	// keyLocks let go, by folder, the lock this kamar shares with the others of the computer while it runs with the key
+	// of Vertex there, for none to remove it.
+	keyLocks = map[string]func(){}
 	// hidden are the secrets of every account given here so far, by the name that stands for each: what ran with one may
 	// still say it once the account is gone.
 	hidden = map[string]string{}
 )
 
 // dropKeys removes the keys of Vertex kamar wrote for accounts that no longer have them here, each once nothing runs with
-// it: Claude Code reads it again as it goes.
+// it, in this kamar or another: Claude Code reads it again as it goes.
 func dropKeys() {
 	paidMu.Lock()
 	defer paidMu.Unlock()
@@ -170,9 +174,15 @@ func dropKeys() {
 		if proc.RunsClaude(dir) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, vertexKeyFile)); err == nil || errors.Is(err, os.ErrNotExist) {
-			delete(oldKeys, dir)
+		if done := keyLocks[dir]; done != nil {
+			done()
+			delete(keyLocks, dir)
 		}
+		filelock.Unshared(dir, func() {
+			if err := os.Remove(filepath.Join(dir, vertexKeyFile)); err == nil || errors.Is(err, os.ErrNotExist) {
+				delete(oldKeys, dir)
+			}
+		})
 	}
 }
 
@@ -184,6 +194,7 @@ func LeaveKeys() { sweepKeys.Do(func() {}) }
 func UsePaid(ps []Paid) error {
 	envs, now := map[string][]string{}, map[string]Paid{}
 	var errs []error
+	paidMu.Lock()
 	for _, p := range ps {
 		err := p.Check()
 		if err == nil && p.Missing() != "" {
@@ -200,7 +211,6 @@ func UsePaid(ps []Paid) error {
 		}
 		envs[dir], now[dir] = p.env(dir), p
 	}
-	paidMu.Lock()
 	for dir, p := range paid {
 		if p.Secrets[VertexKey] != "" {
 			oldKeys[dir] = true
@@ -275,7 +285,7 @@ func keyLines(key string) []string {
 	return lines
 }
 
-// ready makes the folder of p, with the key of Vertex in it when it has one.
+// ready makes the folder of p, with the key of Vertex in it when it has one; the caller holds paidMu.
 func (p Paid) ready(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -283,6 +293,12 @@ func (p Paid) ready(dir string) error {
 	key := p.Secrets[VertexKey]
 	if p.Kind != Vertex || key == "" {
 		return nil
+	}
+	if keyLocks[dir] == nil {
+		// A folder that takes no lock has the account all the same.
+		if done, err := filelock.Share(dir); err == nil {
+			keyLocks[dir] = done
+		}
 	}
 	path := filepath.Join(dir, vertexKeyFile)
 	if had, err := os.ReadFile(path); err == nil && string(had) == key {

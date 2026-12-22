@@ -394,15 +394,15 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 			return nil, err
 		}
 	}
-	if machine == "" {
+	switch {
+	case machine != "":
+		s.wakeWorker(m.Device)
+	case s.Accounts != nil:
+		// kamar mcp has none: it runs nothing with the accounts, and kamar serve goes by what it chose within seconds.
 		if err := s.SettlePaid(); err != nil {
 			return nil, err
 		}
-		if s.Accounts != nil {
-			s.Accounts.SettleTasks(s.tasksFolderFor(""))
-		}
-	} else {
-		s.wakeWorker(m.Device)
+		s.Accounts.SettleTasks(s.tasksFolderFor(""))
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	return s.accountsOf(machine, m.Device), nil
