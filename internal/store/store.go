@@ -853,6 +853,26 @@ func (s *Store) Happening(since time.Time, limit int) ([]Task, error) {
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanLine, Running, Queued, fromStamp(since), limit)
 }
 
+// OnBoard returns the tasks that are not over, those that did not make it, whenever that was, and those that ended from
+// since on, the oldest first.
+func (s *Store) OnBoard(since time.Time) ([]Task, error) {
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state IN (?, ?, ?, ?, ?, ?, ?) OR finished_at >= ? ORDER BY created_at, rowid`,
+		scanLine, Backlog, Queued, Running, Waiting, NeedsHuman, NotDone, Failed, stamp(since))
+}
+
+// IssuesWithTask are the issues that have a task, whatever came of it, in lower case.
+func (s *Store) IssuesWithTask() (map[string]bool, error) {
+	refs, err := many(s.read, `SELECT DISTINCT lower(issue) FROM tasks WHERE issue != ''`, func(row scanner) (string, error) {
+		var ref string
+		return ref, row.Scan(&ref)
+	})
+	out := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		out[ref] = true
+	}
+	return out, err
+}
+
 // fromStamp is the stamp a column compares with to keep what happened from since on, a second early so that a stamp
 // written with fractions of a second is not left out.
 func fromStamp(since time.Time) string { return stamp(since.Truncate(time.Second).Add(-time.Second)) }
@@ -860,6 +880,14 @@ func fromStamp(since time.Time) string { return stamp(since.Truncate(time.Second
 // Running returns the tasks running now, on kamar's server or on any computer, oldest first.
 func (s *Store) Running() ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY started_at, rowid`, scanLine, Running)
+}
+
+// RunningIDs are the ids of the tasks running now, oldest first.
+func (s *Store) RunningIDs() ([]string, error) {
+	return many(s.read, `SELECT id FROM tasks WHERE state = ? ORDER BY started_at, rowid`, func(row scanner) (string, error) {
+		var id string
+		return id, row.Scan(&id)
+	}, Running)
 }
 
 // SetUsage keeps the plan's usage as the latest run reported it.

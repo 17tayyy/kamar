@@ -1,0 +1,763 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// boardView is the board of kamar's app whole, by its columns, for one request to paint it. Each thing is in one column
+// alone, but for a task that did not make it and its open pull request, which waits apart.
+type boardView struct {
+	Issues  []boardIssue `json:"issues"`
+	Working []boardWork  `json:"working"`
+	Waiting []boardWait  `json:"waiting"`
+	Ended   []boardEnded `json:"ended"`
+	// EndedYesterday counts what ended the day before and is not in Ended.
+	EndedYesterday int `json:"ended_yesterday"`
+	// GitHub and Linear say how the last reading of their issues went: ok, error, reading while kamar reads them for the
+	// first time, or none.
+	GitHub sourceState `json:"github"`
+	Linear sourceState `json:"linear"`
+}
+
+// boardCard is what a card of any column says. Machine is "server" for kamar's server and "any" for the first that can.
+type boardCard struct {
+	Task    string `json:"task,omitempty"`
+	Title   string `json:"title"`
+	Repo    string `json:"repo,omitempty"`
+	Project string `json:"project,omitempty"`
+	Issue   string `json:"issue,omitempty"`
+	Machine string `json:"machine,omitempty"`
+}
+
+// How an issue of the board starts.
+const (
+	startsAlone  = "alone"
+	startsPerson = "person"
+	startsAfter  = "after"
+)
+
+// boardIssue is a task of the backlog, or an open issue with no task yet.
+type boardIssue struct {
+	boardCard
+	URL           string   `json:"url,omitempty"`
+	Labels        []string `json:"labels,omitempty"`
+	Priority      int      `json:"priority,omitempty"`
+	PriorityLabel string   `json:"priority_label,omitempty"`
+	// Starts is alone, person, when only a person starts it, or after, when it starts once those of After are in.
+	Starts string     `json:"starts"`
+	After  []boardRef `json:"after,omitempty"`
+	// Waits is why a task does not start now, one of queue's Waits, and Until when the plan lets it.
+	Waits string     `json:"waits,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+type boardRef struct {
+	Task  string `json:"task"`
+	Title string `json:"title,omitempty"`
+}
+
+// boardWork is a task that runs, or waits in the queue.
+type boardWork struct {
+	boardCard
+	// State is running, stopping or queued.
+	State string `json:"state"`
+	Phase string `json:"phase,omitempty"`
+	Round int    `json:"round,omitempty"`
+	// Since is when it started to run, or was made for one in the queue.
+	Since     *time.Time `json:"since,omitempty"`
+	Additions int        `json:"additions"`
+	Deletions int        `json:"deletions"`
+	// Waits is what one in the queue waits for, one of queue's Waits, or nothing when it is about to start; Until is when
+	// the plan lets it go on, for one that runs too.
+	Waits string     `json:"waits,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// The kinds of what waits on the board that the inbox does not tell apart: a task's question and the secret it lacks.
+const (
+	boardQuestion = "question"
+	boardSecret   = "secret"
+)
+
+// boardWait is something that waits for the user. Key is the one the inbox marks it with.
+type boardWait struct {
+	boardCard
+	Key  string `json:"key"`
+	Kind string `json:"kind"`
+	// Since is when it started to wait.
+	Since       *time.Time     `json:"since,omitempty"`
+	Question    string         `json:"question,omitempty"`
+	Context     string         `json:"context,omitempty"`
+	Options     []boardOption  `json:"options,omitempty"`
+	Recommended int            `json:"recommended,omitempty"`
+	Secret      string         `json:"secret,omitempty"`
+	Pull        *boardPull     `json:"pull,omitempty"`
+	Decisions   *pullQuestions `json:"decisions,omitempty"`
+	Proposal    string         `json:"proposal,omitempty"`
+	Setup       string         `json:"setup,omitempty"`
+}
+
+// boardOption is an option of a question, by the number answer_task takes.
+type boardOption struct {
+	Option int    `json:"option"`
+	Label  string `json:"label"`
+	Effect string `json:"effect,omitempty"`
+	Does   string `json:"does,omitempty"`
+}
+
+type boardPull struct {
+	Pull      string `json:"pull"`
+	Number    int    `json:"number"`
+	URL       string `json:"url"`
+	Author    string `json:"author"`
+	State     string `json:"state"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Rounds    int    `json:"rounds,omitempty"`
+	// Risk is the highest level of the risks its brief found: high, medium or low; none without a brief or risks.
+	Risk  string      `json:"risk,omitempty"`
+	Image *boardImage `json:"image,omitempty"`
+}
+
+type boardImage struct {
+	Round int    `json:"round"`
+	Name  string `json:"name"`
+	URL   string `json:"url"`
+}
+
+// How what ended did.
+const (
+	endedFailed     = "failed"
+	endedReport     = "report"
+	endedProduction = "production"
+	endedMerged     = "merged"
+	endedClosed     = "closed"
+	endedDone       = "done"
+)
+
+// boardEnded is a task that ended today, or one that did not make it, whenever that was, until the user has it go on or
+// drops it; or someone else's pull request merged today.
+type boardEnded struct {
+	boardCard
+	// Kind is failed for a task that did not make it, report, production or merged for one whose pull request went in,
+	// closed for one whose pull request did not, or done.
+	Kind    string      `json:"kind"`
+	State   store.State `json:"state,omitempty"`
+	Ended   *time.Time  `json:"ended"`
+	Why     string      `json:"why,omitempty"`
+	WhyCode reason.Code `json:"why_code,omitempty"`
+	Rounds  int         `json:"rounds,omitempty"`
+	// Worked is how many seconds it worked.
+	Worked int64  `json:"worked,omitempty"`
+	Pull   string `json:"pull,omitempty"`
+	URL    string `json:"url,omitempty"`
+}
+
+func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
+	v, err := s.board(r.Context(), r.URL.Query().Get("project"))
+	switch {
+	case errors.Is(err, errNoProject):
+		fail(w, http.StatusBadRequest, err)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	default:
+		reply(w, http.StatusOK, v)
+	}
+}
+
+var errNoProject = errors.New("no such project")
+
+// boardReads is what the columns of the board are made of.
+type boardReads struct {
+	*Server
+	ctx     context.Context
+	project string
+	cfg     config.Config
+	now     time.Time
+	// projects are the projects of kamar's repositories, by their names in lower case.
+	projects map[string]string
+	tasks    []store.Task
+	byID     map[string]store.Task
+	// waits are the tasks and pull requests in the column of what waits.
+	waits map[string]bool
+}
+
+func (s *Server) board(ctx context.Context, project string) (boardView, error) {
+	b := boardReads{Server: s, ctx: ctx, project: project, cfg: s.Config.Get(), now: s.now(), projects: map[string]string{},
+		byID: map[string]store.Task{}, waits: map[string]bool{}}
+	if project != "" && !slices.Contains(b.cfg.ProjectNames(), project) {
+		return boardView{}, fmt.Errorf("%w: %q", errNoProject, project)
+	}
+	for _, rp := range b.cfg.ReposOf(project) {
+		b.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
+	}
+	today, yesterday := b.days()
+	all, err := s.Store.OnBoard(yesterday)
+	if err != nil {
+		return boardView{}, err
+	}
+	for _, t := range all {
+		b.byID[t.ID] = t
+		if b.here(s.Tools.RepoOf(ctx, t.Source)) {
+			b.tasks = append(b.tasks, t)
+		}
+	}
+	look, err := s.autostart().Look(b.now)
+	if err != nil {
+		return boardView{}, err
+	}
+	var v boardView
+	// What waits goes first: the other columns leave it out.
+	if v.Waiting, err = b.waiting(); err != nil {
+		return v, err
+	}
+	issues := s.openIssues(ctx, project, "", s.last)
+	v.GitHub, v.Linear = issues.github, issues.linear
+	if v.Issues, err = b.issues(look, issues.issues); err != nil {
+		return v, err
+	}
+	if v.Working, err = b.working(look, all); err != nil {
+		return v, err
+	}
+	v.Ended, v.EndedYesterday, err = b.ended(today, yesterday)
+	return v, err
+}
+
+// days are when today and yesterday start where the user is.
+func (b boardReads) days() (today, yesterday time.Time) {
+	loc := zoneOf(b.cfg)
+	y, m, d := b.now.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, loc), time.Date(y, m, d-1, 0, 0, 0, 0, loc)
+}
+
+// here says whether what is of the repository called name is on the board: all of it without a project.
+func (b boardReads) here(name string) bool { return b.project == "" || b.has(name) }
+
+// has says whether the repository called name is still one of kamar's, and of the board's project.
+func (b boardReads) has(name string) bool {
+	_, ok := b.projects[strings.ToLower(name)]
+	return ok
+}
+
+func (b boardReads) card(t store.Task) boardCard {
+	name := b.Tools.RepoOf(b.ctx, t.Source)
+	return boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.Issue,
+		Machine: store.MachineKey(t.Machine)}
+}
+
+func (b boardReads) issues(look queue.Look, open []issueView) ([]boardIssue, error) {
+	out := []boardIssue{}
+	outlooks := map[string]queue.Outlook{}
+	place := map[string]int{}
+	for i, o := range look.Tasks {
+		outlooks[o.Task], place[o.Task] = o, i
+	}
+	refs := map[string]issueView{}
+	for _, i := range open {
+		refs[strings.ToLower(i.Ref)] = i
+	}
+	for _, t := range b.tasks {
+		o, ok := outlooks[t.ID]
+		if t.State != store.Backlog || !ok || b.waits[t.ID] {
+			continue
+		}
+		c := boardIssue{boardCard: b.card(t), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until)}
+		c.Machine = store.MachineKey(o.Machine)
+		for _, id := range o.After {
+			c.After = append(c.After, boardRef{Task: id, Title: b.titleOf(id)})
+		}
+		if o.Waits == queue.WaitsAfter {
+			c.Starts = startsAfter
+		} else if b.autostart().StartsAlone(t) {
+			c.Starts = startsAlone
+		}
+		if i, ok := refs[strings.ToLower(t.Issue)]; ok && t.Issue != "" {
+			c.of(i)
+		}
+		out = append(out, c)
+	}
+	slices.SortStableFunc(out, func(x, y boardIssue) int { return place[x.Task] - place[y.Task] })
+	taken, err := b.Store.IssuesWithTask()
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range open {
+		if taken[strings.ToLower(i.Ref)] {
+			continue
+		}
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref}, Starts: startsPerson}
+		c.of(i)
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// of has a card say what only its issue does.
+func (c *boardIssue) of(i issueView) {
+	c.URL, c.Labels, c.Priority, c.PriorityLabel = i.URL, i.Labels, i.Priority, i.PriorityLabel
+}
+
+func (b boardReads) titleOf(id string) string {
+	t, ok := b.byID[id]
+	if !ok {
+		var err error
+		if t, err = b.Store.Glance(id); err != nil {
+			return ""
+		}
+	}
+	return firstLine(t.Text, 120)
+}
+
+func (b boardReads) working(look queue.Look, all []store.Task) ([]boardWork, error) {
+	live, err := b.Store.LiveLines()
+	if err != nil {
+		return nil, err
+	}
+	waits, err := b.queueWaits(look, all)
+	if err != nil {
+		return nil, err
+	}
+	running, queued := []boardWork{}, []boardWork{}
+	for _, t := range inQueueOrder(b.tasks) {
+		if t.State != store.Running && t.State != store.Queued {
+			continue
+		}
+		r := outlineOf(t)
+		c := boardWork{boardCard: b.card(t), State: string(t.State), Round: len(r.Rounds), Since: moment(t.Created)}
+		if n, ok := live[t.ID]; ok {
+			c.Additions, c.Deletions = n.Additions, n.Deletions
+		} else {
+			for _, f := range r.Changes {
+				c.Additions += f.Additions
+				c.Deletions += f.Deletions
+			}
+		}
+		if t.State == store.Queued {
+			c.Waits = waits[t.ID]
+			if c.Waits == queue.WaitsPlan {
+				c.Until = moment(look.Held)
+			}
+			queued = append(queued, c)
+			continue
+		}
+		if !t.StopAsked.IsZero() {
+			c.State = "stopping"
+		}
+		c.Since, c.Until = moment(t.Started), moment(r.PlanWait)
+		if b.Data != "" {
+			phase, round := mcp.Phase(b.Data, t.ID)
+			c.Phase = phase
+			if round > 0 {
+				c.Round = round
+			}
+		}
+		running = append(running, c)
+	}
+	return append(running, queued...), nil
+}
+
+// inQueueOrder are tasks, the oldest first, as the queue takes them: those of scheduled tasks and guards go ahead.
+func inQueueOrder(tasks []store.Task) []store.Task {
+	first := func(t store.Task) int {
+		if t.Schedule != "" || t.Guard != "" {
+			return 0
+		}
+		return 1
+	}
+	out := slices.Clone(tasks)
+	slices.SortStableFunc(out, func(x, y store.Task) int { return first(x) - first(y) })
+	return out
+}
+
+// queueWaits is what each task of the queue waits for, as Autostart.Look says it of those of the backlog; nothing for one
+// about to start.
+func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]string, error) {
+	paused, _, err := b.Store.Paused()
+	if err != nil {
+		return nil, err
+	}
+	places, err := b.Store.Places(b.now)
+	if err != nil {
+		return nil, err
+	}
+	held, _, _, err := b.Store.ServerHeld()
+	if err != nil {
+		return nil, err
+	}
+	slots, free := map[string]queue.Slot{}, map[string]int{}
+	for _, sl := range look.Slots {
+		slots[sl.Machine], free[sl.Machine] = sl, sl.Slots-sl.Taken
+	}
+	if held {
+		free[""] = 0
+	}
+	var queued []store.Task
+	for _, t := range inQueueOrder(all) {
+		if t.State == store.Queued {
+			queued = append(queued, t)
+			// Taken counts those in the queue too.
+			if t.Machine != "" || !held {
+				free[t.Machine]++
+			}
+		}
+	}
+	out := map[string]string{}
+	for _, t := range queued {
+		m, on := t.Machine, slots[t.Machine].Online
+		if m == store.AnyMachine {
+			m, on = "", false
+			for _, p := range places {
+				name := p.Name
+				if name == store.ServerMachine {
+					name = ""
+				}
+				if !p.TakesAny(t.Source) || !p.On {
+					continue
+				}
+				if m, on = name, true; free[m] > 0 {
+					break
+				}
+			}
+		}
+		switch {
+		case paused:
+			out[t.ID] = queue.WaitsPaused
+		case !look.Held.IsZero():
+			out[t.ID] = queue.WaitsPlan
+		case !on:
+			out[t.ID] = queue.WaitsMachine
+		case slots[m].Updating:
+			out[t.ID] = queue.WaitsUpdate
+		case free[m] <= 0:
+			out[t.ID] = queue.WaitsSlot
+		default:
+			free[m]--
+		}
+	}
+	return out, nil
+}
+
+// waiting is what the inbox counts that waits for the user, but for the conversations, which have their own place, and
+// the tasks that need a person, which did not make it and are with those that ended.
+func (b boardReads) waiting() ([]boardWait, error) {
+	in, err := b.readInbox(b.ctx, b.project)
+	if err != nil {
+		return nil, err
+	}
+	marks, err := b.Store.Marks()
+	if err != nil {
+		return nil, err
+	}
+	out := []boardWait{}
+	for _, w := range in.left(marks.Gone) {
+		c := boardWait{Key: w.key, Kind: string(w.kind)}
+		switch w.kind {
+		case waitTask, waitChat:
+			continue
+		case waitAsk:
+			b.ask(&c, in.Status.Waiting[w.at].ID)
+		case waitScheduled:
+			t := b.byID[in.Status.Asking[w.at].ID]
+			c.boardCard, c.Since = b.card(t), moment(t.Created)
+		case waitProposal:
+			p := in.Status.Proposals[w.at]
+			c.Proposal, c.Title, c.Since = p.ID, firstLine(p.Why, 120), moment(p.Created)
+			for _, it := range p.Items {
+				if it.Kind == store.ItemNote {
+					continue
+				}
+				if c.Repo = it.Repo; it.Task != "" {
+					c.Title = it.Task
+				}
+				break
+			}
+		case waitDecisions:
+			pq := in.Decisions[w.at]
+			c.Title, c.Task, c.Repo, c.Since, c.Decisions = pq.Title, pq.Task, pq.Repo, moment(pq.Updated), &pq
+		case waitSetup:
+			sg := in.Suggestions[w.at]
+			at, _ := time.Parse(time.RFC3339, sg.At)
+			c.Title, c.Repo, c.Since, c.Setup = sg.Repo, sg.Repo, moment(at), sg.State
+		case waitPull:
+			if err := b.pull(&c, in.Open[w.at]); err != nil {
+				return nil, err
+			}
+		}
+		c.Project = b.projects[strings.ToLower(c.Repo)]
+		// A pull request's decisions wait along with it, or once it closed, when its task ended.
+		if w.kind != waitDecisions && c.Task != "" {
+			b.waits[c.Task] = true
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// ask is the question of a task, or the secret it lacks.
+func (b boardReads) ask(c *boardWait, id string) {
+	t := b.byID[id]
+	r := outlineOf(t)
+	c.boardCard, c.Since, c.Kind, c.Question = b.card(t), moment(t.Finished), boardQuestion, r.Question
+	if r.Secret != "" {
+		c.Kind, c.Secret = boardSecret, r.Secret
+	}
+	if d := r.Decision; d != nil {
+		c.Question, c.Context, c.Recommended = d.Question, d.Context, d.Recommended
+		for i, o := range d.Options {
+			c.Options = append(c.Options, boardOption{Option: i + 1, Label: o.Label, Effect: o.Effect, Does: o.Do})
+		}
+	}
+}
+
+func (b boardReads) pull(c *boardWait, read pullRead) error {
+	name, number := pullNamed(read.Pull)
+	p, err := b.Store.GetPull(name, number)
+	if err != nil {
+		return err
+	}
+	c.Title, c.Repo, c.Task, c.Since = p.Pull.Title, p.Repo, p.TaskID, moment(p.Pull.Created)
+	c.Pull = &boardPull{Pull: read.Pull, Number: number, URL: p.Pull.URL, Author: p.Pull.Author, State: read.State, Additions: read.Additions,
+		Deletions: read.Deletions, Risk: riskOf(p)}
+	if p.TaskID == "" {
+		return nil
+	}
+	t, ok := b.byID[p.TaskID]
+	if !ok {
+		if t, err = b.Store.Glance(p.TaskID); errors.Is(err, store.ErrNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	c.Issue, c.Machine, c.Pull.Rounds = t.Issue, store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
+	c.Pull.Image = b.image(t.ID, c.Pull.Rounds)
+	return nil
+}
+
+// riskOf is the highest level of the risks the brief of a pull request found.
+func riskOf(p store.Pull) string {
+	var br factory.Brief
+	if len(p.Brief) == 0 || json.Unmarshal(p.Brief, &br) != nil || !br.Good() {
+		return ""
+	}
+	for _, level := range []string{"high", "medium", "low"} {
+		if slices.ContainsFunc(br.Risks, func(r factory.BriefRisk) bool { return r.Level == level }) {
+			return level
+		}
+	}
+	return ""
+}
+
+// image is the first image of the evidence of a task, of its latest round that left one.
+func (b boardReads) image(id string, rounds int) *boardImage {
+	if b.Data == "" {
+		return nil
+	}
+	for n := rounds; n > 0; n-- {
+		for _, f := range factory.KeptEvidence(factory.EvidenceDir(b.Data, id, n)) {
+			if f.Kind == "image" {
+				return &boardImage{Round: n, Name: f.Name, URL: fmt.Sprintf("/api/tasks/%s/evidence/%d/%s", id, n, f.Name)}
+			}
+		}
+	}
+	return nil
+}
+
+// ended is what ended today, the latest first, with the tasks that did not make it, and how many things ended yesterday.
+// What went in with a pull request ended when that merged.
+func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, int, error) {
+	pulls, err := b.Store.PullsSince(yesterday, 5000)
+	if err != nil {
+		return nil, 0, err
+	}
+	byKey := map[string]store.Pull{}
+	tasks := slices.Clone(b.tasks)
+	for _, p := range pulls {
+		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
+		if p.Pull.Merged == nil || p.Pull.Merged.Before(yesterday) || p.TaskID == "" {
+			continue
+		}
+		if _, ok := b.byID[p.TaskID]; ok || !b.here(p.Repo) {
+			continue
+		}
+		// It was done before yesterday, and its pull request merged since.
+		if t, err := b.Store.Glance(p.TaskID); err == nil {
+			tasks = append(tasks, t)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return nil, 0, err
+		}
+	}
+	shipped, err := b.shipped(yesterday)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, before := []boardEnded{}, 0
+	add := func(c boardEnded, at time.Time) {
+		c.Ended = moment(at)
+		switch {
+		case c.Kind == endedFailed || !at.Before(today):
+			out = append(out, c)
+		case !at.Before(yesterday):
+			before++
+		}
+	}
+	for _, t := range tasks {
+		card := b.card(t)
+		r := outlineOf(t)
+		c := boardEnded{boardCard: card, State: t.State, Kind: endedDone, Why: t.Error, Rounds: len(r.Rounds), Worked: int64(t.Worked / time.Second)}
+		if c.Why == "" {
+			c.Why = r.Why
+		}
+		c.WhyCode = reason.CodeOf(c.Why)
+		at := t.Finished
+		var p store.Pull
+		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
+			c.Pull, c.URL = pullKeyOf(name.String(), t.PRNumber), t.PRURL
+			if p, ok = byKey[c.Pull]; !ok {
+				if p, err = b.Store.GetPull(name.String(), t.PRNumber); err != nil && !errors.Is(err, store.ErrNotFound) {
+					return nil, 0, err
+				}
+			}
+		}
+		switch t.State {
+		case store.NeedsHuman, store.NotDone, store.Failed:
+			if !b.has(card.Repo) {
+				continue
+			}
+			c.Kind = endedFailed
+		case store.Done:
+			switch {
+			case b.waits[t.ID]:
+				continue
+			case p.Pull.Merged != nil:
+				c.Kind, at = endedMerged, *p.Pull.Merged
+				if shipped(p) {
+					c.Kind = endedProduction
+				}
+			case p.Pull.State == "closed":
+				c.Kind = endedClosed
+			case t.ReportOnly:
+				c.Kind = endedReport
+			}
+		default:
+			continue
+		}
+		add(c, at)
+	}
+	for _, p := range pulls {
+		if p.Pull.Merged == nil || p.TaskID != "" || !b.has(p.Repo) {
+			continue
+		}
+		c := boardEnded{boardCard: boardCard{Title: p.Pull.Title, Repo: p.Repo, Project: b.projects[strings.ToLower(p.Repo)]}, Kind: endedMerged,
+			Pull: pullKeyOf(p.Repo, p.Pull.Number), URL: p.Pull.URL}
+		if shipped(p) {
+			c.Kind = endedProduction
+		}
+		add(c, *p.Pull.Merged)
+	}
+	slices.SortStableFunc(out, func(x, y boardEnded) int { return moments(y.Ended).Compare(moments(x.Ended)) })
+	return out, before, nil
+}
+
+// shipped says whether a pull request merged from since on is in production: a release carries it, or each merge of its
+// repository gets there.
+func (b boardReads) shipped(since time.Time) (func(store.Pull) bool, error) {
+	releases, err := b.Store.ReleasesSince(since, 1000)
+	if err != nil {
+		return nil, err
+	}
+	in := map[string]bool{}
+	for _, r := range releases {
+		for _, n := range r.Pulls {
+			in[pullKeyOf(r.Repo, n)] = true
+		}
+	}
+	for _, rp := range b.cfg.Repos {
+		if name := b.Tools.RepoOf(b.ctx, rp.Source); b.cfg.ShipsOnMerge(rp, name) {
+			in[strings.ToLower(name)] = true
+		}
+	}
+	return func(p store.Pull) bool { return in[pullKeyOf(p.Repo, p.Pull.Number)] || in[strings.ToLower(p.Repo)] }, nil
+}
+
+func pullKeyOf(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }
+
+// pullNamed reads what pullKeyOf writes.
+func pullNamed(key string) (repo string, number int) {
+	repo, n, _ := strings.Cut(key, "#")
+	_, _ = fmt.Sscan(n, &number)
+	return repo, number
+}
+
+// outlineOf is what a list has of a task's report.
+func outlineOf(t store.Task) factory.Report {
+	var r factory.Report
+	_ = json.Unmarshal(t.Outlined(), &r)
+	return r
+}
+
+func moment(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+func moments(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
+}
+
+// boardMoves is what the board shows that changes with no change of the store's version: the day, what each running task
+// does and its lines, and which computers are on. Another one is another board.
+func (s *Server) boardMoves(now time.Time) string {
+	var out strings.Builder
+	if s.Config != nil {
+		out.WriteString(now.In(zoneOf(s.Config.Get())).Format(time.DateOnly))
+	}
+	live, _ := s.Store.LiveLines()
+	running, _ := s.Store.RunningIDs()
+	for _, id := range running {
+		phase, round := "", 0
+		if s.Data != "" {
+			phase, round = mcp.Phase(s.Data, id)
+		}
+		fmt.Fprint(&out, " ", id, phase, round, live[id])
+	}
+	machines, _ := s.Store.Machines()
+	for _, m := range machines {
+		fmt.Fprint(&out, " ", m.Name, m.Online(now), m.UpdatingNow(now), m.Slots)
+	}
+	return out.String()
+}
+
+// hearBoard tells the apps that listen of a board that moved without a change of the store's version, last being what
+// boardMoves said before. It is an event of its own: on a changed one the apps read again every list, and the lines of a
+// task move every few seconds.
+func (s *Server) hearBoard(last string) string {
+	if !s.Hub.heard() {
+		return last
+	}
+	moved := s.boardMoves(s.now())
+	if last != "" && moved != last {
+		s.Hub.Publish(Event{Type: "board"})
+	}
+	return moved
+}

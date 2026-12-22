@@ -31,6 +31,9 @@ func phaseOf(data, id string) (phase string, round int) {
 	return kind.Step, round
 }
 
+// Phase is phaseOf for the rest of kamar, such as the board of its app.
+func Phase(data, id string) (phase string, round int) { return phaseOf(data, id) }
+
 // ended says whether a run's log ends with the agent's result.
 func ended(path string) bool {
 	f, err := os.Open(path)

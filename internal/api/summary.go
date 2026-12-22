@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,18 +94,27 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
 	}
-	var in inboxReads
-	if err := s.callInto(ctx, "status", `{"whole":true}`, &in.Status); err != nil {
-		log.Printf("summary: %v", err)
-		return 0
-	}
-	if err := s.callInto(ctx, "list_pulls", `{"state":"open","limit":500}`, &in.Open); err != nil {
+	in, err := s.readInbox(ctx, "")
+	if err != nil {
 		log.Printf("summary: %v", err)
 		return 0
 	}
 	marks, err := s.Store.Marks()
 	if err != nil {
 		log.Printf("summary: %v", err)
+	}
+	return len(in.left(marks.Gone))
+}
+
+// readInbox reads what may wait for the user, in a project when one is named.
+func (s *Server) readInbox(ctx context.Context, project string) (inboxReads, error) {
+	var in inboxReads
+	of, _ := json.Marshal(project)
+	if err := s.callInto(ctx, "status", `{"whole":true,"project":`+string(of)+`}`, &in.Status); err != nil {
+		return in, err
+	}
+	if err := s.callInto(ctx, "list_pulls", `{"state":"open","limit":500,"project":`+string(of)+`}`, &in.Open); err != nil {
+		return in, err
 	}
 	if s.Config != nil {
 		for _, rp := range s.Config.Get().Repos {
@@ -121,13 +129,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if decided, err := s.decisionsWaiting(ctx); err == nil {
 		in.Decisions = decided
 	}
-	n := 0
-	for _, k := range in.keys() {
-		if !slices.Contains(marks.Gone, k) {
-			n++
-		}
-	}
-	return n
+	return in, nil
 }
 
 // chatsWaiting are the conversations that ask the user something, each with the first thing it asks.

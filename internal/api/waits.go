@@ -2,7 +2,9 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
@@ -24,9 +26,13 @@ type statusRead struct {
 	Ended     []taskRead `json:"ended_last_day"`
 	Asking    []taskRead `json:"asking_ok"`
 	Proposals []struct {
-		ID    string `json:"id"`
-		Items []struct {
+		ID      string    `json:"id"`
+		Why     string    `json:"why"`
+		Created time.Time `json:"created"`
+		Items   []struct {
 			Kind string `json:"kind"`
+			Repo string `json:"repo"`
+			Task string `json:"task"`
 		} `json:"items"`
 	} `json:"proposals_waiting"`
 	Repos []struct {
@@ -68,61 +74,96 @@ type askRead struct {
 	Request string `json:"request"`
 }
 
+// wait is one thing that waits for the user: the key the inbox marks it with, its kind, and where it is in what
+// inboxReads has of that kind.
+type wait struct {
+	key  string
+	kind waitKind
+	at   int
+}
+
+type waitKind string
+
+const (
+	waitAsk       waitKind = "ask"
+	waitTask      waitKind = "task"
+	waitScheduled waitKind = "scheduled"
+	waitProposal  waitKind = "proposal"
+	waitChat      waitKind = "chat"
+	waitDecisions waitKind = "decisions"
+	waitSetup     waitKind = "setup"
+	waitPull      waitKind = "pull"
+)
+
 // keys are the inbox's keys of what waits for the user, those the user marks it with.
 func (in inboxReads) keys() []string {
+	var keys []string
+	for _, w := range in.waits() {
+		keys = append(keys, w.key)
+	}
+	return keys
+}
+
+// left is what waits for the user, less what they took off the inbox.
+func (in inboxReads) left(gone []string) []wait {
+	return slices.DeleteFunc(in.waits(), func(w wait) bool { return slices.Contains(gone, w.key) })
+}
+
+func (in inboxReads) waits() []wait {
 	known := map[string]bool{}
 	for _, r := range in.Status.Repos {
 		known[strings.ToLower(r.Repo)] = true
 	}
 	kept := func(name string) bool { return name == "" || known[strings.ToLower(name)] }
-	var keys []string
-	for _, t := range in.Status.Waiting {
+	var out []wait
+	add := func(kind waitKind, at int, key string) { out = append(out, wait{key, kind, at}) }
+	for i, t := range in.Status.Waiting {
 		if t.State == string(store.Waiting) && kept(t.Repo) {
 			what := t.Question
 			if what == "" {
 				what = t.Secret
 			}
-			keys = append(keys, "ask:"+t.ID+":"+what)
+			add(waitAsk, i, "ask:"+t.ID+":"+what)
 		}
 	}
-	for _, t := range in.Status.Ended {
+	for i, t := range in.Status.Ended {
 		if t.State == string(store.NeedsHuman) && kept(t.Repo) {
-			keys = append(keys, "task:"+t.ID+":"+t.Ended)
+			add(waitTask, i, "task:"+t.ID+":"+t.Ended)
 		}
 	}
-	for _, t := range in.Status.Asking {
+	for i, t := range in.Status.Asking {
 		if kept(t.Repo) {
-			keys = append(keys, "scheduled:"+t.ID)
+			add(waitScheduled, i, "scheduled:"+t.ID)
 		}
 	}
-	for _, p := range in.Status.Proposals {
+	for i, p := range in.Status.Proposals {
 		// One that only has notes for the brain is kamar's to decide.
 		for _, it := range p.Items {
 			if it.Kind != store.ItemNote {
-				keys = append(keys, "proposal:"+p.ID)
+				add(waitProposal, i, "proposal:"+p.ID)
 				break
 			}
 		}
 	}
-	for _, c := range in.Chats {
+	for i, c := range in.Chats {
 		if c.State == string(store.ChatWaiting) && c.Asks != nil {
-			keys = append(keys, "chat:"+c.ID+":"+c.Asks.Request)
+			add(waitChat, i, "chat:"+c.ID+":"+c.Asks.Request)
 		}
 	}
-	for _, pq := range in.Decisions {
+	for i, pq := range in.Decisions {
 		if kept(pq.Repo) {
-			keys = append(keys, decisionsKey(pq))
+			add(waitDecisions, i, decisionsKey(pq))
 		}
 	}
-	for _, sg := range in.Suggestions {
+	for i, sg := range in.Suggestions {
 		if (repos.Suggestion{State: sg.State, Blocked: sg.Blocked}).Waits() && kept(sg.Repo) {
-			keys = append(keys, "setup:"+sg.Source+":"+sg.At)
+			add(waitSetup, i, "setup:"+sg.Source+":"+sg.At)
 		}
 	}
-	for _, p := range in.Open {
+	for i, p := range in.Open {
 		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) {
-			keys = append(keys, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
+			add(waitPull, i, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
 		}
 	}
-	return keys
+	return out
 }

@@ -25,6 +25,30 @@ func (s *Server) keep(ctx context.Context, key string, fresh time.Duration, read
 	return c.Value, nil
 }
 
+// errReading marks what kamar never read yet and reads now.
+var errReading = errors.New("kamar reads it for the first time")
+
+// last is keep for who cannot wait: it answers errReading when kamar never read key, and reads it in the background.
+func (s *Server) last(_ context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error) {
+	c, ok, err := s.Store.Cached(key)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || time.Since(c.At) > fresh {
+		s.rereadLater(key, read)
+	}
+	switch {
+	case !ok:
+		return nil, errReading
+	case c.Error != "" && len(c.Value) == 0:
+		return nil, errors.New(c.Error)
+	}
+	return c.Value, nil
+}
+
+// reader is keep or last.
+type reader func(ctx context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error)
+
 // reread reads key from its source and keeps it; a failure keeps what was read before, with the failure.
 func (s *Server) reread(ctx context.Context, key string, read func(context.Context) ([]byte, error)) store.Cached {
 	old, _, _ := s.Store.Cached(key)
