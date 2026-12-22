@@ -1232,7 +1232,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				// How the agent tried the change the reviewer approved, before its rounds at the minor findings.
 				approved, _ = r.Verified()
 			}
-			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round, approved)
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt,
+				replied(append(slices.Clone(r.Rounds), round)), told, round, approved)
 		}
 		review.At = time.Now().UTC()
 		round.Review = &review
