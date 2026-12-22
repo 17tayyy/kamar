@@ -239,6 +239,7 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			if _, err := b.Save(it.Path, []byte(it.Note), base, "Strange"); err != nil {
 				return "not written: " + err.Error(), ""
 			}
+			s.tied(it.Path, it.Note)
 			if it.Rename != "" {
 				to, _, err := b.RenameNote("Strange", it.Path, it.Rename)
 				if err != nil {
@@ -252,6 +253,7 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 		if err != nil {
 			return "not written: " + err.Error(), ""
 		}
+		s.tied(p, it.Note)
 		return "wrote the note " + p, ""
 	}
 	return "not done: kamar does not know " + it.Kind, ""

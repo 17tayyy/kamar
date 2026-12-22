@@ -221,8 +221,25 @@ func titlesOf(p store.Proposal) []string {
 const (
 	rotateLogs  = `{"title":"Rotate the logs","body":"They fill the disk."}`
 	expireCache = `{"title":"Expire the cache","body":"It grows without end."}`
-	sentReport  = `{"title":"The log says sent before a message is sent","body":"Marked too early: seen in production twice."}`
+	sentReport  = `{"title":"The log says a message is sent before it is sent","body":"log.go marks it too early: seen in production twice.","team":"web","labels":["bug"]}`
+	reportTitle = "The log says a message is sent before it is sent"
 )
+
+// inTheWordsOfItsReport checks that the issue of sentReport waits on p as the report says it, with the note a task learned.
+func inTheWordsOfItsReport(t *testing.T, p store.Proposal) {
+	t.Helper()
+	i := slices.IndexFunc(p.Items, func(it store.Item) bool { return it.Title == reportTitle })
+	if i < 0 {
+		t.Fatalf("the issue does not wait as its report says it: %+v", p.Items)
+	}
+	it := p.Items[i]
+	if it.Body != "log.go marks it too early: seen in production twice." || it.Team != "WEB" || !slices.Equal(it.Labels, []string{"bug"}) {
+		t.Errorf("the issue lost what its report says: %+v", it)
+	}
+	if !strings.Contains(it.Note, "Look at the provider") || !slices.Equal(it.Files, []string{"api/log.go"}) || it.Target != p.Task {
+		t.Errorf("the issue does not have the note and the files of what task %s learned: %+v", p.Task, it)
+	}
+}
 
 func TestTheIssuesOfAReportGoOnTheProposalOfWhatItsTaskLearned(t *testing.T) {
 	s, _, created := withDefects(t, "OPS")
@@ -255,7 +272,7 @@ func TestTheIssuesOfAReportGoOnTheProposalOfWhatItsTaskLearned(t *testing.T) {
 
 func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 	ctx := context.Background()
-	both := []string{"Rotate the logs", sentTitle + " (with a note)"}
+	both := []string{"Rotate the logs", reportTitle + " (with a note)"}
 	t.Run("by the same task", func(t *testing.T) {
 		s, _, created := withDefects(t, "OPS")
 		task := reports(t, s, reportOf(sentIsQueued, sentReport+","+rotateLogs))
@@ -263,8 +280,18 @@ func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 		if got := titlesOf(p); !slices.Equal(got, both) {
 			t.Fatalf("the issues that wait: %v", got)
 		}
+		inTheWordsOfItsReport(t, p)
+		endsAgain(t, s, task.ID, reportOf(sentIsQueued, sentReport+","+rotateLogs))
+		p = onlyProposal(t, s, store.ItemIssue, store.ItemIssue)
+		inTheWordsOfItsReport(t, p)
 		if _, err := s.Decide(ctx, p.ID, []int{1, 2}, false); err != nil || len(*created) != 2 {
 			t.Fatalf("created %v, %v", *created, err)
+		}
+		if i := slices.IndexFunc(*created, func(in map[string]any) bool { return in["title"] == reportTitle }); i < 0 || len((*created)[i]["labelIds"].([]any)) != 1 {
+			t.Errorf("created without the label its report names: %v", *created)
+		}
+		if n := parsed(t, s.Store, sentPath); !slices.ContainsFunc(n.Sources, func(src string) bool { return strings.HasPrefix(src, "linear:OPS-") }) {
+			t.Errorf("the note is not kept until its issue closes: %v", n.Sources)
 		}
 		endsAgain(t, s, task.ID, reportOf(sentIsQueued, sentReport))
 		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
@@ -275,9 +302,11 @@ func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 		s, _, _ := withDefects(t, "OPS")
 		task := reports(t, s, reportOf("", sentReport+","+rotateLogs))
 		endsAgain(t, s, task.ID, reportOf(sentIsQueued, sentReport+","+rotateLogs))
-		if got := titlesOf(onlyProposal(t, s, store.ItemIssue, store.ItemIssue)); !slices.Equal(got, both) {
+		p := onlyProposal(t, s, store.ItemIssue, store.ItemIssue)
+		if got := titlesOf(p); !slices.Equal(got, both) {
 			t.Errorf("the issues that wait: %v", got)
 		}
+		inTheWordsOfItsReport(t, p)
 		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect {
 			t.Errorf("what came of the note = %+v", n)
 		}
@@ -290,9 +319,11 @@ func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 		if _, err := s.ReviewWaiting(ctx, reviewBatch); err != nil {
 			t.Fatal(err)
 		}
-		if got := titlesOf(onlyProposal(t, s, store.ItemIssue, store.ItemIssue)); !slices.Equal(got, both) {
+		p := onlyProposal(t, s, store.ItemIssue, store.ItemIssue)
+		if got := titlesOf(p); !slices.Equal(got, both) {
 			t.Errorf("the issues that wait: %v", got)
 		}
+		inTheWordsOfItsReport(t, p)
 	})
 	t.Run("by another task while the issue is open", func(t *testing.T) {
 		s, _, _ := withDefects(t, "OPS")
@@ -311,6 +342,158 @@ func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 		reports(t, s, reportOf("", rotateLogs))
 		onlyProposal(t, s, store.ItemIssue)
 	})
+}
+
+// reviewer has the reviewer of the notes judge what waits, one note, with a verdict.
+func reviewer(t *testing.T, s *Strange, state string, verdict map[string]any) {
+	t.Helper()
+	verdict["n"] = 1
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{verdict}})
+	if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// aDefect is the verdict of the reviewer of the notes on a note that works around the defect of sentReport.
+func aDefect() map[string]any {
+	return map[string]any{"keep": false, "reason": "defecto", "why": "log.go does so", "issue": map[string]string{"title": sentTitle, "body": "log.go writes sent when it queues it."}}
+}
+
+func TestTheIssueAReportProposedTakesTheNoteAnotherTaskLearns(t *testing.T) {
+	ctx := context.Background()
+	for how, learns := range map[string]func(t *testing.T, s *Strange, state string) store.Task{
+		"as its agent says": func(t *testing.T, s *Strange, _ string) store.Task {
+			return ends(t, s, learnedReport(sentIsQueued, ""))
+		},
+		"as the reviewer finds": func(t *testing.T, s *Strange, state string) store.Task {
+			task := ends(t, s, learnedReport(sentPlain, ""))
+			reviewer(t, s, state, aDefect())
+			return task
+		},
+	} {
+		waits := func(t *testing.T, issues string) (*Strange, *[]map[string]any, store.Task, store.Proposal, store.Task) {
+			t.Helper()
+			s, state, created := withDefects(t, "OPS")
+			first := reports(t, s, reportOf("", issues))
+			was := onlyProposal(t, s, slices.Repeat([]string{store.ItemIssue}, strings.Count(issues, `"title"`))...)
+			return s, created, first, was, learns(t, s, state)
+		}
+		t.Run(how+", approved", func(t *testing.T) {
+			s, created, first, was, task := waits(t, sentReport+","+rotateLogs)
+			of := map[string]store.Proposal{}
+			ps, _ := s.Store.Proposals("", true, 10)
+			for _, p := range ps {
+				of[p.Task] = p
+			}
+			if len(ps) != 2 || !slices.Equal(titlesOf(of[first.ID]), []string{"Rotate the logs"}) || !slices.Equal(titlesOf(of[task.ID]), []string{reportTitle + " (with a note)"}) {
+				t.Fatalf("what waits: %+v", ps)
+			}
+			if of[first.ID].ID == was.ID {
+				t.Error("an item changed its number on the proposal the user may have seen")
+			}
+			inTheWordsOfItsReport(t, of[task.ID])
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || n.Proposal != of[task.ID].ID {
+				t.Errorf("what came of the note = %+v", n)
+			}
+			// The report says it again: it waits already.
+			endsAgain(t, s, first.ID, reportOf("", sentReport+","+rotateLogs))
+			if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 2 {
+				t.Errorf("what waits once the report says it again: %+v", ps)
+			}
+			if _, err := s.Decide(ctx, of[task.ID].ID, []int{1}, false); err != nil || len(*created) != 1 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			if n := parsed(t, s.Store, sentPath); !slices.Contains(n.Sources, "linear:OPS-1") || !strings.Contains(n.Body, issueLine("OPS-1", true, false)) {
+				t.Errorf("the note is not kept until its issue closes: %v\n%s", n.Sources, n.Body)
+			}
+		})
+		t.Run(how+", turned down", func(t *testing.T) {
+			s, created, _, was, task := waits(t, sentReport)
+			p := onlyProposal(t, s, store.ItemIssue)
+			if old, _ := s.Store.GetProposal(was.ID); old.State != store.Superseded || old.ReplacedBy != p.ID {
+				t.Errorf("the proposal of the report = %+v", old)
+			}
+			if _, err := s.Decide(ctx, p.ID, nil, false); err != nil || len(*created) != 0 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			left := onlyProposal(t, s, store.ItemNote)
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; WaitsForUser(s.Config.Get(), left) || n.Outcome != store.NoteWaiting || n.Proposal != left.ID || inBrain(s, sentPath) {
+				t.Errorf("the note is not left to its reviewer: %+v, on %+v", n, left)
+			}
+		})
+	}
+}
+
+func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
+	keep := func() map[string]any { return map[string]any{"keep": true, "why": "log.go does so"} }
+	const likePath = "projects/api/messages-sent.md"
+	like := strings.NewReplacer("log-notes", "messages-sent", "What the log of the messages says", "A message marked sent was only queued").Replace(logNote)
+	for how, c := range map[string]struct {
+		brain, path string
+		learns      func(t *testing.T, s *Strange, state string)
+	}{
+		"judged worth keeping": {"", sentPath, func(t *testing.T, s *Strange, _ string) { ends(t, s, learnedReport(sentIsQueued, agreeSent)) }},
+		"judged later": {"", sentPath, func(t *testing.T, s *Strange, state string) {
+			ends(t, s, learnedReport(sentIsQueued, ""))
+			reviewer(t, s, state, keep())
+		}},
+		"a defect the reviewer finds": {"", sentPath, func(t *testing.T, s *Strange, state string) {
+			ends(t, s, learnedReport(sentPlain, ""))
+			reviewer(t, s, state, aDefect())
+		}},
+		"in a note like it": {like, likePath, func(t *testing.T, s *Strange, _ string) { ends(t, s, learnedReport(sentIsQueued, agreeSent)) }},
+		"in a note like it, a defect the reviewer finds": {like, likePath, func(t *testing.T, s *Strange, state string) {
+			ends(t, s, learnedReport(sentPlain, ""))
+			reviewer(t, s, state, aDefect())
+		}},
+		"in the note of its name": {strings.Replace(logNote, "log-notes", "sent-is-queued", 1), sentPath, func(t *testing.T, s *Strange, state string) {
+			ends(t, s, learnedReport(sentIsQueued, ""))
+			reviewer(t, s, state, keep())
+			if n := parsed(t, s.Store, sentPath); !strings.Contains(n.Body, "The log rotates daily.") || !strings.Contains(n.Body, "Look at the provider") {
+				t.Errorf("the note lost what it said, or what the task learned:\n%s", n.Body)
+			}
+		}},
+		"in the note of the brain it is on": {strings.Replace(logNote, "log-notes", "messages-sent", 1), likePath, func(t *testing.T, s *Strange, state string) {
+			ends(t, s, learnedReport(strings.Replace(sentIsQueued, `"body":"Look at the provider for what went out."`, `"body":"Look at the provider for what went out.","action":"none","target":"`+likePath+`"`, 1), ""))
+			reviewer(t, s, state, keep())
+		}},
+	} {
+		t.Run(how, func(t *testing.T) {
+			s, state, created := withDefects(t, "OPS")
+			if c.brain != "" {
+				putNote(t, s.Store, c.path, c.brain)
+			}
+			reports(t, s, reportOf("", sentReport))
+			if _, err := s.Decide(context.Background(), onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil || len(*created) != 1 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			c.learns(t, s, state)
+			kept := func() {
+				t.Helper()
+				if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+					t.Errorf("an issue the user approved, or its note, still waits: %+v", ps)
+				}
+				n := parsed(t, s.Store, c.path)
+				if !slices.Contains(n.Sources, "linear:OPS-1") || strings.Count(n.Body, issueLine("OPS-1", c.brain == "", false)) != 1 || strings.Count(n.Body, "OPS-1") != 1 {
+					t.Errorf("the note is not kept until its issue closes: %v\n%s", n.Sources, n.Body)
+				}
+			}
+			kept()
+			// Said again while the issue is open, by a report or by another task, it is not proposed again.
+			reports(t, s, reportOf("", sentReport))
+			ends(t, s, learnedReport(sentIsQueued, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"the brain says so."}`))
+			kept()
+
+			// Once it closed, and the note went with it, the defect is one to propose.
+			if err := (memory.Brain{Store: s.Store}).Remove(c.path, "a computer"); err != nil {
+				t.Fatal(err)
+			}
+			ends(t, s, learnedReport(sentIsQueued, ""))
+			if p := onlyProposal(t, s, store.ItemIssue); p.Items[0].Note == "" || strings.Contains(p.Items[0].Note, "OPS-1") {
+				t.Errorf("the issue of the defect that came back: %+v", p.Items[0])
+			}
+		})
+	}
 }
 
 func TestAReportFromBeforeItWentOnTheOneProposalLeavesForTheNext(t *testing.T) {

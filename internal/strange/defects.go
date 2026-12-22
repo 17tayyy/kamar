@@ -1,6 +1,7 @@
 package strange
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,21 +146,40 @@ func (s *Strange) on(d defect, p string) defect {
 }
 
 // issueWaiting is the proposal that waits for the user with the issue of a defect of the repository of a task, or "". One
-// that the task's own report proposes does not count: it leaves for that of what the task learned, which has the note,
-// and for those of its next report.
-func (s *Strange) issueWaiting(t store.Task, d defect) string {
+// that the task's own report proposes does not count, nor does one with no note when noted says the task has it: they
+// leave for the issue of what the task learned.
+func (s *Strange) issueWaiting(t store.Task, d defect, noted bool) string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
 		return ""
 	}
 	for _, p := range ps {
 		if slices.ContainsFunc(p.Items, func(it store.Item) bool {
-			return it.Kind == store.ItemIssue && it.Source == t.Source && !(it.Reported && it.Target == t.ID) && s.defectIn(it).same(d)
+			return it.Kind == store.ItemIssue && it.Source == t.Source && !(it.Reported && it.Target == t.ID) && !(noted && it.Note == "") && s.defectIn(it).same(d)
 		}) {
 			return p.ID
 		}
 	}
 	return ""
+}
+
+// leavesFor says whether an issue that waits leaves for n, that of the same defect a task proposes with what it learned:
+// one with no note, when n has it, and one of the task's own report.
+func (s *Strange) leavesFor(n store.Item, t store.Task, it store.Item) bool {
+	return n.Kind == store.ItemIssue && it.Kind == store.ItemIssue && it.Source == t.Source && it.Note == "" &&
+		(n.Note != "" || it.Reported && it.Target == t.ID) && s.defectIn(n).same(s.defectIn(it))
+}
+
+// inWordsOf is an issue of a defect a task learned of, with its note and its files, as said says it: with its title, its
+// text, its team and its labels.
+func inWordsOf(it, said store.Item) store.Item {
+	it.Title, it.Body, it.Team, it.Labels = said.Title, cmp.Or(said.Body, it.Body), cmp.Or(said.Team, it.Team), said.Labels
+	for _, f := range said.Files {
+		if !slices.Contains(it.Files, f) {
+			it.Files = append(slices.Clone(it.Files), f)
+		}
+	}
+	return it
 }
 
 // issuesOf names, among the fixes kamar keeps, the issues of a repository's defects the user decided on.
@@ -190,7 +210,49 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 // decided says whether the user decided already on the issue of a defect of the repository at source: they turned it
 // down, or approved it and a note of the brain is still kept until it closes. One approved with no note to say so counts.
 func (s *Strange) decided(source string, d defect) bool {
-	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || o.Path == "" || s.keptUntil(o.Issue) })
+	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) || s.withoutNote(o) })
+}
+
+// openWithoutNote is the issue the user approved for a defect of the repository at source when no note was ever kept until
+// it closes, as when a report proposed it, or "": the note a task learns of that defect is to be.
+func (s *Strange) openWithoutNote(source string, d defect) string {
+	issue := ""
+	s.decidedOn(source, d, func(o defect) bool {
+		if s.withoutNote(o) && !s.keptUntil(o.Issue) {
+			issue = o.Issue
+		}
+		return issue != ""
+	})
+	return issue
+}
+
+// withoutNote says whether the user approved the issue of a defect and no note was ever kept until it closes.
+func (s *Strange) withoutNote(d defect) bool {
+	if d.Issue == "" || d.Path != "" {
+		return false
+	}
+	notes, err := s.Store.FixesOf(notesUntil(d.Issue))
+	return err == nil && len(notes) == 0
+}
+
+// notesUntil names, among the fixes kamar keeps, the notes of the brain written to be kept until an issue closes.
+func notesUntil(issue string) string { return "until:" + issue }
+
+// tied keeps which issues the note written at p is kept until, if any, by the lines that say so. Such an issue is the
+// note's fix: a finding that repeats the note asks for no other.
+func (s *Strange) tied(p, content string) {
+	n, err := note.Parse([]byte(content))
+	if err != nil {
+		return
+	}
+	for _, issue := range linearIn(n) {
+		if !slices.ContainsFunc(issueLines(issue), func(line string) bool { return strings.Contains(n.Body, line) }) {
+			continue
+		}
+		if err := errors.Join(s.Store.AddFixes(notesUntil(issue), p), s.Store.AddFixes(p, issue)); err != nil {
+			log.Printf("keeping that %s fixes what %s works around: %v", issue, p, err)
+		}
+	}
 }
 
 // issueOpen says whether the user approved the issue of a defect of the repository at source and a note of the brain is

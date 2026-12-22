@@ -979,9 +979,16 @@ func TestADefectIsKnownByItsFilesHoweverItIsTold(t *testing.T) {
 					}
 				}
 				ends(t, s, learnedReport(c.second, ""))
-				again := slices.ContainsFunc(waitingIssues(t, s), func(o store.Proposal) bool { return o.ID != p.ID })
-				if again != c.again {
+				var wait []store.Item
+				for _, o := range waitingIssues(t, s) {
+					wait = append(wait, o.Items...)
+				}
+				if again := len(wait) > 1 || len(wait) == 1 && decide != "waits"; again != c.again {
 					t.Errorf("proposed again: %v, want %v", again, c.again)
+				}
+				// The one that waited is there still, with the note either task learned.
+				if decide == "waits" && !slices.ContainsFunc(wait, func(o store.Item) bool { return o.Title == it.Title && (o.Note != "" || c.again) }) {
+					t.Errorf("the first issue no longer waits, or has no note: %+v", wait)
 				}
 			})
 		}

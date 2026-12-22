@@ -88,26 +88,28 @@ func (s *Strange) withFix(why string, fix memory.Fix) string {
 }
 
 // reviewedDefect is the issue for a change the reviewer of the notes says works around a defect of the code: a note a
-// task learned, whose repository has a Linear team, unless the user decided on that issue before. was is the note as it
-// waited, which cites the files the defect was found in, before it went into one on its subject.
-func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, was store.Item, v verdict) *store.Item {
+// task learned, whose repository has a Linear team, unless the user decided on that issue before: open is then the one they
+// approved with no note, which this one is kept until. was is the note as it waited, which cites the files the defect was
+// found in, before it went into one on its subject.
+func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, was store.Item, v verdict) (issue *store.Item, open string) {
 	head := c[0]
 	if p.Task == "" || len(c) != 1 || head.Archive || head.Rename != "" || head.NoIssue || head.Issue != "" || onMe(c) || s.mine(head) {
-		return nil
+		return nil, ""
 	}
 	t, err := s.Store.Get(p.Task)
-	if err != nil || s.teamOf(t.Source) == "" {
-		return nil
+	if err != nil {
+		return nil, ""
 	}
 	_, description := NoteHead(head)
 	it := s.issueWith(ctx, t, defectOf(v.Issue, v.Why, description), head)
 	if it.Files = citedBy([]byte(was.Note)); was.Path != "" {
 		it.Files = brought(it.Files, citedBy(s.version(was.Path, was.Sha)))
 	}
-	if s.decided(t.Source, s.defectIn(it)) {
-		return nil
+	found := s.defectIn(it)
+	if open = s.openWithoutNote(t.Source, found); open != "" || it.Team == "" || s.decided(t.Source, found) {
+		return nil, open
 	}
-	return &it
+	return &it, ""
 }
 
 // issueLine is the line that ends a note kept until an issue closes: the note goes then, whole when all of it works around
@@ -123,6 +125,11 @@ func issueLine(issue string, whole, spanish bool) string {
 		return "Delete this note once " + issue + " is closed: it only works around the defect that issue fixes."
 	}
 	return "Once " + issue + " is closed, delete what this note says of the defect that issue fixes."
+}
+
+// issueLines are the lines a note kept until an issue closes may end with.
+func issueLines(issue string) []string {
+	return []string{issueLine(issue, true, false), issueLine(issue, true, true), issueLine(issue, false, false), issueLine(issue, false, true)}
 }
 
 // stillUntil is content, a change to the note now, with the issues that note is kept until, which a task that did not read
@@ -193,6 +200,10 @@ func (s *Strange) linked(it store.Item, issue string) (string, error) {
 	if src := "linear:" + issue; !slices.Contains(n.Sources, src) {
 		n.Sources = append(slices.Clone(n.Sources), src)
 	}
+	if slices.ContainsFunc(issueLines(issue), func(line string) bool { return strings.Contains(n.Body, line) }) {
+		content, err := n.Marshal()
+		return string(content), err
+	}
 	n.Body = strings.TrimRight(n.Body, "\n") + "\n\n" + issueLine(issue, it.Path == "", s.speaksSpanish()) + "\n"
 	content, err := n.Marshal()
 	return string(content), err
@@ -223,10 +234,6 @@ func (s *Strange) keepWithIssue(ctx context.Context, it store.Item, issue string
 			continue
 		}
 		out.path = p
-		// The issue is the note's fix: a finding that repeats the note asks for no other.
-		if err := s.Store.AddFixes(p, issue); err != nil {
-			log.Printf("keeping that %s fixes what %s works around: %v", issue, p, err)
-		}
 		return out, said
 	}
 	return out, "its note was " + said

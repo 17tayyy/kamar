@@ -310,7 +310,8 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stor
 			}
 			if v.Reason == memory.Defect {
 				if from != nil {
-					if issue := s.reviewedDefect(ctx, from[i], c, changes[i][0], v); issue != nil {
+					issue, open := s.reviewedDefect(ctx, from[i], c, changes[i][0], v)
+					if issue != nil {
 						if folded {
 							if both, err := s.once(*issue, []byte(changes[i][0].Note)); err == nil {
 								*issue = both
@@ -318,6 +319,12 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stor
 						}
 						out[i] = judged{items: slices.Clone(c), judged: true, reason: v.Reason, why: v.Why, issue: issue}
 						continue
+					}
+					if open != "" {
+						if content, err := s.linked(c[0], open); err == nil {
+							c = slices.Clone(c)
+							c[0].Note = content
+						}
 					}
 				}
 				// With no issue to go with, the note is kept as the reviewer found it: it holds.
@@ -438,6 +445,7 @@ func (s *Strange) keepChange(c []store.Item) ([]store.Item, []string, error) {
 		if err != nil {
 			return out, nil, err
 		}
+		s.tied(p, head.Note)
 		out[0].Kept, out[0].Outcome = true, "wrote the note "+p
 		return out, nil, nil
 	}
@@ -471,6 +479,7 @@ func (s *Strange) keepChange(c []store.Item) ([]store.Item, []string, error) {
 		if err != nil {
 			return out, nil, err
 		}
+		s.tied(head.Path, head.Note)
 		ops = append(ops, op)
 		out[0].Kept = true
 	}
@@ -919,7 +928,7 @@ func (s *Strange) withIssue(j *judged, task string) bool {
 	if err != nil {
 		return false
 	}
-	if on := s.issueWaiting(t, s.defectIn(*j.issue)); on != "" {
+	if on := s.issueWaiting(t, s.defectIn(*j.issue), j.issue.Note != ""); on != "" {
 		j.reason, j.why = "repetida", "it waits already with the issue of proposal "+on
 		j.drop()
 		return true

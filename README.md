@@ -397,9 +397,12 @@ notify:
   still the reviewer's, whatever you decide on the rest. When you approve the issue, its note
   is kept, over whatever it says by then, with the issue in its `sources` and a line that says
   what goes when the issue closes; when you turn it down, the reviewer judges the note as any
-  other, and the defect is not proposed again. In a repository with no Linear team the reviewer
-  judges that note as the rest, with the fix in its why. A limit of something outside the
-  repository stays a note.
+  other, and the defect is not proposed again. When a report proposed the issue with no note and
+  a task, that one or another, learns the note of its defect, the issue waits with it on that
+  task's proposal, as the report says it; once you approved it, the note is judged as any other
+  and kept until the issue closes. In a repository with no Linear team the reviewer judges that
+  note as the rest, with the fix in its why. A limit of something outside the repository stays a
+  note.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes for what no
   check covers. Before kamar keeps one, the task's agent weighs it against the 5 notes of the
   brain the search finds closest to it: a new note, a change to one of them, those merged into one, or nothing. Every

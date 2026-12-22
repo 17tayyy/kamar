@@ -166,7 +166,8 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // A note that works around a defect of the repository's code, as its agent or the reviewer says, is never kept on its
 // own when the repository has a Linear team: it goes with the issue that fixes the defect, which waits for the user,
 // unless the reviewer found the note not worth keeping, or no defect in it. With no team, or when the user decided on
-// that issue before, it is judged as the rest, with the fix in its why. The issue of a defect the brain has a note on
+// that issue before, it is judged as the rest, with the fix in its why, and kept until that issue closes when the user
+// approved it with no note, as one a report proposed. The issue of a defect the brain has a note on
 // already goes with that note, unless it has an issue, and that of one whose note does not pass the checks, alone.
 // A task has one proposal waiting at most, with its notes, its issues and its checks: a new one takes the place of the
 // one before, with the items of both, the newer text of the notes named the same. What came of each note is kept, for
@@ -247,13 +248,29 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				found.Files = brought(found.Files, found.Cited)
 			}
 		}
-		withIssue := fix != nil && team != "" && !s.decided(t.Source, found)
+		// open is the issue the user approved for the defect with no note, which this one is kept until.
+		withIssue, open := false, ""
+		decide := func() {
+			open = s.openWithoutNote(t.Source, found)
+			withIssue = team != "" && open == "" && !s.decided(t.Source, found)
+		}
+		if fix != nil {
+			decide()
+		}
+		tie := func() {
+			if open == "" {
+				return
+			}
+			if content, err := s.linked(it, open); err == nil {
+				it.Note = content
+			}
+		}
 		if fix != nil && !withIssue {
 			it.Task = s.withFix(it.Task, *fix)
 		}
 		waiting := ""
 		propose := func() bool {
-			if waiting = s.issueWaiting(t, found); waiting != "" {
+			if waiting = s.issueWaiting(t, found, it.Note != ""); waiting != "" {
 				return false
 			}
 			issue := s.issueWith(ctx, t, *fix, it)
@@ -264,6 +281,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		wait := func() {
 			switch {
 			case !withIssue:
+				tie()
 				items = append(items, it)
 			case propose():
 				ln.Reason = memory.Defect
@@ -281,13 +299,21 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			}
 			l.Action, l.Why = memory.None, v.Why
 			found = s.on(found, l.Target)
-			withIssue = !s.decided(t.Source, found)
+			decide()
 		}
 		switch {
 		case l.Action == memory.None:
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, inBrainAlready, l.Why, l.Target
 			f, err := s.Store.BrainFile(l.Target)
-			if !withIssue || err == nil && len(s.issuesIn(l.Target)) > 0 {
+			if !withIssue && open == "" || err == nil && len(s.issuesIn(l.Target)) > 0 {
+				break
+			}
+			if open != "" {
+				if err == nil {
+					s.rewrite(&it, &ln, l.Target, f.Content)
+					ln.Outcome, ln.Reason = store.NoteWaiting, store.WaitsChange
+					wait()
+				}
 				break
 			}
 			it.Note = ""
@@ -312,13 +338,13 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			_, similar, err := b.Vet(shelf, content)
 			switch {
 			case errors.Is(err, memory.ErrTaken):
-				if !judged && !withIssue {
+				if !judged && !withIssue && open == "" {
 					continue
 				}
 				folder, _ := wongmemory.Folder(shelf)
 				at := folder + "/" + stem + ".md"
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
-				if s.rewrite(&it, &ln, at, content); withIssue {
+				if s.rewrite(&it, &ln, at, content); withIssue || open != "" {
 					if it, err = s.once(it, content); err != nil {
 						// It waits as the new note it is, which is not written while the one of its name cannot be read.
 						it.Path, it.Sha, ln.Path = "", "", ""
@@ -337,8 +363,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				}
 				ln.Reason, ln.Why = store.WaitsChange, "on the subject of "+similar[0]+", so it is proposed as what it adds to that note"
 				if withIssue {
-					if found = s.on(found, similar[0]); s.decided(t.Source, found) {
-						withIssue, it.Task = false, s.withFix(it.Task, *fix)
+					found = s.on(found, similar[0])
+					if decide(); !withIssue {
+						it.Task = s.withFix(it.Task, *fix)
 					}
 				}
 				if s.rewrite(&it, &ln, similar[0], folded); withIssue {
@@ -360,17 +387,20 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				}
 				wait()
 			default:
-				p, err := b.Create(shelf, content, "kamar")
+				tie()
+				p, err := b.Create(shelf, []byte(it.Note), "kamar")
 				if err != nil {
 					log.Printf("writing the note %s that task %s learned: %v", stem, t.ID, err)
 					ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.FailsChecks, err.Error()
 					break
 				}
+				s.tied(p, it.Note)
 				ln.Outcome, ln.Why, ln.Path, wrote = store.NoteKept, v.Why, p, true
 			}
 		}
 		if change {
 			if judged && !withIssue {
+				tie()
 				s.keepLearned(it, &ln, v.Why)
 			} else {
 				wait()
@@ -456,12 +486,51 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issue
 // proposeFor puts items on the one proposal of a task that waits, with what waits on it already, and returns its id, ""
 // when it could not. It is a new proposal, which supersedes the one before: nobody approves by its number an item they
 // did not see. The notes go last, so that no other item changes its number when the reviewer of the notes settles them.
+// An issue of what the task learned takes the place, and the words, of the one that waits for the same defect with no note,
+// on the task's proposal or on that of another task.
 func (s *Strange) proposeFor(t store.Task, items []store.Item) string {
-	return s.replaceOn(t, items, func(it store.Item) bool {
-		return it.Reported && slices.ContainsFunc(items, func(n store.Item) bool {
-			return n.Kind == store.ItemIssue && s.defectIn(n).same(s.defectIn(it))
-		})
-	})
+	ps, err := s.Store.Proposals("", true, 1000)
+	if err != nil {
+		log.Printf("proposing what task %s leaves: %v", t.ID, err)
+		return ""
+	}
+	leaves := func(it store.Item) bool {
+		return slices.ContainsFunc(items, func(n store.Item) bool { return s.leavesFor(n, t, it) })
+	}
+	all := slices.Clone(items)
+	said := map[int]bool{}
+	var others []store.Proposal
+	for _, p := range ps {
+		if p.Task != t.ID && slices.ContainsFunc(p.Items, leaves) {
+			others = append(others, p)
+		}
+		for _, it := range p.Items {
+			i := slices.IndexFunc(items, func(n store.Item) bool { return s.leavesFor(n, t, it) })
+			if i >= 0 && !said[i] {
+				all[i], said[i] = inWordsOf(items[i], it), true
+			}
+		}
+	}
+	made := s.replaceOn(t, all, leaves)
+	for _, p := range others {
+		if made != "" {
+			s.leaveFor(p, leaves, made)
+		}
+	}
+	return made
+}
+
+// leaveFor takes the issues that leaves says out of a proposal that waits, as another, made, has them now: what is left
+// goes on a new one, for the user to approve nothing by the number of another item.
+func (s *Strange) leaveFor(p store.Proposal, leaves func(store.Item) bool, made string) {
+	t, err := s.Store.Get(p.Task)
+	if err == nil && slices.ContainsFunc(p.Items, func(it store.Item) bool { return !leaves(it) }) {
+		s.replaceOn(t, nil, leaves)
+		return
+	}
+	if _, err := s.Store.Prune(func(o store.Proposal, i int) (string, bool) { return made, o.ID == p.ID && leaves(o.Items[i]) }); err != nil {
+		log.Printf("taking out of proposal %s the issues that wait on %s: %v", p.ID, made, err)
+	}
 }
 
 // replaceOn is proposeFor, with items in the place of those that wait and gone says leave.
