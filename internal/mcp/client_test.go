@@ -55,7 +55,8 @@ func TestEveryAgentIsToldToWeighASessionBeforeATask(t *testing.T) {
 	}
 	for client, got := range told {
 		for _, want := range []string{"weigh it against a separate session of the user's coding agent", "let the user choose",
-			"never do it in this session without asking", "kamar is the default", "to manual with set_start"} {
+			"never do it in this session without asking", "kamar is the default", "kamar's own server or workers",
+			"while the session's has", "in the backlog to manual with set_start"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: the instructions lack %q:\n%s", client, want, got)
 			}

@@ -60,8 +60,9 @@ kamar suits it better when:
 - it repeats (a scheduled task, with `add_schedule`) or starts on its own when something happens (a guard, with
   `add_guard`).
 
-When work goes to a session and kamar already has a task for it in the backlog, set that task to manual with
-`set_start` (`start_mode: manual`), so that kamar does not take it too.
+When work goes to a session and kamar already has a task for it, see that kamar does not do it too: in the backlog, set
+the task to manual with `set_start` (`start_mode: manual`); already queued or running, where `set_start` refuses it,
+tell the user and offer to stop it with `cancel_task`.
 
 ## Hand work to kamar
 
