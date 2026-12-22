@@ -261,5 +261,35 @@
     "counts": "",
     "part": "",
     "reasons": [{ "args": { "what": "a check called publishing: it fails" } }]
+  },
+  {
+    "text": "the gates still fail and the last round changed nothing: test, lint",
+    "counts": "gatesUnchanged",
+    "part": "gates",
+    "reasons": [{ "code": "gatesUnchanged", "args": { "what": "test, lint" } }]
+  },
+  {
+    "text": "the evidence map still lacks proofs and the last round added none: 2. The greeting says the date",
+    "counts": "proofsUnchanged",
+    "part": "reviewer",
+    "reasons": [{ "code": "proofsUnchanged", "args": { "what": "2. The greeting says the date" } }]
+  },
+  {
+    "text": "the work map still lacks points and the last round added none: 1. Say the date",
+    "counts": "workMapUnchanged",
+    "part": "reviewer",
+    "reasons": [{ "code": "workMapUnchanged", "args": { "what": "1. Say the date" } }]
+  },
+  {
+    "text": "the reviewer still finds problems and the last round changed nothing: greet.sh:2: the date ignores the time zone",
+    "counts": "reviewerUnchanged",
+    "part": "reviewer",
+    "reasons": [{ "code": "reviewerUnchanged", "args": { "what": "greet.sh:2: the date ignores the time zone" } }]
+  },
+  {
+    "text": "the reviewer finds again a problem the agent had a round to fix: greet.sh:2: the date ignores the time zone",
+    "counts": "reviewerAgain",
+    "part": "reviewer",
+    "reasons": [{ "code": "reviewerAgain", "args": { "what": "greet.sh:2: the date ignores the time zone" } }]
   }
 ]

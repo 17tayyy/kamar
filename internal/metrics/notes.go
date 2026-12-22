@@ -280,7 +280,7 @@ func repeats(in Input, r factory.Report, received []string, notes map[string]*br
 		if rd.Review == nil {
 			continue
 		}
-		for _, f := range rd.Review.Findings {
+		for _, f := range rd.Review.Open() {
 			nf := noteuse.Finding{File: f.File, Problem: f.Problem, Fix: f.Fix, Note: f.Note}
 			p, sc, named := noteuse.Named(nf.Note, received, brain), 0.0, true
 			if p == "" && nf.Note == "" {
