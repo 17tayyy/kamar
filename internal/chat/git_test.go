@@ -135,6 +135,8 @@ func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
 		t.Setenv(v+"_NAME", "Ada")
 		t.Setenv(v+"_EMAIL", "ada@example.com")
 	}
+	// main's first commit, rewritten on main and then on no branch, is the same one whatever second each is made in.
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-02T03:04:05Z")
 	h, _, _ := newHost(t)
 	folder := folderWithOrigin(t)
 	origin := gitMust(t, folder, "remote", "get-url", "origin")
