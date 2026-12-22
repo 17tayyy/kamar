@@ -143,13 +143,7 @@ func (s *Server) getReady(ctx context.Context, t store.Task) ClaimedTask {
 		lap("its issue")
 	}
 	ct := s.claimed(ctx, t)
-	if s.Config != nil {
-		c := s.Config.Get()
-		ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
-		ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
-		ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
-	}
-	ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
+	ct.Secrets = s.secretsFor(t.Source)
 	lap("its token and setup")
 	if s.NotesFor != nil {
 		w := s.NotesFor(ctx, t)

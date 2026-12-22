@@ -110,21 +110,15 @@ type ClaimedCheck struct {
 // clone it, push its branch and open its pull request.
 type ClaimedTask struct {
 	Task   store.Task `json:"task"`
-	Author string     `json:"author,omitempty"`
 	GitHub string     `json:"github,omitempty"`
-	// Language is the one kamar writes in for the user, which the computer's agents write their summaries in.
-	Language string `json:"language,omitempty"`
-	// Notes is what the user's brain says for the task, and Learn whether its agent says at the end what it learned.
-	Notes string `json:"notes,omitempty"`
-	// NotePaths are the notes of the brain Notes names, by path.
+	// TaskSettings are what kamar.yaml says of how the task runs.
+	config.TaskSettings
+	// Notes is what the user's brain says for the task, and NotePaths the notes of the brain it names, by path.
+	Notes     string   `json:"notes,omitempty"`
 	NotePaths []string `json:"note_paths,omitempty"`
-	Learn     bool     `json:"learn,omitempty"`
-	// LearnNotes is the most notes its agent proposes from what it learned.
-	LearnNotes int `json:"learn_notes,omitempty"`
-	// ReviewNotes says whether a reviewer judges the notes its agent learns against Brain: the notes of its project
-	// and those that wait for the user, by path, which its agent also weighs what it learned against.
-	ReviewNotes bool              `json:"review_notes,omitempty"`
-	Brain       map[string]string `json:"brain,omitempty"`
+	// Brain is what a reviewer judges the notes its agent learns against: the notes of its project and those that wait
+	// for the user, by path, which its agent also weighs what it learned against.
+	Brain map[string]string `json:"brain,omitempty"`
 	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
 	Preferences map[string]string `json:"preferences,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
@@ -137,29 +131,10 @@ type ClaimedTask struct {
 	ShelfNotes map[string]memory.NoteCopy `json:"shelf_notes,omitempty"`
 	// NotesRepo is the name of the folder the notes cite the files of the task's repository by.
 	NotesRepo string `json:"notes_repo,omitempty"`
-	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
-	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
-	// Verify is how to try a change end to end in the repository.
-	Verify string `json:"verify,omitempty"`
-	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
-	NoFixes bool `json:"no_fixes,omitempty"`
-	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
-	// GitHub says.
-	Public bool `json:"public,omitempty"`
-	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
-	MCP []config.MCPServer `json:"mcp_servers,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
 	Address string `json:"address,omitempty"`
-	// LiveEvery is how often the computer sends what the task's worktree changes while it runs, when that changed, and
-	// LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
-	LiveEvery time.Duration `json:"live_every,omitempty"`
-	LiveLimit int           `json:"live_limit,omitempty"`
-	// Agents are the model and effort each agent of the task runs with, as kamar.yaml says, defaults filled in.
-	Agents *config.Agents `json:"agents,omitempty"`
-	// Rounds is the most rounds of the task before it needs a person, as kamar.yaml says, default filled in.
-	Rounds int `json:"rounds,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -499,23 +474,12 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 	return out, nil
 }
 
-// claimed is a task as a computer gets it, with what pushing its branch and opening its pull request take: the GitHub
-// token, the language its text is in, and where its page is.
+// claimed is a task as a computer gets it, with what running it or pushing its branch and opening its pull request take
+// alike: what kamar.yaml says of its repository, the GitHub token, and where its page is.
 func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
 	if s.Config != nil {
-		c := s.Config.Get()
-		ct.Language = c.Strange.Language
-		ct.LiveEvery, ct.LiveLimit = c.Live.Interval(), c.Live.Limit()
-		for _, rp := range c.Repos {
-			if rp.Source == t.Source {
-				ct.NoFixes = !rp.LinksFixes()
-				ct.Public = rp.Public
-			}
-		}
-		agents := c.AgentRuns()
-		ct.Agents = &agents
-		ct.Rounds = c.ReviewRounds()
+		ct.TaskSettings = s.Config.Get().TaskSettings(t.Source)
 	}
 	return ct
 }

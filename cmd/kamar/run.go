@@ -26,6 +26,8 @@ func newRunCmd() *cobra.Command {
 			"is a shell command run in the worktree after the agent, as NAME=COMMAND or COMMAND.\n\n" +
 			"The task is kept with the others (kamar tasks), and the worktree, the branch and every\n" +
 			"event of the run stay under kamar's data folder (KAMAR_DATA, or ~/.local/share/kamar).\n" +
+			"On a repository kamar.yaml has, it runs as kamar serve would: with its setup, MCP servers,\n" +
+			"secrets and way to try a change, and in the language kamar writes in for you.\n" +
 			"The exit status is 0 only when the agent finished, left commits and every gate passed.\n\n" +
 			"With --pr, a done task's branch is pushed to the repository's GitHub origin and gets a\n" +
 			"draft pull request, with the token in ~/.config/kamar/github-token: a fine-grained token\n" +
@@ -53,9 +55,10 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
-			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
-			e := k.exec(f)
+			k.say = func(line string) { fmt.Fprintln(out, "kamar: "+line) }
+			e := k.exec(cfg, f)
+			// Nobody here keeps what the agent learns, and the commits are by --author or the git identity, as it says.
+			e.Factory.Learn, e.IdentityFor = nil, nil
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			if t.WantsPR {

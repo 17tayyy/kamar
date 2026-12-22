@@ -118,6 +118,14 @@ type Task struct {
 	Chat string `json:",omitempty"`
 }
 
+// Again is a new task of the backlog that asks what t asks: on its repository, where t runs next, or on any computer
+// when that one no longer takes the repository. What a task asks is copied here alone; how t went, and who made it,
+// stay with t.
+func (s *Store) Again(t Task) Task {
+	return Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OwnGates: t.OwnGates, WantsPR: t.WantsPR, State: Backlog,
+		Machine: s.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+}
+
 // Outlined is what lists show of its report: the Outline of a task of a list, or the whole Report of one that Get gave.
 func (t Task) Outlined() json.RawMessage {
 	if len(t.Outline) > 0 {

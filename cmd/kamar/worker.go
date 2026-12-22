@@ -23,7 +23,6 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/remote"
-	"github.com/17tayyy/kamar/internal/repo"
 )
 
 // workerConfig is how this computer reaches kamar's server: its address, this computer's name and token there, how
@@ -319,13 +318,10 @@ func newWorkerCmd() *cobra.Command {
 			w := &remote.Worker{
 				Client: wc.client(), Machine: wc.Machine, Slots: slots, Say: say,
 				Version: release, Platform: runtime.GOOS + "/" + runtime.GOARCH,
-				Exec: queue.Exec{Factory: f, Publisher: publishers(), Steer: true},
-				Identity: func(author string) (repo.Identity, bool) {
-					id, err := identity(author)
-					return id, err == nil
-				},
-				Drain:  drainSignal(),
-				Memory: wc.Memory, MemoryState: mem.state,
+				Exec:     queue.Exec{Factory: f, Publisher: publishers(), Steer: true},
+				Identity: authorIdentity,
+				Drain:    drainSignal(),
+				Memory:   wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
 				Running: func(ids []string, draining bool) {
 					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {

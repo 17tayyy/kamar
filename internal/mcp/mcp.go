@@ -175,8 +175,9 @@ type Server struct {
 	// wait for the user, as kamar does when the setting starts to say so.
 	DecideAllAlone func(ctx context.Context)
 
-	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
-	Pause plan.Limits
+	// Pause, when set, is the share of each window of the Claude plan at which kamar starts no new task, for the status
+	// to say.
+	Pause func() plan.Limits
 
 	// Update, when set, says what version of kamar its update of itself installed, and Started is when this kamar
 	// started; they say what runs of the repository kamar updates itself from.
@@ -493,8 +494,19 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
-	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Issues: s.Issues, Project: project, Session: s.Session, now: s.now,
-		PublishWait: s.PublishWait, Decide: s.Decide, Update: s.Update, Started: s.Started}
+	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, Issues: s.Issues,
+		Session: s.Session, InChat: s.InChat, Task: s.Task, Watching: s.Watching, GitHub: s.GitHub, Data: s.Data, Address: s.Address,
+		Decide: s.Decide, PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone, Pause: s.Pause,
+		Update: s.Update, Started: s.Started, Accounts: s.Accounts, Reach: s.Reach, Detect: s.Detect, Errors: s.Errors,
+		PublishWait: s.PublishWait, now: s.now}
+}
+
+// Limits is the share of each window of the Claude plan at which kamar starts no new task; none when nobody says.
+func (s *Server) Limits() plan.Limits {
+	if s.Pause == nil {
+		return plan.Limits{}
+	}
+	return s.Pause()
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result.

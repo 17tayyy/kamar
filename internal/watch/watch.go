@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -179,8 +180,7 @@ func (w *Watcher) publicTexts(ctx context.Context, gr github.Repo, client github
 		if json.Unmarshal(t.Report, &r) != nil || r.Public {
 			continue
 		}
-		task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
-		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, task, true)); err != nil {
+		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, queue.TaskOf(t, w.Config.Get().TaskSettings(t.Source)), true)); err != nil {
 			w.say("%s#%d, of task %s, still says what only made sense in kamar: %v", name, p.Pull.Number, t.ID, err)
 			continue
 		}

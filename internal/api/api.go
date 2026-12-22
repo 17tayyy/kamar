@@ -135,6 +135,7 @@ type Server struct {
 	news         news
 	github       flows
 	rereading    map[string]bool
+	rereads      sync.WaitGroup
 	detecting    map[string]bool
 	writingNotes writing
 	reviewing    writing
