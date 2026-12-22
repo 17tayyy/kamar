@@ -8,21 +8,34 @@ import (
 
 	"github.com/17tayyy/kamar/internal/everyfield"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // A field added to a task, to its settings or to what the server hands with them has to reach the computer that runs it.
 func TestEachFieldOfATaskReachesTheComputer(t *testing.T) {
-	sent := everyfield.Full[ClaimedTask]()
-	data, err := json.Marshal(sent)
-	if err != nil {
-		t.Fatal(err)
+	sent := map[string]ClaimedTask{}
+	for field, ct := range everyfield.Changed(ClaimedTask{}) {
+		sent["ClaimedTask."+field] = ct
 	}
-	var got ClaimedTask
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
+	for field, task := range everyfield.Changed(store.Task{}) {
+		sent["Task."+field] = ClaimedTask{Task: task}
 	}
-	if !reflect.DeepEqual(got, sent) {
-		t.Errorf("the server sent\n%+v\nand the computer got\n%+v", sent, got)
+	for field, ct := range sent {
+		// A task the store gives always has a report, null when it has none yet.
+		if ct.Task.Report == nil {
+			ct.Task.Report = json.RawMessage("null")
+		}
+		data, err := json.Marshal(ct)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got ClaimedTask
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, ct) {
+			t.Errorf("%s: the computer does not get it as the server sent it", field)
+		}
 	}
 }
 
