@@ -16,7 +16,7 @@ those that confuse and those most tasks receive, and `kamar check` has a note th
 - Settings › Performance › Notes: "The notes that serve best", "Notes that confused a task", "Received by most tasks" and
   "Findings that repeat a note the task received".
 - `kamar check`: the note that confused a task, `review confused`.
-- Settings › Brain: half-life, ignored after, whether the search favours the notes that serve and by how much.
+- Settings › Brain › Advanced: half-life, ignored after, whether utility moves the search and by how much.
 
 ## How to get to it (user POV)
 
@@ -48,8 +48,10 @@ Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V br
 - Performance: `$V browse trust 'goto=/settings/performance?tab=notes' 'expect=[role=tab][aria-selected=true]::Notes' 'expect=main::The notes that serve best'
   'expect=main::test-misleading-place' 'scroll=text=Notes that confused a task' sleep=400 shot=notes`; `$V mcp metrics
   get_metrics '{"weeks":1,"brain":true}'` lists `serving`, `confusing` and `ignored`.
-- The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` with Settings ›
-  Brain › "The search favours the notes that serve" on and off: the notes close in score swap.
+- The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` before and after "Leave utility out of the
+  search", in the Advanced of Settings › Brain: `$V browse search-off goto=/settings/brain 'click=main >> summary:has-text("Advanced")'
+  'click=#opt-note_use-search_off [role=switch]' sleep=1000 shot=off`. The answer has no scores, only the order: the notes close
+  in score, `greet-useful-where` and `greeting-comments-say-hola`, swap.
 - `kamar check`: on a computer connected to the server (`$V worker`, `$V cli --worker sync -- kamar brain sync`), a
   session's end keeps the server's utilities in its brain's `.kamar/utility.json`: run `kamar hook session-end` with
   `{"session_id":"<uuid>","cwd":"/tmp"}` on its stdin, in the worker's environment as `iso` sets it, then `$V cli

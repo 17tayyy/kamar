@@ -28,7 +28,7 @@ switching alone leaves the seeded ones answered.
 - The setting: Settings, Working alone (`/settings/factory`), "Decisions of pull requests" (recommended, ask, off)
   and "Which decisions" (`pull_decisions` in kamar.yaml).
 - The reviewer: a new task's review prompt lists the decision notes its change touches, and `get_task`'s review names
-  them in `Decisions`.
+  them in `decisions`.
 
 ## How to get to it (user POV)
 
@@ -66,10 +66,12 @@ deleted, as told above; the first two bullets do both.
   quick view.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.
-- The reviewer of a task: once the note is kept (or at once, by hand: `$V api POST /proposals/<id>/decide '{"keep":[1]}'`), `$V mcp add-task
-  add_task '{"repo":"verify-kamar-seed/demo","task":"Change greet.sh to greet twice","start":true}'`; once done, the
-  reviewer's prompt in `$RUN/agent/prompt-*` lists the note, and `$V api GET /tasks/<id>` has its name in the review's
-  `Decisions`.
+- The reviewer of a task: `$V api POST /proposals/<id>/decide '{"keep":[1]}'` keeps the note at once, by hand. A review
+  gets only the decisions on a file the change touches, and the double's change is a line in `double.txt`, so it takes one on that file:
+  `$V api POST /memory/note '{"shelf":"demo","content":"---\nname: double-lines-are-short\ndescription: Each line of double.txt is short\nkind: decision\nscope: project:demo\nsources:\n  - file:demo/double.txt\napplies_to: [double.txt]\n---\n\nDecided when double.txt was first written.\n"}'`,
+  then `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Change greet.sh to greet twice","start":true}'`.
+  Once done, the reviewer's prompt in `$RUN/agent/prompt-*` (it starts "You are reviewing") lists it under "The user made these decisions for the
+  project", without `greetings-stay-lowercase`, and `$V api GET /tasks/<id>` has `"decisions":["double-lines-are-short"]` in the review.
 
 ## Gotchas
 
