@@ -101,6 +101,20 @@ Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 (`chmod 600`): a fine-grained token with Contents and Pull requests set to read and
 write. Agents never see it. `kamar run --help` has the rest.
 
+With a GitHub Enterprise, say where it is before connecting it, in Settings, GitHub, or in
+`kamar.yaml`:
+
+```yaml
+github:
+  web: https://github.example.com   # where you open it; github.com unless set
+  # api: https://github.example.com/api/v3   # only when its API is somewhere else
+```
+
+kamar then clones, pushes and opens pull requests only there, and your computers with it. It
+works with one GitHub at a time, and Settings does not change the address while kamar has a
+token or its app, so that they never reach another GitHub. kamar's own builds still come from
+github.com, with no token.
+
 For more than one task, leave `kamar serve` running and pick your repositories in the
 app: the first time, it lists the git checkouts in your home folder and the repositories
 your GitHub token reaches to choose from, so kamar can run on a server with none checked

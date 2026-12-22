@@ -14,7 +14,7 @@ import { t, type Key } from "~/i18n";
 import { desktop, openOutside } from "~/lib/desktop";
 import { anchor } from "~/work/options";
 import { keep, SwitchOpt, TextOpt } from "./fields";
-import { Opt } from "./Opt";
+import { Advanced, Opt } from "./Opt";
 import { onSettings } from "./save";
 
 const keyInfo: Record<string, { title: string; desc: Key; url: string }> = {
@@ -191,12 +191,11 @@ export function GitHub({ s }: { s: Settings }) {
           <TriangleAlert className="size-3.5 shrink-0" /> {t("gh.off")}
         </p>
       )}
+      <Box className="mb-3">
+        <TextOpt k="github.web" mono now={s.github.web} set={(web) => keep({ github: { ...s.github, web } })} wide />
+      </Box>
       <Box>
         <Connect />
-      </Box>
-      <Box className="mt-3">
-        <TextOpt k="github.web" mono now={s.github.web} set={(web) => keep({ github: { ...s.github, web } })} wide />
-        <TextOpt k="github.api" mono now={s.github.api} set={(api) => keep({ github: { ...s.github, api } })} wide />
       </Box>
       <Box className="mt-3">
         {!anyToken && !tokens ? (
@@ -253,6 +252,9 @@ export function GitHub({ s }: { s: Settings }) {
           </>
         )}
       </Box>
+      <Advanced n={1}>
+        <TextOpt k="github.api" mono now={s.github.api} set={(api) => keep({ github: { ...s.github, api } })} wide />
+      </Advanced>
     </Section>
   );
 }

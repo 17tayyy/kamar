@@ -61,6 +61,7 @@ def fresh(state, pull):
         if head and head != pull["head_sha"]:
             pull["head_sha"], pull["updated_at"] = head, now()
             keep(state)
+    git(pull["repo"], "update-ref", "refs/pull/%d/head" % pull["number"], pull["head_sha"])
     return pull
 
 
@@ -176,7 +177,7 @@ def api(method, path, query, body):
                 "merge_commit": None, "created_at": now(), "updated_at": now(), "reviews": [], "comments": [], "line_comments": []}
         state["pulls"].append(pull)
         keep(state)
-        return 201, shown(pull)
+        return 201, shown(fresh(state, pull))
     if rest == "/pulls":
         want, head = query.get("state", ["open"])[0], query.get("head", [""])[0].split(":")[-1]
         pulls = [fresh(state, p) for p in state["pulls"] if p["repo"] == repo and want in ("all", p["state"]) and head in ("", p["head"])]
@@ -357,6 +358,11 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = handle_one
 
     def git_http(self, path, query, data):
+        with LOCK:  # a pull request has its commit at refs/pull/<number>/head, for who fetches it
+            state = load()
+            for pull in state["pulls"]:
+                if path.startswith("/%s.git/" % pull["repo"]):
+                    fresh(state, pull)
         env = {**os.environ, "GIT_PROJECT_ROOT": os.path.join(FOLDER, "repos"), "GIT_HTTP_EXPORT_ALL": "1", "REQUEST_METHOD": self.command,
                "PATH_INFO": path, "QUERY_STRING": query, "CONTENT_TYPE": self.headers.get("Content-Type", ""), "CONTENT_LENGTH": str(len(data)),
                "REMOTE_USER": LOGIN, "REMOTE_ADDR": "127.0.0.1", "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),

@@ -2,6 +2,7 @@ package scripts
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"net/http"
 	"os"
@@ -138,6 +139,11 @@ func TestTheLocalGitHubTakesAPullRequestToItsMerge(t *testing.T) {
 	pulls, err := c.Pulls(ctx, r, time.Time{}, 10)
 	if err != nil || len(pulls) != 1 || pulls[0].HeadSHA != head || !pulls[0].Draft || pulls[0].State != "open" {
 		t.Fatalf("after a push, Pulls = %+v, %v", pulls, err)
+	}
+	inGit(t, checkout, "-c", "http.extraHeader=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+c.Token)),
+		"fetch", "-q", r.CloneURL(), "refs/pull/"+strconv.Itoa(pr.Number)+"/head:refs/heads/pulled")
+	if got := inGit(t, checkout, "rev-parse", "pulled"); got != head {
+		t.Errorf("refs/pull has %s, not its head %s", got, head)
 	}
 	if files, err := c.Files(ctx, r, pr.Number); err != nil || len(files) != 1 || files[0].Path != "b.txt" || files[0].Additions != 1 {
 		t.Errorf("Files = %+v, %v", files, err)

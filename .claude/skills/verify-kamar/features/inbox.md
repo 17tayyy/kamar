@@ -78,6 +78,7 @@ Preconditions:
 - A notice is read once the user picks it, not the first one shown; the marks of notices go after 8 days.
 - Over five full reloads in one page of the run's Chromium, every request waits (also on Work and PRs): navigate in
   the app or open a new browse for each journey.
-- Merging needs GitHub, which the isolated kamar has not: the journey stops at GitHub's answer.
+- Merging needs GitHub, which has none of the seeded pull requests: the journey stops at its answer. Merge one of the local
+  GitHub instead ([github.md](./github.md)).
 - Merge stays disabled until kamar knows the pull request's head (`head_sha`): it merges only the commit the user saw.
 - The line «It only lacks your OK: …» needs a pull request that misses exactly one condition; the seed has none.

@@ -62,7 +62,7 @@ technical one.
 
 ## Gotchas
 
-- The double never writes a brief: the decisions to answer are the seed's; a new brief only comes from Claude.
+- The double writes briefs with no decisions: those to answer are the seed's; a new one only comes from Claude.
 - Answering waits 5 s behind a toast with Undo before it is sent: give the next step the time.
 - When the question cites a note, the proposal rewrites that note: changing #8's first decision, to lowercase, adds #8
   to the sources of `greetings-stay-lowercase`, and leaving it rewrites that note with the new criterion, keeping its sources, tags and files, and renames it

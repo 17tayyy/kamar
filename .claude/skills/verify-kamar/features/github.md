@@ -1,0 +1,57 @@
+# GitHub: a pull request followed to its automerge
+
+With a local GitHub in place of github.com, kamar opens the pull request of a task, follows its CI and its reviews,
+has the task's agent fix a CI that fails, and merges it by itself once it meets every condition. It also proves that
+kamar works with a GitHub at another address, as a company's GitHub Enterprise is.
+
+## Sub-features
+
+- `github-address` has kamar clone, push and ask the GitHub `github.web` names in kamar.yaml, and Settings, GitHub show
+  it and keep it while kamar is connected.
+- `github-publish` pushes a done task's branch and opens its draft pull request.
+- `github-automerge` waits for the CI and, once it passes, marks the pull request ready and merges it, squashed.
+- `github-ci-fix` has the task go on with what failed in the CI, and pushes the fix.
+- `github-review` shows a review somebody left, in the pull request's page.
+- `github-ci-guard` has a guard see the CI of main fail.
+
+## How to get to it (user POV)
+
+- A task with a pull request, on a repository with `automerge: safe`; its page and the pull request's.
+- Settings, GitHub, for the address.
+- Work, Scheduled and watches, for a guard of the CI.
+
+## Driving it with verify-kamar
+
+Preconditions:
+
+- `$V launch --github`, or `$V launch --no-web --github` for the terminal alone, then `$V doctor` all `ok`, with the line
+  of the local GitHub.
+
+- **To the automerge, in one go.** `$V automerge` queues a task with a "Done when", waits for its pull request on the local
+  GitHub, starts a check, sees kamar leave the draft alone for two passes, has the check pass, and waits for kamar to
+  merge it. It keeps `terminal-automerge.md`: every line is `ok`, `$V github pulls` says `merged (squash)`, main is one
+  commit ahead, and kamar serve says `merged verify-kamar-seed/demo#<n> by itself`.
+- **In the web.** With `N` the number `$V github pulls` gives, `$V browse automerge goto=/pulls/verify-kamar-seed/demo/$N
+  "expect=h1::double" shot=merged`; the task's page links it.
+- **A CI that fails.** Queue another task with `$V mcp fix-ci add_task '{"repo":"demo","task":"Write double.txt again\n\nDone when:\n1. It has a line more.","pr":true,"start":true}'`,
+  then `$V github check <n> tests failure "double.txt is wrong"`: `$RUN/logs/server.log` says `demo's CI failed: task T goes on
+  to fix it (1 of 2)`, the head of the pull request moves in `$V github pulls`, and `$V github check <n> tests success` on
+  the new head has it merged.
+- **A review.** `$V github review <n> REQUEST_CHANGES "Say why."` shows in the pull request's Conversation.
+- **The CI of main.** Add a guard of the CI of main with `add_guard`, then `$V github run main ci failure "boom"`: the
+  guard acts on its next look.
+- **The address.** `$V browse github-address goto=/settings/github "expect=main::Address of GitHub" shot=address`; changing it
+  answers that kamar is connected, as does `$V mcp move-github set_setting '{"key":"github.web","value":"https://github.example.com"}'`.
+- **What kamar asked.** `$V github requests` lists every request, with its answer and never the token.
+
+## Gotchas
+
+- The pull requests the seed makes (#6 to #23) are kamar's history and the local GitHub has none of them: their pages
+  fail to read their activity, and kamar serve's log says 404 of the open ones on each pass. Those it opens start at #101.
+- A check belongs to a commit: after a push the new head has none, and kamar waits for them again.
+- With `--github`, kamar serve looks every 5 seconds (`--watch 5s`), and the demo's source is its address on the local GitHub,
+  not the folder `$RUN/src/demo`.
+- The local GitHub answers what kamar uses, under `/api/v3` and `/api/graphql` as a GitHub Enterprise Server: anything
+  else is a 404 in `$V github requests`. It has no branch protection, releases, issues, artifacts or app to install, and
+  its web pages do not exist: do not click Open on GitHub.
+- `scripts/verifygithub_test.go` runs kamar's own client against it, so a call the double lacks fails there first.

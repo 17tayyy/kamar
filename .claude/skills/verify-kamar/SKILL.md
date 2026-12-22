@@ -17,7 +17,7 @@ V=.claude/skills/verify-kamar/bin/verify-kamar   # from the repository's root
 
 **Never touch the user's own kamar.** On this computer the user's real worker runs (`~/.local/bin/kamar worker`,
 configured in `~/.config/kamar/`) against their real server. The isolated kamar has its own `HOME`, XDG folders,
-`KAMAR_DATA`, `WONG_BRAIN`, `TMPDIR` and ports, starts from an empty environment (`env -i`), has no GitHub token, no
+`KAMAR_DATA`, `WONG_BRAIN`, `TMPDIR` and ports, starts from an empty environment (`env -i`), has no real GitHub token, no
 Linear key and no Claude: an agent double (`bin/claude`) stands where Claude Code would. Do not read or change
 `~/.config/kamar/`, do not run `~/.local/bin/kamar`, do not connect to the user's server or its address, do not
 use the user's GitHub tokens or Claude plan, and never kill a process by name. If you need to run the isolated kamar
@@ -29,6 +29,7 @@ by hand, go through `V cli`, never with your own environment.
 $V launch            # builds ui/ and kamar; about a minute the first time, seconds after
 $V launch --no-web   # when ui/ did not change since the last launch: reuses internal/web/dist, or runs without the web
 $V launch --linear   # also a local Linear that kamar serve takes labeled issues from; goes with --no-web too
+$V launch --github   # also a local GitHub that kamar pushes to, opens pull requests on, follows and merges
 ```
 
 Launch, from nothing:
@@ -46,11 +47,14 @@ Launch, from nothing:
    `$RUN/linear/issues.json` and the comments kamar writes in `$RUN/linear/comments.jsonl`; gives the demo repository
    the Linear team `DEMO`, kamar the label `kamar` and `every: 30s` (the least kamar takes), and a Linear key only that
    local Linear takes. kamar serve, and every command `iso` runs, reach it through `KAMAR_LINEAR_API`.
+   With `--github`, starts a local GitHub, `bin/github.py`, on a free port, with the demo as a bare repository in
+   `$RUN/github/repos` and its pull requests, checks and runs in `$RUN/github/state.json`; `github.web` in kamar.yaml is
+   its address, the demo's source is its URL there, and kamar's `github-token` one only that local GitHub takes.
 5. Seeds the server's data with `kamar-seed` (see `cmd/kamar-seed`): five tasks, three pull requests with briefs,
    a release with notes, two pull requests merged after it with a note of the brain left for the next release, and
    the device the browser signs in with, a task of two months ago (`big`) whose change is about 5000 lines in 40
    files, to try the Changes tab on a phone, and the plan's usage (12 % of five hours, 88 % of the week). `$V seed` prints what it made, ids included.
-6. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 --agents 1 --claude <double> --author "Kamar Verify
+6. Starts `kamar serve --listen 127.0.0.1:<free port> --watch 0 (5s with --github) --agents 1 --claude <double> --author "Kamar Verify
    <verify@kamar.invalid>"` and a headless Chromium with `--remote-debugging-port=<free port>`, each in a process
    group of its own.
 
@@ -85,9 +89,10 @@ Read-only. Run it first, and whenever anything looks off. Every line must be `ok
 - Chromium is this run's and answers CDP;
 - with a worker: it runs, is this run's, has its own `HOME`, and the server sees `verify-worker` online;
 - with `--linear`: the local Linear is this run's and answers, and kamar serve has its address in `KAMAR_LINEAR_API`;
+- with `--github`: the local GitHub is this run's and answers, and kamar serve works with its address;
 - the user's own kamar is as it was at launch (see Evidence, guard).
 
-A `FAIL` means do not drive: read `$RUN/logs/{server,worker,worker-join,chrome,linear}.log`, then `$V cleanup` and launch again.
+A `FAIL` means do not drive: read `$RUN/logs/{server,worker,worker-join,chrome,linear,github}.log`, then `$V cleanup` and launch again.
 
 ## Drive
 
@@ -178,6 +183,20 @@ $V linear comments                                 # what kamar wrote on its iss
 
 kamar serve looks at Linear every 30 seconds and takes each labeled issue into the backlog, telling the issue so.
 
+### GitHub: `V github` and `V automerge`
+
+With `launch --github`, what a CI and people do on GitHub goes through the local one (features/github.md):
+
+```sh
+$V github check 101 tests pending                  # a check on the head of #101: success, failure or pending
+$V github check 101 tests failure "what failed"    # with a summary, also as an annotation
+$V github review 101 APPROVE "Good."               # a review by somebody else: APPROVE, REQUEST_CHANGES or COMMENT
+$V github run main ci failure "the log"            # a run of Actions on a branch
+$V github pulls                                    # the pull requests it has, and how each one stands
+$V github requests                                 # every request it got, with its answer
+$V automerge                                       # a task's pull request, from its opening until kamar merges it alone
+```
+
 ### The agent double
 
 `bin/claude`, copied into the run's `bin/`, answers every `claude -p` of the isolated kamar in under a second and
@@ -198,6 +217,7 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
 - as the planner of an issue it makes the task, with two points of when it is done; if the issue says `[unclear]`,
   its first reading asks `Which name should greet.sh greet…`, so the task waits, and the answer, in its session, has it
   make the task;
+- as the briefer of a pull request it writes a brief with no risks;
 - as the reviewer it approves; asked what it learned, nothing, unless the task's text says `[learn]`: then two notes
   for the project, `greet-says-hello-twice` and `test-runs-greet`, in the JSON block `learn` reads; as the reviewer of
   those notes it keeps the first and drops the second as `ya-en-docs`. If the task's text says `[notes-used]`, it also
@@ -214,7 +234,7 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   (features/chat-conversations.md).
 
 It proves kamar's pipeline (claim, worktree, rounds, gates, review, report, between server and worker), not an agent's
-work. Nothing else stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at
+work. Without `--github` nothing stands for GitHub: the isolated kamar has no token, so publishing a pull request stops at
 `publishing: github: connect GitHub in kamar's settings`, before any request leaves the computer.
 
 ## Evidence
@@ -239,8 +259,8 @@ Proof standards:
 - Capture the action and the resulting state: a `shot` before and after, and the journey's video.
 - Check side effects from a second view: after acting in the web, read it back with `$V cli … kamar task <id>` or
   `$V api GET …`; after acting on the worker, from the server.
-- The double stands only where Claude Code and GitHub would be. Say so when a proof stops at that boundary, as
-  publishing does.
+- The doubles stand only where Claude Code, Linear and GitHub would be. What needs GitHub is proven with `launch --github`;
+  say so when a proof stops at that boundary, as what the local GitHub lacks does.
 - A journey that fails because the seed lacks something reports the failure and why; do not change the journey to pass.
 
 ## Cleanup
@@ -249,7 +269,7 @@ Proof standards:
 $V cleanup
 ```
 
-Stops what this run started and nothing else: the worker, the server, Chromium and the local Linear by the process
+Stops what this run started and nothing else: the worker, the server, Chromium, the local Linear and the local GitHub by the process
 groups launch recorded, each only if its environment carries this run's marker (TERM, then KILL after 10 s); then any
 process left with that marker or working inside `$RUN`, such as an agent. It checks that no such process is left and
 that its ports are free, writes `guard.md` and a line in `log.md`, and deletes `$RUN`. The evidence folder stays. It
@@ -266,8 +286,8 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 
 `.claude/skills/verify-kamar/bin/`:
 
-- `verify-kamar launch [--no-web] [--linear]` builds and starts the isolated kamar and Chromium; with `--linear`, also
-  a local Linear that kamar serve takes labeled issues from.
+- `verify-kamar launch [--no-web] [--linear] [--github]` builds and starts the isolated kamar and Chromium; with `--linear`,
+  also a local Linear that kamar serve takes labeled issues from, and with `--github` a local GitHub it works with.
 - `verify-kamar worker` connects and starts a kamar worker, `verify-worker`, to it; `verify-kamar worker restart` stops
   it and starts it again.
 - `verify-kamar doctor` says whether the instance is worth driving.
@@ -278,13 +298,15 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
 - `verify-kamar linear issue <ID> <title> <description>` puts an issue labeled `kamar` in the local Linear,
   `verify-kamar linear comment <ID> <body>` comments on it, and `verify-kamar linear comments` prints what kamar wrote
   on its issues.
+- `verify-kamar github check|run|review|pulls|requests` does on the local GitHub what a CI or a person would, and says how it
+  stands; `verify-kamar automerge` follows a task's pull request there until kamar merges it by itself.
 - `verify-kamar mcp-server` starts a local MCP server over HTTP, `mcp-server.py`, whose token is in `$RUN/mcp/token`
   and whose log of requests, without it, goes to the evidence; `verify-kamar mcp-server check` says where the token
   shows in the run's data and takes it out of the evidence (features/mcp-servers.md).
 - `verify-kamar seed` prints what kamar-seed made: the token, the task ids by kind, the repository, pulls and release.
 - `verify-kamar log "<line>"` adds a line to log.md.
 - `verify-kamar cleanup` stops everything the run started and keeps the evidence.
-- `browse.mjs` is what `browse` runs, `claude` is the agent double, `linear.py` the local Linear and `mcp-server.py` the
+- `browse.mjs` is what `browse` runs, `claude` is the agent double, `linear.py` the local Linear, `github.py` the local GitHub and `mcp-server.py` the
   test MCP server. None is run by hand.
 
 ## Gotchas

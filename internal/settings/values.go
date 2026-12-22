@@ -13,7 +13,7 @@ import (
 // Values are kamar's own settings as they run now, defaults filled in, as /api/settings shows them.
 type Values struct {
 	// GitHub is where GitHub is: its web, and its API when it is not where the web says.
-	GitHub config.GitHub `json:"github"`
+	GitHub  config.GitHub  `json:"github"`
 	Strange config.Strange `json:"strange"`
 	Linear  LinearView     `json:"linear"`
 	Notify  NotifyView     `json:"notify"`

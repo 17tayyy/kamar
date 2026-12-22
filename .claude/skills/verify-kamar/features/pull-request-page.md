@@ -37,7 +37,7 @@ Preconditions:
 
 ## Gotchas
 
-- Nothing stands for GitHub: Conversation, the diff of Changes, asking for a brief and acting on the pull request
-  (`/act`) need GitHub and fail with a message saying so. Prove those only when a GitHub double exists.
-- The Open on GitHub button points at github.com: do not click it.
-- `kamar sync` would try to read GitHub: the server runs with `--watch 0` and the map does not use it.
+- The seeded pull requests are on no GitHub: their Conversation, the diff of their Changes, asking for a brief and acting on
+  them (`/act`) fail with a message saying so. Prove those on a pull request of the local GitHub ([github.md](./github.md)).
+- The Open on GitHub button points at github.com, or at the local GitHub, which has no web pages: do not click it.
+- `kamar sync` reads GitHub: run it only with `launch --github`. Without it the server runs with `--watch 0`.

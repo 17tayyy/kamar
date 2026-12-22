@@ -31,7 +31,7 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 - Record the feature and entry point with each artifact: the journey's name says them.
 - An entry point you could not drive is reported as not verified, with the command and what was missing; never as
   verified through another path.
-- Where the agent double or the missing GitHub stops a journey, say so in log.md.
+- Where the agent double stops a journey, or GitHub does in a launch without `--github`, say so in log.md.
 
 ## Feature entry contract
 
@@ -50,6 +50,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
   the web.
 - [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.
+- [GitHub](./github.md): with `launch --github`, a task's pull request opened on a local GitHub, its CI followed and fixed, and its
+  automerge; and the address of GitHub in kamar.yaml and Settings.
 - [The decisions of a pull request](./pull-decisions.md): a brief's product and design decisions as questions, on the
   pull request's page and in the inbox; the note proposed, the draft comment that waits for the user's OK, and the
   reviewer of a later task told the decision.

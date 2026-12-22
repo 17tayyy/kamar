@@ -30,4 +30,4 @@ Preconditions:
 ## Gotchas
 
 - Writing a release's notes runs an agent: the double gives an empty answer. The seed's notes are already written.
-- A release only gets new pull requests from `kamar sync`, which reads GitHub: not available here.
+- A release only gets new pull requests from `kamar sync`, which reads GitHub, and the local one has no releases: not available here.
