@@ -93,7 +93,7 @@ case " $* " in
 	case $v in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
 	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
-	tamper) o=${PWD##*/review-}; o=${o%-*}; echo x > "../$o/tampered.txt"; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
+	tamper) o=${PWD##*/review-}; o=${o%-*-*}; echo x > "../$o/tampered.txt"; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
 	scratch) echo x > scratch.txt; git add scratch.txt; git commit --quiet -m scratch; pwd > "$S/review-dir"; ls -a > "$S/review-ls"
 		sleep 300 > /dev/null 2>&1 & echo $! > "$S/review-pid"
 		out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
