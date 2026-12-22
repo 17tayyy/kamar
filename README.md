@@ -386,12 +386,15 @@ notify:
   everything wait for you.
 - A note only reminds of a mistake, so a task that ends offers a fix first. A mistake agents
   repeat becomes a task that adds a check: a lint, a test, a hook or a rule of `REVIEW.md`. So
-  does a note that a finding of the reviewer repeats, once for each note. A defect of the
-  repository's own code becomes an issue of Linear, in the repository's team, with the note that
-  works around it. Both wait for you, and nothing is created before. When you approve the issue,
-  its note is kept with the issue in its `sources` and a line that says it goes when the issue
-  closes; when you turn it down, the reviewer judges the note as any other. In a repository with
-  no Linear team the reviewer judges that note as the rest, with the fix in its why.
+  does a note that a finding of the reviewer repeats, once for each note. One like another that
+  waits, is under way or you turned down is not proposed again. A defect of the repository's own
+  code becomes an issue of Linear, in the repository's team, with the note that works around it,
+  new or already in your brain, unless the reviewer of the notes sees no defect in it. Both wait
+  for you, and nothing is created before. When you approve the issue, its note is kept, over
+  whatever it says by then, with the issue in its `sources` and a line that says what goes when
+  the issue closes; when you turn it down, the reviewer judges the note as any other, and the
+  defect is not proposed again. In a repository with no Linear team the reviewer judges that note
+  as the rest, with the fix in its why. A limit of something outside the repository stays a note.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes for what no
   check covers. Before kamar keeps one, the task's agent weighs it against the 5 notes of the
   brain the search finds closest to it: a new note, a change to one of them, those merged into one, or nothing. Every

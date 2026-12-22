@@ -148,6 +148,9 @@ func TestLearnOffersAFixBeforeANote(t *testing.T) {
 	if check, note := strings.Index(learn, "a check, in checks"), strings.Index(learn, "3. A note, for what fits neither"); check < 0 || note < check || !strings.Contains(learn, `"defect"`) {
 		t.Errorf("learn is not told to offer a fix first:\n%s", learn)
 	}
+	if !strings.Contains(learn, "A limit of something outside it that this task met for the first time is no such mistake") {
+		t.Errorf("learn is not told that an outside limit goes in a note:\n%s", learn)
+	}
 	if !strings.Contains(review, "- defecto: ") {
 		t.Errorf("the reviewer of the notes is not told of defects:\n%s", review)
 	}
