@@ -15,7 +15,9 @@ repository has a Linear team, with the note that works around it. Approving the 
 
 A task has one proposal waiting at most, with its notes, issues and checks, those of its report included. The card has
 only what is the user's to decide: the notes that go with no issue are the reviewer's, also after the user decides the
-rest. `get_proposal` marks them `for_reviewer` and `kamar proposals --all` says so.
+rest. `get_proposal` marks them `for_reviewer` and `kamar proposals --all` says so. The issue of a report that waits with
+no note goes to the proposal of the task that learns the note of its defect, as the report says it; one approved with no
+note has the note learned later kept until it closes.
 
 ## Sub-features
 
