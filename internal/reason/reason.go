@@ -168,12 +168,6 @@ func (c Code) With(detail string, args ...any) string {
 	return c.Text(args...) + ": " + detail
 }
 
-// Start is how the text of a reason starts, up to its first argument.
-func (c Code) Start() string {
-	before, _, _ := strings.Cut(c.Text(), "{")
-	return before
-}
-
 // Reason is one kamar gave, by its code, with its arguments.
 type Reason struct {
 	Code Code
