@@ -264,6 +264,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A computer that is gone takes nothing: its cleanups are handed only once, and the rest again only once its lease ends.
+	if r.Context().Err() != nil {
+		return
+	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
 			if t, err := s.Store.Get(id); err == nil {
@@ -302,9 +306,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		deadline = time.Now()
 	}
 	for {
-		// Work handed to a computer that is gone would wait for its lease to end before it is handed again.
+		// A request that ended since takes no work, but is answered: when kamar stops, the computer is still there to
+		// hear of the cleanups taken above.
 		if r.Context().Err() != nil {
-			return
+			break
 		}
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
