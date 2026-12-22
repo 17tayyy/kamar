@@ -50,8 +50,9 @@ Preconditions:
 
 - The double, not Claude Code, calls the tool: it proves the config kamar writes and the `--allowedTools` it gives,
   not that Claude Code takes them. To see Claude Code take them, run once by hand a `claude -p` with the same flags
-  as a task's agent (`--strict-mcp-config --mcp-config <file> --tools Read,Edit,Write,Bash --allowedTools
-  Read,Edit,Write,Bash,mcp__tracker --permission-mode default`), a cheap model and a prompt that asks for the tool; it
-  spends the user's plan, so only when asked.
+  as a task's agent, which `$RUN/agent/args-<n>` has (`--strict-mcp-config --mcp-config <file> --tools default
+  --allowedTools <those of the run>,mcp__tracker --permission-mode default`), a cheap model and a prompt that asks for
+  the tool; it spends the user's plan, so only when asked. Give it `--setting-sources project`: with `user,project`,
+  what a task has unless `agents.harness.user_settings` is off, the user's own hooks run too.
 - `browse` keeps in `browse-<journey>.md` what `fill` typed, the token too: run `$V mcp-server check` before ending.
 - The secret goes in the vault of the repository, so a second task of it, on the worker too, does not wait.
