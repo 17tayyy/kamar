@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -225,6 +226,92 @@ auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
 			for _, other := range fs {
 				if other.Name != c.check && other.Status != checkOK {
 					t.Errorf("%s also found %s: %s", other.Name, other.Status, other.Detail)
+				}
+			}
+		})
+	}
+}
+
+// TestDoctorChecksTheAccountsTheTasksRunWith has the session of an account be over: doctor finds it when kamar's tasks
+// run with that account, and says which it is, and not when they run with another.
+func TestDoctorChecksTheAccountsTheTasksRunWith(t *testing.T) {
+	const worker = "server: https://kamar.example.com\nmachine: desk\ntoken: x\n"
+	const paid = "claude_accounts: [{folder: ~/.claude-api, kind: api_key}]\n"
+	for name, c := range map[string]struct {
+		kamar, worker, settings string
+		// over are the folders whose session is over, and out those nobody is signed in to.
+		over, out []string
+		// want is what the checks of the accounts say, in order: how each went, and the folder it names.
+		want []string
+	}{
+		"nothing configured":                     {over: []string{".claude-kamar"}, want: []string{"ok ~/.claude", "ok ~/.claude"}},
+		"nothing configured, its session over":   {over: []string{".claude"}, want: []string{"ok ~/.claude", "FAIL ~/.claude"}},
+		"kamar.yaml's, its session over":         {kamar: "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"kamar.yaml's, another's session over":   {kamar: "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"kamar.yaml's, signed out":               {kamar: "claude_config: ~/.claude-kamar\n", out: []string{".claude-kamar"}, want: []string{"FAIL ~/.claude-kamar"}},
+		"kamar.yaml's, which is not there":       {kamar: "claude_config: ~/.claude-gone\n", want: []string{"warn ~/.claude-gone", "ok ~/.claude", "ok ~/.claude"}},
+		"kamar.yaml's, paid by use":              {kamar: paid + "claude_config: ~/.claude-api\n", over: []string{".claude"}, want: []string{"ok ~/.claude-api"}},
+		"worker.yaml's, its session over":        {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"worker.yaml's, another's session over":  {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"worker.yaml's, which is not there":      {worker: worker + "claude_config: ~/.claude-gone\n", want: []string{"FAIL ~/.claude-gone"}},
+		"the one Settings name for the computer": {worker: worker, settings: `{"tasks":"~/.claude-kamar"}`, over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"auto, with one session over":            {kamar: "claude_config: auto\n", over: []string{".claude"}, want: []string{"ok ~/.claude", "warn ~/.claude", "ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"auto, with both over":                   {kamar: "claude_config: auto\n", over: []string{".claude", ".claude-kamar"}, want: []string{"ok ~/.claude", "FAIL ~/.claude", "ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"auto, with one signed out":              {kamar: "claude_config: auto\n", out: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"auto, with no subscription":             {kamar: paid + "claude_config: auto\n", out: []string{".claude", ".claude-kamar"}, want: []string{"ok kamar.yaml"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDoctorWorld(t)
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			w.program(t, "claude", `at="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+case "$1" in
+--version) echo "2.1.0 (Claude Code)" ;;
+auth) if [ -f "$at/out" ]; then echo '{"loggedIn": false}'; exit 1; fi; echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
+-p) if [ -f "$at/over" ]; then printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nTotal duration (API):  0s"}'
+else printf '%s\n' '{"type":"result","subtype":"success","result":"Current session: 5% used\nCurrent week (all models): 9% used"}'; fi ;;
+esac`)
+			write := func(path, text string) {
+				t.Helper()
+				if text == "" {
+					return
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			home := os.Getenv("HOME")
+			for _, folder := range []string{".claude", ".claude-kamar"} {
+				write(filepath.Join(home, folder, ".claude.json"), "{}")
+			}
+			for _, folder := range c.over {
+				write(filepath.Join(home, folder, "over"), "x")
+			}
+			for _, folder := range c.out {
+				write(filepath.Join(home, folder, "out"), "x")
+			}
+			write(filepath.Join(w.config, "kamar", "kamar.yaml"), c.kamar)
+			write(filepath.Join(w.config, "kamar", "worker.yaml"), c.worker)
+			write(filepath.Join(w.data, "chat-folder.json"), c.settings)
+
+			var got []checked
+			for _, f := range w.d.check(context.Background()) {
+				if strings.HasPrefix(f.Name, "Claude Code's ") {
+					got = append(got, f)
+				}
+			}
+			if len(got) != len(c.want) {
+				t.Fatalf("doctor says %+v; want %q", got, c.want)
+			}
+			for i, want := range c.want {
+				status, folder, _ := strings.Cut(want, " ")
+				if words := strings.FieldsFunc(got[i].Detail, func(r rune) bool { return strings.ContainsRune(" ,:;", r) }); got[i].Status != status || !slices.Contains(words, folder) {
+					t.Errorf("%s = %s %q; want %s", got[i].Name, got[i].Status, got[i].Detail, want)
+				}
+				if status == checkFail && folder == "~/.claude-kamar" && !strings.Contains(got[i].Fix, "run CLAUDE_CONFIG_DIR=~/.claude-kamar claude") {
+					t.Errorf("the fix signs in to another account: %q", got[i].Fix)
 				}
 			}
 		})

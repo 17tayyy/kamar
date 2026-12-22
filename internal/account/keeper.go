@@ -164,6 +164,23 @@ type settled struct {
 	Added  []string `json:"added,omitempty"`
 }
 
+// KeptTasks is the folder kamar's Settings named last for the tasks of this computer, as a Keeper has it in kept, when it
+// is one here; empty when they leave them to the computer.
+func KeptTasks(kept string) string {
+	var was settled
+	if raw, err := os.ReadFile(kept); err != nil || json.Unmarshal(raw, &was) != nil || was.Tasks == nil {
+		return ""
+	}
+	dir, err := Dir(*was.Tasks)
+	if err != nil {
+		return ""
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return ""
+	}
+	return *was.Tasks
+}
+
 // recall has set be what kamar's Settings said the last time kamar ran here, until they say it again.
 func (k *Keeper) recall() {
 	if k.recalled || k.Kept == "" {

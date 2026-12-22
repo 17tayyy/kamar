@@ -62,6 +62,9 @@ func useClaudeConfig(folder string) (string, error) {
 	return dir, os.Setenv("CLAUDE_CONFIG_DIR", dir)
 }
 
+// keptAccounts is the file, in the data folder of kamar worker, of the accounts kamar's Settings named last.
+func keptAccounts(data string) string { return filepath.Join(data, "chat-folder.json") }
+
 func workerFile() (string, error) {
 	dir, err := config.Dir()
 	if err != nil {
@@ -297,7 +300,7 @@ func newWorkerCmd() *cobra.Command {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
 			accounts := chatAccounts(af.claude, data, func() string { return wc.ChatClaudeConfig }, wc.client().TellAccount, say)
-			accounts.Kept = filepath.Join(data, "chat-folder.json")
+			accounts.Kept = keptAccounts(data)
 			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
 			account.CountSpent(data, say)
 			agent.OnSignedOut = accounts.Doubt

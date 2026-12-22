@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 // What a check of kamar doctor found.
@@ -116,11 +118,7 @@ func (d doctor) check(ctx context.Context) []checked {
 	claude, found := d.claudeFound(ctx)
 	fs = append(fs, found)
 	if claude != "" {
-		session := d.claudeSession(ctx, claude)
-		fs = append(fs, session)
-		if session.Status == checkOK {
-			fs = append(fs, d.claudePlan(ctx, claude))
-		}
+		fs = append(fs, d.claudeAccounts(ctx, claude)...)
 	}
 	git, found := gitFound(ctx)
 	fs = append(fs, found)
@@ -133,9 +131,16 @@ func (d doctor) check(ctx context.Context) []checked {
 
 // output runs a command for at most 30 seconds and gives what it printed.
 func output(ctx context.Context, name string, args ...string) (string, error) {
+	return outputIn(ctx, nil, name, args...)
+}
+
+// outputIn is output with env, or this process's when nil.
+func outputIn(ctx context.Context, env []string, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = env
+	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -161,74 +166,174 @@ func (d doctor) claudeFound(ctx context.Context) (string, checked) {
 	return path, f
 }
 
-func (d doctor) claudeSession(ctx context.Context, claude string) checked {
-	f := checked{Name: "Claude Code's sign-in"}
-	out, err := output(ctx, claude, "auth", "status", "--json")
+// claudeAccounts checks the Claude accounts kamar's tasks run with on this computer: the one its Settings or claude_config
+// name, each subscription it is signed in to when they go to the one with the most room, or Claude Code's own.
+func (d doctor) claudeAccounts(ctx context.Context, claude string) []checked {
+	named, where, paid := d.tasksAccount()
+	byUse := func(folder string) bool {
+		return slices.ContainsFunc(paid, func(p account.Paid) bool { return account.SameDir(p.Folder, folder) })
+	}
+	switch {
+	case named == account.MostRoom:
+		return d.everySubscription(ctx, claude, byUse, len(paid) > 0)
+	case named == "":
+		return d.claudeAccount(ctx, claude, account.Tasks())
+	case byUse(named):
+		return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "the tasks run with the account paid by use in " + named}}
+	}
+	dir, err := account.Dir(named)
+	if err == nil {
+		if st, serr := os.Stat(dir); serr != nil || !st.IsDir() {
+			err = errors.New(named + " is not a folder")
+		}
+	}
+	if err != nil {
+		f := checked{Name: claudeSignIn, Status: checkFail, Detail: "claude_config in " + where + ": " + err.Error(),
+			Fix: "write there the folder of the account the tasks are to run with, such as ~/.claude, or take claude_config out"}
+		if where != "kamar.yaml" {
+			return []checked{f}
+		}
+		// kamar worker does not start so, but kamar serve does, with Claude Code's own.
+		f.Status = checkWarn
+		return append([]checked{f}, d.claudeAccount(ctx, claude, account.Tasks())...)
+	}
+	return d.claudeAccount(ctx, claude, dir)
+}
+
+// tasksAccount is the folder of the account the tasks run with on this computer, account.MostRoom, or empty when nothing
+// names one; the file that names it; and the accounts paid by use kamar.yaml has. On a computer of a kamar server it is
+// the one its Settings named last, when it is there, and else worker.yaml's.
+func (d doctor) tasksAccount() (named, where string, paid []account.Paid) {
+	if wc, err := loadWorker(); err == nil {
+		if f := account.KeptTasks(keptAccounts(d.Data)); f != "" {
+			return f, "worker.yaml", nil
+		}
+		return wc.ClaudeConfig, "worker.yaml", nil
+	}
+	c, err := config.Load()
+	if err != nil {
+		return "", "kamar.yaml", nil
+	}
+	return c.ClaudeConfig, "kamar.yaml", c.ClaudeAccounts
+}
+
+// everySubscription checks each subscription this computer is signed in to, for tasks that go to the one with the most
+// room: one claude -p does not read leaves them to the others.
+func (d doctor) everySubscription(ctx context.Context, claude string, byUse func(folder string) bool, paid bool) []checked {
+	var fs []checked
+	read := false
+	for _, dir := range account.Discover(account.Tasks()) {
+		if byUse(dir) {
+			continue
+		}
+		if one := d.claudeAccount(ctx, claude, dir); len(one) > 1 {
+			fs = append(fs, one...)
+			read = read || one[1].Status == checkOK
+		}
+	}
+	if len(fs) == 0 {
+		if paid {
+			return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "no subscription is signed in here: the tasks run with an account paid by use of kamar.yaml"}}
+		}
+		return d.claudeAccount(ctx, claude, account.Tasks())
+	}
+	for i := range fs {
+		if read && fs[i].Status == checkFail {
+			fs[i].Status = checkWarn
+			fs[i].Detail += "; they run with the others"
+		}
+	}
+	return fs
+}
+
+// claudeAccount checks the account in dir: that Claude Code is signed in there and, only then, that claude -p reads its
+// plan.
+func (d doctor) claudeAccount(ctx context.Context, claude, dir string) []checked {
+	fs := []checked{d.claudeSession(ctx, claude, dir)}
+	if fs[0].Status == checkOK {
+		fs = append(fs, d.claudePlan(ctx, claude, dir))
+	}
+	return fs
+}
+
+const claudeSignIn = "Claude Code's sign-in"
+
+// runClaude is how the user starts Claude Code with the account in dir.
+func runClaude(dir string) string {
+	if proc.OwnClaudeConfig(dir) {
+		return "run claude"
+	}
+	return "run CLAUDE_CONFIG_DIR=" + account.Fold(dir) + " claude"
+}
+
+func (d doctor) claudeSession(ctx context.Context, claude, dir string) checked {
+	f, at := checked{Name: claudeSignIn}, " at "+account.Fold(dir)
+	out, err := outputIn(ctx, proc.ClaudeEnvIn(dir), claude, "auth", "status", "--json")
 	var status struct {
 		LoggedIn   *bool  `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`
 	}
 	if jerr := json.Unmarshal([]byte(out), &status); jerr != nil || status.LoggedIn == nil {
-		f.Status, f.Detail = checkWarn, "kamar could not tell whether it is signed in: "+errText(errors.Join(err, jerr))
-		f.Fix = "update it with claude update, and run claude to sign in if it asks"
+		f.Status, f.Detail = checkWarn, "kamar could not tell whether it is signed in"+at+": "+errText(errors.Join(err, jerr))
+		f.Fix = "update it with claude update, and " + runClaude(dir) + " to sign in if it asks"
 		return f
 	}
 	if !*status.LoggedIn {
 		if c, err := config.Load(); err == nil && len(c.ClaudeAccounts) > 0 {
-			f.Status, f.Detail = checkWarn, "not signed in: its agents run only with the accounts paid by use of kamar.yaml"
-			f.Fix = "choose one of them in Settings › Computers; or, to use a subscription, run claude and sign in with /login"
+			f.Status, f.Detail = checkWarn, "not signed in"+at+": its agents run only with the accounts paid by use of kamar.yaml"
+			f.Fix = "choose one of them in Settings › Computers; or, to use a subscription, " + runClaude(dir) + " and sign in with /login"
 			return f
 		}
 		if _, err := loadWorker(); err == nil {
-			f.Status, f.Detail = checkWarn, "not signed in: the tasks of kamar's server run here only with an account paid by use"
-			f.Fix = "choose one for this computer in Settings › Computers; or, to use a subscription, run claude and sign in with /login"
+			f.Status, f.Detail = checkWarn, "not signed in"+at+": the tasks of kamar's server run here only with an account paid by use"
+			f.Fix = "choose one for this computer in Settings › Computers; or, to use a subscription, " + runClaude(dir) + " and sign in with /login"
 			return f
 		}
-		f.Status, f.Detail = checkFail, "not signed in: its agents cannot run"
-		f.Fix = "run claude and sign in with /login, with the account whose plan kamar's agents use"
+		f.Status, f.Detail = checkFail, "not signed in"+at+": its agents cannot run"
+		f.Fix = runClaude(dir) + " and sign in with /login, with the account whose plan kamar's agents use"
 		return f
 	}
-	f.Status, f.Detail = checkOK, "signed in"
+	f.Status, f.Detail = checkOK, "signed in"+at
 	if status.AuthMethod != "" {
 		f.Detail += " (" + status.AuthMethod + ")"
 	}
 	return f
 }
 
-// claudePlan checks that claude -p, which runs kamar's agents, reads the subscription Claude Code is signed in to: its
-// bare mode takes only an API key. It asks /usage, which spends nothing.
-func (d doctor) claudePlan(ctx context.Context, claude string) checked {
-	f := checked{Name: "Claude Code's plan"}
-	who, err := account.Identify(ctx, claude, "")
+// claudePlan checks that claude -p, which runs kamar's agents, reads the subscription Claude Code is signed in to in
+// dir: its bare mode takes only an API key. It asks /usage, which spends nothing.
+func (d doctor) claudePlan(ctx context.Context, claude, dir string) checked {
+	f, folder := checked{Name: "Claude Code's plan"}, account.Fold(dir)
+	who, err := account.Identify(ctx, claude, dir)
 	if err != nil || !who.SignedIn {
-		f.Status, f.Detail = checkWarn, "kamar could not tell whose plan it is: "+errText(err)
-		f.Fix = "run claude and sign in with /login, with the account whose plan kamar's agents use"
+		f.Status, f.Detail = checkWarn, "kamar could not tell whose plan it is at "+folder+": "+errText(err)
+		f.Fix = runClaude(dir) + " and sign in with /login, with the account whose plan kamar's agents use"
 		return f
 	}
 	if who.Plan == "" {
-		f.Status, f.Detail = checkOK, "no subscription: its agents are paid by use"
+		f.Status, f.Detail = checkOK, "no subscription at "+folder+": its agents are paid by use"
 		return f
 	}
-	dir, err := os.MkdirTemp("", "kamar-doctor-")
+	tmp, err := os.MkdirTemp("", "kamar-doctor-")
 	if err != nil {
 		f.Status, f.Detail = checkWarn, "kamar could not ask for it: "+err.Error()
 		return f
 	}
-	defer os.RemoveAll(dir)
+	defer os.RemoveAll(tmp)
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	u, _, err := agent.Runner{Binary: claude}.AskUsage(ctx, dir)
+	u, _, err := agent.Runner{Binary: claude, ConfigDir: dir}.AskUsage(ctx, tmp)
 	switch {
 	case err == nil:
-		f.Status, f.Detail = checkOK, "claude -p reads the "+who.Plan+" subscription: "+u.String()
+		f.Status, f.Detail = checkOK, "claude -p reads the "+who.Plan+" subscription at "+folder+": "+u.String()
 	case agent.Unread(err):
-		f.Status, f.Detail = checkFail, "claude -p does not read the "+who.Plan+" subscription, as in its bare mode: kamar's agents cannot run with it"
-		f.Fix = "run claude and sign in again with /login, in case the session is over;\n" +
+		f.Status, f.Detail = checkFail, "claude -p does not read the "+who.Plan+" subscription at "+folder+", as in its bare mode: kamar's agents cannot run with it"
+		f.Fix = runClaude(dir) + " and sign in again with /login, in case the session is over;\n" +
 			"or go back to a Claude Code that reads it, with claude install <version>, or update kamar;\n" +
 			"or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
 	default:
-		f.Status, f.Detail = checkWarn, "claude -p says nothing kamar can read of the plan: "+errText(err)
-		f.Fix = "run claude -p /usage to see what it says, and update kamar"
+		f.Status, f.Detail = checkWarn, "claude -p says nothing kamar can read of the plan at "+folder+": "+errText(err)
+		f.Fix = runClaude(dir) + " -p /usage to see what it says, and update kamar"
 	}
 	return f
 }

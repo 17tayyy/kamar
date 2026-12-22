@@ -14,9 +14,9 @@ tries its change end to end, a reviewer reads it, and it ends in a draft pull re
 written as a file. Every agent there is a scripted claude, so you see what kamar does
 before it spends any of your Claude plan, and it needs neither Claude Code nor GitHub.
 
-`kamar doctor` checks Claude Code and its sign-in, git and who commits, GitHub and its
-token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and the port
-`kamar serve` listens on, and says how to fix each thing that fails; and it says where
+`kamar doctor` checks Claude Code and the sign-in of the account its tasks run with, git and who
+commits, GitHub and its token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and
+the port `kamar serve` listens on, and says how to fix each thing that fails; and it says where
 `kamar worker` keeps its log.
 
 `kamar init` reads a repository's `go.mod`, `package.json`, `pyproject.toml`,
@@ -533,12 +533,13 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
 
 **If `claude -p` stops reading the subscription.** Its `--bare` mode takes only an API key, and
 Claude Code has no option yet to ask for the other mode, should bare become the default. kamar looks
-for it with `/usage`: `kamar doctor` says so, and so do `kamar serve` and `kamar worker` when they
-start, before they take any task, every 15 minutes, and at once when a run says that nobody is signed
-in, with an alert in the app. The tasks of that computer wait in the queue, the one that found out
-too, instead of failing one by one, until you sign in again with `/login` in case the session is over,
-go back to a Claude Code that reads the subscription (`claude install <version>`), update kamar, or
-choose an account paid by use.
+for it with `/usage`: `kamar doctor` says so of the account the tasks run with, and so do `kamar serve`
+and `kamar worker` when they start, before they take any task, every 15 minutes, and at once when a run
+says that nobody is signed in, with an alert in the app. The tasks of that computer wait in the queue,
+the one that found out too, instead of failing one by one, until you sign in again with `/login` in case
+the session is over, go back to a Claude Code that reads the subscription (`claude install <version>`),
+update kamar, or choose an account paid by use. With `auto` they go on with another subscription of the
+computer while `claude -p` reads it, and wait only when it reads none.
 
 ## The app
 
