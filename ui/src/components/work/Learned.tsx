@@ -25,6 +25,12 @@ const outcomes: Record<LearnedNote["outcome"], Key> = {
   proposed: "learned.proposed",
 };
 
+// withItsIssue says whether a note waits with the issue that fixes the defect it works around, which the user decides on;
+// any other that waits does so for the reviewer of the notes.
+export function withItsIssue(n: LearnedNote): boolean {
+  return n.outcome === "waiting" && n.reason === "defecto";
+}
+
 function reasonName(reason: string): string {
   const key = ("learned.reason." + reason) as Key;
   const name = t(key);
@@ -51,7 +57,7 @@ export function LearnedNotes({ notes }: { notes: LearnedNote[] }) {
                 "inline-flex h-5 max-w-full items-center gap-1 truncate rounded-md border px-1.5 font-medium text-2xs text-muted-foreground " + (tones[n.outcome] ?? ""),
               )}
             >
-              {t(n.outcome === "waiting" && n.reason === "defecto" ? "learned.withIssue" : (outcomes[n.outcome] ?? "learned.proposed"))}
+              {t(withItsIssue(n) ? "learned.withIssue" : (outcomes[n.outcome] ?? "learned.proposed"))}
             </span>
           </div>
           {n.description && <div className="mt-[3px] text-muted-foreground">{n.description}</div>}

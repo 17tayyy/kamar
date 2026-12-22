@@ -50,7 +50,7 @@ import { DoneWhen } from "~/components/work/DoneWhen";
 import { Evidence } from "~/components/work/Evidence";
 import { Findings } from "~/components/work/Findings";
 import { GoOn, Reply } from "~/components/work/GoOn";
-import { LearnedNotes } from "~/components/work/Learned";
+import { LearnedNotes, withItsIssue } from "~/components/work/Learned";
 import { anyMachine, MachinePicker, PlaceIcon, placeName, useHome } from "~/components/work/MachinePicker";
 import { movable, moveTask } from "~/components/work/MoveTask";
 import { Markdown } from "~/components/work/Markdown";
@@ -533,7 +533,7 @@ function Summary({
   const did = pr?.brief?.summary || reviewed?.review?.summary;
   const lastRound = rounds[rounds.length - 1];
   const said = lastRound?.agent_said && withoutQuestion(lastRound.verified ? withoutVerified(lastRound.agent_said) : lastRound.agent_said);
-  const learned = (task.notes || []).filter((n) => n.outcome !== "waiting");
+  const learned = (task.notes || []).filter((n) => n.outcome !== "waiting" || withItsIssue(n));
   const empty = !did && !said && !proved && !tried && !task.report_only;
   return (
     <div className="grid [grid-template-columns:minmax(0,_1fr)_340px] items-start gap-10 max-[1080px]:[grid-template-columns:minmax(0,_1fr)_300px] max-[1080px]:gap-7 max-md:[grid-template-columns:minmax(0,_1fr)] max-md:gap-7">

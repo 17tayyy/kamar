@@ -121,6 +121,19 @@ test("only kamar saying there is no such task takes its page away", async () => 
   expect(document.body.textContent).toContain("This task does not exist");
 });
 
+test("a task's page shows the notes that wait with their issue, not those that wait for the reviewer", async () => {
+  const note = (name: string, reason: string) => ({ name, description: "About " + name, shelf: "api", outcome: "waiting", reason });
+  const notes = [note("sent-is-queued", "defecto"), note("retry-budget", "not-reviewed")];
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? { ...task("t1", "done", { ended: "2026-01-01T11:00:00Z", notes }), asked: "Task t1", rounds: [{ number: 1, turns: 9, ended: "2026-01-01T10:02:00Z" }] }
+      : work(path);
+  await show(<pages.TaskPage id="t1" />);
+  expect(document.body.textContent).toContain("sent-is-queued");
+  expect(document.body.textContent).toContain("Waits with its issue");
+  expect(document.body.textContent).not.toContain("retry-budget");
+});
+
 test("a task's page shows its texts whole, and the round under way as under way", async () => {
   const long = Array.from({ length: 80 }, (_, i) => `Line ${i} of what it did.`).join("\n\n");
   answers = (path) =>
