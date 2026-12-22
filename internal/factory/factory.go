@@ -602,7 +602,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// again is what the user said to go on with a task that starts again: once Claude Code runs, or after its computer
 	// went off before it said how it went.
 	var again string
-	// movedNote is what the agent of a task that goes on on another computer is told besides the task.
+	// movedNote is what the agent of a task that goes on on another computer, or that starts as a new one would where
+	// it had run, is told besides the task.
 	var movedNote string
 	// extra counts the rounds outside the limit: those at the minor findings of an approved change, which minors says
 	// comes next, minorsRun counts in this run and minorsHad says the task had, in it or before, and the one that fixes
@@ -716,9 +717,15 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if t.Prior == nil {
 		// One that ran before and never said how it went starts as a new one would, without what it left here.
 		again, t.Reply = strings.TrimSpace(t.Reply), ""
+		// What a run that could not say how it went did stays in a branch of its own, which its agent is told of.
+		aside, aerr := f.setWorkAside(ctx, t, r.ID)
+		if aerr != nil {
+			return r, aerr
+		}
+		movedNote = asideNote(aside)
 		// It may have worked in a worktree of its own or in one that was ready.
 		_, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID))
-		if serr == nil || again != "" || len(takenBy(f.Data, r.ID)) > 0 {
+		if serr == nil || again != "" || len(aside) > 0 || len(takenBy(f.Data, r.ID)) > 0 {
 			if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
 				return r, err
 			}
@@ -908,8 +915,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if perr != nil {
 			return r, perr
 		}
-		if n+extra == 1 && startsHere {
+		if n+extra == 1 {
 			prompt += movedNote
+		}
+		if n+extra == 1 && startsHere {
 			if round.Told = r.NewAgent.told(); round.Told != "" {
 				heardMu.Lock()
 				said = append(said, round.Told)
@@ -1768,10 +1777,15 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	if err != nil || !dirty {
 		return false, err
 	}
-	if t.public {
-		return true, w.CommitAll(ctx, f.Identity, publicLeftoversSubject)
+	return true, w.CommitAll(ctx, f.Identity, leftoversMessage(t, t.public))
+}
+
+// leftoversMessage is the message of a commit kamar makes of what an agent of the task left uncommitted.
+func leftoversMessage(t Task, public bool) string {
+	if public {
+		return publicLeftoversSubject
 	}
-	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
+	return leftoversSubject + "\n\nTask: " + firstLine(t.Text)
 }
 
 // minorFindings are the minor findings that went back to the agent in the task's rounds at them, each once, or none.

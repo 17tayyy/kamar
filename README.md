@@ -375,11 +375,15 @@ notify:
   pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
   one against the code, the repository's docs and the brain, and kamar keeps those it approves,
   as changes of the brain's history you can undo, and drops the rest, keeping why with the
-  proposal. It looks at what waits as soon as it is proposed and for as long as the plan is
-  under the limits that pause the queue, the oldest first, until none is left. Each note has one
-  change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
-  waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
-  wait for you.
+  proposal. It looks at what waits as soon as it is proposed and for as long as the plan of the
+  account the server's tasks run with is under the limits that pause the queue, the oldest first,
+  until none is left. When a run of its fails, or judges nothing, it waits before the next one,
+  longer each time, and a change it could not judge in three runs of its own is dropped too, saying
+  so. When it drops several so in a row, with a verdict on none in between, or its runs fail
+  whatever the change, it stops with a notice in the Inbox until you have it try again. Each note
+  has one change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists
+  what waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has
+  everything wait for you.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
   keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
   closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
@@ -572,8 +576,11 @@ the account in that folder and its tasks with the other, so that each spends its
 the account there: it opens Claude's page and takes the code the page gives, with no terminal.
 When a computer stops its `kamar worker`, as when it shuts down or restarts or a spot instance is
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
-is back; stopping it by hand, with Ctrl-C or Cancel them and stop in the desktop app (SIGINT),
-cancels them.
+is back. A new one whose agent had not started yet starts anew, once; it waits for you instead when
+its planner had already made its task, or when no agent had heard yet what you told it. If an agent
+had worked there and the computer could not say so, as with no network, what it did stays in a
+local branch, `kamar-aside/<task>/<commit>`, which the new agent is told of. Stopping it by hand, with
+Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them.
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by
 its name; only that of the tasks holds the queue. A conversation open when the account changes goes
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With

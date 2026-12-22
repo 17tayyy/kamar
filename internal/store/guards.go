@@ -495,9 +495,10 @@ func (s *Store) LastGuardRunOf(guard, issue, cause string) (GuardRun, bool, erro
 }
 
 // SetGuardTaskText rewrites what a task a guard made asks, while it waits to run, when it still asks was: a task the
-// user edited keeps what they wrote. It says whether it did.
+// user edited keeps what they wrote. One queued to start anew does, with no lease for StillRuns to have a run that does
+// not know the new text go on. It says whether it did.
 func (s *Store) SetGuardTaskText(id, was, text string) (bool, error) {
-	res, err := s.db.Exec(`UPDATE tasks SET text = ? WHERE id = ? AND text = ? AND guard != '' AND state IN (?, ?)`, text, id, was, Backlog, Queued)
+	res, err := s.db.Exec(`UPDATE tasks SET text = ?, lease = '' WHERE id = ? AND text = ? AND guard != '' AND state IN (?, ?)`, text, id, was, Backlog, Queued)
 	if err != nil {
 		return false, err
 	}
@@ -505,9 +506,10 @@ func (s *Store) SetGuardTaskText(id, was, text string) (bool, error) {
 	return n > 0, err
 }
 
-// AddToGuardTask adds more to what a task a guard made asks, at its end, while it waits to run. It says whether it did.
+// AddToGuardTask adds more to what a task a guard made asks, at its end, while it waits to run, as SetGuardTaskText
+// does. It says whether it did.
 func (s *Store) AddToGuardTask(id, more string) (bool, error) {
-	res, err := s.db.Exec(`UPDATE tasks SET text = text || ? WHERE id = ? AND guard != '' AND state IN (?, ?)`, more, id, Backlog, Queued)
+	res, err := s.db.Exec(`UPDATE tasks SET text = text || ?, lease = '' WHERE id = ? AND guard != '' AND state IN (?, ?)`, more, id, Backlog, Queued)
 	if err != nil {
 		return false, err
 	}

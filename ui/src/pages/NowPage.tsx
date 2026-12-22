@@ -354,7 +354,7 @@ function noticesOf(
       icon: ShieldAlert,
       title: said.title,
       detail: planUnread ? undefined : a.why,
-      place: a.name,
+      place: a.kind === "notes_reviewer" ? undefined : a.name,
       at: a.at,
       to: said.to,
       asks: { what: said.what, steps: said.steps, act: planUnread ? undefined : { label: t("alert.retry"), run: () => tryAgain(a) } },

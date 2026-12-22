@@ -302,3 +302,44 @@ func TestAnAccountSavedAgainLeavesTheKeyItNoLongerSignsInWith(t *testing.T) {
 		t.Error("an API key given empty was taken away")
 	}
 }
+
+// TestTheServersAgentsGoWithAnAccountPaidByUse: another process, such as kamar mcp, names an API key for the server's
+// tasks, whose subscription is over its limit. No plan holds the server's own agents then, and one that starts has the
+// key; with a subscription claude -p does not read, none starts.
+func TestTheServersAgentsGoWithAnAccountPaidByUse(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	home := os.Getenv("HOME")
+	own := filepath.Join(home, ".claude-own")
+	if err := os.Mkdir(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", own)
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
+
+	k.serverTells("~/.claude-own", signedIn("~/.claude-own", "server@example.com", used(0.95, 48*time.Hour)))
+	if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") {
+		t.Errorf("with the subscription over its limit: held, as %q", why)
+	}
+	unread := signedIn("~/.claude-own", "server@example.com", nil)
+	unread.Unread = true
+	k.serverTells("~/.claude-own", unread)
+	if why := k.s.OwnHeld(); why != account.PlanUnread {
+		t.Errorf("with a subscription claude -p does not read: held, as %q", why)
+	}
+
+	key := "~/.claude-api"
+	if _, err := (&Server{Store: k.s.Store, Config: k.s.Config, Vault: k.s.Vault}).ChooseAccounts("", &key, nil); err != nil {
+		t.Fatal(err)
+	}
+	// That process knows the key; this one does not yet.
+	account.UsePaid(nil)
+	if why, with := k.s.OwnHeld(), os.Getenv("CLAUDE_CONFIG_DIR"); why != "" || with != filepath.Join(home, ".claude-api") {
+		t.Errorf("with the API key: held, as %q, and an agent that starts runs with %s", why, with)
+	}
+	if !slices.Contains(proc.ClaudeEnv(), "ANTHROPIC_API_KEY=sk-test-1") {
+		t.Error("an agent that starts has no key")
+	}
+}

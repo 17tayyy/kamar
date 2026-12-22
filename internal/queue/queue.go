@@ -87,6 +87,7 @@ type Exec struct {
 // asked to stop it. The store is one.
 type Record interface {
 	SetUsage(u agent.Usage) error
+	// Finish fails with ErrNotKept when the task is no longer that run's: nothing of it is published then.
 	Finish(id string, state store.State, report json.RawMessage, failure string) error
 	SetPR(id string, number int, url string) error
 	// SetPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections,
@@ -113,6 +114,10 @@ func (e Exec) record() Record {
 
 // ErrStopped is how a task ends when someone asks to stop it while it runs; a cause that wraps it says who did.
 var ErrStopped = errors.New("stopped on request")
+
+// ErrNotKept is why how a run ended was not recorded: someone did something with its task while kamar's server could not
+// hear of the run, as cancel it or move it to another computer, or the task starts anew.
+var ErrNotKept = errors.New("how the run ended was not kept")
 
 // Run runs a task the store has marked running, records how it ended, the plan's usage and its report, and opens
 // its pull request when it is done and wants one. A failure to publish stays on the task and is returned. When
@@ -253,10 +258,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	r.Unpushed = nil
 	l.stop()
 	p.stop()
+	// The plan's usage is read again with the next run; how the task ended is not, so it is recorded all the same.
 	if u := r.Usage(); u.Status != "" {
-		if uerr := e.record().SetUsage(u); uerr != nil {
-			return r, uerr
-		}
+		_ = e.record().SetUsage(u)
 	}
 	state, failure := store.NotDone, r.Why
 	switch {
@@ -314,7 +318,7 @@ func (e Exec) unpublished(id string, r factory.Report, state store.State, data j
 			return r, merr
 		}
 	}
-	if ferr := e.record().Finish(id, state, data, joinWhy(failure, why)); ferr != nil {
+	if ferr := e.record().Finish(id, state, data, joinWhy(failure, why)); ferr != nil && !errors.Is(ferr, ErrNotKept) {
 		return r, ferr
 	}
 	return r, fmt.Errorf("%s: %w", what, err)

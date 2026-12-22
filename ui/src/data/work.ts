@@ -190,11 +190,12 @@ export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "g
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
 // stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
-// merge_check is the check of a pull request on its moved base, named owner/repo#n, and a no_computer one that waits for
-// machine, a computer kamar does not know. A plan_unread says claude -p no longer reads the subscription there.
+// merge_check is the check of a pull request on its moved base, named owner/repo#n, a no_computer one that waits for
+// machine, a computer kamar does not know, and notes_reviewer the reviewer of the notes. A plan_unread says claude -p no
+// longer reads the subscription there.
 export interface Alert {
   key: string;
-  kind: "guard" | "merge_check" | "no_computer" | "plan_unread";
+  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer" | "plan_unread";
   ref?: string;
   name?: string;
   repo?: string;

@@ -22,3 +22,12 @@ test("a guard whose token fails sends to the secrets of its repository, and to t
   }
   expect(alertSays(alert({})).to).toBe("/guards?open=g1");
 });
+
+test("the reviewer of the notes that stopped says what failed and sends to the brain's settings", () => {
+  const said = alertSays(alert({ key: "notes_reviewer", kind: "notes_reviewer", ref: undefined, name: "the reviewer of the notes", why: "the agent gave no answer" }));
+  expect(said.title).toBe("The reviewer of the notes stopped");
+  expect(said.what).toContain("3 times in a row");
+  expect(said.what).toContain("the agent gave no answer");
+  expect(said.steps.join(" ")).not.toMatch(/kamar (approve|reject)/);
+  expect(said.to).toBe("/settings/brain");
+});

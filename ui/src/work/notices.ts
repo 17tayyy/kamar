@@ -69,6 +69,14 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
       to: "/settings/computers",
     };
   }
+  if (a.kind === "notes_reviewer") {
+    return {
+      title: t("alert.notesReviewer.title"),
+      what: t("alert.notesReviewer.what", { n: a.times, since: clockAt(a.since), why: a.why }),
+      steps: [t("alert.fix.retry"), t("alert.then")],
+      to: "/settings/brain",
+    };
+  }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
   // Without its repository the list of them is the page, as the secrets of another would take the token.
   const secrets = a.source ? "/settings/secrets?repo=" + encodeURIComponent(a.source) : "/settings/repos";
@@ -83,7 +91,8 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
 
 // tryAgain has kamar try again what it stopped, and says so.
 export function tryAgain(a: Alert) {
-  return act(() => retryAlert(a.key), { says: t("alert.retried", { name: a.name || "" }) });
+  const name = a.kind === "notes_reviewer" ? t("alert.notesReviewer.name") : a.name || "";
+  return act(() => retryAlert(a.key), { says: t("alert.retried", { name }) });
 }
 
 // librarianWords say the librarian's summary in the user's language.

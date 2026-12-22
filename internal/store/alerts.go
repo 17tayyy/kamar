@@ -29,12 +29,14 @@ type Alert struct {
 }
 
 // The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
-// not run again and again; and one left to a computer kamar does not know, as one renamed or removed, which waits
-// for it, and its pull request to merge, until a computer of that name asks for work.
+// not run again and again; one left to a computer kamar does not know, as one renamed or removed, which waits
+// for it, and its pull request to merge, until a computer of that name asks for work; and the reviewer of the notes,
+// whose runs gave no answer again and again.
 const (
-	AlertGuard      = "guard"
-	AlertMergeCheck = "merge_check"
-	AlertNoComputer = "no_computer"
+	AlertGuard         = "guard"
+	AlertMergeCheck    = "merge_check"
+	AlertNoComputer    = "no_computer"
+	AlertNotesReviewer = "notes_reviewer"
 	// AlertPlanUnread is claude -p no longer reading the subscription the tasks of a computer run with.
 	AlertPlanUnread = "plan_unread"
 )
