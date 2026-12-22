@@ -45,7 +45,9 @@ Preconditions:
   `running` in `$V api GET /chats/<id>` is false, and its next message (`$V api POST /chats/<id>/messages '{"text":"LIST"}'`)
   runs with `.claude-2` and `--resume`. `$RUN/worker/data/chat-accounts` has every folder they ran with.
 - **Both plans.** `$V browse two goto=/ wait='[data-plan=Chats]' expect='[data-plan=Tasks]::34 %'
-  expect='[data-plan=Chats]::12 %' shot=foot`; `$V api GET /status` has `plan.account` and `chat_plans`.
+  expect='[data-plan=Chats]::12 %' shot=foot`; `$V api GET /status` has `plan.account` and `chat_plans`. The plan of the
+  tasks is that of the computer where the last one started: with that on the server, the foot keeps the seed's 12 % and
+  88 %. Run one on the worker and `$V worker restart` before this.
 - **The chats' plan holds nothing.** `echo 100 > $RUN/worker/home/.claude-2/double-used`, `$V worker restart`, and
   once `chat_plans` says 100 a task still starts.
 - **Remote Control.** Add `remote_control: ~/` to `worker.yaml`: within a minute `$RUN/agent/config-remote-control` says

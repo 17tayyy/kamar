@@ -66,8 +66,9 @@ Preconditions:
   mentioned, and answer `I was shown N image(s), read <file> (<bytes> bytes), read task <id> with get_task.`
 
 - **The screen.** Say `TOUR` with `$V api POST /chats '{"repo":"demo","text":"TOUR the repo"}'`, `C`, and
-  `$V browse chat goto=/chat/C "wait=[data-slot=turn-fold] button" sleep=400 shot=folded "click=[data-slot=turn-fold] button" "wait=[data-tool=Bash]" "wait=[data-card=task]" sleep=400 shot=tour`:
-  the turn ends with its tools folded behind «Worked for …», the task's card and the answer. With `STREAM`, a `goto=` of
+  `$V browse chat goto=/chat/C "wait=[data-slot=turn-fold] button" sleep=400 shot=folded "click=[data-slot=turn-fold] button" "click=[data-slot=work]" "wait=[data-tool=Bash]" "wait=[data-card=task]" sleep=400 shot=tour`:
+  the turn ends with its tools folded behind «Worked for …» and, inside, in one line that opens too, «Ran 1 command, …»;
+  then the task's card and the answer. With `STREAM`, a `goto=` of
   the same page in the middle shows what was written so far (the stream's `draft`) and goes on; a second `$V browse`
   journey open at once shows the same. The stop button is `role=button[name="Stop Claude"]`.
 - **The menu of a conversation.** `$V browse chat-menu goto=/ "rclick=[data-chat=\"C\"]" "wait=role=menuitem[name=\"Fork\"]" sleep=400 shot=menu "click=role=menuitem[name=\"Archive\"]" "gone=[data-chat=\"C\"]" sleep=400 shot=archived`;
@@ -128,7 +129,7 @@ Preconditions:
 - **The server.** `$V api POST /chats '{"where":"server"}'` twice works, a third answers 409 `no_room`.
 - **Files and a mention.** `$V api POST /chats/C/messages` with `{"text":"…","files":[{"name":"shot.png",
   "type":"image/png","data":"<base64>"}]}` and a text ending in a `<kamar-mentions>` block (as the app's `@` writes
-  it): the double's `$RUN/agent/chat-<n>` has the image block and the path, and the turn has a `Read` of that path,
+  it, a line each: `- task "<id>" "<title>": get_task {"id":"<id>"} · GET /api/tasks/<id>`): the double's `$RUN/agent/chat-<n>` has the image block and the path, and the turn has a `Read` of that path,
   a `get_task` of the task, and the answer above. In the app, Attach files or a paste attaches, `@` opens
   `role=listbox[name="Suggestions"]`, and the message shows `[data-file="shot.png"]` and `[data-mention=task]`:
   `$V browse chat-files goto=/chat/C "wait=[data-file=\"shot.png\"]" "wait=[data-mention=task]" sleep=400 shot=files`.
