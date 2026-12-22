@@ -2,6 +2,7 @@ package noteuse
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"path/filepath"
 	"testing"
@@ -130,6 +131,43 @@ func TestAFindingThatNamesNoNoteRepeatsTheOneItScoresFor(t *testing.T) {
 	}
 	if of["projects/demo/pager.md"] != nil || of["projects/demo/billing.md"].Helped < 0.99 || of["projects/demo/billing.md"].Shown > 1.01 {
 		t.Errorf("a task that ended again kept its old marks: pager %+v, billing %+v", of["projects/demo/pager.md"], of["projects/demo/billing.md"])
+	}
+}
+
+// fillers are n notes of a shelf that say nothing of the pager.
+func fillers(n int) []store.BrainFile {
+	things := []string{"invoices", "exports", "logins", "avatars", "reports", "webhooks", "backups", "themes", "labels", "searches"}
+	var out []store.BrainFile
+	for i := range n {
+		thing := fmt.Sprintf("%s%d", things[i%len(things)], i)
+		out = append(out, store.BrainFile{Path: "projects/demo/" + thing + ".md", Content: []byte("---\nname: " + thing + "\ndescription: How the " + thing +
+			" of the service work and what a change there has to keep\nkind: decision\n---\n\nThe " + thing + " run after each request and the service keeps them for a week.\n")})
+	}
+	return out
+}
+
+func TestAFindingRepeatsItsNoteHoweverSmallTheShelf(t *testing.T) {
+	pager := store.BrainFile{Path: "projects/demo/pager.md", Content: []byte("---\nname: pager\ndescription: The pager sends one page per incident, whatever how many alerts it gets\n" +
+		"kind: pitfall\nsources: [file:api/internal/pager/pager.go]\n---\n\nDeduplicate the pages by the incident's id before sending, under the lock of the incident: " +
+		"two alerts that arrive together would both send a page and wake the person on call twice, and the second closes the first without an acknowledgement.\n")}
+	says := Finding{File: "internal/pager/pager.go", Problem: "The pager sends a page per alert, whatever how many alerts an incident gets: two that arrive together would both send one and wake the person on call twice, and the second closes the first without its acknowledgement",
+		Fix: "Deduplicate the pages by the incident's id before sending, under its lock"}
+	other := Finding{File: "internal/exports/csv.go", Problem: "The header of the file is written again after each request when the service restarts", Fix: "Write it once"}
+	score := config.NoteUse{}.Score()
+	for _, size := range []int{1, 3, 10, 40, 170, 300} {
+		files := append(fillers(size-1), pager)
+		var received []string
+		for _, f := range files {
+			received = append(received, f.Path)
+		}
+		b := NewBrain(files)
+		if p, sc := b.Repeats(says, "api", received, score); p != pager.Path {
+			_, had := b.Repeats(says, "api", received, 0)
+			t.Errorf("in a shelf of %d, the finding repeats %q with %.0f, its note with %.0f of %.0f", size, p, sc, had, score)
+		}
+		if p, sc := b.Repeats(other, "api", received, score); p != "" {
+			t.Errorf("in a shelf of %d, a finding on something else repeats %s with %.0f", size, p, sc)
+		}
 	}
 }
 

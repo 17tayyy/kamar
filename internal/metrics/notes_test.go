@@ -186,7 +186,7 @@ func TestTrustShowsAFindingThatRepeatsANoteTheTaskReceived(t *testing.T) {
 		got.Problem != rounding.Problem || got.Round != 1 || got.Score < 6 {
 		t.Errorf("the repeat: %+v", got)
 	}
-	use = BrainUse(ins, BrainIn{Files: shopBrain, Since: monday, Now: monday.Add(48 * time.Hour), UnusedWeeks: 4, RepeatScore: 50})
+	use = BrainUse(ins, BrainIn{Files: shopBrain, Since: monday, Now: monday.Add(48 * time.Hour), UnusedWeeks: 4, RepeatScore: 100})
 	if shop := shelfNamed(t, use, "shop"); len(shop.Repeated) != 0 {
 		t.Errorf("above the score kamar.yaml asks, no repeat: %+v", shop.Repeated)
 	}

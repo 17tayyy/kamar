@@ -330,7 +330,7 @@ notify:
   block their prompt began with or as they touched a file; those no task received in
   `note_use.unused_weeks` (4) weeks; the reviewer's findings that repeat a note their task had
   received, as the reviewer says or scoring `note_use.repeat_score` (100) for the finding's
-  file and words, a sign that a rule should block it; and how the notes your sessions read
+  file and words, however few notes the shelf has, a sign that a rule should block it; and how the notes your sessions read
   reached them: with your message, on touching a file, searching or from the index. A session
   keeps only which notes it read and how, never what you said. Only the librarian (below)
   archives on its own.
