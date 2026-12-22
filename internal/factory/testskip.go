@@ -41,7 +41,7 @@ var (
 	pyBlock   = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?(def|class)[ \t]+(\w+)`)
 	pyOneLine = regexp.MustCompile(`^[ \t]*(?:if|elif|else|for|while|except)\b.*:[ \t]*(?:raise[ \t]+)?[\w.]*$`)
 	pyKeyword = regexp.MustCompile(`^(\w+)\s*=(?:[^=]|$)`)
-	jsGroup   = regexp.MustCompile(`(?:^|[^\w.$])([xf]?(?:describe|context|suite)|test\.describe)\b`)
+	jsGroup   = regexp.MustCompile(`(?:^|[^\w.$])([xf]?(?:describe|context|suite)|(?:it|test)\.describe)\b`)
 	jsFunc    = regexp.MustCompile(`\bfunction\b\s*\*?\s*([\w$]+)|\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=\n]*)?=\s*(?:async\b\s*)?(?:function\b|\(|[\w$]+\s*=>)`)
 	jsArrow   = regexp.MustCompile(`^\s*(?::[^={\n]*)?=>\s*`)
 	jsIf      = regexp.MustCompile(`(?:&&|\|\||\?|:|\belse)$`)

@@ -293,6 +293,7 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 	}{
 		{"from a describe to another", "app.test.ts", groups("describe.skip", "describe"), groups("describe", "describe.skip"), []string{`skip added: app.test.ts: describe.skip("b", () => {`}},
 		{"from a test.describe to another", "app.spec.ts", groups("test.describe.skip", "test.describe"), groups("test.describe", "test.describe.skip"), []string{`skip added: app.spec.ts: test.describe.skip("b", () => {`}},
+		{"from an it.describe to another", "app.spec.ts", groups("it.describe.skip", "it.describe"), groups("it.describe", "it.describe.skip"), []string{`skip added: app.spec.ts: it.describe.skip("b", () => {`}},
 		{"from a test to its test.describe", "app.spec.ts", group("test.describe", "a", it("test.skip", "x")+it("test", "y")), group("test.describe.skip", "a", it("test", "x")+it("test", "y")),
 			[]string{`skip added: app.spec.ts: test.describe.skip("a", () => {`}},
 		{"from a test to one of its name in another describe", "app.test.ts", group("describe", "a", it("it.skip", "x")) + group("describe", "b", it("it", "x")), group("describe", "a", it("it", "x")) + group("describe", "b", it("it.skip", "x")),
