@@ -37,7 +37,7 @@ function Where({ hosts, header, onHosts, onHeader }: { hosts: string; header: st
         autoComplete="off"
         className="font-mono sm:flex-1"
         onChange={(e) => onHosts(e.target.value)}
-        placeholder={t("secrets.hosts")}
+        placeholder={t("secrets.hostsHint")}
         spellCheck={false}
         value={hosts}
       />
@@ -46,7 +46,7 @@ function Where({ hosts, header, onHosts, onHeader }: { hosts: string; header: st
         autoComplete="off"
         className="font-mono sm:w-64"
         onChange={(e) => onHeader(e.target.value)}
-        placeholder={t("secrets.header", { header: defaultHeader })}
+        placeholder={defaultHeader}
         spellCheck={false}
         value={header}
       />
