@@ -39,11 +39,12 @@ func isRelease(version string) bool { return semver.IsValid(version) }
 // Channel is what kamar updates itself from: what update.channel says or, left out, where the kamar that runs came
 // from. One from a release takes the releases. A build of main, a kamar that updated itself to one, or an
 // update.branch, goes on with the builds, as they did before there was a channel to choose.
-func (u *Updater) Channel() string {
-	u.mu.Lock()
+func (u *Updater) Channel() string { return u.ChannelOf(u.Settings()) }
+
+// ChannelOf is Channel with the settings s.
+func (u *Updater) ChannelOf(s config.Update) string {
 	st, _ := loadState(u.Data)
-	u.mu.Unlock()
-	return channel(u.Settings(), u.Version, st)
+	return channel(s, u.Version, st)
 }
 
 func channel(s config.Update, version string, st State) string {

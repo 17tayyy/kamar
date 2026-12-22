@@ -59,6 +59,8 @@ type Config struct {
 	Address string `yaml:"address,omitempty" json:"address"`
 	// Update is whether kamar serve installs the builds of kamar that CI makes on its own.
 	Update Update `yaml:"update,omitempty" json:"update"`
+	// follows says what kamar updates itself from, as Live.Follow was told.
+	follows func(Update) string
 	// Chat is how the user's conversations with Claude Code run.
 	Chat Chat `yaml:"chat,omitempty" json:"chat"`
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
@@ -1356,7 +1358,14 @@ func (c Config) ShipsOnMerge(r Repo, name string) bool {
 		return *r.Release.OnMerge
 	}
 	from, _ := c.Update.From()
-	return name != "" && strings.EqualFold(name, from) && c.Update.Channel != UpdateReleases
+	if name == "" || !strings.EqualFold(name, from) {
+		return false
+	}
+	channel := c.Update.Channel
+	if c.follows != nil {
+		channel = c.follows(c.Update)
+	}
+	return channel != UpdateReleases
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review

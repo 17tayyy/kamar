@@ -118,7 +118,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			f.SweepMCP()
-			if cfg, err = config.Open(""); err != nil {
+			if cfg, err = openConfig(up); err != nil {
 				return err
 			}
 			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
