@@ -463,7 +463,7 @@ func TestTheAppsHearOfABoardThatMoves(t *testing.T) {
 	}
 }
 
-func TestTheBoardMovesWithTheDayAndWithWhatRuns(t *testing.T) {
+func TestTheBoardMovesWithTheDayTheSettingsAndWhatRuns(t *testing.T) {
 	k := setupLists(t)
 	k.addRaw("00000001", store.Running, "", time.Now(), nil)
 	now := time.Now()
@@ -474,6 +474,19 @@ func TestTheBoardMovesWithTheDayAndWithWhatRuns(t *testing.T) {
 	if k.s.boardMoves(now.AddDate(0, 0, 1)) == was {
 		t.Error("another day is the same board")
 	}
+	for what, change := range map[string]func(*config.Config){
+		"with the tasks starting alone":          func(c *config.Config) { c.Autostart.On = !c.Autostart.On },
+		"with its repository in another project": func(c *config.Config) { c.Repos[0].Project += "x" },
+	} {
+		before := k.s.boardMoves(now)
+		if err := k.s.Config.Update(func(c *config.Config) error { change(c); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if k.s.boardMoves(now) == before {
+			t.Errorf("%s it is the same board", what)
+		}
+	}
+	was = k.s.boardMoves(now)
 	runs := filepath.Join(k.s.Data, "runs", "00000001")
 	if err := os.MkdirAll(runs, 0o700); err != nil {
 		t.Fatal(err)

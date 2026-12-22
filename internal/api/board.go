@@ -693,12 +693,17 @@ func moments(t *time.Time) time.Time {
 	return *t
 }
 
-// boardMoves is what the board shows that changes with no change of the store's version: the day, what each running task
-// does and its lines, and which computers are on. Another one is another board.
+// boardMoves is what the board shows that changes with no change of the store's version: the day, how kamar.yaml has the
+// tasks of the backlog start and its repositories, which another process may write, what each running task does and its
+// lines, and which computers are on. Another one is another board.
 func (s *Server) boardMoves(now time.Time) string {
 	var out strings.Builder
 	if s.Config != nil {
-		out.WriteString(now.In(zoneOf(s.Config.Get())).Format(time.DateOnly))
+		cfg := s.Config.Get()
+		fmt.Fprint(&out, now.In(zoneOf(cfg)).Format(time.DateOnly), cfg.Autostart)
+		for _, r := range cfg.Repos {
+			fmt.Fprintf(&out, " %q %q", r.Source, r.InProject())
+		}
 	}
 	live, _ := s.Store.LiveLines()
 	running, _ := s.Store.RunningIDs()
