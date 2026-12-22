@@ -6,6 +6,7 @@ import { api } from "~/data/api";
 import type { Change } from "~/data/live";
 import type { PullLine, WaitsTurn } from "~/data/work";
 import { ago } from "~/work/format";
+import { firstText } from "~/work/pull";
 import { pullPath } from "~/work/review";
 import { t } from "~/i18n";
 import { Markdown } from "~/components/work/Markdown";
@@ -221,7 +222,7 @@ export function PullActions({ path, a, base, stacked, turn }: { path: string; a?
         </div>
       )}
       {st.state === "open" && turn && a.automerge && (
-        <Button variant="outline" disabled={busy} onClick={() => act(path, "automerge", { method: a.automerge }, t("pull.turn.first"))} title={t("pull.turn.first")}>
+        <Button variant="outline" disabled={busy} onClick={() => act(path, "automerge", { method: a.automerge }, firstText(turn))} title={firstText(turn)}>
           <ListStart size={13} /> {t("pull.turn.next")}
         </Button>
       )}
@@ -234,8 +235,8 @@ export function PullActions({ path, a, base, stacked, turn }: { path: string; a?
           <Button
             variant="outline"
             disabled={busy || (st.mergeable_state === "dirty" && !turn)}
-            onClick={() => act(path, "automerge", { method }, t(turn ? "pull.turn.first" : "pull.autoSet"))}
-            title={t(turn ? "pull.turn.first" : "pull.autoHint")}
+            onClick={() => act(path, "automerge", { method }, turn ? firstText(turn) : t("pull.autoSet"))}
+            title={turn ? firstText(turn) : t("pull.autoHint")}
           >
             <Timer size={13} /> {t("pull.auto")}
           </Button>

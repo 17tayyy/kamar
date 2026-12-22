@@ -16,12 +16,14 @@ export interface Stopped {
 }
 
 // WaitsTurn is how a pull request that conflicts with its base, or that its base breaks without conflicting, waits for
-// its turn to catch up: turn is the one whose turn it is, and behind the one just before it.
+// its turn to catch up: turn is the one whose turn it is, and behind the one just before it. computer is the one its task
+// goes on on, when it is off: the others go before it until it is back.
 export interface WaitsTurn {
   base: string;
   breaks?: boolean;
   behind: number;
   turn?: number;
+  computer?: string;
 }
 
 export interface TaskLine {

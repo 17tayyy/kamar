@@ -234,6 +234,27 @@ test("one that waits for its turn and already merges once it is ready can still 
   expect(says()).toContain("Merges when ready");
 });
 
+test("one whose computer is off says so, and that it goes next once it is back", async () => {
+  const waits_turn = { base: "main", behind: 7, turn: 7, computer: "desk" };
+  answers = (path) => {
+    if (path.endsWith("/activity")) return { ...activity, state: { ...activity.state, mergeable: false, mergeable_state: "dirty" } };
+    return path.endsWith("/decisions") ? { ...questions(), questions: [] } : { ...view(), waits_turn };
+  };
+  history.replaceState(null, "", "/pulls/acme/api/8");
+  const { Toaster } = await import("~/components/Toast");
+  await show(
+    <>
+      <pages.PullPage number="8" repo="acme/api" />
+      <Toaster />
+    </>,
+  );
+  await wait(500);
+  expect(says()).toContain("behind #7. desk, where its task goes on, is off");
+  await press("Merge when ready");
+  expect(says()).toContain("desk is off: it goes next once it is back");
+  expect(says()).not.toContain("once the round under way ends");
+});
+
 const decision = (n: number, options: object[]) => ({
   items: [`pull:acme/api#${n}:10:2:open`],
   title: "Decide " + n,
