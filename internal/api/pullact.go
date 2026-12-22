@@ -99,6 +99,13 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	if in.Action == "merge" {
+		// GitHub refuses a merge while another changes its base: those that come together, as the app sends a batch whose
+		// page closes, go one at a time.
+		m, _ := s.merges.LoadOrStore(strings.ToLower(repo.String()), &sync.Mutex{})
+		m.(*sync.Mutex).Lock()
+		defer m.(*sync.Mutex).Unlock()
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}

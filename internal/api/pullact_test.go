@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
@@ -57,6 +60,41 @@ func TestMergingAPullRequestFromTheApp(t *testing.T) {
 	code, body := k.do("POST", "/api/pulls/acme/web/4/act", `{"action":"merge","method":"squash","sha":"abc123"}`)
 	if code != 200 || len(merged) != 1 || merged[0]["merge_method"] != "squash" || woken != 1 {
 		t.Errorf("merging from the inbox: %d %s, GitHub got %+v, watcher woken %d", code, body, merged, woken)
+	}
+}
+
+func TestMergesThatComeTogetherInARepositoryGoOneAtATime(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	var merging, crossed, merged atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			http.NotFound(w, r)
+			return
+		}
+		if merging.Add(1) > 1 {
+			crossed.Add(1)
+		}
+		time.Sleep(30 * time.Millisecond)
+		merging.Add(-1)
+		merged.Add(1)
+		w.Write([]byte(`{"merged":true}`))
+	}))
+	defer gh.Close()
+	k.s.GitHubAPI = gh.URL
+	var wg sync.WaitGroup
+	for n := range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if code, body := k.do("POST", fmt.Sprintf("/api/pulls/acme/web/%d/act", n+1), `{"action":"merge","sha":"abc"}`); code != 200 {
+				t.Errorf("merging #%d: %d %s", n+1, code, body)
+			}
+		}()
+	}
+	wg.Wait()
+	if merged.Load() != 4 || crossed.Load() != 0 {
+		t.Errorf("%d merged, %d while another did", merged.Load(), crossed.Load())
 	}
 }
 

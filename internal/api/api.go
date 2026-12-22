@@ -149,6 +149,8 @@ type Server struct {
 	addLogins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
 	chatTurns map[string]*sync.Mutex
+	// merges are the locks of the repositories the user merges in, by name.
+	merges sync.Map
 	// tidies are the orders to tidy a conversation's worktree that are not over, by conversation.
 	tidies map[string]tidies
 	drafts drafts
