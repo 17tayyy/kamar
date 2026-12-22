@@ -43,6 +43,7 @@ func (u *Updater) Previous() string {
 // Watch only waits for it to end. It returns the code to exit with or, when next, says that whoever called it has to run the
 // kamar in place now instead.
 func (u *Updater) Watch(args []string, told <-chan os.Signal) (code int, next bool) {
+	u.PutForward()
 	cmd := exec.Command(u.Exe)
 	cmd.Args = args
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -82,13 +83,19 @@ func (u *Updater) Watch(args []string, told <-chan os.Signal) (code int, next bo
 			}
 			switch {
 			case code == RunNext && stopped:
+				// It installed another version, which has not started, and ended before it heard it had to stop.
+				u.TakeBack()
 				return 0, false
 			case code == RunNext:
 				return 0, true
 			case !u.unproven() || u.replaced(tried):
 				return max(code, 0), false
 			case stopped:
-				u.putBack()
+				u.mu.Lock()
+				defer u.mu.Unlock()
+				if st, err := loadState(u.Data); err == nil && st.Trying != nil {
+					u.putBack(st)
+				}
 				return max(code, 0), false
 			case tooLate:
 				return 1, u.goBack(fmt.Sprintf("it did not serve within %s", short(limit)))
@@ -117,25 +124,94 @@ func (u *Updater) unproven() bool {
 // goBack is rollBack for Watch: it says whether the version before is in place.
 func (u *Updater) goBack(why string) bool { return errors.Is(u.rollBack(why), ErrRolledBack) }
 
-// putBack puts the version before back in place when kamar is told to stop before the new one has served, so that no
-// start finds a program nobody has seen serve. The new one did not fail: kamar installs it again later.
-func (u *Updater) putBack() {
+// SetAside puts the version before back in place of the one just installed, which waits as Exe.next until Watch takes
+// it: whatever ends kamar until then, be it a power cut, the next start finds a program that served. It leaves alone one
+// that needs no watching, or a kamar deployed by hand meanwhile.
+func (u *Updater) SetAside() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	st, err := loadState(u.Data)
-	if err != nil || st.Trying == nil {
+	if err != nil || u.Previous() == "" || st.Trying.Aside || u.replaced(u.placed) {
 		return
 	}
-	a := st.Trying
-	if err := os.Rename(u.Exe+".prev", u.Exe); err != nil {
-		u.say(fmt.Sprintf("kamar cannot go back to %s: %v", a.Previous, err))
+	next, tmp := u.Exe+".next", u.Exe+".tmp"
+	os.Remove(next)
+	os.Remove(tmp)
+	err = os.Link(u.Exe, next)
+	if err == nil {
+		err = os.Link(u.Exe+".prev", tmp)
+	}
+	if err == nil {
+		err = os.Rename(tmp, u.Exe)
+	}
+	if err != nil {
+		os.Remove(next)
+		os.Remove(tmp)
+		u.say(fmt.Sprintf("kamar %s stays in place before its first start: %v", st.Trying.Version, err))
 		return
 	}
-	if err := u.restoreDist(); err != nil {
-		u.say("putting back the programs for the user's computers: " + err.Error())
-	}
-	st.Trying = nil
+	st.Trying.Aside = true
 	if err := saveState(u.Data, st); err != nil {
+		u.say("noting that kamar " + st.Trying.Version + " waits for its first start: " + err.Error())
+		_ = os.Rename(next, u.Exe)
+	}
+}
+
+// PutForward puts the version that SetAside kept in place, for its first start, unless kamar was deployed by hand
+// meanwhile.
+func (u *Updater) PutForward() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	st, err := loadState(u.Data)
+	if err != nil || st.Trying == nil || !st.Trying.Aside {
+		return
+	}
+	before, err := os.Stat(u.Exe + ".prev")
+	if err == nil && !u.replaced(before) {
+		if err = os.Rename(u.Exe+".next", u.Exe); err == nil {
+			st.Trying.Aside = false
+			err = saveState(u.Data, st)
+		}
+	} else if err == nil {
+		err = u.discard(&st)
+	}
+	if err != nil {
+		u.say("putting the new kamar in place: " + err.Error())
+	}
+}
+
+// discard forgets the version set aside, which never took the place of this one, for kamar to install it again later.
+func (u *Updater) discard(st *State) error {
+	os.Remove(u.Exe + ".next")
+	st.Trying = nil
+	return errors.Join(u.restoreDist(), saveState(u.Data, *st))
+}
+
+// TakeBack puts the version before back in place of one installed that has not started yet, for a kamar told to stop
+// before it runs the new one: whoever starts kamar next would run that with nobody watching. It does nothing when there
+// is no such version, or when another program took its place since, as when kamar is deployed by hand.
+func (u *Updater) TakeBack() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	st, err := loadState(u.Data)
+	if err != nil || u.Previous() == "" || !st.Trying.Aside && u.replaced(u.placed) {
+		return
+	}
+	u.putBack(st)
+}
+
+// putBack puts the version before back in place when kamar is told to stop before the new one has served, so that no
+// start finds a program nobody has seen serve. The new one did not fail: kamar installs it again later. Its caller
+// holds the lock.
+func (u *Updater) putBack(st State) {
+	a := st.Trying
+	if !a.Aside {
+		if err := os.Rename(u.Exe+".prev", u.Exe); err != nil {
+			u.say(fmt.Sprintf("kamar cannot go back to %s: %v", a.Previous, err))
+			return
+		}
+	}
+	if err := u.discard(&st); err != nil {
 		u.say("noting that kamar is back to " + a.Previous + ": " + err.Error())
 	}
 	u.say(fmt.Sprintf("kamar was told to stop before %s served: %s is back in place, and installs it again later", a.Version, a.Previous))

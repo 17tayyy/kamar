@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -84,26 +83,25 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runNext := nextKamar(up)
+			next := newSuccession(up)
 			if err := up.Started(); errors.Is(err, upgrade.ErrRolledBack) {
-				return runNext()
+				return next.run()
 			} else if err != nil {
 				say("reading how kamar's last update went: " + err.Error())
 			}
 			restart := make(chan struct{})
-			// interrupted says whether serve was told to stop, as systemd does, which is no failure of a new version.
-			interrupted := func() bool { return false }
 			// Once serve has stopped, it runs the program in place now: a new version, or the one before after a
 			// version on trial failed.
 			defer func() {
 				select {
 				case <-restart:
-					err = runNext()
+					err = next.run()
 					return
 				default:
 				}
-				if err != nil && !interrupted() && errors.Is(up.Failed(err), upgrade.ErrRolledBack) {
-					err = runNext()
+				// To be told to stop, as systemd does, is no failure of a new version.
+				if err != nil && !next.told() && cmd.Context().Err() == nil && errors.Is(up.Failed(err), upgrade.ErrRolledBack) {
+					err = next.run()
 				}
 			}()
 			k, err := open()
@@ -325,9 +323,9 @@ func newServeCmd() *cobra.Command {
 				show(out, "["+id+"]")(e)
 				apps.Agent(id, e)
 			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := context.WithCancel(cmd.Context())
 			defer stop()
-			interrupted = func() bool { return ctx.Err() != nil }
+			next.stopWhenTold(stop)
 			go mem.keep(ctx, func() string { return cfg.Get().Memory })
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
@@ -373,12 +371,17 @@ func newServeCmd() *cobra.Command {
 			var once sync.Once
 			up.Restart = func() {
 				once.Do(func() {
+					up.SetAside()
 					close(restart)
 					stop()
 					go func() {
 						time.Sleep(time.Minute)
 						say("kamar serve did not stop within a minute: running " + up.Exe + " anyway")
-						say(runNext().Error())
+						if err := next.run(); err != nil {
+							say(err.Error())
+							return
+						}
+						os.Exit(0)
 					}()
 				})
 			}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 // serve looks there for the Claude accounts of the computer, and those of whoever runs the tests are none of theirs.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && slices.Contains([]string{"hook", "note", "watch-update", "serve"}, os.Args[1]) {
+		release = cmp.Or(os.Getenv("KAMAR_TEST_RELEASE"), release)
 		cmd := newRootCmd()
 		cmd.SetArgs(os.Args[1:])
 		if cmd.Execute() != nil {

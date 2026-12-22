@@ -190,3 +190,151 @@ func TestWatchedOnlyByItsParent(t *testing.T) {
 		}
 	}
 }
+
+func TestAKamarToldToStopAfterItInstalledAnotherTakesItBack(t *testing.T) {
+	r := newRig(t)
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	u := r.updater(oldSHA[:7])
+	c, err := u.Check(context.Background())
+	if err != nil || c == nil {
+		t.Fatalf("Check = %v, %v", c, err)
+	}
+	u.TakeBack()
+	if got := r.exeSays(); got != oldSHA[:7] {
+		t.Fatalf("with nothing installed, the program says kamar %q", got)
+	}
+	if _, err := u.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	u.TakeBack()
+	if got := r.exeSays(); got != oldSHA[:7] {
+		t.Errorf("the next start runs kamar %q, which nobody would watch; want %s", got, oldSHA[:7])
+	}
+	if got := r.read("dist/kamar-darwin-arm64"); got != "darwin "+oldSHA[:7] {
+		t.Errorf("dist/kamar-darwin-arm64 = %q", got)
+	}
+	if again, err := u.Check(context.Background()); again == nil || err != nil {
+		t.Errorf("Check = %v, %v; want the version again, as it did not fail", again, err)
+	}
+}
+
+func TestTakingBackLeavesAKamarDeployedMeanwhile(t *testing.T) {
+	r := newRig(t)
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	u := r.updater(oldSHA[:7])
+	c, err := u.Check(context.Background())
+	if err != nil || c == nil {
+		t.Fatalf("Check = %v, %v", c, err)
+	}
+	if _, err := u.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	// Beside the one installed and then in its place, so that it is another file for sure.
+	if err := os.WriteFile(r.exe+".deploy", script("deployed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(r.exe+".deploy", r.exe); err != nil {
+		t.Fatal(err)
+	}
+	u.TakeBack()
+	if got := r.exeSays(); got != "deployed" {
+		t.Errorf("the program says kamar %q", got)
+	}
+}
+
+func TestAVersionThatServedIsNotTakenBack(t *testing.T) {
+	r := newRig(t)
+	r.install()
+	next := r.updater(newSHA[:7])
+	next.Started()
+	next.Confirm(context.Background(), func(context.Context) error { return nil })
+	next.TakeBack()
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Errorf("the program says kamar %q, want %s", got, newSHA[:7])
+	}
+}
+
+// setAside is a kamar that installed another and closes to give way to it.
+func setAside(t *testing.T) (*rig, *Updater) {
+	t.Helper()
+	r := newRig(t)
+	r.newBuild(buildZip(t, newSHA[:7], nil))
+	u := r.updater(oldSHA[:7])
+	c, err := u.Check(context.Background())
+	if err != nil || c == nil {
+		t.Fatalf("Check = %v, %v", c, err)
+	}
+	if _, err := u.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	u.SetAside()
+	u.SetAside()
+	if got := r.exeSays(); got != oldSHA[:7] {
+		t.Fatalf("while nobody watches, the program in place is kamar %q, want %s", got, oldSHA[:7])
+	}
+	return r, u
+}
+
+func TestAKamarKilledBeforeItsWatcherTakesOverStartsAgainAsItWas(t *testing.T) {
+	r, _ := setAside(t)
+	again := r.updater(oldSHA[:7])
+	if err := again.Started(); err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Status(); got.Trying != "" || got.Problem != "" {
+		t.Errorf("status = %+v", got)
+	}
+	if got := r.read("dist/kamar-darwin-arm64"); got != "darwin "+oldSHA[:7] {
+		t.Errorf("dist/kamar-darwin-arm64 = %q", got)
+	}
+	if _, err := os.Stat(r.exe + ".next"); !os.IsNotExist(err) {
+		t.Errorf("the version set aside is still there: %v", err)
+	}
+	if c, err := again.Check(context.Background()); c == nil || err != nil {
+		t.Errorf("Check = %v, %v; want the version again, as it did not fail", c, err)
+	}
+}
+
+func TestTheWatcherPutsTheVersionSetAsideInPlace(t *testing.T) {
+	r, _ := setAside(t)
+	watcher := r.updater(oldSHA[:7])
+	if watcher.Previous() == "" {
+		t.Fatal("nobody watches the version set aside")
+	}
+	watcher.PutForward()
+	if got := r.exeSays(); got != newSHA[:7] {
+		t.Errorf("the program says kamar %q, want %s", got, newSHA[:7])
+	}
+	if got := watcher.Previous(); got != r.exe+".prev" {
+		t.Errorf("its first start is watched by %q", got)
+	}
+}
+
+func TestAVersionSetAsideIsTakenBack(t *testing.T) {
+	r, u := setAside(t)
+	u.TakeBack()
+	if got := r.exeSays(); got != oldSHA[:7] {
+		t.Errorf("the program says kamar %q, want %s", got, oldSHA[:7])
+	}
+	if got := u.Status().Trying; got != "" {
+		t.Errorf("%s is still on trial", got)
+	}
+}
+
+func TestAKamarDeployedWhileTheNewOneIsSetAsideStays(t *testing.T) {
+	r, _ := setAside(t)
+	if err := os.WriteFile(r.exe+".deploy", script("deployed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(r.exe+".deploy", r.exe); err != nil {
+		t.Fatal(err)
+	}
+	watcher := r.updater(oldSHA[:7])
+	watcher.PutForward()
+	if got := r.exeSays(); got != "deployed" {
+		t.Errorf("the program says kamar %q", got)
+	}
+	if got := watcher.Previous(); got != "" {
+		t.Errorf("it is watched by %q as if it were the version set aside", got)
+	}
+}

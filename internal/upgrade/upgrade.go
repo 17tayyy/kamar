@@ -75,6 +75,8 @@ type Updater struct {
 	since   time.Time
 	here    map[string]int
 	retry   retry
+	// placed is the program this kamar last installed.
+	placed os.FileInfo
 	// now is the clock of Update's patience and longest hold; tests set theirs.
 	now func() time.Time
 	// trusted is whose signatures of releases count, Sigstore's public instance unless a test sets its own.
@@ -622,6 +624,7 @@ func (u *Updater) install(ctx context.Context, c *Candidate, held string) error 
 		_ = u.restoreDist()
 		return fmt.Errorf("putting kamar in place of %s: %w", u.Exe, err)
 	}
+	u.placed, _ = os.Stat(u.Exe)
 	st.Trying = &Attempt{Version: c.Version, Commit: c.Commit, Previous: u.Version, At: time.Now()}
 	st.Held = held
 	return saveState(u.Data, st)
@@ -638,6 +641,12 @@ func (u *Updater) Started() error {
 		return err
 	}
 	a := st.Trying
+	if a.Aside && a.Version != u.Version {
+		// The kamar that installed it ended before its watcher took over: this one installs it again later.
+		err := u.discard(&st)
+		u.mu.Unlock()
+		return err
+	}
 	if a.Version != u.Version {
 		st.Trying = nil
 		st.Problem, st.ProblemAt = fmt.Sprintf("kamar installed %s, but kamar %s runs", a.Version, u.Version), time.Now()
