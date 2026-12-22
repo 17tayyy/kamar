@@ -318,7 +318,9 @@ func TestWhatTheAgentIsWritingComesInAFewPiecesCutBetweenWords(t *testing.T) {
 		return `{"event":{"delta":{"` + map[string]string{"text": `text":"` + text + `","type":"text_delta"`, "thinking": `thinking":"` + text + `","type":"thinking_delta"`}[kind] +
 			`},"type":"content_block_delta"},"type":"stream_event"}`
 	}
-	want := []string{piece("text", "The "), piece("text", "key is sk_live_abc123 and "), whole, piece("thinking", "Next ")}
+	now = now.Add(time.Second)
+	take(delta("text", "https://db.test/?user=1&key=<b2> ", ""))
+	want := []string{piece("text", "The "), piece("text", "key is sk_live_abc123 and "), whole, piece("thinking", "Next "), piece("text", "https://db.test/?user=1&key=<b2> ")}
 	if !slices.Equal(said, want) {
 		t.Errorf("the run gave:\n%s\nwant:\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
 	}

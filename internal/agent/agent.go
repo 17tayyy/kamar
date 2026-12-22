@@ -915,9 +915,13 @@ func (p *pieces) join(line []byte, now time.Time) []byte {
 	said := p.text[:cut]
 	p.text, p.given = p.text[cut:], now
 	field := strings.TrimSuffix(p.kind, "_delta")
-	out, _ := json.Marshal(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta",
+	// A secret is looked for in the line as it is, so its &, < and > stay as Claude Code writes them.
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta",
 		"delta": map[string]string{"type": p.kind, field: said}}})
-	return append(out, '\n')
+	return out.Bytes()
 }
 
 // read takes the run's events until its output ends, calling resulted once when the result arrives and answer, when
