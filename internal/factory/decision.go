@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -45,6 +47,14 @@ const (
 	maxLabel    = 60
 	maxEffect   = 200
 )
+
+// decisionForm is how an agent writes a decision, and decisionLimits the limits it has to keep, for the prompts that ask
+// for one.
+const decisionForm = `{"question": "...", "context": "...", "options": [{"label": "...", "effect": "..."}, {"label": "...", "effect": "..."}], "recommended": 1}`
+
+var decisionLimits = fmt.Sprintf("kamar takes a question of at most %d characters, a context of at most %d in one or two lines, and 2 to 4 "+
+	"options, each with a label of at most %d characters and an effect of at most %d, in one line each: count them before you reply",
+	maxQuestion, maxContext, maxLabel, maxEffect)
 
 // Valid says what is wrong with a decision, or nothing when it is good.
 func (d Decision) Valid() error {
@@ -108,6 +118,18 @@ func (d Decision) Chosen(n int, note string) string {
 
 // decisionOf is the decision an agent's question holds as a JSON object, or why it holds none that is good.
 func decisionOf(question string) (*Decision, error) {
+	d, err := readDecision(question)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.Valid(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// readDecision is the decision an agent's question holds as a JSON object, whatever its limits.
+func readDecision(question string) (*Decision, error) {
 	raw := question
 	if _, after, ok := strings.Cut(raw, "```json"); ok {
 		raw, _, _ = strings.Cut(after, "```")
@@ -156,10 +178,100 @@ func decisionOf(question string) (*Decision, error) {
 		return nil, fmt.Errorf("it recommends %d options, not exactly one", len(picked))
 	}
 	d.Recommended = picked[0]
-	if err := d.Valid(); err != nil {
-		return nil, err
-	}
 	return &d, nil
+}
+
+var (
+	// decisionKey is a key of a decision's JSON: a question that has one was meant as a decision.
+	decisionKey = regexp.MustCompile(`"(question|context|options|label|effect|recommended)"\s*:`)
+	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
+	decisionSaid = regexp.MustCompile(`"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	decisionPick = regexp.MustCompile(`"recommended"\s*:\s*\[?\s*(\d)`)
+	jsonStart    = regexp.MustCompile("(?i)(```(json)?\\s*)?[\\[{]\\s*[\\[{]*\\s*\"")
+)
+
+// meantDecision says whether an agent wrote its question as a decision in JSON, good or not.
+func meantDecision(question string) bool { return decisionKey.MatchString(question) }
+
+// salvaged is what the user gets of a decision its agent wrote wrong twice: the decision cut to its limits when its
+// length is all that is wrong with it, and in any case the question in words, whole and without its JSON.
+func salvaged(question string) (*Decision, string) {
+	if d, err := readDecision(question); err == nil {
+		if fits := d.fitted(); fits.Valid() == nil {
+			return &fits, d.Text()
+		}
+	}
+	return nil, inWords(question)
+}
+
+// fitted is d with what is longer than its limits cut to them.
+func (d Decision) fitted() Decision {
+	line := func(s string, n int) string { return clipRunes(strings.Join(strings.Fields(s), " "), n) }
+	d.Question, d.Context = clipRunes(d.Question, maxQuestion), line(d.Context, maxContext)
+	d.Options = slices.Clone(d.Options)
+	for i, o := range d.Options {
+		d.Options[i].Label, d.Options[i].Effect = line(o.Label, maxLabel), line(o.Effect, maxEffect)
+	}
+	return d
+}
+
+// inWords is a question written as a decision in JSON kamar cannot use, in words: what goes around the JSON, and what
+// it says, with its options numbered.
+func inWords(question string) string {
+	start := len(question)
+	for _, re := range []*regexp.Regexp{jsonStart, decisionKey} {
+		if at := re.FindStringIndex(question); at != nil {
+			start = min(start, at[0])
+		}
+	}
+	before, rest := strings.TrimSpace(question[:start]), question[start:]
+	after := ""
+	if end := strings.LastIndex(rest, "}"); end >= 0 {
+		if after = strings.Trim(rest[end+1:], " \t\r\n`,]"); decisionKey.MatchString(after) {
+			after = ""
+		}
+	}
+	var d Decision
+	for _, m := range decisionSaid.FindAllStringSubmatch(rest, -1) {
+		said := m[2]
+		_ = json.Unmarshal([]byte(`"`+strings.ReplaceAll(said, "\n", `\n`)+`"`), &said)
+		said = strings.TrimSpace(said)
+		last := len(d.Options) - 1
+		switch {
+		case said == "":
+		case m[1] == "question":
+			d.Question = said
+		case m[1] == "context":
+			d.Context = said
+		case m[1] == "label":
+			d.Options = append(d.Options, Option{Label: said})
+		case last >= 0:
+			d.Options[last].Effect = said
+		}
+	}
+	if m := decisionPick.FindStringSubmatch(rest); m != nil {
+		d.Recommended, _ = strconv.Atoi(m[1])
+	}
+	var out []string
+	for _, part := range []string{before, strings.TrimSpace(d.Text()), after} {
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	if len(out) == 0 {
+		return "The agent asked something kamar could not read: its session has it."
+	}
+	return strings.Join(out, "\n\n")
+}
+
+// questionUnread is what an agent is told when kamar could not take the decision its question holds, why, to write it
+// again.
+func questionUnread(why error) string {
+	return "kamar could not take the question your last reply ended with as a decision: " + why.Error() + ". The user has not seen it.\n\n" +
+		"Ask it again now, the same question, and do nothing else: end your reply with a line that says only " + askMarker +
+		", followed by its JSON object, of this form: " + decisionForm + ". Mind its limits: " + decisionLimits + ". Shorten what is " +
+		"longer, without leaving out what the user needs to choose. Only if you no longer need the answer, finish the task instead, " +
+		"with the reply you were asked for at first.\n"
 }
 
 // Options of kamar's own decisions that every stop has.

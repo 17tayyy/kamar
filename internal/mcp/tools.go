@@ -1367,6 +1367,9 @@ type roundView struct {
 	// UserSaid is what the user told the agent that started the round, and AgentAsked what it asked the user at its end.
 	UserSaid   string `json:"user_said,omitempty"`
 	AgentAsked string `json:"agent_asked,omitempty"`
+	// QuestionUnread is why kamar could not take the decision the agent asked for: it sent the agent back to write it
+	// again or, the second time, asked it in AgentAsked as well as it could.
+	QuestionUnread string `json:"question_unread,omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:"verified,omitempty"`
 	// Tried says the agent had a turn to try its change end to end; Evidence is what it left to show it, and
@@ -1498,7 +1501,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
+			UserSaid: rd.Told, AgentAsked: rd.Asked, QuestionUnread: rd.Unread, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}

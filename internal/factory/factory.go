@@ -246,6 +246,9 @@ type Round struct {
 	// Changes are what the round changed, from the commit it started on to the one it ended on.
 	Changes []repo.Change `json:",omitempty"`
 	Asked   string        `json:",omitempty"`
+	// Unread is why kamar could not take the decision the agent's question held in JSON: it sent the agent back to write
+	// it again, or, the second time, asked it as well as it could.
+	Unread string `json:",omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
 	// Shortcuts is what the agent says it took as shortcuts: special cases for one particular case, tests it changed
@@ -612,6 +615,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// closingRetried says the agent of an error's investigation was sent back once to write anew the decision its report
 	// ends with, which kamar could not read: a second one it cannot read gives way to kamar's own.
 	closingRetried := false
+	// reask is what the agent is told to write again a question whose decision kamar could not take, reasked that it was
+	// told so for the question it asks now, and reaskMinors that it asked it in a round at the minor findings.
+	reask, reasked, reaskMinors := "", false, false
 	// Whatever way the task ends once its agent has a session, but waiting for an answer or stopped, it says what it
 	// learned: a task that failed teaches too.
 	defer func() {
@@ -870,10 +876,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
 		}
-		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
+		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors || reaskMinors, Started: time.Now().UTC()}
+		reasking := reask != ""
 		var prompt string
 		var perr error
 		switch {
+		case reasking:
+			prompt, reask, reaskMinors = reask, "", false
 		case minors:
 			minors = false
 			prompt, perr = minorPrompt(r.Worktree, feedback)
@@ -932,18 +941,20 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			said = append(said, again)
 			heardMu.Unlock()
 		}
-		if earlier := minorFindings(r.Rounds); len(earlier) > 0 {
+		if earlier := minorFindings(r.Rounds); len(earlier) > 0 && !reasking {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
 			prompt += minorsReminder(earlier)
 		}
-		if said := r.Shortcuts(); said != "" && !t.ReportOnly {
+		if said := r.Shortcuts(); said != "" && !t.ReportOnly && !reasking {
 			prompt += shortcutsReminder(said)
 		}
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
 			return r, fmt.Errorf("making the folder of its evidence: %w", eerr)
 		}
-		if round.Minors {
+		if reasking {
+			// Its first prompt, in the same session, said what to give once the work is done.
+		} else if round.Minors {
 			// The change was approved with its trial, its evidence and its maps, which stand: this round neither tries
 			// it again nor gives them again.
 			if t.Verify != "" || len(points) > 0 || len(todo) > 0 {
@@ -1046,13 +1057,29 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 		}
 		if says, q := asked(round.Agent.Text); q != "" && !round.Agent.IsError {
-			if d, derr := decisionOf(q); derr == nil {
+			d, derr := decisionOf(q)
+			switch {
+			case derr == nil:
 				q, r.Decision = d.Text(), d
+			case !meantDecision(q):
+				// A question in words, as an agent may ask it.
+			case !reasked:
+				// The agent writes it again, with why, and the round does not count.
+				round.Agent.Text, round.Unread = says, derr.Error()
+				end(round)
+				reask, reasked, reaskMinors = questionUnread(derr), true, round.Minors
+				extra++
+				n--
+				continue
+			default:
+				round.Unread = derr.Error()
+				r.Decision, q = salvaged(q)
 			}
 			round.Agent.Text, round.Asked, r.Question = says, q, q
 			end(round)
 			break
 		}
+		reasked = false
 		var given map[int]Proof
 		if len(points) > 0 {
 			round.Agent.Text, given = proofsOf(round.Agent.Text)
@@ -1810,7 +1837,7 @@ func stillLeft(rounds []Round) []string {
 	had := false
 	for _, rd := range rounds {
 		had = had || rd.Minors
-		if had && !rd.Cut && rd.Asked == "" && !rd.Agent.IsError {
+		if had && !rd.Cut && rd.Asked == "" && rd.Unread == "" && !rd.Agent.IsError {
 			left = rd.Left
 		}
 	}

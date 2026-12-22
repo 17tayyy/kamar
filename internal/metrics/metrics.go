@@ -393,7 +393,7 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 // with neither was approved when the task ended done with it.
 func approved(rd factory.Round, doneWithIt bool) bool {
 	switch {
-	case rd.Cut || rd.Asked != "" || rd.Agent.IsError || len(rd.Unproven) > 0 || len(rd.Undone) > 0:
+	case rd.Cut || rd.Asked != "" || rd.Unread != "" || rd.Agent.IsError || len(rd.Unproven) > 0 || len(rd.Undone) > 0:
 		return false
 	case rd.Review != nil:
 		return gates.Passed(rd.Gates) && rd.Review.Approved()

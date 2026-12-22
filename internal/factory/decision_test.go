@@ -105,19 +105,103 @@ func TestAnAgentAsksWithADecision(t *testing.T) {
 	}
 }
 
-func TestAQuestionWithoutAGoodDecisionStaysInWords(t *testing.T) {
-	broken := "Which farewell?\n{\"question\": \"adiós or hasta luego?\", \"options\": [{\"label\": \"adiós\"}"
-	for _, q := range []string{"Should the farewell say adiós or hasta luego? I would pick adiós.", broken,
-		`{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}, {"label": "C"}, {"label": "D"}, {"label": "E"}], "recommended": 1}`} {
-		src := source(t)
+func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
+	q := "Should the farewell say adiós or hasta luego? I would pick adiós."
+	fk := newFake(t)
+	fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))
+	r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Say goodbye"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Decision != nil || r.Question != q || len(r.Rounds) != 1 || r.Rounds[0].Asked != q || r.Rounds[0].Unread != "" {
+		t.Errorf("decision %+v, question %q, rounds %+v", r.Decision, r.Question, r.Rounds)
+	}
+}
+
+// The two decisions kamar gave the user as raw JSON on 2026-12-08, by what was wrong with each: an effect of 228
+// characters and a label of 69.
+func tooLong() (effect, label string) {
+	long := strings.Repeat("It changes how each page asks for its data. ", 6)[:227] + "."
+	name := strings.Repeat("Keep both interfaces ", 4)[:68] + "s"
+	return `{"question": "Which one goes first?", "context": "Both are ready.", "options": [{"label": "The list", "effect": "` + long +
+			`"}, {"label": "The page", "effect": "It waits."}], "recommended": 1}`,
+		`{"question": "Which one stays?", "options": [{"label": "The new one", "effect": "The old one goes."}, {"label": "` + name +
+			`", "effect": "Nothing goes yet."}], "recommended": 2}`
+}
+
+// noJSON fails when what the user reads of a question still has its JSON.
+func noJSON(t *testing.T, name, text string) {
+	t.Helper()
+	if strings.TrimSpace(text) == "" || strings.ContainsAny(text, "{}[]") || strings.Contains(text, `":`) || strings.Contains(text, "```") {
+		t.Errorf("%s: the user reads:\n%s", name, text)
+	}
+}
+
+func TestADecisionOverItsLimitsIsWrittenAgain(t *testing.T) {
+	effect, label := tooLong()
+	for _, reportOnly := range []bool{false, true} {
+		for bad, why := range map[string]string{effect: "the effect of option 1 is longer than 200", label: "the label of option 2 is longer than 60"} {
+			fk := newFake(t)
+			fk.set(t, "implementer", "true")
+			fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+bad))
+			fk.set(t, "says-2", says("QUESTION FOR THE USER\n"+goodDecision))
+			r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Say goodbye", ReportOnly: reportOnly})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Decision == nil || r.Question != r.Decision.Text() || len(r.Rounds) != 2 || r.Rounds[1].Asked != r.Question || r.Rounds[1].Unread != "" {
+				t.Fatalf("%s: decision %+v, question %q, rounds %+v", why, r.Decision, r.Question, r.Rounds)
+			}
+			if rd := r.Rounds[0]; !strings.Contains(rd.Unread, why) || rd.Asked != "" || rd.Agent.Text != "Half of it." {
+				t.Errorf("the round kamar sent back = %+v", rd)
+			}
+			if p := fk.get(t, "prompt-1"); !strings.Contains(p, "a label of at most 60 characters") || !strings.Contains(p, "an effect of at most 200") {
+				t.Errorf("the agent was not told the limits:\n%s", p)
+			}
+			if p := fk.get(t, "prompt-2"); !strings.Contains(p, why) || !strings.Contains(p, "at most 60") || !strings.Contains(fk.get(t, "args-2"), "--resume") {
+				t.Errorf("the agent was sent back with:\n%s", p)
+			}
+		}
+	}
+}
+
+func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.T) {
+	effect, label := tooLong()
+	for _, tc := range []struct {
+		name, q string
+		decides bool
+		want    []string
+	}{
+		{"a long effect", effect, true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
+		{"a long label", label, true, []string{"1. The new one: The old one goes.", "2. Keep both interfaces"}},
+		{"five options", `{"question": "Which?", "options": [{"label": "A"}, {"label": "B"}, {"label": "C"}, {"label": "D"}, {"label": "E"}], "recommended": 1}`,
+			false, []string{"Which?", "1. A (recommended)", "5. E"}},
+		{"cut halfway", "Which farewell?\n{\"question\": \"adiós or \\\"hasta luego\\\"?\", \"options\": [{\"label\": \"adiós\"}, {\"label\": \"hasta lu",
+			false, []string{"Which farewell?", `adiós or "hasta luego"?`, "1. adiós", "2. hasta lu"}},
+		{"a brace short, in a fence", "```json\n{\"question\": \"Which?\", \"options\": [{\"label\": \"A\", \"effect\": \"a\"}, {\"label\": \"B\"}], \"recommended\": 2\n```\nI would wait.",
+			false, []string{"Which?", "1. A: a", "2. B (recommended)"}},
+		{"no words in it", `{"options": []}`, false, []string{"its session has it"}},
+	} {
 		fk := newFake(t)
-		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))
-		r, err := fk.factory(t, false).Run(context.Background(), Task{Source: src, Text: "Say goodbye"})
+		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+tc.q))
+		fk.set(t, "says-2", says("QUESTION FOR THE USER\n"+tc.q))
+		r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Say goodbye"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Decision != nil || r.Question != q || r.Rounds[0].Asked != q {
-			t.Errorf("for %q: decision %+v, question %q", q, r.Decision, r.Question)
+		if len(r.Rounds) != 2 || r.Rounds[1].Unread == "" || r.Rounds[1].Asked != r.Question || (r.Decision != nil) != tc.decides {
+			t.Errorf("%s: decision %+v, rounds %+v", tc.name, r.Decision, r.Rounds)
+		}
+		noJSON(t, tc.name, r.Question)
+		for _, w := range tc.want {
+			if !strings.Contains(r.Question, w) {
+				t.Errorf("%s: %q is not in:\n%s", tc.name, w, r.Question)
+			}
+		}
+		if d := r.Decision; d != nil {
+			if err := d.Valid(); err != nil || len(d.Options) != 2 {
+				t.Errorf("%s: the decision given, %+v, is not good: %v", tc.name, d, err)
+			}
 		}
 	}
 }

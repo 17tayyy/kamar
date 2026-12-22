@@ -702,7 +702,13 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 	if w.OnEvent != nil {
 		onEvent = func(e agent.Event) { w.OnEvent(t.ID, e) }
 	}
+	began := time.Now()
 	r, err := w.Exec.Run(ctx, t, onEvent)
+	for _, rd := range r.Rounds {
+		if rd.Unread != "" && !rd.Started.Before(began) {
+			w.say("%s asked in round %d with a decision kamar could not take: %s", t.ID, rd.Number, rd.Unread)
+		}
+	}
 	switch {
 	case errors.Is(err, ErrStopped):
 		w.say("%s stopped on request", t.ID)
