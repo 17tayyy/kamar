@@ -193,19 +193,21 @@ const (
 	jsonQuote = "\\\\*[\"“”'‘’]"
 	// decisionKeys are the keys of a decision's JSON.
 	decisionKeys = "(question|context|options|label|effect|recommended)"
+	// jsonColon is what follows a key without quotes, and not a name of code such as parent:: or options :=.
+	jsonColon = "\\s*:([^:=]|$)"
 	// jsonKey is a key of an object without its quotes.
-	jsonKey = "[\\p{L}\\p{N}_$-]+\\s*:"
+	jsonKey = "[\\p{L}\\p{N}_$-]+" + jsonColon
 )
 
 var (
 	// decisionKey is a key of a decision's JSON, in quotes or, in an object, without them: a question that has one was
 	// meant as a decision.
-	decisionKey = regexp.MustCompile("(?i)" + jsonQuote + decisionKeys + jsonQuote + "\\s*:|\\{([^{}]*,)?\\s*" + decisionKeys + "\\s*:")
+	decisionKey = regexp.MustCompile("(?i)" + jsonQuote + decisionKeys + jsonQuote + "\\s*:|\\{([^{}]*,)?\\s*" + decisionKeys + jsonColon)
 	// jsonOpens is how JSON may start on a line, in a fence or in quotes or not: a json fence, a brace, or a list of
 	// objects, texts or comments.
 	jsonOpens = regexp.MustCompile("(?im)^\\s*(```json|(```\\w*\\s*|json\\s*\\n\\s*)?[\"“]?(\\{|\\[[\\s\\[]*(" + jsonQuote + "|\\{|/[/*])))")
-	// jsonObject is an object of JSON and not a block of code: its brace has a key or a comment after it.
-	jsonObject = regexp.MustCompile("^\\{(\\s|\\\\[nrt])*(" + jsonQuote + "|" + jsonKey + "|/[/*])")
+	// jsonObject is an object of JSON and not a block of code: its brace has a key after it, with comments before it or not.
+	jsonObject = regexp.MustCompile("(?s)^\\{(\\s|\\\\[nrt]|//[^\\n]*\\n|/\\*.*?\\*/)*(" + jsonQuote + "|" + jsonKey + ")")
 	// placeholder is a brace of words, not of JSON, such as {id} or {{id}}.
 	placeholder = regexp.MustCompile("^\\{\\{?[^{}\\[\\]\"“”'‘’:]+\\}")
 	jsonCloses  = regexp.MustCompile("[}\\]][\\s`\"”]*$")
