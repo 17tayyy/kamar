@@ -126,6 +126,11 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Action == "automerge_off" {
 			method = ""
+			// It no longer goes next either.
+			if err := s.Store.SetFlag(watch.BaseFirst(repo.String(), number), ""); err != nil {
+				fail(w, http.StatusInternalServerError, err)
+				return
+			}
 		}
 		// A mark the user puts is theirs, and one of kamar's the user takes off stays off.
 		mark, _, _ := s.Store.Flag(watch.ByKamar(repo.String(), number))

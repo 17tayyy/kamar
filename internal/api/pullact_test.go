@@ -85,6 +85,9 @@ func TestAskingToMergeAPullRequestThatWaitsForItsTurnPutsItNext(t *testing.T) {
 	if auto, _, _ := k.s.Store.Flag(watch.AutoMerge("acme/web", 4)); auto != "squash" {
 		t.Errorf("#4 is not to merge once it is ready: %q", auto)
 	}
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/act", `{"action":"automerge_off"}`); code != 200 || first(4) != "" {
+		t.Errorf("#4 goes next %q once nobody asks to merge it: %d %s", first(4), code, body)
+	}
 }
 
 func TestUndoingAPullRequestFromTheApp(t *testing.T) {
