@@ -15,6 +15,8 @@ import (
 // says holds under its titles alone, so what two notes say is only ever made one within the same section.
 type section struct {
 	title string
+	// level is that of the title, more for one that is inside more of them.
+	level int
 	// tight says that no blank line goes after the title.
 	tight  bool
 	blocks []block
@@ -91,7 +93,7 @@ func sectionOf(body string) section {
 	levels, code, last := make([]int, len(lines)), false, -1
 	for i, l := range lines {
 		if !code && strings.TrimSpace(l) != "" {
-			if levels[i] = levelOf(lines, i); levels[i] > 6 && last >= 0 && levels[last] >= levels[i] {
+			if levels[i] = levelOf(lines, i, i > 0 && levels[i-1] > 0); levels[i] > 6 && last >= 0 && levels[last] >= levels[i] {
 				levels[i] = levels[last] + 1
 			}
 			last = i
@@ -101,19 +103,20 @@ func sectionOf(body string) section {
 	return under("", lines, levels)
 }
 
-// levelOf is the level of the title a line is, or 0: one all in bold that no prose is before heads what comes up to the next,
+// levelOf is the level of the title a line is, right after another when titled, or 0: one all in bold that no prose is before heads what comes up to the next,
 // and so does one that ends in a colon alone in its paragraph, unless a list or code comes next, all that it heads then.
-func levelOf(lines []string, i int) int {
+func levelOf(lines []string, i int, titled bool) int {
 	if m := titleRE.FindStringSubmatch(lines[i]); m != nil {
 		return len(m[1])
 	}
 	blank := func(i int) bool { return i < 0 || i >= len(lines) || strings.TrimSpace(lines[i]) == "" }
+	starts := titled || blank(i-1)
 	switch {
 	case itemRE.MatchString(lines[i]) || indented(lines[i]):
 		return 0
-	case boldRE.MatchString(lines[i]) && (blank(i-1) || titleRE.MatchString(lines[i-1]) || itemRE.MatchString(lines[i-1]) || indented(lines[i-1])):
+	case boldRE.MatchString(lines[i]) && (starts || itemRE.MatchString(lines[i-1]) || indented(lines[i-1])):
 		return 7
-	case !heads(lines[i]) || !blank(i-1) || !blank(i+1):
+	case !heads(lines[i]) || !starts || !blank(i+1):
 		return 0
 	}
 	next := i + 1
@@ -143,8 +146,9 @@ func under(title string, lines []string, levels []int) section {
 	out := section{title: strings.TrimSpace(title), tight: i > 0 && strings.TrimSpace(lines[0]) != "", blocks: blocks(lines[:i])}
 	for i < len(lines) {
 		end := next(i+1, levels[i])
-		out.subs = append(out.subs, under(lines[i], lines[i+1:end], levels[i+1:end]))
-		i = end
+		sub := under(lines[i], lines[i+1:end], levels[i+1:end])
+		sub.level = levels[i]
+		out.subs, i = append(out.subs, sub), end
 	}
 	return out
 }
@@ -186,7 +190,7 @@ func (s section) sub(in []section, at int) (section, bool) {
 			n--
 		}
 	}
-	return section{title: in[at].title, tight: in[at].tight}, false
+	return section{title: in[at].title, level: in[at].level, tight: in[at].tight}, false
 }
 
 // paragraphs are those of some lines, a piece of code being in one with the blank lines it has.
@@ -343,9 +347,9 @@ func redone(base, now, change []byte) ([]byte, error) {
 }
 
 // redoneSection is redone for a section, and for each of those inside it with that of its title. A section that only
-// change has comes whole after the rest.
+// change has comes whole after the rest of its level.
 func redoneSection(was, now, to section, about string, apart bool) section {
-	out := section{title: now.title, tight: now.tight, blocks: redoneBody(was.blocks, now.blocks, to.blocks, about, apart)}
+	out := section{title: now.title, level: now.level, tight: now.tight, blocks: redoneBody(was.blocks, now.blocks, to.blocks, about, apart)}
 	for i, n := range now.subs {
 		w, had := was.sub(now.subs, i)
 		t, stays := to.sub(now.subs, i)
@@ -360,7 +364,12 @@ func redoneSection(was, now, to section, about string, apart bool) section {
 		if n, there := now.sub(to.subs, i); !there {
 			w, had := was.sub(to.subs, i)
 			if t = redoneSection(w, n, t, about, apart); !had || len(t.blocks)+len(t.subs) > 0 {
-				out.subs = append(out.subs, t)
+				// It goes before the first whose title would take it in.
+				k := slices.IndexFunc(out.subs, func(o section) bool { return o.level < t.level })
+				if k < 0 {
+					k = len(out.subs)
+				}
+				out.subs = slices.Insert(out.subs, k, t)
 			}
 		}
 	}
@@ -736,7 +745,7 @@ func addedTo(base []byte, changed string) string {
 
 // addedIn is a section with only what it adds to what it was.
 func addedIn(was, now section) section {
-	out := section{title: now.title, tight: now.tight}
+	out := section{title: now.title, level: now.level, tight: now.tight}
 	for _, x := range now.blocks {
 		if has(was.blocks, x) {
 			continue
