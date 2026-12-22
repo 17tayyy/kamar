@@ -355,7 +355,7 @@ func newServeCmd() *cobra.Command {
 				}
 				go func() {
 					defer close(watched)
-					watchEvery(ctx, wt, watchTime, w.Pause, k.store, say, wake, here.work, apps.DecideAllAlone)
+					watchEvery(ctx, wt, watchTime, apps.OwnHeld, k.store, say, wake, here.work, apps.DecideAllAlone)
 				}()
 			} else {
 				close(watched)
@@ -388,14 +388,7 @@ func newServeCmd() *cobra.Command {
 			}()
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
 			st.LinearKey = linearKey
-			st.Held = func() string {
-				u, _, err := k.store.Usage()
-				if err != nil {
-					return ""
-				}
-				_, why := w.Pause.Wait(u, time.Now())
-				return why
-			}
+			st.Held = apps.OwnHeld
 			kept := make(chan struct{})
 			go func() {
 				defer close(kept)
