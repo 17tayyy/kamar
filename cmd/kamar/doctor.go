@@ -174,7 +174,7 @@ func (d doctor) claudeAccounts(ctx context.Context, claude string) []checked {
 		return slices.ContainsFunc(paid, func(p account.Paid) bool { return account.SameDir(p.Folder, folder) })
 	}
 	switch {
-	case named == account.MostRoom:
+	case named == account.MostRoom && where == "kamar.yaml":
 		return d.everySubscription(ctx, claude, byUse, len(paid) > 0)
 	case named == "":
 		return d.claudeAccount(ctx, claude, account.Tasks())

@@ -244,21 +244,22 @@ func TestDoctorChecksTheAccountsTheTasksRunWith(t *testing.T) {
 		// want is what the checks of the accounts say, in order: how each went, and the folder it names.
 		want []string
 	}{
-		"nothing configured":                     {over: []string{".claude-kamar"}, want: []string{"ok ~/.claude", "ok ~/.claude"}},
-		"nothing configured, its session over":   {over: []string{".claude"}, want: []string{"ok ~/.claude", "FAIL ~/.claude"}},
-		"kamar.yaml's, its session over":         {kamar: "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
-		"kamar.yaml's, another's session over":   {kamar: "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
-		"kamar.yaml's, signed out":               {kamar: "claude_config: ~/.claude-kamar\n", out: []string{".claude-kamar"}, want: []string{"FAIL ~/.claude-kamar"}},
-		"kamar.yaml's, which is not there":       {kamar: "claude_config: ~/.claude-gone\n", want: []string{"warn ~/.claude-gone", "ok ~/.claude", "ok ~/.claude"}},
-		"kamar.yaml's, paid by use":              {kamar: paid + "claude_config: ~/.claude-api\n", over: []string{".claude"}, want: []string{"ok ~/.claude-api"}},
-		"worker.yaml's, its session over":        {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
-		"worker.yaml's, another's session over":  {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
-		"worker.yaml's, which is not there":      {worker: worker + "claude_config: ~/.claude-gone\n", want: []string{"FAIL ~/.claude-gone"}},
-		"the one Settings name for the computer": {worker: worker, settings: `{"tasks":"~/.claude-kamar"}`, over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
-		"auto, with one session over":            {kamar: "claude_config: auto\n", over: []string{".claude"}, want: []string{"ok ~/.claude", "warn ~/.claude", "ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
-		"auto, with both over":                   {kamar: "claude_config: auto\n", over: []string{".claude", ".claude-kamar"}, want: []string{"ok ~/.claude", "FAIL ~/.claude", "ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
-		"auto, with one signed out":              {kamar: "claude_config: auto\n", out: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
-		"auto, with no subscription":             {kamar: paid + "claude_config: auto\n", out: []string{".claude", ".claude-kamar"}, want: []string{"ok kamar.yaml"}},
+		"nothing configured":                      {over: []string{".claude-kamar"}, want: []string{"ok ~/.claude", "ok ~/.claude"}},
+		"nothing configured, its session over":    {over: []string{".claude"}, want: []string{"ok ~/.claude", "FAIL ~/.claude"}},
+		"kamar.yaml's, its session over":          {kamar: "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"kamar.yaml's, another's session over":    {kamar: "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"kamar.yaml's, signed out":                {kamar: "claude_config: ~/.claude-kamar\n", out: []string{".claude-kamar"}, want: []string{"FAIL ~/.claude-kamar"}},
+		"kamar.yaml's, which is not there":        {kamar: "claude_config: ~/.claude-gone\n", want: []string{"warn ~/.claude-gone", "ok ~/.claude", "ok ~/.claude"}},
+		"kamar.yaml's, paid by use":               {kamar: paid + "claude_config: ~/.claude-api\n", over: []string{".claude"}, want: []string{"ok ~/.claude-api"}},
+		"worker.yaml's, its session over":         {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"worker.yaml's, another's session over":   {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"worker.yaml's, which is not there":       {worker: worker + "claude_config: ~/.claude-gone\n", want: []string{"FAIL ~/.claude-gone"}},
+		"worker.yaml's, auto, which is no folder": {worker: worker + "claude_config: auto\n", want: []string{"FAIL worker.yaml"}},
+		"the one Settings name for the computer":  {worker: worker, settings: `{"tasks":"~/.claude-kamar"}`, over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"auto, with one session over":             {kamar: "claude_config: auto\n", over: []string{".claude"}, want: []string{"ok ~/.claude", "warn ~/.claude", "ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"auto, with both over":                    {kamar: "claude_config: auto\n", over: []string{".claude", ".claude-kamar"}, want: []string{"ok ~/.claude", "FAIL ~/.claude", "ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
+		"auto, with one signed out":               {kamar: "claude_config: auto\n", out: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
+		"auto, with no subscription":              {kamar: paid + "claude_config: auto\n", out: []string{".claude", ".claude-kamar"}, want: []string{"ok kamar.yaml"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newDoctorWorld(t)
