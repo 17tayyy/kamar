@@ -80,6 +80,7 @@ func TestTheListsOfTwoSubjectsAreNotMadeOne(t *testing.T) {
 		{"lists nothing heads", "- tests\n- team", "- team\n- queue", "- tests\n- team\n\nBefore a rollback:\n\n- team\n- queue"},
 		{"lists headed alike", "Steps:\n- tests\n- team", "Steps:\n- team\n- queue", "Steps:\n- tests\n- team\n\nBefore a rollback:\n\nSteps:\n- team\n- queue"},
 		{"lists under the same paragraph", "Do it in order.\n\nSteps:\n- tests\n- team", "Do it in order.\n\nSteps:\n- team\n- queue", "Do it in order.\n\nSteps:\n- tests\n- team\n\nBefore a rollback:\n\nDo it in order.\n\nSteps:\n- team\n- queue"},
+		{"sections titled alike", "## Steps\n\n- tests\n- team", "## Steps\n\n- team\n- queue", "## Steps\n\n- tests\n- team\n\nBefore a rollback:\n\n- team\n- queue"},
 		{"prose", "It fails.", "It fails.\n\nTry again.", "It fails.\n\nTry again."},
 	} {
 		got, err := redone(nil, about("Before a release", c.now), about("Before a rollback", c.change))

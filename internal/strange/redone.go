@@ -308,7 +308,7 @@ func redoneSection(was, now, to section, about string, apart bool) section {
 		w, had := was.sub(now.subs, i)
 		t, stays := to.sub(now.subs, i)
 		if had || stays {
-			n = redoneSection(w, n, t, about, false)
+			n = redoneSection(w, n, t, about, apart)
 		}
 		if !had || stays || len(n.blocks)+len(n.subs) > 0 {
 			out.subs = append(out.subs, n)
@@ -317,7 +317,7 @@ func redoneSection(was, now, to section, about string, apart bool) section {
 	for i, t := range to.subs {
 		if n, there := now.sub(to.subs, i); !there {
 			w, had := was.sub(to.subs, i)
-			if t = redoneSection(w, n, t, about, false); !had || len(t.blocks)+len(t.subs) > 0 {
+			if t = redoneSection(w, n, t, about, apart); !had || len(t.blocks)+len(t.subs) > 0 {
 				out.subs = append(out.subs, t)
 			}
 		}
