@@ -71,7 +71,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
   const where = a.machine || t("alert.server");
   if (a.kind === "setup") {
     return {
-      title: t("alert.setup.title", { name: shortRepo(a.name || "") }),
+      title: t("alert.setup.title", { name: shortRepo(a.name || ""), where }),
       what: tn("alert.setup.what", a.times, { where, since: clockAt(a.since), why: a.why }),
       steps: [t("alert.fix.setup", { where }), t("alert.setup.then", { where })],
       to: a.source ? "/settings/repos/" + encodeURIComponent(a.source) : "/settings/repos",

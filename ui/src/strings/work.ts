@@ -1090,7 +1090,7 @@ export const en = {
     "Its task ran on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
   "alert.fix.computer": "Connect {machine} again in Settings › Computers, under that name.",
   "alert.server": "kamar's server",
-  "alert.setup.title": "The setup of {name} always fails",
+  "alert.setup.title": "The setup of {name} always fails on {where}",
   "alert.setup.what":
     "Getting a worktree ready on {where} failed {n} times in a row since {since}, so kamar stopped trying it there, whatever its base brings, until you see to it. Tasks still run their own setup. The last error: {why}",
   "alert.setup.what.one":
@@ -2234,7 +2234,7 @@ export const es: Record<keyof typeof en, string> = {
     "Su tarea corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",
   "alert.fix.computer": "Vuelve a conectar {machine} en Ajustes › Ordenadores, con ese nombre.",
   "alert.server": "el servidor de kamar",
-  "alert.setup.title": "El setup de {name} falla siempre",
+  "alert.setup.title": "El setup de {name} falla siempre en {where}",
   "alert.setup.what":
     "Preparar un worktree en {where} falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo ahí, traiga lo que traiga su base, hasta que lo mires. Las tareas siguen corriendo su propio setup. El último error: {why}",
   "alert.setup.what.one":

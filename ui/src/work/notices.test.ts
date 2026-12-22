@@ -35,10 +35,11 @@ test("the reviewer of the notes that stopped says what failed and sends to the b
 test("a setup that always fails says on which computer, and sends to its repository", () => {
   const setup = { key: "setup:desk:/src/api", kind: "setup", ref: undefined, name: "acme/api", source: "/src/api", fix: "setup", why: "terraform: not found" } as const;
   const said = alertSays(alert({ ...setup, machine: "desk" }));
-  expect(said.title).toBe("The setup of api always fails");
+  expect(said.title).toBe("The setup of api always fails on desk");
   expect(said.what).toContain("on desk failed 3 times in a row");
   expect(said.what).toContain("terraform: not found");
   expect(said.to).toBe("/settings/repos/%2Fsrc%2Fapi");
+  expect(alertSays(alert(setup)).title).toBe("The setup of api always fails on kamar's server");
   expect(alertSays(alert(setup)).what).toContain("on kamar's server");
   expect(alertSays(alert({ ...setup, times: 1 })).what).toContain("failed again");
 });
