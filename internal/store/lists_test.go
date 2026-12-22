@@ -158,6 +158,10 @@ func TestTheOutlineFollowsTheReport(t *testing.T) {
 		}
 		outline("with the report "+broken, "")
 	}
+	if _, err := s.db.Exec(`UPDATE tasks SET report = ? WHERE id = ?`, aReport, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	outline("whole again", "it stopped")
 	must(t, s.Delete(task.ID))
 	var left int
 	must(t, s.read.QueryRow(`SELECT count(*) FROM task_outlines`).Scan(&left))
