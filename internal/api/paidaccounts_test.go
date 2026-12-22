@@ -535,3 +535,43 @@ func TestKamarMCPLeavesTheKeysToKamarServe(t *testing.T) {
 		t.Errorf("kamar mcp removed the key: %v", err)
 	}
 }
+
+// TestATaskOfTheServerThatFindsTheSubscriptionUnreadWaits is the same on kamar's server, whose queue asks for it as each
+// task ends; a task that ended for something else, or long before, is left as it is.
+func TestATaskOfTheServerThatFindsTheSubscriptionUnreadWaits(t *testing.T) {
+	k := setup(t)
+	end := func(text, why string) string {
+		t.Helper()
+		a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: text})
+		if err := k.s.Store.Start(a.ID); err != nil {
+			t.Fatal(err)
+		}
+		report, _ := json.Marshal(map[string]any{"ID": a.ID, "NeedsHuman": true, "Why": why})
+		if err := k.s.Store.Finish(a.ID, store.NeedsHuman, report, why); err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	state := func(id string) store.State {
+		got, _ := k.s.Store.Get(id)
+		return got.State
+	}
+	old := end("old", agent.ErrSignedOut.Error())
+	if _, err := k.s.Store.DB().Exec(`UPDATE tasks SET finished_at = ? WHERE id = ?`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano), old); err != nil {
+		t.Fatal(err)
+	}
+	first, other := end("first", agent.ErrSignedOut.Error()), end("other", "the gates still fail")
+	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread.Unread = true
+	if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", Known: []account.Known{unread}}}); err != nil {
+		t.Fatal(err)
+	}
+	late := end("late", agent.ErrSignedOut.Error())
+	k.s.RequeueUnread("")
+	if state(first) != store.Queued || state(late) != store.Queued {
+		t.Errorf("the tasks that found out are %s and %s", state(first), state(late))
+	}
+	if state(other) != store.NeedsHuman || state(old) != store.NeedsHuman {
+		t.Errorf("one that ended for its gates is %s, and one of an hour ago %s", state(other), state(old))
+	}
+}
