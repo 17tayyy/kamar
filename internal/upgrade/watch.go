@@ -81,6 +81,8 @@ func (u *Updater) Watch(args []string, told <-chan os.Signal) (code int, next bo
 				code = 1
 			}
 			switch {
+			case code == RunNext && stopped:
+				return 0, false
 			case code == RunNext:
 				return 0, true
 			case !u.unproven() || u.replaced(tried):
