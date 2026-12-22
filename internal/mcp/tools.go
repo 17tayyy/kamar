@@ -114,7 +114,7 @@ var tools = []tool{
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
 			"that ended in the last day and how, the tasks that no longer agree with their issue, for the user to settle " +
 			"(drifted_from_issue: one still to finish whose issue is closed, or an open issue whose task merged its pull " +
-			"request; kamar changes neither on its own), the pull requests waiting for a merge, the latest release of each " +
+			"request, found in the 30 days after the merge and kept until it is settled; kamar changes neither on its own), the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
 			"repository was last read from GitHub. A task that runs says in overlaps the other tasks at work and the open pull " +

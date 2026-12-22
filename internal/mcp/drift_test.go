@@ -151,7 +151,26 @@ func TestStatusShowsTheTasksThatNoLongerAgreeWithTheirIssue(t *testing.T) {
 	if got := drifted(); len(got) != 4 || got[closed].ID != "" {
 		t.Errorf("after cancelling the one of the closed issue = %+v", got)
 	}
-	f.down, f.issues["ENG-3"], f.issues["acme/api#2"] = false, "completed", "closed"
+	// One found stays until it is settled, however long ago it merged, but none that old is looked for.
+	old := time.Now().AddDate(0, 0, -40)
+	late := add("ENG-7", store.Done, true)
+	for n, id := range map[int]string{21: open, number: late} {
+		url := fmt.Sprintf("https://github.com/acme/api/pull/%d", n)
+		if err := st.SavePull(store.Pull{Repo: "acme/api", TaskID: id, Pull: github.Pull{Number: n, State: "closed", URL: url, Merged: &old}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.down, f.issues["ENG-7"] = false, "started"
+	for range 2 {
+		if err := d.Check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := drifted(); len(got) != 4 || got[open].What != intake.IssueOpen || got[late].ID != "" {
+		t.Errorf("40 days after the merges = %+v", got)
+	}
+
+	f.issues["ENG-3"], f.issues["acme/api#2"] = "completed", "closed"
 	if err := d.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}

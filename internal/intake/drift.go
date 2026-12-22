@@ -44,7 +44,8 @@ type Drifts struct {
 	GitHub func(ctx context.Context, source string) (github.Repo, github.Client, error)
 }
 
-// mergedFor is how long after its pull request merged a task is still compared with its issue.
+// mergedFor is how long after its pull request merged a task is still compared with its issue, unless its issue was
+// already found open: that one is until it is settled.
 const mergedFor = 30 * 24 * time.Hour
 
 const driftFlag = "issue_drift"
@@ -58,7 +59,7 @@ func (d *Drifts) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tasks, err := candidates(d.Store, time.Now())
+	tasks, err := candidates(d.Store, last, time.Now())
 	if err != nil {
 		return err
 	}
@@ -141,8 +142,9 @@ type candidate struct {
 	what string
 }
 
-// candidates are the tasks that may disagree with their issue, those whose pull request merged only for mergedFor.
-func candidates(s *store.Store, now time.Time) ([]candidate, error) {
+// candidates are the tasks that may disagree with their issue, those whose pull request merged only for mergedFor or
+// while last, what the check before found, has them.
+func candidates(s *store.Store, last []Drift, now time.Time) ([]candidate, error) {
 	tasks, err := s.TasksWithIssue()
 	if err != nil {
 		return nil, err
@@ -163,7 +165,10 @@ func candidates(s *store.Store, now time.Time) ([]candidate, error) {
 		if !ok && t.PRURL != "" {
 			merged, ok = byURL[t.PRURL]
 		}
-		if !mayDrift(t, latest, ok) || ok && now.Sub(merged) >= mergedFor {
+		if !mayDrift(t, latest, ok) {
+			continue
+		}
+		if ok && now.Sub(merged) >= mergedFor && !slices.ContainsFunc(last, func(o Drift) bool { return o.Task == t.ID && o.What == IssueOpen }) {
 			continue
 		}
 		c := candidate{t, IssueClosed}
