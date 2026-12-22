@@ -70,7 +70,7 @@ func (s *Server) learnedBy() map[string]*learnedBy {
 			}
 			if !asked {
 				asked = true
-				if t, err := s.Store.Get(task); err == nil {
+				if t, err := s.Store.Glance(task); err == nil {
 					issue = t.Issue
 				}
 			}

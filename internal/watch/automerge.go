@@ -111,7 +111,7 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 			checked = &c
 		}
 	}
-	t, err := s.Get(p.TaskID)
+	t, err := s.Glance(p.TaskID)
 	if err != nil {
 		t = store.Task{}
 	}
@@ -143,15 +143,15 @@ func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, base s
 	var out []Missing
 	miss := func(code, detail string) { out = append(out, Missing{Code: code, Detail: detail}) }
 	var rep factory.Report
-	if len(t.Report) > 0 {
-		_ = json.Unmarshal(t.Report, &rep)
+	if report := t.Outlined(); len(report) > 0 {
+		_ = json.Unmarshal(report, &rep)
 	}
 	last := rep.Last()
 
 	if t.ID == "" || t.State != store.Done {
 		miss(MissTask, string(t.State))
 	}
-	if v := last.Review; v == nil || !v.Approved() || len(v.Findings) > 0 || len(last.Left) > 0 {
+	if v := last.Review; v == nil || !v.Approved() || len(v.Open()) > 0 || len(last.Left) > 0 {
 		miss(MissReview, "")
 	}
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {

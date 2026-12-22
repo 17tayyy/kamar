@@ -52,6 +52,25 @@ func setup(t *testing.T) (*Strange, string) {
 	return s, runs
 }
 
+func TestATaskStartedFromAProposalSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	s, _ := setup(t)
+	p, _ := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{
+		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Fix internal/pager.go"},
+		{Kind: store.ItemTask, Repo: "acme/api", Source: "/code/api", Task: "Split internal/pager.go"},
+	}})
+	got, err := s.Decide(context.Background(), p.ID, []int{1, 2}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := got.Items[0], got.Items[1]
+	if first.Outcome != "queued as task "+first.TaskID {
+		t.Errorf("the first = %q", first.Outcome)
+	}
+	if want := "queued as task " + second.TaskID + "; other work touches the files it names: task " + first.TaskID + " (queued) Fix internal/pager.go: internal/pager.go"; second.Outcome != want {
+		t.Errorf("the second = %q, want %q", second.Outcome, want)
+	}
+}
+
 func TestDecidingAProposal(t *testing.T) {
 	s, _ := setup(t)
 	running, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "Old run"})

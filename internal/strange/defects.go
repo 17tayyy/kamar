@@ -164,9 +164,10 @@ func (s *Strange) issueWaiting(t store.Task, d defect, noted bool) string {
 }
 
 // leavesFor says whether an issue that waits leaves for n, that of the same defect a task proposes with what it learned:
-// one with no note, when n has it, and one of the task's own report.
+// one with no note, when n has it, and one of the task's own report. One that goes to GitHub stays: a note is kept only
+// until an issue of Linear closes.
 func (s *Strange) leavesFor(n store.Item, t store.Task, it store.Item) bool {
-	return n.Kind == store.ItemIssue && it.Kind == store.ItemIssue && it.Source == t.Source && it.Note == "" &&
+	return n.Kind == store.ItemIssue && it.Kind == store.ItemIssue && it.Source == t.Source && it.Note == "" && it.Repo == "" &&
 		(n.Note != "" || it.Reported && it.Target == t.ID) && s.defectIn(n).same(s.defectIn(it))
 }
 

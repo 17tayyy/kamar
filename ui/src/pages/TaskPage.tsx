@@ -48,7 +48,7 @@ import { TaskChanges } from "~/components/work/Changes";
 import { Chip, type Tone } from "~/components/work/Chip";
 import { DoneWhen } from "~/components/work/DoneWhen";
 import { Evidence } from "~/components/work/Evidence";
-import { Findings } from "~/components/work/Findings";
+import { Findings, stillOpen, verdictText } from "~/components/work/Findings";
 import { GoOn, Reply } from "~/components/work/GoOn";
 import { LearnedNotes, withItsIssue } from "~/components/work/Learned";
 import { anyMachine, MachinePicker, PlaceIcon, placeName, useHome } from "~/components/work/MachinePicker";
@@ -76,6 +76,7 @@ import { link, navigate, query, useAddress } from "~/router";
 import { tabOf, taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { pullIn } from "~/work/pull";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const TaskSession = lazy(() => import("~/components/work/TaskSession"));
@@ -87,16 +88,17 @@ function counts(changes?: string): [number, number] | undefined {
   return [add ? +add[1] : 0, del ? +del[1] : 0];
 }
 
-// Pull is where a task's pull request is: its repository and number, and its page in kamar.
+// Pull is where a task's pull request is: its repository, with its address, its number, and its page in kamar.
 interface Pull {
   repo: string;
+  home: string;
   number: string;
   path: string;
 }
 
 function pullOf(url?: string): Pull | undefined {
-  const m = url ? /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(url) : null;
-  return m ? { repo: m[1] + "/" + m[2], number: m[3], path: `/pulls/${m[1]}/${m[2]}/${m[3]}` } : undefined;
+  const p = pullIn(url);
+  return p && { ...p, path: `/pulls/${p.repo}/${p.number}` };
 }
 
 const ended = (task: TaskView) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(task.state);
@@ -227,7 +229,7 @@ export function TaskPage({ id }: { id: string }) {
             <div className="w-full max-w-280 mx-auto my-0 px-10 pt-7 pb-0 max-md:px-4 max-md:pt-4.5 flex-none">{top}</div>
           </div>
           {tab === "changes" ? (
-            <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />
+            <TaskChanges id={task.id} home={pull?.home} state={task.state} canGoOn={task.can_go_on} />
           ) : (
             <div className="flex flex-1 min-h-0 mt-0 max-md:h-full">
               <Suspense fallback={null}>
@@ -335,8 +337,9 @@ function Fill({ children }: { children: ReactNode }) {
   );
 }
 
-// Open are the findings of the last round's reviewer that the user can still send back to the agent: to fix, or as not
-// real.
+// Open are the findings of the review that stands, the last round's or, when that round changed nothing, the one's before
+// it, that the user can still send back to the agent: to fix, or as not real. Those a second reading did not confirm are
+// not open: nobody has to fix them, and the reviewer's tab shows them with why.
 interface Open {
   round: Round;
   findings: Finding[];
@@ -344,9 +347,10 @@ interface Open {
 
 function openFindings(task: TaskView): Open | undefined {
   const rounds = task.rounds || [];
-  const r = rounds[rounds.length - 1];
-  if (!r?.review?.findings?.length || !(task.can_go_on || task.state === "running")) return undefined;
-  return { round: r, findings: r.review.findings };
+  const r = task.judged_round ? rounds.find((x) => x.number === task.judged_round) : rounds[rounds.length - 1];
+  const findings = stillOpen(r?.review?.findings);
+  if (!r || !findings.length || !(task.can_go_on || task.state === "running")) return undefined;
+  return { round: r, findings };
 }
 
 // Meta is the line under a task's title: its repository, its branch, the computer that runs it, its pull request, and
@@ -418,6 +422,10 @@ function Facts({ task, proved, open, pull, activity, activityError }: { task: Ta
           : { key: "ci", text: t("task.fact.ci", { n: ok, of: states.length }), tone: "text-success-foreground" },
     );
   } else if (pull && (activityError || activity?.checks_forbidden)) out.push({ key: "ci", text: t("task.fact.ciUnread") });
+  for (const where of new Set((task.secret_leaks || []).map((l) => t("task.fact.leak", { name: l.name, host: l.host }))))
+    out.push({ key: where, text: where, tone: "text-destructive-foreground" });
+  if (task.secrets_read?.length) out.push({ key: "secrets", text: t("task.fact.secretsRead", { names: task.secrets_read.join(", ") }) });
+  if (task.secrets_hosted?.length) out.push({ key: "hosted", text: t("task.fact.secretsHosted", { names: task.secrets_hosted.join(", ") }) });
   if (!out.length) return null;
   return (
     <div className="flex flex-wrap gap-y-1 gap-x-4 mr-0 ml-6 mt-2 mb-0 text-muted-foreground text-xs tabular-nums">
@@ -606,7 +614,7 @@ function Summary({
           <div>
             <div className="flex items-baseline gap-2 text-muted-foreground text-xs font-medium">{tn("task.fact.findingsN", open.findings.length)}</div>
             <div className="mt-2">
-              <Findings findings={open.findings} task={task.id} round={open.round.number} actionable running={task.state === "running"} />
+              <Findings findings={open.round.review!.findings!} task={task.id} round={open.round.number} actionable running={task.state === "running"} onlyOpen />
             </div>
           </div>
         )}
@@ -693,13 +701,6 @@ function Written({ task }: { task: TaskView }) {
       )}
     </section>
   );
-}
-
-// verdictText is what the reviewer made of the task's change, or of its report when it ends with one.
-function verdictText(task: TaskView, approved: boolean, minors: number): string {
-  if (!approved) return t("activity.changesAsked");
-  if (task.report_only) return minors ? tn("review.reportMinors", minors) : t("review.reportClean");
-  return minors ? tn("review.minors", minors) : t("review.clean");
 }
 
 // Resume is how to go on with the task's session in Claude Code, and where.
@@ -868,7 +869,6 @@ const riskTone: Record<string, string> = { high: "text-destructive-foreground", 
 function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; risks?: Risk[]; first: boolean }) {
   const r = round.review!;
   const rounds = task.rounds || [];
-  const minors = r.findings?.length || 0;
   const sorted = [...(risks || [])].sort((a, b) => (level[a.level] ?? 3) - (level[b.level] ?? 3)).slice(0, 3);
   return (
     <section className={cn("mt-5" + (first ? "" : " mt-5 pt-5 border-t"))}>
@@ -876,7 +876,7 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
         <Tile icon={ShieldCheck} tone={r.approved ? "green" : "orange"} size={26} />
         <div className="flex-1 min-w-0">
           <div className="pt-[3px] text-muted-foreground [&_b]:text-foreground [&_b]:font-medium">
-            <b>{t("review.reviewer")}</b> {verdictText(task, r.approved, minors)}
+            <b>{t("review.reviewer")}</b> {verdictText(r, task.report_only)}
             {rounds.length > 1 && <span className="text-muted-foreground"> · {t("review.round", { n: round.number })}</span>}
             {r.at && <span className="text-muted-foreground tabular-nums"> · {at(r.at)}</span>}
           </div>
@@ -892,7 +892,7 @@ function Verdict({ task, round, risks, first }: { task: TaskView; round: Round; 
                 findings={r.findings}
                 task={task.id}
                 round={round.number}
-                actionable={round.number === rounds[rounds.length - 1].number && (!!task.can_go_on || task.state === "running")}
+                actionable={round.number === (task.judged_round || rounds[rounds.length - 1].number) && (!!task.can_go_on || task.state === "running")}
                 running={task.state === "running"}
               />
             </div>

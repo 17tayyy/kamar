@@ -155,7 +155,7 @@ func AgentsOf(ins []Input, week string, loc *time.Location) []Agent {
 				a.Counts["reviewed"]++
 				verdict, said := reviewVerdict(v)
 				a.Counts[verdict]++
-				out(AgentReviewer, verdict, rd.Number, len(v.Findings), said)
+				out(AgentReviewer, verdict, rd.Number, len(v.Open()), said)
 			}
 		}
 
@@ -251,7 +251,7 @@ func reviewVerdict(v *factory.Review) (verdict, said string) {
 		return "no_verdict", said
 	case !v.Approved():
 		return "sent_back", v.Summary
-	case len(v.Findings) > 0:
+	case len(v.Open()) > 0:
 		return "minors", v.Summary
 	}
 	return "approved", v.Summary

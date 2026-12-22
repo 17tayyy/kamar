@@ -11,10 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
-	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/github"
@@ -56,17 +54,15 @@ func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
 	if s.Config != nil {
 		use := s.Config.Get().NoteUse
 		b.Use = &use
-		cache := check.OpenCache(s.statePath(changedState))
-		defer cache.Save()
 		dirs := map[string]string{}
 		for _, ds := range s.brainRepos(ctx) {
 			for _, d := range ds {
 				dirs[filepath.Base(d)] = d
 			}
 		}
-		b.Doubts = func(n *note.Note, written time.Time) string {
-			return check.Mark(cache.Changes(n.Sources, dirs, "origin/HEAD", check.Since(n, written)))
-		}
+		mark, done := s.marks.at(ctx, dirs, s.statePath(changedState))
+		defer done()
+		b.Doubts = mark
 	}
 	w := b.ForTask(s.shelvesOf(ctx, t.Source), name, t.Text)
 	w.Repo = name
@@ -273,7 +269,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			if waiting = s.issueWaiting(t, found, it.Note != ""); waiting != "" {
 				return false
 			}
-			issue := s.issueWith(ctx, t, *fix, it)
+			issue := s.issueWith(t, *fix, it)
 			issue.Files = found.Files
 			issues, issueKeys = append(issues, issue), append(issueKeys, issueKey(shelf, stem)+fix.Title)
 			return true
@@ -476,7 +472,7 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issue
 		s.dropKept(t.ID)
 		return ""
 	}
-	made := s.proposeFor(t, slices.Concat(issues, notes))
+	made := s.proposeFor(ctx, t, slices.Concat(issues, notes))
 	if made != "" && len(notes) > 0 && !linked {
 		s.linkShelf(ctx, t.Source, project)
 	}
@@ -488,7 +484,7 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issue
 // did not see. The notes go last, so that no other item changes its number when the reviewer of the notes settles them.
 // An issue of what the task learned takes the place, and the words, of the one that waits for the same defect with no note,
 // on the task's proposal or on that of another task.
-func (s *Strange) proposeFor(t store.Task, items []store.Item) string {
+func (s *Strange) proposeFor(ctx context.Context, t store.Task, items []store.Item) string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
 		log.Printf("proposing what task %s leaves: %v", t.ID, err)
@@ -511,10 +507,10 @@ func (s *Strange) proposeFor(t store.Task, items []store.Item) string {
 			}
 		}
 	}
-	made := s.replaceOn(t, all, leaves)
+	made := s.replaceOn(ctx, t, all, leaves)
 	for _, p := range others {
 		if made != "" {
-			s.leaveFor(p, leaves, made)
+			s.leaveFor(ctx, p, leaves, made)
 		}
 	}
 	return made
@@ -522,10 +518,10 @@ func (s *Strange) proposeFor(t store.Task, items []store.Item) string {
 
 // leaveFor takes the issues that leaves says out of a proposal that waits, as another, made, has them now: what is left
 // goes on a new one, for the user to approve nothing by the number of another item.
-func (s *Strange) leaveFor(p store.Proposal, leaves func(store.Item) bool, made string) {
+func (s *Strange) leaveFor(ctx context.Context, p store.Proposal, leaves func(store.Item) bool, made string) {
 	t, err := s.Store.Get(p.Task)
 	if err == nil && slices.ContainsFunc(p.Items, func(it store.Item) bool { return !leaves(it) }) {
-		s.replaceOn(t, nil, leaves)
+		s.replaceOn(ctx, t, nil, leaves)
 		return
 	}
 	if _, err := s.Store.Prune(func(o store.Proposal, i int) (string, bool) { return made, o.ID == p.ID && leaves(o.Items[i]) }); err != nil {
@@ -534,7 +530,7 @@ func (s *Strange) leaveFor(p store.Proposal, leaves func(store.Item) bool, made 
 }
 
 // replaceOn is proposeFor, with items in the place of those that wait and gone says leave.
-func (s *Strange) replaceOn(t store.Task, items []store.Item, gone func(store.Item) bool) string {
+func (s *Strange) replaceOn(ctx context.Context, t store.Task, items []store.Item, gone func(store.Item) bool) string {
 	var err error
 	for range 3 {
 		var pending []store.Proposal
@@ -560,7 +556,7 @@ func (s *Strange) replaceOn(t store.Task, items []store.Item, gone func(store.It
 		}
 		slices.SortStableFunc(all, func(a, b store.Item) int { return notesLast(a) - notesLast(b) })
 		var made store.Proposal
-		if made, err = s.Store.ReplacePending(store.Proposal{Task: t.ID, Why: s.whyOf(t, all), Items: all}, ids(pending)); err == nil {
+		if made, err = s.Store.ReplacePending(store.Proposal{Task: t.ID, Why: s.whyOf(ctx, t, all), Items: all}, ids(pending)); err == nil {
 			s.waitOn(t.ID, ids(pending), made.ID)
 			s.supersede(made)
 			s.reviewSoon()
@@ -583,12 +579,21 @@ func notesLast(it store.Item) int {
 
 // whyOf is the reason of a task's one proposal: what the items on it are, but the notes that wait with others for the
 // reviewer of the notes, which are not the user's to decide.
-func (s *Strange) whyOf(t store.Task, items []store.Item) string {
+func (s *Strange) whyOf(ctx context.Context, t store.Task, items []store.Item) string {
 	var issues, with, reported, checks, notes bool
+	var places []string
+	onGitHub := ""
 	for _, it := range items {
 		switch {
 		case it.Reported:
 			reported = true
+			place := "Linear"
+			if it.Repo != "" {
+				onGitHub, place = it.Repo, "GitHub ("+it.Repo+")"
+			}
+			if !slices.Contains(places, place) {
+				places = append(places, place)
+			}
 		case it.Kind == store.ItemIssue:
 			issues, with = true, with || it.Note != ""
 		case it.Kind == store.ItemTask:
@@ -600,18 +605,27 @@ func (s *Strange) whyOf(t store.Task, items []store.Item) string {
 	learned, brain := "What task %s (%s) learned", ", to keep in your brain."
 	issue, closes := "an issue for each defect of the code it ran into", ", with the note that works around it until it is closed"
 	check, note := "checks so that what happened to it does not happen again", "notes to keep in your brain"
-	report, only := "the issues of Linear its report proposes", "Issues of Linear the report of task %s (%s) proposes."
+	from, open := strings.Join(places, " and "), ""
+	report, only := "the issues of "+from+" its report proposes", "Issues of "+from+" the report of task %s (%s) proposes."
+	public := onGitHub != "" && s.readByAnyone(ctx, s.repoAt(t.Source), t.Source)
+	if public {
+		open = " " + onGitHub + " is public: anyone will be able to read those created there."
+	}
 	if s.speaksSpanish() {
 		learned, brain = "Lo que aprendió el trabajo %s (%s)", ", para guardarlo en tu cerebro."
 		issue, closes = "una issue para cada defecto del código con el que se topó", ", con la nota que lo esquiva hasta que se cierre"
 		check, note = "checks para que no se repita lo que le pasó", "notas para guardar en tu cerebro"
-		report, only = "las issues de Linear que propone su informe", "Issues de Linear que propone el informe del trabajo %s (%s)."
+		from = strings.Join(places, " y ")
+		report, only = "las issues de "+from+" que propone su informe", "Issues de "+from+" que propone el informe del trabajo %s (%s)."
+		if public {
+			open = " " + onGitHub + " es público: cualquiera podrá leer las que se creen ahí."
+		}
 	}
 	text := clip(firstLine(t.Text), 80)
 	learned = fmt.Sprintf(learned, t.ID, text)
 	switch {
 	case reported && !issues && !checks && !notes:
-		return fmt.Sprintf(only, t.ID, text)
+		return fmt.Sprintf(only, t.ID, text) + open
 	case !reported && !issues && !checks:
 		return learned + brain
 	}
@@ -631,7 +645,7 @@ func (s *Strange) whyOf(t store.Task, items []store.Item) string {
 	if notes {
 		says = append(says, note)
 	}
-	return learned + ": " + strings.Join(says, "; ") + "."
+	return learned + ": " + strings.Join(says, "; ") + "." + open
 }
 
 // waitOn has the notes a task learned that wait on one of the proposals before wait on now, which took their place.
@@ -879,7 +893,7 @@ func (s *Strange) JoinPending() (int, error) {
 		if m == nil {
 			continue
 		}
-		if t, err := s.Store.Get(m[1]); err == nil && t.ID == m[1] {
+		if t, err := s.Store.Glance(m[1]); err == nil && t.ID == m[1] {
 			if err := s.Store.SetProposalTask(p.ID, t.ID); err != nil {
 				return 0, err
 			}

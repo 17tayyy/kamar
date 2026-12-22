@@ -30,17 +30,18 @@ Preconditions:
 - **Queue it from a session on the computer.** `$V mcp --worker add-on-worker add_task '{"repo":"demo","task":"Write double.txt [ask]\n\nThe double asks first, then writes.","machine":"verify-worker","start":true}'`
   returns the new id, `T`, `"state":"queued"`; it went through the worker's `kamar mcp` to the server.
 - **It runs there and asks.** Within seconds `$RUN/logs/worker.log` says `T started` and `T ended`, and
-  `$V cli t-asks -- kamar task $T` on the server says `waiting`. In the web:
-  `$V browse worker-task goto=/tasks/$T "expect=.tk-where::verify-worker" "expect=.tk-band::Should double.txt say yes or no?" shot=asks "goto=/tasks/$T?tab=rounds" "expect=.feed::gave it to an agent on verify-worker"`.
-  The activity (`.feed`) is in the Rounds tab; the band with the box to answer is on every tab.
-- **Answer and go on.** Continue that journey with `"fill=.go-on textarea::Yes, write it." "click=.go-on button.primary" "expect=.feed::You told the agent::90" "click=text=You told the agent" "expect=.feed::Yes, write it." "expect=.tk-band::Open its draft pull request::30" "expect=.feed::finished round 2" "expect=.feed::approved the change" shot=done`.
+  `$V cli t-asks -- kamar task $T` on the server says `waiting`. In the app, with
+  `NEXT='section[aria-label="Next"]'` and `PANEL='[role=tabpanel]'`:
+  `$V browse worker-task goto=/tasks/$T "expect=main::verify-worker" "expect=$NEXT::Should double.txt say yes or no?" sleep=400 shot=asks "goto=/tasks/$T?tab=rounds" "expect=$PANEL::gave it to an agent on verify-worker"`.
+  The activity is in the Rounds tab; the band with the box to answer is only in Summary.
+- **Answer and go on.** Continue that journey with `"click=role=tab[name=/^Summary/]" "fill=$NEXT textarea::Yes, write it." "click=$NEXT >> role=button[name=\"Answer\"]" "wait=text=Answer sent" "expect=$NEXT::Open its draft pull request::90" sleep=400 shot=done "click=role=tab[name=/^Rounds/]" "expect=$PANEL::You told the agent" "click=$PANEL >> text=You told the agent" "expect=$PANEL::Yes, write it." "expect=$PANEL::finished round 2" "expect=$PANEL::approved the change" sleep=400 shot=rounds`.
   The worker log says `T started` again; round 2 is in the same worktree, `$RUN/worker/data/worktrees/$T`, whose
   `git log` has the double's commit.
 - **The server's record.** `$V cli t-done -- kamar task $T` shows two rounds, `ok   test`, `review: approved`, and the
   worktree on the worker's data folder.
-- **Publish.** `$V mcp --worker publish-worker publish_task "{\"id\":\"$T\"}"` and `$V cli publish-server -- kamar publish $T` both
-  stop at `github: connect GitHub in kamar's settings`: the GitHub boundary, with no double behind it yet. Report the
-  publish as not verified.
+- **Publish.** With `$V launch --github`, `$V mcp --worker publish-worker publish_task "{\"id\":\"$T\"}"` has the worker push the branch and
+  open the pull request, which `$V github pulls` lists. Without it, `$V mcp --worker publish-worker publish_task "{\"id\":\"$T\"}"` and `$V cli publish-server -- kamar publish $T` both
+  stop at `github: connect GitHub in kamar's settings`: report the publish as not verified there.
 - **Drain.** `$V cli --worker drain -- kamar worker drain` says the worker stops once its tasks end; the worker's
   process ends and doctor's worker line fails. Run it last.
 

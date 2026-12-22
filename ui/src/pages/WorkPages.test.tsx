@@ -157,6 +157,84 @@ test("a task's page shows its texts whole, and the round under way as under way"
   history.replaceState(null, "", "/");
 });
 
+test("the findings of the review that stands take marks when the round after it changed nothing", async () => {
+  const review = (problem: string) => ({ approved: false, findings: [{ severity: "major", file: "a.go", line: 3, problem }] });
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? {
+          ...task("t1", "needs_human", { ended: "2026-01-01T11:00:00Z", can_go_on: true, judged_round: 2 }),
+          asked: "Task t1",
+          rounds: [
+            { number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: review("It loses a line.") },
+            { number: 2, turns: 9, ended: "2026-01-01T10:04:00Z", review: review("It reads twice.") },
+            { number: 3, turns: 2, ended: "2026-01-01T10:06:00Z" },
+          ],
+        }
+      : work(path);
+  history.replaceState(null, "", "/tasks/t1?tab=reviewer");
+  await show(<pages.TaskPage id="t1" />);
+  const marks = [...document.querySelectorAll("button")].filter((b) => b.textContent!.trim() === "Not real");
+  expect(marks).toHaveLength(1);
+  expect(marks[0].closest("section")!.textContent).toContain("It reads twice.");
+  history.replaceState(null, "", "/");
+});
+
+test("a finding a second reading did not confirm is not open, and the reviewer's tab still shows it with why", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  let findings: object[] = [dropped];
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? {
+          ...task("t1", "done", { ended: "2026-01-01T11:00:00Z", can_go_on: true }),
+          asked: "Task t1",
+          rounds: [{ number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }],
+        }
+      : work(path);
+  const text = () => document.body.textContent!;
+  const mark = (name: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent!.trim() === name);
+  history.replaceState(null, "", "/tasks/t1?tab=reviewer");
+  await show(<pages.TaskPage id="t1" />);
+  expect(text()).not.toContain("1 open");
+  expect(text()).toContain("approved the change with no open findings · 1 not confirmed");
+  expect(text()).toContain("A nil map.");
+  expect(text()).toContain("did not confirm it: a.go:3 checks it");
+  await act(async () => mark("Fix")[0].click());
+
+  // Beside another that is open, the summary shows only that one, with its own mark.
+  findings = [dropped, minor];
+  history.replaceState(null, "", "/tasks/t1");
+  await show(null);
+  await again();
+  await show(<pages.TaskPage id="t1" />);
+  expect(text()).toContain("1 open");
+  expect(text()).toContain("1 finding unresolved");
+  expect(text()).not.toContain("A nil map.");
+  expect(mark("Fix").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false"]);
+  expect(text()).not.toContain("to the agent");
+  history.replaceState(null, "", "/");
+});
+
+test("the session counts apart the findings a second reading did not confirm, and lists them all", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  const reviews = [[dropped], [dropped, minor], [minor]];
+  answers = (path) => {
+    if (path.startsWith("/tasks/t1/log")) return { steps: reviews.map((_, i) => ({ name: `review-${i + 1}`, from: 0, size: 1, events: [] })) };
+    if (path !== "/tasks/t1") return work(path);
+    const rounds = reviews.map((findings, i) => ({ number: i + 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }));
+    return { ...task("t1", "done", { ended: "2026-01-01T11:00:00Z" }), asked: "Task t1", rounds };
+  };
+  history.replaceState(null, "", "/tasks/t1?tab=session");
+  await show(<pages.TaskPage id="t1" />);
+  await vi.waitFor(() => expect(document.querySelectorAll("ul[aria-label]")).toHaveLength(3));
+  const lists = [...document.querySelectorAll("ul[aria-label]")];
+  expect(lists.map((l) => l.getAttribute("aria-label"))).toEqual(["1 not confirmed", "1 finding unresolved · 1 not confirmed", "1 finding unresolved"]);
+  expect(lists.map((l) => l.children.length)).toEqual([1, 2, 1]);
+  expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
+  history.replaceState(null, "", "/");
+});
+
 test("a tab of a task's page opens as it is pressed, with nothing new from kamar", async () => {
   answers = (path) =>
     path === "/tasks/t1"
@@ -397,6 +475,20 @@ test("a notice kamar did not mark comes back alone, without those marked after i
   history.replaceState(null, "", "/");
 });
 
+test("a done task kamar could not publish is told by the code of its reason, with what failed", async () => {
+  const done = (id: string, more: object) => task(id, "done", { ended: new Date().toISOString(), wants_pr: true, ...more });
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    const ended = [done("p1", { why: "publishing: github is down", why_code: "publishing" }), done("p2", { why: "publishing: github is down" })];
+    return path.startsWith("/happened") ? { tasks_ended: ended, releases: [] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect(document.querySelector('[data-ib="notice:unpublished:p1"]')?.textContent).toContain("github is down");
+  expect(document.querySelector('[data-ib="notice:unpublished:p2"]')).toBeNull();
+  history.replaceState(null, "", "/");
+});
+
 test("the notice of a guard that made no task opens the guard, in this app", async () => {
   const told = { seq: 4, guard: "g1", name: "Red main", kind: "ci", repo: "acme/api", outcome: "flaky", subject: "test", at: new Date().toISOString() };
   answers = (path) => {
@@ -421,6 +513,24 @@ test("the alert of a guard without its secret opens the secrets of its repositor
   await show(<pages.NowPage />);
   expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toContain("Try again");
   expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/settings/secrets?repo=%2Fsrc%2Fshop");
+  history.replaceState(null, "", "/");
+});
+
+test("the alert of a GitHub token says what to do, not the file and the date kamar keeps of it", async () => {
+  const at = new Date().toISOString();
+  const ref = "2030-01-02T00:00:00Z";
+  const alert = { key: "github_token:github-user.json", kind: "github_token", ref, fix: "renew", why: "github-user.json: " + ref, times: 1, since: at, at };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), alerts: [alert] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  const says = document.body.textContent!;
+  expect(says).toContain("kamar's GitHub token expires on");
+  expect(says).toContain("Renew it in Settings › GitHub.");
+  expect(says).not.toContain("github-user.json");
+  expect(says).not.toContain(ref);
   history.replaceState(null, "", "/");
 });
 

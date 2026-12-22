@@ -86,7 +86,7 @@ func TestAQuestionOfClaudesIsAskedAndAnsweredThroughKamar(t *testing.T) {
 			if _, out := k.do("GET", "/api/chats?state=waiting", ""); !strings.Contains(out, `"id":"`+c.ID+`"`) {
 				t.Errorf("the waiting ones = %s", out)
 			}
-			if keys := k.s.chatWaitKeys(); !slices.Equal(keys, []string{"chat:" + c.ID + ":q-1"}) {
+			if keys := (inboxReads{Chats: k.s.chatsWaiting()}).keys(); !slices.Equal(keys, []string{"chat:" + c.ID + ":q-1"}) {
 				t.Errorf("the summary counts %v", keys)
 			}
 
@@ -124,8 +124,8 @@ func TestAQuestionOfClaudesIsAskedAndAnsweredThroughKamar(t *testing.T) {
 			if _, out := k.do("GET", "/api/chats?state=waiting", ""); strings.TrimSpace(out) != "[]" {
 				t.Errorf("the waiting ones after the answer = %s", out)
 			}
-			if item := k.listed(c.ID); item.Asks != nil || k.s.chatWaitKeys() != nil {
-				t.Errorf("still waits after the answer: %+v %v", item.Asks, k.s.chatWaitKeys())
+			if item := k.listed(c.ID); item.Asks != nil || (inboxReads{Chats: k.s.chatsWaiting()}).keys() != nil {
+				t.Errorf("still waits after the answer: %+v %v", item.Asks, (inboxReads{Chats: k.s.chatsWaiting()}).keys())
 			}
 		})
 	}
@@ -155,7 +155,7 @@ func TestAQuestionWhoseAnswerCannotReachClaudeIsAskedStill(t *testing.T) {
 	if item := k.listed(c.ID); item.Asks == nil || item.Asks.Request != "q-1" {
 		t.Errorf("after the failed answer the list says it asks %+v", item.Asks)
 	}
-	if keys := k.s.chatWaitKeys(); !slices.Equal(keys, []string{"chat:" + c.ID + ":q-1"}) {
+	if keys := (inboxReads{Chats: k.s.chatsWaiting()}).keys(); !slices.Equal(keys, []string{"chat:" + c.ID + ":q-1"}) {
 		t.Errorf("after the failed answer the summary counts %v", keys)
 	}
 

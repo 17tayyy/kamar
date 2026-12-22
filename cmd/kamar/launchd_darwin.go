@@ -28,7 +28,12 @@ func keepWorkerRunning() (string, error) {
 		return "", err
 	}
 	path := filepath.Join(home, "Library", "LaunchAgents", launchLabel+".plist")
-	logs := filepath.Join(home, "Library", "Logs", "kamar-worker.log")
+	// kamar worker keeps its own log; what macOS keeps here is only what it could not say there.
+	errs := filepath.Join(home, "Library", "Logs", "kamar-worker.log")
+	log, err := workerLogFile()
+	if err != nil {
+		return "", err
+	}
 	pathEnv := strings.Join([]string{filepath.Dir(exe), filepath.Join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}, ":")
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,11 +45,11 @@ func keepWorkerRunning() (string, error) {
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string><key>HOME</key><string>%s</string></dict>
-  <key>StandardOutPath</key><string>%s</string>
+  <key>StandardOutPath</key><string>/dev/null</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, launchLabel, xmlEscape(exe), xmlEscape(pathEnv), xmlEscape(home), xmlEscape(logs), xmlEscape(logs))
+`, launchLabel, xmlEscape(exe), xmlEscape(pathEnv), xmlEscape(home), xmlEscape(errs))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
@@ -56,7 +61,7 @@ func keepWorkerRunning() (string, error) {
 	if out, err := exec.Command("launchctl", "bootstrap", domain, path).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("launchctl bootstrap: %s", strings.TrimSpace(string(out)))
 	}
-	return "kamar worker runs now and at each login, kept by macOS (" + path + "; its log in " + logs + ")", nil
+	return "kamar worker runs now and at each login, kept by macOS (" + path + "; its log in " + log + ")", nil
 }
 
 func xmlEscape(s string) string {

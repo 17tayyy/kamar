@@ -239,6 +239,7 @@ export const en = {
   "server.none": "This kamar does not say which version it runs.",
   "server.off": "Does not update itself: set update.on to true in kamar.yaml",
   "server.on": "Installs on its own the newest build of {repo} ({branch}) whose CI passed, once nothing runs on the server",
+  "server.onReleases": "Installs on its own the newest release of {repo}, its signature checked, once nothing runs on the server",
   "server.problem": "Something went wrong",
   "server.trying": "On trial: it goes back to the version before if {version} does not stay up",
   "server.version": "Version {version}",
@@ -255,7 +256,7 @@ export const en = {
   "settings.everyDefault": "Every 2m",
   "settings.githubDesc":
     "To read pull requests and open drafts. A fine-grained token with Contents and Pull requests set to read and write, and Issues to read if kamar should read them.",
-  "settings.githubOwner": "Organization, as in github.com/<organization>",
+  "settings.githubOwner": "Organization, as in {host}/<organization>",
   "settings.githubOwnerAdd": "A GitHub token for an organization",
   "settings.githubOwnerDesc": "For this owner's repositories. Contents and Pull requests read and write, Issues read.",
   "settings.githubOwnerHint": "Write the organization as GitHub names it, then paste a fine-grained token whose resource owner is that organization.",
@@ -590,6 +591,7 @@ export const es: Record<keyof typeof en, string> = {
   "server.none": "Este kamar no dice qué versión corre.",
   "server.off": "No se actualiza solo: pon update.on a true en kamar.yaml",
   "server.on": "Instala solo el último build de {repo} ({branch}) con el CI en verde, cuando no queda nada en marcha en el servidor",
+  "server.onReleases": "Instala solo la última versión publicada de {repo}, con su firma comprobada, cuando no queda nada en marcha en el servidor",
   "server.problem": "Algo falló",
   "server.trying": "A prueba: vuelve a la versión anterior si {version} no se mantiene en pie",
   "server.version": "Versión {version}",
@@ -606,7 +608,7 @@ export const es: Record<keyof typeof en, string> = {
   "settings.everyDefault": "Cada 2m",
   "settings.githubDesc":
     "Para leer pull requests y abrir borradores. Un token fine-grained con Contents y Pull requests en lectura y escritura, e Issues en lectura si quieres que Kamar las lea.",
-  "settings.githubOwner": "Organización, como en github.com/<organización>",
+  "settings.githubOwner": "Organización, como en {host}/<organización>",
   "settings.githubOwnerAdd": "Un token de GitHub para una organización",
   "settings.githubOwnerDesc": "Para los repos de este dueño. Contents y Pull requests de lectura y escritura, Issues de lectura.",
   "settings.githubOwnerHint": "Escribe la organización como la llama GitHub y pega un token fine-grained cuyo «Resource owner» sea esa organización.",

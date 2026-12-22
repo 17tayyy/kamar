@@ -489,7 +489,7 @@ func (s *Server) nextRelease(ctx context.Context, ref string) (nextReleaseView, 
 			}
 		}
 		if p.TaskID != "" {
-			if t, err := s.Store.Get(p.TaskID); err == nil {
+			if t, err := s.Store.Glance(p.TaskID); err == nil {
 				np.Issue = t.Issue
 			}
 		}

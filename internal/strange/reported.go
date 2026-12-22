@@ -3,18 +3,23 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"strings"
 
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// Reported proposes, once a task that ends with its report is done, the issues of Linear its report proposes, on the
-// task's one proposal, each an item the user approves or not in the Inbox: none is created before. An issue without a
-// team goes to the team of the task's repository in kamar.yaml. When the task ran again, those of its earlier report
-// that still wait leave, for the new ones or for none. The issue of a defect that waits already, that the user approved
+// Reported proposes, once a task that ends with its report is done, the issues its report proposes, on the task's one
+// proposal, each an item the user approves or not in the Inbox: none is created before. An issue goes where those of the
+// task's repository come from, its team in Linear or the repository itself on GitHub, unless it names another team of
+// Linear. When the task ran again, those of its earlier report that still wait leave, for the new ones or for none. The issue of a defect that waits already, that the user approved
 // and is still open, or that the task proposed with what it learned, is left out: approving both would create it twice.
 // That of what the task learned, while it waits, takes the words of the report.
 func (s *Strange) Reported(ctx context.Context, id string) {
@@ -33,17 +38,24 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	if json.Unmarshal(t.Report, &r) != nil {
 		return
 	}
-	team := s.teamOf(t.Source)
+	rp := s.repoAt(t.Source)
+	onGitHub := ""
+	if gr, err := github.Upstream(ctx, t.Source); err == nil && rp.IssuesFrom() == config.IssuesGitHub {
+		onGitHub = gr.String()
+	}
 	learned := s.learnedWaiting(t.ID)
 	var items []store.Item
 	said, gone := map[int]bool{}, map[string]bool{}
 	for _, d := range r.Issues {
-		it := store.Item{Kind: store.ItemIssue, Target: t.ID, Source: t.Source, Title: d.Title, Body: d.Body, Team: strings.ToUpper(d.Team), Labels: d.Labels, Reported: true}
-		if it.Team == "" {
-			it.Team = team
+		it := store.Item{Kind: store.ItemIssue, Target: t.ID, Source: t.Source, Title: d.Title, Body: d.Body, Labels: d.Labels, Reported: true}
+		// A team the report names counts unless the user chose GitHub, or has no Linear.
+		if onGitHub != "" && (d.Team == "" || rp.Issues == config.IssuesGitHub || s.linearKey() == "") {
+			it.Repo = onGitHub
+		} else if it.Team = strings.ToUpper(d.Team); it.Team == "" {
+			it.Team = rp.LinearTeam()
 		}
 		found := s.defectIn(it)
-		if i := slices.IndexFunc(learned, func(l store.Item) bool { return s.defectIn(l).same(found) }); i >= 0 {
+		if i := slices.IndexFunc(learned, func(l store.Item) bool { return it.Repo == "" && s.defectIn(l).same(found) }); i >= 0 {
 			if both := inWordsOf(learned[i], it); !said[i] && !sameWords(both, learned[i]) {
 				items, gone[itemKey(learned[i])] = append(items, both), true
 			}
@@ -55,7 +67,7 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 		}
 		items = append(items, it)
 	}
-	if s.replaceOn(t, items, func(it store.Item) bool { return it.Reported || gone[itemKey(it)] }) == "" && len(items) > 0 {
+	if s.replaceOn(ctx, t, items, func(it store.Item) bool { return it.Reported || gone[itemKey(it)] }) == "" && len(items) > 0 {
 		return
 	}
 	for _, e := range s.reportsApart(t.ID) {
@@ -115,17 +127,44 @@ func (s *Strange) reportsApart(task string) []string {
 	return ids
 }
 
-// createIssue creates in Linear an issue the user approved, and says what came of it, with its address and, once
-// created, its id.
+// readByAnyone says whether anyone can read the issues of a repository on GitHub, as factory.WritesPublic decides.
+func (s *Strange) readByAnyone(ctx context.Context, rp config.Repo, source string) bool {
+	return factory.WritesPublic(rp.Public, func() (bool, error) {
+		if s.GitHub == nil {
+			return false, errors.New("this kamar has no access to GitHub")
+		}
+		r, c, err := s.GitHub(ctx, source)
+		if err != nil {
+			return false, err
+		}
+		return c.Public(ctx, r)
+	})
+}
+
+// linearKey is the key to reach Linear with, or empty when this kamar has none.
+func (s *Strange) linearKey() string {
+	if s.LinearKey == nil {
+		return ""
+	}
+	key, err := s.LinearKey()
+	if err != nil {
+		return ""
+	}
+	return key
+}
+
+// createIssue creates an issue the user approved, on GitHub or in Linear, and says what came of it, with its address and,
+// once created in Linear, its id there.
 func (s *Strange) createIssue(ctx context.Context, it store.Item) (said, url, id string) {
+	if it.Repo != "" {
+		said, url = s.createOnGitHub(ctx, it)
+		return said, url, ""
+	}
 	if strings.TrimSpace(it.Team) == "" {
 		return "not created: it names no team, and its repository has none in kamar.yaml", "", ""
 	}
-	if s.LinearKey == nil {
-		return "not created: this kamar has no Linear key", "", ""
-	}
-	key, err := s.LinearKey()
-	if err != nil || key == "" {
+	key := s.linearKey()
+	if key == "" {
 		return "not created: this kamar has no Linear key", "", ""
 	}
 	i, missing, err := linear.Client{Key: key}.Create(ctx, it.Team, it.Title, it.Body, it.Labels)
@@ -137,4 +176,27 @@ func (s *Strange) createIssue(ctx context.Context, it store.Item) (said, url, id
 		out += ", without the labels Linear does not have: " + strings.Join(missing, ", ")
 	}
 	return out, i.URL, i.Identifier
+}
+
+// createOnGitHub creates an issue in the repository the user saw when they approved it.
+func (s *Strange) createOnGitHub(ctx context.Context, it store.Item) (string, string) {
+	if s.GitHub == nil {
+		return "not created: this kamar has no access to GitHub", ""
+	}
+	r, c, err := s.GitHub(ctx, it.Source)
+	if err != nil {
+		return "not created: " + err.Error(), ""
+	}
+	if !strings.EqualFold(r.String(), it.Repo) {
+		return fmt.Sprintf("not created: the repository is now %s, not %s", r, it.Repo), ""
+	}
+	i, missing, err := c.CreateIssue(ctx, r, it.Title, it.Body, it.Labels)
+	if err != nil {
+		return "not created: " + err.Error(), ""
+	}
+	out := fmt.Sprintf("created %s#%d", r, i.Number)
+	if len(missing) > 0 {
+		out += ", without the labels GitHub does not have or let kamar set: " + strings.Join(missing, ", ")
+	}
+	return out, i.URL
 }

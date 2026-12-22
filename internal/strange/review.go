@@ -814,7 +814,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		return 0, nil
 	}
 	got, jerr := s.judge(ctx, asked, from)
-	s.withIssues(got, from)
+	s.withIssues(ctx, got, from)
 	settled := map[string]store.Item{}
 	byProposal := map[string][]judged{}
 	for i, j := range got {
@@ -881,12 +881,12 @@ func (s *Strange) waitsNow(p store.Proposal) string {
 // withIssues proposes the issue of each change of got that the reviewer says works around a defect, those of the proposals
 // from by its index. The proposal of its task is then another, with the changes that wait on it: from and got name it, and
 // so do the failures kept. A change whose issue could not be proposed goes on waiting.
-func (s *Strange) withIssues(got []judged, from []store.Proposal) {
+func (s *Strange) withIssues(ctx context.Context, got []judged, from []store.Proposal) {
 	for i := range got {
 		if got[i].issue == nil {
 			continue
 		}
-		if !s.withIssue(&got[i], from[i].Task) {
+		if !s.withIssue(ctx, &got[i], from[i].Task) {
 			got[i].judged = false
 			continue
 		}
@@ -923,7 +923,7 @@ func (s *Strange) withIssues(got []judged, from []store.Proposal) {
 
 // withIssue proposes to the user the issue of a change the reviewer of the notes says works around a defect, with the
 // note, which waits no more on its own, and says whether it could. A note that waits already with an issue is dropped.
-func (s *Strange) withIssue(j *judged, task string) bool {
+func (s *Strange) withIssue(ctx context.Context, j *judged, task string) bool {
 	t, err := s.Store.Get(task)
 	if err != nil {
 		return false
@@ -933,7 +933,7 @@ func (s *Strange) withIssue(j *judged, task string) bool {
 		j.drop()
 		return true
 	}
-	j.proposal = s.proposeFor(t, []store.Item{*j.issue})
+	j.proposal = s.proposeFor(ctx, t, []store.Item{*j.issue})
 	return j.proposal != ""
 }
 

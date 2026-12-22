@@ -21,15 +21,18 @@ import (
 // The fixes kamar proposes rather than leave a mistake to a note, all for the user to decide: the issue for a defect of
 // the code, which carries the note that works around it, and the task that turns what agents repeat into a check.
 
-// teamOf is the Linear team kamar.yaml gives the repository at source, or "".
-func (s *Strange) teamOf(source string) string {
+// repoAt is the repository at source as kamar.yaml has it, or an empty one.
+func (s *Strange) repoAt(source string) config.Repo {
 	for _, rp := range s.Config.Get().Repos {
 		if rp.Source == source {
-			return rp.Linear.Team
+			return rp
 		}
 	}
-	return ""
+	return config.Repo{}
 }
+
+// teamOf is the Linear team the issues of the repository at source go to, or "", as when they go to GitHub.
+func (s *Strange) teamOf(source string) string { return s.repoAt(source).LinearTeam() }
 
 // repoName is how a proposal names the repository at source: owner/name, or its clone's name.
 func (s *Strange) repoName(ctx context.Context, source string) string {
@@ -39,9 +42,10 @@ func (s *Strange) repoName(ctx context.Context, source string) string {
 	return repo.Name(source)
 }
 
-// issueWith is the issue that fixes what a note of a task's works around, with the note.
-func (s *Strange) issueWith(ctx context.Context, t store.Task, fix memory.Fix, n store.Item) store.Item {
-	return store.Item{Kind: store.ItemIssue, Target: t.ID, Repo: s.repoName(ctx, t.Source), Source: t.Source, Team: s.teamOf(t.Source),
+// issueWith is the issue in Linear that fixes what a note of a task's works around, with the note. It names no
+// repository, which would have it created on GitHub.
+func (s *Strange) issueWith(t store.Task, fix memory.Fix, n store.Item) store.Item {
+	return store.Item{Kind: store.ItemIssue, Target: t.ID, Source: t.Source, Team: s.teamOf(t.Source),
 		Title: fix.Title, Body: fix.Body, Shelf: n.Shelf, Path: n.Path, Sha: n.Sha, Note: n.Note}
 }
 
@@ -101,7 +105,7 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 		return nil, ""
 	}
 	_, description := NoteHead(head)
-	it := s.issueWith(ctx, t, defectOf(v.Issue, v.Why, description), head)
+	it := s.issueWith(t, defectOf(v.Issue, v.Why, description), head)
 	if it.Files = citedBy([]byte(was.Note)); was.Path != "" {
 		it.Files = brought(it.Files, citedBy(s.version(was.Path, was.Sha)))
 	}
@@ -452,7 +456,7 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	if len(items) == 0 {
 		return
 	}
-	p := s.proposeFor(t, items)
+	p := s.proposeFor(ctx, t, items)
 	if p == "" {
 		return
 	}

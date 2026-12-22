@@ -13,10 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -62,7 +62,7 @@ func newSyncCmd() *cobra.Command {
 
 // watcher follows the repositories of kamar.yaml with kamar's GitHub token.
 func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error) {
-	c, err := config.Open("")
+	c, err := openConfig(&upgrade.Updater{Data: k.data, Version: release})
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +73,11 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 	if err != nil {
 		return nil, err
 	}
-	f.Language = func() string { return c.Get().Strange.Language }
-	f.Agents = func() config.Agents { return c.Get().AgentRuns() }
-	f.Rounds = func() int { return c.Get().ReviewRounds() }
-	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
+	return &watch.Watcher{Store: k.store, Factory: k.exec(c, f).Factory, Config: c, GitHub: githubAccess(), Say: say}, nil
 }
+
+// mendedEvery is how often kamar looks for merged pull requests whose days after the merge passed.
+const mendedEvery = 6 * time.Hour
 
 // watchEvery follows the pull requests every so often until ctx ends, and at once when woken, as when the user asks for
 // a brief, briefing at most a few at a time and none while planHeld says why the plan keeps kamar's own agents from
@@ -88,6 +88,7 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, plan
 		return do()
 	}
 	var unconnected saidOnce
+	var counted time.Time
 	for {
 		decide(ctx)
 		if err := unconnected.filter(w.Sync(ctx), say); err != nil && ctx.Err() == nil {
@@ -95,6 +96,15 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, plan
 		}
 		if err := doing(busy.Merge, func() error { return w.Follow(ctx) }); err != nil && ctx.Err() == nil {
 			say(err.Error())
+		}
+		if time.Since(counted) >= mendedEvery {
+			more, err := w.AfterMerge(ctx)
+			if err != nil && ctx.Err() == nil {
+				say(err.Error())
+			}
+			if !more {
+				counted = time.Now()
+			}
 		}
 		// While an update of kamar holds the server, the briefs and notes wait for the new kamar.
 		held, _, _, _ := s.ServerHeld()

@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -117,7 +119,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 		}
 	}
 
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SavePull(store.Pull{Repo: repo.Name(src), Pull: github.Pull{Number: 7, Title: "Drop it", State: "open"}, Files: []github.File{{Path: "done.txt"}}}); err != nil {
+		t.Fatal(err)
+	}
 	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
+	if !strings.Contains(out, "changed already:\n  #7 Drop it: done.txt\n") {
+		t.Errorf("run does not say the other work on its files:\n%s", out)
+	}
 	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds: false\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}
@@ -206,6 +219,49 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	}
 	if _, err := execute(t, "publish", ids[1]); err == nil || !strings.Contains(err.Error(), "not done") {
 		t.Errorf("publishing a cancelled task: %v", err)
+	}
+}
+
+func TestATaskAddedWithGatesKeepsThemAndOneWithoutTakesItsRepositorys(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	settings := func(gate string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(cfg, "kamar"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg, "kamar", "kamar.yaml"), []byte("repos:\n  - source: "+src+"\n    gates: [\""+gate+"\"]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\n" + `[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }` + "\n" + `case " $* " in *" stream-json "*" stream-json "*) read -r _ ;; *) cat > /dev/null ;; esac` + "\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
+		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings("old= false")
+	add := func(args ...string) string {
+		t.Helper()
+		out, err := execute(t, append([]string{"add", "--repo", src, "--task", "Add done.txt"}, args...)...)
+		if err != nil {
+			t.Fatalf("add = %q, %v", out, err)
+		}
+		return strings.TrimSpace(strings.TrimPrefix(out, "queued "))
+	}
+	own, plain := add("--gate", "mine=grep -q hi done.txt"), add()
+	settings("new= true")
+	if out, err := executeUntil(t, plain+" done in 1 round", "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0"); err != nil {
+		t.Fatalf("serve = %v\n%s", err, out)
+	}
+	for id, want := range map[string]string{own: "  ok   mine", plain: "  ok   new"} {
+		out, err := execute(t, "task", id)
+		if err != nil || !strings.Contains(out, want) || strings.Count(out, "  ok   ") != 1 {
+			t.Errorf("task lacks %q, alone: %v\n%s", want, err, out)
+		}
+		t.Logf("%s", out)
 	}
 }
 
@@ -332,6 +388,53 @@ func TestAnIssueApprovedInTheTerminalIsCreatedInLinear(t *testing.T) {
 	}
 	if out, err := execute(t, "approve", p.ID, "1"); err != nil || !strings.Contains(out, "  1. created OPS-1") {
 		t.Errorf("approve = %v\n%s", err, out)
+	}
+}
+
+func TestStartingATaskSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src := "https://github.com/acme/api.git"
+	if err := st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Page once", State: "open"},
+		Files: []github.File{{Path: "internal/pager.go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(text string) store.Task {
+		task, err := st.Add(store.Task{Source: src, Text: text, State: store.Backlog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	warned, quiet := add("Rework internal/pager.go"), add("Rework internal/log.go")
+	want := "other work touches the files it names or changed already:\n  #7 Page once: internal/pager.go\n"
+	if out, err := execute(t, "start", warned.ID); err != nil || !strings.HasSuffix(out, "queued to run on kamar's server\n"+want) {
+		t.Errorf("start = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "start", quiet.ID); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("start of one on its own files = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--task", "Split internal/pager.go"); err != nil ||
+		!strings.HasSuffix(out, "\n"+strings.Replace(want, "  #7", "  task "+warned.ID+" (queued) Rework internal/pager.go: internal/pager.go\n  #7", 1)) {
+		t.Errorf("add = %v\n%s", err, out)
+	}
+	// One that starts on its own says it as it is added.
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "other work") || !strings.Contains(out, "task "+quiet.ID+" (queued)") {
+		t.Errorf("add --start auto = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--after", quiet.ID, "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "after "+quiet.ID) || strings.Contains(out, "other work") {
+		t.Errorf("add --start auto --after = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--backlog", "--task", "Tidy internal/log.go"); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("add --backlog = %v\n%s", err, out)
 	}
 }
 

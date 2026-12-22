@@ -7,6 +7,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -22,19 +23,25 @@ func TestATaskWhoseBranchWasNotPushedSaysSo(t *testing.T) {
 		task, _ := st.Add(store.Task{Source: src, Text: "Retry webhooks"})
 		st.Start(task.ID)
 		r := factory.Report{Commits: []string{"c"}, Rounds: []factory.Round{{Number: 1}}}
+		code := reason.Publishing
 		if unpushed {
 			r.MarkUnpushed("publishing: pushing kamar/x: refused")
 		} else {
 			r.NeedsHuman, r.Why = true, "the reviewer changed files"
+			code = reason.ReviewerChangedFiles
 		}
 		data, _ := json.Marshal(r)
 		st.Finish(task.ID, store.NeedsHuman, data, r.Why)
 		var v struct {
-			Unpushed bool `json:"unpushed"`
+			Unpushed bool        `json:"unpushed"`
+			WhyCode  reason.Code `json:"why_code"`
 		}
 		callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &v)
 		if v.Unpushed != unpushed {
 			t.Errorf("a task whose push failed %v says unpushed %v", unpushed, v.Unpushed)
+		}
+		if v.WhyCode != code {
+			t.Errorf("a task that ended as %q has the code %q, not %q", r.Why, v.WhyCode, code)
 		}
 	}
 }

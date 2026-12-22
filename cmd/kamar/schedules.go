@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,8 +13,6 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/guard"
-	"github.com/17tayyy/kamar/internal/mcp"
-	"github.com/17tayyy/kamar/internal/vault"
 )
 
 type toolCall func(ctx context.Context, tool string, args map[string]any) (json.RawMessage, error)
@@ -34,17 +31,18 @@ func scheduleTools(local bool) (toolCall, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return localCall(&mcp.Server{Store: k.store, Config: cfg, Version: release, Errors: k.errorTrackers(cfg)}, ""), func() { k.Close() }, nil
+	apps, err := k.local(cfg)
+	if err != nil {
+		k.Close()
+		return nil, nil, err
+	}
+	return localCall(apps.Tools, ""), func() { k.Close() }, nil
 }
 
 // errorTrackers reaches the error trackers of kamar.yaml with the secrets of this kamar's repositories, and Linear with
 // its key, for the tools that investigate an error and do what the user picks of its decision.
 func (k *kamar) errorTrackers(cfg *config.Live) *guard.Runner {
-	secrets := &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
-	return &guard.Runner{Store: k.store, Config: cfg.Get, Linear: commentOnLinear, Secrets: func(source string) map[string]string {
-		env, _ := secrets.Env(source)
-		return env
-	}}
+	return &guard.Runner{Store: k.store, Config: cfg.Get, Linear: commentOnLinear, Secrets: k.secretsFor}
 }
 
 type scheduleLine struct {
@@ -168,7 +166,7 @@ func (f *scheduleFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.auto, "auto", false, "have each task it makes start on its own, as an automatic task of the backlog does")
 	cmd.Flags().StringVar(&f.machine, "machine", "", `where its tasks run: "server", one of your computers, or "any" of them; empty for the one of the settings`)
 	cmd.Flags().BoolVar(&f.report, "report", false, "have each task it makes end with its agent's report, without gates nor a pull request; "+
-		"the issues of Linear it proposes wait for your OK in the Inbox (--report=false undoes it)")
+		"the issues it proposes wait for your OK in the Inbox (--report=false undoes it)")
 	cmd.Flags().BoolVar(&f.off, "off", false, "keep it off until you turn it on")
 	cmd.MarkFlagsMutuallyExclusive("weekly", "monthly", "every")
 	cmd.MarkFlagsMutuallyExclusive("ask", "auto")

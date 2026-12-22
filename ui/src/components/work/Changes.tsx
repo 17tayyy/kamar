@@ -24,6 +24,7 @@ import { Skeleton } from "~/components/work/Skeleton";
 import { toast } from "~/components/Toast";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { pullIn } from "~/work/pull";
 
 // What a pull request changes, as a code review app shows it: the files in a tree, each with its diff, unified or
 // side by side, the ones the user has looked at marked as viewed until a new commit comes, and its commits.
@@ -918,7 +919,7 @@ export function Changes({ repo, number, url }: { repo: string; number: string; h
       viewedKey={`kamar:viewed:${repo}#${number}`}
       fold={data.fold_lines}
       generated={data.generated}
-      commitURL={(sha) => `https://github.com/${repo}/commit/${sha}`}
+      commitURL={(sha) => `${pullIn(url)?.home}/commit/${sha}`}
       fileURL={`${url}/files`}
     />
   );
@@ -962,7 +963,7 @@ interface TaskChangesData {
 }
 
 // TaskChanges is what a task's branch changed, as its run left it, or, while it runs, as its worktree is now.
-export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: string; state?: string; canGoOn?: boolean }) {
+export function TaskChanges({ id, home, state, canGoOn }: { id: string; home?: string; state?: string; canGoOn?: boolean }) {
   const { data, error, reload } = useData<TaskChangesData>(`/tasks/${id}/changes`);
   const [round, setRound] = useState(0);
   const running = state === "running";
@@ -1022,7 +1023,7 @@ export function TaskChanges({ id, repo, state, canGoOn }: { id: string; repo?: s
       bar={bar}
       commits={commits}
       viewedKey={`kamar:viewed:task:${id}` + (round && !live ? ":r" + round : "")}
-      commitURL={repo ? (sha) => `https://github.com/${repo}/commit/${sha}` : undefined}
+      commitURL={home ? (sha) => `${home}/commit/${sha}` : undefined}
       review={review}
       fold={data.fold_lines}
       generated={data.generated}

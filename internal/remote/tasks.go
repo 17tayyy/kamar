@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -41,6 +42,10 @@ type TaskDetail struct {
 	Commits []string    `json:"commits"`
 	Changes string      `json:"changes"`
 	Rounds  []TaskRound `json:"rounds"`
+	// SecretsRead, SecretsHosted and SecretLeaks are as ReadSecrets, HostedSecrets and Leaks of the task's report.
+	SecretsRead   []string           `json:"secrets_read"`
+	SecretsHosted []string           `json:"secrets_hosted"`
+	SecretLeaks   []secretproxy.Leak `json:"secret_leaks"`
 }
 
 // TaskRound is a round of a task's agent, with its gates and the reviewer's verdict.

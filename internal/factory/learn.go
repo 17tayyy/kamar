@@ -108,7 +108,7 @@ func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string
 		}
 	}
 	prompt += f.writeIn("Write each title, description and body in %s.")
-	res, _, err := f.run(ctx, t, id, "learn", learnSpec(t, session, evidence, prompt, inbox), w)
+	res, _, err := f.run(ctx, t, id, RunLearn, learnSpec(t, session, evidence, prompt, inbox), w)
 	if err != nil || res.IsError {
 		return learned{}, &res
 	}

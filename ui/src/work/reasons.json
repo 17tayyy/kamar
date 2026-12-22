@@ -1,0 +1,79 @@
+{
+  "reasons": [
+    { "code": "noChanges", "part": "agent", "text": "the agent left no changes" },
+    { "code": "noReport", "part": "agent", "text": "the agent wrote no report" },
+    { "code": "agentStoppedRound", "as": "agentStopped", "part": "agent", "text": "the agent stopped: {what}, in round {n}" },
+    { "code": "agentStopped", "part": "agent", "text": "the agent stopped", "detail": true },
+    { "code": "agentFailed", "part": "agent", "text": "the agent did not finish", "detail": true },
+    { "code": "trialFailed", "part": "agent", "text": "the agent did not finish trying its change", "detail": true },
+    { "code": "plannerFailed", "part": "factory", "text": "the planner did not finish", "detail": true },
+    {
+      "code": "plannerAnswer",
+      "part": "factory",
+      "text": "the planner gave no answer kamar can use",
+      "detail": true,
+      "was": [
+        "the planner stopped",
+        "the planner ended without an answer",
+        "the planner's answer",
+        "the planner's task lacks its why, what to do or when it is done",
+        "a point of when the planner's task is done has no proof",
+        "the planner says the issue is done without saying where",
+        "the planner says the issue is not ready without asking anything",
+        "the planner gave no verdict kamar knows"
+      ]
+    },
+    { "code": "setupFailed", "part": "factory", "text": "the setup of its worktree failed" },
+    { "code": "worktreeGone", "part": "factory", "text": "the task's worktree is gone from this computer, so a new task is the way", "detail": true },
+    {
+      "code": "noWorktree",
+      "part": "factory",
+      "text": "the task has no worktree to go on in, so a new task is the way",
+      "was": ["the task has no worktree to go on in", "the task has no worktree to start again in, so a new task is the way"]
+    },
+    { "code": "noSession", "part": "factory", "text": "the task's agent left no session to go on in" },
+    { "code": "gates", "part": "gates", "text": "the gates still fail after {n} rounds", "detail": true },
+    { "code": "gatesUnchanged", "part": "gates", "text": "the gates still fail and the last round changed nothing", "detail": true },
+    { "code": "proofs", "part": "reviewer", "text": "the evidence map still lacks proofs after {n} rounds", "detail": true },
+    { "code": "proofsUnchanged", "part": "reviewer", "text": "the evidence map still lacks proofs and the last round added none", "detail": true },
+    { "code": "workMap", "part": "reviewer", "text": "the work map still lacks points after {n} rounds", "detail": true },
+    { "code": "workMapUnchanged", "part": "reviewer", "text": "the work map still lacks points and the last round added none", "detail": true },
+    { "code": "reviewer", "part": "reviewer", "text": "the reviewer still finds problems after {n} rounds", "detail": true },
+    { "code": "reviewerUnchanged", "part": "reviewer", "text": "the reviewer still finds problems and the last round changed nothing", "detail": true },
+    { "code": "reviewerAgain", "part": "reviewer", "text": "the reviewer finds again a problem the agent had a round to fix", "detail": true },
+    { "code": "reviewerChanged", "part": "reviewer", "text": "the reviewer changed files, which kamar undid" },
+    { "code": "reviewerChangedFiles", "part": "reviewer", "text": "the reviewer changed files" },
+    { "code": "noVerdict", "part": "reviewer", "text": "the reviewer gave no verdict", "detail": true },
+    { "code": "reviewerFailed", "part": "reviewer", "text": "the reviewer did not finish", "detail": true },
+    { "code": "computerGoneSince", "as": "computerGone", "part": "worker", "text": "the computer running it, {name}, stopped answering at {at}" },
+    { "code": "computerGone", "part": "worker", "text": "the computer running it stopped answering" },
+    { "code": "workerStopped", "part": "worker", "text": "kamar worker was stopped on {name}" },
+    { "code": "workerStoppedByHand", "part": "worker", "text": "kamar worker was stopped by hand on {name}, and its tasks with it" },
+    { "code": "updated", "as": "restarted", "part": "restart", "text": "kamar stopped while it ran: it updated itself to {version}" },
+    { "code": "restarted", "part": "restart", "text": "kamar stopped while it ran", "detail": true },
+    { "code": "stopped", "part": "factory", "text": "stopped on request" },
+    {
+      "code": "conflicts",
+      "part": "pull",
+      "text": "its pull request #{n} still conflicts with {base} after kamar had its agent bring it up to date {times} times"
+    },
+    { "code": "conflictsStill", "part": "pull", "text": "its pull request #{n} still conflicts with {base}: its agent did not bring it up to date" },
+    {
+      "code": "failsMerged",
+      "part": "pull",
+      "text": "its pull request #{n} still fails its gates merged into {base} after kamar had its agent bring it up to date with its base {times} times"
+    },
+    { "code": "baseBroken", "part": "pull", "text": "its pull request #{n} was merged while its agent fixed what {base} broke in it", "detail": true },
+    { "code": "noClaude", "part": "factory", "text": "Claude Code is not installed: {hint}" },
+    { "code": "signedOut", "part": "factory", "text": "Claude Code is not signed in: {hint}" },
+    { "code": "mcpSecret", "part": "factory", "text": "the MCP server {server} of this repository needs this secret" },
+    { "code": "publishing", "part": "publish", "text": "publishing", "detail": true, "joins": true },
+    { "code": "updatingPull", "part": "publish", "text": "updating its pull request", "detail": true, "joins": true }
+  ],
+  "told": [
+    { "code": "ciFailed", "text": "Kamar: the CI of your pull request" },
+    { "code": "baseConflicts", "text": "Kamar: the base of your pull request" },
+    { "code": "baseBroke", "text": "Kamar: what came into the base of your pull request breaks it" },
+    { "code": "secretStored", "text": "Kamar: the user stored the secret " }
+  ]
+}
