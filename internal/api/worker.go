@@ -695,12 +695,14 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	first := t.State == store.Running
+	if in.Failure == agent.ErrSignedOut.Error() {
+		s.doubt(t.Machine)
+	}
 	if err := s.Store.Finish(t.ID, in.State, in.Report, clip(in.Failure, 4000)); err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if in.Failure == agent.ErrSignedOut.Error() {
-		s.doubt(t.Machine)
 		// The computer may have read its account before it said how the task ended.
 		s.RequeueUnread(t.Machine)
 	}

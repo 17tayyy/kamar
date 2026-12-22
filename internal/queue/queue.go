@@ -135,7 +135,8 @@ func (e Exec) Run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	}
 	r, err := e.run(ctx, t, onEvent)
 	if e.OnFinish != nil && !e.movedOn(t.ID, err) {
-		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		// kamar serve may take one of the two to know whether the task ended.
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 		e.OnFinish(fctx, t.ID)
 		cancel()
 	}

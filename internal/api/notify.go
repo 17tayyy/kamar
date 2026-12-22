@@ -261,6 +261,10 @@ func (s *Server) lookForNews(ctx context.Context) {
 		log.Printf("notifications: %v", err)
 	}
 	for _, t := range tasks {
+		if s.unsettled(t) {
+			// It may go on by itself: the next look tells it if not.
+			continue
+		}
 		if h, ok := taskNews(t, now); ok {
 			found = append(found, h)
 		}

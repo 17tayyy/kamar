@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
@@ -221,5 +222,83 @@ func TestThePlannerIsNotAnsweredByKamar(t *testing.T) {
 	if strings.Contains(asked, "claude -p did not read") || !strings.Contains(asked, "The user answered your questions:") ||
 		!strings.Contains(asked, "B, in one line.") || !strings.Contains(asked, "--resume plan") {
 		t.Errorf("the planner was asked:\n%s", asked)
+	}
+}
+
+// TestNobodyHearsOfATaskThatGoesOnByItself has a task of a computer, and one of kamar's server, end as Claude Code said
+// that nobody is signed in, before their accounts are read again: its issue and the user hear of it only once kamar
+// knows that the user has to sign in.
+func TestNobodyHearsOfATaskThatGoesOnByItself(t *testing.T) {
+	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread.Unread = true
+	for name, c := range map[string]struct {
+		server bool
+		read   account.Known
+		heard  int
+	}{
+		"a computer whose subscription is not read":  {false, unread, 0},
+		"a computer with nobody signed in":           {false, account.Known{Folder: "~/.claude"}, 1},
+		"the server, whose subscription is not read": {true, unread, 0},
+		"the server, with nobody signed in":          {true, account.Known{Folder: "~/.claude"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			k := setup(t)
+			k.pair()
+			heard, ended := make(chan string, 4), make(chan struct{})
+			k.s.OnFinish = func(ctx context.Context, id string) {
+				k.s.OnceEnded(func() bool { return false }, func(_ context.Context, id string) { heard <- id })(ctx, id)
+				close(ended)
+			}
+			told := func() int {
+				k.s.lookForNews(t.Context())
+				k.s.news.mu.Lock()
+				defer k.s.news.mu.Unlock()
+				return len(k.s.news.told)
+			}
+			var id string
+			var read func()
+			if c.server {
+				keeper := &account.Keeper{Data: t.TempDir(), Bin: "/nonexistent/claude", Own: func() string { return "" }, Say: func(string) {},
+					Tell: func(context.Context, account.Report) error {
+						return k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", Known: []account.Known{c.read}}})
+					}}
+				k.s.Accounts = keeper
+				a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a"})
+				k.s.Store.Start(a.ID)
+				k.s.Store.Finish(a.ID, store.NeedsHuman, json.RawMessage(`{"NeedsHuman":true}`), agent.ErrSignedOut.Error())
+				id, read = a.ID, func() { go keeper.Run(t.Context()) }
+				go k.s.OnFinish(t.Context(), id)
+			} else {
+				desk := k.worker("workstation", 1)
+				a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+				desk.claim("workstation", 1, nil)
+				end, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "report": map[string]any{"NeedsHuman": true}, "failure": agent.ErrSignedOut.Error()})
+				if code, body := desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(end)); code != 200 {
+					t.Fatalf("finishing: %d %s", code, body)
+				}
+				id, read = a.ID, func() { desk.tell("~/.claude", c.read) }
+			}
+			select {
+			case <-ended:
+				t.Fatal("it did not wait for the account to be read")
+			case <-time.After(300 * time.Millisecond):
+			}
+			if n := told(); len(heard) != 0 || n != 0 {
+				t.Errorf("before the account is read, %d heard and the user got %d notices", len(heard), n)
+			}
+			read()
+			select {
+			case <-ended:
+			case <-time.After(10 * time.Second):
+				t.Fatal("it still waits, once the account is read")
+			}
+			if n := told(); len(heard) != c.heard || n != c.heard {
+				t.Errorf("once it is read, %d heard and the user got %d notices, not %d", len(heard), n, c.heard)
+			}
+			if got, _ := k.s.Store.Get(id); (got.State == store.Queued) != (c.heard == 0) {
+				t.Errorf("the task is %s", got.State)
+			}
+		})
 	}
 }

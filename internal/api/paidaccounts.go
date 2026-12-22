@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -237,6 +238,41 @@ func (s *Server) RequeueUnread(machine string) {
 // signedOut says a task waits for the user as Claude Code said that nobody is signed in.
 func signedOut(t store.Task) bool {
 	return t.State == store.NeedsHuman && t.Error == agent.ErrSignedOut.Error()
+}
+
+// unsettled says a task just ended as Claude Code said that nobody is signed in, and the computer that ran it has not
+// said of its accounts since: it may go on by itself, as RequeueUnread has it.
+func (s *Server) unsettled(t store.Task) bool {
+	if !signedOut(t) || time.Since(t.Finished) >= doubtFor {
+		return false
+	}
+	if t.Machine == "" {
+		return s.Accounts != nil && s.Accounts.Unsure()
+	}
+	return s.doubted(t.Machine)
+}
+
+// OnceEnded is hears for OnFinish: it hears of a task that ended, but not of one that waits in the queue for claude -p to
+// read the subscription, which kamar knows once the computer that ran it reads its accounts again. That takes seconds,
+// and it waits for it a minute at most, or until stopping says kamar serve ends.
+func (s *Server) OnceEnded(stopping func() bool, hears func(ctx context.Context, id string)) func(ctx context.Context, id string) {
+	return func(ctx context.Context, id string) {
+		t, err := s.Store.Get(id)
+		if err == nil && signedOut(t) {
+			for s.unsettled(t) && ctx.Err() == nil && !stopping() {
+				time.Sleep(100 * time.Millisecond)
+			}
+			s.RequeueUnread(t.Machine)
+			// Once the user or kamar did something with it, that end is behind.
+			if now, err := s.Store.Get(id); err == nil && (now.State != t.State || !now.Finished.Equal(t.Finished)) {
+				return
+			}
+		}
+		if err == nil && t.State == store.Queued {
+			return
+		}
+		hears(ctx, id)
+	}
 }
 
 // tellPlanUnread raises the alert that claude -p no longer reads the subscription of machine's tasks, or clears it.

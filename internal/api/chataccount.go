@@ -62,11 +62,12 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
 			return err
 		}
+		err := s.tellPlanUnread(machine)
+		s.RequeueUnread(machine)
 		s.undoubt(machine)
-		if err := s.tellPlanUnread(machine); err != nil {
+		if err != nil {
 			return err
 		}
-		s.RequeueUnread(machine)
 	}
 	// While the plan holds the queue, its own readings say when it goes on, unless the tasks moved to another account.
 	if r.TasksUsage != nil && (!s.holding() || s.tasksMoved(machine)) {

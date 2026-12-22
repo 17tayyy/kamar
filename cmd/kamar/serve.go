@@ -286,15 +286,10 @@ func newServeCmd() *cobra.Command {
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
 			finished := w.Exec.OnFinish
-			settled := func(ctx context.Context, id string) {
-				apps.RequeueUnread("")
-				if t, err := k.store.Get(id); err == nil && t.State == store.Queued {
-					// It waits for the subscription, and has not ended.
-					return
-				}
+			settled := apps.OnceEnded(func() bool { return interrupted() }, func(ctx context.Context, id string) {
 				wt.Settle(ctx, id)
 				finished(ctx, id)
-			}
+			})
 			w.Exec.OnFinish, apps.OnFinish = settled, settled
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
