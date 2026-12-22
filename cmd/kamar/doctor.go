@@ -179,6 +179,11 @@ func (d doctor) claudeSession(ctx context.Context, claude string) checked {
 			f.Fix = "choose one of them in Settings › Computers; or, to use a subscription, run claude and sign in with /login"
 			return f
 		}
+		if _, err := loadWorker(); err == nil {
+			f.Status, f.Detail = checkWarn, "not signed in: the tasks of kamar's server run here only with an account paid by use"
+			f.Fix = "choose one for this computer in Settings › Computers; or, to use a subscription, run claude and sign in with /login"
+			return f
+		}
 		f.Status, f.Detail = checkFail, "not signed in: its agents cannot run"
 		f.Fix = "run claude and sign in with /login, with the account whose plan kamar's agents use"
 		return f

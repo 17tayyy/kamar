@@ -74,16 +74,24 @@ func (s *Store) AlertOf(key string) (*Alert, error) {
 	return &a, nil
 }
 
-// Alerts are the alerts raised, the newest first.
+// Alerts are the alerts raised, the newest first, but for those that a computer's subscription is not read once kamar no
+// longer knows the computer, as one renamed or removed, which nothing would clear.
 func (s *Store) Alerts() ([]Alert, error) {
 	all, err := s.FlagsWith(alertFlag)
 	if err != nil {
 		return nil, err
 	}
+	machines, err := s.Machines()
+	if err != nil {
+		return nil, err
+	}
+	gone := func(a Alert) bool {
+		return a.Kind == AlertPlanUnread && a.Machine != "" && !slices.ContainsFunc(machines, func(m Machine) bool { return m.Name == a.Machine })
+	}
 	out := make([]Alert, 0, len(all))
 	for _, v := range all {
 		var a Alert
-		if json.Unmarshal([]byte(v), &a) == nil && a.Key != "" {
+		if json.Unmarshal([]byte(v), &a) == nil && a.Key != "" && !gone(a) {
 			out = append(out, a)
 		}
 	}

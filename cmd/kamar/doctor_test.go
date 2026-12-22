@@ -127,7 +127,7 @@ func TestDoctorFindsEachFailure(t *testing.T) {
 			func(t *testing.T, w *doctorWorld) {
 				w.program(t, "claude", `case "$1" in --version) echo "3.0.0 (Claude Code)" ;;
 auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
--p) printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nUsage:                 0 input, 0 output"}' ;; esac`)
+-p) printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nTotal duration (API):  0s\nTotal duration (wall): 0s\nTotal code changes:    0 lines added, 0 lines removed\nUsage:                 0 input, 0 output, 0 cache read, 0 cache write"}' ;; esac`)
 			}},
 		{"a claude -p that says something else", "Claude Code's plan", checkWarn, "nothing kamar can read", "claude -p /usage",
 			func(t *testing.T, w *doctorWorld) {
@@ -139,6 +139,11 @@ auth) echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
 			func(t *testing.T, w *doctorWorld) {
 				w.program(t, "claude", `case "$1" in --version) echo "2.1.0 (Claude Code)" ;; *) echo '{"loggedIn": false}'; exit 1 ;; esac`)
 				os.WriteFile(filepath.Join(w.config, "kamar", "kamar.yaml"), []byte("claude_accounts: [{folder: ~/.claude-api, kind: api_key}]\n"), 0o600)
+			}},
+		{"claude signed out on a computer of a kamar server", "Claude Code's sign-in", checkWarn, "only with an account paid by use", "Settings › Computers",
+			func(t *testing.T, w *doctorWorld) {
+				w.program(t, "claude", `case "$1" in --version) echo "2.1.0 (Claude Code)" ;; *) echo '{"loggedIn": false}'; exit 1 ;; esac`)
+				os.WriteFile(filepath.Join(w.config, "kamar", "worker.yaml"), []byte("server: https://kamar.example.com\nmachine: desk\ntoken: x\n"), 0o600)
 			}},
 		{"a claude too old to say", "Claude Code's sign-in", checkWarn, "could not tell", "claude update",
 			func(t *testing.T, w *doctorWorld) {
