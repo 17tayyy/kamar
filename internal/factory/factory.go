@@ -792,6 +792,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+r.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
 			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+		} else {
+			t.letModelBy(ctx, r.Worktree)
 		}
 		prior := t.Prior.Plan
 		if prior == nil {
@@ -807,6 +809,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if r, err = f.startHere(ctx, t, r.ID); err != nil {
 			return r, err
 		}
+		t.letModelBy(ctx, r.Worktree)
 		before = len(r.Rounds)
 		movedNote = movedPrompt(*t.Prior, r)
 		progress()
@@ -822,6 +825,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			r = r.lost("its worktree, "+p.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
 			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
 		}
+		t.letModelBy(ctx, p.Worktree)
 		again = strings.TrimSpace(t.Reply)
 		t.Prior, t.Reply = nil, ""
 	} else if t.Prior != nil {
@@ -835,6 +839,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, err
 		}
 		f.fetchBase(ctx, t)
+		t.letModelBy(ctx, r.Worktree)
 		before, answered, cut = len(r.Rounds), t.Prior.Question != "", r.Last().Cut
 		if cut {
 			if err := stopCutRound(ctx, r.Worktree.Dir); err != nil {
@@ -1861,6 +1866,7 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 	w, setup, err := f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), branch, true)
 	if err == nil {
 		err = t.proxy.Also(filepath.Base(w.Dir))
+		t.letModelBy(ctx, w)
 	}
 	return w, public, setup, err
 }

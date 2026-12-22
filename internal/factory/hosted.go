@@ -1,15 +1,19 @@
 package factory
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
@@ -126,10 +130,26 @@ func modelHosts() []string {
 		}
 		dir = filepath.Join(home, ".claude")
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		return nil
+	data, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	return gateways(data)
+}
+
+// baseModelHosts are the gateways the settings of the project name in the task's base, which its agent runs with. Those
+// of the worktree may be the agent's own change, which is not to choose what goes unread.
+func baseModelHosts(ctx context.Context, w repo.Worktree) []string {
+	data, _ := exec.CommandContext(ctx, "git", "-C", w.Dir, "show", w.Base+":.claude/settings.json").Output()
+	return gateways(data)
+}
+
+// letModelBy has the task's proxy leave alone the gateways its base names, once it has its worktree.
+func (t Task) letModelBy(ctx context.Context, w repo.Worktree) {
+	if t.proxy != nil && w.Dir != "" && w.Base != "" {
+		t.proxy.Direct(baseModelHosts(ctx, w)...)
 	}
+}
+
+// gateways are the hosts the settings of Claude Code in data reach the model through, if any.
+func gateways(data []byte) []string {
 	var s struct {
 		Env map[string]string `json:"env"`
 	}
@@ -138,9 +158,8 @@ func modelHosts() []string {
 	}
 	var out []string
 	for _, k := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL"} {
-		at := strings.TrimPrefix(strings.TrimPrefix(s.Env[k], "https://"), "http://")
-		if host, _, _ := strings.Cut(at, "/"); host != "" {
-			out = append(out, host)
+		if u, err := url.Parse(s.Env[k]); err == nil && u.Host != "" {
+			out = append(out, u.Scheme+"://"+u.Host)
 		}
 	}
 	return out
