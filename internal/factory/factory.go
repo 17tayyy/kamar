@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -1628,6 +1629,8 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if !s.Trusted {
 		s.Settings = untrustedSettings
 	}
+	// A secret of several words may be cut in two in what the agent is writing, where nothing would hide it.
+	s.Partial = t.OnEvent != nil && !slices.ContainsFunc(slices.Collect(maps.Values(t.Secrets)), func(v string) bool { return strings.ContainsAny(v, " \t\r\n") })
 	who, phase, round := runOf(name)
 	ran := f.agentRun(who)
 	s.Model, s.Effort = ran.Model, ran.Effort

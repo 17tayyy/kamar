@@ -131,6 +131,7 @@ export interface Turn {
 
 interface Building {
   id: string;
+  at: string;
   parts: Part[];
   turn: Turn;
   last: number;
@@ -162,6 +163,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
     if (cur) return cur;
     cur = {
       id: lastUser ? "t" + lastUser : "a" + (e.seq ?? 0),
+      at: e.at,
       parts: [],
       turn: { sig: "", thought: {}, took: {}, decided: {}, notices: [] },
       last: e.seq ?? 0,
@@ -179,7 +181,7 @@ export function toMessages(events: ChatEvent[], opts: { draft?: Draft | null; ru
       close();
       lastUser = String(e.seq ?? out.length);
       userAt = e.at;
-      out.push(userMessage("u" + lastUser, e.text || "", e.files, { createdAt: new Date(e.at) }));
+      out.push(userMessage("u" + lastUser, e.text || "", e.files, { createdAt: when(e.at) }));
       continue;
     }
     if (e.kind === "delta" || e.kind === "state") continue;
@@ -278,7 +280,13 @@ function finish(b: Building, running: boolean, live = 0): ThreadMessageLike {
   else if (b.ended) status = { type: "incomplete", reason: "error", error: b.ended.error };
   else status = { type: "incomplete", reason: b.turn.notices.length ? "error" : "other" };
   b.turn.sig = [b.last, b.parts.length, live, status.type, b.turn.waiting?.request || "", Object.keys(b.turn.decided).length, b.turn.notices.length].join(":");
-  return { id: b.id, role: "assistant", content: b.parts, status, metadata: { custom: { kamar: b.turn } } };
+  return { id: b.id, role: "assistant", content: b.parts, createdAt: when(b.at), status, metadata: { custom: { kamar: b.turn } } };
+}
+
+// when is the time of an event; none for those of the logs of before kamar kept it, which say the year 1.
+function when(at: string): Date | undefined {
+  const d = new Date(at);
+  return d.getTime() > 0 ? d : undefined;
 }
 
 // addDelta adds a fragment of what Claude writes to the draft, joined to the part before when it is of the same block.
@@ -499,28 +507,32 @@ export function askWhy(a: Pick<Ask, "input" | "description">): string {
   return typeof d === "string" && d.trim() ? d.trim() : a.description?.trim() || "";
 }
 
-// LogStep is a run of an agent of a task, as the events of a conversation, read up to size of its log.
+// LogStep is a run of an agent of a task, as the events of a conversation, read up to size of its log. draft is what the
+// agent is writing after them, whole each time.
 export interface LogStep {
   name: string;
   size: number;
   events: ChatEvent[];
+  draft?: ChatEvent[];
 }
 
 // mergeLog adds what /tasks/{id}/log?events gave to the runs read before: a run read from where it was read up to
 // grows, one read from the start again is replaced. Each event gets a seq of its own across the task, which stays.
-export function mergeLog(prev: LogStep[], got: { name: string; from: number; size: number; events: ChatEvent[] }[]): LogStep[] {
+export function mergeLog(prev: LogStep[], got: (LogStep & { from: number })[]): LogStep[] {
   let seq = 0;
   for (const s of prev) for (const e of s.events) seq = Math.max(seq, e.seq || 0);
   const before = new Map(prev.map((s) => [s.name, s]));
   const out = got.map((g) => {
     const was = before.get(g.name);
     const grows = !!was && g.from === was.size;
-    if (grows && g.events.length === 0 && g.size === was.size) return was;
+    if (grows && g.events.length === 0 && g.size === was.size && written(g.draft) === written(was.draft)) return was;
     const added = g.events.map((e) => ({ ...e, seq: ++seq }));
-    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added };
+    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added, draft: g.draft };
   });
   return out.length === prev.length && out.every((s, i) => s === prev[i]) ? prev : out;
 }
+
+const written = (draft?: ChatEvent[]) => (draft || []).map((d) => d.block + ":" + d.text).join("\n");
 
 // RoundEnd is how a round of a task ended, or that it runs.
 export type RoundEnd = "running" | "cut" | "stopped" | "asked" | "approved" | "changes" | "failed" | "ended";
@@ -584,7 +596,7 @@ export function taskMessages(
     } else note({ kind: "step", round: n, step: what });
     const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));
     const events = s.events.filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
-    out.push(...toMessages(events, { running: live }));
+    out.push(...toMessages(events, { running: live, draft: live && s.draft ? { after: events.at(-1)?.seq ?? 0, parts: s.draft } : null }));
     if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
     if (what === "review" && round?.review) note({ kind: "verdict", round: n });

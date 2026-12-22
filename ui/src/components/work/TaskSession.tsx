@@ -38,11 +38,11 @@ import {
   toolKind,
   toolSubject,
   turnOf,
-  type ChatEvent,
   type LogStep,
   type RoundEnd,
   type ToolKind,
 } from "~/work/chat";
+import { at, took } from "~/work/format";
 import type { Part, ThreadMessageLike } from "~/work/thread";
 
 interface TaskMessage {
@@ -72,7 +72,7 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
     busy.current = true;
     const after = read.current.map((s) => "&after=" + encodeURIComponent(s.name + ":" + s.size)).join("");
     try {
-      const r = await api<{ steps: { name: string; from: number; size: number; events: ChatEvent[] }[] }>(`/tasks/${id}/log?events=1${after}`);
+      const r = await api<{ steps: (LogStep & { from: number })[] }>(`/tasks/${id}/log?events=1${after}`);
       read.current = mergeLog(read.current, r.steps);
       setSteps(read.current);
     } catch {
@@ -219,7 +219,7 @@ const Message = memo(function Message({ message: m, round }: { message: ThreadMe
         <div className="rounded-2xl bg-accent px-3.5 py-2">
           <Markdown text={m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n")} />
         </div>
-        {queued ? <span className="text-muted-foreground text-xs">{queued === "way" ? t("tc.onItsWay") : t("tc.late")}</span> : null}
+        {queued ? <span className="text-muted-foreground text-xs">{queued === "way" ? t("tc.onItsWay") : t("tc.late")}</span> : <Time of={m.createdAt} />}
       </div>
     );
   }
@@ -227,22 +227,34 @@ const Message = memo(function Message({ message: m, round }: { message: ThreadMe
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {m.content.map((p, i) => (
-        <PartOf key={i} part={p} running={m.status?.type === "running"} thought={turn?.thought[i]} />
+        <PartOf key={i} part={p} running={m.status?.type === "running"} seconds={p.type === "tool-call" ? turn?.took[p.toolCallId] : turn?.thought[i]} />
       ))}
+      <Time of={m.createdAt} />
       {turn?.error && <p className="text-destructive-foreground text-sm">{turn.error}</p>}
     </div>
   );
 });
 
-function PartOf({ part: p, running, thought }: { part: Part; running: boolean; thought?: number }) {
+// Time is when a message was said or a turn started, in the logs that keep it.
+function Time({ of }: { of?: Date }) {
+  if (!of) return null;
+  return (
+    <time className="text-muted-foreground text-xs tabular-nums" dateTime={of.toISOString()}>
+      {at(of.toISOString())}
+    </time>
+  );
+}
+
+// PartOf is a part of a turn; seconds is how long the agent thought before it, or its tool took.
+function PartOf({ part: p, running, seconds }: { part: Part; running: boolean; seconds?: number }) {
   if (p.type === "text") return <Markdown text={p.text} />;
   if (p.type === "reasoning")
     return (
-      <Fold head={<span className="text-muted-foreground">{thought ? t("chat.thought", { n: thought }) : t("chat.thoughtShort")}</span>}>
+      <Fold head={<span className="text-muted-foreground">{seconds ? t("chat.thought", { time: took(seconds) }) : t("chat.thoughtShort")}</span>}>
         <Markdown className="text-muted-foreground" text={p.text} />
       </Fold>
     );
-  return <Tool call={p} running={running} />;
+  return <Tool call={p} running={running} seconds={seconds} />;
 }
 
 function Fold({ head, children, open = false }: { head: React.ReactNode; children?: React.ReactNode; open?: boolean }) {
@@ -272,7 +284,7 @@ const icons: Record<ToolKind, LucideIcon> = {
 const output = "max-h-96 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs leading-normal whitespace-pre-wrap wrap-anywhere";
 
 // Tool is a call to a tool, folded to its name and what it is about, open to its input and its result.
-function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; running: boolean }) {
+function Tool({ call, running, seconds = 0 }: { call: Extract<Part, { type: "tool-call" }>; running: boolean; seconds?: number }) {
   const { toolName: name, result, isError } = call;
   const args = call.args || {};
   const done = result !== undefined;
@@ -301,6 +313,7 @@ function Tool({ call, running }: { call: Extract<Part, { type: "tool-call" }>; r
               <span className="text-destructive-foreground">−{diff.filter((l) => l.sign === "-").length}</span>
             </span>
           )}
+          {seconds >= 1 && <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{took(seconds)}</span>}
           {isError ? (
             <X className="size-3.5 shrink-0 text-destructive-foreground" />
           ) : done ? (

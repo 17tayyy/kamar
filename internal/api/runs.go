@@ -103,12 +103,14 @@ type step struct {
 	Parts []part `json:"parts"`
 }
 
-// chatStep is a run of an agent of a task as the events of a conversation, read from From up to Size of its log.
+// chatStep is a run of an agent of a task as the events of a conversation, read from From up to Size of its log. Draft
+// is what the agent is writing after them, whole: Size stays before it, for each read to give it whole again.
 type chatStep struct {
 	Name   string       `json:"name"`
 	From   int64        `json:"from"`
 	Size   int64        `json:"size"`
 	Events []chat.Event `json:"events"`
+	Draft  []chat.Event `json:"draft,omitempty"`
 }
 
 // taskLog is what the agents of a task did, step by step, as their runs were logged. With events, it is each run as
@@ -223,17 +225,21 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 	var rd chat.Reader
 	primeReader(&rd, io.NewSectionReader(f, 0, offset))
 	br := bufio.NewReaderSize(f, 64<<10)
+	var beforeDraft int64
 	for {
 		line, err := br.ReadBytes('\n')
 		if err != nil {
 			break
 		}
+		start := st.Size
 		st.Size += int64(len(line))
 		line = bytes.TrimSpace(line)
 		var head struct {
 			Type string    `json:"type"`
 			Text string    `json:"text"`
 			At   time.Time `json:"at"`
+			// Came is when the line came, zero in the logs of before kamar kept it.
+			Came time.Time `json:"kamar_at"`
 		}
 		if json.Unmarshal(line, &head) != nil {
 			continue
@@ -243,12 +249,24 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			continue
 		}
 		for _, e := range rd.Line(line).Events {
-			if e.Kept() {
-				// A run's log does not say when each line came.
-				e.At = time.Time{}
-				st.Events = append(st.Events, e)
+			e.At = head.Came
+			n := len(st.Draft)
+			switch {
+			case e.Kept():
+				st.Events, st.Draft = append(st.Events, e), nil
+			case e.Kind != chat.Delta:
+			case n > 0 && st.Draft[n-1].Block == e.Block:
+				st.Draft[n-1].Text += e.Text
+			default:
+				if n == 0 {
+					beforeDraft = start
+				}
+				st.Draft = append(st.Draft, e)
 			}
 		}
+	}
+	if len(st.Draft) > 0 {
+		st.Size = beforeDraft
 	}
 	return st, nil
 }

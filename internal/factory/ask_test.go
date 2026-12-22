@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -180,5 +181,24 @@ func TestASecretReachesTheRunAndNeverItsReport(t *testing.T) {
 	}
 	if r.Rounds[0].Agent.Text != "I need to call Stripe." {
 		t.Errorf("the agent's words = %q", r.Rounds[0].Agent.Text)
+	}
+}
+
+func TestATasksAgentsSayWhatTheyWriteUnlessASecretCouldBeCutInTwo(t *testing.T) {
+	for _, tc := range []struct {
+		secret string
+		live   bool
+	}{{"", true}, {"sk_live_abc123", true}, {"-----BEGIN KEY-----\nabc\n-----END KEY-----", false}} {
+		fk := newFake(t)
+		task := Task{Source: source(t), Text: "Add work.txt", OnEvent: func(agent.Event) {}}
+		if tc.secret != "" {
+			task.Secrets = map[string]string{"KEY": tc.secret}
+		}
+		if _, err := fk.factory(t, false).Run(context.Background(), task); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(fk.get(t, "args-1"), "--include-partial-messages"); got != tc.live {
+			t.Errorf("with the secret %q, the agent says what it writes: %v, want %v", tc.secret, got, tc.live)
+		}
 	}
 }

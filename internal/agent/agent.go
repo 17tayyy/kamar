@@ -57,7 +57,9 @@ type Spec struct {
 	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
 	// not loaded, so its hooks and env never run. Leaving it out is the safe choice: only mark a run that needs them.
 	Trusted bool
-	// Partial has Claude Code send what it writes as it writes it, in stream events, besides each whole message.
+	// Partial has Claude Code send what it writes as it writes it, besides each whole message. The run gives it as stream
+	// events of its own, joined to one each pieceEvery at most and cut between words, so that a secret of one word is
+	// never in two of them.
 	Partial bool
 	// Inbox, when set, is asked every second while the agent works for what the user says to it meanwhile, which
 	// reaches the agent without stopping it; it is not asked once the agent has given its result.
@@ -850,17 +852,87 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
+// stamped is a line of the run's events with when it came, which Claude Code does not say, as kamar_at.
+func stamped(line []byte, at time.Time) []byte {
+	rest, ok := bytes.CutPrefix(bytes.TrimLeft(line, " \t"), []byte("{"))
+	if !ok || !json.Valid(line) {
+		return line
+	}
+	head := `{"kamar_at":"` + at.UTC().Format("2006-01-02T15:04:05.000Z07:00") + `"`
+	if !bytes.HasPrefix(bytes.TrimLeft(rest, " \t"), []byte("}")) {
+		head += ","
+	}
+	return append([]byte(head), rest...)
+}
+
+// pieceEvery is how often, at most, a run gives what its agent is writing.
+const pieceEvery = 500 * time.Millisecond
+
+// pieces joins what Claude Code writes, which it sends a few letters at a time, each in an event many times its size.
+type pieces struct {
+	kind, text string
+	given      time.Time
+}
+
+// join is the line to take instead of line: itself, but for the stream events, of which it gives only those with what
+// the agent wrote since the last, once it is time for them, and nothing otherwise.
+func (p *pieces) join(line []byte, now time.Time) []byte {
+	var e struct {
+		Type   string `json:"type"`
+		Parent string `json:"parent_tool_use_id"`
+		Event  struct {
+			Type  string `json:"type"`
+			Delta struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Thinking string `json:"thinking"`
+			} `json:"delta"`
+		} `json:"event"`
+	}
+	stream := bytes.Contains(line, []byte(`"stream_event"`))
+	if !stream && p.text == "" || json.Unmarshal(line, &e) != nil {
+		return line
+	}
+	if e.Type != "stream_event" {
+		if e.Type == "assistant" && e.Parent == "" {
+			// The message, whole, has what was left to give.
+			p.text = ""
+		}
+		return line
+	}
+	d := e.Event.Delta
+	if e.Parent != "" || e.Event.Type != "content_block_delta" || (d.Type != "text_delta" && d.Type != "thinking_delta") {
+		return nil
+	}
+	if d.Type != p.kind {
+		p.kind, p.text = d.Type, ""
+	}
+	p.text += d.Text + d.Thinking
+	cut := strings.LastIndexAny(p.text, " \t\n") + 1
+	if cut == 0 || now.Sub(p.given) < pieceEvery {
+		return nil
+	}
+	said := p.text[:cut]
+	p.text, p.given = p.text[cut:], now
+	field := strings.TrimSuffix(p.kind, "_delta")
+	out, _ := json.Marshal(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta",
+		"delta": map[string]string{"type": p.kind, field: said}}})
+	return append(out, '\n')
+}
+
 // read takes the run's events until its output ends, calling resulted once when the result arrives and answer, when
 // set, with each control request.
 func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer func([]byte)) (Result, bool, error) {
 	var res Result
 	found := false
 	br := bufio.NewReaderSize(stdout, 1<<16)
+	var writing pieces
 	for {
 		line, err := br.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
+		now := time.Now()
+		if line = writing.join(line, now); len(bytes.TrimSpace(line)) > 0 {
 			if log != nil {
-				if _, werr := log.Write(line); werr != nil {
+				if _, werr := log.Write(stamped(line, now)); werr != nil {
 					return res, found, werr
 				}
 			}
