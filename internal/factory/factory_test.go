@@ -526,7 +526,8 @@ func TestTheWorktreeOfASubagentIsNotCommitted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fk := newFake(t)
 			fk.set(t, "implementer", tc.implementer)
-			r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Add left.txt"})
+			f, src := fk.factory(t, false), source(t)
+			r, err := f.Run(context.Background(), Task{Source: src, Text: "Add left.txt"})
 			if err != nil || r.Done() != tc.done || strings.Contains(r.DiffStat, "2 files") {
 				t.Fatalf("report = %+v, %v", r, err)
 			}
@@ -535,6 +536,17 @@ func TestTheWorktreeOfASubagentIsNotCommitted(t *testing.T) {
 			}
 			if !tc.done && r.Why != "the agent left no changes" {
 				t.Errorf("why = %q", r.Why)
+			}
+			// It goes with the task's own.
+			if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Stat(r.Worktree.Dir); !os.IsNotExist(err) {
+				t.Errorf("the task's worktree is still there: %v", err)
+			}
+			clone := repo.Clone{Dir: repo.CloneDir(f.Data, src)}
+			if left, err := clone.Worktrees(context.Background()); err != nil || slices.ContainsFunc(left, func(w repo.Worktree) bool { return w.Branch == "subagent" }) {
+				t.Errorf("the clone's worktrees are %+v, %v", left, err)
 			}
 		})
 	}
