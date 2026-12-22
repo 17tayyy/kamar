@@ -25,9 +25,10 @@ func init() {
 			"something after it ended, having it go on after it was cut short or failed, and while it worked; how many " +
 			"ended done, needs_human, failed, waiting or cancelled, and why; and the medians of the time queued, at " +
 			"work and from ended to its pull request merged, in seconds; and how many pull requests kamar merged by itself, " +
-			"with no person asking (merged_alone); in after_merge, of the pull requests that merged at least 14 and 30 days " +
-			"ago, how many got later fixes that changed lines they wrote (fixed, its part fixed_rate, and fixes in all) and " +
-			"how many were reverted within those days, by what the title of each later commit says; how many notes the tasks learned kamar kept in the brain on its own, " +
+			"with no person asking (merged_alone); in after_merge, of the pull requests whose 14 and whose 30 days " +
+			"after the merge ended that week, whenever their tasks were created (pulls), how many got in those days fixes that " +
+			"changed lines they wrote (fixed, its part fixed_rate, and fixes in all) and how many were reverted, by what the " +
+			"title of each later commit says; how many notes the tasks learned kamar kept in the brain on its own, " +
 			"once the reviewer of the notes approved them (notes_kept), and how many of those a later check of the brain " +
 			"found out of date (notes_stale); and what the tasks cost: in all, by part, the median by task, the tasks " +
 			"that ended done against those that ended needs_human or failed, and the costliest. Costs are " +
@@ -116,9 +117,11 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return nil, err
 	}
 	var ins []metrics.Input
+	var merges []metrics.Merge
 	for _, t := range tasks {
-		if t.Created.Before(from) {
-			break
+		old := t.Created.Before(from)
+		if old && len(after[t.ID]) == 0 {
+			continue
 		}
 		name := s.repoOf(ctx, t.Source)
 		if (a.Repo != "" && !refers(a.Repo, t.Source, name)) || !s.inScope(ctx, t.Source, name) {
@@ -128,10 +131,17 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		if !ok && t.PRURL != "" {
 			merged = byURL[t.PRURL]
 		}
+		if len(after[t.ID]) > 0 && !merged.IsZero() {
+			merges = append(merges, metrics.Merge{Repo: name, At: merged, After: after[t.ID]})
+		}
+		if old {
+			continue
+		}
 		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
 			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID], After: after[t.ID]})
 	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
+	metrics.AddAfterMerge(&rep, merges, time.Local)
 	if a.Repo == "" && s.Project == "" {
 		reads, err := s.Store.UsageReads(since)
 		if err != nil {
