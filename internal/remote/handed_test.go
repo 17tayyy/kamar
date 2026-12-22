@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,11 +18,13 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
 )
 
 // desk is a kamar worker on the desk whose agents, once open is there, make a file and end.
@@ -163,6 +166,72 @@ func TestATaskSlowerToReadyThanItsComputerWaitsIsReadiedOnce(t *testing.T) {
 				t.Errorf("the desk stopped waiting for an answer: %t\n%s", left, strings.Join(d.said, "\n"))
 			}
 		})
+	}
+}
+
+// What says whether a task still has to run is GitHub, which may hang and take what asks it past its context: the desk
+// gets its tasks all the same, each before it stops waiting.
+func TestATaskNobodySaysIsStaleInTimeIsHanded(t *testing.T) {
+	s, st, url, token := server(t)
+	s.ReadyWait = 400 * time.Millisecond
+	hung := make(chan struct{})
+	t.Cleanup(func() { close(hung) })
+	var asked atomic.Int32
+	s.Stale = func(context.Context, store.Task) bool { asked.Add(1); <-hung; return true }
+	d := newDesk(t, url, token, 2, 1200*time.Millisecond)
+	first, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
+	second, _ := st.Add(store.Task{Source: d.src, Text: "Make another", Machine: "desk"})
+	d.runs(t, st, first, second)
+	if asked.Load() < 2 {
+		t.Errorf("only %d tasks were asked for", asked.Load())
+	}
+	if slices.ContainsFunc(d.said, timedOut) {
+		t.Errorf("an answer took longer than the desk waits:\n%s", strings.Join(d.said, "\n"))
+	}
+}
+
+// A git that hangs in a clone of kamar's keeps no task from its computer for longer than readying one may take: it goes
+// with its notes, without saying which are to review.
+func TestATaskWhoseReadyingHangsIsHandedAtItsLimit(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	s, st, url, token := server(t)
+	s.ReadyWait, s.ReadyLimit = 200*time.Millisecond, time.Second
+	d := newDesk(t, url, token, 1, 1200*time.Millisecond)
+	clone := repo.CloneDir(s.Data, d.src)
+	git(t, d.src, "clone", "--quiet", d.src, clone)
+	git(t, d.src, "remote", "add", "origin", "https://github.com/acme/web.git")
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: d.src}}})
+	brain := &strange.Strange{Store: st, Data: s.Data, Config: s.Config}
+	st.PutBrain("remotes.yaml", []byte("acme/web:\n  project: web\n"), "", "pc", "push")
+	st.PutBrain("projects/web/hi.md", []byte("---\nname: hi\ndescription: It says hi\nkind: decision\nscope: project:web\n"+
+		"sources:\n  - file:"+filepath.Base(clone)+"/README.md\nverified: 2020-01-01\n---\n\nIt says hi.\n"), "", "pc", "push")
+	var notes []string
+	s.NotesFor = func(ctx context.Context, task store.Task) memory.Work {
+		w := brain.NotesFor(ctx, task)
+		notes = append(notes, w.Text)
+		return w
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, hangs := t.TempDir(), filepath.Join(t.TempDir(), "hangs")
+	os.WriteFile(hangs, nil, 0o644)
+	t.Cleanup(func() { os.Remove(hangs) })
+	os.WriteFile(filepath.Join(bin, "git"), []byte(`#!/bin/sh
+case "$*" in *"`+clone+`"*" log "*) echo asked >> "`+hangs+`.asked"; while [ -e "`+hangs+`" ]; do sleep 0.05; done;; esac
+exec "`+real+`" "$@"
+`), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	task, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
+	d.runs(t, st, task)
+	if _, err := os.Stat(hangs + ".asked"); err != nil {
+		t.Errorf("git was not asked when the file changed: %v", err)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "It says hi.") || strings.Contains(notes[0], "to review") {
+		t.Errorf("the task went with the notes %q", notes)
 	}
 }
 

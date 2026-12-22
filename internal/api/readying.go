@@ -15,13 +15,39 @@ const (
 	// slowReady is how long readying a task for a computer takes before kamar says in its log what took so long.
 	slowReady = 5 * time.Second
 	// answerWait is how long a request for work waits for its task to be readied, less than the minute its computer waits
-	// for the answer.
+	// for the answer. Up to a quarter of it goes to seeing whether the task still has to run.
 	answerWait = 40 * time.Second
 	// readyLimit is how long readying a task may take in all: what is not there by then, the task goes without.
 	readyLimit = 5 * time.Minute
 	// readyKept is how long a task kamar readied stays ready for the computer that asks again.
 	readyKept = 10 * time.Minute
 )
+
+// nextIsStale says whether the next task of the computer called machine no longer has to run, as Stale gives it back.
+// GitHub is who knows: one it says nothing of within most, or what is left for the answer, runs as it was to. What asks
+// it may go on past its context, so it is not waited for.
+func (s *Server) nextIsStale(ctx context.Context, machine string, left, most time.Duration) bool {
+	if s.Stale == nil || left <= 0 {
+		return false
+	}
+	t, ok, err := s.Store.Next(machine)
+	if err != nil || !ok {
+		return false
+	}
+	asking, cancel := context.WithTimeout(ctx, min(left, most))
+	defer cancel()
+	stale := make(chan bool, 1)
+	go func() { stale <- s.Stale(asking, t) }()
+	select {
+	case is := <-stale:
+		return is
+	case <-asking.Done():
+		if ctx.Err() == nil {
+			log.Printf("nothing said in %s whether task %s still has to run: it runs as it was to", min(left, most).Round(time.Millisecond), t.ID)
+		}
+		return false
+	}
+}
 
 // readying is a task being readied for a computer, or ready once done is closed: it outlives the request that asked for
 // it, so that one that takes longer than its computer waits is there for the next request instead of starting over.
@@ -51,7 +77,11 @@ func (s *Server) readied(ctx context.Context, t store.Task, wait time.Duration) 
 		s.turns.Add(1)
 		go func() {
 			defer s.turns.Done()
-			ctx, cancel := context.WithTimeout(base, readyLimit)
+			limit := readyLimit
+			if s.ReadyLimit > 0 {
+				limit = s.ReadyLimit
+			}
+			ctx, cancel := context.WithTimeout(base, limit)
 			defer cancel()
 			ct := s.getReady(ctx, t)
 			s.mu.Lock()

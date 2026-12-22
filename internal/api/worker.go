@@ -312,6 +312,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		// A free computer held to update does so at once, rather than once its claim stops waiting for work.
 		deadline = time.Now()
 	}
+	wait := answerWait
+	if s.ReadyWait > 0 {
+		wait = s.ReadyWait
+	}
 	for {
 		if r.Context().Err() != nil {
 			return
@@ -344,16 +348,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		// Each answer carries one task, as readying what its agent reads takes a while: the computer has it as soon as it is
 		// ready, and asks for the next at once. What is ready already does not wait for one.
 		for free > 0 && len(out.Tasks)+len(out.Publish)+len(out.Checks) == 0 && !s.holdingFor(in.Machine, d.ID) {
-			if s.Stale != nil {
-				asked := time.Now()
-				t, ok, err := s.Store.Next(in.Machine)
-				stale := err == nil && ok && s.Stale(r.Context(), t)
-				if took := time.Since(asked); took > slowReady {
-					log.Printf("seeing whether task %s still has to run took %s", t.ID, took.Round(time.Millisecond))
-				}
-				if stale {
-					continue
-				}
+			if s.nextIsStale(r.Context(), in.Machine, wait-time.Since(began), wait/4) {
+				continue
 			}
 			// The computer may have stopped waiting meanwhile: a task it is handed now would not reach it.
 			if r.Context().Err() != nil {
@@ -366,10 +362,6 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 			if !ok {
 				break
-			}
-			wait := answerWait
-			if s.ReadyWait > 0 {
-				wait = s.ReadyWait
 			}
 			ct, ok := s.readied(r.Context(), t, wait-time.Since(began))
 			if r.Context().Err() != nil {

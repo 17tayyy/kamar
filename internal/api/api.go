@@ -120,6 +120,8 @@ type Server struct {
 	Now func() time.Time
 	// ReadyWait, when set, is how long a request for work waits for its task to be readied, instead of answerWait.
 	ReadyWait time.Duration
+	// ReadyLimit, when set, is how long readying a task may take in all, instead of readyLimit.
+	ReadyLimit time.Duration
 
 	ctx   context.Context
 	turns sync.WaitGroup
