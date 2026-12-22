@@ -504,7 +504,9 @@ is back. A new one whose agent had not started yet starts anew, once; it waits f
 its planner had already made its task, or when no agent had heard yet what you told it. If an agent
 had worked there and the computer could not say so, as with no network, what it did stays in a
 local branch, `kamar-aside/<task>/<commit>`, which the new agent is told of. Stopping it by hand, with
-Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them.
+Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them. A task the server handed a
+computer in an answer that never got there has not started: it is handed again the next time that
+computer asks for work, or waits in the queue when it has no room for it.
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by
 its name; only that of the tasks holds the queue. A conversation open when the account changes goes
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With

@@ -316,8 +316,12 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 }
 
 // claim marks running on machine, as MachineKey names it, the task that runs next there, by the device worker or, with
-// none, by the process pid, or reports there is none.
-func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, bool, error) {
+// none, by the process pid, or reports there is none. With hand, it keeps how the task was, as HandFor says.
+func (s *Store) claim(machine, worker string, pid int, busy []string, hand bool) (Task, bool, error) {
+	handed := `handed = ''`
+	if hand {
+		handed = handing
+	}
 	for {
 		id, on, ok, err := s.nextFor(machine, busy)
 		if err != nil || !ok {
@@ -332,7 +336,7 @@ func (s *Store) claim(machine, worker string, pid int, busy []string) (Task, boo
 		// starts.
 		t, err := scan(s.db.QueryRow(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, worker = ?, lease = ?, machine = ?,
 			reply = CASE WHEN substr(reply, 1, ?) = ? AND ran_on NOT IN ('', ?) THEN ? || substr(reply, ?) ELSE reply END,
-			ran_on = CASE WHEN ran_on = '' THEN ? ELSE ran_on END, `+firstStart+` WHERE id = ? AND state = ? AND machine = ? RETURNING `+columns,
+			ran_on = CASE WHEN ran_on = '' THEN ? ELSE ran_on END, `+firstStart+`, `+handed+` WHERE id = ? AND state = ? AND machine = ? RETURNING `+columns,
 			Running, now, pid, worker, lease, machineOfKey(machine), len(ComputerBack), ComputerBack, machine, MovedOn, len(ComputerBack)+1,
 			machine, now, id, Queued, on))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -486,7 +490,7 @@ func requeueMoved(db execer, id string, report json.RawMessage) (bool, error) {
 		reply = MovedOn
 	}
 	now := stamp(time.Now())
-	if _, err := db.Exec(`UPDATE tasks SET state = ?, report = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', pid = 0, moving = 0,
+	if _, err := db.Exec(`UPDATE tasks SET state = ?, report = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', handed = '', pid = 0, moving = 0,
 		moved_at = ?, `+worked+`, `+toNext+` WHERE id = ?`, Queued, keep, reply, now, now, id); err != nil {
 		return false, err
 	}
