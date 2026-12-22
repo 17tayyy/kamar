@@ -455,11 +455,12 @@ Each is one task, in this order. None depends on the steps of the first plan.
      tell what a module does: that kamar follows every release and «briefs each one», in `instructionsHead`, and how the
      notes of the brain are settled, in `instructionsTail`, in the same file. So do the descriptions of tools that stay,
      such as `list_pulls` and `get_pull` (`internal/mcp/tools.go`) of the brief. Each sentence goes with its module.
-   - The skills of the plugin that serve the core too. `strange` (`plugin/skills/strange/SKILL.md`) names the tools of
-     `releases` and `brain`, and `investigate-error` (`plugin/skills/investigate-error/SKILL.md`) searches the brain
-     with `kamar note search` and proposes a note. They are the same files whatever is on, so they say it for a session
-     that has the brain or the tool. `maintain-brain` (`plugin/skills/maintain-brain/SKILL.md`) is of the brain alone
-     and leaves the plugin with it, in step 8; until then the commands it uses say which module to turn on.
+   - The skills of the plugin that serve the core too. `strange` (`plugin/skills/strange/SKILL.md`) names tools of
+     `automations`, `releases` and `brain`, and `investigate-error` (`plugin/skills/investigate-error/SKILL.md`)
+     searches the brain with `kamar note search` and proposes a note. They are the same files whatever is on, so they
+     say it for a session that has the brain or the tool. `maintain-brain` (`plugin/skills/maintain-brain/SKILL.md`) is
+     of the brain alone and leaves the plugin with it, in step 8; until then the commands it uses say which module to
+     turn on.
 
    *Done when* with every module off `tools/list` gives the 28 tools of the core, a tool, a route or a command of one
    that is off answers which module to turn on, but for the three above, and the app shows no link to it; a commit that
