@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,4 +87,54 @@ func TestTheNotesOfATaskNameItsRepositoryAsRemotesYamlDoes(t *testing.T) {
 	if strings.Count(w.Text, "to review") != 1 {
 		t.Errorf("another note is marked:\n%s", w.Text)
 	}
+}
+
+// What git said of the files the notes cite serves every task until main moves, and then the notes say what it has.
+func TestTheNotesOfTheNextTaskAskGitNothingOfTheirFiles(t *testing.T) {
+	s, _ := setup(t)
+	origin := filepath.Join(t.TempDir(), "origin")
+	gitIn(t, t.TempDir(), "init", "-q", "-b", "main", origin)
+	commit := func(name string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(origin, name), []byte("package api\n"), 0o644)
+		gitIn(t, origin, "add", ".")
+		gitIn(t, origin, "commit", "-q", "-m", name)
+	}
+	commit("retry.go")
+	clone := repo.CloneDir(s.Data, apiSource)
+	gitIn(t, t.TempDir(), "clone", "-q", origin, clone)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}})
+	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+	s.Store.PutBrain("projects/api/retries.md", []byte("---\nname: retries\ndescription: Retries share one budget\nkind: decision\n"+
+		"scope: project:api\nsources:\n  - file:api/retry.go\n  - file:api/budget.go\nverified: 2026-10-01\n---\n\nOne budget.\n"), "", "pc", "push")
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
+
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
+	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \"$*\" >> '"+asked+"'\nexec '"+real+"' \"$@\"\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const retry, budget = "api/retry.go changed on 2026-10-20", "api/budget.go changed on 2026-10-20"
+	read := func(files bool, want ...string) {
+		t.Helper()
+		os.Remove(asked)
+		w := s.NotesFor(context.Background(), task)
+		for _, mark := range []string{retry, budget} {
+			if strings.Contains(w.Text, mark) != slices.Contains(want, mark) {
+				t.Errorf("want the notes marked %q, and they say:\n%s", want, w.Text)
+			}
+		}
+		said, _ := os.ReadFile(asked)
+		if got := strings.Contains(string(said), " log ") || strings.Contains(string(said), " cat-file "); got != files {
+			t.Errorf("asked git of the files: %t, want %t:\n%s", got, files, said)
+		}
+	}
+	read(true, retry)
+	read(false, retry)
+	commit("budget.go")
+	gitIn(t, clone, "fetch", "-q")
+	read(true, retry, budget)
+	read(false, retry, budget)
 }

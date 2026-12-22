@@ -11,10 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
-	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/github"
@@ -59,26 +57,27 @@ func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
 		dirs := map[string]string{}
 		for _, ds := range s.brainRepos(ctx) {
 			for _, d := range ds {
-				dirs[strings.ToLower(filepath.Base(d))] = d
+				dirs[filepath.Base(d)] = d
 			}
 		}
-		read := map[string]cloneChanges{}
-		changes := func(repo string) cloneChanges {
-			repo = strings.ToLower(repo)
-			c, ok := read[repo]
-			if dir := dirs[repo]; !ok && dir != "" {
-				c = s.changes.of(ctx, dir)
-				read[repo] = c
-			}
-			return c
-		}
-		b.Doubts = func(n *note.Note, written time.Time) string {
-			return check.Mark(citedChanges(n.Sources, changes, check.Since(n, written)))
-		}
+		mark, save := s.marks.at(ctx, dirs, s.statePath(changedState))
+		defer save()
+		b.Doubts = mark
 	}
 	w := b.ForTask(s.shelvesOf(ctx, t.Source), name, t.Text)
 	w.Repo = name
 	return w
+}
+
+// changedState is where kamar keeps when each file its notes cite last changed in its clones.
+const changedState = "notes-changed.json"
+
+// statePath is the path of a file of kamar's state in its data folder; empty when it has none.
+func (s *Strange) statePath(name string) string {
+	if s.Data == "" {
+		return ""
+	}
+	return filepath.Join(s.Data, name)
 }
 
 // notesRepo is the name the notes of the brain cite the files of the repository at source by, as kamar check reads
