@@ -139,7 +139,7 @@ type runView struct {
 func (s *Server) runView(r store.ScheduleRun) runView {
 	v := runView{At: r.At, By: r.By, Task: r.Task, Skipped: r.Skipped}
 	if r.Task != "" {
-		if t, err := s.Store.Get(r.Task); err == nil {
+		if t, err := s.Store.Glance(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
 			if t.State == store.Backlog {
 				v.Start = string(t.Start)

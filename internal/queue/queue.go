@@ -145,7 +145,7 @@ func (e Exec) movedOn(id string, err error) bool {
 	if e.Store == nil || !errors.Is(err, ErrStopped) {
 		return false
 	}
-	t, gerr := e.Store.Get(id)
+	t, gerr := e.Store.Glance(id)
 	return gerr == nil && t.State == store.Queued
 }
 

@@ -45,7 +45,7 @@ func (s *Store) ChatQueues() (map[string][]QueuedChat, error) {
 }
 
 func (s *Store) chatQueues(query string, args ...any) (map[string][]QueuedChat, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.read.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (s *Store) chatQueues(query string, args ...any) (map[string][]QueuedChat, 
 // QueuedChatData is the whole of the message id of the conversation's queue, as QueueChat was given it.
 func (s *Store) QueuedChatData(chat string, id int64) (json.RawMessage, error) {
 	var data string
-	err := s.db.QueryRow(`SELECT data FROM chat_queue WHERE chat = ? AND id = ?`, chat, id).Scan(&data)
+	err := s.read.QueryRow(`SELECT data FROM chat_queue WHERE chat = ? AND id = ?`, chat, id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotQueued
 	}

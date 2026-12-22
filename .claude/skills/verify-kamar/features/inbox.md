@@ -73,8 +73,8 @@ Preconditions:
 - Rows are `div.ib-row` and `div.ib-notice` with `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`,
   `alone:<pull>`, `notice:…`, `bundle:<day>:<sort>` with `data-n` notices), not `a.row`: the shell's J and K leave them
   to the page.
-- The seed has three open pull requests of `verify-kamar-seed/archived`, not in the configuration: the inbox must not
-  show them, though `/api/pulls` still lists them.
+- The seed has three open pull requests of `verify-kamar-seed/archived`, not in the configuration: neither the
+  inbox nor `/api/pulls` may show them.
 - A notice is read once the user picks it, not the first one shown; the marks of notices go after 8 days.
 - Over five full reloads in one page of the run's Chromium, every request waits (also on Work and PRs): navigate in
   the app or open a new browse for each journey.
