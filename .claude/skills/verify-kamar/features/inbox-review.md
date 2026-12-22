@@ -46,11 +46,14 @@ Preconditions:
   `$RUN/server.log`.
 - **Pick a decision of the queue.** Continue with `"click=aside button:has-text(\"Arreglos pequeños de contributor\")" "expect=article h2::Arreglos pequeños de contributor" "expect=article [role=group]::Mergear los 3" sleep=400 shot=batch`:
   the queue's row opens its card, with an option per button in a `[role=group]` named after the question.
-- **Answer, batch, later, end.** On the same journey: `press=1` on the question (the task's own option, after the
-  undo toast: `$V cli after -- kamar task $A` says `queued`), `press=j`, `press=4` on a decision of four options leaves
-  it for later (nothing reaches the API), and the merge of the batch with `press=1`. With every decision taken,
-  `"expect=article h2::Review done"` and the card says what came of it, with each draft left and its Publish, and Back
-  to the inbox; a click on the queue opens a decision again.
+- **To the end, all for later.** With `L='click=article [role=group] button >> nth=-1'`, the last option of the card, once for
+  each of the 8 decisions of the seed (`main` says «N of 8»):
+  `$V browse review-end goto=/review "wait=article h2" "$L" "$L" "$L" "$L" "$L" "$L" "$L" "$L" "expect=article h2::Review done" sleep=400 shot=done "click=article >> text=Back to the inbox" url=/`.
+  Nothing reaches the API. The end says what came of each, with each draft left and its Publish; a click on the queue
+  opens a decision again.
+- **Answer.** The question goes first: `$V browse review-answer goto=/review "expect=article h2::Say goodbye in Spanish too" press=1 sleep=6000 shot=answered`
+  picks the task's own option, and after the undo toast `$V cli after -- kamar task $A` says `queued`, or already `failed`
+  with a worker running. `press=j` moves, `press=4` picks the fourth option, and `press=1` on the batch merges it.
 - **A draft, not published.** `$V browse review-draft goto=/review "click=aside button:has-text(\"Greet in uppercase\")" "click=article [role=group] >> role=button[name=/Pedir cambios/]" "wait=article textarea" sleep=400 shot=draft "click=article >> role=button[name=\"Keep the draft\"]" sleep=6000`;
   `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` has it as a question with a draft that waits, no `act` call
   went out, and `/pulls/verify-kamar-seed/demo/8` shows it to edit, Publish or Drop.

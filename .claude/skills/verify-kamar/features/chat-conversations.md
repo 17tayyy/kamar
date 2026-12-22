@@ -41,8 +41,8 @@ can be stopped in the middle of a turn, and goes on in its session after kamar w
 ## How to get to it (user POV)
 
 - `POST /api/chats` (`where`, `repo`, `worktree`, `base`, `model`, `permission`, `text`), `POST /api/chats/<id>/messages`,
-  `/interrupt`, `/permissions/<request>`, `/archive` (`archived`), `/close`, `/continue`, and `/queue/<n>/send` and
-  `/queue/<n>/remove` for the message `n` of its `queue`; `GET /api/chats/<id>` and its stream
+  `/interrupt`, `/permissions/<request>`, `/archive` (`archived`), `/close`, `/continue`, and `/queue/<item>/send` and
+  `/queue/<item>/remove` with the `id` of a message of its `queue`; `GET /api/chats/<id>` and its stream
   `GET /api/chats/<id>/events`; `GET /api/chats/<id>/changes`, `/changes/<seq>` with the `seq` of a `files_changed` event,
   and `/tasks`. The app has the queue over the box (`[data-slot=queue]`), the worktree in a new conversation and the
   changes in the thread's Changes (`[data-slot=diff-panel]`); its recipe is in [the interface](./new-interface.md). The
@@ -96,8 +96,8 @@ Preconditions:
 - **Interrupt.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then `$V api POST /chats/C/interrupt '{}'`: the
   turn ends with `turn_end` `error_during_execution` and an `interrupted` notice.
 - **Queue.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then say `one`, `two` and `three`: `GET /chats/C` has the
-  three in `queue`, each with its `id`, `n`, and `"state":"answering"`. `$V api POST /chats/C/queue/<n of two>/remove '{}'`
-  takes `two` out, and `$V api POST /chats/C/queue/<n of three>/send '{}'` stops the turn: the thread goes `SLOW`,
+  three in `queue`, each with its `id`, and `"state":"answering"`. `$V api POST /chats/C/queue/<id of two>/remove '{}'`
+  takes `two` out, and `$V api POST /chats/C/queue/<id of three>/send '{}'` stops the turn: the thread goes `SLOW`,
   `turn_end` with `"stop":"cancelled"`, `three`, `one`, and never `two`. With `SLOW` again, `later` said and then
   `/interrupt`, `later` stays in `queue` with `"queue_held":true` until something more is said, which goes before it.
 - **Worktree.** `$V api POST /chats '{"where":"server","repo":"demo","worktree":true,"base":"main","text":"LIST"}'` answers
