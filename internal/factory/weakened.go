@@ -412,7 +412,9 @@ func said(tests map[string]int, what map[string]bool, in ...map[string]bool) flo
 
 var nameWord = regexp.MustCompile(`\p{Lu}+\p{Ll}*|\p{Ll}+`)
 
-// aboutOther says whether a word that changes from the name of g to those of in changes in what they say too.
+// aboutOther says whether the name of g changes some of its words for others in those of in, and one of them changes in
+// what they say too. A name that only gains words, or only loses them, changes none, and what a table that takes g in
+// says more is of its cases.
 func aboutOther(g testFunc, in ...testFunc) bool {
 	names := func(tests []testFunc) (named, said map[string]bool) {
 		named, said = map[string]bool{}, map[string]bool{}
@@ -427,17 +429,18 @@ func aboutOther(g testFunc, in ...testFunc) bool {
 		}
 		return named, said
 	}
+	only := func(words, other map[string]bool) []string {
+		return slices.DeleteFunc(slices.Collect(maps.Keys(words)), func(w string) bool { return hasWord(other, w) })
+	}
 	was, said := names([]testFunc{g})
 	is, says := names(in)
-	changes := func(named, other, said, otherSaid map[string]bool) bool {
-		for word := range named {
-			if !hasWord(other, word) && hasWord(said, word) && !hasWord(otherSaid, word) {
-				return true
-			}
-		}
+	lost, won := only(was, is), only(is, was)
+	if len(lost) == 0 || len(won) == 0 {
 		return false
 	}
-	return changes(was, is, said, says) || changes(is, was, says, said)
+	return slices.ContainsFunc(lost, func(w string) bool { return hasWord(said, w) && !hasWord(says, w) }) ||
+		!slices.ContainsFunc(in, func(a testFunc) bool { return a.table && !g.table }) &&
+			slices.ContainsFunc(won, func(w string) bool { return hasWord(says, w) && !hasWord(said, w) })
 }
 
 // wordsIn are the words of a name or a text, as in AddUser and add_user, but for the test of a test's.
