@@ -113,7 +113,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	if err != nil {
 		return Review{}, err
 	}
-	prompt, err := reviewPrompt(w, t.Text, last, lastAt)
+	prompt, err := reviewPrompt(w, t.Text, t.Verify, last, lastAt)
 	if err != nil {
 		return Review{}, err
 	}
@@ -179,8 +179,17 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 				lastLines(o.Output, 20) + "\n```\n"
 		}
 	}
+	done := func() {}
+	if t.Verify != "" {
+		// It may try the change end to end, which one task at a time does on this computer.
+		if done, err = trialTurn(ctx); err != nil {
+			drop()
+			return v, err
+		}
+	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs), cp)
 	drop()
+	done()
 	if after, herr := w.Head(ctx); herr == nil {
 		dirty, derr := w.Dirty(ctx)
 		if after != head || dirty || derr != nil {
@@ -246,7 +255,8 @@ func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w rep
 	}
 	cp.Branch, cp.Base = w.Branch, w.Base
 	return cp, func() {
-		// What the reviewer started there, such as a database or the repository's trial, ends with the copy.
+		// What the reviewer left running there, such as the repository's trial, ends with the copy, but for the
+		// containers it started by themselves, which it is told to stop.
 		stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
 		repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), cp) })
 	}, nil

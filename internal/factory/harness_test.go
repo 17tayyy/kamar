@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 )
@@ -159,6 +160,62 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 		}
 		if !slices.Contains(args, "--strict-mcp-config") || flag(args, "--mcp-config") == "" || strings.Contains(allowed, "inbox") {
 			t.Errorf("the %s: its MCP servers in %q", name, args)
+		}
+	}
+}
+
+// TestTheReviewerTriesTheChangeInItsTurn has a repository that says how to try a change: its reviewer is told so, with
+// the rules of a trial, and works only once no other task of the computer is trying its own.
+func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	src := source(t)
+	r, err := f.Run(t.Context(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := func(ctx context.Context, n int, verify string) (Review, error) {
+		return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify}, r.ID, r.Worktree, nil, "", nil, Round{Number: n}, "")
+	}
+	reviews := func() string {
+		b, _ := os.ReadFile(filepath.Join(fk.state, "reviews"))
+		return strings.TrimSpace(string(b))
+	}
+
+	trialSlot <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := review(ctx, 1, "Run the app"); err == nil || reviews() != "" {
+		t.Errorf("the reviewer ran while another task tried its change: %v", err)
+	}
+	if _, err := os.Stat(f.reviewCopyDir(r.ID, 1)); !os.IsNotExist(err) {
+		t.Errorf("the review that never had its turn left its copy: %v", err)
+	}
+	// Without a way to try the change there is no turn to wait for.
+	if v, err := review(t.Context(), 2, ""); err != nil || !v.Approved() {
+		t.Errorf("without a trial, the review = %+v, %v", v, err)
+	}
+	<-trialSlot
+	if v, err := review(t.Context(), 3, "Run the app"); err != nil || !v.Approved() {
+		t.Errorf("in its turn, the review = %+v, %v", v, err)
+	}
+	select {
+	case trialSlot <- struct{}{}:
+		<-trialSlot
+	default:
+		t.Error("the review kept the turn once it ended")
+	}
+
+	const says = "This repository says how: Run the app."
+	without, with := fk.get(t, "prompt-3"), fk.get(t, "prompt-4")
+	if strings.Contains(without, "This repository says how") || !strings.Contains(with, says) {
+		t.Errorf("how to try the change is not told as it should be:\n%s\n---\n%s", without, with)
+	}
+	for _, p := range []string{without, with} {
+		for _, want := range []string{"stop everything you started before you finish, containers included", "Do not stop or touch anything you did not start"} {
+			if !strings.Contains(p, want) {
+				t.Errorf("the reviewer's prompt lacks %q", want)
+			}
 		}
 	}
 }

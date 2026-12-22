@@ -197,7 +197,11 @@ func ranOutPrompt(w repo.Worktree, what string) (string, error) {
 	return execute(ranOutTemplate, map[string]string{"Branch": w.Branch, "What": what})
 }
 
-var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, start the repository's trial, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. Work and start what you need, such as a database, from inside this folder and not from another: what runs from it is stopped with it, and what you start elsewhere stays. What you change here reaches nobody, so put what must change in your findings.
+var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. What you change here reaches nobody, so put what must change in your findings.
+{{if .Verify}}
+You may try the change end to end too. This repository says how: {{.Verify}} Kamar gives this turn to one task at a time on this computer, and others wait for it: be quick, and start only what the change needs.
+{{end}}
+Start what you need, such as a database, from inside this folder, and stop everything you started before you finish, containers included: a container you started with docker run stays unless you stop it. Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, use another, or say you could not try it and why.
 
 The task it was given:
 {{.Task}}
@@ -227,13 +231,18 @@ Report only real problems, each with its file and line, what is wrong and what w
 How to write it: the summary in one or two sentences on the change as a whole. At most six findings, the ones that matter most first, folding together those that share a cause; each problem in one or two sentences that say what is wrong and what it breaks, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
-func implementPrompt(w repo.Worktree, task, notes, verify string, secrets []string) (string, error) {
+// sentence is what a repository says of how to try a change, trimmed and ending with a full stop.
+func sentence(verify string) string {
 	verify = strings.TrimSpace(verify)
 	if verify != "" && !strings.HasSuffix(verify, ".") {
 		verify += "."
 	}
+	return verify
+}
+
+func implementPrompt(w repo.Worktree, task, notes, verify string, secrets []string) (string, error) {
 	p, err := execute(implementTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task),
-		"Secrets": strings.Join(secrets, ", "), "Verify": verify})
+		"Secrets": strings.Join(secrets, ", "), "Verify": sentence(verify)})
 	if err != nil || notes == "" {
 		return p, err
 	}
@@ -244,8 +253,8 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 	return execute(fixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
 }
 
-func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt string) (string, error) {
-	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
+func reviewPrompt(w repo.Worktree, task, verify string, last *Review, lastAt string) (string, error) {
+	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task), "Verify": sentence(verify)}
 	if last != nil {
 		data["Last"], data["LastAt"] = listFindings(last.Findings), lastAt
 	}

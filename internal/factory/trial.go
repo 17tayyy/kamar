@@ -17,6 +17,16 @@ import (
 // application, and a few at once would take more memory than the computer has, and fight over its ports.
 var trialSlot = make(chan struct{}, 1)
 
+// trialTurn waits for this computer's turn to try a change end to end, and gives what ends it.
+func trialTurn(ctx context.Context) (done func(), err error) {
+	select {
+	case trialSlot <- struct{}{}:
+		return func() { <-trialSlot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 var trialTemplate = template.Must(template.New("trial").Parse(`Your change passes its checks. Now try it end to end, as a person would. This repository says how: {{.Verify}}
 
 - Kamar gives this trial to one task at a time on this computer, and others wait for it: be quick, start only what the change needs, and stop everything you started before you finish, containers included.
@@ -29,11 +39,7 @@ End your reply with a line that starts with "Verified:" and says what you ran an
 `))
 
 func trialPrompt(verify, evidence string) (string, error) {
-	verify = strings.TrimSpace(verify)
-	if verify != "" && !strings.HasSuffix(verify, ".") {
-		verify += "."
-	}
-	return execute(trialTemplate, map[string]string{"Verify": verify, "Evidence": evidence,
+	return execute(trialTemplate, map[string]string{"Verify": sentence(verify), "Evidence": evidence,
 		"FileMax": size(EvidenceFileMax), "TaskMax": size(EvidenceTaskMax)})
 }
 
@@ -52,12 +58,11 @@ func evidenceNote(dir string) string {
 // as when the trial found a problem and the agent fixed it. The agent leaves its evidence in evidence, the round's
 // folder, beside what it left there while working.
 func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Worktree, session, evidence string, points, todo []string) (agent.Result, string, bool, error) {
-	select {
-	case trialSlot <- struct{}{}:
-	case <-ctx.Done():
-		return agent.Result{}, "", false, ctx.Err()
+	done, err := trialTurn(ctx)
+	if err != nil {
+		return agent.Result{}, "", false, err
 	}
-	defer func() { <-trialSlot }()
+	defer done()
 	defer stopLeftovers(context.WithoutCancel(ctx), w.Dir)
 	prompt, err := trialPrompt(t.Verify, evidence)
 	if err != nil {
