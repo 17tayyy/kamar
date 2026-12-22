@@ -175,6 +175,37 @@ func weakenedIn(changes []testChange) *Weakened {
 	for _, s := range newSkips(skipsBefore, skipsAfter, had, has, moved) {
 		addOnce(&w.Skips, s.of.file+": "+s.line)
 	}
+	// A table gone may have been joined in another or be now a test: it is read the way that leaves fewer tests removed.
+	lost := removedOf(gone, added, all, true)
+	if other := removedOf(gone, added, all, false); len(other) < len(lost) {
+		lost = other
+	}
+	for _, g := range lost {
+		if _, ok := deleted[g.file]; ok {
+			deleted[g.file] = true
+			continue
+		}
+		addOnce(&w.Removed, g.file+": "+g.name)
+	}
+	for _, c := range changes {
+		if deleted[c.Old] {
+			addOnce(&w.Deleted, c.Old)
+		}
+	}
+	if !w.Any() {
+		return nil
+	}
+	w.Deleted, w.More.Deleted = cutList(w.Deleted)
+	w.Removed, w.More.Removed = cutList(w.Removed)
+	w.Fewer, w.More.Fewer = cutList(w.Fewer)
+	w.Skips, w.More.Skips = cutList(w.Skips)
+	return &w
+}
+
+// removedOf are the tests gone, of those with no other of their name, that none of the new ones added stands for.
+func removedOf(gone, added []testFunc, all kin, joinTables bool) []testFunc {
+	lost, won := gone, added
+	gone, added = slices.Clone(gone), slices.Clone(added)
 	sum := func(fs []testFunc) int {
 		n := 0
 		for _, f := range fs {
@@ -210,8 +241,8 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		tables = append(slices.Delete(tables, i, i+1), t)
 	}
-	// Each table gone takes a new one of its file that has as many assertions, the likest, those of most first; then, one
-	// like it that is left with fewer, which is still not one more.
+	// Each table gone takes the likest of the new ones of its file that are like it and have as many assertions, those of
+	// most first; then, one that is left with fewer, which is still not one more.
 	slices.SortStableFunc(gone, func(a, b testFunc) int { return byAsserts(b, a) })
 	for _, whole := range []bool{true, false} {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
@@ -220,10 +251,7 @@ func weakenedIn(changes []testChange) *Weakened {
 			}
 			i, most := -1, 0.0
 			for j, a := range tables[:fresh] {
-				if a.file != g.file || whole && a.asserts < g.asserts || !whole && all.like(g, a) < sameTest {
-					continue
-				}
-				if like := all.like(g, a); i < 0 || like > most {
+				if like := all.like(g, a); a.file == g.file && (a.asserts >= g.asserts || !whole) && like >= sameTest && like > most {
 					i, most = j, like
 				}
 			}
@@ -233,19 +261,19 @@ func weakenedIn(changes []testChange) *Weakened {
 			cases := 0
 			if whole {
 				cases = gained(g, tables[i])
+			} else {
+				won = without(won, []testFunc{tables[i]})
 			}
 			use(i, cases)
 			return whole
 		})
 	}
 	slices.SortStableFunc(gone, byAsserts)
-	// A test renamed, split into several or joined with others in a table tends to stay in its file. A table gone looks
-	// first for another that has cases left for it, and any other for a new test; then each looks for the other thing, for
-	// the new tests that say most of it and make as many assertions together, and for one in another file.
-	//
-	// Any new test with as many assertions stands for one gone, whatever it says, so that a test renamed and written anew
-	// is not one removed. pair starts from the tests of most assertions, which fewer can stand for, so that as many as can
-	// be have theirs, and what they say only settles which of the new ones each takes.
+	// A test renamed, split into several or joined with others in a table tends to stay in its file, and to say there what
+	// it said. A table gone looks first for another that has cases left for it when joinTables says so, and any other for
+	// a new test; then each looks for the other thing, for the new tests that say most of it and make as many assertions
+	// together, and for one in another file. pair takes the likest first and, of those as like, the ones of fewest
+	// assertions.
 	pair := func(fits func(g, a testFunc) bool) {
 		type couple struct {
 			gone, added testFunc
@@ -254,14 +282,12 @@ func weakenedIn(changes []testChange) *Weakened {
 		var couples []couple
 		for _, g := range gone {
 			for _, a := range added {
-				if a.asserts >= g.asserts && fits(g, a) {
-					couples = append(couples, couple{g, a, all.like(g, a)})
+				if like := all.like(g, a); a.asserts >= g.asserts && like >= sameTest && fits(g, a) {
+					couples = append(couples, couple{g, a, like})
 				}
 			}
 		}
-		slices.SortStableFunc(couples, func(a, b couple) int {
-			return cmp.Or(byAsserts(b.gone, a.gone), cmp.Compare(b.like, a.like))
-		})
+		slices.SortStableFunc(couples, func(a, b couple) int { return cmp.Compare(b.like, a.like) })
 		for _, c := range couples {
 			if slices.Contains(gone, c.gone) && slices.Contains(added, c.added) {
 				gone, added = without(gone, []testFunc{c.gone}), without(added, []testFunc{c.added})
@@ -281,9 +307,11 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		return i >= 0
 	}
-	gone = slices.DeleteFunc(gone, func(g testFunc) bool { return g.table && join(g) })
+	if joinTables {
+		gone = slices.DeleteFunc(gone, func(g testFunc) bool { return g.table && join(g) })
+	}
 	pair(func(g, a testFunc) bool { return a.file == g.file })
-	gone = slices.DeleteFunc(gone, func(g testFunc) bool { return !g.table && join(g) })
+	gone = slices.DeleteFunc(gone, join)
 	gone = slices.DeleteFunc(gone, func(g testFunc) bool {
 		var near, parts []testFunc
 		for _, a := range slices.Backward(slices.SortedStableFunc(slices.Values(slices.Concat(tables[:fresh], added)), byAsserts)) {
@@ -311,29 +339,32 @@ func weakenedIn(changes []testChange) *Weakened {
 	added = append(added, tables[:fresh]...)
 	slices.SortStableFunc(added, byAsserts)
 	pair(func(g, a testFunc) bool { return true })
-	for _, g := range gone {
-		if _, ok := deleted[g.file]; ok {
-			deleted[g.file] = true
-			continue
-		}
-		addOnce(&w.Removed, g.file+": "+g.name)
+	// Any new test with as many assertions stands for one gone, whatever it says: one renamed and written anew is not one
+	// removed. When that leaves some, the new tests are given out again with no look at what they say, so that none is
+	// left for want of one that another took for being like it.
+	gone = unmatched(gone, added)
+	if all := unmatched(lost, won); len(all) < len(gone) {
+		return all
 	}
-	for _, c := range changes {
-		if deleted[c.Old] {
-			addOnce(&w.Deleted, c.Old)
-		}
-	}
-	if !w.Any() {
-		return nil
-	}
-	w.Deleted, w.More.Deleted = cutList(w.Deleted)
-	w.Removed, w.More.Removed = cutList(w.Removed)
-	w.Fewer, w.More.Fewer = cutList(w.Fewer)
-	w.Skips, w.More.Skips = cutList(w.Skips)
-	return &w
+	return gone
 }
 
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
+
+// unmatched are the fewest of the tests gone that can be left with no new one that makes as many assertions, each new one
+// standing for one: from the tests of most, each takes the new one of most.
+func unmatched(gone, added []testFunc) []testFunc {
+	gone, added = slices.SortedStableFunc(slices.Values(gone), byAsserts), slices.SortedStableFunc(slices.Values(added), byAsserts)
+	var left []testFunc
+	for _, g := range slices.Backward(gone) {
+		if n := len(added); n > 0 && added[n-1].asserts >= g.asserts {
+			added = added[:n-1]
+		} else {
+			left = append(left, g)
+		}
+	}
+	return left
+}
 
 // sameTest is how much of what a test said must be in others of its name, or in those it is split into, and sameNames how
 // much of what it named must be in a table it is joined in.

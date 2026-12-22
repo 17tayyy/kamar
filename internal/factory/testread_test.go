@@ -489,6 +489,7 @@ func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 	it := func(title, body string) string { return "it(\"" + title + "\", () => {\n" + body + "})\n" }
 	const draws, saves = "  const view = render(chart([1, 2]))\n  expect(view.bars()).toHaveLength(2)\n", "  const file = store.save(\"a.txt\", \"hello\")\n  expect(file.size).toBe(5)\n  expect(file.name).toBe(\"a.txt\")\n"
 	const pyParse, pyClock = "def test_parse():\n    assert parse(\"1\") == 1\n", "def test_clock():\n    clock = Clock()\n    assert clock.now() > 0\n"
+	const adds = "  expect(sum(1, 2)).toBe(3)\n"
 	const table = "it.each(load())(\"%s\", (n) => {\n  expect(total(n)).toBe(n)\n  expect(total(n)).not.toBe(0)\n})\n"
 	const pyCreate = "def test_create_user(client):\n    client.create_user(\"ana\")\n    assert client.has(\"ana\")\n"
 	const pyDelete = "def test_delete_user(client):\n    client.create_user(\"ana\")\n    client.delete_user(\"ana\")\n    assert not client.has(\"ana\")\n"
@@ -523,6 +524,12 @@ func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 		{"two of them beside another", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err") + pauses}, map[string]*string{"app_test.go": text(goHead + login("TestLogsIn", "Login", "err"))},
 			[]string{"test removed: app_test.go: TestPausesTheQueue"}},
 
+		{"two of them, each rewritten in the file of the other", map[string]string{"a.test.ts": it("adds", adds), "b.test.ts": it("saves", saves)},
+			map[string]*string{"a.test.ts": text(it("saves a file", saves)), "b.test.ts": text(it("adds two", adds))}, nil},
+		{"two of them, each written anew in the file of the other", map[string]string{"a.test.ts": it("adds", adds), "b.test.ts": it("saves", saves)},
+			map[string]*string{"a.test.ts": text(it("keeps", "  expect(vault.keep(1)).toBe(1)\n  expect(vault.count()).toBe(1)\n")), "b.test.ts": text(it("ticks", "  expect(clock.now()).toBe(1)\n"))}, nil},
+		{"a table made a test beside two joined in a table", map[string]string{"app.test.ts": strings.Replace(it("parses %i", "  expect(parse(n)).toBe(n)\n"), "it(", "it.each([1, 2])(", 1) + it("adds one", adds) + it("adds two", adds)},
+			map[string]*string{"app.test.ts": text(it("parses", "  expect(parse(1)).toBe(1)\n") + strings.Replace(it("adds %i", "  expect(sum(n, 2)).toBe(3)\n"), "it(", "it.each([1, 2])(", 1))}, nil},
 		{"two of them beside others, the larger like the one of fewer", map[string]string{"app.test.ts": it("adds", "  expect(sum(1, 2)).toBe(3)\n") + it("saves", saves)},
 			map[string]*string{"app.test.ts": text(it("adds more", "  expect(sum(1, 2)).toBe(3)\n  expect(sum(2, 2)).toBe(4)\n") + it("draws", draws))}, nil},
 		{"another added in its file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err"))}, nil},
