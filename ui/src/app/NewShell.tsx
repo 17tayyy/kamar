@@ -153,7 +153,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
           <button
             aria-label={t("frame.plan")}
             className={cn(
-              "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2.75 rounded-app-row px-1.75 text-2xs text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
+              "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-app-row px-1.5 text-2xs text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
               focus,
             )}
             title={t("frame.plan")}

@@ -64,7 +64,7 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
             <span className="min-w-0 flex-1 truncate font-semibold text-app" title={a.email}>
               {accountName(a)}
             </span>
-            <span className="shrink-0 text-app-mut text-app-sm">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
+            <span className="shrink-0 text-app-mut text-app-sm phone:text-app">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>
           </h2>
           {a.usage ? (
             <>
@@ -89,7 +89,7 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
       ))}
       <ul aria-label={t("computers.title")} className={cn("px-4", accounts.length > 0 && "mt-4 border-app-line border-t pt-2.5")}>
         {computers.map((c) => (
-          <li className="flex h-app-row items-center gap-2 text-app" data-computer={c.name} key={c.name}>
+          <li className="flex h-app-row items-center gap-2 text-app phone:text-app-touch" data-computer={c.name} key={c.name}>
             {c.name ? <Monitor className="size-4 shrink-0 text-app-mut" /> : <Cloud className="size-4 shrink-0 text-app-mut" />}
             <span className={cn("min-w-0 flex-1 truncate font-medium", !c.online && "text-app-mut")}>{c.name || t("computers.server")}</span>
             {c.online && (
@@ -99,7 +99,7 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
                 ))}
               </span>
             )}
-            <span className="min-w-10.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums">
+            <span className="min-w-10.5 shrink-0 text-end text-app-mut text-app-sm tabular-nums phone:text-app">
               {!c.online ? t("frame.off") : c.slots ? t("frame.busy", { n: c.running, all: c.slots }) : tn("frame.running", c.running)}
             </span>
           </li>
