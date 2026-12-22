@@ -745,7 +745,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
 			return *t.Prior, err
 		}
-		prior := t.Prior.unheard(t.Reply)
+		prior := t.Prior.unheard(saidIn(t.Reply, SubscriptionBack))
 		t.Reply = strings.Join(prior.Unheard, "\n\n")
 		prior.Worktree, prior.Setup, prior.Lost, prior.Unheard = repo.Worktree{}, nil, "", nil
 		if prior.Plan != nil {
@@ -926,11 +926,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 		}
 		if n+extra == 1 && again != "" {
-			prompt += "\n\nWhat the user said when they had the task start again:\n\n" + again + "\n"
 			round.Told = again
-			heardMu.Lock()
-			said = append(said, again)
-			heardMu.Unlock()
+			if again = saidIn(again, SubscriptionBack); again != "" {
+				prompt += "\n\nWhat the user said when they had the task start again:\n\n" + again + "\n"
+				heardMu.Lock()
+				said = append(said, again)
+				heardMu.Unlock()
+			}
 		}
 		if earlier := minorFindings(r.Rounds); len(earlier) > 0 {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
@@ -1448,6 +1450,22 @@ func unblocked(prior *Report) (Report, bool) {
 	}
 	r.NeedsHuman, r.Why, r.Question, r.Decision = false, "", "", nil
 	return r, true
+}
+
+// BeforeUnheard is the report of a task as it was before the round Claude Code could not run, and what that round was told
+// and no agent heard, as the user's answer or what failed in its pull request, for the task to go on with it as if the
+// round had not been. It is empty when nothing is lost: an agent heard it, or the report keeps it, in its planner's
+// answers or for the new agent it starts with.
+func (r Report) BeforeUnheard() (Report, string) {
+	p, ok := unblocked(&r)
+	if !ok || len(p.Rounds) == len(r.Rounds) || r.NewAgent != nil && !r.began() {
+		return r, ""
+	}
+	if p.Session() == "" {
+		// It starts again in its worktree, which only the report as it is says.
+		p = r
+	}
+	return p, strings.TrimSpace(r.Last().Told)
 }
 
 // worked says a round's agent did its work: it was judged by the gates, tried or reviewed, or changed the branch,

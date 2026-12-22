@@ -133,7 +133,7 @@ func (t Task) newAgent() *NewAgent {
 		}
 		n.Left = &left
 	}
-	for _, said := range append(slices.Clone(p.Unheard), strings.TrimSpace(t.Reply)) {
+	for _, said := range append(slices.Clone(p.Unheard), saidIn(t.Reply, SubscriptionBack)) {
 		if said != "" && !slices.Contains(n.Told, said) {
 			n.Told = append(n.Told, said)
 		}

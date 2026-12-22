@@ -28,6 +28,10 @@ const ComputerBack = "Kamar: the computer running you stopped answering before y
 // once it goes on after its computer stopped, or on another computer.
 const toldBefore = "\n\nWhat you were told before, which you had not finished:\n\n"
 
+// SubscriptionBack is what kamar tells a task that stopped as claude -p did not read the Claude subscription, as it goes
+// on once it does.
+const SubscriptionBack = "Kamar: Claude Code could not run, as claude -p did not read the subscription. It does now: go on with the task."
+
 // wentOn marks the report of a task kamar queued again after the computer running it stopped, with how many rounds it
 // had then, for as long as the run that goes on runs: Progress keeps it in that run's reports.
 const wentOn = "KamarWentOn"
@@ -103,9 +107,13 @@ func (c cutReport) untouched() bool {
 const SecretStored = "Kamar: the user stored the secret "
 
 // saidByPerson says whether what a cut run never heard, as unfinished has it, is something a person said, which a task
-// that starts anew would lose, and not only kamar telling it that the user moved it or stored its secret.
+// that starts anew would lose, and not only kamar telling it that the user moved it or stored its secret, or that
+// claude -p reads the subscription again.
 func saidByPerson(unheard string) bool {
-	said := strings.TrimPrefix(strings.TrimPrefix(unheard, MovedOn), toldBefore)
+	said := unheard
+	for _, kamars := range []string{MovedOn, toldBefore, SubscriptionBack} {
+		said = strings.TrimPrefix(said, kamars)
+	}
 	return said != "" && !strings.HasPrefix(said, SecretStored)
 }
 

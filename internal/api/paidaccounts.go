@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -194,13 +195,10 @@ func (s *Server) undoubt(machine string) {
 	delete(s.doubts, machine)
 }
 
-// goOnReply is what the agent of a task that found out that claude -p does not read the subscription is told as it
-// goes on.
-const goOnReply = "Claude Code could not run as claude -p did not read the subscription. It can now: go on with the task."
-
 // RequeueUnread has the tasks of machine, kamar's server when empty, that just ended as Claude Code said that nobody is
 // signed in wait in the queue with the others, when what it meant is that claude -p no longer reads the subscription:
-// the user has nothing to do in each of them.
+// the user has nothing to do in each of them. What each was to go on with and no agent heard, it goes on with, in the
+// same words: how they start says what kamar had it fix.
 func (s *Server) RequeueUnread(machine string) {
 	s.requeuing.Lock()
 	defer s.requeuing.Unlock()
@@ -214,13 +212,31 @@ func (s *Server) RequeueUnread(machine string) {
 		return
 	}
 	for _, t := range ended {
-		if t.State != store.NeedsHuman || t.Error != agent.ErrSignedOut.Error() || store.MachineKey(t.Machine) != store.MachineKey(machine) {
+		if !signedOut(t) || store.MachineKey(t.Machine) != store.MachineKey(machine) {
 			continue
 		}
-		if err := s.Store.GoOnForKamar(t.ID, goOnReply); err != nil {
+		var r factory.Report
+		if err := json.Unmarshal(t.Report, &r); err != nil {
+			log.Printf("leaving task %s to the user: reading its report: %v", t.ID, err)
+			continue
+		}
+		reply, report := store.SubscriptionBack, json.RawMessage(nil)
+		if before, unheard := r.BeforeUnheard(); unheard != "" {
+			reply = unheard
+			if report, err = json.Marshal(before); err != nil {
+				log.Printf("leaving task %s to the user: %v", t.ID, err)
+				continue
+			}
+		}
+		if err := s.Store.GoOnFrom(t.ID, reply, report); err != nil {
 			log.Printf("leaving task %s to wait for the Claude subscription: %v", t.ID, err)
 		}
 	}
+}
+
+// signedOut says a task waits for the user as Claude Code said that nobody is signed in.
+func signedOut(t store.Task) bool {
+	return t.State == store.NeedsHuman && t.Error == agent.ErrSignedOut.Error()
 }
 
 // tellPlanUnread raises the alert that claude -p no longer reads the subscription of machine's tasks, or clears it.

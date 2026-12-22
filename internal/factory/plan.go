@@ -139,7 +139,8 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 		p.Answers, p.Waited, session = slices.Clone(prior.Answers), prior.Waited, prior.Agent.SessionID
 		changed = prior.Issue != "" && strings.TrimSpace(prior.Issue) != strings.TrimSpace(t.Text)
 	}
-	if a := strings.TrimSpace(t.Reply); a != "" && prior != nil {
+	// What kamar says as the task goes on is no answer of the user's.
+	if a := saidIn(t.Reply, MovedOn, SubscriptionBack); a != "" && prior != nil {
 		p.Answers = append(p.Answers, a)
 	}
 	brain := filepath.Join(f.Data, "plan-brain", id)
@@ -177,7 +178,7 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 	}()
 	var err error
 	if p.Agent, _, err = f.run(ctx, t, id, fmt.Sprintf("plan-%d", len(p.Answers)+1), spec, w); err != nil {
-		return p, err
+		return p.stopped(err, spec.Resume), err
 	}
 	a, why := readPlan(p.Agent)
 	if why == "" {
@@ -188,7 +189,7 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 				". Cite only paths that exist, or a new file in a folder that exists, and give your verdict again."
 			prior := p.Agent
 			if p.Agent, _, err = f.run(ctx, t, id, fmt.Sprintf("plan-%d-paths", len(p.Answers)+1), spec, w); err != nil {
-				return p, err
+				return p.stopped(err, spec.Resume), err
 			}
 			p.Agent.Turns, p.Agent.Tokens, p.Agent.CostUSD = p.Agent.Turns+prior.Turns, p.Agent.Tokens.Add(prior.Tokens), sessionCost(p.Agent, prior)
 			p.Agent.Duration += prior.Duration
@@ -206,6 +207,15 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 	}
 	p.Waited, p.Questions, p.DoneIn = true, a.Questions, strings.TrimSpace(a.DoneIn)
 	return p, nil
+}
+
+// stopped is the plan whose planner's run ended with err: one Claude Code could not run left nothing in a session of its
+// own, and goes on in session, the one it was to.
+func (p *Plan) stopped(err error, session string) *Plan {
+	if agent.Unavailable(err) != nil {
+		p.Agent.SessionID = session
+	}
+	return p
 }
 
 func planPromptFor(p *Plan, t Task, w repo.Worktree, brain, language string) string {

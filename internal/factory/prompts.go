@@ -3,6 +3,7 @@ package factory
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -231,7 +232,7 @@ func minorPrompt(w repo.Worktree, findings string) (string, error) {
 }
 
 func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, error) {
-	if strings.HasPrefix(reply, ComputerBack) {
+	if strings.HasPrefix(reply, ComputerBack) || strings.HasPrefix(reply, SubscriptionBack) {
 		return execute(computerBackTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply)})
 	}
 	return execute(replyTemplate, map[string]any{"Branch": w.Branch, "Reply": strings.TrimSpace(reply), "Answered": answered, "Cut": cut})
@@ -241,9 +242,23 @@ func replyPrompt(w repo.Worktree, reply string, answered, cut bool) (string, err
 // answering mid-run, answers again; the store's reply is this.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished"
 
+// SubscriptionBack starts what kamar, not the user, tells a task to go on with once claude -p reads the Claude
+// subscription again; the store's reply is this.
+const SubscriptionBack = "Kamar: Claude Code could not run, as claude -p did not read the subscription"
+
 // unfinishedBefore is how kamar tells a task's agent again, as it goes on after its computer stopped or on another computer,
 // what it was to go on with and had not finished.
 const unfinishedBefore = "What you were told before, which you had not finished:"
+
+// saidIn is what reply says without kamar's own words, when it starts with one of kamars: what it tells again, or nothing.
+func saidIn(reply string, kamars ...string) string {
+	reply = strings.TrimSpace(reply)
+	for slices.ContainsFunc(kamars, func(words string) bool { return strings.HasPrefix(reply, words) }) {
+		_, reply, _ = strings.Cut(reply, unfinishedBefore)
+		reply = strings.TrimSpace(reply)
+	}
+	return reply
+}
 
 var computerBackTemplate = template.Must(template.New("computer-back").Parse(`{{.Reply}}
 

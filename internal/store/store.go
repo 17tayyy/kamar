@@ -467,13 +467,18 @@ func (s *Store) Progress(id string, report json.RawMessage) error {
 // Answer has a task that ended short go on with what the user says: the answer to its agent's question, or how to go
 // on. The task is queued again, to run where it ran before, as the same agent's next step, and a publishing it waited
 // for is dropped: its run publishes it, if it ends so. A task that has not ended cannot.
-func (s *Store) Answer(id, reply string) error { return s.goOn(id, reply, ByUser) }
+func (s *Store) Answer(id, reply string) error { return s.goOn(id, reply, ByUser, nil) }
 
 // GoOnForKamar is Answer when kamar itself, not the user, has the task go on, as with what failed in its pull
 // request's CI.
-func (s *Store) GoOnForKamar(id, reply string) error { return s.goOn(id, reply, ByKamar) }
+func (s *Store) GoOnForKamar(id, reply string) error { return s.goOn(id, reply, ByKamar, nil) }
 
-func (s *Store) goOn(id, reply, by string) error {
+// GoOnFrom is GoOnForKamar from report, how the task stood before the run that is to be as if it had not been.
+func (s *Store) GoOnFrom(id, reply string, report json.RawMessage) error {
+	return s.goOn(id, reply, ByKamar, report)
+}
+
+func (s *Store) goOn(id, reply, by string, report json.RawMessage) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -487,8 +492,9 @@ func (s *Store) goOn(id, reply, by string) error {
 	case err != nil:
 		return err
 	}
-	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', publish = '', `+toNext+`
-		WHERE id = ? AND state IN (?, ?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled, Done)
+	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', publish = '', `+toNext+`,
+		report = CASE WHEN ? != '' THEN ? ELSE report END
+		WHERE id = ? AND state IN (?, ?, ?, ?, ?, ?)`, Queued, reply, string(report), string(report), id, Waiting, NeedsHuman, NotDone, Failed, Cancelled, Done)
 	n, err := rows(res, err)
 	if err != nil {
 		return err
