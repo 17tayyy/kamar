@@ -310,6 +310,12 @@ func (s *Server) OnceEnded(stopping func() bool, hears func(ctx context.Context,
 			if now, err := s.Store.Get(id); err == nil && (now.State != t.State || !now.Finished.Equal(t.Finished)) {
 				return
 			}
+			if !stopping() && s.now().Sub(t.Finished) < doubtFor {
+				// kamar watch and kamar mcp hear it now too, and not a minute later.
+				if err := s.Store.AccountsAnswer(t.Machine, t.Finished); err != nil {
+					log.Printf("task %s waits for the user: %v", id, err)
+				}
+			}
 		}
 		if err == nil && t.State == store.Queued {
 			return

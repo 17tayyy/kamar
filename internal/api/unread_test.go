@@ -302,6 +302,10 @@ func TestNobodyHearsOfATaskThatGoesOnByItself(t *testing.T) {
 			if got, _ := k.s.Store.Get(id); (got.State == store.Queued) != (c.heard == 0) {
 				t.Errorf("the task is %s", got.State)
 			}
+			// Another process, as kamar watch, knows it too, though all of it went in the same second.
+			if (&Server{Store: k.s.Store, Config: k.s.Config}).Unsettled(mustTask(t, k, id)) {
+				t.Error("for another process the task may still go on by itself")
+			}
 		})
 	}
 }

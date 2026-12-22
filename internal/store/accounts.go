@@ -80,6 +80,14 @@ func (s *Store) SetMachineAccounts(machine string, a account.Accounts, at time.T
 	return err
 }
 
+// AccountsAnswer keeps that what the computer called machine said last of its accounts was after a task ended there at
+// ended, for the processes that know it only by the times, which are of whole seconds.
+func (s *Store) AccountsAnswer(machine string, ended time.Time) error {
+	_, err := s.db.Exec(`UPDATE machine_accounts SET accounts_at = ? WHERE machine = ? AND accounts_at != '' AND accounts_at <= ?`,
+		stamp(ended.Add(time.Second)), machine, stamp(ended))
+	return err
+}
+
 // TasksAccount is whose account the tasks of the computer called machine, kamar's server when empty, run with, as it
 // said last; empty while kamar does not know.
 func (s *Store) TasksAccount(machine string) (string, error) {
