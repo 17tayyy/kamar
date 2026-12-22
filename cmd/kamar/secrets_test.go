@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -24,7 +26,7 @@ func connectedWithAVault(t *testing.T) (*store.Store, *vault.Vault, string) {
 	t.Helper()
 	path := workerHome(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())
-	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api"}}})
+	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api"}, {Source: "https://github.com/acme/shop.git"}}})
 	server, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -221,5 +223,60 @@ func TestSecretsAreGivenHosts(t *testing.T) {
 	}
 	if out, _ = executeIn(t, "", "secrets", "list", "/code/api"); out != "API_TOKEN\n" {
 		t.Errorf("secrets list = %q", out)
+	}
+}
+
+// The agent of a task that asks kamar for the secrets as a session of the user's does gets none with hosts, nor changes
+// where they go.
+func TestATaskGetsNoValueOfASecretWithHosts(t *testing.T) {
+	_, v, _ := connectedWithAVault(t)
+	const shop = "https://github.com/acme/shop.git"
+	for _, args := range [][]string{{"secrets", "set", shop, "API_TOKEN", "--host", "api.example.com"}, {"secrets", "set", shop, "PLAIN"}} {
+		if out, err := executeIn(t, plantedValue+args[3], args...); err != nil {
+			t.Fatalf("%v = %v\n%s", args, err, out)
+		}
+	}
+	wc, err := loadWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wc.client().Claim(context.Background(), remote.Ask{Machine: "desk"}); err != nil {
+		t.Fatal(err)
+	}
+	clone := func(dir string) string {
+		if out, err := exec.Command("git", "init", "--quiet", dir).CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, out)
+		}
+		if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", shop).CombinedOutput(); err != nil {
+			t.Fatalf("git remote: %v %s", err, out)
+		}
+		return dir
+	}
+	mine, tasks := clone(t.TempDir()), clone(filepath.Join(os.Getenv("KAMAR_DATA"), "worktrees", "ab12"))
+	const hosted, plain = plantedValue + "API_TOKEN", plantedValue + "PLAIN"
+	if out, err := executeIn(t, "", "secrets", "env", mine); err != nil || !strings.Contains(out, hosted) || !strings.Contains(out, plain) {
+		t.Errorf("the user's session gets %q, %v", out, err)
+	}
+	inTask := func(why, dir string) {
+		t.Helper()
+		out, err := executeIn(t, "", "secrets", "env", dir)
+		if err != nil || strings.Contains(out, hosted) || !strings.Contains(out, plain) || !strings.Contains(out, "a task gets no value of API_TOKEN") {
+			t.Errorf("%s: a task gets %q, %v", why, out, err)
+		}
+	}
+	inTask("the worktree of a task", tasks)
+	t.Setenv("KAMAR_EVIDENCE", t.TempDir())
+	inTask("the environment of a task", mine)
+	for _, args := range [][]string{{"secrets", "hosts", shop, "API_TOKEN", "evil.example.net"}, {"secrets", "hosts", shop, "API_TOKEN", "--anywhere"},
+		{"secrets", "set", shop, "API_TOKEN"}, {"secrets", "remove", shop, "API_TOKEN"}} {
+		if out, err := executeIn(t, "another", args...); err == nil {
+			t.Errorf("a task could run %v: %s", args, out)
+		}
+	}
+	if env, _ := v.Env(shop); env["API_TOKEN"] != hosted {
+		t.Error("a task changed the secret")
+	}
+	if out, err := executeIn(t, "", "secrets", "list", shop); err != nil || !strings.Contains(out, "API_TOKEN (only to api.example.com, in ") {
+		t.Errorf("secrets list = %q, %v", out, err)
 	}
 }

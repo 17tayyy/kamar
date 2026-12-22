@@ -697,6 +697,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets"`
+	// Hosted are the names of the secrets with hosts, which a task's agent is not to get this way.
+	Hosted []string `json:"hosted"`
 	// PromptNotes is how many notes each message of the user brings to a session, as the server's kamar.yaml says.
 	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }
