@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -235,10 +237,7 @@ func TestATaskThatDidNotMakeItIsWithWhatEndedUntilItGoesOnOrIsDropped(t *testing
 
 func TestTheBoardLeavesOutConversationsAndProposalsOfNotesAlone(t *testing.T) {
 	k := setupLists(t)
-	stamp := time.Now().UTC().Format(time.RFC3339)
-	if _, err := k.s.Store.DB().Exec(`INSERT INTO chats (id, title, repo, permission, state, created_at, updated_at) VALUES ('c1', 'a chat', '', 'auto', 'waiting', ?, ?)`, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
+	k.chatThatAsks()
 	if err := k.s.Config.Update(func(c *config.Config) error { off := false; c.ReviewNotes = &off; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -253,12 +252,29 @@ func TestTheBoardLeavesOutConversationsAndProposalsOfNotesAlone(t *testing.T) {
 	}
 }
 
+// chatThatAsks is a conversation that waits for the user to let its Claude Code run something.
+func (k *kit) chatThatAsks() {
+	k.t.Helper()
+	now := time.Now().UTC()
+	if _, err := k.s.Store.DB().Exec(`INSERT INTO chats (id, title, repo, permission, state, created_at, updated_at) VALUES ('c2', 'a chat', '', 'auto', 'waiting', ?1, ?1)`,
+		now.Format(time.RFC3339)); err != nil {
+		k.t.Fatal(err)
+	}
+	asks, _ := json.Marshal(chat.Event{Kind: chat.Permission, Request: "r1", Permission: &agent.PermissionAsked{}})
+	if _, err := k.s.Store.AddChatEvent("c2", chat.Permission, asks, now); err != nil {
+		k.t.Fatal(err)
+	}
+	if got := k.s.chatsWaiting(); len(got) != 1 {
+		k.t.Fatalf("the conversations that wait are %+v", got)
+	}
+}
+
 // inboxOfTheApp is what the app's inbox reads, each part from its route.
 func (k *kit) inboxOfTheApp() inboxReads {
 	k.t.Helper()
 	var in inboxReads
 	for path, out := range map[string]any{"/api/status": &in.Status, "/api/pulls?state=open&limit=200": &in.Open, "/api/decisions": &in.Decisions,
-		"/api/suggestions": &in.Suggestions} {
+		"/api/suggestions": &in.Suggestions, "/api/chats": &in.Chats} {
 		if code, body := k.do("GET", path, ""); code != http.StatusOK || json.Unmarshal([]byte(body), out) != nil {
 			k.t.Fatalf("%s = %d %s", path, code, body)
 		}
@@ -278,6 +294,7 @@ func TestTheBoardShowsWhatTheInboxCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.s.setSuggestion(listSource, suggestion{State: "ready", At: time.Now().UTC()})
+	k.chatThatAsks()
 	in := k.inboxOfTheApp()
 	counted, err := k.s.inboxNow(context.Background(), time.Now())
 	if err != nil {
@@ -286,7 +303,6 @@ func TestTheBoardShowsWhatTheInboxCounts(t *testing.T) {
 	if got, want := counted.keys(), in.keys(); !slices.Equal(got, want) {
 		t.Errorf("the summary counts\n%s\nand the app reads\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	in.Chats = append(in.Chats, chatRead{ID: "c1", State: string(store.ChatWaiting), Asks: &askRead{Request: "r1"}})
 	kinds := map[string]bool{}
 	var want []string
 	for _, key := range in.keys() {
