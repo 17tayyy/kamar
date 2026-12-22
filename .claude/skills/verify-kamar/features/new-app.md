@@ -42,4 +42,6 @@ Preconditions:
 
 - With `VK_LOCALE=es-ES` the words are Spanish: use the `data-*` attributes and roles, not the text.
 - The pages of before keep their own looks and sizes inside the frame: compare only the frame with the mockup.
+- The seed has one Claude account. For the foot with two, answer `/api/frame` in the browser with two of them and names of
+  12 and 14 letters: each has a line of its own, no name is cut and the plan opens over both.
 - What the device kept is under `kamar.kept:` in the browser's storage and is not read by another build of kamar.
