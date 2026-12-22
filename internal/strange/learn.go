@@ -582,7 +582,7 @@ func (s *Strange) JoinPending() (int, error) {
 		if m == nil {
 			continue
 		}
-		if t, err := s.Store.Get(m[1]); err == nil && t.ID == m[1] {
+		if t, err := s.Store.Glance(m[1]); err == nil && t.ID == m[1] {
 			if err := s.Store.SetProposalTask(p.ID, t.ID); err != nil {
 				return 0, err
 			}

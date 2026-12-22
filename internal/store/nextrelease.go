@@ -62,7 +62,7 @@ type ReleaseCheck struct {
 
 // LatestRelease is the name of a repository's latest release, or empty before its first.
 func (s *Store) LatestRelease(repo string) (string, error) {
-	return latestRelease(s.db, repo)
+	return latestRelease(s.read, repo)
 }
 
 type querier interface {
@@ -106,7 +106,7 @@ func (s *Store) ReleaseHolder(repo string) (ReleaseHold, bool, error) {
 
 // ReleaseHolds are the next releases someone holds, by repository.
 func (s *Store) ReleaseHolds() ([]ReleaseHold, error) {
-	repos, err := many(s.db, `SELECT repo FROM release_holds ORDER BY repo`, func(row scanner) (string, error) {
+	repos, err := many(s.read, `SELECT repo FROM release_holds ORDER BY repo`, func(row scanner) (string, error) {
 		var r string
 		return r, row.Scan(&r)
 	})
@@ -201,7 +201,7 @@ func (s *Store) ReleaseChecks(repo string) (map[string]ReleaseCheck, error) {
 	if err != nil {
 		return nil, err
 	}
-	checks, err := many(s.db, `SELECT item, session, machine, user, at FROM release_checks WHERE repo = ? AND base = ?`, func(row scanner) (ReleaseCheck, error) {
+	checks, err := many(s.read, `SELECT item, session, machine, user, at FROM release_checks WHERE repo = ? AND base = ?`, func(row scanner) (ReleaseCheck, error) {
 		var c ReleaseCheck
 		var at string
 		err := row.Scan(&c.Item, &c.By.Session, &c.By.Machine, &c.By.User, &at)

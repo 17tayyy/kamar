@@ -32,7 +32,7 @@ func machineOfKey(key string) string {
 // LastRanOn is where the task that started last ran, ServerMachine for kamar's server; empty before any.
 func (s *Store) LastRanOn() (string, error) {
 	var on string
-	err := s.db.QueryRow(`SELECT ran_on FROM tasks WHERE started_at != '' AND ran_on != '' ORDER BY started_at DESC, rowid DESC LIMIT 1`).Scan(&on)
+	err := s.read.QueryRow(`SELECT ran_on FROM tasks WHERE started_at != '' AND ran_on != '' ORDER BY started_at DESC, rowid DESC LIMIT 1`).Scan(&on)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -92,7 +92,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 		name, repos string
 		position    int
 	}
-	rows, err := many(s.db, `SELECT name, repos, position FROM machine_places`, func(row scanner) (setting, error) {
+	rows, err := many(s.read, `SELECT name, repos, position FROM machine_places`, func(row scanner) (setting, error) {
 		var x setting
 		return x, row.Scan(&x.name, &x.repos, &x.position)
 	})
@@ -107,7 +107,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 		machine string
 		n       int
 	}
-	counts, err := many(s.db, `SELECT machine, count(*) FROM tasks WHERE state = ? GROUP BY machine
+	counts, err := many(s.read, `SELECT machine, count(*) FROM tasks WHERE state = ? GROUP BY machine
 		UNION ALL SELECT machine, count(*) FROM merge_checks WHERE done = 0 AND worker != '' GROUP BY machine`, func(row scanner) (count, error) {
 		var c count
 		return c, row.Scan(&c.machine, &c.n)
@@ -119,7 +119,7 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 	for _, c := range counts {
 		running[c.machine] += c.n
 	}
-	machines, err := many(s.db, `SELECT machine, id, slots, asked_at, updating FROM devices WHERE machine != '' AND (slots > 0 OR updating != 0) ORDER BY machine`,
+	machines, err := many(s.read, `SELECT machine, id, slots, asked_at, updating FROM devices WHERE machine != '' AND (slots > 0 OR updating != 0) ORDER BY machine`,
 		func(row scanner) (Machine, error) {
 			var m Machine
 			var asked string
@@ -282,7 +282,7 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		anew                       bool
 	}
 	own := machineOfKey(machine)
-	tasks, err := many(s.db, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL
+	tasks, err := many(s.read, `SELECT id, source, machine, ran_on, CASE WHEN json_valid(report) THEN json_extract(report, '$.NewAgent') END IS NOT NULL
 		FROM tasks WHERE state = ? AND machine IN (?, ?)
 		ORDER BY schedule = '' AND guard = '', created_at, rowid`, func(row scanner) (queued, error) {
 		var q queued
@@ -349,8 +349,8 @@ func (s *Store) claim(machine, worker string, pid int, busy []string, hand bool)
 
 // QueuedForAny are the queued tasks any computer may run, in the order they run.
 func (s *Store) QueuedForAny() ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY schedule = '' AND guard = '', created_at, rowid`,
-		scan, Queued, AnyMachine)
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND machine = ? ORDER BY schedule = '' AND guard = '', created_at, rowid`,
+		scanLine, Queued, AnyMachine)
 }
 
 // MovedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.

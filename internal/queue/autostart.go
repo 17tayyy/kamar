@@ -174,7 +174,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 		for _, id := range t.After {
 			d, ok := known[id]
 			if !ok {
-				if d, err = a.Store.Get(id); err == nil {
+				if d, err = a.Store.Glance(id); err == nil {
 					known[id] = d
 				}
 			}
@@ -282,7 +282,7 @@ func (a *Autostart) alone(set config.Autostart, t store.Task, known map[string]b
 		return false
 	}
 	for _, id := range t.After {
-		d, err := a.Store.Get(id)
+		d, err := a.Store.Glance(id)
 		if in, _ := a.in(d, err == nil); in {
 			continue
 		}

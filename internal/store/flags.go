@@ -44,7 +44,7 @@ func (s *Store) PausedWhy() (string, error) {
 // Paused reports whether the queue is paused, and since when.
 func (s *Store) Paused() (bool, time.Time, error) {
 	var value, at string
-	err := s.db.QueryRow(`SELECT value, updated_at FROM flags WHERE name = 'paused'`).Scan(&value, &at)
+	err := s.read.QueryRow(`SELECT value, updated_at FROM flags WHERE name = 'paused'`).Scan(&value, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, time.Time{}, nil
 	}
@@ -61,7 +61,7 @@ func (s *Store) SetFlag(name, value string) error {
 // Flag reads what SetFlag kept under name, and when; empty when nothing was.
 func (s *Store) Flag(name string) (string, time.Time, error) {
 	var value, at string
-	err := s.db.QueryRow(`SELECT value, updated_at FROM flags WHERE name = ?`, name).Scan(&value, &at)
+	err := s.read.QueryRow(`SELECT value, updated_at FROM flags WHERE name = ?`, name).Scan(&value, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", time.Time{}, nil
 	}
@@ -71,7 +71,7 @@ func (s *Store) Flag(name string) (string, time.Time, error) {
 // FlagsWith reads every value SetFlag kept under a name that starts with prefix, by the rest of its name; those set
 // empty are left out.
 func (s *Store) FlagsWith(prefix string) (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT name, value FROM flags WHERE substr(name, 1, ?) = ? AND value != ''`, len(prefix), prefix)
+	rows, err := s.read.Query(`SELECT name, value FROM flags WHERE substr(name, 1, ?) = ? AND value != ''`, len(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ type FlagAt struct {
 // FlagsBetween reads the flags under a name that starts with prefix that SetFlag last kept after after and no later
 // than until, oldest first; those set empty are left out.
 func (s *Store) FlagsBetween(prefix string, after, until time.Time) ([]FlagAt, error) {
-	rows, err := s.db.Query(`SELECT name, value, updated_at FROM flags WHERE substr(name, 1, ?) = ? AND value != ''`, len(prefix), prefix)
+	rows, err := s.read.Query(`SELECT name, value, updated_at FROM flags WHERE substr(name, 1, ?) = ? AND value != ''`, len(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}

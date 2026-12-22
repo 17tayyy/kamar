@@ -165,7 +165,7 @@ func (s *Server) gatesLast() map[string]map[string]gateLast {
 		return out
 	}
 	for _, t := range tasks {
-		if len(t.Report) == 0 {
+		if len(t.Outlined()) == 0 {
 			continue
 		}
 		var rep struct {
@@ -178,7 +178,7 @@ func (s *Server) gatesLast() map[string]map[string]gateLast {
 				}
 			}
 		}
-		if json.Unmarshal(t.Report, &rep) != nil {
+		if json.Unmarshal(t.Outlined(), &rep) != nil {
 			continue
 		}
 		at := t.Finished
