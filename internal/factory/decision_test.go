@@ -283,10 +283,11 @@ func TestNoJSONOfAQuestionReachesTheUserHoweverItIsWritten(t *testing.T) {
 			"single":   strings.ReplaceAll(js, `"`, `'`),
 			"no":       key.ReplaceAllString(js, "$1:"),
 		} {
+			cut := string([]rune(written)[:len([]rune(written))*2/3])
 			for _, q := range []string{
 				written, "```json\n" + written + "\n```", "```\n" + written + "\n```", "```json5\n// The two that fit.\n" + written + "\n```",
 				"json\n" + written + "\n```", "Which farewell?\n" + written, "Which farewell?\n\n```json\n" + written + "\n```\n",
-				written + "\nI would wait.", written[:len(written)*2/3], "Which farewell?\n" + written[:len(written)*2/3],
+				written + "\nI would wait.", cut, "Which farewell?\n" + cut,
 			} {
 				if !meantDecision(q) {
 					t.Errorf("with %s quotes, taken as words:\n%s", quotes, q)
