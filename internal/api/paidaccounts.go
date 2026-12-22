@@ -178,7 +178,7 @@ func (s *Server) leftUnread(machine string) bool {
 		return false
 	}
 	folder := s.tasksOn(machine)
-	return s.paysByUse(machine) || slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && readable(k) })
+	return s.paysByUse(machine) || slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && k.SignedIn && !k.Unread })
 }
 
 // doubtFor is how long kamar waits at most for a computer to read its accounts again.
