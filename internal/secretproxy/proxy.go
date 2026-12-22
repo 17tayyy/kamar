@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -145,6 +146,26 @@ func (p *Proxy) Leaks() []Leak {
 	return slices.Clone(p.leaks)
 }
 
+// Had adds requests cut before this proxy started, as while the run's worktree was made ready, to those it cut.
+func (p *Proxy) Had(leaks []Leak) {
+	if p == nil || len(leaks) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.leaks = slices.Concat(leaks, p.leaks)
+}
+
+// Direct adds hosts the agent talks to its model through, as Options.Direct.
+func (p *Proxy) Direct(hosts ...string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.opts.Direct = append(slices.Clone(p.opts.Direct), hosts...)
+}
+
 type targetKey struct{}
 
 // withTarget has every request of a tunnel know the host it is for.
@@ -223,8 +244,12 @@ func (p *Proxy) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	p.pass(w, r, scheme, host)
 }
 
-// maxHeld is the largest body the proxy reads whole before it sends any of the request.
-const maxHeld = 1 << 20
+// maxHeld is the largest body the proxy reads whole before it sends any of the request, and the most it reads of what a
+// host left unread, for up to lateWait.
+const (
+	maxHeld  = 1 << 20
+	lateWait = time.Second
+)
 
 // pass sends a request on to a host, unless it carries the marker of a secret that is not that host's.
 func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, scheme, host string) {
@@ -235,16 +260,17 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, scheme, host string
 	}
 	if foreign := p.foreign(to); len(foreign) > 0 {
 		if name := carried(r, foreign); name != "" {
-			p.cut(w, name, to)
+			p.note(name, to)
+			p.refuse(w, name, to)
 			return
 		}
 		if r.Body != nil && r.Body != http.NoBody {
-			body := &scanned{r: r.Body, foreign: foreign}
+			body := &scanned{r: r.Body, foreign: foreign, note: func(name string) { p.note(name, to) }}
 			r.Body = body
 			if r.ContentLength > 0 && r.ContentLength <= maxHeld {
 				held, err := io.ReadAll(body)
 				if body.found != "" {
-					p.cut(w, body.found, to)
+					p.refuse(w, body.found, to)
 					return
 				}
 				if err != nil {
@@ -252,6 +278,11 @@ func (p *Proxy) pass(w http.ResponseWriter, r *http.Request, scheme, host string
 					return
 				}
 				r.Body = io.NopCloser(bytes.NewReader(held))
+			} else {
+				// A host may answer before it has the whole body: without this the server would read the rest itself, unseen,
+				// before it passed the answer on.
+				_ = http.NewResponseController(w).EnableFullDuplex()
+				defer body.rest(w)
 			}
 		}
 	}
@@ -290,14 +321,14 @@ func (p *Proxy) failed(w http.ResponseWriter, r *http.Request, err error) {
 	var c *carries
 	if errors.As(err, &c) {
 		to, _ := r.Context().Value(targetKey{}).(string)
-		p.cut(w, c.name, to)
+		p.refuse(w, c.name, to)
 		return
 	}
 	http.Error(w, "kamar's proxy: "+err.Error(), http.StatusBadGateway)
 }
 
-// cut answers a request the proxy does not send, and notes it.
-func (p *Proxy) cut(w http.ResponseWriter, name, to string) {
+// note keeps that a request carried a secret to a host that is not its own.
+func (p *Proxy) note(name, to string) {
 	l := Leak{Name: name, Host: place(to), At: time.Now().UTC()}
 	p.mu.Lock()
 	p.leaks = append(p.leaks, l)
@@ -305,8 +336,12 @@ func (p *Proxy) cut(w http.ResponseWriter, name, to string) {
 	if p.opts.OnLeak != nil {
 		p.opts.OnLeak(l)
 	}
+}
+
+// refuse answers a request the proxy does not send.
+func (p *Proxy) refuse(w http.ResponseWriter, name, to string) {
 	w.Header().Set("Connection", "close")
-	http.Error(w, fmt.Sprintf("kamar cut this request: it carried the secret %s to %s, which is not one of its hosts", name, l.Host), http.StatusForbidden)
+	http.Error(w, fmt.Sprintf("kamar cut this request: it carried the secret %s to %s, which is not one of its hosts", name, place(to)), http.StatusForbidden)
 }
 
 // marked is a marker and the secret it stands for.
@@ -337,6 +372,12 @@ func (p *Proxy) wanted(to string) bool {
 
 // model says whether a host is one an agent talks to its model or its account through.
 func (p *Proxy) model(to string) bool {
+	p.mu.Lock()
+	direct := p.opts.Direct
+	p.mu.Unlock()
+	if slices.ContainsFunc(direct, func(d string) bool { t, err := ParseHost(d); return err == nil && t == to }) {
+		return true
+	}
 	u, err := url.Parse(to)
 	if err != nil || u.Scheme != "https" {
 		return false
@@ -348,10 +389,7 @@ func (p *Proxy) model(to string) bool {
 		}
 	}
 	// Claude Code on Amazon Bedrock and on Google's Vertex AI.
-	if strings.HasPrefix(h, "bedrock-runtime.") && strings.HasSuffix(h, ".amazonaws.com") || strings.HasSuffix(h, "aiplatform.googleapis.com") {
-		return true
-	}
-	return slices.ContainsFunc(p.opts.Direct, func(d string) bool { t, err := ParseHost(d); return err == nil && t == to })
+	return strings.HasPrefix(h, "bedrock-runtime.") && strings.HasSuffix(h, ".amazonaws.com") || strings.HasSuffix(h, "aiplatform.googleapis.com")
 }
 
 // carried is the secret whose marker a request carries in its address or its headers, if any.
@@ -383,25 +421,43 @@ type carries struct{ name string }
 
 func (c *carries) Error() string { return "the request carried the secret " + c.name }
 
-// scanned is a request's body that fails before it gives the end of a marker it may not carry.
+// scanned is a request's body that fails before it gives the end of a marker it may not carry, which note hears of.
 type scanned struct {
-	r       io.ReadCloser
+	r       io.Reader
 	foreign []marked
-	tail    []byte
-	found   string
+	note    func(name string)
+	ended   atomic.Bool
+
+	mu     sync.Mutex
+	closed bool
+	tail   []byte
+	found  string
 }
 
 func (s *scanned) Read(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, http.ErrBodyReadAfterClose
+	}
+	return s.read(b)
+}
+
+func (s *scanned) read(b []byte) (int, error) {
 	if s.found != "" {
 		return 0, &carries{s.found}
 	}
 	n, err := s.r.Read(b)
+	if err != nil {
+		s.ended.Store(true)
+	}
 	if n > 0 {
 		seen := append(s.tail, b[:n]...)
 		longest := 0
 		for _, m := range s.foreign {
 			if bytes.Contains(seen, []byte(m.marker)) {
 				s.found = m.name
+				s.note(m.name)
 				return 0, &carries{m.name}
 			}
 			longest = max(longest, len(m.marker))
@@ -411,7 +467,26 @@ func (s *scanned) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (s *scanned) Close() error { return s.r.Close() }
+// Close leaves the body to rest: the server closes it once the request ends.
+func (s *scanned) Close() error { return nil }
+
+// rest looks for markers in what the host left unread of the body: it may have answered at once for none to be seen.
+func (s *scanned) rest(w http.ResponseWriter) {
+	if !s.ended.Load() {
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(lateWait))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	b := make([]byte, 32<<10)
+	for left := maxHeld; left > 0; {
+		n, err := s.read(b)
+		if err != nil {
+			return
+		}
+		left -= n
+	}
+}
 
 // dial reaches a host as the proxy's own requests do, through this computer's proxy when it has one.
 func (p *Proxy) dial(ctx context.Context, host string) (net.Conn, error) {
