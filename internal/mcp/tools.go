@@ -1667,8 +1667,9 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	if !a.Start && t.Start == store.Auto {
-		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
-			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}, nil
+		// Nobody is there to read the overlaps when it starts.
+		return s.started(ctx, t, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
+			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}), nil
 	}
 	if !a.Start {
 		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
@@ -1682,7 +1683,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
 }
 
-// started is what starting a task answers, with the other work on the files it is to touch, if any, for the user.
+// started is what starting a task, or adding one that starts on its own, answers, with the other work on the files it is to touch, if any, for the user.
 func (s *Server) started(ctx context.Context, t store.Task, out map[string]any) map[string]any {
 	overlaps, err := watch.OverlapsAtStart(s.Store, s.repoOf(ctx, t.Source), t)
 	if err != nil || len(overlaps) == 0 {

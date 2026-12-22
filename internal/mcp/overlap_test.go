@@ -46,7 +46,12 @@ func TestStartingATaskWarnsOfTheOtherWorkOnItsFiles(t *testing.T) {
 		t.Errorf("a task apart = %+v", apart)
 	}
 
-	// One that starts on its own has nobody to answer: status says it while it runs.
+	// One that starts on its own has nobody to answer then: adding it says it, and status while it runs.
+	var alone answer
+	callOK(t, s, "add_task", `{"repo":"api","task":"Rework internal/retry.go","start_mode":"auto"}`, &alone)
+	if len(alone.Overlaps) == 0 || alone.Warning == "" {
+		t.Errorf("add_task of one that starts on its own = %+v", alone)
+	}
 	if err := s.Store.Start(mine.ID); err != nil {
 		t.Fatal(err)
 	}

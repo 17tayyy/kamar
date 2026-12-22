@@ -305,7 +305,8 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
-				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
+				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine },
+				Overlaps: func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsAtStart) }}
 			apps.Autostart = auto
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
