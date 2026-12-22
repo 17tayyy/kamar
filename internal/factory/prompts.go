@@ -326,11 +326,11 @@ func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply stri
 	return execute(reviewTemplate, data)
 }
 
-// replied is the last review of rounds whose findings the agent heard, and what it said since of them, without the lines
-// its next reviewer gets on their own; nil when there is none, it found nothing, or the agent never heard of what it
-// found. What it said may be in a round before the last, when the checks or its maps sent it back again before the
-// review, or when it was cut. A review that did not finish, which has no verdict, does not count, nor does one of work
-// that a new agent n, which started without it, does not have.
+// replied is the last review of rounds, with those of its findings the agent heard, and what it said since it heard them,
+// without the lines its next reviewer gets on their own; nil when there is none or the agent heard of none. What it said
+// may be in a round before the last, when the checks or its maps sent it back again before the review, or when it was
+// cut. A review that did not finish, which has no verdict, does not count, nor does one of work that a new agent n, which
+// started without it, does not have.
 func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 	first := 0
 	if n != nil && (n.Has == keptNothing || n.Has == keptHere) {
@@ -346,19 +346,32 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 	if last == nil || len(last.Findings) == 0 {
 		return nil, ""
 	}
-	since := rounds[from:]
-	if len(since) > 0 && since[0].Told != "" || n != nil && from == n.After {
-		// What the user said, or a new agent, started the next round, not the findings: the agent heard of them only when
-		// what it was told has them.
-		found := strings.TrimSpace(listFindings(last.Findings))
-		i := slices.IndexFunc(since, func(rd Round) bool { return strings.Contains(rd.Told, found) })
-		if i < 0 {
+	fresh := n != nil && from <= n.After
+	if fresh {
+		// What the agents before it heard and said since is not what the new one did.
+		from = n.After
+	}
+	if fresh || from < len(rounds) && rounds[from].Told != "" {
+		// The next round started with what the user said, or with a new agent, not with the findings.
+		since := len(rounds)
+		var known []Finding
+		for _, f := range last.Findings {
+			for i := from; i < len(rounds); i++ {
+				if heard(rounds, i, f) {
+					known, since = append(known, f), min(since, i)
+					break
+				}
+			}
+		}
+		if len(known) == 0 {
 			return nil, ""
 		}
-		since = since[i:]
+		v := *last
+		v.Findings = known
+		last, from = &v, since
 	}
 	var said []string
-	for _, rd := range since {
+	for _, rd := range rounds[from:] {
 		if rd.Agent.IsError {
 			continue
 		}
@@ -367,6 +380,14 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 		}
 	}
 	return last, strings.Join(said, "\n\n")
+}
+
+// heard says whether the agent of round i was told of finding f, of a review before it: by the user, who passed it on, or
+// by kamar, which tells it again the minor findings that went back to it, by where they are, as a reviewer that finds
+// one again may say it otherwise.
+func heard(rounds []Round, i int, f Finding) bool {
+	return strings.Contains(rounds[i].Told, strings.TrimSpace(listFindings([]Finding{f}))) ||
+		slices.ContainsFunc(minorFindings(rounds[:i]), func(m Finding) bool { return m.File == f.File && m.Line == f.Line })
 }
 
 // gateFeedback tells the agent which gates failed and the end of what they printed.

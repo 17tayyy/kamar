@@ -270,3 +270,72 @@ func TestTheReviewerHearsOfFindingsOnlyWhenTheAgentDid(t *testing.T) {
 		})
 	}
 }
+
+// A task that ended with a minor finding still open goes on with something else: kamar tells its agent of that finding
+// again, so the reviewer reads why it is still there, but not of one the agent never got.
+func TestAfterGoingOnTheReviewerReadsWhyAMinorFindingIsStillOpen(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", leavesFrom(fk, "3"))
+	fk.set(t, "verdict-1", "minor")
+	fk.set(t, "says-3", `Changed nothing.\nNot fixed: work.txt:1, the minor problem, since the task wants it so.\nVerified: nothing to run.`)
+	fk.set(t, "verdict-2", `{"summary":"Two problems.","findings":[{"file":"work.txt","line":1,"severity":"minor","problem":"the same, said otherwise"},`+
+		`{"file":"other.txt","line":3,"severity":"minor","problem":"a new one"}]}`)
+	fk.set(t, "says-6", `Added a line.\nNot fixed: work.txt:1, the minor problem, since the task wants it so.\nVerified: ran cat work.txt.`)
+	f := fk.factory(t, true)
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Rounds) != 2 || len(r.Last().Review.Findings) != 2 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	task.Prior, task.Reply = &r, "Also add a second line."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 3 {
+		t.Fatalf("after going on: %+v, %v", r2, err)
+	}
+	if asked := fk.get(t, "prompt-6"); !strings.Contains(asked, "came back to you before") || strings.Contains(asked, "other.txt") {
+		t.Errorf("the agent that goes on was asked as:\n%s", asked)
+	}
+	review := fk.get(t, "prompt-7")
+	if want := "already read this change and found:\n- [minor] work.txt:1: the same, said otherwise\n\nWhat the agent replied:\n<reply>\nAdded a line.\n" +
+		"Not fixed: work.txt:1, the minor problem, since the task wants it so.\n</reply>\n\nThe task then went on"; !strings.Contains(review, want) {
+		t.Errorf("the reviewer does not read the reason beside the finding:\n%s", review)
+	}
+	if strings.Contains(review, "other.txt") {
+		t.Errorf("the reviewer is told of a finding the agent never got as if it had replied to it:\n%s", review)
+	}
+}
+
+// A task with its branch published moves to another computer while its agent worked on the findings: the new agent has
+// neither that round nor its findings, but for the minor ones, which kamar tells it again.
+func TestATaskMovedWhileItsAgentFixedTheFindingsIsReviewedByWhatTheNewAgentHeard(t *testing.T) {
+	for verdict, reads := range map[string]bool{"major": false, "minor": true} {
+		src := source(t)
+		fk := newFake(t)
+		fk.set(t, "verdict-1", verdict)
+		fk.set(t, "says-3", "What the agent before said.")
+		fk.set(t, "says-6", "Went on with it.")
+		f := fk.factory(t, true)
+		task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+		r, err := f.Run(context.Background(), task)
+		if err != nil || !r.Done() || len(r.Rounds) != 2 || r.Rounds[1].Told != "" {
+			t.Fatalf("%s: report = %+v, %v", verdict, r, err)
+		}
+		git(t, r.Worktree.Dir, "push", "--quiet", src, "HEAD~1:refs/heads/"+r.Worktree.Branch)
+		// The round at the findings was cut before its review, with nothing of it published.
+		r.Rounds[1].Cut, r.Rounds[1].Review = true, nil
+
+		f.Data = t.TempDir()
+		task.ID, task.Machine, task.Moved, task.Prior, task.Reply = r.ID, "laptop", true, &r, MovedOn+"."
+		r2, err := f.Run(context.Background(), task)
+		if err != nil || !r2.Done() || len(r2.Rounds) != 3 || r2.NewAgent == nil || r2.NewAgent.Has != keptPublished {
+			t.Fatalf("%s: on the new computer: %+v, %v", verdict, r2, err)
+		}
+		review := fk.get(t, "prompt-7")
+		if got := strings.Contains(review, "already read this change"); got != reads {
+			t.Errorf("%s: the reviewer hears of the review before: %v, not %v:\n%s", verdict, got, reads, review)
+		}
+		if got := strings.Contains(review, "<reply>\nWent on with it.\n</reply>"); got != reads {
+			t.Errorf("%s: the reviewer reads the new agent's reply alone: %v, not %v:\n%s", verdict, got, reads, review)
+		}
+	}
+}
