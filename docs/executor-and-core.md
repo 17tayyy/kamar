@@ -407,8 +407,8 @@ and guards go with `automations`, and pages with `pages`.
   - The repository's `briefs` setting still says whose notes are written with nobody asking, as an old switch that
     turned something off still does: those of a private repository, unless it says `ask`, and of a public one only with
     `auto`, since anyone may write there what the agent reads. Its text in Settings says that it is then for the notes
-    alone. The rest are written only when something calls `POST /api/releases/notes`, `Server.writeNotes`
-    (`internal/api/releases.go`), as today; no page of the app does since it has none for the releases.
+    alone. The rest are written only when something calls the route of `Server.writeNotes`
+    (`internal/api/releases.go`), as today, which no page of the app does: it has none for the releases.
   - They wait for no brief, and use none written before.
   - The agent gets the title and the description of each pull request, which `releaseTemplate`
     (`internal/factory/release.go`) already falls back to for one with no brief, and is told to give no risks but those
