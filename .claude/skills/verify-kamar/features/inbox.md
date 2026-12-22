@@ -70,9 +70,11 @@ Preconditions:
 
 ## Gotchas
 
-- Rows are `div.ib-row` and `div.ib-notice` with `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`,
-  `alone:<pull>`, `notice:…`, `bundle:<day>:<sort>` with `data-n` notices), not `a.row`: the shell's J and K leave them
-  to the page.
+- Rows have `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`, `task:<id>:…`, `decisions:<pull>:…`,
+  `chat:<id>:<request>`, `alone:<pull>`, `notice:…`, `bundle:<day>:<sort>` with `data-n` notices), and the current one
+  `aria-current`. They are not links: the shell's J and K leave them to the page.
+- The number beside Now in the sidebar leaves pull requests out, as they have a section of their own: it does not match
+  the tab's.
 - The seed has three open pull requests of `verify-kamar-seed/archived`, not in the configuration: neither the
   inbox nor `/api/pulls` may show them.
 - A notice is read once the user picks it, not the first one shown; the marks of notices go after 8 days.
