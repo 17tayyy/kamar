@@ -658,27 +658,52 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 	return out, rows.Err()
 }
 
+// versioned are the tables Version looks at, with the columns of each that say its rows changed: the latest of those of
+// latest, the sum of those of sums, and how long those of lengths are in all. How many rows it has always counts. A
+// table or a column that is not here changes with no client hearing of it from Version: the test of it lists those.
+var versioned = []struct {
+	table                 string
+	latest, sums, lengths []string
+}{
+	{table: "tasks", latest: []string{"created_at", "started_at", "finished_at", "stop_asked", "edited", "moved_at"}, sums: []string{"pr_number"}},
+	{table: "conversations", latest: []string{"updated_at"}},
+	{table: "messages"},
+	{table: "proposals", latest: []string{"decided_at"}, lengths: []string{"items"}},
+	{table: "pulls", latest: []string{"updated_at"}, lengths: []string{"brief_sha"}},
+	{table: "releases"},
+	{table: "usage", latest: []string{"updated_at"}},
+	{table: "flags", latest: []string{"updated_at"}},
+	{table: "pull_answers", latest: []string{"at", "posted"}},
+	{table: "schedules", latest: []string{"updated_at"}},
+	{table: "schedule_runs"},
+	{table: "guards", latest: []string{"updated_at"}},
+	{table: "guard_runs"},
+	{table: "task_replies"},
+}
+
+var versionQuery = func() string {
+	var tables []string
+	for _, v := range versioned {
+		parts := []string{"COUNT(*)"}
+		for _, c := range v.latest {
+			parts = append(parts, "COALESCE(MAX("+c+"), '')")
+		}
+		for _, c := range v.sums {
+			parts = append(parts, "COALESCE(SUM("+c+"), 0)")
+		}
+		for _, c := range v.lengths {
+			parts = append(parts, "COALESCE(SUM(LENGTH("+c+")), 0)")
+		}
+		tables = append(tables, "(SELECT "+strings.Join(parts, " || ':' || ")+" FROM "+v.table+")")
+	}
+	return "SELECT " + strings.Join(tables, " || '|' || ")
+}()
+
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
 // releases, the plan's usage, the scheduled tasks, the guards and who had a task go on, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
-	err := s.db.QueryRow(`SELECT
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(MAX(started_at), '') || ':' ||
-			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) || ':' ||
-			COALESCE(MAX(edited), '') || ':' || COALESCE(MAX(moved_at), '') FROM tasks) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM conversations) || '|' ||
-		(SELECT COUNT(*) FROM messages) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(decided_at), '') || ':' || COALESCE(SUM(LENGTH(items)), 0) FROM proposals) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') || ':' || COALESCE(SUM(LENGTH(brief_sha)), 0) FROM pulls) || '|' ||
-		(SELECT COUNT(*) FROM releases) || '|' ||
-		(SELECT COALESCE(MAX(updated_at), '') FROM usage) || '|' ||
-		(SELECT COALESCE(MAX(updated_at), '') FROM flags) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(at), '') || ':' || COALESCE(MAX(posted), '') FROM pull_answers) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM schedules) || '|' ||
-		(SELECT COUNT(*) FROM schedule_runs) || '|' ||
-		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM guards) || '|' ||
-		(SELECT COUNT(*) FROM guard_runs) || '|' ||
-		(SELECT COUNT(*) FROM task_replies)`).Scan(&v)
+	err := s.db.QueryRow(versionQuery).Scan(&v)
 	return v, err
 }
 
