@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // pairingServer approves every pairing at once with token.
@@ -56,6 +58,11 @@ func workerHome(t *testing.T) string {
 	// As the user runs kamar, also when these tests are the checks of a task of kamar's.
 	for _, k := range []string{"KAMAR_EVIDENCE", "KAMAR_WORKTREE", "KAMAR_TASK"} {
 		t.Setenv(k, "")
+	}
+	for _, kv := range os.Environ() {
+		if k, v, _ := strings.Cut(kv, "="); strings.HasPrefix(v, secretproxy.MarkerPrefix) {
+			t.Setenv(k, "")
+		}
 	}
 	return filepath.Join(home, ".config", "kamar", "worker.yaml")
 }
