@@ -128,7 +128,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 	paid := s.paidAccounts()
 	for _, k := range a.Accounts.Known {
 		// Those paid by use go below, as Settings have them now.
-		if k.Kind != "" || slices.ContainsFunc(paid, func(p account.Paid) bool { return sameDir(p.Folder, k.Folder) }) {
+		if k.Kind != "" || slices.ContainsFunc(paid, func(p account.Paid) bool { return account.SameDir(p.Folder, k.Folder) }) {
 			continue
 		}
 		kv := knownView{Folder: k.Folder, SignedIn: k.SignedIn, Email: k.Email, Plan: k.Plan, Problem: k.Problem, Unread: k.Unread}
@@ -145,7 +145,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 			kv.Problem = "it has not " + lacks
 		}
 		for folder, spent := range a.Accounts.Spent {
-			if sameDir(folder, p.Folder) {
+			if account.SameDir(folder, p.Folder) {
 				kv.Spent = &spent
 			}
 		}

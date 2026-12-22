@@ -246,6 +246,10 @@ func TestAPlanOfTheChatsNobodyCouldReadShowsItsAccountWithNoData(t *testing.T) {
 	if got := tell(account.Identity{}); got != "" {
 		t.Errorf("with nobody signed in, chat_plans = %s", got)
 	}
+	s.Tools.Config = config.Fixed(config.Config{ClaudeAccounts: []account.Paid{{Folder: "~/.claude-chats", Kind: account.Bedrock, Region: "us-east-1"}}})
+	if got := tell(account.Identity{SignedIn: true}); got != "" {
+		t.Errorf("with an account paid by use, which has no plan, chat_plans = %s", got)
+	}
 }
 
 func TestOnlyTheAccountThatRunsTheTasksSetsTheirPlan(t *testing.T) {

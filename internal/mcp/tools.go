@@ -17,6 +17,7 @@ import (
 
 	wongmemory "github.com/17tayyy/wong/memory"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -921,6 +922,10 @@ func (s *Server) chatPlans() ([]*planView, bool) {
 		return nil, false
 	}
 	slices.SortStableFunc(as, func(a, b store.ChatAccount) int { return b.Read.Compare(a.Read) })
+	var paid []account.Paid
+	if s.Config != nil {
+		paid = s.Config.Get().ClaudeAccounts
+	}
 	var out []*planView
 	apart, seen := false, map[string]bool{}
 	for _, a := range as {
@@ -928,6 +933,10 @@ func (s *Server) chatPlans() ([]*planView, bool) {
 			continue
 		}
 		apart = true
+		// An account paid by use has no plan to show.
+		if slices.ContainsFunc(paid, func(p account.Paid) bool { return account.SameDir(p.Folder, a.State.Folder) }) {
+			continue
+		}
 		who := a.State.Chats.Email
 		read := a.Usage.Status != ""
 		if !read && !a.State.Chats.SignedIn || seen[who] {

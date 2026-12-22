@@ -48,20 +48,10 @@ func (s *Server) paidAccounts() []account.Paid {
 // paidNamed is the account paid by use in folder, nil when it is none.
 func (s *Server) paidNamed(folder string) *account.Paid {
 	ps := s.paidAccounts()
-	if i := slices.IndexFunc(ps, func(p account.Paid) bool { return sameDir(p.Folder, folder) }); i >= 0 {
+	if i := slices.IndexFunc(ps, func(p account.Paid) bool { return account.SameDir(p.Folder, folder) }); i >= 0 {
 		return &ps[i]
 	}
 	return nil
-}
-
-// sameDir says a and b are the same folder, as the user writes them.
-func sameDir(a, b string) bool {
-	if a == b {
-		return true
-	}
-	x, xerr := account.Dir(a)
-	y, yerr := account.Dir(b)
-	return xerr == nil && yerr == nil && x == y
 }
 
 // paidFor are the accounts paid by use the computer called machine runs its tasks or its conversations with, the only
@@ -92,7 +82,7 @@ func (s *Server) paidIn(folders []string) []account.Paid {
 		return out
 	}
 	for _, p := range s.paidAccounts() {
-		if p.Missing() == "" && slices.ContainsFunc(folders, func(f string) bool { return sameDir(f, p.Folder) }) {
+		if p.Missing() == "" && slices.ContainsFunc(folders, func(f string) bool { return account.SameDir(f, p.Folder) }) {
 			out = append(out, p)
 		}
 	}
@@ -364,7 +354,7 @@ func (s *Server) subscribedIn(folder string) error {
 			return err
 		}
 		for _, k := range a.Accounts.Known {
-			if k.Kind == "" && k.SignedIn && sameDir(k.Folder, folder) {
+			if k.Kind == "" && k.SignedIn && account.SameDir(k.Folder, folder) {
 				return fmt.Errorf("%s already holds the subscription of %s: give the account another folder", folder, k.Email)
 			}
 		}
@@ -395,7 +385,7 @@ func (s *Server) forgetPaid(folder string) error {
 
 // runsWith is a computer whose tasks or conversations Settings have run with the account in folder, empty for none.
 func (s *Server) runsWith(folder string) (string, error) {
-	if f := s.tasksFolderFor(""); f != nil && sameDir(*f, folder) || s.Config.Get().Chat.ClaudeConfig == folder {
+	if f := s.tasksFolderFor(""); f != nil && account.SameDir(*f, folder) || s.Config.Get().Chat.ClaudeConfig == folder {
 		return "kamar's server", nil
 	}
 	ms, err := s.Store.Machines()
@@ -403,10 +393,10 @@ func (s *Server) runsWith(folder string) (string, error) {
 		return "", err
 	}
 	for _, m := range ms {
-		if f := s.tasksFolderFor(m.Name); f != nil && sameDir(*f, folder) {
+		if f := s.tasksFolderFor(m.Name); f != nil && account.SameDir(*f, folder) {
 			return m.Name, nil
 		}
-		if a, err := s.Store.ChatAccountOf(m.Name); err == nil && a.Folder != nil && sameDir(*a.Folder, folder) {
+		if a, err := s.Store.ChatAccountOf(m.Name); err == nil && a.Folder != nil && account.SameDir(*a.Folder, folder) {
 			return m.Name, nil
 		}
 	}

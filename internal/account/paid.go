@@ -189,6 +189,16 @@ func dropKeys() {
 // LeaveKeys has UsePaid not look, in this process, for the keys a kamar before left: another kamar here may run with them.
 func LeaveKeys() { sweepKeys.Do(func() {}) }
 
+// SameDir says a and b are the same folder, as the user writes them.
+func SameDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	x, xerr := Dir(a)
+	y, yerr := Dir(b)
+	return xerr == nil && yerr == nil && x == y
+}
+
 // UsePaid has the Claude Code kamar starts here in the folder of each of ps sign in as that account, from the next run
 // on, in place of those given before. An account that cannot is left out, and the error says why.
 func UsePaid(ps []Paid) error {
