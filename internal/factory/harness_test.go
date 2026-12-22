@@ -140,7 +140,7 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 	for name, want := range map[string]struct{ denied, mode string }{
 		"task":     {"Bash(git push *),WebFetch", "default"},
 		"trial":    {"Bash(git push *),WebFetch", "default"},
-		"reviewer": {"Bash(git push *),WebFetch," + evidence, "dontAsk"},
+		"reviewer": {"Bash(git push *),WebFetch," + evidence, "default"},
 	} {
 		args := runs[name]
 		if args == nil {

@@ -137,6 +137,46 @@ func TestOnlyEditAndWriteInsideTheWritableFoldersAreAllowed(t *testing.T) {
 	}
 }
 
+// TestAllowRestOpensTheToolsInNoList has a run with AllowRest use a tool kamar has never heard of, while the denied ones,
+// those the rules settle, those of MCP servers and any file out of the worktree or in its hidden folders stay closed.
+func TestAllowRestOpensTheToolsInNoList(t *testing.T) {
+	dir, outside := skillsTree(t)
+	s := Spec{Dir: dir, Writable: []string{".claude/skills"}, AllowRest: true, Denied: []string{"Bash(git push *)", "PushNotification"}}
+	in := func(p string) string { return filepath.Join(dir, p) }
+	for _, c := range []struct {
+		name, tool string
+		input      any
+		want       string
+	}{
+		{"a tool in no list", "BrandNewTool", map[string]any{"what": "x"}, "allow"},
+		{"a tool in no list on a file of the worktree", "BrandNewTool", map[string]any{"path": in("a/b.txt")}, "allow"},
+		{"a tool in no list on the worktree", "BrandNewTool", map[string]any{"path": dir}, "allow"},
+		{"a notebook", "NotebookEdit", map[string]any{"notebook_path": in("study.ipynb"), "new_source": "y"}, "allow"},
+		{"Write of a skill", "Write", map[string]any{"file_path": in(".claude/skills/new/SKILL.md"), "content": "y"}, "allow"},
+		{"a denied tool", "PushNotification", map[string]any{"message": "x"}, "deny"},
+		{"a question to the user", "AskUserQuestion", map[string]any{"questions": []any{}}, "deny"},
+		{"an MCP server not given", "mcp__inbox__send", map[string]any{}, "deny"},
+		{"a notebook out of the worktree", "NotebookEdit", map[string]any{"notebook_path": filepath.Join(outside, "x.ipynb")}, "deny"},
+		{"a notebook in .claude", "NotebookEdit", map[string]any{"notebook_path": in(".claude/x.ipynb")}, "deny"},
+		{"a notebook in .git", "NotebookEdit", map[string]any{"notebook_path": in(".git/x.ipynb")}, "deny"},
+		{"a notebook through a link out", "NotebookEdit", map[string]any{"notebook_path": in(".claude/skills/out/x.ipynb")}, "deny"},
+		{"a relative path", "BrandNewTool", map[string]any{"path": "a/b.txt"}, "deny"},
+		{"a path that is no string", "BrandNewTool", map[string]any{"filePath": 7}, "deny"},
+		{"Write of the settings", "Write", map[string]any{"file_path": in(".claude/settings.json"), "content": "{}"}, "deny"},
+		{"Read out of the worktree", "Read", map[string]any{"file_path": filepath.Join(outside, "x")}, "deny"},
+		{"Bash on the settings", "Bash", map[string]any{"command": "echo {} > .claude/settings.json"}, "deny"},
+		{"a tool without a name", "", map[string]any{}, "deny"},
+		{"an input that is no object", "BrandNewTool", "x", "deny"},
+	} {
+		if got := behavior(t, s.answer([]byte(canUse("r-1", c.tool, c.input)))); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	if a := (Spec{AllowRest: true}).args(); !slices.Contains(a, "--permission-prompt-tool") {
+		t.Errorf("a run with AllowRest does not ask kamar: %q", a)
+	}
+}
+
 func TestAnAllowedUseKeepsItsInput(t *testing.T) {
 	dir, _ := skillsTree(t)
 	input := map[string]any{"file_path": filepath.Join(dir, ".claude/skills/verify/SKILL.md"), "old_string": "x", "new_string": "y"}

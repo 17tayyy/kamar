@@ -512,7 +512,7 @@ func (r Report) Done() bool {
 var (
 	// workTools are Claude Code's default tools, which the agents in a task's worktree work with as a session does,
 	// and workAllowed those they use without asking: the file tools only in the run's folders, as agent.Spec.allowed
-	// makes them. Any other use that would ask, such as NotebookEdit, is denied.
+	// makes them. kamar allows the rest when they ask, but for what agent.Spec.AllowRest keeps closed.
 	workTools   = []string{agent.DefaultTools}
 	workAllowed = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "Agent", "Task", "Skill", "WebSearch", "WebFetch",
 		"ToolSearch", "TodoWrite", "BashOutput", "KillShell", "Monitor"}
@@ -525,8 +525,8 @@ var (
 // and the hook that tells it the notes on the files it touches. Claude Code only reuses the session's prompt cache
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
-	s := agent.Spec{Tools: workTools, Allowed: workAllowed, Denied: t.harness.Denials(), Writable: []string{skillsDir}, Resume: session,
-		Trusted: true, UserSettings: t.harness.LoadsUserSettings(), Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+	s := agent.Spec{Tools: workTools, Allowed: workAllowed, Denied: t.harness.Denials(), Writable: []string{skillsDir}, AllowRest: true,
+		Resume: session, Trusted: true, UserSettings: t.harness.LoadsUserSettings(), Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}

@@ -220,7 +220,7 @@ func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
 		denied = append(denied, "Edit(/"+filepath.ToSlash(d)+"/**)")
 	}
 	s := agent.Spec{Prompt: prompt, Tools: workTools, Allowed: workAllowed, Denied: denied, Schema: reviewSchema, Dirs: dirs,
-		Trusted: true, UserSettings: t.harness.LoadsUserSettings()}
+		Writable: []string{skillsDir}, AllowRest: true, Trusted: true, UserSettings: t.harness.LoadsUserSettings()}
 	if t.mcp != "" {
 		s.MCPConfig, s.Allowed = t.mcp, slices.Concat(workAllowed, mcpAllowed(t.MCP, false), userMCPAllowed(t.userMCP))
 	}

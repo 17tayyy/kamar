@@ -68,8 +68,11 @@ type Spec struct {
 	Bypass bool
 	// Writable are folders of Dir, given relative to it, where Edit and Write may also create and change files that
 	// Claude Code protects, such as .claude/skills. The run then asks kamar for each permission Claude Code would ask
-	// for, and kamar denies all but those, as dontAsk would.
+	// for, and kamar denies all but those and what AllowRest opens, as dontAsk would.
 	Writable []string
+	// AllowRest has kamar allow the uses Claude Code asks for of the tools that are in no list, instead of denying
+	// them: see allowsRest for those that stay closed. Without it, only what Allowed and Writable say goes ahead.
+	AllowRest bool
 	// HookEvents puts what the hooks of the run do, and what they answer, in its stream and so in its log.
 	HookEvents bool
 	// Ephemeral keeps no session of the run on disk, so it cannot be resumed.

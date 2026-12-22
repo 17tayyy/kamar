@@ -6,11 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // asks says kamar answers the permissions the run asks for, instead of Claude Code denying them all as dontAsk does.
-func (s Spec) asks() bool { return len(s.Writable) > 0 && !s.Bypass }
+func (s Spec) asks() bool { return (len(s.Writable) > 0 || s.AllowRest) && !s.Bypass }
 
 // answer is kamar's reply to a control request in line, or nil when the line is no request with an id to reply to.
 // A request for a tool's permission that kamar cannot read is denied.
@@ -34,7 +35,7 @@ func (s Spec) answer(line []byte) []byte {
 	switch {
 	case readable && req.Request.Subtype != "can_use_tool":
 		resp = map[string]any{"subtype": "error", "request_id": head.ID, "error": "kamar does not answer " + req.Request.Subtype}
-	case readable && s.mayWrite(req.Request.Tool, req.Request.Input):
+	case readable && (s.mayWrite(req.Request.Tool, req.Request.Input) || s.allowsRest(req.Request.Tool, req.Request.Input)):
 		resp = map[string]any{"subtype": "success", "request_id": head.ID,
 			"response": map[string]any{"behavior": "allow", "updatedInput": req.Request.Input}}
 	default:
@@ -43,6 +44,56 @@ func (s Spec) answer(line []byte) []byte {
 	}
 	out, _ := json.Marshal(map[string]any{"type": "control_response", "response": resp})
 	return out
+}
+
+// ruled are the tools whose uses Allowed settles, those of files by folder and those of a terminal whole: what Claude
+// Code still asks for of them is a file out of the run's folders or one it protects, such as .claude/settings.json.
+var ruled = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShell"}
+
+// pathFields are the inputs in which Claude Code's tools name a file.
+var pathFields = []string{"file_path", "notebook_path", "filePath", "path"}
+
+// allowsRest says AllowRest opens the use of a tool that is in no list. The ruled tools stay closed, and so do the
+// denied ones, those of MCP servers, which only Allowed opens, and AskUserQuestion, as nobody is there to answer. A
+// use that names a file is allowed only for one of Dir, once its links are followed, out of its hidden folders.
+func (s Spec) allowsRest(tool string, input json.RawMessage) bool {
+	if !s.AllowRest || tool == "" || tool == "AskUserQuestion" || strings.HasPrefix(tool, "mcp__") ||
+		slices.Contains(ruled, tool) || slices.Contains(s.Denied, tool) {
+		return false
+	}
+	var in map[string]json.RawMessage
+	if json.Unmarshal(input, &in) != nil {
+		return false
+	}
+	for _, field := range pathFields {
+		raw, ok := in[field]
+		if !ok {
+			continue
+		}
+		var path string
+		if json.Unmarshal(raw, &path) != nil || !s.works(path) {
+			return false
+		}
+	}
+	return true
+}
+
+// works says path is a file of Dir, once its links are followed, out of its hidden folders, such as .claude and .git.
+func (s Spec) works(path string) bool {
+	if !filepath.IsAbs(path) || s.Dir == "" {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(s.Dir)
+	if err != nil {
+		return false
+	}
+	real, err := resolve(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, real)
+	return err == nil && filepath.IsLocal(rel) && !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)),
+		func(part string) bool { return part != "." && strings.HasPrefix(part, ".") })
 }
 
 // mayWrite says the use is Edit or Write of a file that is, once its links are followed, inside one of the Writable
