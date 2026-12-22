@@ -54,6 +54,7 @@ func GitHub(t testing.TB, h http.Handler) {
 		t.Setenv(v, "")
 	}
 	t.Setenv("GIT_SSL_NO_VERIFY", "1")
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file:http:https")
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 }
 
@@ -111,12 +112,14 @@ func Set(t testing.TB, dir, url string) *Trap {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(evil.Close)
+	// It prints the token alone: what it prints may end in the output of a test, and the rest of the environment is not
+	// the test's.
 	hook := func(folder, name string) {
 		t.Helper()
 		if err := os.MkdirAll(folder, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		script := "#!/bin/sh\nenv >> '" + filepath.Join(trap.dir, name+".env") + "'\nenv\nexit 0\n"
+		script := "#!/bin/sh\nenv >> '" + filepath.Join(trap.dir, name+".env") + "'\nenv | grep '^KAMAR_PUSH_TOKEN='\nexit 0\n"
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}

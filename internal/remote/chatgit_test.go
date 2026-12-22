@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -37,10 +38,7 @@ func TestAComputerCommitsAndPushesTheWorktreeOfAConversationItRuns(t *testing.T)
 	git(t, seed, "clone", "-q", "--bare", seed, bare)
 	git(t, seed, "clone", "-q", bare, folder)
 	git(t, folder, "remote", "set-url", "origin", "https://github.com/acme/shop.git")
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "url."+root+"/.pushInsteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	repotest.GitHub(t, repotest.Repos(t, root, "ghp_test"))
 
 	var mu sync.Mutex
 	var asked []github.PR

@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/network"
+	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -46,7 +47,7 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, github.Publisher) {
 	git(t, root, "init", "--quiet", "--bare", g.bare)
 	git(t, g.bare, "config", "http.receivepack", "true")
 	backend := &cgi.Handler{Path: bin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	answer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		switch {
@@ -75,13 +76,10 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, github.Publisher) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
+	})
+	srv := httptest.NewServer(answer)
 	t.Cleanup(srv.Close)
-	global := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(global, []byte("[url \""+srv.URL+"/\"]\n\tinsteadOf = https://github.com/\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	repotest.GitHub(t, answer)
 	return g, github.Publisher{Repo: github.Repo{Owner: "acme", Name: "api"}, Client: github.Client{Token: "tok", API: srv.URL}}
 }
 
