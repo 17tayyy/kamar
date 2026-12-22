@@ -99,8 +99,8 @@ func goAway(ctx context.Context, from, url, token string) (*away, error) {
 	return a, nil
 }
 
-// askForMissing has a's git ask url for the objects from lacks, as from's own would, when from is a partial clone: url may
-// send a file as what changed from one of them. The git that asks collects no garbage either.
+// askForMissing has a's git ask url for the objects from lacks, as from's own would, when from is a partial clone: url
+// may send a file as what changed from one of them. The git that asks collects no garbage either.
 func (a *away) askForMissing(ctx context.Context) error {
 	if out, err := git(ctx, a.from, "config", "--get-regexp", `^(remote\..*\.promisor|extensions\.partialclone)$`); err != nil || out == "" {
 		return nil
@@ -221,14 +221,11 @@ const lfsPointer = "version https://git-lfs.github.com/spec/v1"
 // maxLFS is how many files of Git LFS newLFS names.
 const maxLFS = 10
 
-// newLFS are the files of Git LFS in the commits of head, of the worktree w, that neither origin nor the commit last,
-// when there is one, ever had there. Only the pre-push hook of Git LFS sends their content, and kamar's push runs none, so
-// GitHub would refuse the branch.
-func (a *away) newLFS(ctx context.Context, w Worktree, head, last string) ([]string, error) {
-	had := []string{"--remotes=origin"}
-	if last != "" {
-		had = append(had, last)
-	}
+// newLFS are the files of Git LFS in the commits of head, of the worktree w, that neither origin nor the commits there
+// ever had where they are. Only the pre-push hook of Git LFS sends their content, and kamar's push runs none, so GitHub
+// would refuse the branch.
+func (a *away) newLFS(ctx context.Context, w Worktree, head string, there ...string) ([]string, error) {
+	had := append([]string{"--remotes=origin"}, there...)
 	// A pointer takes less than 1 KiB. What a partial clone lacks came from its origin.
 	out, err := a.git(ctx, slices.Concat([]string{"rev-list", "--objects", "--missing=allow-any", "--filter=blob:limit=1k", head, "--not"}, had)...)
 	if err != nil {
@@ -274,4 +271,24 @@ func (a *away) newLFS(ctx context.Context, w Worktree, head, last string) ([]str
 	}
 	slices.Sort(files)
 	return files, nil
+}
+
+// tips are the commits a's url has a branch at, those of them that are here too, as when the agent brought them.
+func (a *away) tips(ctx context.Context) ([]string, error) {
+	out, err := a.remote(ctx, "ls-remote", "--heads", a.url)
+	if err != nil {
+		return nil, err
+	}
+	var ids strings.Builder
+	for _, l := range strings.Split(out, "\n") {
+		if id, ref, _ := strings.Cut(l, "\t"); strings.HasPrefix(ref, "refs/heads/") {
+			ids.WriteString(id + "\n")
+		}
+	}
+	if ids.Len() == 0 {
+		return nil, nil
+	}
+	// With --missing, a partial clone does not ask for those it lacks.
+	out, err = gitWith(ctx, a.dir, a.env, ids.String(), "rev-list", "--no-walk", "--missing=allow-any", "--ignore-missing", "--stdin")
+	return strings.Fields(out), err
 }

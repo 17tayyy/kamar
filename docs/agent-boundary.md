@@ -42,8 +42,9 @@ bubblewrap directly where the model would not run the command.
 That git runs no hook and reads no filter, so kamar does not work with the files of Git LFS:
 
 - A branch that brings new ones is not pushed, as the `pre-push` hook of Git LFS is what uploads their content: `Worktree.Push`
-  (`internal/repo/repo.go`) names them and says to push the branch by hand with Git LFS. Those the repository has already are no
-  matter.
+  (`internal/repo/repo.go`) names them and gives the command that pushes the branch with Git LFS, to run by hand:
+  `git -C <worktree> push <url> <branch>`. The address goes in it because `origin` pushes to `DISABLED` in kamar's clones. Files
+  the repository on GitHub has already are no matter.
 - kamar's clone of a private repository on GitHub (`Sync`, `internal/repo/repo.go`) starts with only their pointers. A worktree of it
   downloads their content only when Git LFS is set up on the computer, and with the computer's own credentials, never kamar's token:
   without them, making the worktree may fail.

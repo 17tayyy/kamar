@@ -637,20 +637,22 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if err != nil || last == "" {
 		last = w.wasThere(ctx, a)
 	}
-	// Where this cannot be told, url says it as it refuses the branch.
-	if files, err := a.newLFS(ctx, w, head, last); err == nil && len(files) > 0 {
-		// Somebody may have pushed them since, with Git LFS.
-		if there := w.wasThere(ctx, a); there != "" {
-			files, err = a.newLFS(ctx, w, head, there)
-		}
-		if err == nil && len(files) > 0 {
-			return fmt.Errorf("git push to %s: %s brings files of Git LFS, whose content kamar does not upload: %s: push the branch from %s with Git LFS, and then try again",
-				url, w.Branch, strings.Join(files, ", "), w.Dir)
-		}
-	}
-	var lease []string
+	var lease, there []string
 	if last != "" {
 		lease = []string{"--force-with-lease=" + ref + ":" + last}
+		there = []string{last}
+	}
+	// Where this cannot be told, url says it as it refuses the branch.
+	if files, err := a.newLFS(ctx, w, head, there...); err == nil && len(files) > 0 {
+		// They may be there since: somebody pushed the branch, or merged main into it, or the agent did that here.
+		var tips []string
+		if tips, err = a.tips(ctx); err == nil {
+			files, err = a.newLFS(ctx, w, head, append(there, tips...)...)
+		}
+		if err == nil && len(files) > 0 {
+			return fmt.Errorf("git push to %s: %s brings files of Git LFS, whose content kamar does not upload: %s: push it with Git LFS, and then try again: git -C %s push %s %s",
+				url, w.Branch, strings.Join(files, ", "), shellQuote(w.Dir), shellQuote(url), shellQuote(w.Branch))
+		}
 	}
 	out, err := a.push(ctx, head, ref, lease...)
 	if err != nil && ctx.Err() == nil && strings.Contains(out, "[rejected]") {
@@ -680,6 +682,9 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	_, _ = git(ctx, w.Dir, "update-ref", pushedRef(w.Branch), head)
 	return nil
 }
+
+// shellQuote is s as one word of a shell command.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // LastPushed is the head of the worktree's branch that kamar pushed last from this repository, or "" when it pushed none.
 func (w Worktree) LastPushed(ctx context.Context) string {

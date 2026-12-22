@@ -306,6 +306,8 @@ func TestABranchOfAPartialCloneIsPushedAndItsBaseFetched(t *testing.T) {
 		if got := run(t, bare, "git", "rev-parse", "kamar/t2"); got != head {
 			t.Errorf("the branch there is at %s, not at %s", got, head)
 		}
+		// main is now at a commit the folder lacks.
+		change(4)
 		lfsPointerIn(t, w.Dir, "logo.png", "a logo")
 		if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "files of Git LFS, whose content kamar does not upload: logo.png: ") {
 			t.Errorf("Push of a new file of Git LFS = %v", err)
@@ -373,9 +375,74 @@ func TestABranchWithNewFilesOfGitLFSIsNotPushed(t *testing.T) {
 	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != was {
 		t.Errorf("the branch there moved from %s to %s", was, got)
 	}
-	// Somebody pushes them with Git LFS, and the branch goes on.
-	run(t, w.Dir, "git", "push", "--quiet", bare, "kamar/t1")
+	// Somebody pushes them with Git LFS, with the command it says, and the branch goes on.
+	_, command, ok := strings.Cut(says(err), "try again: ")
+	if want := "git -C '" + w.Dir + "' push '" + bare + "' 'kamar/t1'"; !ok || command != want {
+		t.Fatalf("Push says to run %q, not %q", command, want)
+	}
+	run(t, t.TempDir(), "sh", "-c", command)
 	pushed("files somebody pushed")
 	commitIn(t, w.Dir, "last.txt")
 	pushed("work after them")
+}
+
+func TestABranchThatBringsFilesOfGitLFSGitHubHasIsPushed(t *testing.T) {
+	for _, c := range []struct {
+		name, brings string
+		how          []string
+	}{
+		{"somebody brought it up to date and the agent merged that", "kamar/t2", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}},
+		{"somebody brought it up to date and the agent went on top", "kamar/t2", []string{"rebase", "--quiet", "FETCH_HEAD"}},
+		{"the agent merged main", "main", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			both(t, func(t *testing.T, onGitHub bool) {
+				ctx := context.Background()
+				noLFS(t)
+				_, _, bare, address := trapped(t, onGitHub)
+				// The clone is of a folder, whose main does not follow GitHub's.
+				folder := filepath.Join(t.TempDir(), "folder")
+				run(t, bare, "git", "clone", "--quiet", bare, folder)
+				clone, err := Sync(ctx, folder, filepath.Join(t.TempDir(), "api"), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				w, err := clone.AddWorktree(ctx, filepath.Join(t.TempDir(), "t2"), "kamar/t2", "main")
+				if err != nil {
+					t.Fatal(err)
+				}
+				commitIn(t, w.Dir, "task.txt")
+				if err := w.Push(ctx, address, pushToken); err != nil {
+					t.Fatal(err)
+				}
+				other := filepath.Join(t.TempDir(), "other")
+				run(t, bare, "git", "clone", "--quiet", bare, other)
+				lfsPointerIn(t, other, "logo.png", "a logo of main")
+				run(t, other, "git", "push", "--quiet", "origin", "main")
+				if c.brings != "main" {
+					run(t, other, "git", "checkout", "--quiet", c.brings)
+					run(t, other, "git", "merge", "--quiet", "--no-edit", "main")
+					run(t, other, "git", "push", "--quiet", "origin", c.brings)
+				}
+				// Another branch is at a commit nobody brought here.
+				commitIn(t, other, "elsewhere.txt")
+				run(t, other, "git", "push", "--quiet", "origin", "HEAD:refs/heads/elsewhere")
+				commitIn(t, w.Dir, "more.txt")
+				run(t, w.Dir, "git", "fetch", "--quiet", bare, c.brings)
+				run(t, w.Dir, append([]string{"git"}, c.how...)...)
+				head := run(t, w.Dir, "git", "rev-parse", "HEAD")
+				if err := w.Push(ctx, address, pushToken); err != nil {
+					t.Errorf("Push = %v", err)
+				}
+				if got := run(t, bare, "git", "rev-parse", "kamar/t2"); got != head {
+					t.Errorf("the branch there is at %s, not at %s", got, head)
+				}
+				// Files of its own still stop it.
+				lfsPointerIn(t, w.Dir, "new.png", "a logo of the branch")
+				if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "does not upload: new.png: ") {
+					t.Errorf("Push of a new file = %v", err)
+				}
+			})
+		})
+	}
 }
