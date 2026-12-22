@@ -251,8 +251,8 @@ notify:
   Claude Code session holds the release while preparing it; another
   that tries gets told who holds it and since when. It is let go by hand, or on its own when
   the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
-  on by default for the one kamar updates itself from, ships on each merge and has no next
-  release: `get_next_release` says the commit that runs instead, and since when.
+  on by default for the one kamar updates itself from unless `update.channel` is `releases`,
+  ships on each merge and has no next release: `get_next_release` says the commit that runs instead, and since when.
   Kamar tells you on its own, with a notification, what the next release
   of each repository with releases carries: how many pull requests since its latest tag and
   since when, their medium and high risks, and what is left to do on deploying. It does each
