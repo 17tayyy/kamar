@@ -84,8 +84,9 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			runNext := nextKamar(up)
 			if err := up.Started(); errors.Is(err, upgrade.ErrRolledBack) {
-				return execSelf(up.Exe)
+				return runNext()
 			} else if err != nil {
 				say("reading how kamar's last update went: " + err.Error())
 			}
@@ -97,12 +98,12 @@ func newServeCmd() *cobra.Command {
 			defer func() {
 				select {
 				case <-restart:
-					err = execSelf(up.Exe)
+					err = runNext()
 					return
 				default:
 				}
 				if err != nil && !interrupted() && errors.Is(up.Failed(err), upgrade.ErrRolledBack) {
-					err = execSelf(up.Exe)
+					err = runNext()
 				}
 			}()
 			k, err := open()
@@ -377,7 +378,7 @@ func newServeCmd() *cobra.Command {
 					go func() {
 						time.Sleep(time.Minute)
 						say("kamar serve did not stop within a minute: running " + up.Exe + " anyway")
-						say(execSelf(up.Exe).Error())
+						say(runNext().Error())
 					}()
 				})
 			}
@@ -586,13 +587,16 @@ func newUpdater(say func(string), settings func() config.Update) (*upgrade.Updat
 	return &upgrade.Updater{Data: data, Exe: exe, Version: release, Settings: settings, Client: updateClient, Say: say}, nil
 }
 
-// updateClient reaches GitHub with the token for the repository the builds come from; an address that stands for
-// GitHub's API, as in a test, gets no token.
+// updateClient reaches GitHub with the token for the repository the new versions come from, or with none for releases,
+// which anyone reads in a public repository; an address that stands for GitHub's API, as in a test, gets no token.
 func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Client, error) {
 	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != "https://api.github.com" {
 		return github.Client{API: api}, nil
 	}
 	token, err := github.TokenFor(r.Owner)
+	if err != nil && s.Channel == config.UpdateReleases {
+		return github.Client{}, nil
+	}
 	if err != nil {
 		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Contents set to read (and Actions, for builds kept as artifacts), to download its builds: %w", r, err)
 	}

@@ -1,0 +1,192 @@
+//go:build unix
+
+package upgrade
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// installed puts a new version in place that runs body, a script of sh, and is the watcher of its first start: the
+// kamar before it, which runs from the program kept.
+func installed(t *testing.T, body string) (*rig, *Updater) {
+	t.Helper()
+	r := newRig(t)
+	r.install()
+	if err := os.WriteFile(r.exe, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u := r.updater(oldSHA[:7])
+	if got := u.Previous(); got != r.exe+".prev" {
+		t.Fatalf("the first start of a new version is watched by %q, want %q", got, r.exe+".prev")
+	}
+	return r, u
+}
+
+func TestAVersionThatDiesAsItStartsGivesWayToTheOneBefore(t *testing.T) {
+	for name, c := range map[string]struct{ body, why string }{
+		"it exits with an error":      {"#!/bin/sh\necho cannot start >&2\nexit 3\n", "exit status 3"},
+		"it exits with none":          {"#!/bin/sh\nexit 0\n", "exit status 0"},
+		"a signal kills it":           {"#!/bin/sh\nkill -SEGV $$\n", "segmentation fault"},
+		"it is no program":            {"\x7fELF of another system", "it cannot run"},
+		"its interpreter is not here": {"#!/nowhere/loader\n", "it cannot run"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, u := installed(t, c.body)
+			if _, next := u.Watch([]string{"kamar", "serve"}, nil); !next {
+				t.Fatal("the watcher does not run the kamar before")
+			}
+			checkRolledBack(t, r, c.why)
+			if got := u.Previous(); got != "" {
+				t.Errorf("the kamar before starts watched by %q", got)
+			}
+			if c, err := u.Check(context.Background()); c != nil || err != nil {
+				t.Errorf("it would install it again: %+v, %v", c, err)
+			}
+		})
+	}
+}
+
+func TestAVersionThatHangsAsItStartsGivesWayToTheOneBefore(t *testing.T) {
+	r, u := installed(t, "#!/bin/sh\nexec sleep 60\n")
+	u.FirstStart = 50 * time.Millisecond
+	if _, next := u.Watch([]string{"kamar", "serve"}, nil); !next {
+		t.Fatal("the watcher does not run the kamar before")
+	}
+	checkRolledBack(t, r, "it did not serve within 50ms")
+}
+
+// served is a script that notes in update.json that its version served, as Confirm does, and then runs rest.
+func served(t *testing.T, r *rig, rest string) {
+	t.Helper()
+	st, err := loadState(r.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Trying.Starts, st.Trying.Serving, st.Trying.Served = 1, true, true
+	other := t.TempDir()
+	if err := saveState(other, st); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf("#!/bin/sh\necho \"$@\" > %s/args\ncp %s %s\n%s\n", other, statePath(other), statePath(r.data), rest)
+	if err := os.WriteFile(r.exe, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if b, _ := os.ReadFile(filepath.Join(other, "args")); strings.TrimSpace(string(b)) != "serve --agents 2" {
+			t.Errorf("it ran with %q", b)
+		}
+	})
+}
+
+func TestTheWatcherKeepsAVersionThatServed(t *testing.T) {
+	for name, c := range map[string]struct {
+		rest string
+		code int
+		next bool
+	}{
+		"it ends well":                 {"exit 0", 0, false},
+		"it fails later":               {"exit 4", 4, false},
+		"memory runs out":              {"kill -KILL $$", 1, false},
+		"it installed another version": {fmt.Sprintf("exit %d", RunNext), 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, u := installed(t, "")
+			served(t, r, c.rest)
+			if code, next := u.Watch([]string{"kamar", "serve", "--agents", "2"}, nil); code != c.code || next != c.next {
+				t.Errorf("Watch = %d, %v; want %d, %v", code, next, c.code, c.next)
+			}
+			if st, _ := loadState(r.data); st.Trying == nil || len(st.Failed) > 0 {
+				t.Errorf("update.json: %+v", st)
+			}
+		})
+	}
+}
+
+// ready is a script that makes the file it is given once it takes SIGTERM, and then waits for it.
+func ready(file string) string {
+	return "#!/bin/sh\ntrap 'exit 0' TERM\ntouch " + file + "\nwhile :; do sleep 0.02; done\n"
+}
+
+func watchUntil(t *testing.T, u *Updater, file string, then func()) (int, bool) {
+	t.Helper()
+	told := make(chan os.Signal, 1)
+	go func() {
+		for {
+			if _, err := os.Stat(file); err == nil {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		then()
+		told <- syscall.SIGTERM
+	}()
+	return u.Watch([]string{"kamar", "serve"}, told)
+}
+
+func TestToldToStopBeforeTheNewVersionServesLeavesTheOneBefore(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ready")
+	r, u := installed(t, ready(file))
+	if code, next := watchUntil(t, u, file, func() {}); code != 0 || next {
+		t.Fatalf("Watch = %d, %v; want it to end as told", code, next)
+	}
+	if got := r.exeSays(); got != oldSHA[:7] {
+		t.Errorf("the next start runs kamar %q, want %s", got, oldSHA[:7])
+	}
+	if got := r.read("dist/kamar-darwin-arm64"); got != "darwin "+oldSHA[:7] {
+		t.Errorf("dist/kamar-darwin-arm64 = %q", got)
+	}
+	if c, err := u.Check(context.Background()); c == nil || err != nil {
+		t.Errorf("Check = %v, %v; want the version again, as it did not fail", c, err)
+	}
+}
+
+func TestAKamarDeployedDuringTheFirstStartStays(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ready")
+	r, u := installed(t, ready(file))
+	if _, next := watchUntil(t, u, file, func() {
+		os.Remove(r.exe)
+		os.WriteFile(r.exe, script("deployed"), 0o755)
+	}); next {
+		t.Error("the watcher runs another kamar though it was told to stop")
+	}
+	if got := r.exeSays(); got != "deployed" {
+		t.Errorf("the program says kamar %q", got)
+	}
+}
+
+func TestOnlyTheFirstStartOfANewVersionIsWatched(t *testing.T) {
+	r := newRig(t)
+	if got := r.updater(oldSHA[:7]).Previous(); got != "" {
+		t.Errorf("with no update, %q watches", got)
+	}
+	r.install()
+	next := r.updater(newSHA[:7])
+	if got := next.Previous(); got == "" {
+		t.Error("nobody watches the first start")
+	}
+	if err := next.Started(); err != nil {
+		t.Fatal(err)
+	}
+	if got := next.Previous(); got != "" {
+		t.Errorf("once it started, %q watches", got)
+	}
+}
+
+func TestWatchedOnlyByItsParent(t *testing.T) {
+	for pid, want := range map[string]bool{fmt.Sprint(os.Getppid()): true, "1000000000": false, "": false} {
+		t.Setenv(watchedBy, pid)
+		if got := Watched()(); got != want {
+			t.Errorf("%s=%q: watched %v, want %v", watchedBy, pid, got, want)
+		}
+		if _, ok := os.LookupEnv(watchedBy); ok {
+			t.Errorf("the programs kamar runs get %s", watchedBy)
+		}
+	}
+}

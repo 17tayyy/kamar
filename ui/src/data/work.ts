@@ -926,6 +926,8 @@ export interface LiveChanges {
 export interface ServerUpdate {
   version: string;
   on: boolean;
+  // channel is what it updates itself from: the signed releases, or the builds of main.
+  channel?: "releases" | "main";
   repo: string;
   branch: string;
   installed?: string;
