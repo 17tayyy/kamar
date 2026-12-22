@@ -301,6 +301,51 @@ func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.
 	}
 }
 
+func TestWhatTheUserAsksWhileItWorksCountsWhenItsRunDies(t *testing.T) {
+	for name, told := range map[string]string{"its computer is back": ComputerBack + ". Go on.", "its CI fails": ciFailed} {
+		t.Run(name, func(t *testing.T) {
+			c := approvedOnce(t)
+			state := c.fk.state
+			asked, died := false, make(chan Report, 1)
+			c.task.Inbox = func() []string {
+				if asked {
+					return nil
+				}
+				asked = true
+				return []string{"Add the median too."}
+			}
+			c.task.Progress = func(r Report) {
+				// The last kamar knows of a run that dies as soon as its agent hears the user.
+				if rd := r.Last(); asked && rd.Cut && len(died) == 0 {
+					died <- r
+					if err := os.WriteFile(filepath.Join(state, "heard"), nil, 0o644); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			c.works(t, `for i in $(seq 100); do [ -f "$S/heard" ] && break; sleep 0.05; done; echo t > list_test.go; git add .; git commit --quiet -m fix`)
+			c.goOn(t, ciFailed)
+			select {
+			case c.r = <-died:
+			default:
+				t.Fatal("kamar did not hear that the user asked for something until the agent ended")
+			}
+			if last := c.r.Last(); last.Approved != "" || last.Told != ciFailed || last.Agent.SessionID == "" {
+				t.Errorf("the round it died in = %+v", last)
+			}
+			c.task.Inbox, c.task.Progress = nil, nil
+			c.calls = c.count(t)
+			c.works(t, "true")
+			if prompt := c.goOn(t, told); !wholeAgain(prompt) {
+				t.Errorf("the reviewer was asked as:\n%s", prompt)
+			}
+			if last := c.r.Last(); last.Kept > 0 || !last.Tried || last.Review.Since != "" {
+				t.Errorf("the round = %+v", last)
+			}
+		})
+	}
+}
+
 func TestANewTaskIsReviewedWhole(t *testing.T) {
 	c := approvedOnce(t)
 	if prompt := c.fk.get(t, "prompt-3"); !wholeAgain(prompt) {

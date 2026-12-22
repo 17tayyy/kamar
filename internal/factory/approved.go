@@ -48,7 +48,7 @@ func comesBack(told string) (back, users bool) {
 
 // approvedBefore is the review a task that goes on with told is read from: the one that approved the change, when kamar
 // has it go on for what comesBack says and the user asked for nothing since, or the one the run it goes on with was
-// read from. Nil when the change is read whole.
+// read from. Nil when the change is read whole, as when a round since the approval was to be and no reviewer read it.
 func (r Report) approvedBefore(told ...string) *Review {
 	back := false
 	for _, said := range told {
@@ -71,7 +71,7 @@ func (r Report) approvedBefore(told ...string) *Review {
 			}
 			return v
 		}
-		if _, users := comesBack(rd.Told); users {
+		if _, users := comesBack(rd.Told); users || rd.Approved == "" {
 			return nil
 		}
 	}

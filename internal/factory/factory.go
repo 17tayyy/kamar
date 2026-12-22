@@ -709,7 +709,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 	}()
 	// inFlight is the round whose implementing agent runs, for Progress to hear of the session it starts, and sent
-	// the session Progress last heard of for it.
+	// the session Progress last heard of for it. flightMu guards them while it runs, as its inbox is read apart.
+	var flightMu sync.Mutex
 	var inFlight *Round
 	var sent string
 	// progress has Progress hear the report so far, with the round in flight, if any, marked cut: if the run dies,
@@ -728,11 +729,26 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	}
 	// waiting has Progress hear that the task waits for the plan, or no longer does.
 	waiting := func() {
+		flightMu.Lock()
+		defer flightMu.Unlock()
 		if inFlight != nil {
 			progress(*inFlight)
 		} else {
 			progress()
 		}
+	}
+	// userAsked has Progress hear that the user asked for something while the agent works: the change is read whole from
+	// then on, also by the run that goes on with this one if it dies.
+	userAsked := func() {
+		flightMu.Lock()
+		defer flightMu.Unlock()
+		if inFlight == nil || inFlight.Approved == "" {
+			return
+		}
+		inFlight.Approved = ""
+		rd := *inFlight
+		rd.Agent.SessionID = sent
+		progress(rd)
 	}
 	t.planWait = &planHook{
 		limited: func(res agent.Result, until time.Time) {
@@ -779,11 +795,15 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			on = f.Runner.OnEvent
 		}
 		t.OnEvent = func(e agent.Event) {
-			if id := sessionStarted(e); id != "" && inFlight != nil && id != sent {
-				sent = id
-				rd := *inFlight
-				rd.Agent.SessionID = id
-				progress(rd)
+			if id := sessionStarted(e); id != "" {
+				flightMu.Lock()
+				if inFlight != nil && id != sent {
+					sent = id
+					rd := *inFlight
+					rd.Agent.SessionID = id
+					progress(rd)
+				}
+				flightMu.Unlock()
 			}
 			if on != nil {
 				on(e)
@@ -946,6 +966,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			heardMu.Lock()
 			said = append(said, texts...)
 			heardMu.Unlock()
+			if len(texts) > 0 {
+				userAsked()
+			}
 			return texts
 		}
 	}
