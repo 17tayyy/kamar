@@ -103,3 +103,58 @@ func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {
 		t.Error("the user's settings are off by default")
 	}
 }
+
+func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
+	cfgDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cfgDir, ".claude.json"), []byte(`{"mcpServers":{"docs":{"type":"stdio","command":"docs-mcp"},"inbox":{"type":"stdio","command":"inbox-mcp"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", cfgDir)
+	fk := newFake(t)
+	f := fk.factory(t, true)
+	f.Agents = func() config.Agents {
+		return config.Agents{Harness: config.Harness{Denied: []string{"WebFetch"}, UserMCP: []string{"docs"}}}
+	}
+	r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Verify: "Run the app",
+		MCP: []config.MCPServer{{Name: "errors", Type: config.MCPStdio, Command: "errors-mcp"}}})
+	if err != nil || len(r.Rounds) == 0 || !r.Rounds[0].Tried || r.Rounds[0].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	runs := map[string][]string{}
+	for _, n := range []string{"1", "2", "3"} {
+		args := argsOf(t, fk, n)
+		switch {
+		case slices.Contains(args, "--json-schema"):
+			runs["reviewer"] = args
+		case strings.Contains(fk.get(t, "prompt-"+n), "Now try it end to end"):
+			runs["trial"] = args
+		default:
+			runs["task"] = args
+		}
+	}
+	evidence := "Edit(/" + EvidenceDir(f.Data, r.ID, 1) + "/**)"
+	for name, want := range map[string]struct{ denied, mode string }{
+		"task":     {"Bash(git push *),WebFetch", "default"},
+		"trial":    {"Bash(git push *),WebFetch", "default"},
+		"reviewer": {"Bash(git push *),WebFetch," + evidence, "dontAsk"},
+	} {
+		args := runs[name]
+		if args == nil {
+			t.Errorf("the %s did not run", name)
+			continue
+		}
+		for flagName, v := range map[string]string{"--tools": "default", "--setting-sources": "user,project",
+			"--disallowedTools": want.denied, "--permission-mode": want.mode} {
+			if got := flag(args, flagName); got != v {
+				t.Errorf("the %s: %s = %q, want %q", name, flagName, got, v)
+			}
+		}
+		allowed := flag(args, "--allowedTools")
+		if !strings.HasSuffix(allowed, workRules+",mcp__errors,mcp__docs") {
+			t.Errorf("the %s: --allowedTools = %q", name, allowed)
+		}
+		if !slices.Contains(args, "--strict-mcp-config") || flag(args, "--mcp-config") == "" || strings.Contains(allowed, "inbox") {
+			t.Errorf("the %s: its MCP servers in %q", name, args)
+		}
+	}
+}
