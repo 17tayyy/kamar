@@ -23,13 +23,20 @@ type AtWork struct {
 	store   *store.Store
 	tasks   []store.Task
 	open    map[string][]store.Pull
-	touched map[string][]string
+	touched map[string][]touched
+}
+
+// touched is a file a task or a pull request touches: named says that only the task's text says so, where its path may
+// leave out the first folders.
+type touched struct {
+	path  string
+	named bool
 }
 
 // ReadAtWork reads the tasks that run now.
 func ReadAtWork(s *store.Store) (*AtWork, error) {
 	running, err := s.Running()
-	return &AtWork{store: s, tasks: running, open: map[string][]store.Pull{}, touched: map[string][]string{}}, err
+	return &AtWork{store: s, tasks: running, open: map[string][]store.Pull{}, touched: map[string][]touched{}}, err
 }
 
 // OverlapsOf is Overlaps with the work going on now.
@@ -70,9 +77,7 @@ func OverlapsAgain(s *store.Store, name string, t, before store.Task) ([]factory
 	if err != nil {
 		return nil, err
 	}
-	all := slices.Concat(mine, theirs)
-	slices.Sort(all)
-	w.touched[t.ID] = slices.Compact(all)
+	w.touched[t.ID] = tidy(slices.Concat(mine, theirs))
 	return w.Overlaps(name, t)
 }
 
@@ -105,7 +110,7 @@ func pullOf(open []store.Pull, t store.Task) int {
 }
 
 // files are those a task touches, as touchedBy has them, with the open pull requests of its repository.
-func (w *AtWork) files(open []store.Pull, t store.Task) ([]string, error) {
+func (w *AtWork) files(open []store.Pull, t store.Task) ([]touched, error) {
 	if files, ok := w.touched[t.ID]; ok {
 		return files, nil
 	}
@@ -121,8 +126,8 @@ func (w *AtWork) files(open []store.Pull, t store.Task) ([]string, error) {
 }
 
 // Overlaps are the other tasks at work and the open pull requests of a task's repository, called name on GitHub, that
-// touch files it touches too: those it and they changed so far or, for a task that changed none yet, those its text
-// names by their path.
+// touch files it touches too: those it and they changed so far and, for a task that has not ended or that changed none,
+// those its text names by their path.
 func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) {
 	if t.ReportOnly {
 		return nil, nil
@@ -136,10 +141,10 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 		return nil, err
 	}
 	var out []factory.Overlap
-	add := func(o factory.Overlap, theirs []string) {
+	add := func(o factory.Overlap, theirs []touched) {
 		for _, f := range mine {
-			if slices.ContainsFunc(theirs, func(g string) bool { return sameFile(f, g) }) {
-				o.Files = append(o.Files, f)
+			if slices.ContainsFunc(theirs, f.is) {
+				o.Files = append(o.Files, f.path)
 			}
 		}
 		if n := len(o.Files) - overlapFiles; n > 0 {
@@ -188,9 +193,9 @@ func Overlapping(ctx context.Context, s *store.Store, id string, of func(*store.
 	return of(s, name, t)
 }
 
-// touchedBy are the files a task changed so far, with those of its pull request, or those its text names while it
-// changed none.
-func touchedBy(s *store.Store, t store.Task, pull []github.File) ([]string, error) {
+// touchedBy are the files a task changed so far, with those of its pull request, and those its text names, which it may
+// still change: once it ended, only while it changed none.
+func touchedBy(s *store.Store, t store.Task, pull []github.File) ([]touched, error) {
 	files := pathsOf(pull)
 	// The report has the diffs too, which are not read.
 	var r struct {
@@ -198,10 +203,7 @@ func touchedBy(s *store.Store, t store.Task, pull []github.File) ([]string, erro
 	}
 	if json.Unmarshal(t.Report, &r) == nil {
 		for _, c := range r.Changes {
-			files = append(files, c.Path)
-			if c.Previous != "" {
-				files = append(files, c.Previous)
-			}
+			files = append(files, changed(c.Path, c.Previous)...)
 		}
 	}
 	if t.State == store.Running {
@@ -209,24 +211,44 @@ func touchedBy(s *store.Store, t store.Task, pull []github.File) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, live...)
-	}
-	if len(files) == 0 {
-		files = namedFiles(t.Text)
-	}
-	slices.Sort(files)
-	return slices.Compact(files), nil
-}
-
-func pathsOf(files []github.File) []string {
-	var out []string
-	for _, f := range files {
-		out = append(out, f.Path)
-		if f.Previous != "" {
-			out = append(out, f.Previous)
+		for _, f := range live {
+			files = append(files, touched{path: f})
 		}
 	}
+	if len(files) == 0 || t.State != store.NeedsHuman && !store.Ended(t.State) {
+		for _, f := range namedFiles(t.Text) {
+			files = append(files, touched{path: f, named: true})
+		}
+	}
+	return tidy(files), nil
+}
+
+// tidy sorts files, each once, without those a text names that are one of the changed ones.
+func tidy(files []touched) []touched {
+	var out []touched
+	for _, f := range files {
+		if !f.named || !slices.ContainsFunc(files, func(g touched) bool { return !g.named && f.is(g) }) {
+			out = append(out, f)
+		}
+	}
+	slices.SortFunc(out, func(a, b touched) int { return strings.Compare(a.path, b.path) })
+	return slices.Compact(out)
+}
+
+func pathsOf(files []github.File) []touched {
+	var out []touched
+	for _, f := range files {
+		out = append(out, changed(f.Path, f.Previous)...)
+	}
 	return out
+}
+
+// changed is a changed file, with the path it had before if it was renamed.
+func changed(now, before string) []touched {
+	if before == "" {
+		return []touched{{path: now}}
+	}
+	return []touched{{path: now}, {path: before}}
 }
 
 var namedPath = regexp.MustCompile(`[\w.@~+-]*(?:/[\w.@+\[\]()-]+)+|[\w@+-][\w.@+-]*\.[A-Za-z]\w*`)
@@ -242,6 +264,12 @@ func namedFiles(text string) []string {
 		}
 	}
 	return out
+}
+
+// is says whether two are one file: by their whole paths when both changed, as two folders may have a file with the same
+// path within.
+func (f touched) is(g touched) bool {
+	return f.path == g.path || (f.named || g.named) && sameFile(f.path, g.path)
 }
 
 // sameFile says whether two paths are of one file, when either may leave out the first folders of several.

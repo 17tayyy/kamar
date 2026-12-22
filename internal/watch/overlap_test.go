@@ -97,7 +97,12 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 		t.Fatalf("before it changes anything = %+v", got)
 	}
 	for i, o := range got {
-		if o.Task != want[i].Task || o.Pull != want[i].Pull || !slices.Equal(o.Files, []string{"internal/retry.go"}) || o.Title == "" {
+		files := []string{"internal/retry.go"}
+		if o.Task == changing.ID {
+			// It has not touched the pager its text names yet, but may.
+			files = []string{"cmd/pager.go", "internal/retry.go"}
+		}
+		if o.Task != want[i].Task || o.Pull != want[i].Pull || !slices.Equal(o.Files, files) || o.Title == "" {
 			t.Errorf("overlap %d = %+v, want %+v", i, o, want[i])
 		}
 	}
@@ -107,8 +112,14 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 		t.Errorf("as it starts = %+v, %v", got, err)
 	}
 
-	// Once it changed something, that counts and not what its text names, and its own pull request never does.
-	running(mine)
+	// While it runs, what its text names counts beside what it changed.
+	running(mine, "internal/other.go -> internal/other.go")
+	mine, _ = st.Get(mine.ID)
+	if got, err = OverlapsOf(st, "acme/api", mine); err != nil || len(got) != 5 || !slices.Equal(got[0].Files, []string{"cmd/pager.go", "internal/retry.go"}) || got[4].Pull != 9 {
+		t.Errorf("with internal/other.go changed so far = %+v, %v", got, err)
+	}
+
+	// Once it ended, only what it changed does, and its own pull request never.
 	report, _ := json.Marshal(factory.Report{Changes: []repo.Change{{Path: "internal/other.go"}}})
 	if err := st.Finish(mine.ID, store.Done, report, ""); err != nil {
 		t.Fatal(err)
@@ -117,5 +128,38 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 	mine, _ = st.Get(mine.ID)
 	if got, err = OverlapsOf(st, "acme/api", mine); err != nil || len(got) != 1 || got[0].Pull != 9 {
 		t.Errorf("once it changed internal/other.go = %+v, %v", got, err)
+	}
+}
+
+func TestTwoChangedFilesAreOneOnlyByTheirWholePaths(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	for n, file := range map[int]string{5: "src/index.ts", 6: "packages/ui/src/index.ts"} {
+		if err := st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: n, Title: "A pull", State: "open"}, Files: []github.File{{Path: file}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, _ := json.Marshal(factory.Report{Changes: []repo.Change{{Path: "src/index.ts"}}})
+	for _, c := range []struct {
+		what  string
+		task  store.Task
+		pulls []int
+	}{
+		{"changed", store.Task{ID: "a", Text: "Tidy src/index.ts", State: store.Done, Report: report}, []int{5}},
+		{"changed so far, as its text names it", store.Task{ID: "b", Text: "Tidy src/index.ts", State: store.Queued, Report: report}, []int{5}},
+		{"only named", store.Task{ID: "c", Text: "Tidy src/index.ts", State: store.Queued}, []int{5, 6}},
+	} {
+		got, err := OverlapsOf(st, "acme/api", c.task)
+		var pulls []int
+		for _, o := range got {
+			pulls = append(pulls, o.Pull)
+		}
+		slices.Sort(pulls)
+		if err != nil || !slices.Equal(pulls, c.pulls) {
+			t.Errorf("%s: the overlaps are %v, %v, want %v", c.what, pulls, err, c.pulls)
+		}
 	}
 }
