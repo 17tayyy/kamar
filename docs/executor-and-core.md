@@ -384,10 +384,14 @@ and guards go with `automations`, and pages with `pages`.
   is about to touch a file; and `installPlugin` (`cmd/kamar/plugin.go`) puts in the whole plugin. The computer keeps the
   last it heard, for when the server does not answer. An answer that says nothing of modules is an older server's, and
   leaves them on.
-- **What kamar wrote for other programs goes by the modules too**: its plugin, its skills in the other agents and the
-  link of a repository to the brain. kamar serve and kamar worker compare it with the modules that are on as they start
-  and each time they read them, in kamar.yaml or in `Claimed`, so that a change made while they were stopped counts as
-  well. They touch only what kamar wrote, and put nothing where it was not.
+- **What kamar wrote for other programs goes by the modules too**: its plugin, its skills in the other agents, and the
+  link to the brain of a repository or of the user's own settings. kamar serve and kamar worker compare the three with
+  the modules that are on as they start and each time they read them, in kamar.yaml or in `Claimed`, so that a change
+  made while they were stopped counts as well. So does a session that starts on a connected computer, with what
+  `SessionRepo` brings, as `sessionRepo` (`cmd/kamar/sessionrepo.go`) does today with the plugin alone: nothing else
+  would where kamar worker does not run, the case `newWorkerUpdateCmd` (`cmd/kamar/worker.go`) is there for. That
+  session goes on as it started, and the next one has the change. They touch only what kamar wrote, put nothing where it
+  was not, and keep what they took out, to put back that alone.
 - **Turning a module off deletes nothing.** Its notes, conversations and schedules are there when it comes back.
 - **The old switches stay**, to adjust a module that is on. One that turned something off still does.
 - **What needs a module that is off says so.** `librarian` needs `brain`. `automerge: safe` needs `briefs`, because
@@ -440,12 +444,13 @@ Each is one task, in this order. None depends on the steps of the first plan.
 2. **Take the tools, routes, sections and commands of a module away with it, and what kamar says of them.**
    - The commands: those of `automations`, `kamar schedules`, `schedule`, `guards` and `guard`; of `releases`,
      `kamar releases`; and of `brain`, `kamar note`, `check`, `tags`, `tidy`, `link`, `skills` and `brain`. They answer
-     which module to turn on, but for three that go on with `brain` off. `kamar note search` and `kamar note show` do
-     when `--brain` names the copy of a task, `TaskBrainDir` (`internal/factory/filenotes.go`), and so does the hook of
-     its notes: `Factory.searchNote` (`internal/factory/filenotes.go`) has the agent run them, and only a task that
-     started with the module on has that copy. `kamar link --remove` does, as it is what takes Claude Code's memory out
-     of the brain. And `kamar precheck` (`newPrecheckCmd`, `cmd/kamar/precheck.go`), which a commit runs, says nothing
-     and lets it through.
+     which module to turn on, with two exceptions. Three go on with `brain` off: `kamar note search` and
+     `kamar note show`, when `--brain` names the copy of a task, `TaskBrainDir` (`internal/factory/filenotes.go`), as
+     the hook of its notes does, because `Factory.searchNote` (`internal/factory/filenotes.go`) has the agent run them
+     and only a task that started with the module on has that copy; and `kamar link --remove`, as it is what takes
+     Claude Code's memory out of the brain. And one keeps quiet: `kamar precheck` (`newPrecheckCmd`,
+     `cmd/kamar/precheck.go`), which each commit runs where the user put it in, says nothing, not even which module to
+     turn on, and lets the commit through.
    - The instructions `Server.instructionsFor` (`internal/mcp/mcp.go`) gives every session. They name tools, and also
      tell what a module does: that kamar follows every release and «briefs each one», in `instructionsHead`, and how the
      notes of the brain are settled, in `instructionsTail`, in the same file. So do the descriptions of tools that stay,
@@ -457,12 +462,13 @@ Each is one task, in this order. None depends on the steps of the first plan.
      and leaves the plugin with it, in step 8; until then the commands it uses say which module to turn on.
 
    *Done when* with every module off `tools/list` gives the 28 tools of the core, a tool, a route or a command of one
-   that is off answers which module to turn on, but for the three above, and the app shows no link to it; with all on,
-   the list and the instructions are today's. With every module off, the instructions to each kind of client are, whole,
-   those of a text kept in the repository, which speaks of no brief, release, page, conversation, schedule, guard nor
-   note of the brain, and neither do the descriptions of the 28. And with each module off alone, a test finds no name of
-   its tools or commands in the instructions nor in the descriptions of the tools left, nor in those two skills outside
-   what they say of a session that has them.
+   that is off answers which module to turn on, but for the three above, and the app shows no link to it; a commit that
+   runs `kamar precheck` goes through with nothing printed, also when it touches a file a note of the brain cites; with
+   all on, the list and the instructions are today's. With every module off, the instructions to each kind of client
+   are, whole, those of a text kept in the repository, which speaks of no brief, release, page, conversation, schedule,
+   guard nor note of the brain, and neither do the descriptions of the 28. And with each module off alone, a test finds
+   no name of its tools or commands in the instructions nor in the descriptions of the tools left, nor in those two
+   skills outside what they say of a session that has them.
 3. **Turn off `conversations`.** *Done when* with it off no agent starts for a conversation, on the server or on a
    connected computer, one that was open closes with a notice that says why, and it goes on once the module is back.
 4. **Turn off `pages`.** *Done when* with it off the prompt of a task says nothing of pages, its agent gets no MCP
@@ -472,19 +478,30 @@ Each is one task, in this order. None depends on the steps of the first plan.
 5. **Turn off `brain` and `librarian`.** Also in the repositories linked to the brain, and in the user's own settings
    with `kamar link --global`: kamar takes out the `autoMemoryDirectory` that points to a folder of the brain, and only
    that one, which `kamar link --remove` does not look at today; keeps which it took out; and puts those back once the
-   module is on. A session that was open goes on with the brain until it ends. *Done when* a test with a `claude` that
-   counts its runs shows that those of a task, from its issue to its pull request, are only plan, implement, verify,
-   review and describe, and that its prompts carry no notes; the figures count describe apart from learn, which `costOf`
-   (`internal/metrics/cost.go`) adds as one part today; no loop of `internal/strange` launches an agent in a day of a
-   test's clock; and an alert of the reviewer of the notes from before is gone from `status` and from the app. And, with
-   `briefs` on and a decision that goes against a note: the prompt of the brief carries no notes; the question cites
-   none, recommends leaving it and promises no note, in the app and by MCP; kamar alone leaves it, with no new round of
-   the task; and an answer, the user's or kamar's, is kept and leaves no proposal. And, on a connected computer with a
-   copy of the brain: it neither fetches nor sends notes, its tasks run no learn and get no hook of notes, a session of
-   Claude Code gets none, and the copy is there, and syncs, once the module is back. And, on both: in a task that was
-   running, `kamar note search` and the hook still answer from its copy until it ends; and a linked repository no longer
-   points Claude Code to the brain, and does again once the module is back, while one the user pointed elsewhere or
-   unlinked stays as it was.
+   module is on. A session that was open goes on with the brain until it ends.
+
+   It looks for the global link in every folder of Claude Code's configuration, as `Keeper.read`
+   (`internal/account/keeper.go`) does for the accounts: `~/.claude` and each `~/.claude…`, which `Discover`
+   (`internal/account/known.go`) finds, and those worker.yaml and kamar.yaml name; and also in the one of the session
+   that looks and in the one `kamar link --global` wrote in, which it keeps from this step on. The folder
+   `claudeConfigDir` (`cmd/kamar/link.go`) gives is not enough. It is that of `CLAUDE_CONFIG_DIR`, the user's own when
+   they run the command, and kamar changes it for itself to the one its agents run with: `useClaudeConfig`
+   (`cmd/kamar/worker.go`) and `UseForTasks` (`internal/account/known.go`).
+
+   *Done when* a test with a `claude` that counts its runs shows that those of a task, from its issue to its pull
+   request, are only plan, implement, verify, review and describe, and that its prompts carry no notes; the figures
+   count describe apart from learn, which `costOf` (`internal/metrics/cost.go`) adds as one part today; no loop of
+   `internal/strange` launches an agent in a day of a test's clock; and an alert of the reviewer of the notes from
+   before is gone from `status` and from the app. And, with `briefs` on and a decision that goes against a note: the
+   prompt of the brief carries no notes; the question cites none, recommends leaving it and promises no note, in the app
+   and by MCP; kamar alone leaves it, with no new round of the task; and an answer, the user's or kamar's, is kept and
+   leaves no proposal. And, on a connected computer with a copy of the brain: it neither fetches nor sends notes, its
+   tasks run no learn and get no hook of notes, a session of Claude Code gets none, and the copy is there, and syncs,
+   once the module is back. And, on both: in a task that was running, `kamar note search` and the hook still answer from
+   its copy until it ends; and a linked repository no longer points Claude Code to the brain, and does again once the
+   module is back, while one the user pointed elsewhere or unlinked stays as it was; the same with the global link made
+   in `~/.claude` while `claude_config` names another folder; and the same on a connected computer where no
+   `kamar worker` runs, once a session has started after each change.
 6. **Turn off `briefs`.** *Done when* with it off nobody's pull request gets a brief nor a decision, and the CI of a
    task's pull request that fails, or its conflict with the base, still sends its agent back.
 7. **Turn off `releases` and `automations`.** *Done when* with both off a pass of the watcher fetches no tags and writes
@@ -504,15 +521,25 @@ Each is one task, in this order. None depends on the steps of the first plan.
    Codex, OpenCode and Cursor get the skills from `agentSetup.skills` (`cmd/kamar/setup.go`), which writes those kamar
    carries and leaves there one it no longer does, with `kamar setup --remove` too; and nothing runs `kamar setup` again
    by itself. In this step it leaves out `maintain-brain` as well, and takes away every skill with kamar's mark,
-   `skillMark`, that is not to be there. kamar serve and kamar worker run it again, when the same rule says, for the
-   agents it was run for and no other: it keeps in which folders it wrote, and the mark tells those of before.
+   `skillMark`, that is not to be there.
+
+   When the same rule says, kamar serve, kamar worker and a session that starts on a connected computer redo the skills
+   and nothing else: with `agentSetup.skills`, in the folders of skills where one carries the mark, and where a skill of
+   kamar's that the user deleted stays out. They do not run `kamar setup`: `agentSetup.run` (`cmd/kamar/setup.go`) also
+   writes the MCP entry and the hooks, so it would put back those the user took out by hand; and it goes by `CODEX_HOME`
+   and `XDG_CONFIG_HOME`, which may not reach a service, so it would make another configuration in `~/.codex` or in
+   `~/.config/opencode`. Of the folders of skills only OpenCode's moves, with `XDG_CONFIG_HOME`: `kamar setup` keeps the
+   one it wrote in, and one moved before this step waits for the next `kamar setup`.
 
    *Done when*, on the server and on a connected computer, turning the mod off, with no command of the user, changes the
    plugin's version, and the next session of Claude Code, by what it says it loaded as it starts, has the skills and the
    MCP server and no mod; turning it on brings the mod back; the same with `brain` and `maintain-brain`, also in the
    folders of the other three agents; the same once kamar serve starts, when kamar.yaml was changed by hand while it was
-   stopped; a computer with no plugin of kamar's and an agent never set up still have nothing of it, and a skill of the
-   user's with one of those names stays; and Settings does not offer the app.
+   stopped; and the same on a connected computer where no `kamar worker` runs, in the session after the one that finds
+   the change. In all of them the MCP entry and the hooks of the other three agents are, byte for byte, as they were,
+   with none the user had taken out, and there is no new `~/.codex` when Codex was set up with a `CODEX_HOME` the
+   service does not have. A computer with no plugin of kamar's and an agent never set up still have nothing of it, and a
+   skill of the user's with one of those names stays; and Settings does not offer the app.
 9. **Tell it to someone new.** The README explains the core first and each module in a line with its key; the first
    start of the app asks for a repository and its tests and says what else can be turned on. *Done when* a new
    installation goes from nothing to its first pull request with only the README's first section, and no module on.
