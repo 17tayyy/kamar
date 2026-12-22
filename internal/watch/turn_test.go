@@ -683,6 +683,41 @@ func TestATaskWhoseComputerIsOffKeepsNobodyBehind(t *testing.T) {
 		w.close(t, 8, true)
 		w.wantLook(t, "once #8 merged", 7)
 	})
+	t.Run("says it waits for its computer", func(t *testing.T) {
+		w := newLineWorld(t, 7, 8, 9)
+		desk := w.onDesk(t, 7)
+		desk(false)
+		w.wantLook(t, "with the computer of #7 off", 8)
+		if seven, nine := w.waits(t, 7), w.waits(t, 9); seven == nil || seven.Computer != "desk" || nine == nil || nine.Computer != "" {
+			t.Errorf("with the desk off #7, which goes on there, waits %+v, and #9, on the server, %+v", seven, nine)
+		}
+		desk(true)
+		w.wantLook(t, "with the computer of #7 on again", 8)
+		if seven := w.waits(t, 7); seven == nil || seven.Computer != "" {
+			t.Errorf("with the desk on again #7 waits %+v", seven)
+		}
+	})
+	t.Run("asked to merge first", func(t *testing.T) {
+		w := newLineWorld(t, 7, 8, 9)
+		desk := w.onDesk(t, 9)
+		w.wantLook(t, "once #1 merged", 7)
+		if first, err := GoFirst(w.store, "acme/api", 9); err != nil || !first {
+			t.Fatalf("#9 does not go first: %v %v", first, err)
+		}
+		w.catchUp(t, 7)
+		w.wantLook(t, "once the round of #7 ended", 9)
+		desk(false)
+		w.wantLook(t, "once the computer of #9 is off", 8)
+		w.wantLine(t, 8, 9)
+		desk(true)
+		w.catchUp(t, 8)
+		w.wantLook(t, "with the computer of #9 on again and #8 not merged", 9)
+		w.catchUp(t, 9)
+		w.wantLook(t, "with #9 up to date and not merged")
+		if first, _, _ := w.store.Flag(BaseFirst("acme/api", 9)); first != "" {
+			t.Errorf("#9 still goes first once its round ran: %q", first)
+		}
+	})
 	t.Run("off while it runs", func(t *testing.T) {
 		w := newLineWorld(t, 7, 8)
 		desk := w.onDesk(t, 7)
@@ -717,5 +752,38 @@ func TestOneItsBaseBreaksWhoseComputerIsOffWaitsAgain(t *testing.T) {
 	}
 	if b, _ := behindOf(w.store, "acme/api", 12); !strings.HasPrefix(b.Reply, BaseBroke) || b.Since.IsZero() || b.Head != w.rev("b12") {
 		t.Errorf("kamar keeps of #12 %+v", b)
+	}
+}
+
+func TestOneTakenBackStillWaitsWhenTheNextCannotGoOn(t *testing.T) {
+	w, _ := newBrokenWorld(t)
+	desk := w.onDesk(t, 12)
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 12)
+	w.open(t, 14, "main", time.Now())
+	w.open(t, 15, "main", time.Now().Add(time.Hour))
+	w.mergeOther(t, 50)
+	desk(false)
+	say := w.watcher.Say
+	w.watcher.Say = func(s string) {
+		say(s)
+		if strings.Contains(s, "which is off") {
+			// The user has the next one go on just then.
+			if err := w.store.Answer(w.tasks[14], "Rename it"); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if err := w.watcher.Follow(context.Background()); err == nil || !strings.Contains(err.Error(), "can go on") {
+		t.Fatalf("the next one goes on: %v", err)
+	}
+	w.watcher.Wait()
+	if b, ok := behindOf(w.store, "acme/api", 12); !ok || !b.Breaks || !strings.HasPrefix(b.Reply, BaseBroke) || w.state(t, 12) != store.Done || w.tries(12) != 0 {
+		t.Errorf("kamar keeps of #12, taken back, %+v, with its task %s and %d tries", b, w.state(t, 12), w.tries(12))
+	}
+	w.wantLook(t, "on the next look", 14, 15)
+	if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 15 {
+		t.Errorf("#12 waits %+v", got)
 	}
 }

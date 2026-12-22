@@ -45,6 +45,14 @@ func TestAPullShowsWhatChangedSinceItsBriefBefore(t *testing.T) {
 	}
 }
 
+func TestAPullSaysThatTheComputerItsTurnWaitsForIsOff(t *testing.T) {
+	var out strings.Builder
+	showPull(&out, store.Pull{Repo: "o/api", Pull: github.Pull{Number: 7, State: "open"}}, nil, &watch.Waiting{Base: "main", Behind: 6, Computer: "desk"})
+	if want := "conflicts with main, and waits for its turn to catch up, behind #6: desk, where its task goes on, is off\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("it says %q, not %q", out.String(), want)
+	}
+}
+
 func TestEachPassOfTheWatchAnswersTheDecisionsThatWait(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

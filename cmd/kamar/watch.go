@@ -305,7 +305,11 @@ func showPull(out io.Writer, p store.Pull, overlap []int, turn *watch.Waiting) {
 		if turn.Breaks {
 			how = "is broken by"
 		}
-		fmt.Fprintf(out, "%s %s, and waits for its turn to catch up, behind #%d\n", how, turn.Base, turn.Behind)
+		off := ""
+		if turn.Computer != "" {
+			off = fmt.Sprintf(": %s, where its task goes on, is off", turn.Computer)
+		}
+		fmt.Fprintf(out, "%s %s, and waits for its turn to catch up, behind #%d%s\n", how, turn.Base, turn.Behind, off)
 	}
 	b, ok := pullBrief(p)
 	if !ok {

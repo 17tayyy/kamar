@@ -909,7 +909,7 @@ func TestAnsweringARunningTaskTellsItsAgentWithoutStoppingIt(t *testing.T) {
 
 func TestAPullRequestThatWaitsForItsTurnSaysBehindWhichOne(t *testing.T) {
 	s, ids := world(t)
-	want := watch.Waiting{Base: "main", Behind: 6, Turn: 5}
+	want := watch.Waiting{Base: "main", Behind: 6, Turn: 5, Computer: "desk"}
 	seven, err := s.Store.GetPull("acme/api", 7)
 	if err != nil {
 		t.Fatal(err)
@@ -943,7 +943,7 @@ func TestAPullRequestThatWaitsForItsTurnSaysBehindWhichOne(t *testing.T) {
 	if task, pull, listed, newest, all := said(); task != nil || pull != nil || listed != nil || newest != nil || len(all) != 0 {
 		t.Errorf("one that waits for no turn: %v %v %v %v %v", task, pull, listed, newest, all)
 	}
-	s.Store.SetFlag(watch.BaseWait("acme/api", 7), `{"base":"main","behind":6,"turn":5,"head":"h7","tip":"b"}`)
+	s.Store.SetFlag(watch.BaseWait("acme/api", 7), `{"base":"main","behind":6,"turn":5,"computer":"desk","head":"h7","tip":"b"}`)
 	task, pull, listed, newest, all := said()
 	for where, got := range map[string]*watch.Waiting{"get_task": task, "get_pull": pull, "list_pulls": listed, "status": newest} {
 		if got == nil || *got != want {

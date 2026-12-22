@@ -34,7 +34,7 @@ const baseWaits = "base-wait:"
 func BaseWait(name string, number int) string { return fmt.Sprintf("%s%s#%d", baseWaits, name, number) }
 
 // BaseFirst is the flag that keeps when the user asked to merge a pull request that waited for its turn, which puts it
-// first in the line.
+// first in the line until its round begins.
 func BaseFirst(name string, number int) string { return fmt.Sprintf("base-first:%s#%d", name, number) }
 
 // What a round to bring a pull request up to date was for.
@@ -50,6 +50,8 @@ type Waiting struct {
 	Breaks bool   `json:"breaks,omitempty"`
 	Behind int    `json:"behind"`
 	Turn   int    `json:"turn,omitempty"`
+	// Computer is the one of the user's its task goes on on, when it is off: the others go before it until it is back.
+	Computer string `json:"computer,omitempty"`
 }
 
 // behind is a pull request that has to catch up, with what its task is told once its turn comes.
@@ -92,6 +94,11 @@ func GoFirst(s *store.Store, name string, number int) (bool, error) {
 		return false, err
 	}
 	return true, s.SetFlag(BaseFirst(name, number), time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+// placedAs has b wait where was did, until the turn is given again.
+func (b *behind) placedAs(was behind) {
+	b.Behind, b.Turn, b.Computer = was.Behind, was.Turn, was.Computer
 }
 
 func behindOf(s *store.Store, name string, number int) (behind, bool) {
@@ -173,7 +180,7 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 		w.turns.Lock()
 		defer w.turns.Unlock()
 		if was, ok := behindOf(w.Store, name, number); ok && b != nil {
-			b.Behind, b.Turn = was.Behind, was.Turn
+			b.placedAs(was)
 		}
 		return w.keepBehind(name, number, b)
 	}
@@ -375,6 +382,14 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 		if p.Pull.Number == had && (busy || t.State == store.Done && !w.didNothing(p, t)) {
 			turn, atWork = had, busy
 		}
+		if p.Pull.Number == had && t.State != store.Queued {
+			// Its round began: what the user asked for is done. One still in the queue may be taken back.
+			if first, _, _ := w.Store.Flag(BaseFirst(name, had)); first != "" {
+				if err := w.Store.SetFlag(BaseFirst(name, had), ""); err != nil {
+					return err
+				}
+			}
+		}
 		if t.State == store.Queued && w.off(machines, t) {
 			queued[p.Pull.Number] = inLine{pull: p, task: t}
 		}
@@ -418,9 +433,6 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 				return err
 			}
 			turn = next.pull.Pull.Number
-			if err := w.Store.SetFlag(BaseFirst(name, turn), ""); err != nil {
-				return err
-			}
 			if err := w.keepBehind(name, turn, nil); err != nil {
 				return err
 			}
@@ -442,7 +454,10 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 			continue
 		}
 		waited := l.Behind != 0
-		l.Behind, l.Turn = before, turn
+		l.Behind, l.Turn, l.Computer = before, turn, ""
+		if l.off {
+			l.Computer = l.task.NextMachine()
+		}
 		if err := w.keepBehind(name, number, &l.behind); err != nil {
 			return err
 		}
@@ -485,8 +500,9 @@ func (w *Watcher) off(machines []store.Machine, t store.Task) bool {
 }
 
 // takeBack takes the turn from a pull request whose task waits in the queue for a computer that is off. The round kamar
-// asked for is taken back with its try, and it returns what the pull request has to catch up with, to wait in the line
-// again; one the user asked for stays in the queue. It says whether the turn passes on: not when the round began meanwhile.
+// asked for is taken back with its try, and it keeps and returns what the pull request has to catch up with, to wait in
+// the line again; one the user asked for stays in the queue. It says whether the turn passes on: not when the round began
+// meanwhile.
 func (w *Watcher) takeBack(name string, l inLine) (*behind, bool, error) {
 	p, t := l.pull, l.task
 	breaks := reason.Tells(t.Reply, reason.BaseBroke)
@@ -501,19 +517,23 @@ func (w *Watcher) takeBack(name string, l inLine) (*behind, bool, error) {
 		// Queued before kamar kept when it had ended.
 		return nil, true, nil
 	}
-	back, err := w.Store.TakeBack(t.ID, t.Reply, try.finished)
-	if err != nil || !back {
-		return nil, false, err
-	}
 	b := behind{Waiting: Waiting{Base: p.Pull.Base, Breaks: breaks}, Head: head, Tip: tip}
 	if breaks {
 		// Which merge broke it is no longer kept: any since it was opened may have.
 		b.Reply, b.Since = t.Reply, p.Pull.Created
 	}
+	// Kept before the task is done again: with the round gone, nothing else says that its base breaks it.
+	if err := w.keepBehind(name, p.Pull.Number, &b); err != nil {
+		return nil, false, err
+	}
 	// No round ran for that head and base.
 	try.n, try.pair = max(try.n-1, 0), "- -"
 	if err := w.Store.SetFlag(key, try.String()); err != nil {
 		return nil, false, err
+	}
+	back, err := w.Store.TakeBack(t.ID, t.Reply, try.finished)
+	if err != nil || !back {
+		return nil, false, errors.Join(err, w.Store.SetFlag(key, last), w.keepBehind(name, p.Pull.Number, nil))
 	}
 	w.say("%s#%d's task %s waits for %s, which is off: its turn to catch up with %s passes on", name, p.Pull.Number, t.ID, t.Machine, p.Pull.Base)
 	return &b, true, nil
@@ -612,7 +632,7 @@ func (w *Watcher) brokenBy(name string, p store.Pull, b *behind) error {
 	defer w.turns.Unlock()
 	was, waited := behindOf(w.Store, name, p.Pull.Number)
 	if b != nil {
-		b.Behind, b.Turn = was.Behind, was.Turn
+		b.placedAs(was)
 		return w.keepBehind(name, p.Pull.Number, b)
 	}
 	key := baseFixFlag(p.TaskID)

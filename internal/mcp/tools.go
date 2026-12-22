@@ -121,8 +121,8 @@ var tools = []tool{
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
 			"repository was last read from GitHub. A task that runs says in overlaps the other tasks at work and the open pull " +
 			"requests that touch its files. The pull requests of tasks that conflict with their base, or that it breaks, catch up " +
-			"with it one at a time: waits_turn, and waiting_turn of all of them, say behind which one each waits, and nothing of " +
-			"it waits for the user. What kamar keeps in the user's brain never waits for them while " +
+			"with it one at a time: waits_turn, and waiting_turn of all of them, say behind which one each waits, with the " +
+			"computer its task goes on on when it is off, which leaves it after the others, and nothing of it waits for the user. What kamar keeps in the user's brain never waits for them while " +
 			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
@@ -436,7 +436,8 @@ var tools = []tool{
 			"for, and the release that carried it. A brief written after an earlier one, compared_with, says what changed " +
 			"since, marks its new risks and lists the earlier ones resolved. On an open pull request of one of kamar's tasks, " +
 			"automerge says whether kamar merges it by itself, and what it misses when it does not, and waits_turn that it " +
-			"conflicts with its base, or that its base breaks it, and waits for its turn to catch up, behind another.",
+			"conflicts with its base, or that its base breaks it, and waits for its turn to catch up, behind another; its " +
+			"computer is the one its task goes on on, when it is off, and until it is back the others go before.",
 		InputSchema: object([]string{"number"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
