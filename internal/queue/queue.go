@@ -691,6 +691,18 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
+// Unread is what to log of the decisions the agent of a task asked with since began that kamar could not take, a line
+// each, with why.
+func Unread(id string, r factory.Report, began time.Time) []string {
+	var out []string
+	for _, rd := range r.Rounds {
+		if rd.Unread != "" && !rd.Started.Before(began) {
+			out = append(out, fmt.Sprintf("%s asked in round %d with a decision kamar could not take: %s", id, rd.Number, rd.Unread))
+		}
+	}
+	return out
+}
+
 func (w *Worker) run(ctx context.Context, t store.Task) {
 	w.say("%s started: %s", t.ID, firstLine(t.Text))
 	// A kamar that stops leaves the round in flight cut, for its agent to go on from where it was.
@@ -704,10 +716,8 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 	}
 	began := time.Now()
 	r, err := w.Exec.Run(ctx, t, onEvent)
-	for _, rd := range r.Rounds {
-		if rd.Unread != "" && !rd.Started.Before(began) {
-			w.say("%s asked in round %d with a decision kamar could not take: %s", t.ID, rd.Number, rd.Unread)
-		}
+	for _, l := range Unread(t.ID, r, began) {
+		w.say("%s", l)
 	}
 	switch {
 	case errors.Is(err, ErrStopped):

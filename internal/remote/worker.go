@@ -520,10 +520,14 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		defer close(synced)
 		w.syncLogs(context.WithoutCancel(ctx), t.ID, done)
 	}()
-	_, err := exec.Run(ctx, t, nil)
+	began := time.Now()
+	r, err := exec.Run(ctx, t, nil)
 	close(done)
 	<-synced
 	w.resendEvidence(context.WithoutCancel(ctx), ev, t.ID)
+	for _, l := range queue.Unread(t.ID, r, began) {
+		w.say(l)
+	}
 	switch {
 	case errors.Is(err, queue.ErrStopped):
 		w.say(t.ID + " stopped")
