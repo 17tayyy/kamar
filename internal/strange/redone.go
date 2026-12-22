@@ -26,8 +26,8 @@ type section struct {
 type block struct {
 	text  string
 	parts []string
-	// above are the paragraphs right before it that lead to it: all those before a list or a table, and those that end
-	// in a colon before a paragraph.
+	// above are the paragraphs right before it that lead to it: all those before a list or a table, and those that head
+	// what comes next before a paragraph.
 	above []string
 	// apart says that a blank line goes between the heading and the first item, and loose that one goes between items.
 	apart, loose bool
@@ -36,16 +36,24 @@ type block struct {
 var (
 	// itemRE is the start of an item of a list or a row of a table, which say something on their own.
 	itemRE = regexp.MustCompile(`^\s*(?:[-*+]\s|\d+[.)]\s|\|)`)
-	// titleRE is the title of a section, and fenceRE the line that starts or ends a piece of code, which is kept whole.
+	// titleRE is the title of a section, boldRE a line that is all in bold, which is one too, and fenceRE the line that starts or ends a piece of code, which is kept whole.
 	titleRE = regexp.MustCompile(`^(#{1,6})\s`)
+	boldRE  = regexp.MustCompile(`^(?:\*{2,3}[^*]+\*{2,3}|_{2,3}[^_]+_{2,3})[:.]?\s*$`)
 	fenceRE = regexp.MustCompile("^\\s*(?:```|~~~)")
 )
 
 func isRow(part string) bool { return strings.HasPrefix(strings.TrimLeft(part, " \t"), "|") }
 
+func indented(line string) bool { return strings.TrimLeft(line, " \t") != line }
+
 // depth is how far in a part starts, which is more for what is inside an item than for the item.
 func depth(part string) int {
 	return len(strings.ReplaceAll(part[:len(part)-len(strings.TrimLeft(part, " \t"))], "\t", "    "))
+}
+
+// heads says whether some lines head what comes after them, as they end in a colon, in bold or not.
+func heads(lines string) bool {
+	return strings.HasSuffix(strings.TrimRight(lines, " \t*_"), ":")
 }
 
 // partsOf are the lines of a paragraph, an item of a list with all that is inside it and a piece of code whole.
@@ -69,7 +77,7 @@ func headed(paragraph string) []string {
 	var out []string
 	from, parts := 0, partsOf(paragraph)
 	for i := 1; i+1 < len(parts); i++ {
-		if itemRE.MatchString(parts[i-1]) && itemRE.MatchString(parts[i+1]) && strings.HasSuffix(strings.TrimSpace(parts[i]), ":") {
+		if itemRE.MatchString(parts[i-1]) && itemRE.MatchString(parts[i+1]) && heads(parts[i]) {
 			out, from = append(out, strings.Join(parts[from:i], "\n")), i
 		}
 	}
@@ -79,14 +87,48 @@ func headed(paragraph string) []string {
 // sectionOf is a note's body by its titles.
 func sectionOf(body string) section {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
-	levels, code := make([]int, len(lines)), false
+	// last is the last line with something in it, and its level while nothing is under it.
+	levels, code, last := make([]int, len(lines)), false, -1
 	for i, l := range lines {
-		if m := titleRE.FindStringSubmatch(l); m != nil && !code {
-			levels[i] = len(m[1])
+		if !code && strings.TrimSpace(l) != "" {
+			if levels[i] = levelOf(lines, i); levels[i] > 6 && last >= 0 && levels[last] >= levels[i] {
+				levels[i] = levels[last] + 1
+			}
+			last = i
 		}
 		code = code != fenceRE.MatchString(l)
 	}
 	return under("", lines, levels)
+}
+
+// levelOf is the level of the title a line is, or 0: one all in bold that no prose is before heads what comes up to the next,
+// and so does one that ends in a colon alone in its paragraph, unless a list or code comes next, all that it heads then.
+func levelOf(lines []string, i int) int {
+	if m := titleRE.FindStringSubmatch(lines[i]); m != nil {
+		return len(m[1])
+	}
+	blank := func(i int) bool { return i < 0 || i >= len(lines) || strings.TrimSpace(lines[i]) == "" }
+	switch {
+	case itemRE.MatchString(lines[i]) || indented(lines[i]):
+		return 0
+	case boldRE.MatchString(lines[i]) && (blank(i-1) || titleRE.MatchString(lines[i-1]) || itemRE.MatchString(lines[i-1]) || indented(lines[i-1])):
+		return 7
+	case !heads(lines[i]) || !blank(i-1) || !blank(i+1):
+		return 0
+	}
+	next := i + 1
+	for next < len(lines) && blank(next) {
+		next++
+	}
+	if next == len(lines) || fenceRE.MatchString(lines[next]) {
+		return 0
+	}
+	for j := next; !blank(j); j++ {
+		if itemRE.MatchString(lines[j]) {
+			return 0
+		}
+	}
+	return 8
 }
 
 // under is the section of a title with the lines below it, given the level of the title each of them is, or 0.
@@ -97,7 +139,7 @@ func under(title string, lines []string, levels []int) section {
 		}
 		return i
 	}
-	i := next(0, 6)
+	i := next(0, len(lines)+8)
 	out := section{title: strings.TrimSpace(title), tight: i > 0 && strings.TrimSpace(lines[0]) != "", blocks: blocks(lines[:i])}
 	for i < len(lines) {
 		end := next(i+1, levels[i])
@@ -199,7 +241,7 @@ func blocks(lines []string) []block {
 			b.above, above = above, nil
 		default:
 			from := len(above)
-			for from > 0 && strings.HasSuffix(above[from-1], ":") {
+			for from > 0 && heads(above[from-1]) {
 				from--
 			}
 			b.above, above = above[from:], append(slices.Clone(above), b.text)
@@ -477,7 +519,9 @@ func redoneBlocks(was, now, to []block, about string, apart, after bool) []block
 	}
 	start := len(all)
 	for _, x := range added {
-		if len(x.above) == 0 && x.first() == 0 && !isRow(x.parts[0]) && about != "" && (after || len(all) > 0) {
+		if apart && x.first() >= 0 {
+			x.above = x.above[1:]
+		} else if len(x.above) == 0 && x.first() == 0 && !isRow(x.parts[0]) && about != "" && (after || len(all) > 0) {
 			x = blockOf(append([]string{about}, x.parts...), false, x.loose)
 		}
 		all = append(all[:start:start], led(all[start:], x)...)
@@ -485,16 +529,14 @@ func redoneBlocks(was, now, to []block, about string, apart, after bool) []block
 	return all
 }
 
-// led is some blocks with one more, after what is above it unless they end in that already.
+// led is some blocks with one more, after all that is above it, of which they may end in some.
 func led(bs []block, b block) []block {
-	said := min(len(b.above), len(bs))
-	for ; said > 0; said-- {
-		if slices.EqualFunc(bs[len(bs)-said:], b.above[:said], func(o block, p string) bool { return o.text == p }) {
-			break
-		}
+	end := len(bs)
+	for end > 0 && slices.Contains(b.above, bs[end-1].text) {
+		end--
 	}
-	out := slices.Clone(bs)
-	for _, p := range b.above[said:] {
+	out := slices.Clone(bs[:end])
+	for _, p := range b.above {
 		out = append(out, block{text: p, parts: partsOf(p)})
 	}
 	return append(out, b)
