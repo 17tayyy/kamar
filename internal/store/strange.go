@@ -659,7 +659,8 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 }
 
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
-// releases, the plan's usage, the scheduled tasks, the guards and who had a task go on, whoever wrote them.
+// releases, the plan's usage, the scheduled tasks, the guards, who had a task go on and what
+// its agent was told while it ran and has read, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
 	err := s.db.QueryRow(`SELECT
@@ -678,7 +679,8 @@ func (s *Store) Version() (string, error) {
 		(SELECT COUNT(*) FROM schedule_runs) || '|' ||
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM guards) || '|' ||
 		(SELECT COUNT(*) FROM guard_runs) || '|' ||
-		(SELECT COUNT(*) FROM task_replies)`).Scan(&v)
+		(SELECT COUNT(*) FROM task_replies) || '|' ||
+		(SELECT COUNT(*) || ':' || COALESCE(SUM(delivered != ''), 0) FROM task_messages)`).Scan(&v)
 	return v, err
 }
 
