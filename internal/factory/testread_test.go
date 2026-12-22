@@ -52,6 +52,12 @@ func TestWeakenedTestsReadsTheCodeOfATestAndNotItsText(t *testing.T) {
 			[]string{"assertions removed: test_app.py: test_a (3 → 2)"}},
 		{"a signature split in several lines", "test_app.py", "def test_a(client):\n    assert client\n    assert db\n    assert client.db is db\n", split, nil},
 		{"a test after one of a signature of several lines", "test_app.py", split + "\n\ndef helper():\n    assert True\n", split, nil},
+		{"an assertion removed after a function inside a test", "test_app.py", "def test_a():\n    def test_b():\n        assert b()\n\n    assert a()\n    assert c()\n",
+			"def test_a():\n    def test_b():\n        assert b()\n\n    assert a()\n", []string{"assertions removed: test_app.py: test_a (3 → 2)"}},
+		{"an assertion removed after a line that goes on at the margin", "test_app.py", "def test_a():\n    text = \\\n\"\"\"\\\nx\n\"\"\"\n    assert a(text)\n    assert b(text)\n",
+			"def test_a():\n    text = \\\n\"\"\"\\\nx\n\"\"\"\n    assert a(text)\n", []string{"assertions removed: test_app.py: test_a (2 → 1)"}},
+		{"an assertion that is a function of its own removed", "test_app.py", "def test_a():\n    assert_equal(a(), 1)\n    np.testing.assert_(b())\n",
+			"def test_a():\n    assert_equal(a(), 1)\n", []string{"assertions removed: test_app.py: test_a (2 → 1)"}},
 
 		// What Go asserts.
 		{"err.Error() changed for errors.Is", "app_test.go", goBody("\tif err == nil || err.Error() != \"x\" {\n\t\tt.Fatal(err)\n\t}\n"),

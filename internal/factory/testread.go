@@ -51,7 +51,7 @@ var (
 	goOutput = regexp.MustCompile(`(?mi)^\s*// (?:unordered )?output:`)
 	pyTest   = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(`)
 	pyDef    = regexp.MustCompile(`(?m)^[ \t]*(?:async[ \t]+)?(?:def|class)\b`)
-	pyAssert = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*assert\b|\bself\.(?:assert\w*|fail)\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(`)
+	pyAssert = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*assert\b|\bself\.(?:assert\w*|fail)\(|\bpytest\.(?:raises|warns|fail)\(|\bassert_\w*\(`)
 	jsTest   = regexp.MustCompile(`(?:^|[^\w.$])([xf]?(?:it|test))\b`)
 	// The matchers of expect, such as expect.any, are no assertion of their own.
 	jsAssert = regexp.MustCompile(`\bexpect(?:TypeOf|\.(?:soft|poll|element|fail|unreachable|assertions|hasAssertions))?\s*(?:<[^()]*>)?\(|` +
@@ -136,10 +136,15 @@ func goSpans(code string) []testSpan {
 // signature or another bracket takes.
 func pySpans(code string) []testSpan {
 	var out []testSpan
-	last := 0
+	last, outer := 0, 0
 	for _, m := range pyTest.FindAllStringSubmatchIndex(code, -1) {
 		s := testSpan{name: code[m[4]:m[5]], start: m[0], body: closing(code, m[1]-1), end: len(code)}
 		indent, depth := m[3]-m[2], 0
+		if len(out) > 0 && s.start < out[len(out)-1].end && indent > outer {
+			// A function inside a test is part of it, whatever its name.
+			continue
+		}
+		outer = indent
 	lines:
 		for i := s.body; i < len(code); i++ {
 			switch code[i] {
@@ -148,6 +153,9 @@ func pySpans(code string) []testSpan {
 			case ')', ']', '}':
 				depth--
 			case '\n':
+				if code[i-1] == '\\' {
+					continue
+				}
 				line, _, _ := strings.Cut(code[i+1:], "\n")
 				if depth <= 0 && strings.TrimSpace(line) != "" && len(line)-len(strings.TrimLeft(line, " \t")) <= indent {
 					s.end = i + 1
