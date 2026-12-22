@@ -1464,6 +1464,8 @@ func (r Report) BeforeUnheard() (Report, string) {
 	if p.Session() == "" {
 		// It starts again in its worktree, which only the report as it is says.
 		p = r
+	} else {
+		p.Question = p.Last().Asked
 	}
 	return p, strings.TrimSpace(r.Last().Told)
 }

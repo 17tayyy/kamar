@@ -160,6 +160,9 @@ func TestATaskToldSomethingNoAgentHeardIsToldItAgain(t *testing.T) {
 			if strings.Count(asked, said) != 1 || strings.Contains(asked, store.SubscriptionBack) || r.Last().Told != said {
 				t.Errorf("its agent was not told %q, once:\n%s", said, asked)
 			}
+			if answers := strings.Contains(asked, "The user answered your question"); answers != (errand == "") {
+				t.Errorf("told as an answer: %v\n%s", answers, asked)
+			}
 			if n := len(r.Rounds); n != rounds+1 || r.Last().Number != n {
 				t.Errorf("the task has %d rounds, the last one number %d", n, r.Last().Number)
 			}
