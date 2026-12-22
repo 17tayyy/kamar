@@ -128,9 +128,14 @@ export function useConnected(): boolean {
   );
 }
 
+let listening = false;
+
 // startLive listens to kamar's events, for the whole page and while the user is on it. A page the browser keeps for
-// Back would keep its stream too, and a few of them take all the connections a browser opens to kamar.
+// Back would keep its stream too, and a few of them take all the connections a browser opens to kamar. It listens once,
+// however many times it is called.
 export function startLive() {
+  if (listening) return;
+  listening = true;
   let greeted = false;
   let source: EventSource;
   let again: number | undefined;

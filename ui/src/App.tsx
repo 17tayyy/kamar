@@ -1,5 +1,5 @@
 import { PanelLeft, PlugZap, WifiOff } from "lucide-react";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
 import { PageBoundary } from "./components/PageBoundary";
@@ -109,7 +109,11 @@ function Shell() {
 
 export function App() {
   const [state, setState] = useState<"checking" | "paired" | "unpaired" | "unreachable">("checking");
+  const asking = useRef(false);
   const check = useCallback(() => {
+    // One that kamar has not answered yet is not asked for again: they would all answer together.
+    if (asking.current) return;
+    asking.current = true;
     api("/me")
       .then(() => {
         startLive();
@@ -119,6 +123,9 @@ export function App() {
         const unpaired = e instanceof ApiError && e.status === 401;
         if (unpaired) forgetKept();
         setState(unpaired ? "unpaired" : "unreachable");
+      })
+      .finally(() => {
+        asking.current = false;
       });
   }, []);
   useEffect(check, [check]);
