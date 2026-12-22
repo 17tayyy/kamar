@@ -40,8 +40,8 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
 }
 
 // alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
-// where in the app to do it.
-export function alertSays(a: Alert): { title: string; what: string; steps: string[]; to: string } {
+// where in the app to do it. Its detail, when there is one, goes beside the title in place of the last error.
+export function alertSays(a: Alert): { title: string; detail?: string; what: string; steps: string[]; to: string } {
   const [repo, number] = (a.name || "").split("#");
   const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
   if (a.kind === "merge_check") {
@@ -90,6 +90,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
     const when = { name: a.name || "", when: a.ref ? clockAt(a.ref) : "" };
     return {
       title: a.name ? t(over ? "alert.githubToken.titleOverOf" : "alert.githubToken.titleOf", when) : t(over ? "alert.githubToken.titleOver" : "alert.githubToken.title", when),
+      detail: t("alert.githubToken.detail"),
       what: t(over ? "alert.githubToken.whatOver" : "alert.githubToken.what", when),
       steps: [t("alert.fix.renew"), t("alert.githubToken.then")],
       to: "/settings/github",
