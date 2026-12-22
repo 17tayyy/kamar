@@ -1527,12 +1527,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
 		prior := res
 		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
-		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
-		res.Tokens = res.Tokens.Add(prior.Tokens)
-		res.Duration += prior.Duration
-		if res.SessionID == "" {
-			res.SessionID = prior.SessionID
-		}
+		res = goneOn(res, prior)
 		if res.Usage.Status == "" {
 			res.Usage = prior.Usage
 		}
@@ -1556,11 +1551,17 @@ func ranOut(ctx context.Context, res agent.Result, err error) string {
 
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
 func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	return f.runLogged(ctx, t, id, name, s, w, os.O_TRUNC)
+}
+
+// runLogged is run with its log opened in mode: os.O_TRUNC starts it anew, and os.O_APPEND goes on in that of the run
+// before of the same name.
+func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree, mode int) (agent.Result, string, error) {
 	path := filepath.Join(f.Data, "runs", id, name+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return agent.Result{}, "", err
 	}
-	log, err := os.Create(path)
+	log, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|mode, 0o666)
 	if err != nil {
 		return agent.Result{}, "", err
 	}
@@ -1628,13 +1629,8 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		moved = f.carry(runner, s.Resume)
 		res, err = runner.Run(actx, s)
 		cancel()
-		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
-		res.Tokens = res.Tokens.Add(prior.Tokens)
-		res.Duration += prior.Duration
 		// The stopped run's usage is not carried on: the plan took the run that went on.
-		if res.SessionID == "" {
-			res.SessionID = prior.SessionID
-		}
+		res = goneOn(res, prior)
 	}
 	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
 	res.Tools, res.Denied, res.MCP, res.MissingMCP = s.Tools, s.Denied, t.mcpServers(s), t.missingMCP()

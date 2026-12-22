@@ -199,7 +199,7 @@ func ranOutPrompt(w repo.Worktree, what string) (string, error) {
 
 var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. What you change here reaches nobody, so put what must change in your findings.
 {{if .Verify}}
-You may try the change end to end too. This repository says how: {{.Verify}} Kamar gives this turn to one task at a time on this computer, and others wait for it: be quick, and start only what the change needs.
+You may try the change end to end too. This repository says how: {{.Verify}} Kamar gives this turn to one task at a time on this computer, and you do not have it yet, so do not start the application now. Review the change first. When only trying it would settle something, answer with try set to true and what you found so far: kamar goes on with you here once it is your turn, and takes the verdict you give then. Other tasks wait for that turn, so ask for it only when you need it.
 {{end}}
 Start what you need, such as a database, from inside this folder, and stop everything you started before you finish, containers included: a container you started with docker run stays unless you stop it. Do not stop or touch anything you did not start, such as the user's own copy of the application. If a port or a container name you need is taken, use another, or say you could not try it and why.
 
@@ -251,6 +251,14 @@ func implementPrompt(w repo.Worktree, task, notes, verify string, secrets []stri
 
 func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 	return execute(fixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
+}
+
+// reviewTurnPrompt is what a reviewer that asked to try the change is told once it has the turn.
+func reviewTurnPrompt(verify string) string {
+	return "It is your turn to try the change end to end, in the same copy as before. This repository says how: " + sentence(verify) +
+		" Other tasks wait for the turn: be quick, start only what the change needs, and stop everything you started before you " +
+		"finish, containers included. The same rules as before hold. Then give your verdict, whole: it takes the place of your " +
+		"last answer, so give again every finding of it that stands, and say in the summary what you tried and saw.\n"
 }
 
 func reviewPrompt(w repo.Worktree, task, verify string, last *Review, lastAt string) (string, error) {

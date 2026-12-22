@@ -93,6 +93,10 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"problem":{"type":"string"},"fix":{"type":"string"},` +
 	`"note":{"type":"string","description":"The name of a note of the user's brain you were given that already said this, if one did."}}}}}}`
 
+// reviewTrySchema is reviewSchema for a reviewer that may ask for the turn to try the change.
+var reviewTrySchema = strings.Replace(reviewSchema, `"properties":{`, `"properties":{"try":{"type":"boolean","description":`+
+	`"True to ask for the turn to try the change end to end: kamar goes on with you once you have it, and your verdict is the one you give then."},`, 1)
+
 var (
 	reviewTools = []string{"Read", "Bash"}
 	// reviewAllowed leaves out find and rg, whose -exec and --pre run any command, and readDenied keeps git from
@@ -199,7 +203,8 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 }
 
 // runReviewer runs round n's reviewer in a copy of the task's worktree at head, which goes once it ends. One that tries
-// may try the change end to end, so it waits for this computer's turn to do it.
+// may ask, in its answer, to try the change end to end: it goes on in its session once it is this computer's turn to do
+// it, which it holds only for that.
 func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w repo.Worktree, head, prompt string, dirs []string, tries bool) (agent.Result, string, error) {
 	cp, drop, err := f.reviewCopy(ctx, t, id, n, w, head)
 	if err != nil {
@@ -213,16 +218,40 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 				lastLines(o.Output, 20) + "\n```\n"
 		}
 	}
-	if tries {
-		done, err := trialTurn(ctx)
-		if err != nil {
-			drop()
-			return agent.Result{}, "", err
-		}
-		defer done()
-	}
 	defer drop()
-	return f.run(ctx, t, id, fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs), cp)
+	name, s := fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs)
+	if !tries {
+		return f.run(ctx, t, id, name, s, cp)
+	}
+	s.Schema = reviewTrySchema
+	res, log, err := f.run(ctx, t, id, name, s, cp)
+	if err != nil || !asksToTry(res) {
+		return res, log, err
+	}
+	if res.SessionID == "" {
+		// There is no session to go on in, and what it answered is not a verdict.
+		res.Structured = nil
+		return res, log, nil
+	}
+	done, err := trialTurn(ctx)
+	if err != nil {
+		return res, log, err
+	}
+	// What it started ends with the copy, and only then may another task try its change.
+	defer done()
+	defer stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
+	s.Prompt, s.Resume, s.Schema = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID, reviewSchema
+	prior := res
+	res, log, err = f.runLogged(ctx, t, id, name, s, cp, os.O_APPEND)
+	return goneOn(res, prior), log, err
+}
+
+// asksToTry says whether a reviewer's answer asks for the turn to try the change, instead of giving its verdict.
+func asksToTry(res agent.Result) bool {
+	var answer struct {
+		Try bool `json:"try"`
+	}
+	return !res.IsError && json.Unmarshal(res.Structured, &answer) == nil && answer.Try
 }
 
 // reviewSpec is the run of a task's reviewer: the tools of the task's agent, Claude Code's defaults but what the harness

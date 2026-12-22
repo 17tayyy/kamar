@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 )
 
@@ -208,8 +209,8 @@ func TestTheReviewerOfAReportWorksInACopyWithTheHarnessOfTheTasksAgent(t *testin
 	}
 }
 
-// TestTheReviewerTriesTheChangeInItsTurn has a repository that says how to try a change: its reviewer is told so, with
-// the rules of a trial, and works only once no other task of the computer is trying its own.
+// A reviewer that may try the change end to end reviews without this computer's turn to do it, and only one that asks for
+// it waits: it goes on in its session, in the same copy and log, and the verdict it gives then is the one that counts.
 func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 	fk := newFake(t)
 	f := fk.factory(t, false)
@@ -218,42 +219,61 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var turns []int
 	review := func(ctx context.Context, n int, verify string) (Review, error) {
-		return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify}, r.ID, r.Worktree, nil, "", nil, Round{Number: n}, "")
+		turns = nil
+		onEvent := func(e agent.Event) {
+			if e.Type == "result" {
+				turns = append(turns, len(trialSlot))
+			}
+		}
+		return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify, OnEvent: onEvent}, r.ID, r.Worktree, nil, "", nil, Round{Number: n}, "")
 	}
 	reviews := func() string {
 		b, _ := os.ReadFile(filepath.Join(fk.state, "reviews"))
 		return strings.TrimSpace(string(b))
 	}
+	const asks = `{"summary":"It may not start.","findings":[{"file":"work.txt","severity":"major","problem":"asked, not judged"}],"try":true}`
 
 	trialSlot <- struct{}{}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	if _, err := review(ctx, 1, "Run the app"); err == nil || reviews() != "" {
-		t.Errorf("the reviewer ran while another task tried its change: %v", err)
+	for n, verify := range []string{"", "Run the app"} {
+		if v, err := review(t.Context(), n+1, verify); err != nil || !v.Approved() {
+			t.Errorf("a reviewer that does not ask for the turn, with verify %q: %+v, %v", verify, v, err)
+		}
 	}
-	if _, err := os.Stat(f.reviewCopyDir(r.ID, 1)); !os.IsNotExist(err) {
+	fk.set(t, "verdict-3", asks)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if v, err := review(ctx, 3, "Run the app"); err == nil || reviews() != "3" {
+		t.Errorf("the reviewer went on while another task tried its change: %+v, %v", v, err)
+	}
+	if _, err := os.Stat(f.reviewCopyDir(r.ID, 3)); !os.IsNotExist(err) {
 		t.Errorf("the review that never had its turn left its copy: %v", err)
 	}
-	// Without a way to try the change there is no turn to wait for.
-	if v, err := review(t.Context(), 2, ""); err != nil || !v.Approved() {
-		t.Errorf("without a trial, the review = %+v, %v", v, err)
-	}
 	<-trialSlot
-	if v, err := review(t.Context(), 3, "Run the app"); err != nil || !v.Approved() {
+
+	fk.set(t, "verdict-4", asks)
+	v, err := review(t.Context(), 4, "Run the app")
+	if err != nil || !v.Approved() || v.Summary != "Looks right." {
 		t.Errorf("in its turn, the review = %+v, %v", v, err)
 	}
-	select {
-	case trialSlot <- struct{}{}:
-		<-trialSlot
-	default:
+	if !slices.Equal(turns, []int{0, 1}) {
+		t.Errorf("the turn was taken at each answer: %v, want only at the last", turns)
+	}
+	if len(trialSlot) != 0 {
 		t.Error("the review kept the turn once it ended")
+	}
+	if log, err := os.ReadFile(v.Log); err != nil || strings.Count(string(log), `"type":"result"`) != 2 {
+		t.Errorf("its log lacks one of its two answers: %v\n%s", err, log)
 	}
 
 	const says = "This repository says how: Run the app."
-	without, with := fk.get(t, "prompt-3"), fk.get(t, "prompt-4")
-	if strings.Contains(without, "This repository says how") || !strings.Contains(with, says) {
+	without, with, first, second := fk.get(t, "prompt-3"), fk.get(t, "prompt-4"), fk.get(t, "prompt-6"), fk.get(t, "prompt-7")
+	if strings.Contains(without, "This repository says how") || !strings.Contains(with, says) || !strings.Contains(with, "you do not have it yet") {
 		t.Errorf("how to try the change is not told as it should be:\n%s\n---\n%s", without, with)
+	}
+	if !strings.Contains(first, "you do not have it yet") || !strings.HasPrefix(second, "It is your turn") || !strings.Contains(second, says) {
+		t.Errorf("the reviewer that asked was told:\n%s\n---\n%s", first, second)
 	}
 	for _, p := range []string{without, with} {
 		for _, want := range []string{"stop everything you started before you finish, containers included", "Do not stop or touch anything you did not start"} {
@@ -261,5 +281,20 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 				t.Errorf("the reviewer's prompt lacks %q", want)
 			}
 		}
+	}
+	for n, want := range map[string]struct {
+		resume string
+		try    bool
+	}{"3": {"", false}, "4": {"", true}, "6": {"", true}, "7": {"rev-6", false}} {
+		args := argsOf(t, fk, n)
+		if got := flag(args, "--resume"); got != want.resume {
+			t.Errorf("run %s: --resume = %q, want %q", n, got, want.resume)
+		}
+		if schema := flag(args, "--json-schema"); !json.Valid([]byte(schema)) || strings.Contains(schema, `"try"`) != want.try {
+			t.Errorf("run %s: --json-schema = %s", n, schema)
+		}
+	}
+	if a, b := argsOf(t, fk, "6"), argsOf(t, fk, "7"); flag(a, "--allowedTools") != flag(b, "--allowedTools") {
+		t.Errorf("it went on in another copy: %s\n%s", flag(a, "--allowedTools"), flag(b, "--allowedTools"))
 	}
 }

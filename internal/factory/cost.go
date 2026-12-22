@@ -39,6 +39,18 @@ func Spent(r *Report) map[*agent.Result]float64 {
 	return spent
 }
 
+// goneOn is res, of a run that went on in prior's session, with what prior took: its turns, tokens, denials and time,
+// and what the session cost.
+func goneOn(res, prior agent.Result) agent.Result {
+	res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
+	res.Tokens = res.Tokens.Add(prior.Tokens)
+	res.Duration += prior.Duration
+	if res.SessionID == "" {
+		res.SessionID = prior.SessionID
+	}
+	return res
+}
+
 // sessionCost is what a run that went on in prior's session leaves as its result's cost: total_cost_usd already
 // counts prior's, so it is res's own unless res ended without one or in another session.
 func sessionCost(res, prior agent.Result) float64 {
