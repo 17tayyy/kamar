@@ -290,6 +290,11 @@ def person(what, body):
         if not sha:
             return 404, {"message": "no branch " + body["branch"]}
         done = ends != "pending"
+        going = next((r for r in state["runs"] if (r["repo"], r["name"], r["head_branch"]) == (repo, body["name"], body["branch"]) and r["status"] != "completed"), None)
+        if going:
+            going.update(status="completed" if done else "in_progress", conclusion=ends if done else None, updated_at=now(), log=body.get("log", ""))
+            keep(state)
+            return 200, {"message": "%s, run %d, attempt %d, is %s on %s" % (going["name"], going["id"], going["run_attempt"], ends, going["head_branch"])}
         state["runs"].append({"repo": repo, "id": state["next"], "name": body["name"], "head_sha": sha, "head_branch": body["branch"], "event": "push",
                               "status": "completed" if done else "in_progress", "conclusion": ends if done else None, "created_at": now(), "updated_at": now(),
                               "run_attempt": 1, "message": git(repo, "show", "-s", "--format=%s", sha), "log": body.get("log", "")})

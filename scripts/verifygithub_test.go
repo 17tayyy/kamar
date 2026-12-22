@@ -215,4 +215,8 @@ func TestTheLocalGitHubRunsActionsAgain(t *testing.T) {
 	if run, err := c.Run(ctx, r, runs[0].ID); err != nil || run.Status != "queued" || run.Attempt != 2 {
 		t.Errorf("run again, Run = %+v, %v", run, err)
 	}
+	does("run", `{"repo":"acme/api","branch":"main","name":"ci","conclusion":"success"}`)
+	if run, err := c.Run(ctx, r, runs[0].ID); err != nil || !run.Green() || run.Attempt != 2 {
+		t.Errorf("once it passes, Run = %+v, %v", run, err)
+	}
 }

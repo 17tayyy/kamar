@@ -38,8 +38,12 @@ Preconditions:
   to fix it (1 of 2)`, the head of the pull request moves in `$V github pulls`, and `$V github check <n> tests success` on
   the new head has it merged.
 - **A review.** `$V github review <n> REQUEST_CHANGES "Say why."` shows in the pull request's Conversation.
-- **The CI of main.** Add a guard of the CI of main with `add_guard`, then `$V github run main ci failure "boom"`: the
-  guard acts on its next look.
+- **The CI of main.** The seed's guard `Main's CI in red` watches it. `$V github run main ci failure "boom"`: within a minute
+  `$RUN/logs/server.log` says `it runs again the jobs that failed`, and `$V github requests` has `rerun-failed-jobs`. The same
+  command again ends that second attempt: failed, the guard makes a task; with `success`, it calls the run flaky.
+  `$V mcp guards list_guards '{}'` gives its `last` either way.
+- **From a computer.** After `$V worker`, a task with `"machine":"verify-worker"` has the worker clone, push and open its pull
+  request on the local GitHub, whose address only the server has in its kamar.yaml.
 - **The address.** `$V browse github-address goto=/settings/github "expect=main::Address of GitHub" shot=address`; changing it
   answers that kamar is connected, as does `$V mcp move-github set_setting '{"key":"github.web","value":"https://github.example.com"}'`.
 - **What kamar asked.** `$V github requests` lists every request, with its answer and never the token.
@@ -53,5 +57,6 @@ Preconditions:
   not the folder `$RUN/src/demo`.
 - The local GitHub answers what kamar uses, under `/api/v3` and `/api/graphql` as a GitHub Enterprise Server: anything
   else is a 404 in `$V github requests`. It has no branch protection, releases, issues, artifacts or app to install, and
-  its web pages do not exist: do not click Open on GitHub.
+  its web pages do not exist: do not click Open on GitHub. With no protection, a review that asks for changes does not
+  keep a pull request from merging.
 - `scripts/verifygithub_test.go` runs kamar's own client against it, so a call the double lacks fails there first.

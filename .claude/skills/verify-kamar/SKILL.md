@@ -59,7 +59,8 @@ Launch, from nothing:
    group of its own.
 
 Ready means usable: launch returns once the server log says `kamar's apps reach it at`, `GET /api/status` answers with
-the seeded device's token and Chromium answers CDP. It prints the address, the seed file and the evidence folder.
+the seeded device's token and Chromium answers CDP. On a computer without Playwright's Chromium only `--no-web` launches,
+with no browser: `doctor` says so with `--` and `browse` refuses. It prints the address, the seed file and the evidence folder.
 A second launch while one runs refuses; one left stopped is cleaned up first.
 
 A journey between two computers also needs the worker:

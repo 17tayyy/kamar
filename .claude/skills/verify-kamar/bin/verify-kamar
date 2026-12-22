@@ -146,8 +146,12 @@ cmd_launch() {
 		esac
 	fi
 	local chrome
-	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
-	[ -x "$chrome" ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one"
+	chrome="$(ls -d "$REAL_HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1 || true)"
+	if [ ! -x "$chrome" ]; then
+		[ "$web" = 0 ] || die "no Chromium in ~/.cache/ms-playwright: the browser recipe needs one; launch --no-web goes without it"
+		say "no Chromium in ~/.cache/ms-playwright: only the terminal, the MCP tools and the API can be driven"
+		chrome=""
+	fi
 	mkdir -p "$RUN"/{bin,logs,agent,chrome,tmp} "$RUN"/server/{home,data,brain,tmp} "$RUN"/worker/{home,data,brain,tmp}
 	EVID="$(evidence_dir)"
 	mkdir -p "$EVID"
@@ -236,15 +240,17 @@ YAML
 		> "$RUN/logs/server.log" 2>&1 < /dev/null &
 	SERVER_PID=$!
 	set_state SERVER_PID "$SERVER_PID"
-	VERIFY_KAMAR_RUN="$RUN" setsid "$chrome" --headless=new --remote-debugging-port="$CDP_PORT" --remote-debugging-address=127.0.0.1 \
-		--user-data-dir="$RUN/chrome" --no-first-run --no-default-browser-check --disable-gpu --lang=en-US about:blank \
-		> "$RUN/logs/chrome.log" 2>&1 < /dev/null &
-	CHROME_PID=$!
-	set_state CHROME_PID "$CHROME_PID"
+	if [ -n "$chrome" ]; then
+		VERIFY_KAMAR_RUN="$RUN" setsid "$chrome" --headless=new --remote-debugging-port="$CDP_PORT" --remote-debugging-address=127.0.0.1 \
+			--user-data-dir="$RUN/chrome" --no-first-run --no-default-browser-check --disable-gpu --lang=en-US about:blank \
+			> "$RUN/logs/chrome.log" 2>&1 < /dev/null &
+		CHROME_PID=$!
+		set_state CHROME_PID "$CHROME_PID"
+	fi
 	local i
 	for i in $(seq 1 60); do
 		if grep -q "kamar's apps reach it at" "$RUN/logs/server.log" && api GET /status >/dev/null 2>&1 \
-			&& curl -fsS "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; then
+			&& { [ -z "$chrome" ] || curl -fsS "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1; }; then
 			break
 		fi
 		alive "$SERVER_PID" || { cat "$RUN/logs/server.log" >&2; die "kamar serve exited"; }
@@ -264,7 +270,7 @@ YAML
 # start_github starts the local GitHub with the demo repository of a folder, and gives the server its token.
 start_github() { # start_github FOLDER
 	local bare="$RUN/github/repos/$DEMO.git" key="$RUN/github/key"
-	mkdir -p "$(dirname "$bare")"
+	mkdir -p "$(dirname "$bare")" "$RUN/server/home/.config/kamar"
 	git clone -q --bare "$1" "$bare"
 	git -C "$bare" config http.receivepack true
 	(umask 077 && python3 -c 'import secrets; print("verify-kamar-local-" + secrets.token_hex(16))' > "$key" \
@@ -352,7 +358,7 @@ automerge_journey() {
 	echo "== what kamar serve said"
 	grep -F "$DEMO#$number" "$RUN/logs/server.log"
 	echo "== what kamar asked of the local GitHub to merge it"
-	grep -E '^[^ ]+ (POST|PUT|PATCH) ' "$RUN/github/requests.log" | grep -v _verify
+	grep -E '^[^ ]+ (POST|PUT|PATCH) ' "$RUN/github/requests.log" | grep -vE '_verify|git-upload-pack'
 	grep -qF "merged $DEMO#$number by itself" "$RUN/logs/server.log" && echo "ok    kamar serve says it merged it by itself"
 }
 
@@ -416,7 +422,11 @@ cmd_doctor() {
 	fi
 	check "its HOME and data folder are the run's, not the user's" \
 		"has_env $SERVER_PID 'HOME=$RUN/server/home' && has_env $SERVER_PID 'KAMAR_DATA=$RUN/server/data'"
-	check "Chromium (pid $CHROME_PID) answers CDP on port $CDP_PORT" "ours $CHROME_PID && curl -fsS http://127.0.0.1:$CDP_PORT/json/version >/dev/null"
+	if [ -n "${CHROME_PID:-}" ]; then
+		check "Chromium (pid $CHROME_PID) answers CDP on port $CDP_PORT" "ours $CHROME_PID && curl -fsS http://127.0.0.1:$CDP_PORT/json/version >/dev/null"
+	else
+		echo "--    no Chromium on this computer: browse cannot go; the terminal and MCP tools still do"
+	fi
 	if [ -n "${WORKER_PID:-}" ]; then
 		check "kamar worker runs (pid $WORKER_PID), started by this run, with a HOME of its own" \
 			"alive $WORKER_PID && ours $WORKER_PID && has_env $WORKER_PID 'HOME=$RUN/worker/home'"
@@ -562,6 +572,7 @@ cmd_mcp() { # mcp [--worker] [--session ID] NAME TOOL [JSON]
 cmd_browse() { # browse JOURNEY STEP...
 	load
 	[ "${WEB:-webui}" != none ] || die "this run has no interface (launched with --no-web without a build of this ui/): launch without --no-web"
+	[ -n "${CHROME_PID:-}" ] || die "this run has no Chromium: put Playwright's in ~/.cache/ms-playwright and launch again"
 	local mods="${VERIFY_KAMAR_NODE:-$REAL_HOME/.cache/verify-kamar/node}"
 	if [ ! -d "$mods/node_modules/playwright-core" ]; then
 		say "putting playwright-core in $mods, once"
