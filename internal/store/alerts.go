@@ -94,6 +94,30 @@ func (s *Store) Alerts() ([]Alert, error) {
 	return out, nil
 }
 
+// dropAlertsOn clears what kamar stopped on the computer called machine once no paired device goes by that name: only
+// that computer tries it again, and so only it clears its alert.
+func (s *Store) dropAlertsOn(machine string) error {
+	if machine == "" {
+		return nil
+	}
+	ms, err := s.Machines()
+	if err != nil || slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == machine }) {
+		return err
+	}
+	all, err := s.Alerts()
+	if err != nil {
+		return err
+	}
+	for _, a := range all {
+		if a.Machine == machine && (a.Kind == AlertSetup || a.Kind == AlertPlanUsage) {
+			if _, err := s.ClearAlert(a.Key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Streak counts, in memory, how many times in a row each thing failed and since when, to tell a failure that passes
 // from one that will not go away by trying again: it is Due once it failed at least Times times over at least For.
 // A restart forgets the counts, which only delays an alert.
