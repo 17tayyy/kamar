@@ -6,12 +6,14 @@ import (
 )
 
 // AfterMerge is what came into the base of a task's pull request in the days after it merged to mend it: the fixes that
-// changed lines it wrote, and its reverts.
+// changed lines it wrote, and its reverts. Unmeasured says there is no telling, as when its base is no longer there.
 type AfterMerge struct {
 	Pull    string        `json:"pull"`
 	Days    int           `json:"days"`
 	Fixes   []LaterCommit `json:"fixes,omitempty"`
 	Reverts []LaterCommit `json:"reverts,omitempty"`
+
+	Unmeasured bool `json:"unmeasured,omitempty"`
 }
 
 // LaterCommit is a commit that came after a pull request merged.

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -20,8 +22,9 @@ var AfterDays = []int{14, 30}
 const mendedAtOnce = 20
 
 // AfterMerge counts, for each merged pull request of a task and each of AfterDays that passed since, the fixes that
-// changed lines it wrote and its reverts, once each: what came in until then no longer changes. It counts mendedAtOnce at most, and says
-// whether it left more for the next time.
+// changed lines it wrote and its reverts, once each: what came in until then no longer changes. One whose base is gone,
+// as that of a pull request on another's branch, is kept as unmeasured. It counts mendedAtOnce at most, and says
+// whether it left more for the next time; one that fails holds nobody's place.
 func (w *Watcher) AfterMerge(ctx context.Context) (more bool, err error) {
 	kept, err := w.Store.AfterMerges()
 	if err != nil {
@@ -56,21 +59,25 @@ func (w *Watcher) AfterMerge(ctx context.Context) (more bool, err error) {
 			continue
 		}
 		for _, p := range due {
-			if !clone.Has(ctx, p.Pull.MergeCommit) {
-				continue
-			}
 			if counted == mendedAtOnce {
 				more = true
 				break
 			}
-			counted++
 			after, err := w.mended(ctx, clone, p)
+			if errors.Is(err, repo.ErrNotInBranch) {
+				after, err = unmeasured(p, kept[p.TaskID]), nil
+			}
 			if err == nil {
 				err = w.Store.SetAfterMerge(p.TaskID, after)
 			}
+			if ctx.Err() != nil {
+				return true, ctx.Err()
+			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s#%d: %w", name, p.Pull.Number, err))
+				continue
 			}
+			counted++
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -122,6 +129,15 @@ func (w *Watcher) mended(ctx context.Context, clone repo.Clone, p store.Pull) ([
 	return out, nil
 }
 
+// unmeasured is what was counted of a merged pull request so far, with the rest of AfterDays as not to be known.
+func unmeasured(p store.Pull, counted []store.AfterMerge) []store.AfterMerge {
+	out := slices.Clone(counted)
+	for _, d := range AfterDays[len(counted):] {
+		out = append(out, store.AfterMerge{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), Days: d, Unmeasured: true})
+	}
+	return out
+}
+
 var (
 	fixTitle = regexp.MustCompile(`(?i)^(?:(?:bug|hot)?fix(?:es|ed)?|arregla|corrige)\b`)
 	// revertTitle is a revert that does not name what it reverts, as the conventional commits write it.
@@ -129,12 +145,14 @@ var (
 	mergeTitle  = regexp.MustCompile(`^Merge pull request #\d+ from `)
 )
 
-// titleOf is what a commit says it does: its subject or, for GitHub's merge of a pull request, that one's title.
+// titleOf is what a commit says it does: its subject or, for GitHub's merge of a pull request, that one's title,
+// without what kamar puts before the title of one that needs a person.
 func titleOf(l repo.Later) string {
+	title := l.Subject
 	if first, _, _ := strings.Cut(l.Body, "\n"); first != "" && mergeTitle.MatchString(l.Subject) {
-		return first
+		title = first
 	}
-	return l.Subject
+	return strings.TrimPrefix(title, factory.NeedsHuman)
 }
 
 // reverts says whether a commit names a merged pull request, or the commit that merged it, as what it reverts.

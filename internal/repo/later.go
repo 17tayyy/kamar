@@ -1,7 +1,9 @@
 package repo
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,16 +20,17 @@ type Later struct {
 	Touches bool
 }
 
+// ErrNotInBranch is After's for a commit that is not in the branch, which may no longer be there.
+var ErrNotInBranch = errors.New("the commit is not in its branch on origin")
+
 // After are the commits that came into branch on origin after commit and until a time, oldest first, a merge as one
 // with all it brought. The lines a commit wrote are those git blame gives it, or the commits it merged, and they are
-// followed through renames. It is empty when commit is not in the branch.
+// followed through renames.
 func (c Clone) After(ctx context.Context, commit, branch string, until time.Time) ([]Later, error) {
 	tip, err := c.Resolve(ctx, "origin/"+branch)
-	if err != nil {
-		return nil, err
-	}
-	if !c.Contains(ctx, tip, commit) {
-		return nil, nil
+	if err != nil || !c.Contains(ctx, tip, commit) {
+		// A cancelled git says nothing of the branch.
+		return nil, cmp.Or(ctx.Err(), ErrNotInBranch)
 	}
 	before, err := git(ctx, c.Dir, "rev-parse", "--verify", commit+"^1")
 	if err != nil {

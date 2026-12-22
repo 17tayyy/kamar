@@ -110,3 +110,58 @@ func TestAFixMergedWithAMergeCommitCountsOnceByItsTitle(t *testing.T) {
 		t.Errorf("what mended #7 = %+v", got)
 	}
 }
+
+func TestAFixKamarMarkedAsNeedingAPersonCounts(t *testing.T) {
+	for _, message := range []string{"[needs human] fix(retry): wait between tries (#9)", "Merge pull request #9 from acme/nine\n\n[needs human] fix(retry): wait between tries (#9)"} {
+		w := newUndoWorld(t)
+		p, _ := w.store.GetPull("acme/api", 7)
+		commitAt(t, w.src, p.Pull.Merged.AddDate(0, 0, 2), message, map[string]string{"retry.go": "waiting\n"})
+		w.watcher.now = func() time.Time { return p.Pull.Merged.AddDate(0, 0, 14) }
+		if _, err := w.watcher.AfterMerge(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		all, _ := w.store.AfterMerges()
+		if got := all[w.taskID]; len(got) != 1 || len(got[0].Fixes) != 1 || got[0].Fixes[0].Subject != "fix(retry): wait between tries (#9)" {
+			t.Errorf("%q: what mended #7 = %+v", message, got)
+		}
+	}
+}
+
+func TestAPullRequestWhoseBaseIsGoneIsNotMeasuredNorTriedAgain(t *testing.T) {
+	w := newUndoWorld(t)
+	p, _ := w.store.GetPull("acme/api", 7)
+	count := func(days int) []store.AfterMerge {
+		t.Helper()
+		w.watcher.now = func() time.Time { return p.Pull.Merged.AddDate(0, 0, days) }
+		if more, err := w.watcher.AfterMerge(context.Background()); err != nil || more {
+			t.Fatalf("at %d days: more %v, %v", days, more, err)
+		}
+		all, err := w.store.AfterMerges()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all[w.taskID]
+	}
+	if got := count(14); len(got) != 1 || got[0].Unmeasured {
+		t.Fatalf("while its base is there = %+v", got)
+	}
+	p.Pull.Base = "stacked"
+	if err := w.store.SavePull(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(30); len(got) != 2 || got[0].Unmeasured || !got[1].Unmeasured || got[1].Days != 30 {
+		t.Errorf("once its base is gone = %+v", got)
+	}
+
+	if err := w.store.SetAfterMerge(w.taskID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(14); len(got) != len(AfterDays) || !got[0].Unmeasured || !got[1].Unmeasured {
+		t.Errorf("never measured, its base gone = %+v", got)
+	}
+	// All its days are settled: it is not looked at again, even with nowhere to read it from.
+	if err := os.RemoveAll(w.src); err != nil {
+		t.Fatal(err)
+	}
+	count(45)
+}
