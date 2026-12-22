@@ -41,6 +41,8 @@ Preconditions:
 - **The CI of main.** The seed's guard `Main's CI in red` watches it. `$V github run main ci failure "boom"`: within a minute
   `$RUN/logs/server.log` says `it runs again the jobs that failed`, and `$V github requests` has `rerun-failed-jobs`. The same
   command again ends that second attempt: failed, the guard makes a task; with `success`, it calls the run flaky.
+  It takes each commit of main once, and a main still red is the same breakage: for the other end, merge another pull
+  request, `$V github run main ci success`, wait a minute, and fail it again.
   `$V mcp guards list_guards '{}'` gives its `last` either way.
 - **From a computer.** After `$V worker`, a task with `"machine":"verify-worker"` has the worker clone, push and open its pull
   request on the local GitHub, whose address only the server has in its kamar.yaml.
