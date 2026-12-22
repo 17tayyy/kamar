@@ -1093,6 +1093,8 @@ export const en = {
   "alert.setup.title": "The setup of {name} always fails",
   "alert.setup.what":
     "Getting a worktree ready on {where} failed {n} times in a row since {since}, so kamar stopped trying it there, whatever its base brings, until you see to it. Tasks still run their own setup. The last error: {why}",
+  "alert.setup.what.one":
+    "Getting a worktree ready on {where} failed again at {since}, the first time since you changed the setup, so kamar still does not try it there until you see to it. Tasks still run their own setup. The error: {why}",
   "alert.setup.then": "Then try it again: kamar runs it the next time {where} is free. Changing the setup or its secrets tries it again too.",
   "alert.fix.setup": "Fix the setup in the repository's settings, or install what it lacks on {where}.",
   "alert.planUsage.title": "kamar cannot read how much of the plan is used on {where}",
@@ -2235,6 +2237,8 @@ export const es: Record<keyof typeof en, string> = {
   "alert.setup.title": "El setup de {name} falla siempre",
   "alert.setup.what":
     "Preparar un worktree en {where} falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo ahí, traiga lo que traiga su base, hasta que lo mires. Las tareas siguen corriendo su propio setup. El último error: {why}",
+  "alert.setup.what.one":
+    "Preparar un worktree en {where} volvió a fallar el {since}, la primera vez desde que cambiaste el setup, así que kamar sigue sin intentarlo ahí hasta que lo mires. Las tareas siguen corriendo su propio setup. El error: {why}",
   "alert.setup.then": "Luego vuelve a intentarlo: kamar lo corre en cuanto {where} esté libre. Cambiar el setup o sus secretos también lo vuelve a probar.",
   "alert.fix.setup": "Arregla el setup en los ajustes del repositorio, o instala lo que le falta en {where}.",
   "alert.planUsage.title": "kamar no entiende cuánto plan se ha usado en {where}",

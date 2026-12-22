@@ -40,6 +40,7 @@ test("a setup that always fails says on which computer, and sends to its reposit
   expect(said.what).toContain("terraform: not found");
   expect(said.to).toBe("/settings/repos/%2Fsrc%2Fapi");
   expect(alertSays(alert(setup)).what).toContain("on kamar's server");
+  expect(alertSays(alert({ ...setup, times: 1 })).what).toContain("failed again");
 });
 
 test("a /usage kamar cannot read says on which computer and of which account", () => {
