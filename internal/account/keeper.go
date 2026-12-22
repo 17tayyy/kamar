@@ -459,7 +459,7 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 
 // PlanUnread is what to do once claude -p no longer reads the subscription.
 const PlanUnread = "claude -p no longer reads the Claude subscription here, as in its bare mode, which takes only an API key: " +
-	"go back to a Claude Code that reads it with claude install <version>, update kamar, or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
+	"run claude and sign in again with /login in case the session is over, go back to a Claude Code that reads it with claude install <version>, update kamar, or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
 
 // usage is the plan's usage of the subscription in dir, whose it is being id, nil when it cannot be read; and whether
 // claude -p no longer reads a subscription that is signed in.
@@ -472,7 +472,7 @@ func (k *Keeper) usage(ctx context.Context, dir string, id Identity) (*agent.Usa
 		delete(k.silent, dir)
 		return &u, false
 	case ctx.Err() != nil:
-	case id.Plan != "" && errors.Is(err, agent.ErrNotThePlan):
+	case id.Plan != "" && agent.Unread(err):
 		if !k.silent[dir] {
 			k.hush(dir)
 			k.say("the account in " + Fold(dir) + ": " + PlanUnread)

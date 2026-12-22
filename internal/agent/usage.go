@@ -18,6 +18,10 @@ var ErrNoUsage = errors.New("claude said nothing of the plan's usage")
 // subscription, as in its bare mode, which takes only an API key. Its runs would fail, or bill an API key.
 var ErrNotThePlan = fmt.Errorf("claude -p does not read the subscription: %w", ErrNoUsage)
 
+// Unread says err, of a reading of the plan of an account that is signed in, is that claude -p does not read its
+// subscription: it answered as to who pays by use, or as to nobody.
+func Unread(err error) bool { return errors.Is(err, ErrNotThePlan) || errors.Is(err, ErrSignedOut) }
+
 // byUse is how /usage starts its answer to who pays by use: what the session cost, with nothing of a plan.
 var byUse = regexp.MustCompile(`(?m)^\s*(Estimated|Total) cost:\s+\$`)
 
@@ -66,7 +70,7 @@ func (r Runner) AskUsage(ctx context.Context, dir string) (Usage, Result, error)
 }
 
 func usageSpec(dir string) Spec {
-	return Spec{Dir: dir, Prompt: "/usage", Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1}
+	return Spec{Dir: dir, Prompt: "/usage", Ephemeral: true, Settings: `{"disableAllHooks":true}`, MaxTurns: 1, readsPlan: true}
 }
 
 // usageLine is a window in what /usage says, such as "Current week (all models): 9% used · resets Nov 28, 1:59am

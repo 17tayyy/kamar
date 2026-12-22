@@ -51,7 +51,10 @@ type Spec struct {
 	Dirs []string
 	// readOnly are folders the agent's file tools may read but not change, as Run finds them: see ClaudeProject.
 	readOnly []string
-	Log      io.Writer
+	// readsPlan says the run only asks where the plan stands: OnSignedOut does not hear of it, as what it answers is the
+	// reading itself.
+	readsPlan bool
+	Log       io.Writer
 	// Trusted says the run works on code the user chose to have kamar work on, such as the task's own worktree, and
 	// so loads the project's own Claude Code settings, which that code carries, hooks and env with them. A run not
 	// marked so reads code kamar did not write nor the user chose, such as someone's pull request: those settings are
@@ -175,7 +178,7 @@ func spent(folder, session string, usd float64) {
 	}
 }
 
-// OnSignedOut, when set, hears of each run that ended with ErrSignedOut, with the folder of the configuration it had, as
+// OnSignedOut, when set, hears of each run but those that read the plan's usage that ended with ErrSignedOut, with the folder of the configuration it had, as
 // ~/… in the home folder.
 var OnSignedOut func(folder string)
 
@@ -325,7 +328,7 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	spent(r.folder, res.SessionID, res.CostUSD)
 	switch {
 	case found && res.IsError && !res.Limited && signedOutText.MatchString(res.Text):
-		if OnSignedOut != nil {
+		if OnSignedOut != nil && !s.readsPlan {
 			OnSignedOut(r.folder)
 		}
 		return res, ErrSignedOut

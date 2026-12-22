@@ -221,9 +221,10 @@ func (d doctor) claudePlan(ctx context.Context, claude string) checked {
 	switch {
 	case err == nil:
 		f.Status, f.Detail = checkOK, "claude -p reads the "+who.Plan+" subscription: "+u.String()
-	case errors.Is(err, agent.ErrNotThePlan):
+	case agent.Unread(err):
 		f.Status, f.Detail = checkFail, "claude -p does not read the "+who.Plan+" subscription, as in its bare mode: kamar's agents cannot run with it"
-		f.Fix = "go back to a Claude Code that reads it, with claude install <version>, or update kamar;\n" +
+		f.Fix = "run claude and sign in again with /login, in case the session is over;\n" +
+			"or go back to a Claude Code that reads it, with claude install <version>, or update kamar;\n" +
 			"or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
 	default:
 		f.Status, f.Detail = checkWarn, "claude -p says nothing kamar can read of the plan: "+errText(err)

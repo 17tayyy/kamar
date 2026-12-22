@@ -61,3 +61,18 @@ func TestARunThatIsSignedOutIsHeardOf(t *testing.T) {
 		t.Errorf("heard of %q", heard)
 	}
 }
+
+// TestAReadingOfThePlanThatIsSignedOutIsNoNews has /usage itself answer that nobody is signed in: who asked for the
+// plan knows, and asking again for that would never end.
+func TestAReadingOfThePlanThatIsSignedOutIsNoNews(t *testing.T) {
+	t.Cleanup(func() { OnSignedOut = nil })
+	OnSignedOut = func(folder string) { t.Errorf("a reading of the plan put %s in doubt", folder) }
+	real, err := filepath.Abs(filepath.Join("testdata", "signed-out.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, dir := fakeClaude(t, `cat "`+real+`"; exit 1`)
+	if _, _, err := (Runner{Binary: bin}).AskUsage(context.Background(), filepath.Join(dir, "usage")); !errors.Is(err, ErrSignedOut) || !Unread(err) {
+		t.Errorf("err = %v", err)
+	}
+}

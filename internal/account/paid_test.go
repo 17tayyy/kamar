@@ -457,6 +457,32 @@ func TestARunSignedOutHasThePlanReadAtOnce(t *testing.T) {
 	r.wait(t, "the plan once claude -p reads it", known(false))
 }
 
+// TestASubscriptionThatUsageDoesNotKnowIsUnread has claude auth status say who is signed in while claude -p answers,
+// to /usage too, that nobody is: the account is told as not read, once, and the tasks of other accounts may start.
+func TestASubscriptionThatUsageDoesNotKnowIsUnread(t *testing.T) {
+	home, bin := setup(t)
+	signedOut, err := filepath.Abs(filepath.Join("..", "agent", "testdata", "signed-out.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, bin, strings.Replace(fakeClaude, `read -r prompt`, `echo x >> "$HOME/asked"; cat "`+signedOut+`"; exit 1`, 1))
+	var r reports
+	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Look: 5 * time.Millisecond}
+	agent.OnSignedOut = k.Doubt
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done; agent.OnSignedOut = nil })
+	got := r.wait(t, "the account", func(r account.Report) bool { return r.Accounts != nil && len(r.Accounts.Known) == 1 })
+	if known := got.Accounts.Known[0]; !known.Unread || !known.SignedIn {
+		t.Errorf("known = %+v", known)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if asked, _ := os.ReadFile(filepath.Join(home, "asked")); k.Unsure() || strings.Count(string(asked), "x") != 1 {
+		t.Errorf("no task may start: %v, after the plan was asked for %d times", k.Unsure(), strings.Count(string(asked), "x"))
+	}
+}
+
 // TestTheKeysOfTheAccountsAreHidden has every key given here hidden, those of accounts already gone too, and the lines
 // of Vertex's, which a log has escaped.
 func TestTheKeysOfTheAccountsAreHidden(t *testing.T) {

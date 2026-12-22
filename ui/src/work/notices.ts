@@ -65,7 +65,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
     return {
       title: t("alert.planUnread.title", { who }),
       what: t("alert.planUnread.what"),
-      steps: [t("alert.planUnread.version"), t("alert.fix.account"), t("alert.planUnread.then")],
+      steps: [t("alert.planUnread.login"), t("alert.planUnread.version"), t("alert.fix.account"), t("alert.planUnread.then")],
       to: "/settings/computers",
     };
   }
