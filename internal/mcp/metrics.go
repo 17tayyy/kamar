@@ -86,40 +86,7 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if unused := now.AddDate(0, 0, -7*use.Weeks()); a.Brain && unused.Before(from) {
 		from = unused
 	}
-	replies, err := s.Store.Replies()
-	if err != nil {
-		return nil, err
-	}
-	said, err := s.Store.MessageCounts()
-	if err != nil {
-		return nil, err
-	}
-	byTask, byURL, err := s.Store.Merges()
-	if err != nil {
-		return nil, err
-	}
-	alone, err := s.Store.FlagsWith(watch.MergedAlone)
-	if err != nil {
-		return nil, err
-	}
-	learned, err := s.Store.Learned()
-	if err != nil {
-		return nil, err
-	}
-	var ins []metrics.Input
-	err = s.Store.EachSince(from, func(t store.Task) error {
-		name := s.repoOf(ctx, t.Source)
-		if (a.Repo != "" && !refers(a.Repo, t.Source, name)) || !s.inScope(ctx, t.Source, name) {
-			return nil
-		}
-		merged, ok := byTask[t.ID]
-		if !ok && t.PRURL != "" {
-			merged = byURL[t.PRURL]
-		}
-		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
-			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
-		return nil
-	})
+	ins, err := s.measured(ctx, from, a.Repo)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +113,47 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		rep.Tasks = nil
 	}
 	return rep, nil
+}
+
+// measured are the tasks created from from on, of repo when it names one, with what the metrics read of each: it keeps no
+// whole report, for many who ask at once not to hold every one of them each.
+func (s *Server) measured(ctx context.Context, from time.Time, repo string) ([]metrics.Input, error) {
+	replies, err := s.Store.Replies()
+	if err != nil {
+		return nil, err
+	}
+	said, err := s.Store.MessageCounts()
+	if err != nil {
+		return nil, err
+	}
+	byTask, byURL, err := s.Store.Merges()
+	if err != nil {
+		return nil, err
+	}
+	alone, err := s.Store.FlagsWith(watch.MergedAlone)
+	if err != nil {
+		return nil, err
+	}
+	learned, err := s.Store.Learned()
+	if err != nil {
+		return nil, err
+	}
+	var ins []metrics.Input
+	err = s.Store.EachSince(from, func(t store.Task) error {
+		name := s.repoOf(ctx, t.Source)
+		if (repo != "" && !refers(repo, t.Source, name)) || !s.inScope(ctx, t.Source, name) {
+			return nil
+		}
+		merged, ok := byTask[t.ID]
+		if !ok && t.PRURL != "" {
+			merged = byURL[t.PRURL]
+		}
+		t.Report = metrics.Lean(t.Report)
+		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
+			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
+		return nil
+	})
+	return ins, err
 }
 
 // brainUse is how the notes of the brain served the tasks of ins and the user's sessions: of every shelf, or, for a
