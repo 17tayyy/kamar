@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -114,7 +115,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 		}
 	}
 
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SavePull(store.Pull{Repo: repo.Name(src), Pull: github.Pull{Number: 7, Title: "Drop it", State: "open"}, Files: []github.File{{Path: "done.txt"}}}); err != nil {
+		t.Fatal(err)
+	}
 	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
+	if !strings.Contains(out, "changed already:\n  #7 Drop it: done.txt\n") {
+		t.Errorf("run does not say the other work on its files:\n%s", out)
+	}
 	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds: false\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}

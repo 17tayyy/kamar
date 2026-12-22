@@ -238,9 +238,9 @@ notify:
 - Every hour kamar compares its tasks with their issues, on Linear and GitHub, and `status`
   lists those that no longer agree: a task still to finish whose issue is closed, and an open
   issue whose task merged its pull request. It changes neither: you settle them.
-- Starting a task says which other tasks at work or in the queue and open pull requests touch
-  the files its text names, or that it changed already; `status` says it of the ones running,
-  and its pull request names them, both without those in the queue.
+- Starting a task says which other tasks, at work or in the queue, and which open pull requests
+  touch the files its text names or that it changed already. `status`, for those running, and
+  its pull request say it too, without those in the queue.
 - `get_metrics` also counts, 14 and 30 days after a task's pull request merged, the fixes that
   changed lines it wrote and its reverts, by the titles of the commits that came after it: each
   in the week its days ended, whenever the task was created. One whose base is gone counts in

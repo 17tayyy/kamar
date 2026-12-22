@@ -69,6 +69,7 @@ func newRunCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(out, "kamar: task %s; the agent is working, committing as %s <%s>; Ctrl-C stops it\n", t.ID, f.Identity.Name, f.Identity.Email)
+			warnOverlaps(out, k.overlaps(t.ID, watch.OverlapsAtStart))
 			r, err := e.Run(ctx, t, nil)
 			report(out, r)
 			if t, gerr := k.store.Get(t.ID); gerr == nil && t.PRURL != "" {
