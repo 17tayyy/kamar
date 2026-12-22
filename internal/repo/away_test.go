@@ -1,0 +1,258 @@
+package repo
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/repo/repotest"
+)
+
+const pushToken = "s3cret-of-the-push"
+
+// trapped is a task's worktree with a commit over main of a clone of the bare repository it returns, which git reaches
+// at the address it returns: its folder, or acme/api on GitHub when onGitHub.
+func trapped(t *testing.T, onGitHub bool) (c Clone, w Worktree, bare, address string) {
+	t.Helper()
+	// What an away leaves behind would be here.
+	t.Setenv("TMPDIR", t.TempDir())
+	root := t.TempDir()
+	bare = filepath.Join(root, "acme", "api.git")
+	run(t, root, "git", "clone", "--quiet", "--bare", source(t), bare)
+	address = bare
+	if onGitHub {
+		repotest.GitHub(t, repotest.Repos(t, root, pushToken))
+		address = "https://github.com/acme/api.git"
+	}
+	data := t.TempDir()
+	c, err := Sync(context.Background(), address, filepath.Join(data, "repos", "api"), pushToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err = c.AddWorktree(context.Background(), filepath.Join(data, "worktrees", "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, w.Dir, "task.txt")
+	return c, w, bare, address
+}
+
+func commitIn(t *testing.T, dir, file string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(file+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(t, dir, "git", "add", ".")
+	run(t, dir, "git", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "add "+file)
+	return run(t, dir, "git", "rev-parse", "HEAD")
+}
+
+func says(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// both runs f for a remote in a folder and for one on GitHub.
+func both(t *testing.T, f func(t *testing.T, onGitHub bool)) {
+	t.Run("a folder", func(t *testing.T) { f(t, false) })
+	t.Run("GitHub", func(t *testing.T) { f(t, true) })
+}
+
+func TestAPushIsOutOfReachOfTheWorktreesHooksAndConfiguration(t *testing.T) {
+	both(t, func(t *testing.T, onGitHub bool) {
+		ctx := context.Background()
+		c, w, bare, address := trapped(t, onGitHub)
+		trap := repotest.Set(t, w.Dir, address)
+		head := run(t, w.Dir, "git", "rev-parse", "HEAD")
+		// The first push asks what the branch is there, the second leases on the first.
+		for _, want := range []string{head, ""} {
+			if want == "" {
+				run(t, w.Dir, "git", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--amend", "-m", "reworded")
+				want = run(t, w.Dir, "git", "rev-parse", "HEAD")
+			}
+			err := w.Push(ctx, address, pushToken)
+			if err != nil {
+				t.Errorf("Push = %v", err)
+			}
+			if got := run(t, bare, "git", "for-each-ref", "--format=%(objectname)", "refs/heads/kamar"); got != want {
+				t.Errorf("the branch there is at %q, not at %s", got, want)
+			}
+			trap.Check(t, pushToken, says(err), c.Dir, w.Dir, os.Getenv("TMPDIR"))
+		}
+		if got := run(t, bare, "git", "for-each-ref", "refs/tags"); got != "" {
+			t.Errorf("the push took a tag too: %s", got)
+		}
+		if left, _ := os.ReadDir(os.TempDir()); len(left) != 0 {
+			t.Errorf("the pushes left %v", left)
+		}
+	})
+}
+
+func TestAPushRefusedForWhatSomebodyPushedIsOutOfReachOfTheWorktreeToo(t *testing.T) {
+	both(t, func(t *testing.T, onGitHub bool) {
+		ctx := context.Background()
+		c, w, bare, address := trapped(t, onGitHub)
+		if err := w.Push(ctx, address, pushToken); err != nil {
+			t.Fatal(err)
+		}
+		other := filepath.Join(t.TempDir(), "other")
+		run(t, bare, "git", "clone", "--quiet", "--branch", "kamar/t1", bare, other)
+		theirs := commitIn(t, other, "theirs.txt")
+		run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
+		trap := repotest.Set(t, w.Dir, address)
+		err := w.Push(ctx, address, pushToken)
+		if err == nil || !strings.Contains(err.Error(), "kamar/t1 there has commits the branch lacks: ") || !strings.HasSuffix(err.Error(), " add theirs.txt") {
+			t.Errorf("Push = %v", err)
+		}
+		trap.Check(t, pushToken, says(err), c.Dir, w.Dir, os.Getenv("TMPDIR"))
+		// With theirs in it, the branch goes on top.
+		run(t, w.Dir, "git", "-c", "core.hooksPath=/dev/null", "reset", "--quiet", "--hard", theirs)
+		head := commitIn(t, w.Dir, "more.txt")
+		if err := w.Push(ctx, address, pushToken); err != nil {
+			t.Errorf("Push on top of theirs = %v", err)
+		}
+		if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != head {
+			t.Errorf("the branch there is at %s, not at %s", got, head)
+		}
+		trap.Check(t, pushToken, "", c.Dir, w.Dir, os.Getenv("TMPDIR"))
+	})
+}
+
+func TestTheBaseAReplayMovesToIsFetchedOutOfReachOfTheWorktree(t *testing.T) {
+	both(t, func(t *testing.T, onGitHub bool) {
+		ctx := context.Background()
+		c, w, bare, address := trapped(t, onGitHub)
+		merged := run(t, w.Dir, "git", "rev-parse", "HEAD")
+		commitIn(t, w.Dir, "more.txt")
+		// main squashed the first commit.
+		other := filepath.Join(t.TempDir(), "other")
+		run(t, bare, "git", "clone", "--quiet", "--branch", "main", bare, other)
+		tip := commitIn(t, other, "task.txt")
+		run(t, other, "git", "push", "--quiet", "origin", "main")
+		trap := repotest.Set(t, w.Dir, address)
+		err := w.FetchBase(ctx, address, pushToken, "main")
+		if err != nil {
+			t.Errorf("FetchBase = %v", err)
+		}
+		if got := run(t, w.Dir, "git", "rev-parse", "refs/remotes/origin/main"); got != tip {
+			t.Errorf("origin/main is at %s, not at %s", got, tip)
+		}
+		trap.Check(t, pushToken, says(err), c.Dir, w.Dir, os.Getenv("TMPDIR"))
+		if err := w.Replay(ctx, "main", merged, Identity{Name: "Ada", Email: "ada@example.com"}); err != nil {
+			t.Errorf("Replay = %v", err)
+		}
+		if got := run(t, w.Dir, "git", "log", "--format=%s", "refs/remotes/origin/main..kamar/t1"); got != "add more.txt" {
+			t.Errorf("over main the branch has %q", got)
+		}
+	})
+}
+
+func TestACloneIsFetchedOutOfReachOfTheConfigurationItsWorktreesShare(t *testing.T) {
+	ctx := context.Background()
+	c, w, bare, address := trapped(t, true)
+	run(t, bare, "git", "branch", "gone", "main")
+	if _, err := Sync(ctx, address, c.Dir, pushToken); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Has(ctx, "refs/remotes/origin/gone") {
+		t.Fatal("a sync did not bring a new branch")
+	}
+	// A branch has now the name of the folder of the one that went.
+	run(t, bare, "git", "branch", "-D", "gone")
+	run(t, bare, "git", "branch", "gone/again", "main")
+	run(t, bare, "git", "update-ref", "refs/pull/7/head", "main")
+	trap := repotest.Set(t, w.Dir, address)
+	_, err := Sync(ctx, address, c.Dir, pushToken)
+	if err != nil {
+		t.Errorf("Sync = %v", err)
+	}
+	if got := run(t, c.Dir, "git", "for-each-ref", "--format=%(refname)", "refs/remotes"); got != "refs/remotes/origin/HEAD\nrefs/remotes/origin/gone/again\nrefs/remotes/origin/main" {
+		t.Errorf("the clone has of origin %q", got)
+	}
+	ferr := c.Fetch(ctx, address, pushToken, "+refs/pull/7/head:refs/kamar/pull/7")
+	if ferr != nil || !c.Has(ctx, "refs/kamar/pull/7") {
+		t.Errorf("Fetch = %v", ferr)
+	}
+	trap.Check(t, pushToken, says(err)+says(ferr), c.Dir, w.Dir, os.Getenv("TMPDIR"))
+}
+
+func TestTheTokenGoesToNoHostButTheOneKamarReaches(t *testing.T) {
+	args, env := tokenFor("https://github.com/acme/api.git", pushToken)
+	for _, c := range []struct {
+		scheme, host string
+		want         bool
+	}{
+		{"https", "github.com", true},
+		{"https", "example.com", false}, {"https", "api.github.com", false}, {"https", "github.com.example.com", false},
+		{"https", "github.com:8443", false}, {"http", "github.com", false},
+	} {
+		cmd := exec.Command("git", append(args, "credential", "fill")...)
+		cmd.Env = append(ownEnv(), env...)
+		cmd.Stdin = strings.NewReader("protocol=" + c.scheme + "\nhost=" + c.host + "\n\n")
+		out, _ := cmd.CombinedOutput()
+		if got := strings.Contains(string(out), "password="+pushToken+"\n"); got != c.want {
+			t.Errorf("%s://%s gets the token = %v:\n%s", c.scheme, c.host, got, out)
+		}
+	}
+	if _, env := tokenFor("/a/folder", pushToken); env != nil {
+		t.Error("git has the token for a folder")
+	}
+
+	// The host kamar reaches sends git on to another, which asks for a password.
+	var reached, given bool
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		_, _, ok := r.BasicAuth()
+		given = given || ok
+		w.Header().Set("WWW-Authenticate", `Basic realm="elsewhere"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer elsewhere.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+r.URL.String(), http.StatusFound)
+	}))
+	defer first.Close()
+	w := Worktree{Dir: source(t), Branch: "main"}
+	if err := w.Push(context.Background(), first.URL+"/api.git", pushToken); err == nil || strings.Contains(err.Error(), pushToken) {
+		t.Errorf("Push = %v", err)
+	}
+	if !reached || given {
+		t.Errorf("the other host was reached %v, and given a password %v", reached, given)
+	}
+}
+
+func TestABranchOfAShallowFolderIsPushed(t *testing.T) {
+	ctx := context.Background()
+	src := source(t)
+	commitIn(t, src, "second.txt")
+	bare := filepath.Join(t.TempDir(), "api.git")
+	run(t, src, "git", "clone", "--quiet", "--bare", src, bare)
+	folder := filepath.Join(t.TempDir(), "api")
+	run(t, src, "git", "clone", "--quiet", "--depth=1", "file://"+bare, folder)
+	w, err := Clone{Dir: folder}.AddWorktree(ctx, filepath.Join(t.TempDir(), "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := commitIn(t, w.Dir, "task.txt")
+	if err := w.Push(ctx, bare, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != head {
+		t.Errorf("the branch there is at %s, not at %s", got, head)
+	}
+	tip := commitIn(t, src, "third.txt")
+	run(t, src, "git", "push", "--quiet", bare, "main")
+	if err := w.FetchBase(ctx, bare, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(t, w.Dir, "git", "log", "-1", "--format=%H", "refs/remotes/origin/main"); got != tip {
+		t.Errorf("origin/main is at %s, not at %s", got, tip)
+	}
+}
