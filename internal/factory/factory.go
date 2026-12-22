@@ -901,6 +901,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			prompt, perr = minorPrompt(r.Worktree, feedback)
 		case n+extra == 1 && t.Prior != nil && !startsHere:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
+			prompt += hostedNote(newlyHosted(t))
 			if t.ReportOnly {
 				prompt += reportReminder
 			}

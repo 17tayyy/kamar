@@ -136,6 +136,18 @@ func TestWithoutHostsASecretArrivesAsEver(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.Data, "proxy")); !os.IsNotExist(err) {
 		t.Errorf("a proxy was made: %v", err)
 	}
+
+	// Given hosts meanwhile, the agent that goes on is told of the marker, and the task still says it once read it.
+	anyHost(t, &f)
+	fk.set(t, "implementer", `S="`+fk.state+`"; cp "$S/prompt-$(cat "$S/count")" "$S/told"; echo "$PLAIN" > "$S/now"; echo more >> work.txt; git commit --quiet -am more`)
+	hosted := []secretproxy.Secret{{Use: secretproxy.Use{Name: "PLAIN", Hosts: []string{"api.example.com"}, Header: "x-api-key"}, Value: "as-ever-123"}}
+	r, err = f.Run(context.Background(), Task{ID: r.ID, Source: r.Worktree.Dir, Text: "Add work.txt", Hosted: hosted, Prior: &r, Reply: "Go on"})
+	if err != nil || !strings.HasPrefix(fk.get(t, "now"), "kamar_secret_") || !strings.Contains(fk.get(t, "told"), "- PLAIN: in the header ") {
+		t.Errorf("going on with hosts: %v, it has %q and is told %s", err, fk.get(t, "now"), fk.get(t, "told"))
+	}
+	if !slices.Equal(r.ReadSecrets, []string{"PLAIN"}) || len(r.HostedSecrets) != 0 {
+		t.Errorf("the agent read %q and had markers of %q", r.ReadSecrets, r.HostedSecrets)
+	}
 }
 
 func TestAReadyWorktreesMarkerWorksInItsTask(t *testing.T) {

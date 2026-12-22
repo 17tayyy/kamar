@@ -441,15 +441,16 @@ What it does not:
   encoded it passes unseen, as in a WebSocket or in what the agent tells its own model; it is
   worth nothing there, but no alert says so. A program that ignores the proxy sends only the marker too.
 - The agent runs as your user. Kamar keeps its file tools out of kamar's folder, but until its
-  terminal is sandboxed a command could look for the vault on a computer that holds it: see
-  [the plan](docs/agent-boundary.md).
+  terminal is sandboxed a command could look for the value where kamar has it, in the vault or in
+  its memory: see [the plan](docs/agent-boundary.md).
 - Your own Claude Code sessions and the app's conversations get every secret as it is.
 - A worktree whose setup wrote the value to a file before the secret had hosts still has it.
 
 In a task with such a secret, every HTTPS request but those to Claude itself goes through the
 proxy, with a certificate authority made for that task: curl, Git, Go, Node.js, Python, Deno and
 Cargo trust it through their variables. A program that only trusts its own list of authorities, as
-Java does and Go on macOS, fails instead. A computer connected with an older kamar gets
+Java, a browser and Go on macOS do, fails instead. Requests to this computer (`localhost`) go
+straight, unless a secret goes there. A computer connected with an older kamar gets
 none of these secrets until it updates.
 
 ## With Codex, OpenCode or Cursor

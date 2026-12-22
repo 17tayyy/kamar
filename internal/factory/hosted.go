@@ -92,6 +92,11 @@ func (t Task) Hidden() map[string]string {
 	return out
 }
 
+// newlyHosted are the secrets with hosts the agent of a task that goes on was not told of as such.
+func newlyHosted(t Task) []secretproxy.Secret {
+	return slices.DeleteFunc(slices.Clone(t.Hosted), func(s secretproxy.Secret) bool { return slices.Contains(t.Prior.HostedSecrets, s.Name) })
+}
+
 // hostedNote tells the task's agent how to use the secrets it only has a marker of.
 func hostedNote(hosted []secretproxy.Secret) string {
 	if len(hosted) == 0 {
