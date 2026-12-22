@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -236,6 +237,38 @@ func TestNoListReadsTheWholeReports(t *testing.T) {
 		if got[c] != want[c] {
 			t.Errorf("%s reads the whole reports: without them it gives\n%s\nand with them\n%s", c, got[c], want[c])
 		}
+	}
+}
+
+// TestALongReadDoesNotHoldUpTheHandingOutOfWork asks for work, and for a list, while a read of every task's whole report
+// is under way: it ends only once both have answered.
+func TestALongReadDoesNotHoldUpTheHandingOutOfWork(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.seedLists()
+	task, err := k.s.Store.Add(store.Task{Source: "/code/api", Text: "x", Machine: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := k.token
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var got struct{ Token string }
+	if err := json.Unmarshal([]byte(body), &got); err != nil || got.Token == "" {
+		t.Fatalf("connecting the desk: %v %s", err, body)
+	}
+	k.client.Timeout = 20 * time.Second
+	enough := errors.New("enough")
+	err = k.s.Store.EachSince(time.Time{}, func(store.Task) error {
+		k.token = got.Token
+		if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, task.ID) {
+			t.Errorf("the desk got %s", body)
+		}
+		k.token = user
+		k.list("/api/status")
+		return enough
+	})
+	if !errors.Is(err, enough) {
+		t.Errorf("the long read: %v", err)
 	}
 }
 
