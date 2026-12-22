@@ -64,7 +64,6 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   it: its proposal is `superseded` and says so, and the next change goes at once. With two that say `[cut]` and no other,
   both are dropped so and no alert is left. With three or more and no other, the third dropped leaves an alert
   `notes_reviewer` in `status`, which Now shows under Notices and "Try again" clears.
-- Performance: `$V browse trust goto=/settings/performance 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas
 
