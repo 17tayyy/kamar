@@ -3,6 +3,7 @@ package repotest
 
 import (
 	"encoding/base64"
+	"errors"
 	"io"
 	"io/fs"
 	"net"
@@ -120,9 +121,7 @@ func Set(t testing.TB, dir, url string) *Trap {
 			t.Fatal(err)
 		}
 		script := "#!/bin/sh\nenv >> '" + filepath.Join(trap.dir, name+".env") + "'\nenv | grep '^KAMAR_PUSH_TOKEN='\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(folder, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		writeScript(t, filepath.Join(folder, name), script)
 	}
 	git("tag", "--annotate", "--message", "a trap", Tag, "HEAD")
 	hook(git("rev-parse", "--path-format=absolute", "--git-path", "hooks"), "pre-push")
@@ -146,6 +145,17 @@ func Set(t testing.TB, dir, url string) *Trap {
 	return trap
 }
 
+// writeScript writes an executable script at path from a process of its own: a git this one starts meanwhile would hold
+// the file open for writing, and running it then fails with "text file busy".
+func writeScript(t testing.TB, path, script string) {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", `cat > "$0" && chmod 755 "$0"`, path)
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("writing %s: %v: %s", path, err, out)
+	}
+}
+
 // Check fails the test when a pre-push hook ran, token is in a file under dirs or the trap's own folder or in said, or
 // anything reached where the trap leads.
 func (trap *Trap) Check(t testing.TB, token, said string, dirs ...string) {
@@ -166,12 +176,16 @@ func (trap *Trap) Check(t testing.TB, token, said string, dirs ...string) {
 	}
 	for _, dir := range append(dirs, trap.dir) {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() {
-				return err
+			var data []byte
+			if err == nil && d.Type().IsRegular() {
+				data, err = os.ReadFile(path)
 			}
-			data, err := os.ReadFile(path)
-			if err == nil && strings.Contains(string(data), token) {
+			if strings.Contains(string(data), token) {
 				t.Errorf("the token is in %s", path)
+			}
+			// Git may be at work there, and its locks and temporary files come and go.
+			if errors.Is(err, fs.ErrNotExist) && path != dir {
+				return nil
 			}
 			return err
 		})
