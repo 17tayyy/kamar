@@ -369,6 +369,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
+			t.Gates = t.GatesNow(s.Config.Get().GatesOf)
 			ct, ok := s.readied(r.Context(), t, wait-time.Since(began))
 			if r.Context().Err() != nil {
 				return
@@ -415,6 +416,12 @@ func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeC
 	if err := json.Unmarshal(c.Ask, &mc); err != nil {
 		_ = s.Store.EndMergeCheck(c.ID, worker, nil, "kamar could not read what to check: "+err.Error())
 		return ClaimedCheck{}, false
+	}
+	// The check may have waited long for its computer: it passes the gates its repository has as it starts.
+	if t, err := s.Store.Get(c.Task); err == nil && !t.OwnGates {
+		if gs, ok := s.Config.Get().GatesOf(t.Source); ok {
+			mc.Gates = gs
+		}
 	}
 	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
 	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
@@ -895,6 +902,15 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
+}
+
+// workGates is the gates a computer's running task passes now, which it asks for as each round starts.
+func (s *Server) workGates(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"gates": t.GatesNow(s.Config.Get().GatesOf)})
 }
 
 // workInbox hands a computer's running task what the user said to its agent since it last asked.

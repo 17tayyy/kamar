@@ -24,6 +24,7 @@ import (
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/intake"
@@ -197,6 +198,7 @@ func newServeCmd() *cobra.Command {
 			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.ShelfNotesFor = st.ShelfNotesFor
 			w.Exec.SetupFor = setupOf(cfg)
+			w.Exec.GatesFor = func(source string) ([]gates.Gate, bool) { return cfg.Get().GatesOf(source) }
 			w.Exec.MCPFor = mcpOf(cfg)
 			w.Exec.FixesFor = func(source string) bool {
 				for _, rp := range cfg.Get().Repos {

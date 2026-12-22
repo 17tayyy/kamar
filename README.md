@@ -129,6 +129,9 @@ notify:
     days: 7                       # once its oldest pull request waited longer; 0 for never
 ```
 
+- Each round of a task passes the gates its repository has as the round starts, so a change of
+  its gates reaches the tasks made before it, and so does the check of a task's open pull
+  request when its base moves. A task made with `kamar add --gate` keeps its own.
 - Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
   Linear, wait in the backlog until you start each, from its page, on the server or one of
   your computers; the app and Claude Code can also create and start at once. A task you mark
