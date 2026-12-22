@@ -73,6 +73,8 @@ func TestAConversationFollowsATaskFromItsCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Its turn says its session once: cleared before that, it would come back.
+	chattest.Eventually(t, "its session", func() bool { return k.chatState(c.ID).Session != "" })
 	if err := k.s.Store.SetChatSession(c.ID, "", ""); err != nil {
 		t.Fatal(err)
 	}

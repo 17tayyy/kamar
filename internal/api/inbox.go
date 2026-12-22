@@ -33,7 +33,10 @@ func (s *Server) markInbox(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("mark at most 2000 keys at once"))
 		return
 	}
-	if err := s.Store.Mark(in, time.Now()); err != nil {
+	if err := s.Store.Mark(in, time.Now()); errors.Is(err, store.ErrMark) {
+		fail(w, http.StatusBadRequest, err)
+		return
+	} else if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}

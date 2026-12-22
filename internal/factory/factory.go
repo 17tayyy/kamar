@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +28,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -37,18 +37,23 @@ import (
 // it. Issue is the issue it comes from, if any: a Linear one goes in its branch's name. OnEvent, when set, gets the
 // events of its agents instead of the runner's OnEvent.
 type Task struct {
-	ID      string
-	Issue   string
-	Source  string
-	Base    string
-	Text    string
-	Gates   []gates.Gate
-	OnEvent func(agent.Event)
+	ID     string
+	Issue  string
+	Source string
+	Base   string
+	Text   string
+	Gates  []gates.Gate
+	// GatesNow, when set, is the gates the task passes now, read as each round starts, in place of Gates.
+	GatesNow func() []gates.Gate
+	OnEvent  func(agent.Event)
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, for a repository whose issues link otherwise.
 	NoFixes bool
 	// MarkedPublic says kamar.yaml marks the task's repository public: its branch, commits and pull request are for
 	// anyone to read, whatever GitHub says, as WritesPublic decides.
 	MarkedPublic bool
+	// GitHubIssues says the issues its report proposes are created in its repository on GitHub, where anyone reads them
+	// when it is public.
+	GitHubIssues bool
 	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start, and
 	// NotePaths the notes it names, by path.
 	Notes     string
@@ -183,6 +188,21 @@ type Factory struct {
 	WaitPlan func(ctx context.Context, until time.Time) error
 }
 
+// Configure has the agents of f run as settings says, read each time.
+func (f *Factory) Configure(settings func() config.TaskSettings) {
+	f.Language = func() string { return settings().Language }
+	f.Learn = func() bool { return settings().Learn }
+	f.LearnNotes = func() int { return settings().LearnNotes }
+	f.ReviewNotes = func() bool { return settings().ReviewNotes }
+	f.Rounds = func() int { return settings().Rounds }
+	f.Agents = func() config.Agents {
+		if a := settings().Agents; a != nil {
+			return *a
+		}
+		return config.Agents{}
+	}
+}
+
 // public says whether what kamar writes in the task's repository, its branch and commits, anyone may read, as
 // WritesPublic decides with what Visibility says.
 func (f Factory) public(ctx context.Context, t Task) bool {
@@ -266,6 +286,9 @@ type Round struct {
 	// and Left is what of them the agent says it leaves unfixed as of this round, each with why.
 	Minors bool     `json:",omitempty"`
 	Left   []string `json:",omitempty"`
+	// Unread says kamar could not read the decision the round's report on an error ends with and sent its agent back to
+	// write it again, which does not count for the limit.
+	Unread bool `json:",omitempty"`
 	// Proofs is the agent's evidence map, each point of when the task is done with the files of the round's evidence
 	// that show it, when the task says when it is done; Unproven is what kamar found it lacks, which sent the round back
 	// to the agent before any review.
@@ -550,7 +573,8 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 // reviewer approves with minor findings, the agent has a round outside the limit to fix them or say why not, which
 // the reviewer reads too: what it still finds goes back again, up to MinorRounds in a run, unless the round at them
 // changed nothing. When the agent asks the user something, the task stops there and waits for the answer, which
-// goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
+// goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error; one
+// its computer cut that goes on with ComputerBack goes on with the rounds that run had left.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
 	r, err := f.runTask(ctx, t)
@@ -594,7 +618,6 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	var session, feedback, reviewedAt, lastEvidence string
 	// lastInbox says the session's last run took its prompt as stream-json, as an agent the user may talk to does.
 	var lastInbox bool
-	var reviewed *Review
 	before, answered, cut := 0, false, false
 	// finishing says the task goes on only to finish what comes after its rounds, as writing its pull request: its
 	// computer stopped once the reviewer had approved its last round.
@@ -767,7 +790,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			r.Machine = t.Machine
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+r.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		prior := t.Prior.Plan
 		if prior == nil {
@@ -792,11 +815,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		r = p
 		if p.Worktree.Dir == "" {
 			r = r.lost("it has no worktree on the computer that ran it", t.Reply)
-			return r, errors.New("the task has no worktree to start again in, so a new task is the way")
+			return r, errors.New(reason.NoWorktree.Text())
 		}
 		if _, serr := os.Stat(p.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+p.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		again = strings.TrimSpace(t.Reply)
 		t.Prior, t.Reply = nil, ""
@@ -831,7 +854,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		o := f.setup(ctx, t, r.ID, r.Worktree)
 		r.Setup = &o
 		if !o.OK {
-			r.NeedsHuman, r.Why = true, "the setup of its worktree failed"
+			r.NeedsHuman, r.Why = true, reason.SetupFailed.Text()
 			return r, nil
 		}
 	}
@@ -862,7 +885,21 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		// A report changes no line for a work map to point at.
 		todo = nil
 	}
-	limit := f.rounds()
+	// spent is how many rounds of its limit the run its computer cut had spent, when kamar has the task go on with it:
+	// this one goes on with what is left, and with one at least, to finish the round that was cut. One cut at the minor
+	// findings goes on at them, minorsCut, outside the limit as it was.
+	limit, spent, minorsCut := f.rounds(), 0, false
+	if onlyBack(t.Reply) {
+		spent, minorsRun, closingRetried = r.soFar(t.Reply)
+		limit = max(limit-spent, 1)
+		if minorsCut = cut && r.Last().Minors; minorsCut {
+			minors = true
+			minorsRun++
+			if v := r.lastReview(); v.Head != "" {
+				reviewedAt = v.Head
+			}
+		}
+	}
 	if finishing {
 		limit = 0
 	}
@@ -870,13 +907,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
 		}
+		if t.GatesNow != nil {
+			t.Gates = t.GatesNow()
+		}
 		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
+		minors = false
 		var prompt string
 		var perr error
 		switch {
-		case minors:
-			minors = false
-			prompt, perr = minorPrompt(r.Worktree, feedback)
 		case n+extra == 1 && t.Prior != nil && !startsHere:
 			prompt, perr = replyPrompt(r.Worktree, t.Reply, answered, cut)
 			if t.ReportOnly {
@@ -889,6 +927,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			heardMu.Lock()
 			said = append(said, round.Told)
 			heardMu.Unlock()
+		case round.Minors:
+			prompt, perr = minorPrompt(r.Worktree, feedback)
 		case n+extra == 1 && t.ReportOnly:
 			prompt, perr = reportPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.Secrets))
 			prompt += f.searchNote(t.hook)
@@ -917,6 +957,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if n+extra == 1 {
 			prompt += movedNote
+		}
+		if t.publicIssues() {
+			prompt += publicIssuesNote
 		}
 		if n+extra == 1 && startsHere {
 			if round.Told = r.NewAgent.told(); round.Told != "" {
@@ -974,7 +1017,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		spec := workSpec(t, session, evidence)
 		spec.Prompt, spec.Inbox = prompt, inbox
 		lastEvidence, lastInbox = evidence, inbox != nil
-		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
+		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, runName(RunImplement, round.Number), spec, r.Worktree)
 		round.Worked = time.Now().UTC()
 		inFlight = nil
 		if err != nil {
@@ -983,7 +1026,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			round.Cut = cutShort(ctx)
 			end(round)
-			return r, fmt.Errorf("the agent did not finish: %w", err)
+			return r, fmt.Errorf("%s: %w", reason.AgentFailed.Text(), err)
 		}
 		if round.Agent.SessionID != "" {
 			session = round.Agent.SessionID
@@ -1002,11 +1045,17 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			return r, err
 		}
-		// changed says the round's agent changed the branch, as a round at the minor findings that left them all may not.
-		changed := false
-		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" && ended != started {
-			changed = true
-			round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
+		// changed says the round's agent changed the branch, as a round at the minor findings that left them all may not;
+		// for one that goes on with a round cut at them, whether either did, since the review that found them.
+		changed, since := false, started
+		if minorsCut && n+extra == 1 {
+			since = reviewedAt
+		}
+		if ended, err := r.Worktree.Head(ctx); err == nil && started != "" {
+			changed = ended != since
+			if ended != started {
+				round.Changes, _ = r.Worktree.ChangesBetween(ctx, started, ended, 256<<10)
+			}
 		}
 		if r.Commits, err = r.Worktree.Commits(ctx); err != nil {
 			if cutShort(ctx) {
@@ -1033,7 +1082,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 					round.Agent.Text, r.Closing, closingRetried = says, d, false
 				case !closingRetried:
 					// It is never a question of the agent's own: the agent writes it again, and the round does not count.
-					closingRetried = true
+					closingRetried, round.Unread = true, true
 					end(round)
 					feedback = closingUnread(derr)
 					extra++
@@ -1082,12 +1131,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if round.Agent.IsError || (len(r.Commits) == 0 && !t.ReportOnly) || (t.ReportOnly && r.Written == "") {
 			end(round)
-			r.Why = "the agent left no changes"
+			r.Why = reason.NoChanges.Text()
 			if t.ReportOnly {
-				r.Why = "the agent wrote no report"
+				r.Why = reason.NoReport.Text()
 			}
 			if round.Agent.IsError {
-				r.Why = fmt.Sprintf("the agent stopped: %s, in round %d", round.Agent.Subtype, round.Number)
+				r.Why = reason.AgentStoppedRound.Text("what", round.Agent.Subtype, "n", round.Number)
 			}
 			break
 		}
@@ -1111,7 +1160,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if terr != nil {
 				round.Cut = cutShort(ctx)
 				end(round)
-				return r, fmt.Errorf("the agent did not finish trying its change: %w", terr)
+				return r, fmt.Errorf("%s: %w", reason.TrialFailed.Text(), terr)
 			}
 			if trial.SessionID != "" {
 				session = trial.SessionID
@@ -1168,8 +1217,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", n, strings.Join(failedGates(round.Gates), ", "))
-				r.Decision = GatesStop(n, failedGates(round.Gates), feedback)
+				r.NeedsHuman, r.Why = true, reason.Gates.With(strings.Join(failedGates(round.Gates), ", "), "n", spent+n)
+				r.Decision = GatesStop(spent+n, failedGates(round.Gates), feedback)
 			}
 			continue
 		}
@@ -1207,9 +1256,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)+lacking(round.Unproven)
+				r.NeedsHuman, r.Why = true, reason.Proofs.Text("n", spent+n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
-					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n) + lacking(round.Undone)
+					r.Why = reason.WorkMap.Text("n", spent+n) + lacking(round.Undone)
 				}
 			}
 			continue
@@ -1234,9 +1283,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				// How the agent tried the change the reviewer approved, before its rounds at the minor findings.
 				approved, _ = r.Verified()
 			}
-			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt, told, round, approved)
+			last, reply := replied(append(slices.Clone(r.Rounds), round), r.NewAgent)
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, last, reviewedAt, reply, told, round, approved)
 		}
-		review.At = time.Now().UTC()
+		review.At, review.Head = time.Now().UTC(), head
 		round.Review = &review
 		if agent.Unavailable(rerr) != nil {
 			// Claude Code could not run the reviewer: there is no review, and an empty one would read as approved.
@@ -1245,37 +1295,35 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		round.Cut = rerr != nil && cutShort(ctx)
 		end(round)
 		if rerr != nil {
-			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
+			return r, fmt.Errorf("%s: %w", reason.ReviewerFailed.Text(), rerr)
 		}
 		switch {
 		case review.Tampered && t.ReportOnly:
-			r.NeedsHuman, r.Why = true, "the reviewer changed files"
+			r.NeedsHuman, r.Why = true, reason.ReviewerChangedFiles.Text()
 		case review.Tampered:
-			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
+			r.NeedsHuman, r.Why = true, reason.ReviewerChanged.Text()
 		case review.Invalid != "":
-			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
+			r.NeedsHuman, r.Why = true, reason.NoVerdict.With(review.Invalid)
 		case !review.Approved() && round.Minors:
-			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			feedback, reviewedAt = reviewFeedback(review), head
 			extra++
 			n--
 			continue
 		case !review.Approved() && n == limit:
-			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
-			if f, ok := firstBlocker(review.Findings); ok {
-				r.Why += ": " + f
-			}
-			r.Decision = ReviewerStop(n, reviewFeedback(review))
+			blocker, _ := firstBlocker(review.Findings)
+			r.NeedsHuman, r.Why = true, reason.Reviewer.With(blocker, "n", spent+n)
+			r.Decision = ReviewerStop(spent+n, reviewFeedback(review))
 		case !review.Approved() && t.ReportOnly:
-			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head
+			feedback, reviewedAt = reportFeedback(review), head
 			continue
 		case !review.Approved():
-			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			feedback, reviewedAt = reviewFeedback(review), head
 			continue
 		case len(review.Findings) > 0 && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
 			// The minor findings go back to the agent, in a round of their own that does not count, as long as the
 			// reviewer finds some, up to MinorRounds in a run: once a round at them changes nothing, another would not
 			// either. Those the task ends with are still open, and say so on the task and in its pull request.
-			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
+			feedback, reviewedAt = listFindings(review.Findings), head
 			minors, minorsHad = true, true
 			minorsRun++
 			extra++
@@ -1491,14 +1539,14 @@ func goOn(prior Report, reply string) (Report, string, error) {
 	}
 	session := prior.Session()
 	if session == "" {
-		return prior, "", errors.New("the task's agent left no session to go on in")
+		return prior, "", errors.New(reason.NoSession.Text())
 	}
 	if prior.Worktree.Dir == "" {
-		return prior, "", errors.New("the task has no worktree to go on in")
+		return prior, "", errors.New(reason.NoWorktree.Text())
 	}
 	if _, err := os.Stat(prior.Worktree.Dir); err != nil {
 		prior = prior.lost("its worktree, "+prior.Worktree.Dir+", is gone from the computer that ran it", reply)
-		return prior, "", fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", err)
+		return prior, "", fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), err)
 	}
 	r := prior
 	r.Rounds = slices.Clone(prior.Rounds)
@@ -1559,7 +1607,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		}
 		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
 		prior := res
-		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
+		res, log, err = f.run(ctx, t, id, runName(name, n), s, w)
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
 		res.Tokens = res.Tokens.Add(prior.Tokens)
 		res.Duration += prior.Duration
@@ -1589,6 +1637,10 @@ func ranOut(ctx context.Context, res agent.Result, err error) string {
 
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
 func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	phase, kind, round, ok := RunOf(name)
+	if !ok {
+		return agent.Result{}, "", fmt.Errorf("the factory has no run %s: see RunKinds", name)
+	}
 	path := filepath.Join(f.Data, "runs", id, name+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return agent.Result{}, "", err
@@ -1622,8 +1674,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if !s.Trusted {
 		s.Settings = untrustedSettings
 	}
-	who, phase, round := runOf(name)
-	ran := f.agentRun(who)
+	ran := f.agentRun(kind.Agent)
 	s.Model, s.Effort = ran.Model, ran.Effort
 	if s.MaxTurns == 0 {
 		s.MaxTurns = f.maxTurns()
@@ -1670,7 +1721,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			res.SessionID = prior.SessionID
 		}
 	}
-	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
+	res.Agent, res.Phase, res.Round, res.Model, res.Effort = kind.Agent, phase, round, s.Model, s.Effort
 	return res, path, err
 }
 
@@ -1689,41 +1740,6 @@ func (f Factory) agentRun(name string) config.AgentRun {
 		r.Effort = f.Effort
 	}
 	return r
-}
-
-// runOf is which agent a run of a name is, as kamar.yaml's agents block names it, the phase of the task it is, and
-// the task's round it is in, 0 outside the rounds. A run's name is its log's: implement-2, implement-2-3 when the
-// agent went on in its second round, verify-2, review-2, plan-1, learn and so on.
-func runOf(name string) (who, phase string, round int) {
-	parts := strings.Split(name, "-")
-	phase = parts[0]
-	if len(parts) > 1 {
-		if n, err := strconv.Atoi(parts[1]); err == nil {
-			round = n
-		}
-	}
-	switch phase {
-	case "plan":
-		return config.AgentPlan, phase, 0
-	case "implement":
-		return config.AgentTask, phase, round
-	case "verify":
-		return config.AgentTrial, phase, round
-	case "review":
-		return config.AgentReviewer, phase, round
-	case "learn":
-		if name == "learn-consolidate" {
-			phase = name
-		}
-		return config.AgentLearn, phase, 0
-	case "describe":
-		return config.AgentLearn, phase, 0
-	case "notes":
-		return config.AgentNotes, phase, 0
-	case "brief":
-		return config.AgentBriefs, phase, 0
-	}
-	return config.AgentStrange, phase, 0
 }
 
 // planFreedPrompt is what a run the plan's limit stopped is told when it goes on, once the plan takes runs again.
@@ -1942,6 +1958,56 @@ func (f Factory) rounds() int {
 		}
 	}
 	return config.DefaultRounds
+}
+
+// soFar is what the run its computer cut had done, as the task goes on with reply, only that its computer is back: how
+// many rounds of its limit it had spent and how many at the minor findings it had, both without those cut, and whether
+// its agent was writing anew a decision kamar could not read. That run started with the last thing its agent was told
+// besides that its computer was back, or with the task.
+func (r Report) soFar(reply string) (spent, minors int, unread bool) {
+	from := len(r.Rounds)
+	for from > 0 && onlyBack(reply) {
+		from--
+		if told := r.Rounds[from].Told; told != "" {
+			reply = told
+		}
+	}
+	// atMinors says the last rounds are at the minor findings: the one that fixes what they broke takes the place, in the
+	// limit, of the one the reviewer approved.
+	atMinors := false
+	for _, rd := range r.Rounds[from:] {
+		if rd.Minors && !atMinors {
+			atMinors = true
+			spent--
+		}
+		switch {
+		case rd.Cut:
+			continue
+		case rd.Minors:
+			minors++
+		case !rd.Unread:
+			spent++
+			atMinors = false
+		}
+		unread = rd.Unread
+	}
+	return spent, minors, unread
+}
+
+// lastReview is the last review of a whole round, or a zero one before any.
+func (r Report) lastReview() Review {
+	for _, rd := range slices.Backward(r.Rounds) {
+		if !rd.Cut && rd.Review != nil {
+			return *rd.Review
+		}
+	}
+	return Review{}
+}
+
+// onlyBack says what a task was told is only that its computer is back, without anything it was told before and had
+// not heard, which started a run of its own.
+func onlyBack(told string) bool {
+	return strings.HasPrefix(told, ComputerBack) && !strings.Contains(told, unfinishedBefore)
 }
 
 func firstLine(s string) string {

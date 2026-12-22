@@ -12,6 +12,9 @@ import (
 // the plan; empty while it does not.
 const NextRead = "usage_next_read"
 
+// DefaultPause is the percent of each window of the plan at which kamar serve starts no new task, unless told otherwise.
+const DefaultPause = 90
+
 // Limits is the share of each usage window at which kamar starts no new agent until the window starts over; 0 never
 // waits.
 type Limits struct {

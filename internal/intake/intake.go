@@ -1,4 +1,5 @@
-// Package intake takes the issues handed to kamar in Linear as tasks, and tells each issue how its task went.
+// Package intake takes the issues handed to kamar in Linear and on GitHub as tasks, and tells those of Linear how their
+// tasks went.
 package intake
 
 import (
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -39,7 +41,7 @@ type Candidate struct {
 func (l *Linear) Teams() []string {
 	var teams []string
 	for _, r := range l.Config.Get().Repos {
-		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
+		if t := r.LinearTeam(); t != "" && !slices.Contains(teams, t) {
 			teams = append(teams, t)
 		}
 	}
@@ -170,8 +172,27 @@ func (l *Linear) issueText(ctx context.Context, i linear.Issue) string {
 func (l *Linear) withComments(ctx context.Context, i linear.Issue) (string, error) {
 	text := TaskText(i)
 	cs, err := l.Client.Comments(ctx, i.Identifier, commentsRead)
-	if err != nil || len(cs) == 0 {
+	if err != nil {
 		return text, err
+	}
+	said := make([]comment, len(cs))
+	for k, c := range cs {
+		said[k] = comment(c)
+	}
+	return discussed(text, said), nil
+}
+
+// comment is what someone said on an issue, and when.
+type comment struct {
+	Author string
+	Body   string
+	At     time.Time
+}
+
+// discussed is an issue's text with its comments after it.
+func discussed(text string, cs []comment) string {
+	if len(cs) == 0 {
+		return text
 	}
 	var b strings.Builder
 	b.WriteString(text + "\n\nComments:\n")
@@ -182,7 +203,7 @@ func (l *Linear) withComments(ctx context.Context, i linear.Issue) (string, erro
 		}
 		fmt.Fprintf(&b, "\n%s, %s:\n%s\n", who, c.At.Format("2006-01-02"), strings.TrimSpace(c.Body))
 	}
-	return strings.TrimRight(b.String(), "\n"), nil
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // IssueText is what the planner of a task that has yet to make it reads when it starts: its issue as Linear has it
@@ -192,15 +213,9 @@ func (l *Linear) IssueText(ctx context.Context, t store.Task) string {
 	if !t.Plan || !identifier.MatchString(t.Issue) {
 		return t.Text
 	}
-	last := t.Text
-	if len(t.Report) > 0 {
-		var r factory.Report
-		if err := json.Unmarshal(t.Report, &r); err != nil || len(r.Rounds) > 0 || r.Plan.Ready() {
-			return t.Text
-		}
-		if r.Plan != nil && r.Plan.Issue != "" {
-			last = r.Plan.Issue
-		}
+	last, made := lastRead(t)
+	if made {
+		return t.Text
 	}
 	i, err := l.Client.Issue(ctx, t.Issue)
 	var now string
@@ -211,14 +226,32 @@ func (l *Linear) IssueText(ctx context.Context, t store.Task) string {
 		l.say("%s: reading it again for its planner: %v", t.Issue, err)
 		return last
 	}
-	if t.IssueRead != "" && strings.TrimSpace(t.Text) != strings.TrimSpace(t.IssueRead) {
-		return strings.TrimSpace(t.Text) + "\n\n" + editedMark + now
-	}
-	return now
+	return withEdit(t, "The issue in Linear now reads", now)
 }
 
-// editedMark comes between what the user wrote in a task they edited and its issue as Linear has it now.
-const editedMark = "---\nThe user edited the task above in kamar, and what they wrote goes first. The issue in Linear now reads:\n\n"
+// lastRead is what the planner of a task read last, or the task's text before any, and whether the task is made already.
+func lastRead(t store.Task) (last string, made bool) {
+	if len(t.Report) == 0 {
+		return t.Text, false
+	}
+	var r factory.Report
+	if err := json.Unmarshal(t.Report, &r); err != nil || len(r.Rounds) > 0 || r.Plan.Ready() {
+		return t.Text, true
+	}
+	if r.Plan != nil && r.Plan.Issue != "" {
+		return r.Plan.Issue, false
+	}
+	return t.Text, false
+}
+
+// withEdit is the issue of a task for its planner, after what the user wrote in the task when they edited it; reads
+// says of when the issue is.
+func withEdit(t store.Task, reads, issue string) string {
+	if t.IssueRead == "" || strings.TrimSpace(t.Text) == strings.TrimSpace(t.IssueRead) {
+		return issue
+	}
+	return strings.TrimSpace(t.Text) + "\n\n---\nThe user edited the task above in kamar, and what they wrote goes first. " + reads + ":\n\n" + issue
+}
 
 // Planned tells an issue handed to kamar with the label the task its planner made of it, which an agent starts on, with
 // where the task's page is.
@@ -412,7 +445,7 @@ func (l *Linear) RepoFor(i linear.Issue) *config.Repo { return l.repoFor(i) }
 func (l *Linear) repoFor(i linear.Issue) *config.Repo {
 	repos := l.Config.Get().Repos
 	for k, r := range repos {
-		if strings.EqualFold(r.Linear.Team, i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
+		if strings.EqualFold(r.LinearTeam(), i.Team) && (r.Linear.Project == "" || strings.EqualFold(r.Linear.Project, i.Project)) {
 			return &repos[k]
 		}
 	}

@@ -23,7 +23,7 @@ func TestTheStatusTellsNoPlanWhileTheTasksPayByUse(t *testing.T) {
 	if err := st.SetUsageAt(agent.Usage{Status: "allowed", FiveHour: agent.Window{Utilization: 0.95, ResetsAt: now.Add(time.Hour)}}, now); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Store: st, Config: config.Fixed(config.Config{}), Pause: plan.Limits{FiveHour: 0.9, SevenDay: 0.9}}
+	s := &Server{Store: st, Config: config.Fixed(config.Config{}), Pause: func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }}
 	held := func() *planView {
 		var v struct{ Plan *planView }
 		callOK(t, s, "status", `{}`, &v)

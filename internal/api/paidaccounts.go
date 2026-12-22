@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -217,7 +218,11 @@ func (s *Server) RequeueUnread(machine string) {
 			continue
 		}
 		var r factory.Report
-		if err := json.Unmarshal(t.Report, &r); err != nil {
+		whole, err := s.Store.Get(t.ID)
+		if err == nil {
+			err = json.Unmarshal(whole.Report, &r)
+		}
+		if err != nil {
 			log.Printf("leaving task %s to the user: reading its report: %v", t.ID, err)
 			continue
 		}
@@ -237,7 +242,7 @@ func (s *Server) RequeueUnread(machine string) {
 
 // signedOut says a task waits for the user as Claude Code said that nobody is signed in.
 func signedOut(t store.Task) bool {
-	return t.State == store.NeedsHuman && t.Error == agent.ErrSignedOut.Error()
+	return t.State == store.NeedsHuman && reason.Is(t.Error, reason.SignedOut)
 }
 
 // Unsettled says a task just ended as Claude Code said that nobody is signed in, and the computer that ran it has not

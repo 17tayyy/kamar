@@ -2,13 +2,17 @@ package remote
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
@@ -40,13 +44,18 @@ func TestAComputerTakesNoTaskWhileKamarReadsItsAccount(t *testing.T) {
 }
 
 // TestATaskRunsWithTheAccountChosenJustBefore has the user choose another account for a computer from another process,
-// which does not wake it: a task that starts before the computer asks for its accounts again goes with the new one.
+// which does not wake it: a task that starts before the computer asks for its accounts again goes with the new one, and
+// brings its key when it is paid by use.
 func TestATaskRunsWithTheAccountChosenJustBefore(t *testing.T) {
-	_, st, url, token := server(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { account.UsePaid(nil) })
+	s, st, url, token := server(t)
 	src := t.TempDir()
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
 	work := "~/.claude-work"
+	s.Config = config.Fixed(config.Config{ClaudeAccounts: []account.Paid{
+		{Folder: work, Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-desk-1"}}}})
 	if err := st.SetTasksFolder("desk", &work); err != nil {
 		t.Fatal(err)
 	}
@@ -76,5 +85,8 @@ func TestATaskRunsWithTheAccountChosenJustBefore(t *testing.T) {
 	})
 	if got, _ := os.ReadFile(filepath.Join(dir, "ran-with")); string(got) != work {
 		t.Errorf("the task ran with %q", got)
+	}
+	if hides := account.Hide(nil); !slices.Contains(slices.Collect(maps.Values(hides)), "sk-desk-1") {
+		t.Error("the computer did not get the key of the account the task runs with")
 	}
 }

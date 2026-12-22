@@ -521,7 +521,8 @@ func TestASubscriptionThatUsageDoesNotKnowIsUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, bin, strings.Replace(fakeClaude, `read -r prompt`, `echo x >> "$HOME/asked"; cat "`+signedOut+`"; exit 1`, 1))
+	write(t, bin, strings.Replace(fakeClaude, `read -r prompt`, `[ "$1" != --version ] || { echo 2.1.354; exit; }
+	echo x >> "$HOME/asked"; cat "`+signedOut+`"; exit 1`, 1))
 	var r reports
 	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Look: 5 * time.Millisecond}
 	agent.OnSignedOut = k.Doubt

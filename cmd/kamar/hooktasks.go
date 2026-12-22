@@ -55,7 +55,11 @@ func sessionTasks(ctx context.Context, session string, start bool) []string {
 			return nil
 		}
 		defer k.Close()
-		w.call = localCall(&mcp.Server{Store: k.store, Config: cfg, Version: release}, session)
+		apps, err := k.local(cfg)
+		if err != nil {
+			return nil
+		}
+		w.call = localCall(apps.Tools, session)
 	}
 	news, tasks, _, _, err := w.look(ctx)
 	if err != nil {

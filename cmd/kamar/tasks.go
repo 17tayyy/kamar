@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -230,7 +231,11 @@ computer, where its branch is, once it is on.`,
 			if err != nil {
 				return err
 			}
-			pr, err := k.exec(factory.Factory{}).Publish(cmd.Context(), t)
+			cfg, err := config.Open("")
+			if err != nil {
+				return err
+			}
+			pr, err := k.exec(cfg, factory.Factory{}).Publish(cmd.Context(), t)
 			var away store.Elsewhere
 			if errors.As(err, &away) {
 				fmt.Fprintf(out, "%s: its branch is on %s, which pushes it and opens the pull request once it is on; kamar task %s says when it is open\n",

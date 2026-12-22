@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -29,17 +28,14 @@ import (
 	"github.com/17tayyy/kamar/internal/guard"
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
-	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/queue"
-	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repos"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
-	"github.com/17tayyy/kamar/internal/vault"
 	"github.com/17tayyy/kamar/internal/watch"
 	"github.com/17tayyy/kamar/internal/web"
 )
@@ -84,25 +80,25 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			next := newSuccession(up)
 			if err := up.Started(); errors.Is(err, upgrade.ErrRolledBack) {
-				return execSelf(up.Exe)
+				return next.run()
 			} else if err != nil {
 				say("reading how kamar's last update went: " + err.Error())
 			}
 			restart := make(chan struct{})
-			// interrupted says whether serve was told to stop, as systemd does, which is no failure of a new version.
-			interrupted := func() bool { return false }
 			// Once serve has stopped, it runs the program in place now: a new version, or the one before after a
 			// version on trial failed.
 			defer func() {
 				select {
 				case <-restart:
-					err = execSelf(up.Exe)
+					err = next.run()
 					return
 				default:
 				}
-				if err != nil && !interrupted() && errors.Is(up.Failed(err), upgrade.ErrRolledBack) {
-					err = execSelf(up.Exe)
+				// To be told to stop, as systemd does, is no failure of a new version.
+				if err != nil && !next.told() && cmd.Context().Err() == nil && errors.Is(up.Failed(err), upgrade.ErrRolledBack) {
+					err = next.run()
 				}
 			}()
 			k, err := open()
@@ -110,6 +106,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			defer k.Close()
+			k.say = say
 			here := &storeQueue{s: k.store, work: &busy.Work{}}
 			up.Queue = here
 			f, err := af.factory(k.data, nil)
@@ -117,7 +114,7 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 			f.SweepMCP()
-			if cfg, err = config.Open(""); err != nil {
+			if cfg, err = openConfig(up); err != nil {
 				return err
 			}
 			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
@@ -126,54 +123,18 @@ func newServeCmd() *cobra.Command {
 			}
 			// When memory runs out, the kernel kills the agents, gates and conversations before kamar serve.
 			proc.SetOOMScore(func() int { return cfg.Get().OOMScoreAdj() })
-			f.Language = func() string { return cfg.Get().Strange.Language }
-			f.Learn = func() bool { return cfg.Get().Learns() }
-			f.LearnNotes = func() int { return cfg.Get().LearnsNotes() }
-			f.ReviewNotes = func() bool { return cfg.Get().ReviewsNotes() }
-			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
-			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
-			f.Address = func() string { return api.PublicAddress(cfg, k.data) }
-			f.Pages = func(id string) []factory.PageLink {
-				address := strings.TrimRight(f.Address(), "/")
-				ps, err := k.store.Pages("", id)
-				if err != nil || address == "" {
-					return nil
-				}
-				links := make([]factory.PageLink, len(ps))
-				for i, p := range ps {
-					links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
-				}
-				return links
-			}
-			e := k.exec(f)
+			e := k.exec(cfg, f)
 			e.Steer = true
-			e.Live = func() (time.Duration, int) {
-				l := cfg.Get().Live
-				return l.Interval(), l.Limit()
-			}
-			e.IdentityFor = func(source string) (repo.Identity, bool) {
-				c := cfg.Get()
-				p := c.ProjectNamed(c.ProjectOf(source))
-				if p.Author == "" {
-					return repo.Identity{}, false
-				}
-				id, err := identity(p.Author)
-				return id, err == nil
-			}
+			f = e.Factory
 			w := &queue.Worker{
 				Exec:    e,
 				Agents:  agents,
 				Pause:   plan.Limits{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
-				ReadUsage: func(ctx context.Context) (agent.Usage, agent.Result, error) {
-					ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-					defer cancel()
-					return f.Runner.ReadUsage(ctx, filepath.Join(k.data, "usage"))
-				},
 			}
 			if up.JustUpdated() {
-				w.Restarted = "it updated itself to " + up.Version
+				w.Restarted = up.Version
 			}
 			st, err := k.strange(cfg, af.claude)
 			if err != nil {
@@ -190,7 +151,10 @@ func newServeCmd() *cobra.Command {
 				say(fmt.Sprintf("superseded %d proposals whose notes newer ones are about", n))
 			}
 			in := &liveLinear{store: k.store, cfg: cfg, say: say, address: f.Address}
-			w.Intake, w.PollEvery = in, 30*time.Second
+			reach := githubAccess()
+			onGitHub := &liveGitHub{GitHub: intake.GitHub{Access: reach, Store: k.store, Config: cfg, Say: say}}
+			w.Intake, w.PollEvery = intakes{in, onGitHub}, 30*time.Second
+			st.GitHub = reach
 			w.Exec.OnFinish = func(ctx context.Context, id string) {
 				in.Finished(ctx, id)
 				st.Learned(ctx, id)
@@ -202,70 +166,39 @@ func newServeCmd() *cobra.Command {
 			w.Exec.ShelvesFor = st.ShelvesFor
 			w.Exec.DecisionsFor = st.DecisionsFor
 			w.Exec.ShelfNotesFor = st.ShelfNotesFor
-			w.Exec.SetupFor = setupOf(cfg)
-			w.Exec.MCPFor = mcpOf(cfg)
-			w.Exec.FixesFor = func(source string) bool {
-				for _, rp := range cfg.Get().Repos {
-					if rp.Source == source {
-						return rp.LinksFixes()
-					}
-				}
-				return true
-			}
-			w.Exec.PublicFor = func(source string) bool {
-				for _, rp := range cfg.Get().Repos {
-					if rp.Source == source {
-						return rp.Public
-					}
-				}
-				return false
-			}
-			w.Exec.VerifyFor = func(source string) string {
-				for _, rp := range cfg.Get().Repos {
-					if rp.Source == source {
-						return rp.Verify
-					}
-				}
-				return ""
-			}
-			secrets := &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
-			w.Exec.SecretsFor = func(source string) map[string]string {
-				env, err := secrets.Env(source)
-				if err != nil {
-					say("opening the secrets of " + source + ": " + err.Error())
-				}
-				return env
-			}
-			w.Exec.OnStart, w.Exec.OnPlanned, w.Exec.IssueFor = in.Started, in.Planned, in.IssueText
+			w.Exec.OnStart, w.Exec.OnPlanned, w.Exec.IssueFor = in.Started, in.Planned, issueText(in.IssueText, onGitHub.IssueText)
 			var ln net.Listener
 			if listen != "" {
 				if ln, err = listenRetrying(cmd.Context(), listen, 30*time.Second, say); err != nil {
 					return fmt.Errorf("--listen %s: %w", listen, err)
 				}
 			}
-			exec := w.Exec
 			pushKeys, err := push.LoadKeys(filepath.Join(k.data, "push.key"))
 			if err != nil {
 				say(fmt.Sprintf("kamar cannot send notifications: %v", err))
 			}
-			apps := &api.Server{Store: k.store, Strange: st, Data: k.data, Web: web.Handler(release), Sources: sources(cfg, k.data),
-				Config: cfg, Keys: keys(), PushKeys: pushKeys, Version: release,
-				Tools: &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: f.Address, Decide: st.Decide, Pause: w.Pause,
-					Update: up.Status, Started: time.Now(), GitHub: github.Connected,
-					Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) }}}
+			apps := k.apps(cfg, w.Exec, st)
+			apps.Web, apps.PushKeys = web.Handler(release), pushKeys
+			apps.Tools.Update, apps.Tools.Started, apps.Tools.Detect = up.Status, time.Now(), apps.DetectLater
+			apps.Tools.Pause = func() plan.Limits { return w.Pause }
 			apps.OnFinish, apps.OnStart, apps.NotesFor, apps.BrainFor = w.Exec.OnFinish, w.Exec.OnStart, st.NotesFor, st.BrainFor
 			apps.OnPlanned, apps.IssueFor = w.Exec.OnPlanned, w.Exec.IssueFor
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
 			apps.ShelfNotesFor = st.ShelfNotesFor
 			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
-				func(_ context.Context, r account.Report) error { return apps.KeepAccount("", r) }, say)
+				func(_ context.Context, r account.Report) ([]string, error) {
+					if err := apps.KeepAccount("", r); err != nil {
+						return nil, err
+					}
+					return apps.UsageStopped("")
+				}, say)
 			accounts.Extra = func() []string {
 				if f := cfg.Get().ClaudeConfig; f != account.MostRoom {
 					return []string{f}
 				}
 				return nil
 			}
-			apps.Accounts, apps.Vault = accounts, secrets
+			apps.Accounts = accounts
 			account.CountSpent(k.data, say)
 			if err := apps.SettlePaid(); err != nil {
 				say(err.Error())
@@ -273,9 +206,14 @@ func newServeCmd() *cobra.Command {
 			accounts.SettleTasks(apps.TasksFolder())
 			w.Usage, w.Blocked, w.Unsure = apps.TasksUsage, func() string { return apps.PlanUnread("") }, accounts.Unsure
 			agent.OnSignedOut = accounts.Doubt
+			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {
+				ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+				defer cancel()
+				return apps.ReadUsage(ctx, f.Runner, filepath.Join(k.data, "usage"))
+			}
+			w.Blind = apps.UsageBlind
 			// What makes tasks goes by the account of the computer new ones run on.
-			planUsage := func() (agent.Usage, time.Time, error) { return apps.PlanUsage(cfg.Get().Machine) }
-			apps.Tools.Usage = planUsage
+			planUsage := apps.Tools.Usage
 			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
 			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
@@ -285,8 +223,8 @@ func newServeCmd() *cobra.Command {
 				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
-			finished := w.Exec.OnFinish
-			settled := apps.OnceEnded(func() bool { return interrupted() }, func(ctx context.Context, id string) {
+			finished, stopping := w.Exec.OnFinish, func() bool { return false }
+			settled := apps.OnceEnded(func() bool { return stopping() }, func(ctx context.Context, id string) {
 				wt.Settle(ctx, id)
 				finished(ctx, id)
 			})
@@ -296,11 +234,6 @@ func newServeCmd() *cobra.Command {
 			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Usage: planUsage, Say: say,
 				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
-			apps.Tools.Issues = apps.Issues
-			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
-			apps.Tools.Accounts, apps.Tools.Unsettled = apps.ChooseAccounts, apps.Unsettled
-			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
-			apps.Tools.DecideAllAlone = apps.DecideAllAlone
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
 			apps.Update = up.Status
@@ -331,9 +264,10 @@ func newServeCmd() *cobra.Command {
 				show(out, "["+id+"]")(e)
 				apps.Agent(id, e)
 			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := context.WithCancel(cmd.Context())
 			defer stop()
-			interrupted = func() bool { return ctx.Err() != nil }
+			stopping = func() bool { return ctx.Err() != nil }
+			next.stopWhenTold(stop)
 			go mem.keep(ctx, func() string { return cfg.Get().Memory })
 			say(fmt.Sprintf("serving the queue with up to %d agents at once, committing as %s <%s>; Ctrl-C stops it",
 				max(agents, 1), f.Identity.Name, f.Identity.Email))
@@ -349,6 +283,9 @@ func newServeCmd() *cobra.Command {
 				} else {
 					say(fmt.Sprintf("taking open issues labeled %q from Linear teams %v", cfg.Get().Linear.Label, teams))
 				}
+			}
+			if _, names := onGitHub.Repos(ctx); len(names) > 0 && github.Connected() {
+				say(fmt.Sprintf("taking open issues labeled %q from GitHub: %v", cfg.Get().GitHub.Label, names))
 			}
 			watched := make(chan struct{})
 			if watchTime > 0 {
@@ -379,12 +316,17 @@ func newServeCmd() *cobra.Command {
 			var once sync.Once
 			up.Restart = func() {
 				once.Do(func() {
+					up.SetAside()
 					close(restart)
 					stop()
 					go func() {
 						time.Sleep(time.Minute)
 						say("kamar serve did not stop within a minute: running " + up.Exe + " anyway")
-						say(execSelf(up.Exe).Error())
+						if err := next.run(); err != nil {
+							say(err.Error())
+							return
+						}
+						os.Exit(0)
 					}()
 				})
 			}
@@ -443,6 +385,7 @@ func newServeCmd() *cobra.Command {
 					problem = fmt.Sprint(err)
 					return apps.TasksFolder()
 				})
+				go apps.KeepTokens(ctx, say)
 				accounts.Run(ctx)
 			}()
 			guarded := make(chan struct{})
@@ -477,8 +420,8 @@ func newServeCmd() *cobra.Command {
 	}
 	af.bind(cmd)
 	cmd.Flags().IntVar(&agents, "agents", 2, "the most agents at once")
-	cmd.Flags().Float64Var(&pause5h, "pause-5h", 90, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
-	cmd.Flags().Float64Var(&pauseWeek, "pause-week", 90, "stop taking tasks at this percent of the plan's week (0: never)")
+	cmd.Flags().Float64Var(&pause5h, "pause-5h", plan.DefaultPause, "stop taking tasks at this percent of the plan's five-hour window (0: never)")
+	cmd.Flags().Float64Var(&pauseWeek, "pause-week", plan.DefaultPause, "stop taking tasks at this percent of the plan's week (0: never)")
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:7473", "where kamar's apps reach it: the API and the interface (empty: nowhere)")
 	cmd.Flags().StringVar(&accessTeam, "access-team", "", "the Cloudflare Access team in front of kamar, such as acme.cloudflareaccess.com")
 	cmd.Flags().StringVar(&accessAUD, "access-aud", "", "the audience tag of kamar's application in Cloudflare Access")
@@ -557,32 +500,10 @@ func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *co
 				say("keeping worktrees ready: " + err.Error())
 				continue
 			}
-			f.KeepReady(ctx, repos, say)
+			f.KeepReady(ctx, repos, func(ctx context.Context, r factory.SetupReport) error {
+				return apps.KeepSetup(ctx, store.ServerMachine, r)
+			}, say)
 		}
-	}
-}
-
-// setupOf is the setup command of a repository as kamar's settings say now, which readies its new worktrees.
-func setupOf(cfg *config.Live) func(source string) string {
-	return func(source string) string {
-		for _, rp := range cfg.Get().Repos {
-			if rp.Source == source {
-				return rp.Setup
-			}
-		}
-		return ""
-	}
-}
-
-// mcpOf is the MCP servers of a repository as kamar's settings say now, which the agents of its tasks may use.
-func mcpOf(cfg *config.Live) func(source string) []config.MCPServer {
-	return func(source string) []config.MCPServer {
-		for _, rp := range cfg.Get().Repos {
-			if rp.Source == source {
-				return rp.MCP
-			}
-		}
-		return nil
 	}
 }
 
@@ -602,13 +523,16 @@ func newUpdater(say func(string), settings func() config.Update) (*upgrade.Updat
 	return &upgrade.Updater{Data: data, Exe: exe, Version: release, Settings: settings, Client: updateClient, Say: say}, nil
 }
 
-// updateClient reaches GitHub with the token for the repository the builds come from; an address that stands for
-// GitHub's API, as in a test, gets no token.
+// updateClient reaches GitHub with the token for the repository the new versions come from, or with none for releases,
+// which anyone reads in a public repository; an address that stands for GitHub's API, as in a test, gets no token.
 func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Client, error) {
 	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != "https://api.github.com" {
 		return github.Client{API: api}, nil
 	}
 	token, err := github.TokenFor(r.Owner)
+	if err != nil && s.Channel == config.UpdateReleases {
+		return github.Client{}, nil
+	}
 	if err != nil {
 		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Contents set to read (and Actions, for builds kept as artifacts), to download its builds: %w", r, err)
 	}

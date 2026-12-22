@@ -27,10 +27,10 @@ Preconditions:
 
 - **Queue it.** `$V mcp add-limited add_task '{"repo":"demo","task":"Write double.txt [plan-limit]\n\nThe plan runs out halfway.","start":true}'`
   returns its id, `T` (add `"machine":"verify-worker"` and `--worker` to run it on the worker).
-- **It waits.** `$V browse plan-wait goto=/tasks "expect=main::Waiting for the plan until::20" shot=card goto=/tasks/$T "expect=.tk-head::Waiting for the plan until" shot=page`;
+- **It waits.** `$V browse plan-wait goto=/tasks "expect=main::Waiting for the plan until::20" sleep=400 shot=card goto=/tasks/$T "expect=main::Waiting for the plan until" sleep=400 shot=page`;
   `$V mcp plan-waiting get_task "{\"id\":\"$T\"}"` says `"state":"running"` and `plan_until`, and
   `$V api GET /api/status` (or `kamar status`) has the plan at 100 % of the five-hour window: nothing else starts.
-- **It goes on.** After the wait, `$V browse plan-done goto=/tasks/$T "expect=.tk-band::Open its draft pull request::120" shot=done`;
+- **It goes on.** After the wait, `$V browse plan-done goto=/tasks/$T 'expect=section[aria-label="Next"]::Open its draft pull request::120' sleep=400 shot=done`;
   `$V cli plan-task -- kamar task $T` shows one round, approved. In `$RUN/agent/`, the run after the stopped one has
   `--resume` and `double-<worktree>` in its `args-<n>`, and `prompt-<n>.told` says the plan's usage limit stopped it.
 

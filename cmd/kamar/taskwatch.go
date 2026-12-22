@@ -122,8 +122,12 @@ func (w *taskWatch) connect(ctx context.Context, local bool) (changes <-chan str
 	if err != nil {
 		return nil, nil, err
 	}
-	s := &mcp.Server{Store: k.store, Config: cfg, Version: release}
-	w.call = localCall(s, w.session)
+	apps, err := k.local(cfg)
+	if err != nil {
+		k.Close()
+		return nil, nil, err
+	}
+	w.call = localCall(apps.Tools, w.session)
 	return storeChanges(ctx, k.store, 2*time.Second), func() { k.Close() }, nil
 }
 

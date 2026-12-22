@@ -97,7 +97,7 @@ func (s *Server) planOf(u agent.Usage, read, now time.Time) *accountPlan {
 // limits is the share of each window of the plan at which kamar starts no new task.
 func (s *Server) limits() plan.Limits {
 	if s.Tools != nil {
-		return s.Tools.Pause
+		return s.Tools.Limits()
 	}
 	return plan.Limits{}
 }

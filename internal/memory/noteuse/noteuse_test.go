@@ -83,6 +83,24 @@ func finished(t *testing.T, st *store.Store, report any) store.Task {
 	return task
 }
 
+func TestTheReportsThatLeftTheirMarksAreNotReadAgain(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	finished(t, st, map[string]any{"Received": map[string]any{"block": []string{"a.md"}}})
+	if of, err := Load(st, config.NoteUse{}, time.Now()); err != nil || of["a.md"] == nil {
+		t.Fatalf("the utilities are %v, %v", of, err)
+	}
+	if _, err := st.DB().Exec(`ALTER TABLE tasks RENAME COLUMN report TO gone`); err != nil {
+		t.Fatal(err)
+	}
+	if of, err := Load(st, config.NoteUse{}, time.Now()); err != nil || of["a.md"] == nil {
+		t.Errorf("without the reports, the utilities are %v, %v", of, err)
+	}
+}
+
 func TestAFindingThatNamesNoNoteRepeatsTheOneItScoresFor(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {

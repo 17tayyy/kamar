@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -15,7 +14,6 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
-	"github.com/17tayyy/kamar/internal/vault"
 )
 
 func newRunCmd() *cobra.Command {
@@ -31,6 +29,8 @@ func newRunCmd() *cobra.Command {
 			"is a shell command run in the worktree after the agent, as NAME=COMMAND or COMMAND.\n\n" +
 			"The task is kept with the others (kamar tasks), and the worktree, the branch and every\n" +
 			"event of the run stay under kamar's data folder (KAMAR_DATA, or ~/.local/share/kamar).\n" +
+			"On a repository kamar.yaml has, it runs as kamar serve would: with its setup, MCP servers,\n" +
+			"secrets and way to try a change, and in the language kamar writes in for you.\n" +
 			"The exit status is 0 only when the agent finished, left commits and every gate passed.\n\n" +
 			"With --pr, a done task's branch is pushed to the repository's GitHub origin and gets a\n" +
 			"draft pull request, with the token in ~/.config/kamar/github-token: a fine-grained token\n" +
@@ -42,6 +42,8 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Only the gates it is given judge it, none when it is given none.
+			t.OwnGates = true
 			k, err := open()
 			if err != nil {
 				return err
@@ -56,12 +58,13 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
-			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
 			if err := k.runPaid(cfg, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
-			e := k.exec(f)
+			k.say = func(line string) { fmt.Fprintln(out, "kamar: "+line) }
+			e := k.exec(cfg, f)
+			// Nobody here keeps what the agent learns, and the commits are by --author or the git identity, as it says.
+			e.Factory.Learn, e.IdentityFor = nil, nil
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			if t.WantsPR {
@@ -98,7 +101,7 @@ func newRunCmd() *cobra.Command {
 // runPaid has the agents this command starts go with the account paid by use claude_config names, if it names one, and
 // what they cost be counted with that of kamar serve's.
 func (k *kamar) runPaid(cfg *config.Live, warn io.Writer) error {
-	accounts := &api.Server{Store: k.store, Config: cfg, Vault: &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}}
+	accounts := &api.Server{Store: k.store, Config: cfg, Vault: k.vault()}
 	if err := accounts.RunPaid(); err != nil {
 		return err
 	}
@@ -115,7 +118,9 @@ func newAddCmd() *cobra.Command {
 		Use:   "add --repo <path-or-url> --task <text>",
 		Short: "Queue a task for kamar serve",
 		Long: "Queue a task for kamar serve, which runs it as soon as an agent is free. The flags are\n" +
-			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.\n\n" +
+			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.\n" +
+			"With --gate, the task keeps those gates; without it, each of its rounds passes the gates its\n" +
+			"repository has in kamar.yaml as the round starts.\n\n" +
 			"--backlog leaves it in the backlog instead, for the user to start. --start auto, or --after with the\n" +
 			"tasks it goes after, leave it there too: an automatic task starts on its own once the factory works\n" +
 			"alone, which autostart.on of kamar.yaml turns on, the tasks it goes after are in and there is room.",

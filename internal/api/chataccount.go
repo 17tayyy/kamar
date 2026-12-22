@@ -62,7 +62,7 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
 			return err
 		}
-		err := s.tellPlanUnread(machine)
+		err := errors.Join(s.planReadings(machine, r), s.tellPlanUnread(machine))
 		s.RequeueUnread(machine)
 		s.undoubt(machine)
 		if err != nil {
@@ -362,7 +362,12 @@ func (s *Server) workAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{})
+	stopped, err := s.UsageStopped(machine)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"usage_stopped": stopped})
 }
 
 func sameFolder(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

@@ -19,6 +19,8 @@ type Live struct {
 	c     Config
 	stamp stamp
 	err   error
+	// follows is what Follow was given.
+	follows func(Update) string
 }
 
 type stamp struct {
@@ -64,12 +66,22 @@ func (l *Live) Path() string { return l.path }
 // Err says what is wrong.
 func (l *Live) Get() Config {
 	if l == nil {
-		return Config{Linear: Linear{Label: "kamar"}}
+		return Config{Linear: Linear{Label: DefaultLabel}, GitHub: Linear{Label: DefaultLabel}}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.refresh()
-	return l.c.clone()
+	c := l.c.clone()
+	c.follows = l.follows
+	return c
+}
+
+// Follow tells the config what kamar updates itself from when kamar.yaml leaves update.channel out, which depends on
+// the kamar that runs: channel says it for the update settings it is given.
+func (l *Live) Follow(channel func(Update) string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.follows = channel
 }
 
 // Err is what kept the file from being read the last time it changed, if anything did.

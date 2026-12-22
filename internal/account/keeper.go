@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,8 +61,11 @@ type Keeper struct {
 	turn  int
 	wake  chan struct{}
 	heard chan struct{}
-	// silent are the folders whose plan Claude Code said nothing kamar can read of, the last time; only Run uses it.
-	silent map[string]bool
+	// silent are the folders whose plan Claude Code said nothing kamar can read of, the last time, with the version of
+	// Claude Code that said it; only Run uses it.
+	silent map[string]string
+	// stopped are the folders, as the user writes them, whose plan is not asked for: kamar's server has an alert up of it.
+	stopped []string
 	// readings are the plan's usage last read of each account, by its folder and whose it is; only Run uses them.
 	readings map[string]reading
 	// doubts counts what put a reading in doubt, the first one being that there was none yet; settled, how many of them
@@ -100,6 +104,7 @@ func (k *Keeper) doubting() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	for dir := range k.doubted {
+		delete(k.silent, dir)
 		maps.DeleteFunc(k.readings, func(key string, _ reading) bool { return strings.HasPrefix(key, dir+"\n") })
 	}
 	k.doubted = nil
@@ -431,11 +436,16 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 			key := d + "\n" + id.Email
 			if was, ok := k.readings[key]; ok && was.usage != nil && time.Since(was.at) < every {
 				a.Usage = was.usage
-			} else if a.Usage, a.Unread = k.usage(ctx, d, id); a.Usage != nil {
-				if k.readings == nil {
-					k.readings = map[string]reading{}
+			} else if !k.rests(ctx, d) {
+				var said *string
+				if a.Usage, said, a.Unread = k.usage(ctx, d, id); a.Usage != nil {
+					if k.readings == nil {
+						k.readings = map[string]reading{}
+					}
+					k.readings[key] = reading{a.Usage, time.Now()}
+				} else if said != nil && id.Plan != "" {
+					r.Unread = append(r.Unread, Unread{Folder: a.Folder, Said: *said})
 				}
-				k.readings[key] = reading{a.Usage, time.Now()}
 			}
 		}
 		if d == tasks {
@@ -447,7 +457,8 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 				st.Problem = err.Error()
 			}
 		}
-		if id.SignedIn || named[d] {
+		// One Claude Code did not say whose it is may have an account all the same, and goes with its Problem.
+		if id.SignedIn || named[d] || err != nil {
 			r.Accounts.Known = append(r.Accounts.Known, a)
 		}
 		if ctx.Err() != nil {
@@ -461,42 +472,79 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 const PlanUnread = "claude -p no longer reads the Claude subscription here, as in its bare mode, which takes only an API key: " +
 	"run claude and sign in again with /login in case the session is over, go back to a Claude Code that reads it with claude install <version>, update kamar, or choose an account with an API key, Bedrock or Vertex in Settings › Computers"
 
-// usage is the plan's usage of the subscription in dir, whose it is being id, nil when it cannot be read; and whether
-// claude -p no longer reads a subscription that is signed in.
-func (k *Keeper) usage(ctx context.Context, dir string, id Identity) (*agent.Usage, bool) {
+// StopReading has the plan's usage of the accounts in folders, those kamar's server has an alert up of, not be asked for
+// any more: until the server names one no longer, as once the user tries it again, Claude Code here is another version
+// or kamar starts again.
+func (k *Keeper) StopReading(folders []string) {
+	k.mu.Lock()
+	again := slices.ContainsFunc(k.stopped, func(f string) bool { return !slices.Contains(folders, f) })
+	k.stopped = slices.Clone(folders)
+	k.mu.Unlock()
+	if again {
+		k.Wake()
+	}
+}
+
+// rests says whether the plan's usage of the account in dir is not to be asked for now.
+func (k *Keeper) rests(ctx context.Context, dir string) bool {
+	k.mu.Lock()
+	stopped := slices.Contains(k.stopped, Fold(dir))
+	k.mu.Unlock()
+	said, asked := k.silent[dir]
+	return stopped && asked && k.version(ctx) == said
+}
+
+// version is the version of Claude Code here, empty when it does not say.
+func (k *Keeper) version(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, k.bin(), "--version").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// usage is the plan's usage of the subscription in dir, whose it is being id, or what Claude Code said of it when kamar
+// cannot read it; and whether claude -p no longer reads a subscription that is signed in.
+func (k *Keeper) usage(ctx context.Context, dir string, id Identity) (*agent.Usage, *string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	u, _, err := agent.Runner{Binary: k.bin(), ConfigDir: dir}.AskUsage(ctx, filepath.Join(k.Data, "usage"))
+	u, res, err := agent.Runner{Binary: k.bin(), ConfigDir: dir}.AskUsage(ctx, filepath.Join(k.Data, "usage"))
 	switch {
 	case err == nil:
 		delete(k.silent, dir)
-		return &u, false
+		return &u, nil, false
 	case ctx.Err() != nil:
 	case id.Plan != "" && agent.Unread(err):
-		if !k.silent[dir] {
-			k.hush(dir)
+		if _, said := k.silent[dir]; !said {
 			k.say("the account in " + Fold(dir) + ": " + PlanUnread)
 		}
-		return nil, true
+		k.hush(ctx, dir)
+		return nil, nil, true
 	case !errors.Is(err, agent.ErrNoUsage):
 		k.say("reading the plan's usage: " + err.Error())
-	case !k.silent[dir]:
-		k.hush(dir)
-		whose := "the tasks"
-		if dir != "" {
-			whose = "the conversations, in " + dir
+	default:
+		// It is said once, not at every reading, until one goes well again.
+		if _, said := k.silent[dir]; !said {
+			whose := "the tasks"
+			if dir != "" {
+				whose = "the conversations, in " + dir
+			}
+			k.say("Claude Code's /usage says nothing kamar can read of the plan of " + whose + ": kamar shows no new data of it")
 		}
-		k.say("Claude Code's /usage says nothing kamar can read of the plan of " + whose + ": kamar shows no new data of it")
+		k.hush(ctx, dir)
+		return nil, &res.Text, false
 	}
-	return nil, false
+	return nil, nil, false
 }
 
-// hush has what is wrong with reading the plan in dir be said once, not at every reading, until one goes well again.
-func (k *Keeper) hush(dir string) {
+// hush notes that the plan in dir was not read, with the version of Claude Code that did not give it.
+func (k *Keeper) hush(ctx context.Context, dir string) {
 	if k.silent == nil {
-		k.silent = map[string]bool{}
+		k.silent = map[string]string{}
 	}
-	k.silent[dir] = true
+	k.silent[dir] = k.version(ctx)
 }
 
 // Do does what the user asks about signing in, telling kamar's server how it goes.

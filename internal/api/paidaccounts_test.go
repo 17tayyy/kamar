@@ -56,7 +56,7 @@ func TestTheTasksGoToASubscriptionBeforeAnAPIKey(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	k.withPaid()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	desk := k.worker("workstation", 1)
 	desk.pollPaid("")
 	key := account.Known{Folder: "~/.claude-api", Identity: account.Identity{SignedIn: true}, Kind: account.APIKey}
@@ -324,7 +324,7 @@ func TestTheServersAgentsGoWithAnAccountPaidByUse(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	k.withPaid()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	home := os.Getenv("HOME")
 	own := filepath.Join(home, ".claude-own")
 	if err := os.Mkdir(own, 0o755); err != nil {

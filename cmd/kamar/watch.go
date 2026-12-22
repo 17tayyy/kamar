@@ -13,10 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -65,7 +65,7 @@ func newSyncCmd() *cobra.Command {
 
 // watcher follows the repositories of kamar.yaml with kamar's GitHub token.
 func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error) {
-	c, err := config.Open("")
+	c, err := openConfig(&upgrade.Updater{Data: k.data, Version: release})
 	if err != nil {
 		return nil, err
 	}
@@ -76,10 +76,7 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 	if err != nil {
 		return nil, err
 	}
-	f.Language = func() string { return c.Get().Strange.Language }
-	f.Agents = func() config.Agents { return c.Get().AgentRuns() }
-	f.Rounds = func() int { return c.Get().ReviewRounds() }
-	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
+	return &watch.Watcher{Store: k.store, Factory: k.exec(c, f).Factory, Config: c, GitHub: githubAccess(), Say: say}, nil
 }
 
 // watchEvery follows the pull requests every so often until ctx ends, and at once when woken, as when the user asks for

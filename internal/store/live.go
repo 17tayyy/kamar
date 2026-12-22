@@ -25,7 +25,7 @@ func (s *Store) LiveChanges(id string, changes json.RawMessage) error {
 // computer's clock; nothing when it said nothing since it last ended.
 func (s *Store) LiveChangesOf(id string) (json.RawMessage, time.Time, error) {
 	var data, at string
-	err := s.db.QueryRow(`SELECT data, at FROM live_changes WHERE task = ?`, id).Scan(&data, &at)
+	err := s.read.QueryRow(`SELECT data, at FROM live_changes WHERE task = ?`, id).Scan(&data, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, time.Time{}, nil
 	}

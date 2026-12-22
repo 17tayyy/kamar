@@ -13,6 +13,7 @@ let problem: string | undefined;
 let places: Place[];
 let devices: Device[];
 let accounts: Accounts | undefined;
+let notice: number;
 let root: Root;
 let pages: typeof import("./SettingsPage") & typeof import("./PairPage") & typeof import("~/components/Toast");
 
@@ -43,6 +44,8 @@ const settings = () => ({
   oom_score_adj: 300,
   automerge: { protected: ["**/migrations/**"], lines: 400 },
   deps: [],
+  keys: { github: { state: "saved" } },
+  github_token_notice: notice,
 });
 
 function answer(path: string, body?: any): unknown {
@@ -52,10 +55,17 @@ function answer(path: string, body?: any): unknown {
     repos = repos.map((r) => (r.source === body.source ? { ...r, ...body } : r));
     return settings();
   }
-  if (page === "/settings") return settings();
+  if (page === "/settings") {
+    notice = body?.github_token_notice ?? notice;
+    return settings();
+  }
   if (page === "/settings/options") {
     const words = { label: "Memory of the server's tasks", desc: "The most they take together" };
-    return [{ key: "memory", page: "computers", en: words, es: words, default: "" }];
+    const days = { label: "Notice before a token expires", desc: "How many days before", unit: "days" };
+    return [
+      { key: "memory", page: "computers", en: words, es: words, default: "" },
+      { key: "github_token_notice", page: "github", en: days, es: days, default: 7 },
+    ];
   }
   if (page === "/secrets" && body) {
     secrets = secrets.filter((s) => s.name !== body.name);
@@ -119,6 +129,7 @@ beforeEach(async () => {
   ];
   const at = "2030-03-04T09:00:00Z";
   accounts = undefined;
+  notice = 7;
   devices = [
     { id: "d1", name: "Chrome · Linux", paired: at, seen: at, this: true, notified: false },
     { id: "d2", name: "iPhone", paired: at, seen: at, this: false, notified: true },
@@ -224,6 +235,27 @@ test("each page of the settings opens from the menu, and each setting from the s
   expect([to("Scheduled"), to("Guards")]).toEqual(["/schedules", "/guards"]);
   await write(field("Search settings"), "memory");
   expect(to("Memory of the server's tasks")).toBe("/settings/computers#opt-memory");
+});
+
+test("how long before a GitHub token expires kamar says so is a number of days beside its tokens", async () => {
+  await show(<pages.SettingsPage page="github" />);
+  const box = () => field("Notice before a token expires");
+  const leave = async (days: string) => {
+    await write(box(), days);
+    await act(async () => box().blur());
+    await wait(500);
+  };
+  expect([box().value, box().type, box().min, box().max]).toEqual(["7", "number", "1", "90"]);
+  expect(document.querySelector("#opt-github_token_notice")!.textContent).toContain("days");
+  await leave("14");
+  expect(sent).toEqual([["/settings", { github_token_notice: 14 }]]);
+  expect(box().value).toBe("14");
+  await leave("400");
+  expect(sent[1]).toEqual(["/settings", { github_token_notice: 90 }]);
+  refuses = (path) => path === "/settings";
+  await leave("3");
+  expect(box().value).toBe("90");
+  expect(says()).toContain("bad gateway");
 });
 
 test("the Claude account of the chats has its place among the computers, with a link to the web of today", async () => {
@@ -462,6 +494,22 @@ test("the tabs of a repository keep what its agents, its checks and its releases
   expect((await keep("agents", "Worktree setup", "cp .env.example .env")).setup).toBe("cp .env.example .env");
   expect((await keep("quality", "Command", "go test ./internal/...")).gates).toEqual(["test=go test ./internal/..."]);
   expect((await keep("deploy", "Sections", "Steps to deploy")).release.sections).toEqual(["Steps to deploy"]);
+});
+
+test("a repository says where its issues come from, and hides its team of Linear when they come from GitHub", async () => {
+  await show(<pages.SettingsPage page="repos" repo="api" />);
+  const from = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Where its issues come from"] [role="radio"]')].find((b) => b.textContent === label)!;
+  const picked = (label: string) => from(label).getAttribute("aria-checked");
+  expect(picked("Automatic")).toBe("true");
+  expect(document.querySelector('[aria-label="Team (ENG)"]')).not.toBeNull();
+  await act(async () => from("GitHub").click());
+  expect(picked("GitHub")).toBe("true");
+  expect(document.querySelector('[aria-label="Team (ENG)"]')).toBeNull();
+  await wait(500);
+  await act(async () => from("Automatic").click());
+  await wait(500);
+  expect(sent.map(([, b]) => b.issues)).toEqual(["github", ""]);
 });
 
 test("a device is called as the desktop app says", async () => {

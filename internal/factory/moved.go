@@ -361,7 +361,7 @@ func (f Factory) workedIn(dir, id string) bool {
 	if dir == "" || err != nil {
 		return false
 	}
-	logs, _ := filepath.Glob(filepath.Join(f.Data, "runs", id, "implement-*.jsonl"))
+	logs, _ := filepath.Glob(filepath.Join(f.Data, "runs", id, RunImplement+"-*.jsonl"))
 	return slices.ContainsFunc(logs, func(log string) bool {
 		wrote, err := os.Stat(log)
 		return err == nil && wrote.ModTime().After(made.ModTime())

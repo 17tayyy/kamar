@@ -20,10 +20,12 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -212,7 +214,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				go func(repos []factory.ReadyRepo) {
 					defer wg.Done()
 					defer preparing.Store(false)
-					w.Exec.Factory.KeepReady(readyCtx, repos, w.say)
+					w.Exec.Factory.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
 				}(c.Ready)
 			}
 		}
@@ -294,6 +296,12 @@ func (w *Worker) Run(ctx context.Context) error {
 			t := ct.Task
 			tctx, cancel := context.WithCancelCause(tasks)
 			mu.Lock()
+			if _, ok := running[t.ID]; ok {
+				// The server handed it again, as when it did not know its answer got here: one agent works on it.
+				mu.Unlock()
+				cancel(nil)
+				continue
+			}
 			running[t.ID] = cancel
 			mu.Unlock()
 			wg.Add(1)
@@ -394,9 +402,9 @@ type WorkerStopped struct {
 
 func (e WorkerStopped) Error() string {
 	if e.ByHand {
-		return store.WorkerStoppedByHand + e.Machine + ", and its tasks with it"
+		return reason.WorkerStoppedByHand.Text("name", e.Machine)
 	}
-	return store.WorkerStopped + e.Machine
+	return reason.WorkerStopped.Text("name", e.Machine)
 }
 func (e WorkerStopped) Unwrap() []error { return []error{queue.ErrStopped, factory.ErrCut} }
 
@@ -483,7 +491,7 @@ func (w *Worker) outdated(c Claimed) bool {
 }
 
 func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
-	t, author := ct.Task, ct.Author
+	t := ct.Task
 	w.say(t.ID + " started: " + firstLine(t.Text))
 	if len(ct.Paid) > 0 {
 		if err := account.UsePaid(ct.Paid); err != nil {
@@ -494,47 +502,18 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		w.SettleTasks(ct.Account.Folder)
 	}
 	exec := w.exec(ctx, ct)
-	exec.Factory.Learn = func() bool { return ct.Learn }
-	exec.Factory.LearnNotes = func() int { return ct.LearnNotes }
-	exec.Factory.ReviewNotes = func() bool { return ct.ReviewNotes }
-	if ct.Agents != nil {
-		agents := *ct.Agents
-		exec.Factory.Agents = func() config.Agents { return agents }
-	}
-	if ct.Rounds > 0 {
-		exec.Factory.Rounds = func() int { return ct.Rounds }
-	}
-	if ct.Brain != nil {
-		exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
-	}
-	if ct.Preferences != nil {
-		exec.PreferencesFor = func(context.Context, store.Task) map[string]string { return ct.Preferences }
-	}
-	if ct.Shelves != nil {
-		exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }
-	}
-	if ct.Decisions != nil {
-		exec.DecisionsFor = func(context.Context, store.Task) map[string]string { return ct.Decisions }
-	}
-	if ct.ShelfNotes != nil {
-		exec.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy { return ct.ShelfNotes }
-	}
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
-	if ct.Notes != "" || ct.NotesRepo != "" {
-		exec.NotesFor = func(context.Context, store.Task) memory.Work {
-			return memory.Work{Text: ct.Notes, Paths: ct.NotePaths, Repo: ct.NotesRepo}
+	last := t.Gates
+	exec.GatesFor = func(string) ([]gates.Gate, bool) {
+		gs, err := Recorder{Client: w.Client, wait: w.recordWait}.TaskGates(ctx, t.ID)
+		switch {
+		case err == nil:
+			last = gs
+		case ctx.Err() == nil:
+			w.say(t.ID + ": this round passes the gates kamar's server last gave, as it did not say those of now: " + err.Error())
 		}
-	}
-	exec.SetupFor = func(string) string { return ct.Setup }
-	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
-	exec.VerifyFor = func(string) string { return ct.Verify }
-	exec.MCPFor = func(string) []config.MCPServer { return ct.MCP }
-	exec.Live = func() (time.Duration, int) { return ct.LiveEvery, ct.LiveLimit }
-	if author != "" && w.Identity != nil {
-		if id, ok := w.Identity(author); ok {
-			exec.IdentityFor = func(string) (repo.Identity, bool) { return id, true }
-		}
+		return last, true
 	}
 	done := make(chan struct{})
 	synced := make(chan struct{})
@@ -600,7 +579,7 @@ func (w *Worker) publish(ctx context.Context, ct ClaimedTask) {
 	pr, err := w.exec(ctx, ct).Publish(ctx, t)
 	failure := ""
 	if err != nil {
-		failure = "publishing: " + err.Error()
+		failure = reason.Publishing.With(err.Error())
 		w.say(t.ID + ": " + failure)
 	} else {
 		w.say(t.ID + ": opened " + pr.URL)
@@ -610,15 +589,22 @@ func (w *Worker) publish(ctx context.Context, ct ClaimedTask) {
 	}
 }
 
-// exec is how this computer runs, and publishes, a task the server handed it: recorded on the server, in the user's
-// language, with the GitHub token the server lends for it.
+// exec is how this computer runs, and publishes, a task the server handed it, with all the server handed with it:
+// recorded on the server, as its kamar.yaml says, with the GitHub token the server lends for it.
 func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
-	t, token, language := ct.Task, ct.GitHub, ct.Language
+	t, token := ct.Task, ct.GitHub
 	exec := w.Exec
 	exec.Record = Recorder{Client: w.Client, Away: w.away.Load, wait: w.recordWait}
-	if language != "" {
-		exec.Factory.Language = func() string { return language }
+	exec.Configure(func(string) config.TaskSettings { return ct.TaskSettings }, w.Identity)
+	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
+	exec.NotesFor = func(context.Context, store.Task) memory.Work {
+		return memory.Work{Text: ct.Notes, Paths: ct.NotePaths, Repo: ct.NotesRepo}
 	}
+	exec.BrainFor = func(context.Context, store.Task) map[string]string { return ct.Brain }
+	exec.PreferencesFor = func(context.Context, store.Task) map[string]string { return ct.Preferences }
+	exec.ShelvesFor = func(context.Context, store.Task) []string { return ct.Shelves }
+	exec.DecisionsFor = func(context.Context, store.Task) map[string]string { return ct.Decisions }
+	exec.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy { return ct.ShelfNotes }
 	exec.Factory.Address = func() string { return w.address(ct) }
 	// The pages its agent published are on the server, which its pull request links to.
 	exec.Factory.Pages = func(id string) []factory.PageLink {
@@ -635,8 +621,7 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 		}
 		return links
 	}
-	exec.FixesFor = func(string) bool { return !ct.NoFixes }
-	exec.PublicFor = func(string) bool { return ct.Public }
+	exec.GitHubIssuesFor = func(string) bool { return ct.GitHubIssues }
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.
 		fresh := func(ctx context.Context) string {

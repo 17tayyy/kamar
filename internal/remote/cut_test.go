@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -265,7 +266,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Worked.","
 
 	again, _ := st.Add(store.Task{Source: src, Text: "Make more.txt", Machine: "desk"})
 	anew(again.ID)
-	if got := stopped(again.ID); got.State != store.NeedsHuman || got.Error != store.WorkerStopped+"desk" ||
+	if got := stopped(again.ID); got.State != store.NeedsHuman || got.Error != reason.WorkerStopped.Text("name", "desk") ||
 		!strings.Contains(string(got.Report), `"do":"look"`) || strings.Contains(string(got.Report), `"do":"go_on"`) {
 		t.Errorf("stopped again before its agent started, it is %s, %q: %s", got.State, got.Error, got.Report)
 	}
@@ -354,9 +355,9 @@ func TestALateRunEndsItsTaskOnlyAsKamarLeftIt(t *testing.T) {
 		{"nobody did anything, and the run went on to the end", func(t *testing.T, st *store.Store, id string) { lapse(t, st) },
 			store.Done, "", store.Done, ""},
 		{"a person stopped kamar worker by hand", func(t *testing.T, st *store.Store, id string) { lapse(t, st) },
-			store.Cancelled, store.WorkerStoppedByHand + "desk, and its tasks with it", store.Cancelled, store.StopByCLI},
+			store.Cancelled, reason.WorkerStoppedByHand.Text("name", "desk"), store.Cancelled, store.StopByCLI},
 		{"its computer stopped kamar worker", func(t *testing.T, st *store.Store, id string) { lapse(t, st) },
-			store.Cancelled, store.WorkerStopped + "desk", store.NeedsHuman, store.StopByKamar},
+			store.Cancelled, reason.WorkerStopped.Text("name", "desk"), store.NeedsHuman, store.StopByKamar},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, st, url, token := server(t)
@@ -408,9 +409,9 @@ func TestALateRunOfATaskThatWasToStartAnewIsHeard(t *testing.T) {
 	}{
 		{name: "it ended done", state: store.Done, want: store.Done, rounds: 1},
 		{name: "it asks the user", state: store.Waiting, want: store.Waiting, rounds: 1},
-		{name: "its computer stopped kamar worker", state: store.Cancelled, failure: store.WorkerStopped + "desk",
+		{name: "its computer stopped kamar worker", state: store.Cancelled, failure: reason.WorkerStopped.Text("name", "desk"),
 			want: store.Queued, reply: store.ComputerBack, rounds: 1},
-		{name: "a person stopped kamar worker by hand", state: store.Cancelled, failure: store.WorkerStoppedByHand + "desk, and its tasks with it",
+		{name: "a person stopped kamar worker by hand", state: store.Cancelled, failure: reason.WorkerStoppedByHand.Text("name", "desk"),
 			want: store.Cancelled, by: store.StopByCLI, rounds: 1},
 		{name: "kamar told it to stop", state: store.Cancelled, failure: queue.ErrStopped.Error(), want: store.Queued},
 		{name: "a person cancelled it", meanwhile: func(st *store.Store, id string) error {
@@ -688,6 +689,9 @@ func startAnew(t *testing.T, st *store.Store, client Client, id string) {
 	t.Helper()
 	if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
 		t.Fatalf("claiming the task: %v %+v", err, got)
+	}
+	if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1, Running: []string{id}}); err != nil || len(got.Stop) != 0 {
+		t.Fatalf("saying the desk runs the task: %v %+v", err, got)
 	}
 	lapse(t, st)
 	if got, _ := st.Get(id); got.State != store.Queued {
