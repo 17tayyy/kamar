@@ -295,6 +295,7 @@ test("an API key, Bedrock or Vertex is added as one more account, counted in dol
   expect(row("~/.claude-api").textContent).toContain("$12.50 this month · $40.00 in all");
   expect(row("~/.claude-api").querySelector('[role="meter"]')).toBeNull();
   expect(row("~/.claude").textContent).toContain("no longer reads this subscription");
+  expect(row("~/.claude").textContent).toContain("/login");
 
   await click("Add an API key, Bedrock or Vertex");
   const add = () => [...box.querySelectorAll("button")].find((b) => b.textContent === "Add")!;

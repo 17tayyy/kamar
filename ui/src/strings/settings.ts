@@ -29,7 +29,7 @@ export const en = {
   "accounts.byUse": "Paid by use",
   "accounts.spent": "{month} this month · {total} in all, as Claude Code estimates it",
   "accounts.unread":
-    "Claude Code no longer reads this subscription when kamar runs it: no task can start with it. Go back to a version that does, update kamar, or choose another account.",
+    "Claude Code no longer reads this subscription when kamar runs it: no task can start with it. Sign in again there with /login, go back to a version that reads it, update kamar, or choose another account.",
   "accounts.addPaid": "Add an API key, Bedrock or Vertex",
   "accounts.paidHow": "It is paid by use, apart from any subscription. The key stays sealed on kamar's server and reaches only the computers you choose it for.",
   "accounts.kind": "Kind of account",
@@ -343,7 +343,7 @@ export const es: Record<keyof typeof en, string> = {
   "accounts.byUse": "Pago por uso",
   "accounts.spent": "{month} este mes · {total} en total, según calcula Claude Code",
   "accounts.unread":
-    "Claude Code ya no lee esta suscripción cuando lo ejecuta kamar: ninguna tarea puede empezar con ella. Vuelve a una versión que la lea, actualiza kamar o elige otra cuenta.",
+    "Claude Code ya no lee esta suscripción cuando lo ejecuta kamar: ninguna tarea puede empezar con ella. Vuelve a entrar ahí con /login, vuelve a una versión que la lea, actualiza kamar o elige otra cuenta.",
   "accounts.addPaid": "Añadir una API key, Bedrock o Vertex",
   "accounts.paidHow": "Se paga por uso, aparte de cualquier suscripción. La clave se guarda cifrada en el servidor de kamar y solo llega a los ordenadores para los que la elijas.",
   "accounts.kind": "Tipo de cuenta",
