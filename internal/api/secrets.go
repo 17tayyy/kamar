@@ -194,6 +194,26 @@ func (s *Server) sendSecretTo(source, name string, hosts []string, header string
 	})
 }
 
+// forgetHosted forgets the secrets of a repository that have hosts, and gives what keeps them again.
+func (s *Server) forgetHosted(source string) (back func(), err error) {
+	if s.Vault == nil || s.Config == nil {
+		return func() {}, nil
+	}
+	_, hosted := s.runSecrets(source)
+	for _, h := range hosted {
+		if err := s.Vault.Delete(source, h.Name); err != nil {
+			return nil, fmt.Errorf("forgetting its secret %s: %w", h.Name, err)
+		}
+	}
+	return func() {
+		for _, h := range hosted {
+			if err := s.Vault.Set(source, h.Name, h.Value); err != nil {
+				log.Printf("keeping the secret %s of %s again: %v", h.Name, source, err)
+			}
+		}
+	}, nil
+}
+
 // Secrets names a repository's secrets, without their values.
 func (s *Server) Secrets(repo string) ([]vault.Secret, int, error) {
 	if s.Vault == nil {
