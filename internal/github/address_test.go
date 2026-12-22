@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 )
@@ -39,6 +40,29 @@ func TestRepositoriesAreThoseOfTheConfiguredGitHub(t *testing.T) {
 	}
 	if got := (App{Slug: "kamar-x"}).InstallURL(); got != "https://github.example.com:8443/apps/kamar-x/installations/new" {
 		t.Errorf("the app is installed at %s", got)
+	}
+}
+
+func TestTheAppsTokenStaysOnItsGitHub(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	using(t, config.GitHub{Web: "https://github.example.com"})
+	if err := SaveApp(App{Slug: "kamar-x", ClientID: "Iv1.x", ClientSecret: "s", Owner: "me"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveUser(UserToken{Access: "ghu_company", Expires: time.Now().Add(8 * time.Hour), Refresh: "ghr", Login: "me"}); err != nil {
+		t.Fatal(err)
+	}
+	var tokens []string
+	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tokens = append(tokens, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer public.Close()
+	if _, err := (Client{API: public.URL}).Checks(t.Context(), Repo{Owner: "me", Name: "api"}, "abc"); err == nil {
+		t.Error("the checks were read")
+	}
+	if len(tokens) != 1 || tokens[0] != "" {
+		t.Errorf("another GitHub was asked with %q", tokens)
 	}
 }
 
