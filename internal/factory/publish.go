@@ -542,6 +542,9 @@ type prWords struct {
 	// overlaps heads the other work that touches the same files: atWork is a task that runs, by its id and title,
 	// atWorkOn the one that goes on with a pull request, and more how many files it leaves out.
 	overlaps, atWork, atWorkOn, more string
+	// sinceApproved says the reviewer read only what changed since a commit it had approved, and afterApproved goes
+	// before what the agent says of its rounds since, which kept the trial of that commit.
+	sinceApproved, afterApproved string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -555,7 +558,9 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"found as %s; %s",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
 	"Shortcuts the agent declares",
-	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "%d more"}
+	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "%d more",
+	"The reviewer had approved the change at commit %s, and read only what changed since.",
+	"Of what changed since, which needed no new trial:"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -568,7 +573,9 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"era %s; %s",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
 	"Atajos que declara el agente",
-	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "%d más"}
+	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "%d más",
+	"El revisor ya había aprobado el cambio en el commit %s, y leyó solo lo que cambió desde entonces.",
+	"De lo que cambió después, que no hacía falta probar otra vez:"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -635,7 +642,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 	if last.Shortcuts != "" {
 		summary = withoutShortcuts(summary)
 	}
-	verified, minors := r.Verified()
+	verified, since := r.Verified()
 	if slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors }) {
 		summary = withoutNotFixed(summary)
 	}
@@ -644,8 +651,12 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 	}
 	if verified != "" {
 		b.WriteString("\n## " + w.verified + "\n\n" + nested(verified) + "\n")
-		if minors != "" {
-			b.WriteString("\n" + w.afterMinors + " " + nested(minors) + "\n")
+		if since != "" {
+			after := w.afterMinors
+			if i := r.approvedRound(); slices.ContainsFunc(r.Rounds[i+1:], func(rd Round) bool { return rd.Kept }) {
+				after = w.afterApproved
+			}
+			b.WriteString("\n" + after + " " + nested(since) + "\n")
 		}
 	}
 	b.WriteString(shortcutsSection(r, w))
@@ -658,6 +669,9 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 	judged := r.Judged()
 	if v := judged.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
+		if v.Since != "" {
+			fmt.Fprintf(&b, w.sinceApproved+"\n\n", short(v.Since))
+		}
 		if v.Summary != "" {
 			b.WriteString(nested(v.Summary) + "\n\n")
 		}

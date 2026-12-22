@@ -48,7 +48,7 @@ import { TaskChanges } from "~/components/work/Changes";
 import { Chip, type Tone } from "~/components/work/Chip";
 import { DoneWhen } from "~/components/work/DoneWhen";
 import { Evidence } from "~/components/work/Evidence";
-import { Findings, stillOpen, verdictText } from "~/components/work/Findings";
+import { Findings, sinceText, stillOpen, verdictText } from "~/components/work/Findings";
 import { GoOn, Reply } from "~/components/work/GoOn";
 import { LearnedNotes } from "~/components/work/Learned";
 import { anyMachine, MachinePicker, PlaceIcon, placeName, useHome } from "~/components/work/MachinePicker";
@@ -1067,6 +1067,11 @@ function Feed({ task }: { task: TaskView }) {
                 {!!r.evidence?.length && <span className="text-muted-foreground"> · {tn("evidence.count", r.evidence.length)}</span>}
               </Line>
             )}
+            {r.trial_stands && r.review?.since && (
+              <Line icon={MonitorCheck} tone="blue" who={agent} when={r.worked}>
+                {t("act.trialStands", { sha: r.review.since.slice(0, 7) })}
+              </Line>
+            )}
             {!!r.undone?.length && (
               <Line
                 icon={ListChecks}
@@ -1112,6 +1117,7 @@ function Feed({ task }: { task: TaskView }) {
                 }
               >
                 {r.review.approved ? t("activity.approved") : t("activity.changesAsked")}
+                {r.review.since && <span className="text-muted-foreground"> · {sinceText(r.review)}</span>}
                 {rounds.length > 1 && <span className="text-muted-foreground"> · {t("review.round", { n: r.number })}</span>}
               </Line>
             )}

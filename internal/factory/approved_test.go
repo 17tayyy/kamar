@@ -1,0 +1,333 @@
+package factory
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
+)
+
+// What kamar tells the agent of a pull request that comes back, as the watcher starts it.
+var (
+	ciFailed   = reason.CIFailed.Text() + " #7 failed on commit abc1234. Fix what fails, commit and stop; kamar pushes it."
+	conflicted = reason.BaseConflicts.Text() + " #7, main, moved on and the pull request conflicts with it on commit abc1234."
+	broken     = reason.BaseBroke.Text() + ": #7, main, moved on, and your pull request fails its gates merged into it."
+)
+
+// listTask is a task on list.go, which the base has with the lines a to f.
+const listTask = "Add the sum and the mean.\n\n## Done when\n\n- It sums."
+
+// cameBack is a task whose change, sum and mean in list.go, was tried and approved, ready to go on.
+type cameBack struct {
+	fk    fake
+	f     Factory
+	task  Task
+	r     Report
+	src   string
+	at    string
+	calls int
+}
+
+func approvedOnce(t *testing.T) *cameBack {
+	t.Helper()
+	fk, src := newFake(t), source(t)
+	onBase(t, src, "list.go", "a\nb\nc\nd\ne\nf\n")
+	c := &cameBack{fk: fk, f: fk.factory(t, true), src: src}
+	c.works(t, `printf 'a\nb\nsum\nmean\nc\nd\ne\nf\n' > list.go; git add .; git commit --quiet -m sum`)
+	fk.set(t, "says-2", `Tried it.\n\nEVIDENCE MAP\n1: log.md\n\nVerified: summed by hand.`)
+	fk.set(t, "verdict-1", `{"summary":"The sums are right.","findings":[]}`)
+	c.task = Task{Source: src, Text: listTask, Verify: "run the sums", Gates: []gates.Gate{{Name: "gate", Command: `echo run >> "` + fk.state + `/gates"`}}}
+	r, err := c.f.Run(context.Background(), c.task)
+	if err != nil || !r.Done() || len(r.Rounds) != 1 || !r.Rounds[0].Tried {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	c.r, c.at = r, r.Last().Review.Head
+	c.calls = c.count(t)
+	return c
+}
+
+// works has the agent do what script says when it implements, and leave a log when it tries its change.
+func (c *cameBack) works(t *testing.T, script string) {
+	t.Helper()
+	c.fk.set(t, "implementer", `S="`+c.fk.state+`"
+if grep -q "Now try it end to end" "$S/prompt-$(cat "$S/count")"; then cat "$S/count" >> "$S/trials"; echo summed > "$KAMAR_EVIDENCE/log.md"; exit; fi
+`+script+"\n")
+}
+
+func (c *cameBack) count(t *testing.T) int {
+	t.Helper()
+	n, err := strconv.Atoi(strings.TrimSpace(c.fk.get(t, "count")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// goOn has the task go on with told, and gives the prompt of its first review since.
+func (c *cameBack) goOn(t *testing.T, told string) string {
+	t.Helper()
+	// Whichever of its next runs tries the change, it gives its evidence map.
+	for i := 1; i <= 4; i++ {
+		c.fk.set(t, "says-"+strconv.Itoa(c.calls+i), `Settled it.\n\nEVIDENCE MAP\n1: log.md\n\nVerified: summed again.`)
+	}
+	c.task.Prior, c.task.Reply = &c.r, told
+	r, err := c.f.Run(context.Background(), c.task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.r = r
+	for n := c.calls + 1; n <= c.count(t); n++ {
+		if p := c.fk.get(t, "prompt-"+strconv.Itoa(n)); strings.Contains(p, "You are reviewing a change") {
+			return p
+		}
+	}
+	t.Fatalf("no review since: %+v", r)
+	return ""
+}
+
+func (c *cameBack) trials(t *testing.T) int {
+	t.Helper()
+	return len(strings.Fields(c.fk.get(t, "trials")))
+}
+
+func onBase(t *testing.T, src, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(src, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, src, "add", ".")
+	git(t, src, "commit", "--quiet", "-m", "base "+name)
+}
+
+// readSince is what the reviewer sees when it runs the diff its prompt gives it.
+func readSince(t *testing.T, c *cameBack, prompt string) string {
+	t.Helper()
+	m := regexp.MustCompile(`git diff ([0-9a-f]{40}) HEAD`).FindStringSubmatch(prompt)
+	if m == nil {
+		t.Fatalf("the reviewer is not told what to read:\n%s", prompt)
+	}
+	out, err := exec.Command("git", "-C", c.r.Worktree.Dir, "diff", m[1], "HEAD").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func wholeAgain(prompt string) bool {
+	return strings.Contains(prompt, "git diff origin/main...HEAD and git log") && !strings.Contains(prompt, "approved it at commit")
+}
+
+const mergeKeeping = `git merge --quiet --no-edit origin/main || true; printf 'a\nb\nsum\nmean\nmax\nc\nd\ne\nf\n' > list.go; git add .; git commit --quiet -m merge`
+
+func TestAnApprovedChangeThatComesBackIsReviewedFromItsApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name, told, base, works string
+	}{
+		{name: "for a conflict", told: conflicted, base: "a\nb\nmax\nc\nd\ne\nf\n", works: mergeKeeping},
+		{name: "for its base", told: broken, base: "a\nb\nc\nd\ne\nf\nmax\n", works: "git merge --quiet --no-edit origin/main; echo fixed > sum.go; git add .; git commit --quiet -m fix"},
+		{name: "for its CI", told: ciFailed, works: "echo fixed > sum.go; git add .; git commit --quiet -m fix"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := approvedOnce(t)
+			if tc.base != "" {
+				onBase(t, c.src, "list.go", tc.base)
+			}
+			c.works(t, tc.works)
+			prompt := c.goOn(t, tc.told)
+			for _, want := range []string{"approved it at commit " + c.at, "The sums are right.", "Judge only what changed since", "does not block"} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("the reviewer is not told %q:\n%s", want, prompt)
+				}
+			}
+			if got := strings.Contains(prompt, "What came from the base is not part of this change"); got != (tc.base != "") {
+				t.Errorf("told of what came from the base = %v:\n%s", got, prompt)
+			}
+			if diff := readSince(t, c, prompt); strings.Contains(diff, "\n+max") || strings.Contains(diff, "\n+mean") {
+				t.Errorf("what it reads has what was approved or what came from the base:\n%s", diff)
+			}
+			if !c.r.Done() || len(c.r.Rounds) != 2 || c.r.Last().Approved != c.at || c.r.Last().Review.Since != c.at {
+				t.Errorf("report = %+v", c.r)
+			}
+			if got := strings.Count(c.fk.get(t, "gates"), "run"); got != 3 && got != 2 {
+				t.Errorf("the gates ran %d times", got)
+			}
+			if body := c.f.PullRequest(c.r, c.task, false).Body; !strings.Contains(body, "had approved the change at commit "+short(c.at)+", and read only what changed since") {
+				t.Errorf("the pull request does not say it:\n%s", body)
+			}
+		})
+	}
+}
+
+func TestWhatAMergeLosesOfAnApprovedChangeReachesItsReviewer(t *testing.T) {
+	c := approvedOnce(t)
+	onBase(t, c.src, "list.go", "a\nb\nmax\nc\nd\ne\nf\n")
+	c.works(t, strings.Replace(mergeKeeping, `mean\n`, "", 1))
+	prompt := c.goOn(t, conflicted)
+	if !strings.Contains(prompt, "These files conflicted") || !strings.Contains(prompt, "left in their place: list.go.") || !strings.Contains(prompt, "nothing of the approved change was lost") {
+		t.Errorf("the reviewer is not told of the conflict:\n%s", prompt)
+	}
+	diff := readSince(t, c, prompt)
+	if !strings.Contains(diff, "\n-mean") || strings.Contains(diff, "\n-sum") || strings.Contains(diff, "\n-max") {
+		t.Errorf("what it reads does not show just the line the merge lost:\n%s", diff)
+	}
+}
+
+func TestAnApprovedChangeIsTriedAgainOnlyWhenWhatMayRunChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name, told, base, works string
+		tried                   bool
+	}{
+		{name: "only tests", told: ciFailed, works: "echo t > list_test.go"},
+		{name: "only texts", told: ciFailed, works: "echo t > notes.md; mkdir docs; echo t > docs/use.txt"},
+		{name: "nothing", told: ciFailed, works: "true"},
+		{name: "code", told: ciFailed, works: "echo t > list_test.go; echo x > sum.go", tried: true},
+		{name: "a file kamar cannot tell", told: ciFailed, works: "echo x > limits.dat", tried: true},
+		{name: "a base that leaves its files alone", told: broken, base: "other.go", works: "git merge --quiet --no-edit origin/main; echo t > list_test.go"},
+		{name: "a base that changes one of them", told: broken, base: "list.go", works: "git merge --quiet --no-edit origin/main; echo t > list_test.go", tried: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := approvedOnce(t)
+			if tc.base != "" {
+				onBase(t, c.src, tc.base, "a\nb\nc\nd\ne\nf\nmax\n")
+			}
+			c.works(t, tc.works+"; git add .; git diff --cached --quiet || git commit --quiet -m fix")
+			prompt := c.goOn(t, tc.told)
+			last := c.r.Last()
+			if !c.r.Done() || last.Tried != tc.tried || last.Kept == tc.tried || c.trials(t) > 1 != tc.tried {
+				t.Fatalf("tried in %d runs; the round = %+v", c.trials(t), last)
+			}
+			if len(last.Gates) != 1 || !last.Gates[0].OK {
+				t.Errorf("its gates = %+v", last.Gates)
+			}
+			if stands := strings.Contains(prompt, "that trial, with its evidence, stands"); stands == tc.tried || !strings.Contains(prompt, "summed by hand.") {
+				t.Errorf("the reviewer was told of the trial as:\n%s", prompt)
+			}
+			if p := c.r.Proven(); p.Number != map[bool]int{true: 2, false: 1}[tc.tried] || len(p.Proofs) != 1 || p.Unproven != nil {
+				t.Errorf("the evidence map that stands is of round %d: %+v", p.Number, p.Proofs)
+			}
+			if verified, since := c.r.Verified(); !tc.tried && (verified != "summed by hand." || since != "summed again.") {
+				t.Errorf("verified = %q, %q", verified, since)
+			}
+			if tc.tried {
+				trial := c.fk.get(t, "prompt-"+strconv.Itoa(c.calls+2))
+				if !strings.Contains(trial, "Try only what is affected by what changed since") || strings.Contains(trial, "- list_test.go\n") {
+					t.Errorf("the trial was asked as:\n%s", trial)
+				}
+			}
+		})
+	}
+}
+
+func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.T) {
+	fix := "echo fixed > sum.go; git add .; git commit --quiet -m fix"
+	for _, tc := range []struct {
+		name, told, works string
+		before            func(c *cameBack)
+	}{
+		{name: "the approval has no commit", told: ciFailed, works: fix, before: func(c *cameBack) { c.r.Rounds[0].Review.Head = "" }},
+		{name: "the branch was rewritten", told: ciFailed, works: "git commit --quiet --amend -m again"},
+		{name: "the user asked for changes", told: "Add the median too.", works: fix},
+		{name: "the user asked for changes while kamar's round was cut", told: ComputerBack + ".\n\n" + unfinishedBefore + "\n\nAdd the median too.", works: fix},
+		{name: "the user asked for changes since the approval", told: ciFailed, works: fix, before: func(c *cameBack) {
+			c.r.Rounds = append(c.r.Rounds, Round{Number: 2, Told: "Add the median too.", Agent: c.r.Rounds[0].Agent})
+		}},
+		{name: "the user asked for changes while it worked", told: ciFailed, works: `until [ -f "$S/heard" ]; do sleep 0.05; done; ` + fix, before: func(c *cameBack) {
+			heard := filepath.Join(c.fk.state, "heard")
+			c.task.Inbox = func() []string {
+				if _, err := os.Stat(heard); err == nil || os.WriteFile(heard, nil, 0o644) != nil {
+					return nil
+				}
+				return []string{"Add the median too."}
+			}
+		}},
+		{name: "more changed than was approved", told: ciFailed, works: `printf '1\n2\n3\n' > sum.go; git add .; git commit --quiet -m fix`},
+		{name: "the last review did not approve it", told: ciFailed, works: fix, before: func(c *cameBack) {
+			c.r.Rounds[0].Review.Findings = []Finding{{File: "list.go", Severity: "major", Problem: "wrong"}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := approvedOnce(t)
+			if tc.before != nil {
+				tc.before(c)
+			}
+			c.works(t, tc.works)
+			prompt := c.goOn(t, tc.told)
+			if !wholeAgain(prompt) && !strings.Contains(prompt, "Read the whole change with git diff origin/main...HEAD") {
+				t.Errorf("the reviewer was asked as:\n%s", prompt)
+			}
+			if last := c.r.Last(); last.Kept || last.Review.Since != "" || c.trials(t) != 2 {
+				t.Errorf("tried in %d runs; the round = %+v", c.trials(t), last)
+			}
+			if trial := c.fk.get(t, "prompt-"+strconv.Itoa(c.calls+2)); strings.Contains(trial, "Try only what") {
+				t.Errorf("it was not tried whole:\n%s", trial)
+			}
+		})
+	}
+}
+
+func TestANewTaskIsReviewedWhole(t *testing.T) {
+	c := approvedOnce(t)
+	if prompt := c.fk.get(t, "prompt-3"); !wholeAgain(prompt) {
+		t.Errorf("the reviewer was asked as:\n%s", prompt)
+	}
+	if rd := c.r.Last(); rd.Approved != "" || rd.Kept || rd.Review.Since != "" {
+		t.Errorf("the round = %+v", rd)
+	}
+}
+
+func TestARoundThatCameBackAndWasCutGoesOnFromTheApproval(t *testing.T) {
+	c := approvedOnce(t)
+	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
+	c.goOn(t, ciFailed)
+	last := &c.r.Rounds[1]
+	last.Cut, last.Review = true, nil
+	c.calls = c.count(t)
+	c.works(t, "true")
+	prompt := c.goOn(t, ComputerBack+". Go on.")
+	if !strings.Contains(prompt, "approved it at commit "+c.at) || !strings.Contains(readSince(t, c, prompt), "list_test.go") {
+		t.Errorf("the reviewer was asked as:\n%s", prompt)
+	}
+	if got := c.r.Last(); !c.r.Done() || !got.Kept || got.Review.Since != c.at || c.trials(t) != 1 {
+		t.Errorf("tried in %d runs; the round = %+v", c.trials(t), got)
+	}
+}
+
+func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
+	c := approvedOnce(t)
+	c.f.Limits.Rounds = 1
+	c.works(t, "echo x > sum.go; git add .; git commit --quiet -m fix")
+	c.fk.set(t, "verdict-2", "major")
+	c.goOn(t, ciFailed)
+	if !c.r.NeedsHuman || c.r.Decision == nil {
+		t.Fatalf("report = %+v", c.r)
+	}
+	c.calls = c.count(t)
+	c.works(t, "echo y > sum.go; git add .; git commit --quiet -m fix")
+	prompt := c.goOn(t, c.r.Decision.Chosen(1, ""))
+	if !strings.Contains(prompt, "approved it at commit "+c.at) || !strings.Contains(prompt, "the major problem") {
+		t.Errorf("the reviewer was asked as:\n%s", prompt)
+	}
+	if got := c.r.Last(); !c.r.Done() || got.Review.Since != c.at {
+		t.Errorf("the round = %+v", got)
+	}
+}
+
+func TestWhichFilesMayRun(t *testing.T) {
+	for file, want := range map[string]bool{
+		"a/b.go": true, "a/b_test.go": false, "web/x.test.tsx": false, "api/openapi.spec.yaml": true, "tests/data.json": false,
+		"test_x.py": false, "src/latest.py": true, "README.md": false, "docs/a/shot.png": false, "web/logo.png": true,
+		"requirements.txt": true, "docs/notes.txt": false, "plugin/skills/x/SKILL.md": true, "CLAUDE.md": true, "LICENSE": false,
+		"Makefile": true, ".env": true, "strings/es.json": true, ".github/workflows/ci.yml": true,
+	} {
+		if got := mayRun(file); got != want {
+			t.Errorf("mayRun(%q) = %v", file, got)
+		}
+	}
+}

@@ -89,6 +89,9 @@ type Review struct {
 	At time.Time `json:",omitzero"`
 	// Head is the commit it read the change at; empty in the reports of before kamar kept it.
 	Head string `json:",omitempty"`
+	// Since is the commit an earlier review had approved, when this one judged only what changed since; empty when the
+	// change was read whole.
+	Since string `json:",omitempty"`
 }
 
 // Approved reports whether the change may merge as the reviewer sees it: a verdict, no files changed, nothing that
@@ -121,23 +124,27 @@ var (
 // said of the last one's findings; when the task went on since, with no commit to read from, it reads the whole change
 // again. Whatever the reviewer changes in the worktree is undone. What it finds that blocks is confirmed before it
 // counts: see confirm. The round at the minor findings of an approved change is not tried again: approved is how the
-// agent tried the change the reviewer approved, which stands for it.
-func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string) (Review, error) {
+// agent tried the change the reviewer approved, which stands for it. With since, a change that was approved and came back
+// is judged only by what changed since.
+func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string, since *approved) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
 	if err != nil {
 		return Review{}, err
 	}
-	if lastAt == "" && reply == "" {
+	if lastAt == "" && reply == "" && since == nil {
 		// The reviewer hears nothing of the last review, so what it finds says none of it again.
 		last = nil
 	}
-	prompt, err := reviewPrompt(w, t.Text, last, lastAt, reply)
+	prompt, err := reviewPrompt(w, t.Text, last, lastAt, reply, since)
 	if err != nil {
 		return Review{}, err
 	}
 	// given is what the reviewer judges the change with besides the task, which the second reading gets too.
 	given := ""
+	if since != nil {
+		given += since.rule()
+	}
 	if len(said) > 0 {
 		// What the user asked after the task is part of it: a reviewer that did not know would take it for a mistake.
 		given += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
@@ -160,6 +167,8 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"check loosened, so that the change passes, is a blocker.\n"
 	}
 	switch {
+	case since != nil && (t.Verify != "" || since.tried.Verified != ""):
+		given += since.verified(round.Kept, verified)
 	case round.Minors && approved != "":
 		given += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
 		if verified != "" && verified != approved {

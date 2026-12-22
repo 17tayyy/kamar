@@ -402,6 +402,8 @@ export interface Round {
   agent_asked?: string;
   verified?: string;
   tried?: boolean;
+  // trial_stands says nothing that may run changed since the commit in review's since, so that the trial of then stands.
+  trial_stands?: boolean;
   evidence?: EvidenceFile[];
   evidence_dropped?: string[];
   evidence_flattened?: string[];
@@ -416,7 +418,7 @@ export interface Round {
   undone?: string[];
   // skipped, with paths, says the gate did not run because the change touched none of its paths.
   gates?: { name: string; passed: boolean; timed_out?: boolean; output?: string; flaky?: boolean; skipped?: string; paths?: string[] }[];
-  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string };
+  review?: { approved: boolean; summary: string; findings?: Finding[]; problem?: string; at?: string; since?: string };
   // started, worked, tried_at and ended are when the round started, its agent finished, its trial did and it ended.
   started?: string;
   worked?: string;

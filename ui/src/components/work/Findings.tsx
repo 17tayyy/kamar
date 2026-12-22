@@ -33,8 +33,11 @@ export function countText(findings: Finding[]): string {
   return [open && tn("task.fact.findingsN", open), dropped && tn("review.unconfirmedN", dropped)].filter(Boolean).join(" · ");
 }
 
-// verdictText is what the reviewer made of a task's change, or of its report, and how many of its findings a second
-// reading did not confirm.
+// sinceText says the reviewer read only what changed since a commit it had approved, when it did.
+export const sinceText = (r: NonNullable<Round["review"]>) => (r.since ? t("review.since", { sha: r.since.slice(0, 7) }) : "");
+
+// verdictText is what the reviewer made of a task's change, or of its report, how many of its findings a second reading
+// did not confirm, and since when it read it, when not whole.
 export function verdictText(r: NonNullable<Round["review"]>, report = false): string {
   const open = stillOpen(r.findings).length;
   const dropped = (r.findings?.length || 0) - open;
@@ -42,7 +45,7 @@ export function verdictText(r: NonNullable<Round["review"]>, report = false): st
   if (r.approved && open) says = tn(report ? "review.reportMinors" : "review.minors", open);
   else if (r.approved && dropped) says = t(report ? "review.reportNoneOpen" : "review.noneOpen");
   else if (r.approved) says = t(report ? "review.reportClean" : "review.clean");
-  return dropped ? says + " · " + tn("review.unconfirmedN", dropped) : says;
+  return [says, dropped && tn("review.unconfirmedN", dropped), sinceText(r)].filter(Boolean).join(" · ");
 }
 
 const where = (f: Finding) => f.file + (f.line ? ":" + f.line : "");
