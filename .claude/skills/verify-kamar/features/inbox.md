@@ -51,15 +51,17 @@ Preconditions:
   `$RUN/usage.txt` holds (lines as Claude Code writes them), or 5 % and 10 % without it.
 - For the mockups, `VK_SIZE=1440x900` or `VK_SIZE=390x844`, `VK_SCHEME=light|dark` and `VK_LOCALE=es-ES`.
 
-- **The groups and a pull request's quick view.** `$V browse inbox goto=/ "expect=.ib-head::Waiting for you" "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=.ib-alone::To merge by itself" "expect=.ib-alone::9 of 9" sleep=400 shot=pull`.
+- **A pull request's quick view.** With `Q='aside[aria-label="Quick view"]'`, `$V browse inbox goto=/ "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=$Q::To merge by itself" "expect=$Q::9 of 9" sleep=400 shot=pull`.
   The quick view says what #17 meets; #7's says what it lacks.
-- **Merge from the quick view.** Continue with `"click=.ib-quick-foot button.primary" "expect=.ib-quick-foot::Sure?" "click=.ib-quick-foot button.primary" sleep=1500 shot=merged`.
-  #17 is the seed's and on no GitHub, so what shows is a refusal in a toast. To merge one for real, `launch --github` and
-  open a pull request as [github.md](./github.md) says, with a check left pending so that kamar does not merge it first:
-  its row merges the same way, and `$V github pulls` says `merged (squash)`. The same without the web, with `H` its
-  `head_sha`: `$V api POST /pulls/verify-kamar-seed/demo/<n>/act '{"action":"ready"}'`, then
-  `'{"action":"merge","method":"squash","sha":"'$H'"}'`; a draft, or another `sha`, is refused with 405 or 409 in
-  `$V github requests`.
+- **Merge from the quick view.** Continue with `"click=$Q button:has-text('Merge')" "click=$Q button:has-text('Sure?')" sleep=1500 shot=merged`:
+  the button asks once before it merges. #17 is the seed's and on no GitHub, so what shows is a refusal in a toast.
+- **Merge one for real.** `launch --github`, open a pull request as [github.md](./github.md) says and leave a check
+  pending, so that kamar does not merge it first. It is a draft, whose quick view has only Open and which the local GitHub
+  does not merge: mark it ready with `$V api POST /pulls/verify-kamar-seed/demo/<n>/act '{"action":"ready"}'`. Then, either
+  way, `$V github pulls` says `merged (squash)`:
+  - In the web, once its row is of an open one: `$V browse inbox-merge goto=/ "click=[data-ib^=\"pull:verify-kamar-seed/demo#<n>:\"][data-ib$=\":open\"]" "click=$Q button:has-text('Merge')" "click=$Q button:has-text('Sure?')" sleep=1500 shot=merged`.
+  - Through the API, with `H` its `head_sha`: `$V api POST /pulls/verify-kamar-seed/demo/<n>/act '{"action":"merge","method":"squash","sha":"'$H'"}'`.
+    A draft, or another `sha`, is refused with 405 or 409 in `$V github requests`.
 - **Answer a question.** `$V browse inbox-answer goto=/ "click=[data-ib^=\"ask:$A:\"]" "fill=.ib-quick .go-on textarea::adiós" "click=.ib-quick .go-on button.primary" "expect=.toast::Answer sent" shot=answered`;
   read it back with `$V cli after-answer -- kamar task $A`, which says `queued` (then `failed` with `the task's worktree
   is gone`, see answer-and-go-on.md).
@@ -73,7 +75,10 @@ Preconditions:
 
 ## Gotchas
 
-- Rows are `div.ib-row` and `div.ib-notice` with `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`,
+- The steps of the two quick views and merges above were checked against the page rendered in a test, not yet driven in a
+  browser. The other steps here still name `.ib-…` classes, which the interface no longer has: find the row by its
+  `data-ib` and the quick view by its label, as those do.
+- Rows are `div`s with `data-ib` set to their key (`pull:<owner/name#n>:…:<open|draft>`, `ask:<id>:…`,
   `alone:<pull>`, `notice:…`, `bundle:<day>:<sort>` with `data-n` notices), not `a.row`: the shell's J and K leave them
   to the page.
 - The seed has three open pull requests of `verify-kamar-seed/archived`, not in the configuration: the inbox must not
