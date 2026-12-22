@@ -472,7 +472,7 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
   Anthropic's; Bedrock takes a Bedrock API key or an AWS profile, and Vertex a service account's key
   in JSON, which kamar writes in the account's folder, readable only by you, or the computer's own
   sign-in with gcloud. A computer deletes that file as soon as it no longer uses the account and what
-  ran with it ends.
+  ran with it ends; kamar's server has it for as long as the account is in Settings with that key.
 - Adding the account again in the same folder changes it. Bedrock with a profile leaves the key it had,
   and so does Vertex with its key empty.
 - kamar hides the key, as the repository's secrets, in what it keeps of a task: its logs, its report
