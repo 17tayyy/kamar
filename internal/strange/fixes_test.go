@@ -702,3 +702,47 @@ func TestACheckLikeOneThatWaitsIsNotProposedAgain(t *testing.T) {
 		t.Errorf("a mistake that comes back once its check is over: %+v", it)
 	}
 }
+
+func TestWhatCameOfANoteThatWentIntoOneLikeItReachesItsTask(t *testing.T) {
+	const likePath = "projects/api/messages-sent.md"
+	like := strings.NewReplacer("log-notes", "messages-sent", "What the log of the messages says", "A message marked sent was only queued").Replace(logNote)
+	t.Run("turned down", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+		p, _ := pendingOne(t, s)
+		if _, err := s.Decide(context.Background(), p.ID, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		// Another task's note on the subject is kept before the reviewer gets to this one.
+		putNote(t, s.Store, likePath, like)
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "log.go does so"}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		if n := parsed(t, s.Store, likePath); !strings.Contains(n.Body, "Look at the provider") {
+			t.Fatalf("the note like it does not have it:\n%s", n.Body)
+		}
+		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteKept || n.Path != likePath {
+			t.Errorf("what came of the note = %+v", n)
+		}
+	})
+	t.Run("a defect", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		task := ends(t, s, learnedReport(sentPlain, ""))
+		putNote(t, s.Store, likePath, like)
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "defecto", "why": "log.go does so", "issue": map[string]string{"title": reviewTitle, "body": "x"}}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		p, it := pendingOne(t, s)
+		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; it.Kind != store.ItemIssue || n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || n.Proposal != p.ID {
+			t.Fatalf("the issue %+v, and what came of the note %+v", it, n)
+		}
+		if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteAccepted || n.Path != likePath {
+			t.Errorf("what came of the note once approved = %+v", n)
+		}
+	})
+}

@@ -229,6 +229,8 @@ type judged struct {
 	// proposal it waits on.
 	issue    *store.Item
 	proposal string
+	// was is the change's first item as it waited, before it went into a note on its subject.
+	was store.Item
 }
 
 // reviewBatch is how many changes the reviewer of the notes judges in one run, few enough for the turns and the time
@@ -806,6 +808,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		if !j.judged {
 			continue
 		}
+		j.was = asked[i][0]
 		for k, it := range asked[i] {
 			settled[key(from[i], it)] = j.items[k]
 		}
@@ -927,21 +930,22 @@ func (s *Strange) reviewedLearned(task string, done []judged) {
 	}
 	changed := false
 	for _, j := range done {
-		it := j.items[0]
-		name, _ := NoteHead(it)
+		// The note as it waited: the one judged may be that on its subject, with what it adds.
+		it, was := j.items[0], j.was
+		name, _ := NoteHead(was)
 		stem, err := memory.Stem(name)
 		if err != nil {
 			continue
 		}
-		shelf, _ := memory.ShelfOf(notePath(it))
+		shelf, _ := memory.ShelfOf(notePath(was))
 		for i, n := range notes {
-			if n.Outcome != store.NoteWaiting || !(n.Path != "" && n.Path == it.Path || n.Name == stem && n.Shelf == shelf) {
+			if n.Outcome != store.NoteWaiting || !(n.Path != "" && n.Path == was.Path || n.Name == stem && n.Shelf == shelf) {
 				continue
 			}
 			notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Proposal, changed = store.NoteDropped, j.reason, j.why, "", true
 			if j.proposal != "" {
-				notes[i].Outcome, notes[i].Proposal = store.NoteWaiting, j.proposal
-				if err := s.Store.AddFixes(task, issueKey(n.Shelf, n.Name)); err != nil {
+				notes[i].Outcome, notes[i].Proposal, notes[i].Path = store.NoteWaiting, j.proposal, it.Path
+				if err := s.Store.AddFixes(task, issueKey(n.Shelf, n.Name)+j.issue.Title); err != nil {
 					log.Printf("keeping the issue task %s proposed: %v", task, err)
 				}
 			}
