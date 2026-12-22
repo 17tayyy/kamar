@@ -194,8 +194,9 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 
 // tasksFolderFor is the folder the tasks of machine, kamar's server when empty, go to from their next step, as Settings
 // name it: with account.MostRoom, the subscription of the computer's with the most room left in its plan, by kamar's
-// latest reading of each, or the first account paid by use when the computer has no subscription at all. Nil leaves them
-// to the computer, as when Settings name none or no account has a reading yet.
+// latest reading of each, or the first account paid by use when the computer has no subscription at all. One claude -p
+// no longer reads counts only while it reads none. Nil leaves them to the computer, as when Settings name none or no
+// account has a reading yet.
 func (s *Server) tasksFolderFor(machine string) *string {
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
@@ -216,6 +217,12 @@ func (s *Server) tasksFolderFor(machine string) *string {
 				return &p.Folder
 			}
 		}
+	}
+	// The last usage kamar has of one claude -p no longer reads says nothing of what it can run.
+	unread := func(k account.Known) bool { return k.Unread }
+	left := slices.ContainsFunc(known, unread) && slices.ContainsFunc(known, readable)
+	if left {
+		known = slices.DeleteFunc(known, unread)
 	}
 	// The one in use goes first, so that it stays while another is no roomier.
 	slices.SortStableFunc(known, func(x, y account.Known) int {
@@ -240,7 +247,16 @@ func (s *Server) tasksFolderFor(machine string) *string {
 	if i := s.limits().Roomiest(us, s.now()); i >= 0 {
 		return &folders[i]
 	}
+	// Left to the computer, they could go with the one just left out.
+	if i := slices.IndexFunc(known, readable); left && i >= 0 {
+		return &known[i].Folder
+	}
 	return nil
+}
+
+// readable says that k is a subscription tasks can run with, as far as its computer knows.
+func readable(k account.Known) bool {
+	return k.Kind == "" && k.SignedIn && k.Email != "" && !k.Unread
 }
 
 // holdingFor says whether the computer called machine, kamar's server when empty, starts no new task for now: the queue

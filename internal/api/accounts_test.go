@@ -136,6 +136,88 @@ func TestTheAccountWithTheMostRoomTakesTheTasksOnItsOwn(t *testing.T) {
 	}
 }
 
+// TestASubscriptionClaudeDoesNotReadTakesNoTaskWhileAnotherCan has claude -p stop reading one of the two subscriptions
+// of a computer whose tasks go to the one with the most room: they go to the other, with what is left of its plan, even
+// once the windows of the first are over and it looks empty. With neither read they wait, and no money is spent.
+func TestASubscriptionClaudeDoesNotReadTakesNoTaskWhileAnotherCan(t *testing.T) {
+	gone := func(folder, email string) account.Known {
+		k := signedIn(folder, email, nil)
+		k.Unread = true
+		return k
+	}
+	key := account.Known{Folder: "~/.claude-api", Identity: account.Identity{SignedIn: true}, Kind: account.APIKey}
+	for name, second := range map[string]*agent.Usage{"the other with a reading": used(0.60, 20*time.Hour), "the other not read yet": nil} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			k.withPaid()
+			clock := &testClock{at: time.Now()}
+			k.s.Now = clock.now
+			k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+			desk := k.worker("workstation", 1)
+			desk.pollPaid("")
+			desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 48*time.Hour)), signedIn("~/.claude-work", "work@example.com", second), key)
+			if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+				t.Fatalf("choosing auto: %d %s", code, body)
+			}
+			goes := func(when, folder string) {
+				t.Helper()
+				if tasks, paid, _ := desk.pollPaid(""); tasks != folder || len(paid) != 0 {
+					t.Errorf("%s the tasks went to %q, not to %s, with %d keys", when, tasks, folder, len(paid))
+				}
+			}
+			goes("with both read", "~/.claude")
+			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+			ends := func() {
+				t.Helper()
+				if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
+					t.Fatalf("the task did not start: %s", body)
+				}
+				end, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "failure": agent.ErrSignedOut.Error(),
+					"report": map[string]any{"ID": a.ID, "NeedsHuman": true, "Why": agent.ErrSignedOut.Error()}})
+				if code, body := desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(end)); code != http.StatusOK {
+					t.Fatalf("finishing: %d %s", code, body)
+				}
+			}
+			ends()
+
+			// The task that found out goes on with the other, and it is the only one that knew.
+			desk.tell("~/.claude", gone("~/.claude", "me@example.com"), signedIn("~/.claude-work", "work@example.com", second), key)
+			goes("with the first not read", "~/.claude-work")
+			if got := mustTask(t, k, a.ID); got.State != store.Queued {
+				t.Errorf("the task that found it out is %s, %q", got.State, got.Error)
+			}
+			if al, err := k.s.Store.AlertOf(store.AlertPlanUnread + ":workstation"); err != nil || al != nil {
+				t.Errorf("the user is told that no task can run: %+v, %v", al, err)
+			}
+			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) || !strings.Contains(body, `"account":{"folder":"~/.claude-work"}`) {
+				t.Errorf("the task does not go on with the other: %s", body)
+			}
+			// One that ends so again is the user's to see to.
+			end, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "failure": agent.ErrSignedOut.Error(), "report": map[string]any{"ID": a.ID}})
+			desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(end))
+			desk.tell("~/.claude-work", gone("~/.claude", "me@example.com"), signedIn("~/.claude-work", "work@example.com", second), key)
+			if got := mustTask(t, k, a.ID); got.State != store.NeedsHuman {
+				t.Errorf("the task that ended so with the other too is %s", got.State)
+			}
+
+			clock.add(72 * time.Hour)
+			goes("with the windows of the first over", "~/.claude-work")
+			desk.tell("~/.claude-work", gone("~/.claude", "me@example.com"), gone("~/.claude-work", "work@example.com"), key)
+			if tasks, paid, _ := desk.pollPaid(""); tasks == "~/.claude-api" || len(paid) != 0 {
+				t.Errorf("with none read the tasks went to %q, which spends money nobody chose to", tasks)
+			}
+			b, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "b", Machine: "workstation"})
+			if body := desk.claim("workstation", 1, nil); strings.Contains(body, b.ID) {
+				t.Errorf("with none read a task started: %s", body)
+			}
+			if al, err := k.s.Store.AlertOf(store.AlertPlanUnread + ":workstation"); err != nil || al == nil {
+				t.Errorf("with none read the user is told nothing: %v", err)
+			}
+		})
+	}
+}
+
 func TestSigningInToAnotherAccountNamesItForNothing(t *testing.T) {
 	k := setup(t)
 	k.pair()

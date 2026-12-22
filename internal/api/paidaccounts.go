@@ -170,6 +170,18 @@ func (s *Server) PlanUnread(machine string) string {
 	return ""
 }
 
+// leftUnread says that the tasks of machine, kamar's server when empty, go with a subscription claude -p reads while it
+// no longer reads another there, which they may have been going with.
+func (s *Server) leftUnread(machine string) bool {
+	a, err := s.Store.MachineAccountsOf(machine)
+	if err != nil {
+		return false
+	}
+	folder := s.tasksOn(machine)
+	return slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && readable(k) }) &&
+		slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Unread })
+}
+
 // doubtFor is how long kamar waits at most for a computer to read its accounts again.
 const doubtFor = time.Minute
 
@@ -200,11 +212,13 @@ func (s *Server) undoubt(machine string) {
 // RequeueUnread has the tasks of machine, kamar's server when empty, that just ended as Claude Code said that nobody is
 // signed in wait in the queue with the others, when what it meant is that claude -p no longer reads the subscription:
 // the user has nothing to do in each of them. What each was to go on with and no agent heard, it goes on with, in the
-// same words: how they start says what kamar had it fix.
+// same words: how they start says what kamar had it fix. With another subscription there that claude -p reads, they go on
+// with that one.
 func (s *Server) RequeueUnread(machine string) {
 	s.requeuing.Lock()
 	defer s.requeuing.Unlock()
-	if s.PlanUnread(machine) == "" {
+	held := s.PlanUnread(machine) != ""
+	if !held && !s.leftUnread(machine) {
 		return
 	}
 	// One that ended before the reading before this one has its own story.
@@ -215,6 +229,10 @@ func (s *Server) RequeueUnread(machine string) {
 	}
 	for _, t := range ended {
 		if !signedOut(t) || store.MachineKey(t.Machine) != store.MachineKey(machine) {
+			continue
+		}
+		// With nothing to hold it, one that ends so again would never stop.
+		if !held && s.now().Sub(s.requeued[t.ID]) < account.ReadEvery {
 			continue
 		}
 		var r factory.Report
@@ -236,6 +254,14 @@ func (s *Server) RequeueUnread(machine string) {
 		}
 		if err := s.Store.GoOnFrom(t.ID, reply, report); err != nil {
 			log.Printf("leaving task %s to wait for the Claude subscription: %v", t.ID, err)
+			continue
+		}
+		if !held {
+			maps.DeleteFunc(s.requeued, func(_ string, at time.Time) bool { return s.now().Sub(at) >= account.ReadEvery })
+			if s.requeued == nil {
+				s.requeued = map[string]time.Time{}
+			}
+			s.requeued[t.ID] = s.now()
 		}
 	}
 }

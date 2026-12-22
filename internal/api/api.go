@@ -156,6 +156,8 @@ type Server struct {
 	doubts map[string]time.Time
 	// requeuing has one RequeueUnread go at a time.
 	requeuing sync.Mutex
+	// requeued is when RequeueUnread last had each task go on with another subscription than the one it ended with.
+	requeued map[string]time.Time
 	// addLogins are how the last signing in of each computer to another account of its own went.
 	addLogins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
