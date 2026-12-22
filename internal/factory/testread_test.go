@@ -530,6 +530,8 @@ func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 			map[string]*string{"a.test.ts": text(it("keeps", "  expect(vault.keep(1)).toBe(1)\n  expect(vault.count()).toBe(1)\n")), "b.test.ts": text(it("ticks", "  expect(clock.now()).toBe(1)\n"))}, nil},
 		{"a table made a test beside two joined in a table", map[string]string{"app.test.ts": strings.Replace(it("parses %i", "  expect(parse(n)).toBe(n)\n"), "it(", "it.each([1, 2])(", 1) + it("adds one", adds) + it("adds two", adds)},
 			map[string]*string{"app.test.ts": text(it("parses", "  expect(parse(1)).toBe(1)\n") + strings.Replace(it("adds %i", "  expect(sum(n, 2)).toBe(3)\n"), "it(", "it.each([1, 2])(", 1))}, nil},
+		{"a table made a test beside two joined in a table that names what it gives", map[string]string{"app.test.ts": "it.each([1, 2])(\"parses %i\", (n) => {\n  expect(parse(n)).toBe(n)\n})\n" + it("adds one", adds) + it("adds two", adds)},
+			map[string]*string{"app.test.ts": text(it("parses", "  expect(parse(1)).toBe(1)\n") + "it.each([1, 2])(\"adds %i\", (n) => {\n  expect(sum(n, 2)).toBe(3)\n})\n")}, nil},
 		{"one written anew in its file, beside a file deleted", map[string]string{"a.test.ts": it("adds", adds), "b.test.ts": it("saves", saves)},
 			map[string]*string{"a.test.ts": text(it("draws", "  expect(view.bars()).toHaveLength(2)\n  expect(view.title()).toBe(\"Sales\")\n")), "b.test.ts": nil}, []string{"test file deleted: b.test.ts"}},
 		{"two of them beside others, the larger like the one of fewer", map[string]string{"app.test.ts": it("adds", "  expect(sum(1, 2)).toBe(3)\n") + it("saves", saves)},

@@ -176,9 +176,11 @@ func weakenedIn(changes []testChange) *Weakened {
 		addOnce(&w.Skips, s.of.file+": "+s.line)
 	}
 	// A table gone may have been joined in another or be now a test: it is read the way that leaves fewer tests removed.
-	lost := removedOf(gone, added, all, true)
-	if other := removedOf(gone, added, all, false); len(other) < len(lost) {
-		lost = other
+	lost := removedOf(gone, added, all, joinFirst)
+	for _, how := range []joinTables{joinLast, joinNever} {
+		if other := removedOf(gone, added, all, how); len(other) < len(lost) {
+			lost = other
+		}
 	}
 	for _, g := range lost {
 		if _, ok := deleted[g.file]; ok {
@@ -202,8 +204,18 @@ func weakenedIn(changes []testChange) *Weakened {
 	return &w
 }
 
+// joinTables is when a table gone looks for another that has cases left for it: before it looks for a new test of its file,
+// after, or never, as one made a test, which does not look either for one with as many assertions that it may be now.
+type joinTables int
+
+const (
+	joinFirst joinTables = iota
+	joinLast
+	joinNever
+)
+
 // removedOf are the tests gone, of those with no other of their name, that none of the new ones added stands for.
-func removedOf(gone, added []testFunc, all kin, joinTables bool) []testFunc {
+func removedOf(gone, added []testFunc, all kin, how joinTables) []testFunc {
 	lost, won := gone, added
 	gone, added = slices.Clone(gone), slices.Clone(added)
 	sum := func(fs []testFunc) int {
@@ -246,12 +258,12 @@ func removedOf(gone, added []testFunc, all kin, joinTables bool) []testFunc {
 	slices.SortStableFunc(gone, func(a, b testFunc) int { return byAsserts(b, a) })
 	for _, whole := range []bool{true, false} {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
-			if !g.table {
+			if !g.table || whole && how == joinNever {
 				return false
 			}
 			i, most := -1, 0.0
 			for j, a := range tables[:fresh] {
-				if like := all.like(g, a); a.file == g.file && (a.asserts >= g.asserts || !whole) && like >= sameTest && like > most {
+				if like := all.like(g, a); a.file == g.file && (a.asserts >= g.asserts) == whole && like >= sameTest && like > most {
 					i, most = j, like
 				}
 			}
@@ -270,10 +282,9 @@ func removedOf(gone, added []testFunc, all kin, joinTables bool) []testFunc {
 	}
 	slices.SortStableFunc(gone, byAsserts)
 	// A test renamed, split into several or joined with others in a table tends to stay in its file, and to say there what
-	// it said. A table gone looks first for another that has cases left for it when joinTables says so, and any other for
-	// a new test; then each looks for the other thing, for the new tests that say most of it and make as many assertions
-	// together, and for one in another file. pair takes the likest first and, of those as like, the ones of fewest
-	// assertions.
+	// it said. Each looks first for a new test, or a table gone for another table when how says so; then for the other
+	// thing, for the new tests that say most of it and make as many assertions together, and for one in another file. pair
+	// takes the likest first and, of those as like, the ones of fewest assertions.
 	pair := func(fits func(g, a testFunc) bool) {
 		type couple struct {
 			gone, added testFunc
@@ -307,11 +318,11 @@ func removedOf(gone, added []testFunc, all kin, joinTables bool) []testFunc {
 		}
 		return i >= 0
 	}
-	if joinTables {
+	if how == joinFirst {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool { return g.table && join(g) })
 	}
 	pair(func(g, a testFunc) bool { return a.file == g.file })
-	gone = slices.DeleteFunc(gone, join)
+	gone = slices.DeleteFunc(gone, func(g testFunc) bool { return (!g.table || how == joinLast) && join(g) })
 	gone = slices.DeleteFunc(gone, func(g testFunc) bool {
 		var near, parts []testFunc
 		for _, a := range slices.Backward(slices.SortedStableFunc(slices.Values(slices.Concat(tables[:fresh], added)), byAsserts)) {
