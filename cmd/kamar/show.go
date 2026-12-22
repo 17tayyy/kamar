@@ -61,6 +61,12 @@ func brief(input map[string]any) string {
 }
 
 func report(out io.Writer, r factory.Report) {
+	rounds(out, r)
+	ending(out, r)
+}
+
+// rounds prints what the task did so far, without how it ended.
+func rounds(out io.Writer, r factory.Report) {
 	spent := factory.Spent(&r)
 	fmt.Fprintln(out)
 	if r.Worktree.Branch != "" {
@@ -137,6 +143,9 @@ func report(out io.Writer, r factory.Report) {
 	if l := r.Last().Log; l != "" {
 		fmt.Fprintln(out, "events: "+filepath.Dir(l))
 	}
+}
+
+func ending(out io.Writer, r factory.Report) {
 	switch {
 	case r.Done():
 		fmt.Fprintln(out, "done")

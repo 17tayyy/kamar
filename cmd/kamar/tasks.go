@@ -507,7 +507,11 @@ func describe(out io.Writer, t store.Task) {
 	if len(t.Report) > 0 {
 		var r factory.Report
 		if err := json.Unmarshal(t.Report, &r); err == nil {
-			report(out, r)
+			rounds(out, r)
+			// A task that goes on keeps the report of its last run, which may say it needs a human.
+			if t.State != store.Backlog && t.State != store.Queued && t.State != store.Running {
+				ending(out, r)
+			}
 		}
 	}
 }

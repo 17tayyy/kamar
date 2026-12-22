@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -23,5 +25,21 @@ func TestATaskWhoseBranchWasNotPushedSaysSo(t *testing.T) {
 	report(&out, factory.Report{Rounds: []factory.Round{{}}, Commits: []string{"add w1.txt"}, NeedsHuman: true, Why: why})
 	if !strings.Contains(out.String(), "needs a human: "+why) || strings.Contains(out.String(), "\ndone\n") {
 		t.Errorf("kamar task says:\n%s", out.String())
+	}
+}
+
+// A task back in the queue keeps the report of the run that could not go on, and kamar task does not say from it that
+// it still needs a human.
+func TestATaskBackInTheQueueNeedsNoHuman(t *testing.T) {
+	r, err := json.Marshal(factory.Report{NeedsHuman: true, Why: agent.ErrSignedOut.Error()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for state, says := range map[store.State]bool{store.Queued: false, store.Running: false, store.NeedsHuman: true} {
+		var out bytes.Buffer
+		describe(&out, store.Task{ID: "ab12", Source: "/code/api", Text: "Add w1.txt", State: state, Report: r})
+		if got := strings.Contains(out.String(), "needs a human: "+agent.ErrSignedOut.Error()); got != says {
+			t.Errorf("%s: says it needs a human = %v, want %v:\n%s", state, got, says, out.String())
+		}
 	}
 }
