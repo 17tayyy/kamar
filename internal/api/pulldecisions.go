@@ -144,10 +144,15 @@ func decisionsKey(pq pullQuestions) string {
 }
 
 func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) {
-	pulls, err := s.Store.Pulls("", false, 500)
+	pulls, err := s.Store.PullsToDecide()
 	if err != nil {
 		return nil, err
 	}
+	return s.decisionsOf(ctx, pulls)
+}
+
+// decisionsOf are the decisions that wait for the user of these pull requests.
+func (s *Server) decisionsOf(ctx context.Context, pulls []store.Pull) ([]pullQuestions, error) {
 	answers, err := s.Store.PullAnswers("", 0)
 	if err != nil {
 		return nil, err

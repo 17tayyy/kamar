@@ -80,5 +80,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The interface](./new-interface.md): the app at `/`, built from `ui/`, which took the place of the first web: its
   sidebar, the counts of its sections, the two views of the conversations, its keys and its themes, and the old
   addresses it still opens.
+- [The new app's frame](./new-app.md): the app that takes its place, behind a switch: its bar, the plan at its foot,
+  its search, noting an idea and its tabs on a phone, to compare with the mockup in `docs/app/`.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

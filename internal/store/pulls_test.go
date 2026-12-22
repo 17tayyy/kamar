@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,5 +68,23 @@ func TestReleasesAndSyncs(t *testing.T) {
 	s.SetSynced("acme/api", at)
 	if got, _ := s.Synced("acme/api"); !got.Equal(at) {
 		t.Errorf("Synced = %v", got)
+	}
+}
+
+func TestThePullRequestsToDecideAreTheOpenOnesAndThoseWithAnAnswerToPost(t *testing.T) {
+	s, _ := open(t)
+	for i, state := range []string{"open", "closed", "closed", "closed"} {
+		must(t, s.SavePull(Pull{Repo: "o/r", Pull: github.Pull{Number: i + 1, State: state}}))
+	}
+	must(t, s.AnswerPull(PullAnswer{Repo: "o/r", Number: 3, ID: "d1", Choice: AnswerTalk, Draft: "Why this way?"}))
+	must(t, s.AnswerPull(PullAnswer{Repo: "o/r", Number: 4, ID: "d1", Choice: AnswerTalk}))
+	got, err := s.PullsToDecide()
+	var numbers []int
+	for _, p := range got {
+		numbers = append(numbers, p.Pull.Number)
+	}
+	slices.Sort(numbers)
+	if err != nil || !slices.Equal(numbers, []int{1, 3}) {
+		t.Errorf("to decide = %v, %v", numbers, err)
 	}
 }

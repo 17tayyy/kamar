@@ -177,11 +177,14 @@ func (s *Server) boardKeys(ctx context.Context) ([]string, error) {
 		}
 		in.Status.Proposals = append(in.Status.Proposals, read)
 	}
-	pulls, err := s.Store.Pulls("", true, 5000)
+	pulls, err := s.Store.PullsToDecide()
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range pulls {
+		if !p.Pull.Open() {
+			continue
+		}
 		read := pullRead{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), State: mcp.PullState(p.Pull)}
 		for _, f := range p.Files {
 			read.Additions += f.Additions
@@ -190,7 +193,7 @@ func (s *Server) boardKeys(ctx context.Context) ([]string, error) {
 		in.Open = append(in.Open, read)
 	}
 	in.Suggestions = s.setupsRead(ctx)
-	if in.Decisions, err = s.decisionsWaiting(ctx); err != nil {
+	if in.Decisions, err = s.decisionsOf(ctx, pulls); err != nil {
 		return nil, err
 	}
 	marks, err := s.Store.Marks()
