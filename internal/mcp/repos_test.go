@@ -245,7 +245,7 @@ func TestGetTaskShowsTheGatesItsNextRoundPassesAndThoseEachRoundRan(t *testing.T
 		}
 		var got taskView
 		callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &got)
-		if !slices.Equal(got.Gates, c.want) || len(got.Rounds) != 1 || len(got.Rounds[0].Gates) != 1 || got.Rounds[0].Gates[0].Name != "old" {
+		if !slices.Equal(got.Gates, c.want) || len(got.Rounds) != 1 || len(got.Rounds[0].Gates) != 1 || got.Rounds[0].Gates[0].Name != "old" || got.Rounds[0].Gates[0].Command != "true" {
 			t.Errorf("own %v: gates %q, rounds %+v", c.own, got.Gates, got.Rounds)
 		}
 	}

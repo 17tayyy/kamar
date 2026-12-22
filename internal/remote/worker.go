@@ -506,13 +506,14 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		}
 	}
 	exec.SetupFor = func(string) string { return ct.Setup }
-	// When the server cannot say, a round passes the gates it last said.
 	last := t.Gates
 	exec.GatesFor = func(string) ([]gates.Gate, bool) {
-		gctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		if gs, err := w.Client.TaskGates(gctx, t.ID); err == nil {
+		gs, err := Recorder{Client: w.Client, wait: w.recordWait}.TaskGates(ctx, t.ID)
+		switch {
+		case err == nil:
 			last = gs
+		case ctx.Err() == nil:
+			w.say(t.ID + ": this round passes the gates kamar's server last gave, as it did not say those of now: " + err.Error())
 		}
 		return last, true
 	}
