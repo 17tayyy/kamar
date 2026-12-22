@@ -136,6 +136,11 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 				}
 			}
 		}
+		if p.TaskID != "" && p.Pull.Open() {
+			if err := w.unstale(name, p); err != nil {
+				return nil, err
+			}
+		}
 		if p.TaskID == "" || !p.Pull.Open() || !(fixes || w.automerging(r, name, p)) {
 			continue
 		}
@@ -186,6 +191,26 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 		}
 	}
 	return checks, nil
+}
+
+// unstale takes the mark of stale checks off the pull request of a task with no gates to pass any more, as when its
+// repository's were removed after they failed: no check would, and the pull request would wait to merge until its head
+// changes.
+func (w *Watcher) unstale(name string, p store.Pull) error {
+	stale := StaleChecks(name, p.Pull.Number)
+	if was, _, _ := w.Store.Flag(stale); was == "" {
+		return nil
+	}
+	t, err := w.Store.Get(p.TaskID)
+	if err != nil || len(t.GatesNow(w.Config.Get().GatesOf)) > 0 {
+		// Of a task kamar no longer has, nothing says that its gates went.
+		return nil
+	}
+	if err := w.Store.SetFlag(stale, ""); err != nil {
+		return err
+	}
+	w.say("%s#%d's checks are no longer stale: it has no gates to pass now", name, p.Pull.Number)
+	return nil
 }
 
 // checkBases runs the checks one after the other, on its own, so that following the pull requests does not wait for

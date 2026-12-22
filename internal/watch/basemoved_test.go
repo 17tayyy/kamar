@@ -689,3 +689,52 @@ func TestTheCheckOnAMovedBasePassesTheGatesTheRepositoryHasNow(t *testing.T) {
 		})
 	}
 }
+
+// A pull request whose checks are stale does not wait for gates that are no longer there, whether or not another pull
+// request that touches it merges after they were removed; one whose task has gates of its own still does.
+func TestStaleChecksGoOnceThePullRequestHasNoGatesToPass(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		own, merge bool
+		merges     int
+	}{
+		{"with no other merge", false, false, 1},
+		{"with another merge that touches it", false, true, 1},
+		{"with gates of its own", true, false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMovedWorld(t)
+			if c.own {
+				if _, err := m.store.DB().Exec(`UPDATE tasks SET own_gates = 1 WHERE id = ?`, m.taskID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.store.SetFlag(AutoMerge("acme/api", 7), "squash")
+			m.rename(t, 9, "IsWithinQuota", "AITakesNewConversations")
+			m.follow(t)
+			m.done(t)
+			if stale, _, _ := m.store.Flag(StaleChecks("acme/api", 7)); stale != m.head7 || m.merges != 0 {
+				t.Fatalf("#7's checks are not stale after #9: %q, merged %d times", stale, m.merges)
+			}
+
+			m.repo.Gates = nil
+			m.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{m.repo}})
+			if c.merge {
+				quota, _ := os.ReadFile(filepath.Join(m.src, "quota.go"))
+				m.merge(t, 10, "Say more", map[string]string{"quota.go": string(quota) + "\n// More.\n", "handler.go": handlerGo})
+				m.follow(t) // #7 waits until this look has seen to #10.
+			}
+			task := m.follow(t)
+
+			p, _ := m.store.GetPull("acme/api", 7)
+			stale := slices.Contains(Assess(m.store, m.repo, p).Missing, Missing{Code: MissChecks, Detail: "stale"})
+			t.Logf("stale: %v, merged %d times", stale, m.merges)
+			if stale != c.own || m.merges != c.merges {
+				t.Errorf("#7's checks stale: %v, not %v; merged %d times, not %d:\n%s", stale, c.own, m.merges, c.merges, strings.Join(*m.said, "\n"))
+			}
+			if task.State != store.Done {
+				t.Errorf("the task goes on with no gates to pass: %s", task.State)
+			}
+		})
+	}
+}
