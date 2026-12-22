@@ -2,9 +2,11 @@ package factory
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -119,5 +121,90 @@ func TestTheAgentNamesEachFindingItLeaves(t *testing.T) {
 		if got := fk.get(t, prompt); !strings.Contains(got, want) {
 			t.Errorf("%s does not ask %q:\n%s", prompt, want, got)
 		}
+	}
+}
+
+// A task out of rounds that the user has go on starts another run: its reviewer reads the whole change again, and why
+// the agent left what the review before the stop found.
+func TestAfterAnotherRoundTheReviewerReadsWhyTheAgentLeftAFinding(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", leavesFrom(fk, "6"))
+	fk.set(t, "verdict-1", "major")
+	fk.set(t, "verdict-2", "major")
+	fk.set(t, "says-3", "What it said before the last review.")
+	fk.set(t, "says-6", `Changed nothing.\n- work.txt:1: left, since the task asks for that line.\nVerified: ran cat work.txt.`)
+	f := fk.factory(t, true)
+	task := Task{Source: source(t), Text: "Add work.txt"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.NeedsHuman || r.Decision == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	task.Prior, task.Reply = &r, r.Decision.Chosen(1, "")
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 3 {
+		t.Fatalf("after another round: %+v, %v", r2, err)
+	}
+	if asked := fk.get(t, "prompt-6"); !strings.Contains(asked, "for each finding of a reviewer you were given and left, a line that names it by its file:line as given, and says why you left it") {
+		t.Errorf("the agent that goes on is not asked to name what it leaves:\n%s", asked)
+	}
+	review := fk.get(t, "prompt-7")
+	if want := "already read this change and found:\n- [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
+		"- work.txt:1: left, since the task asks for that line.\n</reply>\n\nThe task then went on, and the agent worked on it again. " +
+		"Read the whole change with git diff origin/main...HEAD"; !strings.Contains(review, want) {
+		t.Errorf("the reviewer does not read the reason beside the finding:\n%s", review)
+	}
+	for _, want := range []string{"When it holds, the finding is closed", "That the user passed a finding on to the agent does not make its reason wrong"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("the reviewer is not told %q:\n%s", want, review)
+		}
+	}
+	if strings.Contains(review, "..HEAD. Check") || strings.Contains(review, "What it said before the last review.") {
+		t.Errorf("the reviewer reads only a part of the change, or an older reply:\n%s", review)
+	}
+}
+
+func TestATaskThatGoesOnWithNoFindingsOrNoReplyIsReviewedAsBefore(t *testing.T) {
+	want := "The task it was given:\nAdd work.txt\n\nRead what it changed with git diff origin/main...HEAD and git log origin/main..HEAD, " +
+		"and read the code around it as you need.\n\nJudge the change against the task:\n"
+	for name, c := range map[string]struct {
+		verdicts   []string
+		says, run  string
+		review     string
+		needsHuman bool
+	}{
+		"approved with no findings": {says: "Added a line.", run: "4", review: "prompt-5"},
+		"no reply":                  {verdicts: []string{"major", "major"}, says: "Verified: ran it.", run: "6", review: "prompt-7", needsHuman: true},
+	} {
+		fk := newFake(t)
+		for i, v := range c.verdicts {
+			fk.set(t, "verdict-"+strconv.Itoa(i+1), v)
+		}
+		fk.set(t, "says-"+c.run, c.says)
+		f := fk.factory(t, true)
+		task := Task{Source: source(t), Text: "Add work.txt"}
+		r, err := f.Run(context.Background(), task)
+		if err != nil || r.NeedsHuman != c.needsHuman {
+			t.Fatalf("%s: report = %+v, %v", name, r, err)
+		}
+		task.Prior, task.Reply = &r, "Go on."
+		if r, err = f.Run(context.Background(), task); err != nil || !r.Done() {
+			t.Fatalf("%s: after going on: %+v, %v", name, r, err)
+		}
+		if review := fk.get(t, c.review); !strings.Contains(review, want) {
+			t.Errorf("%s: the reviewer was asked as:\n%s", name, review)
+		}
+	}
+}
+
+func TestAReviewThatDidNotFinishIsNotTheLastOne(t *testing.T) {
+	found := &Review{Summary: "One problem.", Findings: []Finding{{File: "a.go", Line: 1, Severity: "major", Problem: "x"}}}
+	says := func(text string, v *Review) Round { return Round{Agent: agent.Result{Text: text}, Review: v} }
+	last, reply := replied([]Round{says("Did it.", found), says("a.go:1: left, since y.", &Review{}), says("Went on.\nVerified: ran it.", nil)})
+	if last != found || reply != "a.go:1: left, since y.\n\nWent on." {
+		t.Errorf("the last review = %+v, the reply = %q", last, reply)
+	}
+	last, reply = replied([]Round{says("Did it.", found), says("Fixed it.", &Review{Summary: "Looks right."}), says("Added z.", nil)})
+	if last != nil || reply != "Added z." {
+		t.Errorf("after an approval, the last review = %+v, the reply = %q", last, reply)
 	}
 }

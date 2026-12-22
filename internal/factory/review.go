@@ -103,9 +103,9 @@ var (
 
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
 // first review, the next one reads the fix, from the commit the last one read up to now, with reply, what the agent
-// said of the last one's findings. Whatever the reviewer changes in the worktree is undone. The round at the minor
-// findings of an approved change is not tried again: approved is how the agent tried the change the reviewer approved,
-// which stands for it.
+// said of the last one's findings; when the task went on since, with no commit to read from, it reads the whole change
+// again. Whatever the reviewer changes in the worktree is undone. The round at the minor findings of an approved change
+// is not tried again: approved is how the agent tried the change the reviewer approved, which stands for it.
 func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)

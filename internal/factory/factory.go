@@ -594,7 +594,6 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	var session, feedback, reviewedAt, lastEvidence string
 	// lastInbox says the session's last run took its prompt as stream-json, as an agent the user may talk to does.
 	var lastInbox bool
-	var reviewed *Review
 	before, answered, cut := 0, false, false
 	// finishing says the task goes on only to finish what comes after its rounds, as writing its pull request: its
 	// computer stopped once the reviewer had approved its last round.
@@ -1232,8 +1231,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				// How the agent tried the change the reviewer approved, before its rounds at the minor findings.
 				approved, _ = r.Verified()
 			}
-			review, rerr = f.review(ctx, t, r.ID, r.Worktree, reviewed, reviewedAt,
-				replied(append(slices.Clone(r.Rounds), round)), told, round, approved)
+			last, reply := replied(append(slices.Clone(r.Rounds), round))
+			review, rerr = f.review(ctx, t, r.ID, r.Worktree, last, reviewedAt, reply, told, round, approved)
 		}
 		review.At = time.Now().UTC()
 		round.Review = &review
@@ -1254,7 +1253,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case review.Invalid != "":
 			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
 		case !review.Approved() && round.Minors:
-			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			feedback, reviewedAt = reviewFeedback(review), head
 			extra++
 			n--
 			continue
@@ -1265,16 +1264,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			r.Decision = ReviewerStop(n, reviewFeedback(review))
 		case !review.Approved() && t.ReportOnly:
-			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head
+			feedback, reviewedAt = reportFeedback(review), head
 			continue
 		case !review.Approved():
-			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
+			feedback, reviewedAt = reviewFeedback(review), head
 			continue
 		case len(review.Findings) > 0 && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
 			// The minor findings go back to the agent, in a round of their own that does not count, as long as the
 			// reviewer finds some, up to MinorRounds in a run: once a round at them changes nothing, another would not
 			// either. Those the task ends with are still open, and say so on the task and in its pull request.
-			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
+			feedback, reviewedAt = listFindings(review.Findings), head
 			minors, minorsHad = true, true
 			minorsRun++
 			extra++
