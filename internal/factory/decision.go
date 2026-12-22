@@ -226,7 +226,10 @@ func inWords(question string) string {
 	}
 	before, rest := strings.TrimSpace(question[:start]), question[start:]
 	after := ""
-	if end := strings.LastIndex(rest, "}"); end >= 0 {
+	if in, out, ok := strings.Cut(rest, "\n```"); ok && !decisionKey.MatchString(out) {
+		// The fence closes the JSON, also one cut halfway.
+		rest, after = in, strings.TrimSpace(out)
+	} else if end := strings.LastIndex(rest, "}"); end >= 0 {
 		if after = strings.Trim(rest[end+1:], " \t\r\n`,]"); decisionKey.MatchString(after) {
 			after = ""
 		}

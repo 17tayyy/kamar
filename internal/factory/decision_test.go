@@ -179,7 +179,9 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		{"cut halfway", "Which farewell?\n{\"question\": \"adiós or \\\"hasta luego\\\"?\", \"options\": [{\"label\": \"adiós\"}, {\"label\": \"hasta lu",
 			false, []string{"Which farewell?", `adiós or "hasta luego"?`, "1. adiós", "2. hasta lu"}},
 		{"a brace short, in a fence", "```json\n{\"question\": \"Which?\", \"options\": [{\"label\": \"A\", \"effect\": \"a\"}, {\"label\": \"B\"}], \"recommended\": 2\n```\nI would wait.",
-			false, []string{"Which?", "1. A: a", "2. B (recommended)"}},
+			false, []string{"Which?", "1. A: a", "2. B (recommended)", "I would wait."}},
+		{"cut halfway, in a fence", "```json\n{\"question\": \"Which?\", \"options\": [{\"label\": \"A\", \"effect\": \"a\"}, {\"label\": \"B\", \"effect\": \"It gre\n```",
+			false, []string{"Which?", "1. A: a", "2. B: It gre"}},
 		{"no words in it", `{"options": []}`, false, []string{"its session has it"}},
 	} {
 		fk := newFake(t)
