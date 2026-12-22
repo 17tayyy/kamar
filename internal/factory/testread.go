@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -8,18 +9,28 @@ import (
 )
 
 // testFunc is a test of a file: its name, where it is, how many assertions it makes, and whether it runs a table of
-// cases, as it.each does, and so may stand for several tests.
+// cases, as it.each does, and so may stand for as many tests as cases it has.
 type testFunc struct {
 	name, file string
 	asserts    int
 	table      bool
+	cases      int
 }
 
-// testSpan is where a test is in its file: it starts at start, and what it does is between body and end.
+// uncounted is how many cases a table has when its file does not say it.
+const uncounted = math.MaxInt
+
+// testSkip is a skip of a file of tests, or what runs some alone: the line it is in, what it does, whatever its text,
+// and the test it is of, or "" when it is of several or of a function they call.
+type testSkip struct{ language, file, line, mark, test string }
+
+// testSpan is where a test is in its file: its decorators start at top and it at start, and what it does is between
+// body and end.
 type testSpan struct {
-	name             string
-	start, body, end int
-	table            bool
+	name                  string
+	top, start, body, end int
+	table                 bool
+	cases                 int
 }
 
 // testLanguage is the language of a test file by its path, or "" when it is not one kamar reads.
@@ -45,7 +56,8 @@ func testLanguage(p string) string {
 
 var (
 	goTest   = regexp.MustCompile(`(?m)^func ((?:Test|Fuzz|Benchmark|Example)\w*)\(`)
-	goTable  = regexp.MustCompile(`(?s)\brange\b.*\.Run\(`)
+	goRange  = regexp.MustCompile(`\brange[ \t]+`)
+	goType   = regexp.MustCompile(`^(?:\*|\[\w*\]|func\([^)]*\)[ \t]*|[\w.]+)*[ \t]*\{`)
 	goParam  = regexp.MustCompile(`\b(\w+)[ \t]+(?:\*testing\.[TBF]|testing\.TB)\b`)
 	goNew    = regexp.MustCompile(`\b(\w+)[ \t]*:?=[ \t]*(?:assert|require)\.New\(`)
 	goOutput = regexp.MustCompile(`(?mi)^\s*// (?:unordered )?output:`)
@@ -56,6 +68,8 @@ var (
 	// The matchers of expect, such as expect.any, are no assertion of their own.
 	jsAssert = regexp.MustCompile(`\bexpect(?:TypeOf|\.(?:soft|poll|element|fail|unreachable|assertions|hasAssertions))?\s*(?:<[^()]*>)?\(|` +
 		`\bassert(?:\.\w+)*\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
+	word      = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
+	loopWord  = regexp.MustCompile(`^\s(?:async\s+)?for\s`)
 	jsWord    = regexp.MustCompile(`^\.\s*(\w+)`)
 	jsRegexp  = regexp.MustCompile(`(?:^|[(,=:\[!&|?{;+\-*%>~^]|\b(?:return|typeof|case|in|of|do|else|void|delete|await|yield))\s*$`)
 	skipCalls = map[string]*regexp.Regexp{
@@ -83,8 +97,8 @@ func goCalls(code, method string, re *regexp.Regexp, names ...string) *regexp.Re
 	return regexp.MustCompile(`(\b(?:` + strings.Join(names, "|") + `)\.` + method + `\()`)
 }
 
-// testsOf are the tests of a file in language l. Of Java, kamar reads only the skips.
-func testsOf(l, file, text string) []testFunc {
+// readTests are the tests of a file in language l and its skips. Of Java, kamar reads only the skips.
+func readTests(l, file, text string) ([]testFunc, []testSkip) {
 	code := codeOf(l, text)
 	var spans []testSpan
 	var assert *regexp.Regexp
@@ -98,12 +112,13 @@ func testsOf(l, file, text string) []testFunc {
 		spans, assert = jsSpans(text, code), jsAssert
 	}
 	var out []testFunc
-	for i, s := range spans {
+	for i := range spans {
+		s := &spans[i]
 		if i+1 < len(spans) {
-			s.end = max(s.body, min(s.end, spans[i+1].start))
+			s.end = max(s.body, min(s.end, spans[i+1].top))
 		}
 		does := code[s.body:s.end]
-		f := testFunc{name: s.name, file: file, table: s.table, asserts: len(assert.FindAllString(does, -1))}
+		f := testFunc{name: s.name, file: file, table: s.table, cases: s.cases, asserts: len(assert.FindAllString(does, -1))}
 		if l == "go" {
 			for _, call := range goCalls(does, `[A-Z]\w*`, goNew, "assert", "require").FindAllString(does, -1) {
 				if !strings.HasSuffix(call, ".New(") {
@@ -116,20 +131,81 @@ func testsOf(l, file, text string) []testFunc {
 		}
 		out = append(out, f)
 	}
-	return out
+	return out, skipsOf(l, file, text, code, spans)
 }
 
 func goSpans(code string) []testSpan {
 	var out []testSpan
+	run := goCalls(code, `Run`, goParam, "t")
 	for _, m := range goTest.FindAllStringSubmatchIndex(code, -1) {
-		s := testSpan{name: code[m[2]:m[3]], start: m[0], body: closing(code, m[1]-1), end: len(code)}
+		s := testSpan{name: code[m[2]:m[3]], top: m[0], start: m[0], body: closing(code, m[1]-1), end: len(code)}
 		if open := strings.IndexByte(code[s.body:], '{'); open >= 0 {
 			s.end = closing(code, s.body+open)
 		}
-		s.table = goTable.MatchString(code[s.body:s.end])
+		s.table, s.cases = goCases(code[:s.end], s.body, run)
 		out = append(out, s)
 	}
 	return out
+}
+
+// goCases says whether the test of Go at the end of code, from body on, runs a subtest, as run finds them, for each of
+// a list, and how many the lists have.
+func goCases(code string, body int, run *regexp.Regexp) (table bool, cases int) {
+	for _, m := range goRange.FindAllStringIndex(code[body:], -1) {
+		at := body + m[1]
+		n, loop := goList(code, at)
+		if n == uncounted {
+			loop = at
+			if name := word.FindString(code[at:]); name != "" && strings.HasPrefix(strings.TrimLeft(code[at+len(name):], " \t"), "{") {
+				if list := listNamed(code[:at], name); list >= 0 {
+					n, _ = goList(code, list)
+				}
+			}
+		}
+		for depth := 0; loop < len(code) && (depth > 0 || code[loop] != '{'); loop++ {
+			switch code[loop] {
+			case '(', '[', '{':
+				depth++
+			case ')', ']', '}':
+				depth--
+			}
+		}
+		if loop < len(code) && run.MatchString(code[loop:closing(code, loop)]) {
+			table = true
+			if cases = cases + n; n == uncounted || cases < 0 {
+				return true, uncounted
+			}
+		}
+	}
+	return table, cases
+}
+
+// goList is how many elements the slice, array or map written at code[at] has, and where it ends.
+func goList(code string, at int) (int, int) {
+	i := at
+	if strings.HasPrefix(code[i:], "map[") {
+		i += len("map")
+	}
+	if i >= len(code) || code[i] != '[' {
+		return uncounted, at
+	}
+	i = closing(code, i)
+	if strings.HasPrefix(code[i:], "struct") {
+		open := strings.IndexByte(code[i:], '{')
+		if open < 0 {
+			return uncounted, at
+		}
+		i = closing(code, i+open)
+		i += len(code[i:]) - len(strings.TrimLeft(code[i:], " \t"))
+		if i >= len(code) || code[i] != '{' {
+			return uncounted, at
+		}
+	} else if t := goType.FindString(code[i:]); t != "" {
+		i += len(t) - 1
+	} else {
+		return uncounted, at
+	}
+	return elements(code, i), closing(code, i)
 }
 
 // pySpans are the tests of a file of Python: each runs to the first line that is no deeper than its def, past those its
@@ -138,7 +214,7 @@ func pySpans(code string) []testSpan {
 	var out []testSpan
 	last, outer := 0, 0
 	for _, m := range pyTest.FindAllStringSubmatchIndex(code, -1) {
-		s := testSpan{name: code[m[4]:m[5]], start: m[0], body: closing(code, m[1]-1), end: len(code)}
+		s := testSpan{name: code[m[4]:m[5]], top: m[0], start: m[0], body: closing(code, m[1]-1), end: len(code)}
 		indent, depth := m[3]-m[2], 0
 		if len(out) > 0 && s.start < out[len(out)-1].end && indent > outer {
 			// A function inside a test is part of it, whatever its name.
@@ -163,16 +239,113 @@ func pySpans(code string) []testSpan {
 				}
 			}
 		}
-		// Its decorators are what comes after the def or the class before it.
-		above := code[min(last, m[0]):m[0]]
-		if ds := pyDef.FindAllStringIndex(above, -1); ds != nil {
-			above = above[ds[len(ds)-1][1]:]
+		// Its decorators come after the def or the class before it, as deep as its own def.
+		from := min(last, m[0])
+		if ds := pyDef.FindAllStringIndex(code[from:m[0]], -1); ds != nil {
+			from += ds[len(ds)-1][1]
 		}
-		s.table = strings.Contains(above, ".parametrize(")
+		if at := strings.Index(code[from:m[0]], "\n"+code[m[2]:m[3]]+"@"); at >= 0 {
+			s.top = from + at + 1
+		} else if from == 0 && strings.HasPrefix(code, "@") {
+			s.top = 0
+		}
+		s.table, s.cases = pyCases(code, s.top, s.start)
 		last = m[1]
 		out = append(out, s)
 	}
 	return out
+}
+
+// pyCases says whether the decorators between top and start give a test parameters, and how many cases they make.
+func pyCases(code string, top, start int) (bool, int) {
+	const mark = ".parametrize("
+	table, cases := false, 1
+	for i := top; ; {
+		n := strings.Index(code[i:start], mark)
+		if n < 0 {
+			break
+		}
+		table = true
+		i += n + len(mark)
+		end, more := firstArgument(code, i-1)
+		if !more {
+			return true, uncounted
+		}
+		end++
+		end += len(code[end:]) - len(strings.TrimLeft(code[end:], " \t\n"))
+		of := listCases(code, end+len(code[end:])-len(strings.TrimPrefix(code[end:], "argvalues=")), i)
+		if of == uncounted || of > 0 && cases > uncounted/of {
+			return true, uncounted
+		}
+		cases *= of
+	}
+	if !table {
+		return false, 0
+	}
+	return true, cases
+}
+
+// listCases is how many elements the list at code[at] has, written there or under the name it has before.
+func listCases(code string, at, before int) int {
+	if name := word.FindString(code[at:]); name != "" {
+		if next := strings.TrimLeft(code[at+len(name):], " \t\r\n"); next == "" || next[0] != ')' && next[0] != ',' {
+			return uncounted
+		}
+		at = listNamed(code[:before], name)
+	}
+	if at < 0 || at >= len(code) || code[at] != '[' && code[at] != '(' {
+		return uncounted
+	}
+	// What is done to a list, such as adding another to it, may change how many it has.
+	if after := strings.TrimLeft(code[closing(code, at):], " \t\r\n"); after != "" && strings.ContainsRune(".+*[", rune(after[0])) {
+		return uncounted
+	}
+	return elements(code, at)
+}
+
+// listNamed is where the value last given to a name in code starts, or -1.
+func listNamed(code, name string) int {
+	at := -1
+	for _, m := range regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`[ \t]*(?::[^=\n]*)?=[ \t]*`).FindAllStringIndex(code, -1) {
+		if next := code[m[1]:]; next != "" && next[0] != '=' && next[0] != '>' {
+			at = m[1]
+		}
+	}
+	return at
+}
+
+// elements is how many elements the list that opens at open has, or uncounted when it takes in another or a loop
+// makes them.
+func elements(code string, open int) int {
+	n, depth, some := 0, 0, false
+	for i := open; i < len(code); i++ {
+		switch c := code[i]; c {
+		case '(', '[', '{':
+			some = depth > 0
+			depth++
+		case ')', ']', '}':
+			if depth--; depth == 0 {
+				if some {
+					n++
+				}
+				return n
+			}
+		case ',':
+			if depth == 1 {
+				if some {
+					n++
+				}
+				some = false
+			}
+		case ' ', '\t', '\r', '\n':
+		default:
+			if depth == 1 && (strings.HasPrefix(code[i:], "...") || c == '*' && !some || some && loopWord.MatchString(code[i-1:])) {
+				return uncounted
+			}
+			some = true
+		}
+	}
+	return uncounted
 }
 
 func jsSpans(text, code string) []testSpan {
@@ -188,7 +361,7 @@ func jsSpans(text, code string) []testSpan {
 // jsSpan is the test whose it or test is code[start:at], past its modifiers and their arguments, as in
 // it.each([1, 2])("adds %i", …); or false when that is no call of a test.
 func jsSpan(text, code string, start, at int) (testSpan, bool) {
-	s := testSpan{start: start}
+	s := testSpan{top: start, start: start}
 	focused := code[start] == 'x' || code[start] == 'f'
 	modifier := ""
 	for {
@@ -218,11 +391,23 @@ func jsSpan(text, code string, start, at int) (testSpan, bool) {
 				}
 			}
 		case code[at] == '"' && called:
+			from := at
 			for at < len(code) && code[at] == '"' {
 				at++
 			}
+			// Each row of the table has its values, and the first has the names.
+			s.cases = 0
+			for row := range strings.SplitSeq(text[from:at], "\n") {
+				if strings.Contains(row, "${") {
+					s.cases++
+				}
+			}
 			modifier = ""
 		case code[at] == '(' && called:
+			if modifier == "each" || modifier == "for" {
+				open := at + 1 + len(code[at+1:]) - len(strings.TrimLeft(code[at+1:], " \t\r\n"))
+				s.cases = listCases(code, open, start)
+			}
 			at = closing(code, at)
 			modifier = ""
 		case code[at] == '(':
@@ -280,10 +465,9 @@ func closing(code string, open int) int {
 	return len(code)
 }
 
-// skipsOf are the lines of a file in language l that skip a test, or run some alone, as they read without spaces
+// skipsOf are the skips of a file in language l whose tests are at spans, each with its line as it reads without spaces
 // around.
-func skipsOf(l, text string) []string {
-	code := codeOf(l, text)
+func skipsOf(l, file, text, code string, spans []testSpan) []testSkip {
 	re := skipCalls[l]
 	if l == "go" {
 		re = goCalls(code, `(?:Skip|Skipf|SkipNow)`, goParam, "t")
@@ -291,17 +475,44 @@ func skipsOf(l, text string) []string {
 	if re == nil {
 		return nil
 	}
-	var out []string
-	end := -1
+	var out []testSkip
 	for _, m := range re.FindAllStringSubmatchIndex(code, -1) {
-		if m[2] <= end {
-			continue
-		}
 		start := strings.LastIndexByte(text[:m[2]], '\n') + 1
-		end = lineEnd(text, m[2])
-		out = append(out, clip(strings.TrimSpace(text[start:end]), 120))
+		s := testSkip{language: l, file: file, line: clip(strings.TrimSpace(text[start:lineEnd(text, m[2])]), 120), mark: skipMark(l, code[m[2]:m[3]])}
+		if i := slices.IndexFunc(spans, func(t testSpan) bool { return t.top <= m[2] && m[2] < t.end }); i >= 0 {
+			s.test = spans[i].name
+		}
+		out = append(out, s)
 	}
 	return out
+}
+
+// skipMark is what a skip does, by the call or the decorator that makes it: skipping, whether under a condition or not,
+// a test or a group of them. Two ways to write the same have the same mark.
+func skipMark(l, call string) string {
+	call = strings.Trim(call, "@(\" \t\n")
+	switch l {
+	case "go":
+		return "skip"
+	case "python":
+		return strings.TrimPrefix(call, "unittest.")
+	case "js":
+		first, _, _ := strings.Cut(call, ".")
+		does := call[strings.LastIndexByte(call, '.')+1:]
+		switch {
+		case strings.HasPrefix(first, "x"):
+			does = "skip"
+		case strings.HasPrefix(first, "f"):
+			does = "only"
+		}
+		switch strings.TrimLeft(first, "xf") {
+		case "it", "test":
+			return "test." + does
+		case "describe", "context", "suite":
+			return "group." + does
+		}
+	}
+	return call
 }
 
 // codeOf is the text of a file in language l with its comments blank and each of its strings, and regular expressions,

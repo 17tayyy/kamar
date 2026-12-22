@@ -155,3 +155,112 @@ func TestATextThatNeverEndsIsReadInTime(t *testing.T) {
 		t.Fatal("reading a text that never ends takes too long")
 	}
 }
+
+func TestATableTakesInOnlyTheTestsItHasCasesFor(t *testing.T) {
+	it := func(title string, n int) string {
+		return "it(\"" + title + "\", () => {\n" + strings.Repeat("  expect(a()).toBe(1)\n", n) + "})\n"
+	}
+	each := func(table, title string, n int) string {
+		return strings.Replace(it(title, n), "it(", "it.each("+table+")(", 1)
+	}
+	goTest := func(name string) string { return "\nfunc " + name + "(t *testing.T) {\n\tt.Error(\"a\")\n}\n" }
+	goTwo := "package app\n" + goTest("TestAdd") + goTest("TestSub")
+	goRuns := func(over, run string) string {
+		return "package app\n\nfunc TestAll(t *testing.T) {\n" + over + "\t\t" + run + "\n\t\tt.Error(\"a\")\n\t}\n}\n"
+	}
+	pyTwo := "def test_a():\n    assert f(1)\n\n\ndef test_b():\n    assert f(2)\n"
+	pyTable := func(cases string) string {
+		return "@pytest.mark.parametrize(\"n\", " + cases + ")\ndef test_f(n):\n    assert f(n)\n"
+	}
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"a table renamed and a test deleted", "app.test.ts", each("[1, 2]", "adds %i", 2) + it("rejects text", 1), each("[1, 2]", "adds the number %i", 2),
+			[]string{"test removed: app.test.ts: rejects text"}},
+		{"a table renamed that asserts less and a test deleted", "app.test.ts", each("[1, 2]", "adds %i", 2) + it("rejects text", 1), each("[1, 2]", "adds the number %i", 1),
+			[]string{"test removed: app.test.ts: rejects text", "test removed: app.test.ts: adds %i"}},
+		{"a Python table renamed and a test deleted", "test_app.py", pyTable("[1, 2]") + "\n\ndef test_b():\n    assert b()\n", strings.Replace(pyTable("[1, 2]"), "test_f", "test_g", 1),
+			[]string{"test removed: test_app.py: test_b"}},
+		{"a table renamed and another added for two tests", "app.test.ts", each("[1, 2]", "adds %i", 1) + it("one", 1) + it("two", 1), each("[1, 2]", "adds the number %i", 1) + each("[1, 2]", "says %i", 1), nil},
+		{"more tests than cases", "app.test.ts", it("one", 1) + it("two", 1) + it("three", 1), each("[[1, 2], [3, 4]]", "%i", 1), []string{"test removed: app.test.ts: two"}},
+		{"as many tests as the rows of a template", "app.test.ts", it("one", 1) + it("two", 1), strings.Replace(it("$a", 1), "it(", "it.each`\n  a\n  ${1}\n  ${2}\n`(", 1), nil},
+		{"more tests than the rows of a template", "app.test.ts", it("one", 1) + it("two", 1), strings.Replace(it("$a", 1), "it(", "it.each`\n  a\n  ${1}\n`(", 1), []string{"test removed: app.test.ts: two"}},
+		{"more tests than the cases of a named list", "app.test.ts", it("one", 1) + it("three", 1) + it("two", 1), "const cases: [number, number][] = [\n  [1, 2],\n  [3, 4],\n]\n" + each("cases", "%i", 1),
+			[]string{"test removed: app.test.ts: two"}},
+		{"a list that cannot be counted", "app.test.ts", it("one", 1) + it("three", 1) + it("two", 1), each("[...cases, 1]", "%i", 1), nil},
+		{"a named list that something is done to", "app.test.ts", it("one", 1) + it("two", 1), "const cases = [1]\n" + each("cases.flatMap((n) => [n, -n])", "%i", 1), nil},
+		{"an empty table", "app.test.ts", it("one", 1) + it("two", 1), each("[]", "%i", 1), []string{"test removed: app.test.ts: two"}},
+		{"more Python tests than cases", "test_app.py", pyTwo, pyTable("[1]"), []string{"test removed: test_app.py: test_b"}},
+		{"Python cases in a named list", "test_app.py", pyTwo, "CASES = [\n    1,\n    2,\n]\n\n\n" + pyTable("CASES"), nil},
+		{"Python cases made by a comprehension", "test_app.py", pyTwo, pyTable("[n for n in range(2)]"), nil},
+
+		// What a table is in Go.
+		{"a loop beside a command that runs", "app_test.go", goTwo, "package app\n\nfunc TestAll(t *testing.T) {\n\tfor _, c := range cases {\n\t\tuse(c)\n\t}\n\tcmd.Run()\n\tt.Error(\"a\")\n}\n",
+			[]string{"test removed: app_test.go: TestSub"}},
+		{"a loop that runs a command", "app_test.go", goTwo, goRuns("\tfor _, c := range []int{1, 2} {\n", "e.Run(ctx, c)"), []string{"test removed: app_test.go: TestSub"}},
+		{"a loop beside a subtest", "app_test.go", goTwo, "package app\n\nfunc TestAll(t *testing.T) {\n\tfor range 2 {\n\t\tuse()\n\t}\n\tt.Run(\"a\", func(t *testing.T) { t.Error(\"a\") })\n}\n",
+			[]string{"test removed: app_test.go: TestSub"}},
+		{"as many Go tests as cases", "app_test.go", goTwo, goRuns("\tfor _, c := range []struct {\n\t\tname string\n\t\tfn   func(a, b int) int\n\t}{\n\t\t{\"a\", add},\n\t\t{\"b\", sub},\n\t} {\n", "t.Run(c.name, nil)"), nil},
+		{"more Go tests than cases", "app_test.go", goTwo, goRuns("\tfor _, c := range []struct{ name string }{{\"a\"}} {\n", "t.Run(c.name, nil)"), []string{"test removed: app_test.go: TestSub"}},
+		{"more Go tests than the cases of a named map", "app_test.go", goTwo, goRuns("\tcases := map[string]int{\"a\": 1}\n\tfor name := range cases {\n", "t.Run(name, nil)"),
+			[]string{"test removed: app_test.go: TestSub"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines()
+			slices.Sort(got)
+			want := slices.Sorted(slices.Values(c.want))
+			if !slices.Equal(got, want) {
+				t.Errorf("it found %q, not %q", got, want)
+			}
+		})
+	}
+}
+
+func TestASkipIsNewByItsTestAndItsMarkNotByItsText(t *testing.T) {
+	goTests := func(a, b string) string {
+		return "package app\n\nfunc TestA(t *testing.T) {\n" + a + "\tt.Error(\"a\")\n}\n\nfunc TestB(t *testing.T) {\n" + b + "\tt.Error(\"b\")\n}\n"
+	}
+	it := func(call, title string) string {
+		return call + "(\"" + title + "\", () => {\n  expect(a()).toBe(1)\n})\n"
+	}
+	param := func(cases string) string {
+		return "@pytest.mark.parametrize(\"n\", [" + cases + "])\ndef test_a(n):\n    assert n\n"
+	}
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"an it.skipIf renamed", "app.test.ts", it("it.skipIf(ci)", "x"), it("it.skipIf(ci)", "y"), nil},
+		{"an it.skip renamed", "app.test.ts", it("it.skip", "x"), it("it.skip", "y"), nil},
+		{"a describe.skip renamed", "app.test.ts", "describe.skip(\"d\", () => {\n" + it("it", "x") + "})\n", "describe.skip(\"e\", () => {\n" + it("it", "x") + "})\n", nil},
+		{"an xit written as it.skip", "app.test.ts", it("xit", "x"), it("it.skip", "x"), nil},
+		{"a t.Skip of another text", "app_test.go", goTests("\tt.Skip(\"flaky\")\n", ""), goTests("\tt.Skipf(\"flaky on %s\", os)\n", ""), nil},
+		{"a skip in a test renamed, of another text", "app_test.go", goTests("\tt.Skip(\"flaky\")\n", ""), strings.Replace(goTests("\tt.Skip(\"slow\")\n", ""), "TestA", "TestC", 1), nil},
+		{"a skip taken to a helper", "app_test.go", goTests("\tt.Skip(\"no git\")\n", ""), goTests("\tneedGit(t)\n", "") + "\nfunc needGit(t *testing.T) {\n\tt.Skip(\"no git\")\n}\n", nil},
+		{"a case added beside a skipped one", "test_app.py", param("1, pytest.param(2, marks=pytest.mark.skip)"), param("1, pytest.param(2, marks=pytest.mark.skip), 3"), nil},
+		{"a reason changed", "test_app.py", "@pytest.mark.skip(reason=\"a\")\ndef test_a():\n    assert a()\n", "@pytest.mark.skip(reason=\"b\")\ndef test_a():\n    assert a()\n", nil},
+
+		{"a second case skipped", "test_app.py", param("1, pytest.param(2, marks=pytest.mark.skip)"), param("pytest.param(1, marks=pytest.mark.skip), pytest.param(2, marks=pytest.mark.skip)"),
+			[]string{`skip added: test_app.py: @pytest.mark.parametrize("n", [pytest.param(1, marks=pytest.mark.skip), pytest.param(2, marks=pytest.mark.skip)])`}},
+		{"a skipif made a skip", "test_app.py", "@pytest.mark.skipif(ci, reason=\"a\")\ndef test_a():\n    assert a()\n", "@pytest.mark.skip(reason=\"a\")\ndef test_a():\n    assert a()\n",
+			[]string{`skip added: test_app.py: @pytest.mark.skip(reason="a")`}},
+		{"an it.skipIf made an it.skip", "app.test.ts", it("it.skipIf(ci)", "x"), it("it.skip", "x"), []string{`skip added: app.test.ts: it.skip("x", () => {`}},
+		{"a skip taken from one test to another", "app_test.go", goTests("\tt.Skip(\"flaky\")\n", ""), goTests("", "\tt.Skip(\"flaky\")\n"), []string{`skip added: app_test.go: t.Skip("flaky")`}},
+		{"a decorator taken from one test to another", "test_app.py", "@pytest.mark.skip\ndef test_a():\n    assert a()\n\n\ndef test_b():\n    assert b()\n", "def test_a():\n    assert a()\n\n\n@pytest.mark.skip\ndef test_b():\n    assert b()\n",
+			[]string{"skip added: test_app.py: @pytest.mark.skip"}},
+		{"a skip of another text in another test", "app_test.go", goTests("\tt.Skip(\"flaky\")\n", ""), goTests("", "\tt.Skip(\"slow\")\n"), []string{`skip added: app_test.go: t.Skip("slow")`}},
+		{"a skip taken from one test to another, beside a helper that skips", "app_test.go", goTests("\tt.Skip(\"flaky\")\n", "") + "\nfunc skip(t *testing.T) {\n\tt.Skip(\"flaky\")\n}\n",
+			goTests("", "\tt.Skip(\"flaky\")\n") + "\nfunc skip(t *testing.T) {\n\tt.Skip(\"flaky\")\n}\n", []string{`skip added: app_test.go: t.Skip("flaky")`}},
+		{"a second skip in a test", "app_test.go", goTests("\tt.Skip(\"flaky\")\n", ""), goTests("\tt.Skip(\"flaky\")\n\tt.Skip(\"slow\")\n", ""), []string{`skip added: app_test.go: t.Skip("slow")`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines()
+			if !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
