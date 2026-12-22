@@ -166,35 +166,54 @@ func (u *Updater) PutForward() {
 	if err != nil || st.Trying == nil || !st.Trying.Aside {
 		return
 	}
-	before, err := os.Stat(u.Exe + ".prev")
-	if err == nil && !u.replaced(before) {
-		if err = os.Rename(u.Exe+".next", u.Exe); err == nil {
-			st.Trying.Aside = false
-			err = saveState(u.Data, st)
-		}
-	} else if err == nil {
+	if u.deployed() {
 		err = u.discard(&st)
+	} else if err = os.Rename(u.Exe+".next", u.Exe); err == nil {
+		st.Trying.Aside = false
+		err = saveState(u.Data, st)
 	}
 	if err != nil {
 		u.say("putting the new kamar in place: " + err.Error())
 	}
 }
 
-// discard forgets the version set aside, which never took the place of this one, for kamar to install it again later.
+// deployed says whether, with a version set aside, the program in place is not the one before it, which SetAside put
+// there: someone deployed kamar by hand since, and the dist folder with it.
+func (u *Updater) deployed() bool {
+	before, err := os.Stat(u.Exe + ".prev")
+	return err != nil || u.replaced(before)
+}
+
+// discard forgets the version set aside, which never took the place of the one before, for kamar to install it again
+// later. The dist folder goes back too, unless a kamar deployed by hand brought its own.
 func (u *Updater) discard(st *State) error {
 	os.Remove(u.Exe + ".next")
 	st.Trying = nil
-	return errors.Join(u.restoreDist(), saveState(u.Data, *st))
+	var err error
+	if !u.deployed() {
+		err = u.restoreDist()
+	}
+	return errors.Join(err, saveState(u.Data, *st))
 }
 
 // TakeBack puts the version before back in place of one installed that has not started yet, for a kamar told to stop
-// before it runs the new one: whoever starts kamar next would run that with nobody watching. It does nothing when there
-// is no such version, or when another program took its place since, as when kamar is deployed by hand.
+// before it runs the new one: whoever starts kamar next would run that with nobody watching. When there is no such
+// version, or another program took its place since, as when kamar is deployed by hand, it leaves what is in place alone.
 func (u *Updater) TakeBack() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	st, err := loadState(u.Data)
 	if err != nil || u.Previous() == "" || !st.Trying.Aside && u.replaced(u.placed) {
+		return
+	}
+	if st.Trying.Aside {
+		a, deployed := st.Trying, u.deployed()
+		if err := u.discard(&st); err != nil {
+			u.say("forgetting kamar " + a.Version + ", which waited for its first start: " + err.Error())
+		}
+		if !deployed {
+			u.sayTakenBack(a)
+		}
 		return
 	}
 	u.putBack(st)
@@ -205,14 +224,20 @@ func (u *Updater) TakeBack() {
 // holds the lock.
 func (u *Updater) putBack(st State) {
 	a := st.Trying
-	if !a.Aside {
-		if err := os.Rename(u.Exe+".prev", u.Exe); err != nil {
-			u.say(fmt.Sprintf("kamar cannot go back to %s: %v", a.Previous, err))
-			return
-		}
+	if err := os.Rename(u.Exe+".prev", u.Exe); err != nil {
+		u.say(fmt.Sprintf("kamar cannot go back to %s: %v", a.Previous, err))
+		return
 	}
-	if err := u.discard(&st); err != nil {
+	if err := u.restoreDist(); err != nil {
+		u.say("putting back the programs for the user's computers: " + err.Error())
+	}
+	st.Trying = nil
+	if err := saveState(u.Data, st); err != nil {
 		u.say("noting that kamar is back to " + a.Previous + ": " + err.Error())
 	}
+	u.sayTakenBack(a)
+}
+
+func (u *Updater) sayTakenBack(a *Attempt) {
 	u.say(fmt.Sprintf("kamar was told to stop before %s served: %s is back in place, and installs it again later", a.Version, a.Previous))
 }

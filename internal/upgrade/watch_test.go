@@ -316,25 +316,65 @@ func TestAVersionSetAsideIsTakenBack(t *testing.T) {
 	if got := r.exeSays(); got != oldSHA[:7] {
 		t.Errorf("the program says kamar %q, want %s", got, oldSHA[:7])
 	}
+	if got := r.read("dist/kamar-darwin-arm64"); got != "darwin "+oldSHA[:7] {
+		t.Errorf("dist/kamar-darwin-arm64 = %q", got)
+	}
 	if got := u.Status().Trying; got != "" {
 		t.Errorf("%s is still on trial", got)
 	}
 }
 
+// A deploy by hand puts another program in place and then its own dist, whatever kamar is doing: neither may go back to
+// what was there before it, and nothing of the version set aside stays.
 func TestAKamarDeployedWhileTheNewOneIsSetAsideStays(t *testing.T) {
-	r, _ := setAside(t)
-	if err := os.WriteFile(r.exe+".deploy", script("deployed"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(r.exe+".deploy", r.exe); err != nil {
-		t.Fatal(err)
-	}
-	watcher := r.updater(oldSHA[:7])
-	watcher.PutForward()
-	if got := r.exeSays(); got != "deployed" {
-		t.Errorf("the program says kamar %q", got)
-	}
-	if got := watcher.Previous(); got != "" {
-		t.Errorf("it is watched by %q as if it were the version set aside", got)
+	for name, c := range map[string]struct {
+		version string
+		then    func(t *testing.T, r *rig, closing *Updater)
+	}{
+		"its watcher takes over": {"deployed", func(_ *testing.T, r *rig, _ *Updater) { r.updater(oldSHA[:7]).PutForward() }},
+		"it is told to stop":     {"deployed", func(_ *testing.T, _ *rig, closing *Updater) { closing.TakeBack() }},
+		"it starts": {"deployed", func(t *testing.T, r *rig, _ *Updater) {
+			if err := r.updater("deployed").Started(); err != nil {
+				t.Error(err)
+			}
+		}},
+		"it starts, and is the version set aside": {newSHA[:7], func(t *testing.T, r *rig, _ *Updater) {
+			if err := r.updater(newSHA[:7]).Started(); err != nil {
+				t.Error(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, closing := setAside(t)
+			if err := os.WriteFile(r.exe+".deploy", script(c.version), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(r.exe+".deploy", r.exe); err != nil {
+				t.Fatal(err)
+			}
+			deployed, err := os.Stat(r.exe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(r.data, "dist", "kamar-darwin-arm64"), []byte("darwin deployed"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			c.then(t, r, closing)
+			if now, err := os.Stat(r.exe); err != nil || !os.SameFile(deployed, now) {
+				t.Errorf("the program in place is kamar %q (%v), not the one deployed", r.exeSays(), err)
+			}
+			if got := r.read("dist/kamar-darwin-arm64"); got != "darwin deployed" {
+				t.Errorf("the user's computers download %q", got)
+			}
+			if _, err := os.Stat(r.exe + ".next"); !os.IsNotExist(err) {
+				t.Errorf("the version set aside is still there: %v", err)
+			}
+			if st, err := loadState(r.data); err != nil || st.Trying != nil || st.Problem != "" {
+				t.Errorf("update.json: on trial %+v, problem %q, %v", st.Trying, st.Problem, err)
+			}
+			if said := r.saidAll(); strings.Contains(said, "back in place") {
+				t.Errorf("it said the version before is back:\n%s", said)
+			}
+		})
 	}
 }

@@ -641,11 +641,15 @@ func (u *Updater) Started() error {
 		return err
 	}
 	a := st.Trying
-	if a.Aside && a.Version != u.Version {
-		// The kamar that installed it ended before its watcher took over: this one installs it again later.
-		err := u.discard(&st)
-		u.mu.Unlock()
-		return err
+	if a.Aside {
+		// The kamar that installed it ended before its watcher put it in place: this one, even if it is the same version
+		// deployed by hand, is not the one on trial.
+		if _, err := os.Stat(u.Exe + ".next"); err == nil || a.Version != u.Version {
+			err := u.discard(&st)
+			u.mu.Unlock()
+			return err
+		}
+		a.Aside = false
 	}
 	if a.Version != u.Version {
 		st.Trying = nil
