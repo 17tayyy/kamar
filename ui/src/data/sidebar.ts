@@ -92,8 +92,9 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
   return waitsOf(from).filter((w) => !gone.has(w.key)).length;
 }
 
-// mergesWaiting counts the open pull requests of these repositories that wait for a merge, which a draft does not.
+// mergesWaiting counts the open pull requests of these repositories that wait for a merge, which a draft does not, nor
+// one that waits for its turn to catch up with its base.
 export function mergesWaiting(pulls: Pull[], repos: Repo[]): number {
   const has = hasRepo(repos);
-  return pulls.filter((p) => p.state === "open" && has(p.pull.split("#")[0])).length;
+  return pulls.filter((p) => p.state === "open" && !p.waits_turn && has(p.pull.split("#")[0])).length;
 }

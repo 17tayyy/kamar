@@ -29,14 +29,17 @@ interface Group {
 }
 
 // byTurn sorts pull requests by who has to act next: the user's merge first, then what asks for a closer look, what
-// agents are still working on, others' drafts, and what merged in the last three days.
+// agents are still working on, what waits for its turn to catch up with its base, others' drafts, and what merged in the
+// last three days.
 function byTurn(pulls: PullLine[]): Group[] {
-  const open = pulls.filter((p) => p.state === "open" || p.state === "draft");
+  const unmerged = pulls.filter((p) => p.state === "open" || p.state === "draft");
+  const open = unmerged.filter((p) => !p.waits_turn);
   const calm = open.filter((p) => !needsLook(p));
   const groups: Group[] = [
     { key: "merge", title: t("pulls.inbox.merge"), icon: "open", items: calm.filter((p) => p.state === "open") },
     { key: "look", title: t("pulls.inbox.look"), icon: "open", items: open.filter(needsLook) },
     { key: "agents", title: t("pulls.inbox.agents"), icon: "draft", items: calm.filter((p) => p.state === "draft" && p.task) },
+    { key: "turn", title: t("pulls.inbox.turn"), icon: "draft", items: unmerged.filter((p) => p.waits_turn) },
     { key: "drafts", title: t("pulls.inbox.drafts"), icon: "draft", items: calm.filter((p) => p.state === "draft" && !p.task) },
     { key: "merged", title: t("pulls.inbox.merged"), icon: "merged", items: pulls.filter((p) => p.state === "merged" && hoursSince(p.merged) < 72) },
   ];

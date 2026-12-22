@@ -1,4 +1,4 @@
-import { Check, CircleDot, CircleX, ExternalLink, GitMerge, Loader, MessageSquare, ThumbsUp, Timer, TriangleAlert, X } from "lucide-react";
+import { Check, CircleDot, CircleX, ExternalLink, GitMerge, ListStart, Loader, MessageSquare, ThumbsUp, Timer, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Select } from "~/components/work/Select";
 import { act as tell } from "~/data/act";
@@ -147,7 +147,8 @@ const mergeHints: Record<string, string> = {
 };
 
 // Actions are what the user can do on the pull request now, in a row, or one under the other in a narrow panel.
-// One that waits for its turn to catch up with its base can be asked to merge all the same, which puts it next.
+// One that waits for its turn to catch up with its base can be asked to merge all the same, which puts it next, also when
+// it already merges once it is ready.
 export function PullActions({ path, a, base, stacked, turn }: { path: string; a?: Activity; base: string; stacked?: boolean; turn?: WaitsTurn }) {
   const [method, setMethod] = useState(() => {
     try {
@@ -218,6 +219,11 @@ export function PullActions({ path, a, base, stacked, turn }: { path: string; a?
             ]}
           />
         </div>
+      )}
+      {st.state === "open" && turn && a.automerge && (
+        <Button variant="outline" disabled={busy} onClick={() => act(path, "automerge", { method: a.automerge }, t("pull.turn.first"))} title={t("pull.turn.first")}>
+          <ListStart size={13} /> {t("pull.turn.next")}
+        </Button>
       )}
       {st.state === "open" &&
         (a.automerge ? (

@@ -63,12 +63,13 @@ test("a chat whose state kamar does not tell, or this app does not know, has non
   expect(states).toEqual([undefined, "running", "waits", "quiet", "quiet", undefined]);
 });
 
-test("a draft does not wait for a merge, nor does a pull request of a repository kamar no longer has", () => {
+test("a draft does not wait for a merge, nor does one that waits for its turn, nor one of a repository kamar no longer has", () => {
   const pulls = [
     { pull: "acme/api#1", state: "open" },
     { pull: "Acme/Web#2", state: "open" },
     { pull: "acme/api#3", state: "draft" },
     { pull: "me/removed#4", state: "open" },
+    { pull: "acme/api#5", state: "open", waits_turn: { base: "main", behind: 1, turn: 1 } },
   ];
   expect(mergesWaiting(pulls, repos)).toBe(2);
 });

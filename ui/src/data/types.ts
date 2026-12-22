@@ -74,6 +74,8 @@ export interface Pull {
   pull: string;
   // state is open, draft, merged or closed.
   state: string;
+  // waits_turn is there while kamar has yet to have its task bring it up to date with its base.
+  waits_turn?: unknown;
 }
 
 export interface PullQuestions {

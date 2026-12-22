@@ -129,6 +129,14 @@ test("the pull requests go by who acts next, and the tabs ask kamar for those in
   expect(groups()).toEqual(["acme/api: /pulls/acme/api/4"]);
 });
 
+test("the pull requests that wait for their turn to catch up are not for the user to merge nor to look at", async () => {
+  const waits_turn = { base: "main", behind: 1, turn: 1 };
+  answers = () => [line(1), line(2, { task: "t2", waits_turn }), line(3, { task: "t3", overlaps_with: [1], waits_turn }), line(4, { state: "draft", task: "t4", waits_turn })];
+  history.replaceState(null, "", "/pulls");
+  await show(<pages.PullsPage />);
+  expect(groups()).toEqual(["Waiting for your merge: /pulls/acme/api/1", "Waiting to catch up with their base: /pulls/acme/api/2 /pulls/acme/api/3 /pulls/acme/api/4"]);
+});
+
 test("J and K move the focus down and up the list of pull requests, unless the user types", async () => {
   Element.prototype.scrollIntoView = () => {};
   answers = () => [line(1), line(2, { overlaps_with: [1] })];
@@ -210,6 +218,20 @@ test("one that waits for its turn says behind which one, and can be asked to mer
   await press("Merge when ready");
   expect(sent).toEqual([["/pulls/acme/api/8/act", { action: "automerge", method: "squash" }]]);
   expect(says()).toContain("It goes next once the round under way ends");
+});
+
+test("one that waits for its turn and already merges once it is ready can still be put next", async () => {
+  answers = (path) => {
+    if (path.endsWith("/activity")) return { ...activity, automerge: "rebase", state: { ...activity.state, mergeable: false, mergeable_state: "dirty" } };
+    return path.endsWith("/decisions") ? { ...questions(), questions: [] } : { ...view(), waits_turn: { base: "main", behind: 7, turn: 7 } };
+  };
+  history.replaceState(null, "", "/pulls/acme/api/8");
+  await show(<pages.PullPage number="8" repo="acme/api" />);
+  await wait(500);
+  expect(says()).toContain("Merges when ready");
+  await press("Put it next");
+  expect(sent).toEqual([["/pulls/acme/api/8/act", { action: "automerge", method: "rebase" }]]);
+  expect(says()).toContain("Merges when ready");
 });
 
 const decision = (n: number, options: object[]) => ({
