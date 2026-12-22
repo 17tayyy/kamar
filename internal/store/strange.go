@@ -93,8 +93,9 @@ const (
 )
 
 // Item is one thing a proposal asks for: a task on a repository of kamar.yaml, by its owner/name and its source,
-// made for a Linear issue when Issue is set, or stopping or publishing the task Target. Once decided, Kept says
-// whether the user kept it, Outcome what came of it, and TaskID the task it queued.
+// made for a Linear issue when Issue is set, or stopping or publishing the task Target. On a note, Issue is the one the
+// user approved that fixes what it works around, until which it is kept. Once decided, Kept says whether the user kept
+// it, Outcome what came of it, and TaskID the task it queued.
 type Item struct {
 	Kind    string `json:"kind"`
 	Repo    string `json:"repo,omitempty"`

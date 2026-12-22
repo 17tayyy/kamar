@@ -732,7 +732,7 @@ func (s *Strange) changeText(n int, c []store.Item) string {
 		b.WriteString("It keeps the user's own words.\n")
 	}
 	if head.Issue != "" {
-		fmt.Fprintf(&b, "The user approved the issue that fixes what it works around, %s, and the note stays until that closes, as it says: approve it or drop it for another reason, not as defecto.\n", head.Issue)
+		fmt.Fprintf(&b, "The user approved the issue that fixes what it works around, %s, and the note stays until that closes, as its line and its source say, by which kamar takes it out then: a change that only adds those two is worth making, and they tell no state. Approve it or drop it for another reason, not as defecto.\n", head.Issue)
 	}
 	if head.NoIssue {
 		b.WriteString("The issue that would fix what it works around was turned down or could not be created: approve the note or drop it for another reason, not as defecto.\n")

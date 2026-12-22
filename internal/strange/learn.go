@@ -258,7 +258,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				return
 			}
 			if content, err := s.linked(it, open); err == nil {
-				it.Note = content
+				it.Note, it.Issue = content, open
 			}
 		}
 		if fix != nil && !withIssue {

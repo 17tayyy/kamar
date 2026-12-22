@@ -424,10 +424,19 @@ func TestTheIssueAReportProposedTakesTheNoteAnotherTaskLearns(t *testing.T) {
 	}
 }
 
+// likeSent is a note of the brain on the subject of sentIsQueued.
+var likeSent = strings.NewReplacer("log-notes", "messages-sent", "What the log of the messages says", "A message marked sent was only queued").Replace(logNote)
+
 func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
-	keep := func() map[string]any { return map[string]any{"keep": true, "why": "log.go does so"} }
+	// settles has the reviewer approve the note that waits, which it is told is kept until the issue the user approved.
+	settles := func(t *testing.T, s *Strange, state string) {
+		t.Helper()
+		reviewer(t, s, state, map[string]any{"keep": true, "why": "log.go does so"})
+		if prompt, _ := promptOf(t, state, "review"); !strings.Contains(prompt, "The user approved the issue that fixes what it works around, OPS-1,") {
+			t.Errorf("the reviewer was not told of the issue:\n%s", prompt[strings.Index(prompt, "<change"):])
+		}
+	}
 	const likePath = "projects/api/messages-sent.md"
-	like := strings.NewReplacer("log-notes", "messages-sent", "What the log of the messages says", "A message marked sent was only queued").Replace(logNote)
 	for how, c := range map[string]struct {
 		brain, path string
 		learns      func(t *testing.T, s *Strange, state string)
@@ -435,23 +444,23 @@ func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
 		"judged worth keeping": {"", sentPath, func(t *testing.T, s *Strange, _ string) { ends(t, s, learnedReport(sentIsQueued, agreeSent)) }},
 		"judged later": {"", sentPath, func(t *testing.T, s *Strange, state string) {
 			ends(t, s, learnedReport(sentIsQueued, ""))
-			reviewer(t, s, state, keep())
+			settles(t, s, state)
 		}},
 		"a defect the reviewer finds": {"", sentPath, func(t *testing.T, s *Strange, state string) {
 			ends(t, s, learnedReport(sentPlain, ""))
 			reviewer(t, s, state, aDefect())
 		}},
-		"in a note like it": {like, likePath, func(t *testing.T, s *Strange, _ string) { ends(t, s, learnedReport(sentIsQueued, agreeSent)) }},
-		"in a note like it, a defect the reviewer finds": {like, likePath, func(t *testing.T, s *Strange, state string) {
+		"in a note like it": {likeSent, likePath, func(t *testing.T, s *Strange, _ string) { ends(t, s, learnedReport(sentIsQueued, agreeSent)) }},
+		"in a note like it, a defect the reviewer finds": {likeSent, likePath, func(t *testing.T, s *Strange, state string) {
 			ends(t, s, learnedReport(sentPlain, ""))
 			reviewer(t, s, state, aDefect())
 		}},
-		"in the note its reviewer says the brain has": {like, likePath, func(t *testing.T, s *Strange, state string) {
+		"in the note its reviewer says the brain has": {likeSent, likePath, func(t *testing.T, s *Strange, state string) {
 			task := ends(t, s, learnedReport(sentIsQueued, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"messages-sent says it."}`))
 			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != store.WaitsChange || n.Path != likePath {
 				t.Errorf("what came of the note = %+v", n)
 			}
-			reviewer(t, s, state, keep())
+			settles(t, s, state)
 			if n := parsed(t, s.Store, likePath); strings.Contains(n.Body, "Look at the provider") {
 				t.Errorf("the note says what the brain had already:\n%s", n.Body)
 			}
@@ -461,22 +470,22 @@ func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
 			if p := onlyProposal(t, s, store.ItemNote); !strings.Contains(p.Items[0].Note, issueLine("OPS-1", true, false)) {
 				t.Errorf("the note that waits = %s", p.Items[0].Note)
 			}
-			putNote(t, s.Store, likePath, like)
-			reviewer(t, s, state, keep())
+			putNote(t, s.Store, likePath, likeSent)
+			settles(t, s, state)
 			if n := parsed(t, s.Store, likePath); !strings.Contains(n.Body, "The log rotates daily.") || !strings.Contains(n.Body, "Look at the provider") {
 				t.Errorf("the note lost what it said, or what the task learned:\n%s", n.Body)
 			}
 		}},
 		"in the note of its name": {strings.Replace(logNote, "log-notes", "sent-is-queued", 1), sentPath, func(t *testing.T, s *Strange, state string) {
 			ends(t, s, learnedReport(sentIsQueued, ""))
-			reviewer(t, s, state, keep())
+			settles(t, s, state)
 			if n := parsed(t, s.Store, sentPath); !strings.Contains(n.Body, "The log rotates daily.") || !strings.Contains(n.Body, "Look at the provider") {
 				t.Errorf("the note lost what it said, or what the task learned:\n%s", n.Body)
 			}
 		}},
 		"in the note of the brain it is on": {strings.Replace(logNote, "log-notes", "messages-sent", 1), likePath, func(t *testing.T, s *Strange, state string) {
 			ends(t, s, learnedReport(strings.Replace(sentIsQueued, `"body":"Look at the provider for what went out."`, `"body":"Look at the provider for what went out.","action":"none","target":"`+likePath+`"`, 1), ""))
-			reviewer(t, s, state, keep())
+			settles(t, s, state)
 		}},
 	} {
 		t.Run(how, func(t *testing.T) {
