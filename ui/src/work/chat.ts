@@ -538,6 +538,26 @@ export function mergeLog(prev: LogStep[], got: (LogStep & { from: number })[]): 
 
 const written = (draft?: ChatEvent[]) => (draft || []).map((d) => d.block + ":" + d.text).join("\n");
 
+// unlogged is what was said to a task's agent that its log does not have yet: what has not reached it, and what did
+// since started, its last start, until the log brings it, a little later. The log has what was said in the same order.
+export function unlogged<M extends { text: string; delivered?: string }>(said: M[], steps: LogStep[], started?: string): M[] {
+  const logged = steps.flatMap((s) => [...s.events, ...(s.draft || [])]).filter((e) => e.kind === "user");
+  let next = 0;
+  let last = -1;
+  for (const [i, m] of said.entries()) {
+    const found = logged.findIndex((e, at) => at >= next && saysSame(e.text || "", m.text));
+    if (found >= 0) [next, last] = [found + 1, i];
+  }
+  return said.slice(last + 1).filter((m) => !m.delivered || !started || Date.parse(m.delivered) >= Date.parse(started));
+}
+
+// saysSame says whether a log's text is what was said, which has its secrets by their names there.
+function saysSame(logged: string, said: string): boolean {
+  const parts = logged.split(/\[secret [^\]]+\]/);
+  let at = 0;
+  return logged === said || (parts.length > 1 && parts.every((p) => (at = said.indexOf(p, at) + p.length) >= p.length));
+}
+
 // RoundEnd is how a round of a task ended, or that it runs.
 export type RoundEnd = "running" | "cut" | "stopped" | "asked" | "approved" | "changes" | "failed" | "ended";
 
@@ -571,8 +591,8 @@ const handIn = new Set(["StructuredOutput"]);
 // taskMessages turns what the agents of a task did into the messages of a thread, as the chat shows them: what the
 // task asks, then, round by round, the line that starts it with how it ended, what the user said to go on, the agent's
 // turns, what it asked and the checks, and the reviewer's turns with its verdict. running leaves the last run
-// running; pending are what the user said that has not reached the agent yet, on its way or too late for it, and told
-// what kamar itself told it and it has not read yet.
+// running; pending are what the user said that the log does not have yet, queued while it has not reached the agent, on
+// its way or too late for it, and told what kamar itself told it that the log does not have yet.
 export function taskMessages(
   task: { asked: string; rounds?: Round[] },
   steps: LogStep[],

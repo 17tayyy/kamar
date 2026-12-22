@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mergeLog, taskMessages, turnOf, type ChatEvent, type LogStep } from "./chat";
+import { mergeLog, taskMessages, turnOf, unlogged, type ChatEvent, type LogStep } from "./chat";
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 9, 0, s)).toISOString();
 const event = (kind: string, s: number, more: Partial<ChatEvent> = {}): ChatEvent => ({ kind, at: at(s), ...more });
@@ -64,4 +64,29 @@ test("what the user says while the agent writes shows once, before what it is wr
   log = mergeLog(log, [step(50, 200, [said, event("text", 3, { text: "It says hola." })])]);
   expect(all(log)).toEqual(["user: Greet", "assistant: First.", "user: In Spanish", "assistant: It says hola."]);
   expect(ids(log)).toEqual(first);
+});
+
+test("what was said to an agent waits for its log, one by one", () => {
+  const says = (text: string, delivered?: number) => ({ text, delivered: delivered === undefined ? undefined : at(delivered) });
+  const log = (...texts: string[]) =>
+    mergeLog(
+      [],
+      [
+        step(
+          0,
+          90,
+          texts.map((text) => event("user", 5, { text })),
+        ),
+      ],
+    );
+  const left = (said: { text: string; delivered?: string }[], steps: LogStep[]) => unlogged(said, steps, at(3)).map((m) => m.text);
+  const twice = [says("Go on", 4), says("Go on", 6)];
+  expect(left(twice, log())).toEqual(["Go on", "Go on"]);
+  expect(left(twice, log("Go on"))).toEqual(["Go on"]);
+  expect(left(twice, log("Go on", "Go on"))).toEqual([]);
+  // The log can come before kamar says the agent read it, and has its secrets by their names.
+  expect(left([says("Use s3cr3t, now")], log("Use [secret KEY], now"))).toEqual([]);
+  expect(left([says("Use s3cr3t, now")], log("Use [secret KEY], later"))).toEqual(["Use s3cr3t, now"]);
+  // What an agent read before its last start is not waited for: that log may be gone.
+  expect(left([says("Before", 1), says("After", 4)], log())).toEqual(["After"]);
 });

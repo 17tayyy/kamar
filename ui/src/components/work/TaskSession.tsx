@@ -38,6 +38,7 @@ import {
   toolKind,
   toolSubject,
   turnOf,
+  unlogged,
   type LogStep,
   type RoundEnd,
   type ToolKind,
@@ -111,9 +112,10 @@ export default function TaskSession({ task }: { task: TaskView }) {
   // What the user said shows as sent until kamar has it: in the task's messages, or as the round it started.
   useEffect(() => setSent((s) => s.filter((x) => x.rounds === rounds && !(said || []).some((m) => m.text === x.text))), [said, rounds]);
   const all = useMemo(() => {
-    const waiting = (said || []).filter((m) => !m.delivered);
+    // What the agent has read stays until the log has it.
+    const waiting = steps ? unlogged(said || [], steps, task.started) : (said || []).filter((m) => !m.delivered);
     const pending = [
-      ...waiting.filter((m) => m.sender !== "kamar").map((m) => ({ text: m.text, queued: running ? ("way" as const) : ("late" as const) })),
+      ...waiting.filter((m) => m.sender !== "kamar").map((m) => ({ text: m.text, queued: m.delivered ? undefined : running ? ("way" as const) : ("late" as const) })),
       ...sent.map((x) => ({ text: x.text })),
     ];
     return taskMessages(task, steps || [], { running, pending, told: waiting.filter((m) => m.sender === "kamar").map((m) => m.text) });
