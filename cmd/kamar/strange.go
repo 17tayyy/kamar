@@ -175,6 +175,9 @@ this computer's own kamar's instead.`,
 					return err
 				}
 				ps = slices.DeleteFunc(ps, func(p store.Proposal) bool { return !strange.WaitsForUser(cfg, p) })
+				for i, p := range ps {
+					ps[i] = strange.ForUser(cfg, p)
+				}
 			}
 			ps = ps[:min(len(ps), limit)]
 			showProposals(cmd.OutOrStdout(), ps)

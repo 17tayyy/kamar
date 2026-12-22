@@ -192,6 +192,15 @@ func onMe(c []store.Item) bool {
 // its own those that only change the brain unless kamar.yaml has it off.
 func WaitsForUser(c config.Config, p store.Proposal) bool { return !c.ReviewsNotes() || !p.Brain() }
 
+// ForUser is a proposal that waits for the user with what is theirs to decide: without the notes on a task's that wait
+// for the reviewer of the notes, which go last, so that the rest keep their numbers.
+func ForUser(c config.Config, p store.Proposal) store.Proposal {
+	if p.State == store.Pending && p.Task != "" && !p.Brain() && c.ReviewsNotes() {
+		p.Items = slices.DeleteFunc(slices.Clone(p.Items), func(it store.Item) bool { return it.Kind == store.ItemNote })
+	}
+	return p
+}
+
 // held says why the plan keeps agents from starting now, or "".
 func (s *Strange) held() string {
 	if s.Held == nil {

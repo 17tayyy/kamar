@@ -819,6 +819,7 @@ func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
 		if !strange.WaitsForUser(s.Config.Get(), p) || !s.proposalInScope(ctx, p) {
 			continue
 		}
+		p = strange.ForUser(s.Config.Get(), p)
 		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
 		for i, it := range p.Items {
 			l.Items = append(l.Items, shortItem(i, it))

@@ -167,3 +167,30 @@ func TestAnIssueShowsTheNoteThatGoesWithIt(t *testing.T) {
 		t.Errorf("get_proposal shows %+v", it)
 	}
 }
+
+func TestTheOneProposalOfATaskShowsTheUserOnlyWhatTheyDecide(t *testing.T) {
+	s, ids := world(t)
+	note := learnedNote(t, "sent-is-queued", "A message marked sent was only queued", "BODY-OF-SENT")
+	p, err := s.Store.ReplacePending(store.Proposal{Task: ids["done"], Why: "What task learned", Items: []store.Item{
+		{Kind: store.ItemIssue, Target: ids["done"], Title: "Mark a message sent once it is", Team: "OPS", Shelf: note.Shelf, Note: note.Note},
+		{Kind: store.ItemTask, Target: ids["done"], Task: "A lint that fails on a bare retry"},
+		learnedNote(t, "retry-budget", "Retries share one budget", "BODY-OF-RETRY")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	if len(v.Proposals) != 1 || len(v.Proposals[0].Items) != 2 || v.Proposals[0].Items[0].WithNote == nil || v.Proposals[0].Items[1].N != 2 {
+		t.Errorf("status shows what waits as %+v", v.Proposals)
+	}
+	var got proposalView
+	callOK(t, s, "get_proposal", `{"id":"`+p.ID+`"}`, &got)
+	if len(got.Items) != 3 || !strings.Contains(got.Items[0].Note, "BODY-OF-SENT") || !strings.Contains(got.Items[2].Note, "BODY-OF-RETRY") {
+		t.Errorf("get_proposal shows %+v", got.Items)
+	}
+	leavesNotes(s)
+	callOK(t, s, "status", `{}`, &v)
+	if len(v.Proposals) != 1 || len(v.Proposals[0].Items) != 3 {
+		t.Errorf("with review_notes off status shows what waits as %+v", v.Proposals)
+	}
+}

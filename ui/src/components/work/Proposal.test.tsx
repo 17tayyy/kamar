@@ -70,3 +70,17 @@ test("an issue shows the note that goes with it", async () => {
   await press("See the note");
   expect(document.body.textContent).toContain("Look at the provider.");
 });
+
+test("a proposal whose notes were settled meanwhile is approved with what is left of it", async () => {
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", async (_: string, init?: RequestInit) => {
+    if (init?.body) sent.push(String(init.body));
+    return new Response(JSON.stringify({ ...proposal, state: "approved" }));
+  });
+  const task = proposal.items[0];
+  await act(async () => root.render(<ProposalCard key="p3" proposal={{ ...proposal, id: "p3", items: [task, { kind: "note", task: "slow-tests: They are slow" }] }} />));
+  await act(async () => root.render(<ProposalCard key="p3" proposal={{ ...proposal, id: "p3", items: [task] }} />));
+  await press("Create 1 task");
+  await wait(10);
+  expect(sent.map((b) => JSON.parse(b).keep)).toEqual([[1]]);
+});

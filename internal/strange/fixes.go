@@ -271,9 +271,7 @@ func (s *Strange) leftToReviewer(p store.Proposal) map[int]bool {
 		return left
 	}
 	for i, it := range p.Items {
-		if it.Kind == store.ItemNote {
-			left[i] = true
-		}
+		left[i] = it.Kind == store.ItemNote
 	}
 	return left
 }
