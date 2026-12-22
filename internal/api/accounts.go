@@ -132,7 +132,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 			continue
 		}
 		kv := knownView{Folder: k.Folder, SignedIn: k.SignedIn, Email: k.Email, Plan: k.Plan, Problem: k.Problem, Unread: k.Unread}
-		if k.SignedIn && k.Plan == "" && !k.Unread {
+		if k.SignedIn && noPlan(k) {
 			kv.Spent = spentIn(a.Accounts.Spent, k.Folder)
 		} else if k.Email != "" {
 			if u, read, err := s.Store.AccountUsage(k.Email); err == nil && !read.IsZero() {
@@ -241,7 +241,8 @@ func (s *Server) tasksFolderFor(machine string) *string {
 	} else if !slices.ContainsFunc(known, func(k account.Known) bool { return k.SignedIn }) {
 		for _, p := range s.paidAccounts() {
 			if p.Missing() == "" {
-				return &p.Folder
+				folder := asTold(p.Folder)
+				return &folder
 			}
 		}
 	}
@@ -374,7 +375,7 @@ func (s *Server) OwnHeld() string {
 func (s *Server) TasksFolder() *string { return s.tasksFolderFor("") }
 
 // tasksUsage is the plan's usage of the account the tasks of machine go to from their next step, and when it was read,
-// when kamar knows whose it is and has read it.
+// when kamar knows whose it is and has read it. One paid by use has none, whatever the plan of a subscription with its email.
 func (s *Server) tasksUsage(machine, device string) (agent.Usage, time.Time, bool) {
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
@@ -384,7 +385,7 @@ func (s *Server) tasksUsage(machine, device string) (agent.Usage, time.Time, boo
 	if next := s.tasksFolderFor(machine); next != nil && (machine == "" || s.deviceTakes(device, takesTasks)) {
 		folder = *next
 	}
-	if s.byUse(folder) {
+	if s.byUse(a, folder) {
 		return agent.Usage{}, s.now(), true
 	}
 	whose := ""
@@ -413,24 +414,25 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 	if err != nil {
 		return nil, err
 	}
-	known := func(folder string) error {
+	// known is folder as Settings keep it, when it is of an account the computer can run with.
+	known := func(folder string) (string, error) {
 		if p := s.paidNamed(folder); p != nil {
 			if lacks := p.Missing(); lacks != "" {
-				return fmt.Errorf("the Claude account in %s has not %s: give it in Settings", folder, lacks)
+				return "", fmt.Errorf("the Claude account in %s has not %s: give it in Settings", folder, lacks)
 			}
 			if machine != "" && !s.deviceTakes(m.Device, takesPaid) && !a.Accounts.TakesPaid {
-				return fmt.Errorf("%s has to update kamar first", machine)
+				return "", fmt.Errorf("%s has to update kamar first", machine)
 			}
-			return nil
+			return asTold(p.Folder), nil
 		}
 		if slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && k.SignedIn }) {
-			return nil
+			return folder, nil
 		}
 		who := machine
 		if who == "" {
 			who = "kamar's server"
 		}
-		return fmt.Errorf("%s is no Claude account %s has signed in: sign in to it there first", folder, who)
+		return "", fmt.Errorf("%s is no Claude account %s has signed in: sign in to it there first", folder, who)
 	}
 	if tasks != nil {
 		folder := strings.TrimSpace(*tasks)
@@ -438,7 +440,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 			return nil, fmt.Errorf("%s has to update kamar first", machine)
 		}
 		if folder != "" && folder != account.MostRoom {
-			if err := known(folder); err != nil {
+			if folder, err = known(folder); err != nil {
 				return nil, err
 			}
 		}
@@ -449,7 +451,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 	if chats != nil {
 		folder := strings.TrimSpace(*chats)
 		if folder != "" {
-			if err := known(folder); err != nil {
+			if folder, err = known(folder); err != nil {
 				return nil, err
 			}
 		}

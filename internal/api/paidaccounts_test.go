@@ -791,3 +791,111 @@ func TestASignInWithNoPlanSaysWhatItSpent(t *testing.T) {
 		}
 	}
 }
+
+// TestAnAccountPaidByUseIsOneFolderHoweverItIsWritten has claude_accounts name its folder in full and with a slash at the
+// end: with auto and no subscription, Settings, the server and a computer all call it the same.
+func TestAnAccountPaidByUseIsOneFolderHoweverItIsWritten(t *testing.T) {
+	for name, written := range map[string]func(folder string) string{
+		"in full":                 func(folder string) string { return filepath.Join(os.Getenv("HOME"), folder) },
+		"with a slash at the end": func(folder string) string { return "~/" + folder + "/" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			k.withPaid()
+			folder := written(".claude-key")
+			if err := k.s.Vault.Set(paidScope(folder), account.AnthropicKey, "sk-test-2"); err != nil {
+				t.Fatal(err)
+			}
+			if err := k.s.Config.Update(func(c *config.Config) error {
+				c.ClaudeAccounts = []account.Paid{{Folder: folder, Kind: account.APIKey}}
+				c.ClaudeConfig, c.Chat.ClaudeConfig = account.MostRoom, folder
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			k.serverTells("~/.claude", account.Known{Folder: "~/.claude"})
+			v := k.s.accountsOf("", "")
+			if i := slices.IndexFunc(v.Known, func(k knownView) bool { return k.Kind != "" }); i < 0 || v.Next != v.Known[i].Folder || v.Chats != v.Known[i].Folder {
+				t.Errorf("Settings mark no account as that of the tasks, %q, and the conversations, %q: %+v", v.Next, v.Chats, v.Known)
+			}
+
+			desk := k.worker("workstation", 1)
+			desk.pollPaid("")
+			desk.tell("~/.claude", account.Known{Folder: "~/.claude"})
+			for _, choice := range []string{account.MostRoom, folder} {
+				if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"`+choice+`"}`); code != http.StatusOK || !strings.Contains(body, `"next":"~/.claude-key"`) {
+					t.Fatalf("choosing %s: %d %s", choice, code, body)
+				}
+				// The home folder of the computer may be another.
+				if tasks, paid, _ := desk.pollPaid(""); tasks != "~/.claude-key" || len(paid) != 1 || paid[0].Folder != "~/.claude-key" || paid[0].Secrets[account.AnthropicKey] != "sk-test-2" {
+					t.Errorf("with %s the computer runs with %q, and has the key of %d accounts", choice, tasks, len(paid))
+				}
+			}
+		})
+	}
+}
+
+// TestNoPlanHoldsASignInWithNoPlan has the user choose a sign-in with no plan once the subscription is at its limit: its
+// tasks are paid by use, so they start, also with the email of the subscription.
+func TestNoPlanHoldsASignInWithNoPlan(t *testing.T) {
+	console := func(email string) account.Known {
+		return account.Known{Folder: "~/.claude-console", Identity: account.Identity{SignedIn: true, Email: email}}
+	}
+	full := used(0.95, 48*time.Hour)
+	sub := signedIn("~/.claude", "me@example.com", full)
+	silent := account.Known{Folder: "~/.claude-console", Problem: "claude did not answer"}
+	limits := func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+
+	t.Run("on kamar's server, with the subscription's email", func(t *testing.T) {
+		k := setup(t)
+		k.pair()
+		k.s.Tools.Pause = limits
+		k.serverTells("~/.claude", sub, console("me@example.com"))
+		if err := k.s.Store.SetUsage(*full); err != nil {
+			t.Fatal(err)
+		}
+		if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") {
+			t.Fatalf("with the subscription at its limit, held as %q", why)
+		}
+		folder := "~/.claude-console"
+		if _, err := k.s.SetAccounts("", &folder, nil); err != nil {
+			t.Fatal(err)
+		}
+		if why := k.s.OwnHeld(); why != "" {
+			t.Errorf("with the sign-in with no plan, held as %q", why)
+		}
+		for what, usage := range map[string]func() (agent.Usage, time.Time, error){
+			"the queue": k.s.TasksUsage, "what makes tasks": func() (agent.Usage, time.Time, error) { return k.s.PlanUsage("") },
+		} {
+			if u, _, err := usage(); err != nil || u.SevenDay.Utilization != 0 {
+				t.Errorf("%s goes by a plan: %+v, %v", what, u, err)
+			}
+		}
+	})
+	for _, email := range []string{"me@example.com", "dev@example.com"} {
+		t.Run("on a connected computer, as "+email, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			k.s.Tools.Pause = limits
+			// The last usage kamar kept of the tasks says to wait.
+			k.s.Holding = func() bool { return true }
+			desk := k.worker("workstation", 1)
+			desk.pollAccounts()
+			desk.tell("~/.claude", sub, console(email))
+			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+			if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+				t.Fatalf("a task started with the subscription at its limit: %s", body)
+			}
+			if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude-console"}`); code != http.StatusOK {
+				t.Fatalf("choosing the sign-in with no plan: %d %s", code, body)
+			}
+			// One Claude Code does not say whose it is for once is what it was.
+			desk.tell("~/.claude-console", sub, silent)
+			desk.tell("~/.claude-console", sub, silent)
+			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) || !strings.Contains(body, `"account":{"folder":"~/.claude-console"}`) {
+				t.Errorf("the task waits for a plan it does not spend: %s", body)
+			}
+		})
+	}
+}

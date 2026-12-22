@@ -64,9 +64,13 @@ func (s *Server) paidNamed(folder string) *account.Paid {
 }
 
 // paidFor are the accounts paid by use the computer called machine runs its tasks or its conversations with, the only
-// ones whose secrets it gets.
+// ones whose secrets it gets. A folder in the server's home is in the computer's own there.
 func (s *Server) paidFor(machine string) []account.Paid {
-	return signIns(s.paidIn(s.foldersOf(machine)))
+	ps := signIns(s.paidIn(s.foldersOf(machine)))
+	for i := range ps {
+		ps[i].Folder = asTold(ps[i].Folder)
+	}
+	return ps
 }
 
 // foldersOf are the folders Settings have the tasks and the conversations of machine, kamar's server when empty, run with.
@@ -165,16 +169,30 @@ func (s *Server) tasksOn(machine string) string {
 	return a.Accounts.Tasks
 }
 
-func (s *Server) paysByUse(machine string) bool { return s.byUse(s.tasksOn(machine)) }
+func (s *Server) paysByUse(machine string) bool {
+	a, err := s.Store.MachineAccountsOf(machine)
+	return err == nil && s.byUse(a, s.tasksOn(machine))
+}
 
-// byUse says that what runs with the account in folder is paid by use: one without its key runs nothing, and its tasks may
-// go on with the subscription they had.
-func (s *Server) byUse(folder string) bool {
+// byUse says that what runs with the account in folder on the computer that said a is paid by use, as a sign-in with no
+// plan is: one of kamar.yaml without its key runs nothing, and its tasks may go on with the subscription they had.
+func (s *Server) byUse(a store.MachineAccounts, folder string) bool {
 	if folder == "" {
 		return false
 	}
-	p := s.paidNamed(folder)
-	return p != nil && p.Missing() == ""
+	if p := s.paidNamed(folder); p != nil {
+		return p.Missing() == ""
+	}
+	return slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return account.SameDir(k.Folder, folder) && noPlan(k) })
+}
+
+// noPlan says that k is a sign-in to an account with no plan, by what Claude Code said last of it.
+func noPlan(k account.Known) bool {
+	id := k.Identity
+	if k.Last != nil {
+		id = *k.Last
+	}
+	return k.Kind == "" && id.SignedIn && id.Plan == "" && !k.Unread
 }
 
 // PlanUnread says why no task can run on machine, kamar's server when empty, when claude -p no longer reads the
