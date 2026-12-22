@@ -30,6 +30,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -85,6 +86,9 @@ type Task struct {
 	// Secrets are the repository's secrets, name to value, which the setup, the agent and the gates get in their
 	// environment and every log and report of the run hides.
 	Secrets map[string]string
+	// Hosted are the repository's secrets with hosts: the setup, the agent and the gates get a marker in place of each,
+	// and a proxy that puts the value in its header on requests to its hosts, which every log and report hides too.
+	Hosted []secretproxy.Secret
 	// MCP are the MCP servers of the task's repository, which its agent may use with the secrets they name put in.
 	MCP []config.MCPServer
 	// Progress, when set, hears the report so far as soon as the task has its worktree and as each implementing run
@@ -116,6 +120,8 @@ type Task struct {
 	// mcp is the --mcp-config of the task's agent, written for this run of the task, and kamarMCP says it has kamar's.
 	mcp      string
 	kamarMCP bool
+	// proxy is what puts the secrets with hosts in the requests of this run; nil when there are none.
+	proxy *secretproxy.Proxy
 }
 
 // Limits bound the work: time for each agent run and, when set, its turns; time for each gate; and the rounds of
@@ -181,6 +187,8 @@ type Factory struct {
 	// WaitPlan, when set, is how a task whose run the plan's limit stopped waits for the plan to free at until, instead
 	// of a timer; it returns early with an error once ctx ends.
 	WaitPlan func(ctx context.Context, until time.Time) error
+	// proxyOptions are what the proxies of the secrets with hosts start with, for the tests.
+	proxyOptions secretproxy.Options
 }
 
 // public says whether what kamar writes in the task's repository, its branch and commits, anyone may read, as
@@ -371,6 +379,11 @@ type Report struct {
 	closingDropped bool
 	Closed         string `json:",omitempty"`
 	ClosedFailed   string `json:",omitempty"`
+	// ReadSecrets are the names of the secrets whose value the task's agent could read, HostedSecrets those it only had
+	// a marker of, and Leaks the requests that carried such a marker to a host that is not the secret's, which kamar cut.
+	ReadSecrets   []string           `json:",omitempty"`
+	HostedSecrets []string           `json:",omitempty"`
+	Leaks         []secretproxy.Leak `json:",omitempty"`
 }
 
 // Received are the notes of the brain a task's agent was given, by path: those of the block its prompt began with,
@@ -553,7 +566,16 @@ func workSpec(t Task, session, evidence string) agent.Spec {
 // goes on with it as t.Reply. A run that stops short, by its limits or ctx, returns the report so far and the error.
 func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	defer taskStarts()()
+	if t.ID == "" {
+		t.ID = newID()
+	}
+	t, noted, closeProxy, err := f.withProxy(t)
+	if err != nil {
+		return Report{ID: t.ID, ReportOnly: t.ReportOnly, Machine: t.Machine}, err
+	}
+	defer closeProxy()
 	r, err := f.runTask(ctx, t)
+	r = noted(r)
 	r.PlanWait = time.Time{}
 	// Claude Code missing or signed out stops every task alike, and only a person can fix it: the task waits for them,
 	// with what to do, rather than failing with what claude or exec said.
@@ -563,7 +585,7 @@ func (f Factory) Run(ctx context.Context, t Task) (Report, error) {
 	if r.ID != "" && f.Data != "" {
 		r.received(nil, hook.TaskShown(TaskBrainDir(f.Data, r.ID)))
 	}
-	return redactReport(r, t.Secrets), err
+	return redactReport(r, t.Hidden()), err
 }
 
 func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
@@ -648,7 +670,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			rd.Cut = true
 			snap.Rounds = append(snap.Rounds, rd)
 		}
-		t.Progress(redactReport(snap, t.Secrets))
+		t.Progress(redactReport(snap, t.Hidden()))
 	}
 	// waiting has Progress hear that the task waits for the plan, or no longer does.
 	waiting := func() {
@@ -678,7 +700,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if entries, err := os.ReadDir(dir); err != nil || (len(entries) == 0 && !rd.Tried) {
 			return
 		}
-		rd.Evidence, rd.Dropped, rd.Flattened = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), t.Secrets)
+		rd.Evidence, rd.Dropped, rd.Flattened = keepEvidence(dir, EvidenceLeft(f.Data, r.ID, rd.Number), t.Hidden())
 		if f.OnEvidence != nil {
 			rd.Dropped = append(rd.Dropped, f.OnEvidence(r.ID, rd.Number, dir)...)
 		}
@@ -890,14 +912,14 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			said = append(said, round.Told)
 			heardMu.Unlock()
 		case n+extra == 1 && t.ReportOnly:
-			prompt, perr = reportPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.Secrets))
-			prompt += f.searchNote(t.hook)
+			prompt, perr = reportPrompt(r.Worktree, t.Text, t.Notes, secretNames(t.given()))
+			prompt += hostedNote(t.Hosted) + f.searchNote(t.hook)
 			if t.Notes != "" {
 				r.received(t.NotePaths, nil)
 			}
 		case n+extra == 1:
-			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.Secrets))
-			prompt += f.searchNote(t.hook)
+			prompt, perr = implementPrompt(r.Worktree, t.Text, t.Notes, t.Verify, secretNames(t.given()))
+			prompt += hostedNote(t.Hosted) + f.searchNote(t.hook)
 			if t.kamarMCP {
 				prompt += pagesNote
 			}
@@ -1359,7 +1381,7 @@ func PytestWorkers(cores, slots int) string {
 // rather than costing the agent a round over something its change did not break. A gate with paths the change does
 // not touch is skipped, unless what the change touches cannot be told. They run in this computer's heavy turn.
 func (f Factory) runGates(ctx context.Context, w repo.Worktree, t Task) []gates.Outcome {
-	limit, env := f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, secretEnv(t.Secrets))
+	limit, env := f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, t.secretEnv())
 	if len(t.Gates) == 0 {
 		return nil
 	}
@@ -1585,16 +1607,16 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		runner.OnEvent = t.OnEvent
 	}
 	var out io.Writer = log
-	if len(t.Secrets) > 0 {
-		out = redactWriter{w: log, secrets: t.Secrets}
+	if hidden := t.Hidden(); len(hidden) > 0 {
+		out = redactWriter{w: log, secrets: hidden}
 		if on := runner.OnEvent; on != nil {
 			runner.OnEvent = func(e agent.Event) {
-				e.Raw = json.RawMessage(vault.Redact(string(e.Raw), t.Secrets))
+				e.Raw = json.RawMessage(vault.Redact(string(e.Raw), hidden))
 				on(e)
 			}
 		}
 	}
-	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)
+	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), t.secretEnv(), s.Env)
 	if s.Settings == "" {
 		s.Settings = agentSettings
 	}
@@ -1834,6 +1856,9 @@ func (f Factory) worktree(ctx context.Context, t Task, id string) (repo.Worktree
 		branch = PublicBranchOf(id, t.Issue)
 	}
 	w, setup, err := f.worktreeAt(ctx, t, filepath.Join(f.Data, "worktrees", id), branch, true)
+	if err == nil {
+		err = t.proxy.Also(filepath.Base(w.Dir))
+	}
 	return w, public, setup, err
 }
 
@@ -1851,7 +1876,7 @@ func (f Factory) setup(ctx context.Context, t Task, id string, w repo.Worktree) 
 			Output: "stopped while waiting for its turn: " + ctx.Err().Error()}
 	}
 	defer func() { <-heavySlot }()
-	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, secretEnv(t.Secrets)))
+	o := gates.Setup(ctx, w.Dir, t.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
 	if o.OK {
 		if err := w.IgnoreUntracked(ctx); err != nil {
 			o.OK, o.Output = false, o.Output+"\nkamar could not keep what the setup made out of commits: "+err.Error()

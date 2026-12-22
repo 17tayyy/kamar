@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -45,8 +46,10 @@ type Watcher struct {
 	// Secrets, when set, are the secrets of a repository, by its source, which the setup and the gates get when kamar
 	// runs them on a pull request merged into its base.
 	Secrets func(source string) map[string]string
-	now     func() time.Time
-	fetch   func(github.Repo) string
+	// Hosted, when set, are those with hosts, which they get a marker of.
+	Hosted func(source string) []secretproxy.Secret
+	now    func() time.Time
+	fetch  func(github.Repo) string
 	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
 	mu         sync.Mutex

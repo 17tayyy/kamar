@@ -37,6 +37,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/vault"
@@ -229,12 +230,20 @@ func newServeCmd() *cobra.Command {
 				return ""
 			}
 			secrets := &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
-			w.Exec.SecretsFor = func(source string) map[string]string {
+			allSecrets := func(source string) map[string]string {
 				env, err := secrets.Env(source)
 				if err != nil {
 					say("opening the secrets of " + source + ": " + err.Error())
 				}
 				return env
+			}
+			w.Exec.SecretsFor = func(source string) map[string]string {
+				plain, _ := secretproxy.Split(allSecrets(source), cfg.Get().SecretUses(source))
+				return plain
+			}
+			w.Exec.HostedFor = func(source string) []secretproxy.Secret {
+				_, hosted := secretproxy.Split(allSecrets(source), cfg.Get().SecretUses(source))
+				return hosted
 			}
 			w.Exec.OnStart, w.Exec.OnPlanned, w.Exec.IssueFor = in.Started, in.Planned, in.IssueText
 			var ln net.Listener
@@ -274,7 +283,7 @@ func newServeCmd() *cobra.Command {
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
-				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Work: here.work}
+				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Hosted: w.Exec.HostedFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
 			finished := w.Exec.OnFinish
@@ -286,7 +295,7 @@ func newServeCmd() *cobra.Command {
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
 			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
-				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
+				Secrets: allSecrets, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // ReadyRepo is a repository this computer keeps a worktree ready for: its base, empty for its default branch, the
@@ -29,7 +32,9 @@ type ReadyRepo struct {
 	Setup   string            `json:"setup"`
 	Deps    []string          `json:"deps,omitempty"`
 	Secrets map[string]string `json:"secrets,omitempty"`
-	Token   string            `json:"github,omitempty"`
+	// Hosted are its secrets with hosts, which the setup gets a marker of.
+	Hosted []secretproxy.Secret `json:"hosted_secrets,omitempty"`
+	Token  string               `json:"github,omitempty"`
 }
 
 // readyWorktree is a worktree kept ready, detached at Commit of its base with Setup run in it.
@@ -54,12 +59,17 @@ func readyFile(data, source, base string) string {
 	return filepath.Join(data, "ready", repo.Name(source)+"-"+hex.EncodeToString(sum[:4])+".json")
 }
 
-// secretsDigest stands for a setup's secrets, empty when there are none, so that a change of any of them shows.
-func secretsDigest(secrets map[string]string) string {
-	if len(secrets) == 0 {
+// secretsDigest stands for a setup's secrets, empty when there are none, so that a change of any of them shows; of one
+// with hosts, whose value the setup never has, only its name counts.
+func secretsDigest(secrets map[string]string, hosted []secretproxy.Secret) string {
+	if len(secrets)+len(hosted) == 0 {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(strings.Join(secretEnv(secrets), "\x00")))
+	all := secretEnv(secrets)
+	for _, s := range hosted {
+		all = append(all, s.Name)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(all, "\x00")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -154,7 +164,7 @@ func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, id, ba
 	}
 	_ = os.Remove(file)
 	target, err := clone.Resolve(ctx, "origin/"+base)
-	if rw.Setup != t.Setup || rw.Secrets != secretsDigest(t.Secrets) || err != nil {
+	if rw.Setup != t.Setup || rw.Secrets != secretsDigest(t.Secrets, t.Hosted) || err != nil {
 		dropReady(ctx, clone, rw.Dir)
 		return repo.Worktree{}, nil, false
 	}
@@ -281,12 +291,12 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 			return
 		}
 		file = readyFile(f.Data, rr.Source, base)
-		if failed, ok := readyFailed.Load(file); ok && failed == rr.Setup+"\n"+secretsDigest(rr.Secrets)+"\n"+target {
+		if failed, ok := readyFailed.Load(file); ok && failed == rr.Setup+"\n"+secretsDigest(rr.Secrets, rr.Hosted)+"\n"+target {
 			file = ""
 			return
 		}
 		rw, had := readReady(file)
-		if had && (rw.Setup != rr.Setup || rw.Secrets != secretsDigest(rr.Secrets)) {
+		if had && (rw.Setup != rr.Setup || rw.Secrets != secretsDigest(rr.Secrets, rr.Hosted)) {
 			_ = os.Remove(file)
 			dropReady(ctx, clone, rw.Dir)
 			had = false
@@ -335,7 +345,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx)
 		}
-		readyFailed.Store(file, rr.Setup+"\n"+secretsDigest(rr.Secrets)+"\n"+target)
+		readyFailed.Store(file, rr.Setup+"\n"+secretsDigest(rr.Secrets, rr.Hosted)+"\n"+target)
 		out := strings.TrimSpace(o.Output)
 		if r := []rune(out); len(r) > 500 {
 			out = "…" + string(r[len(r)-500:])
@@ -344,7 +354,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	}
 	readyFailed.Delete(file)
 	repo.Locked(clone.Dir, func() {
-		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Secrets: secretsDigest(rr.Secrets), Deps: deps, Dir: w.Dir, Commit: target,
+		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Secrets: secretsDigest(rr.Secrets, rr.Hosted), Deps: deps, Dir: w.Dir, Commit: target,
 			At: time.Now().UTC()})
 	})
 	return said, err
@@ -362,7 +372,17 @@ func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone,
 		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1}
 	}
 	defer func() { <-heavySlot }()
-	o := gates.Setup(ctx, w.Dir, rr.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, secretEnv(rr.Secrets)))
+	t, _, closeProxy, err := f.withProxy(Task{ID: filepath.Base(w.Dir), Secrets: rr.Secrets, Hosted: rr.Hosted})
+	if err != nil {
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1, Output: err.Error()}
+	}
+	defer closeProxy()
+	o := gates.Setup(ctx, w.Dir, rr.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
+	o.Output = vault.Redact(o.Output, t.Hidden())
+	for _, l := range t.proxy.Leaks() {
+		// No task has it to say so: whoever looks after the computer reads it in kamar's log.
+		log.Printf("making a worktree of %s ready, kamar cut a request that carried the secret %s to %s", repo.Name(rr.Source), l.Name, l.Host)
+	}
 	if o.OK && ctx.Err() == nil {
 		if err := w.IgnoreUntracked(ctx); err != nil {
 			o.OK, o.Output = false, o.Output+"\nkamar could not keep what the setup made out of commits: "+err.Error()

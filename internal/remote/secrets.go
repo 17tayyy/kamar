@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -11,6 +12,20 @@ import (
 // SetSecret keeps a secret of one of the server's repositories, or forgets it when remove is set.
 func (c Client) SetSecret(ctx context.Context, repo, name, value string, remove bool) error {
 	return c.post(ctx, "/api/secrets", map[string]any{"repo": repo, "name": name, "value": value, "delete": remove}, nil)
+}
+
+// SetSecretHosts keeps the hosts and the header a secret goes in, and its value too unless it is empty.
+func (c Client) SetSecretHosts(ctx context.Context, repo, name, value string, hosts []string, header string) error {
+	var kept struct {
+		Hosts *[]string `json:"hosts"`
+	}
+	if err := c.post(ctx, "/api/secrets", map[string]any{"repo": repo, "name": name, "value": value, "hosts": hosts, "header": header}, &kept); err != nil {
+		return err
+	}
+	if len(hosts) > 0 && (kept.Hosts == nil || len(*kept.Hosts) == 0) {
+		return errors.New("kamar's server is older than the hosts of secrets and kept none: update it")
+	}
+	return nil
 }
 
 // Secrets names the secrets the server keeps for a repository, without their values.

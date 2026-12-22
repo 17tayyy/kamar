@@ -1,10 +1,15 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // Alert is something of kamar's that runs in the background, such as a guard, that failed again and again, and that
@@ -30,13 +35,15 @@ type Alert struct {
 
 // The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
 // not run again and again; one left to a computer kamar does not know, as one renamed or removed, which waits
-// for it, and its pull request to merge, until a computer of that name asks for work; and the reviewer of the notes,
-// whose runs gave no answer again and again.
+// for it, and its pull request to merge, until a computer of that name asks for work; the reviewer of the notes,
+// whose runs gave no answer again and again; and a task, its Ref, that tried to send a secret to a host that is not
+// the secret's, which kamar cut, until the user has seen it.
 const (
 	AlertGuard         = "guard"
 	AlertMergeCheck    = "merge_check"
 	AlertNoComputer    = "no_computer"
 	AlertNotesReviewer = "notes_reviewer"
+	AlertSecretLeak    = "secret_leak"
 )
 
 const alertFlag = "alert:"
@@ -87,6 +94,46 @@ func (s *Store) Alerts() ([]Alert, error) {
 	}
 	slices.SortFunc(out, func(a, b Alert) int { return b.At.Compare(a.At) })
 	return out, nil
+}
+
+// noteLeaks raises the alert of a task whose report says kamar cut requests that carried a secret elsewhere, again only
+// when there are more than it last told.
+func (s *Store) noteLeaks(id string, report json.RawMessage) error {
+	if !bytes.Contains(report, []byte(`"Leaks"`)) {
+		return nil
+	}
+	var r struct{ Leaks []secretproxy.Leak }
+	if json.Unmarshal(report, &r) != nil || len(r.Leaks) == 0 {
+		return nil
+	}
+	flag, n := "leaks:"+id, strconv.Itoa(len(r.Leaks))
+	if told, _, err := s.Flag(flag); err != nil || told == n {
+		return err
+	}
+	if err := s.RaiseLeaks(id, r.Leaks); err != nil {
+		return err
+	}
+	return s.SetFlag(flag, n)
+}
+
+// RaiseLeaks tells the user that kamar cut requests of a task, or of the checks of its pull request, that carried a
+// secret to a host that is not the secret's. With none it raises nothing.
+func (s *Store) RaiseLeaks(id string, leaks []secretproxy.Leak) error {
+	if len(leaks) == 0 {
+		return nil
+	}
+	t, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	var where []string
+	for _, l := range leaks {
+		if w := l.Name + " to " + l.Host; !slices.Contains(where, w) {
+			where = append(where, w)
+		}
+	}
+	return s.RaiseAlert(Alert{Key: AlertSecretLeak + ":" + id, Kind: AlertSecretLeak, Ref: id, Name: id, Source: t.Source, Fix: "leak",
+		Why: strings.Join(where, ", "), Times: len(leaks), Since: leaks[0].At, At: leaks[len(leaks)-1].At})
 }
 
 // Streak counts, in memory, how many times in a row each thing failed and since when, to tell a failure that passes

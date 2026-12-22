@@ -334,7 +334,7 @@ func newSecretsCmd() *cobra.Command {
 		Use:   "secrets",
 		Short: "The secrets kamar keeps for a repository",
 	}
-	cmd.AddCommand(newSecretSetCmd(), newSecretListCmd(), newSecretRemoveCmd(), &cobra.Command{
+	cmd.AddCommand(newSecretSetCmd(), newSecretHostsCmd(), newSecretListCmd(), newSecretRemoveCmd(), &cobra.Command{
 		Use:   "env [folder]",
 		Short: `Print shell lines that load a repository's secrets, to run as eval "$(kamar secrets env)"`,
 		Long: "Print shell lines that load the secrets kamar keeps for the repository a folder is in, the current one when\n" +

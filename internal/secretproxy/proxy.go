@@ -347,6 +347,10 @@ func (p *Proxy) model(to string) bool {
 			return true
 		}
 	}
+	// Claude Code on Amazon Bedrock and on Google's Vertex AI.
+	if strings.HasPrefix(h, "bedrock-runtime.") && strings.HasSuffix(h, ".amazonaws.com") || strings.HasSuffix(h, "aiplatform.googleapis.com") {
+		return true
+	}
 	return slices.ContainsFunc(p.opts.Direct, func(d string) bool { t, err := ParseHost(d); return err == nil && t == to })
 }
 

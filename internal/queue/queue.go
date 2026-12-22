@@ -17,6 +17,7 @@ import (
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -62,6 +63,8 @@ type Exec struct {
 	SetupFor func(source string) string
 	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
 	SecretsFor func(source string) map[string]string
+	// HostedFor, when set, is the secrets with hosts of a task's repository, which its run gets a marker of.
+	HostedFor func(source string) []secretproxy.Secret
 	// VerifyFor, when set, is how to try a change end to end in a task's repository.
 	VerifyFor func(source string) string
 	// MCPFor, when set, is the MCP servers of a task's repository, which its agent may use.
@@ -198,6 +201,9 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.SecretsFor != nil {
 		ft.Secrets = e.SecretsFor(t.Source)
 	}
+	if e.HostedFor != nil {
+		ft.Hosted = e.HostedFor(t.Source)
+	}
 	if e.MCPFor != nil {
 		ft.MCP = e.MCPFor(t.Source)
 	}
@@ -246,7 +252,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.Live != nil {
 		every, limit = e.Live()
 	}
-	l := startLive(ctx, e.record(), t.ID, every, limit, ft.Secrets)
+	l := startLive(ctx, e.record(), t.ID, every, limit, ft.Hidden())
 	ft.Progress = func(r factory.Report) {
 		l.at(r.Worktree)
 		p.send(r)

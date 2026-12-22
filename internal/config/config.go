@@ -19,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
@@ -1105,6 +1106,9 @@ type Repo struct {
 	AutoMergeLines     int      `yaml:"automerge_lines,omitempty" json:"automerge_lines"`
 	// MCP are the MCP servers the agents of the repository's tasks may use.
 	MCP []MCPServer `yaml:"mcp_servers,omitempty" json:"mcp_servers"`
+	// Secrets are where each secret of the repository that has hosts goes: its tasks get a marker instead of its value,
+	// which kamar puts in only on requests to those hosts. One that is not here reaches them as it is.
+	Secrets []secretproxy.Use `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	// Fixes, unless false, has the pull request of a task with an issue end its description with "Fixes <issue>", for
 	// GitHub to close it on merge. Off where the issue is linked otherwise, as Linear does by the branch's name.
 	Fixes *bool `yaml:"fixes,omitempty" json:"fixes,omitempty"`
@@ -1113,6 +1117,16 @@ type Repo struct {
 	// for a repository about to be opened, so that nothing it is not meant to show stays in it. What depends on who may
 	// read it or open pull requests in it, such as briefing them on its own, still goes by what GitHub says.
 	Public bool `yaml:"public,omitempty" json:"public,omitempty"`
+}
+
+// SecretUses are where the secrets with hosts of the repository at source go.
+func (c Config) SecretUses(source string) []secretproxy.Use {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return r.Secrets
+		}
+	}
+	return nil
 }
 
 // MCPServer is an MCP server the agents of a repository's tasks may use: one reached by HTTP at URL (MCPHTTP), or one
@@ -1471,6 +1485,19 @@ func (c *Config) check() error {
 			}
 			servers[m.Name] = true
 		}
+		hosted := map[string]bool{}
+		for i, u := range r.Secrets {
+			if u.Name == "" {
+				return fmt.Errorf("%s: secrets: number %d has no name", r.Source, i+1)
+			}
+			if err := u.Check(); err != nil {
+				return fmt.Errorf("%s: secrets: %s: %w", r.Source, u.Name, err)
+			}
+			if hosted[u.Name] {
+				return fmt.Errorf("%s: secrets: %s is listed twice", r.Source, u.Name)
+			}
+			hosted[u.Name] = true
+		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)
 		}
@@ -1573,6 +1600,7 @@ func (c Config) clone() Config {
 	for i := range c.Repos {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
 		c.Repos[i].AutoMergeProtected = slices.Clone(c.Repos[i].AutoMergeProtected)
+		c.Repos[i].Secrets = slices.Clone(c.Repos[i].Secrets)
 		c.Repos[i].MCP = slices.Clone(c.Repos[i].MCP)
 		for j, m := range c.Repos[i].MCP {
 			c.Repos[i].MCP[j].Args = slices.Clone(m.Args)

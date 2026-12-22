@@ -25,6 +25,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -140,6 +141,8 @@ type ClaimedTask struct {
 	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// Hosted are those with hosts, apart so that a computer whose kamar knows of no hosts gives the agent none of them.
+	Hosted []secretproxy.Secret `json:"hosted_secrets,omitempty"`
 	// Verify is how to try a change end to end in the repository.
 	Verify string `json:"verify,omitempty"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
@@ -351,7 +354,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
 				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
 			}
-			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
+			ct.Setup, ct.Verify, ct.MCP = s.setupFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
+			ct.Secrets, ct.Hosted = s.runSecrets(t.Source)
 			if s.NotesFor != nil {
 				w := s.NotesFor(r.Context(), t)
 				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
@@ -405,7 +409,8 @@ func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeC
 		_ = s.Store.EndMergeCheck(c.ID, worker, nil, "kamar could not read what to check: "+err.Error())
 		return ClaimedCheck{}, false
 	}
-	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
+	mc.Token = s.tokenFor(ctx, mc.Source)
+	mc.Secrets, mc.Hosted = s.runSecrets(mc.Source)
 	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
 }
 
@@ -459,7 +464,8 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
-		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles()}
+		rr.Secrets, rr.Hosted = s.runSecrets(rp.Source)
 		if token {
 			rr.Token = s.tokenFor(ctx, rp.Source)
 		}

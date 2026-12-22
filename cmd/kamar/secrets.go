@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -23,6 +24,7 @@ import (
 // computer's own kamar, through the same code as its apps.
 type keeper interface {
 	SetSecret(ctx context.Context, repo, name, value string, remove bool) error
+	SetSecretHosts(ctx context.Context, repo, name, value string, hosts []string, header string) error
 	Secrets(ctx context.Context, repo string) ([]vault.Secret, error)
 	SaveKey(ctx context.Context, name, key string, remove bool) error
 	GiveTaskSecret(ctx context.Context, id, name, value string) error
@@ -52,6 +54,11 @@ type localKeeper struct{ s *api.Server }
 
 func (l localKeeper) SetSecret(_ context.Context, repo, name, value string, remove bool) error {
 	_, _, err := l.s.SetSecret(repo, name, value, remove)
+	return err
+}
+
+func (l localKeeper) SetSecretHosts(_ context.Context, repo, name, value string, hosts []string, header string) error {
+	_, err := l.s.SetSecretHosts(repo, name, value, hosts, header)
 	return err
 }
 
@@ -104,14 +111,25 @@ const valueHelp = "The value is read from a hidden prompt, or from stdin when it
 const localHelp = "On a computer connected to a kamar server with kamar worker connect, it goes to that server; --local to this\n" +
 	"computer's own kamar."
 
+const hostsHelp = "With hosts, the tasks get a marker instead of the value: kamar puts the value in only on requests to those\n" +
+	"hosts, in the secret's header, and cuts and tells you of a request that takes the marker elsewhere. A host is a\n" +
+	"name, such as api.example.com, by HTTPS on port 443 unless it says another; http:// before it allows plain HTTP."
+
+const headerHelp = "the header the secret goes in on requests to its hosts, such as x-api-key (default \"" + secretproxy.DefaultHeader + "\")"
+
 func newSecretSetCmd() *cobra.Command {
 	var local bool
+	var hosts []string
+	var header string
 	cmd := &cobra.Command{
 		Use:   "set <repo> <NAME>",
 		Short: "Keep a secret of a repository, for its tasks and sessions",
-		Long:  "Keep a secret of a repository, which its tasks and sessions get in their environment as $NAME.\n\n" + valueHelp + "\n\n" + localHelp,
+		Long:  "Keep a secret of a repository, which its tasks and sessions get in their environment as $NAME.\n\n" + valueHelp + "\n\n" + hostsHelp + "\n\n" + localHelp,
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if header != "" && len(hosts) == 0 {
+				return errors.New("--header goes with --host: say the hosts the secret goes to")
+			}
 			value, err := readValue(cmd, args[1])
 			if err != nil {
 				return err
@@ -123,7 +141,12 @@ func newSecretSetCmd() *cobra.Command {
 			defer done()
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()
-			if err := k.SetSecret(ctx, args[0], args[1], value, false); err != nil {
+			if len(hosts) > 0 {
+				err = k.SetSecretHosts(ctx, args[0], args[1], value, hosts, header)
+			} else {
+				err = k.SetSecret(ctx, args[0], args[1], value, false)
+			}
+			if err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "kept %s for %s\n", strings.TrimSpace(args[1]), args[0])
@@ -131,6 +154,45 @@ func newSecretSetCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&local, "local", false, "keep it in this computer's kamar, even when it is connected to a server")
+	cmd.Flags().StringSliceVar(&hosts, "host", nil, "a host the secret goes to, for tasks to get a marker instead of it; repeat it for more")
+	cmd.Flags().StringVar(&header, "header", "", headerHelp)
+	return cmd
+}
+
+func newSecretHostsCmd() *cobra.Command {
+	var local, anywhere bool
+	var header string
+	cmd := &cobra.Command{
+		Use:   "hosts <repo> <NAME> [host]...",
+		Short: "Say which hosts a secret goes to, for tasks not to get its value",
+		Long:  "Say which hosts a secret kamar keeps goes to, and in which header, in place of those it had.\n\n" + hostsHelp + "\n\n" + localHelp,
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			hosts := args[2:]
+			if anywhere == (len(hosts) > 0) {
+				return errors.New("give the hosts it goes to, or --anywhere for tasks to get its value again")
+			}
+			k, done, err := openKeeper(local)
+			if err != nil {
+				return err
+			}
+			defer done()
+			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+			defer cancel()
+			if err := k.SetSecretHosts(ctx, args[0], args[1], "", hosts, header); err != nil {
+				return err
+			}
+			if anywhere {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s has no hosts: the tasks of %s get its value\n", args[1], args[0])
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s goes only to %s: the tasks of %s get a marker\n", args[1], strings.Join(hosts, ", "), args[0])
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&local, "local", false, "change this computer's kamar's, even when it is connected to a server")
+	cmd.Flags().BoolVar(&anywhere, "anywhere", false, "take its hosts away: the tasks get its value, as without hosts")
+	cmd.Flags().StringVar(&header, "header", "", headerHelp)
 	return cmd
 }
 
@@ -157,7 +219,15 @@ func newSecretListCmd() *cobra.Command {
 				fmt.Fprintf(cmd.ErrOrStderr(), "kamar keeps no secrets for %s\n", args[0])
 			}
 			for _, s := range list {
-				fmt.Fprintln(cmd.OutOrStdout(), s.Name)
+				line := s.Name
+				if len(s.Hosts) > 0 {
+					header := s.Header
+					if header == "" {
+						header = secretproxy.DefaultHeader
+					}
+					line += " (only to " + strings.Join(s.Hosts, ", ") + ", in " + header + ")"
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			return nil
 		},

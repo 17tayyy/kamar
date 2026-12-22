@@ -30,6 +30,7 @@ import (
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -110,8 +111,10 @@ type ClaimedTask struct {
 	Preferences map[string]string `json:"preferences,omitempty"`
 	Setup       string            `json:"setup"`
 	Secrets     map[string]string `json:"secrets"`
-	Verify      string            `json:"verify"`
-	Address     string            `json:"address"`
+	// Hosted are the repository's secrets with hosts, which its run gets a marker of.
+	Hosted  []secretproxy.Secret `json:"hosted_secrets,omitempty"`
+	Verify  string               `json:"verify"`
+	Address string               `json:"address"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.

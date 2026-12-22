@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -318,8 +319,12 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 	if w.Secrets != nil {
 		secrets = w.Secrets(r.Source)
 	}
+	var hosted []secretproxy.Secret
+	if w.Hosted != nil {
+		hosted = w.Hosted(r.Source)
+	}
 	ask := factory.MergeCheck{Source: r.Source, FetchURL: w.fetchURL(gr), Token: client.Token,
-		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets}
+		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets, Hosted: hosted}
 	var res factory.MergeChecked
 	if t.Machine != "" {
 		var ended bool
@@ -335,6 +340,9 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		if res, err = check(ctx, ask); err != nil {
 			return upTo, false, err
 		}
+	}
+	if err := w.Store.RaiseLeaks(t.ID, res.Leaks); err != nil {
+		return upTo, false, err
 	}
 	if !w.unmoved(name, p, t, before) {
 		return upTo, false, nil
@@ -436,7 +444,7 @@ func (w *Watcher) checkElsewhere(name string, p store.Pull, t store.Task, gone i
 		return res, c.UpTo, true, nil
 	}
 	// What the computer gets to fetch with and the secrets go with the check when it takes it, not in the store.
-	ask.Token, ask.Secrets = "", nil
+	ask.Token, ask.Secrets, ask.Hosted = "", nil, nil
 	data, err := json.Marshal(ask)
 	if err != nil {
 		return res, upTo, false, err
