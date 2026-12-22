@@ -640,11 +640,12 @@ The tasks of your computers go on there while it restarts and report to it once 
 they hold nothing, and your computers keep taking tasks all along. When something still runs on
 the server after `wait` (30m by default), the server starts no task or conversation of its own,
 saying why, for up to `max_hold` (15m by default, also in Settings, Server); past that it goes on,
-and the update waits until nothing runs there. It cuts nothing. The status of the queue in the
-app says which version waits, for what, and since when the server is held. Then it downloads the new version, checks it against its `SHA256SUMS` and that its
-kamar says the version expected, puts `dist/` in the data folder, renames the new kamar over its
-own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
-lets the server start its own tasks again once it answers.
+and the update waits until nothing runs there. It cuts nothing. The status of the queue in the app
+says which version waits, for what, and since when the server is held. Then it downloads the new
+version, checks it against its `SHA256SUMS` and that its kamar says the version expected, puts
+`dist/` in the data folder, renames the new kamar over its own program, keeping the one before as
+`<program>.prev`, and runs it in its stead. The new kamar lets the server start its own tasks
+again once it answers.
 
 Your computers follow it. One whose kamar is older than the server's, on a system the server has
 kamar for, takes no new tasks, also on the first time it asks after starting: it ends those it
@@ -655,20 +656,22 @@ in Settings, Server); past that it takes tasks again and updates as soon as it i
 The kamar before watches the first start of the new one, which runs as its child: when the new
 program cannot run, ends before it answers, for whatever reason, or takes over ten minutes, the
 one before puts itself back, with its `dist/`, and serves again, with nothing needed of the new
-one, of systemd or of launchd. The new one is never installed again. Told to stop meanwhile, it also goes
-back, and installs the new version later. The watcher, `kamar watch-update`, stays as the main process of
-the service until the next restart. From then on the new version looks after itself while on trial: when it does not
-answer within two minutes, or starts a fourth time in a row without staying up, as when systemd
-restarts it again and again, it gives way to the one before too. The log says `updated itself to …` and `rolled
-back to …`; Settings, Server says the version that runs, the last one installed on its own and
-what went wrong. `update.json`, in the data folder, keeps the same.
+one, of systemd or of launchd. The new one is never installed again. Told to stop meanwhile, it
+also goes back, and installs the new version later. Only a power cut in that first start, or a
+SIGKILL of both, leaves a new version in place that nobody has seen serve. The watcher, `kamar
+watch-update`, stays as the main process of the service until the next restart. From then on the
+new version looks after itself while on trial: when it does not answer within two minutes, or
+starts a fourth time in a row without staying up, as when systemd restarts it again and again, it
+gives way to the one before too. The log says `updated itself to …` and `rolled back to …`;
+Settings, Server says the version that runs, the last one installed on its own and what went
+wrong. `update.json`, in the data folder, keeps the same.
 
 The releases of a public repository need no GitHub token. `main` does: one that reaches the
 repository with Contents set to read, for the prereleases (and Actions set to read while it still
-takes artifacts). Either way kamar has to write where its program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
-the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
-it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
-as tests do.
+takes artifacts). Either way kamar has to write where its program is: a kamar in `/usr/local/bin`,
+owned by root, only says so. Install it where the service's user writes, such as
+`~/.local/bin/kamar`, and point the service's `ExecStart` to it. `update.api` points it at another
+address that stands for GitHub's API, which gets no token, as tests do.
 
 ## Checks
 
