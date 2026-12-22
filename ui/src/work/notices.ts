@@ -68,6 +68,14 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
       to: "/settings/brain",
     };
   }
+  if (a.kind === "secret_leak") {
+    return {
+      title: t("alert.leak.title", { task: a.ref || "" }),
+      what: tn("alert.leak.whatN", a.times, { why: a.why }),
+      steps: [t("alert.fix.leak"), t("alert.leak.hosts"), t("alert.leak.then")],
+      to: "/tasks/" + a.ref,
+    };
+  }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
   // Without its repository the list of them is the page, as the secrets of another would take the token.
   const secrets = a.source ? "/settings/secrets?repo=" + encodeURIComponent(a.source) : "/settings/repos";
@@ -82,6 +90,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
 
 // tryAgain has kamar try again what it stopped, and says so.
 export function tryAgain(a: Alert) {
+  if (a.kind === "secret_leak") return act(() => retryAlert(a.key), { says: t("alert.leak.seenSaid") });
   const name = a.kind === "notes_reviewer" ? t("alert.notesReviewer.name") : a.name || "";
   return act(() => retryAlert(a.key), { says: t("alert.retried", { name }) });
 }

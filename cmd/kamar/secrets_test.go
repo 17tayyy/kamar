@@ -194,3 +194,32 @@ func TestSecretsSetWithoutAServerKeepsThemInThisComputersKamar(t *testing.T) {
 		t.Errorf("this computer's kamar keeps %v, %v", env, err)
 	}
 }
+
+func TestSecretsAreGivenHosts(t *testing.T) {
+	_, v, _ := connectedWithAVault(t)
+	out, err := executeIn(t, plantedValue, "secrets", "set", "/code/api", "API_TOKEN", "--host", "api.example.com", "--header", "x-api-key")
+	if err != nil {
+		t.Fatalf("secrets set = %v\n%s", err, out)
+	}
+	if env, _ := v.Env("/code/api"); env["API_TOKEN"] != plantedValue {
+		t.Errorf("the server keeps %v", env)
+	}
+	if out, _ = executeIn(t, "", "secrets", "list", "/code/api"); out != "API_TOKEN (only to api.example.com, in x-api-key)\n" {
+		t.Errorf("secrets list = %q", out)
+	}
+	if out, err = executeIn(t, "", "secrets", "hosts", "/code/api", "API_TOKEN", "a.example.com", "b.example.com"); err != nil {
+		t.Errorf("secrets hosts = %v\n%s", err, out)
+	}
+	if out, _ = executeIn(t, "", "secrets", "list", "/code/api"); out != "API_TOKEN (only to a.example.com, b.example.com, in Authorization: Bearer)\n" {
+		t.Errorf("secrets list = %q", out)
+	}
+	if _, err = executeIn(t, "", "secrets", "hosts", "/code/api", "API_TOKEN"); err == nil {
+		t.Error("no hosts and no --anywhere took them away")
+	}
+	if _, err = executeIn(t, "", "secrets", "hosts", "/code/api", "API_TOKEN", "--anywhere"); err != nil {
+		t.Error(err)
+	}
+	if out, _ = executeIn(t, "", "secrets", "list", "/code/api"); out != "API_TOKEN\n" {
+		t.Errorf("secrets list = %q", out)
+	}
+}

@@ -31,3 +31,10 @@ test("the reviewer of the notes that stopped says what failed and sends to the b
   expect(said.steps.join(" ")).not.toMatch(/kamar (approve|reject)/);
   expect(said.to).toBe("/settings/brain");
 });
+
+test("a secret sent elsewhere says where it went and opens its task", () => {
+  const said = alertSays(alert({ key: "secret_leak:t1", kind: "secret_leak", ref: "t1", fix: "leak", why: "API_KEY to evil.example.net", times: 1 }));
+  expect(said.title).toContain("t1");
+  expect(said.what).toContain("API_KEY to evil.example.net");
+  expect(said.to).toBe("/tasks/t1");
+});

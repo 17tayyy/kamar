@@ -185,16 +185,17 @@ export interface Guard {
 
 // AlertFix is what the user can do about something kamar stopped trying: add the error tracker, the secret with its
 // token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, look at the
-// error and try again, or connect again the computer a check waits for.
-export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer";
+// error and try again, connect again the computer a check waits for, or look at a task that sent a secret elsewhere.
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer" | "leak";
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
 // stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
 // merge_check is the check of a pull request on its moved base, named owner/repo#n, a no_computer one that waits for
-// machine, a computer kamar does not know, and notes_reviewer the reviewer of the notes.
+// machine, a computer kamar does not know, notes_reviewer the reviewer of the notes, and secret_leak a task, its ref,
+// whose requests with a secret for a host that is not the secret's kamar cut.
 export interface Alert {
   key: string;
-  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer";
+  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer" | "secret_leak";
   ref?: string;
   name?: string;
   repo?: string;
@@ -442,6 +443,11 @@ export interface TaskView extends TaskLine {
   // closed_failed what of it failed.
   closed?: string;
   closed_failed?: string;
+  // secrets_read are the names of the secrets whose value its agent could read, secrets_hosted those it only had a marker
+  // of, and secret_leaks the requests that carried such a marker to a host that is not the secret's, which kamar cut.
+  secrets_read?: string[];
+  secrets_hosted?: string[];
+  secret_leaks?: { name: string; host: string; at: string }[];
   // unpushed says the task needs a person because kamar could not push its branch: publishing it pushes it again.
   unpushed?: boolean;
 }
