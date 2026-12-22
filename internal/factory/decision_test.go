@@ -189,6 +189,14 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 			false, []string{"1. Keep it (recommended): Nothing changes.", "2. Drop it: x"}},
 		{"options by their names", `{"question": "Which?", "options": {"Keep it": "Nothing changes.", "Drop it": {"then": "It goes."}}, "context": "Both work.", "recommended": 1}`,
 			false, []string{"Which?\nBoth work.", "1. Keep it (recommended): Nothing changes.", "2. Drop it: It goes."}},
+		{"an option of kamar's form and a plain text", `{"question": "Which?", "options": [{"label": "Keep it", "effect": "Nothing changes."}, "Drop it"], "recommended": 2}`,
+			false, []string{"1. Keep it: Nothing changes.", "2. Drop it (recommended)"}},
+		{"options with different keys", `{"question": "Which?", "options": [{"effect": "Nothing changes.", "label": "Keep it"}, {"name": "Drop it", "what": "It goes."}], "recommended": 1}`,
+			false, []string{"1. Keep it (recommended): Nothing changes.", "2. Drop it: It goes."}},
+		{"effects before their labels", `{"question": "Which?", "options": [{"effect": "a", "label": "A"}, {"effect": "b", "label": "B"}], "recommended": 1`,
+			false, []string{"1. A (recommended): a\n2. B: b"}},
+		{"options never closed", `{"question": "Which?", "options": [{"label": "Keep it"}, {"label": "Drop it"}, "recommended": 1, "context": "Both work."}`,
+			false, []string{"Which?\nBoth work.\n\n1. Keep it (recommended)\n2. Drop it"}},
 		{"plain texts cut halfway", `{"question": "Which?", "options": ["Keep it", "Drop i`, false, []string{"1. Keep it", "2. Drop i"}},
 		{"options kamar cannot read", `{"question": "Which?", "options": [1, 2], "recommended": 1}`, false, []string{"Which?", "could not read any options", "in its session"}},
 		{"no words in it", `{"options": []}`, false, []string{"its session has it"}},
@@ -204,6 +212,9 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 			t.Errorf("%s: decision %+v, rounds %+v", tc.name, r.Decision, r.Rounds)
 		}
 		noJSON(t, tc.name, r.Question)
+		if strings.Contains(r.Question, "3. ") && tc.name != "five options" {
+			t.Errorf("%s: it has an option nobody wrote:\n%s", tc.name, r.Question)
+		}
 		for _, w := range tc.want {
 			if !strings.Contains(r.Question, w) {
 				t.Errorf("%s: %q is not in:\n%s", tc.name, w, r.Question)

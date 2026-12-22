@@ -259,8 +259,9 @@ func inWords(question string) string {
 			d.Options[last].Effect = said
 		}
 	}
-	if len(d.Options) == 0 {
-		d.Options = optionsSaid(rest)
+	// Read one by one, options of any form come whole, each with its own effect.
+	if all := optionsSaid(rest); len(all) >= len(d.Options) {
+		d.Options = all
 	}
 	if len(d.Options) == 0 && d.Question != "" {
 		after = strings.TrimSpace("kamar could not read any options in it: what the agent wrote, whole, is in its session.\n\n" + after)
@@ -281,7 +282,7 @@ func inWords(question string) string {
 }
 
 // optionsSaid is the options of a decision's JSON that gives them in another form than kamar's: each a string, or an
-// object with keys of its own, whose first string is the label and the rest the effect.
+// object whose label is its "label", or else its first string, and the rest the effect.
 func optionsSaid(raw string) []Option {
 	at := decisionOptions.FindStringIndex(raw)
 	if at == nil {
@@ -298,12 +299,14 @@ func optionsSaid(raw string) []Option {
 				key = ""
 			}
 		case m[0] == "}" || m[0] == "]":
+			key = ""
 			if depth--; depth == 0 {
 				return labelled(out)
 			}
 		case m[2] != "":
-			if depth == 1 {
-				key = said
+			if key = said; depth == 1 && (key == "question" || key == "context" || key == "recommended") {
+				// The options were never closed: this is the decision's again.
+				return labelled(out)
 			}
 		case said == "":
 		case depth == 1 && key != "":
@@ -315,6 +318,8 @@ func optionsSaid(raw string) []Option {
 			switch o := &out[len(out)-1]; {
 			case o.Label == "":
 				o.Label = said
+			case depth == 2 && key == "label":
+				o.Label, o.Effect = said, strings.TrimSuffix(o.Label+"; "+o.Effect, "; ")
 			case o.Effect == "":
 				o.Effect = said
 			default:
