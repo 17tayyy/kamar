@@ -143,7 +143,8 @@ func (s *Server) ReadUsage(ctx context.Context, r agent.Runner, dir string) (age
 }
 
 // planReadings raises the alert of each account whose plan's usage the computer called machine cannot read time and
-// again, and clears that of each it read, or no longer has.
+// again, and clears that of each it read, or no longer has; one it could not tell whose it is, as when it was busy, keeps
+// its own.
 func (s *Server) planReadings(machine string, r account.Report) error {
 	for _, u := range r.Unread {
 		if _, err := s.UsageUnread(machine, u.Folder, u.Said); err != nil {
@@ -152,7 +153,11 @@ func (s *Server) planReadings(machine string, r account.Report) error {
 	}
 	gone := func(folder string) bool {
 		i := slices.IndexFunc(r.Accounts.Known, func(k account.Known) bool { return k.Folder == folder })
-		return i < 0 || !r.Accounts.Known[i].SignedIn || r.Accounts.Known[i].Usage != nil
+		if i < 0 {
+			return true
+		}
+		k := r.Accounts.Known[i]
+		return k.Usage != nil || !k.SignedIn && k.Problem == ""
 	}
 	for _, k := range r.Accounts.Known {
 		if k.Usage != nil {

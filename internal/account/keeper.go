@@ -371,7 +371,8 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 				st.Problem = err.Error()
 			}
 		}
-		if id.SignedIn || named[d] {
+		// One Claude Code did not say whose it is may have an account all the same, and goes with its Problem.
+		if id.SignedIn || named[d] || err != nil {
 			r.Accounts.Known = append(r.Accounts.Known, a)
 		}
 		if ctx.Err() != nil {
