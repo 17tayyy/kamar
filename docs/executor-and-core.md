@@ -407,7 +407,8 @@ and guards go with `automations`, and pages with `pages`.
   - The repository's `briefs` setting still says whose notes are written with nobody asking, as an old switch that
     turned something off still does: those of a private repository, unless it says `ask`, and of a public one only with
     `auto`, since anyone may write there what the agent reads. Its text in Settings says that it is then for the notes
-    alone. The rest are written when asked from the app, by `Server.writeNotes` (`internal/api/releases.go`), as today.
+    alone. The rest are written only when something calls `POST /api/releases/notes`, `Server.writeNotes`
+    (`internal/api/releases.go`), as today; no page of the app does since it has none for the releases.
   - They wait for no brief, and use none written before.
   - The agent gets the title and the description of each pull request, which `releaseTemplate`
     (`internal/factory/release.go`) already falls back to for one with no brief, and is told to give no risks but those
@@ -454,7 +455,7 @@ Each is one task, in this order. None depends on the steps of the first plan.
    no notes, no notice of a release goes out, and a schedule that was due makes no task, neither then nor all at once
    when the module comes back. And, with `releases` on and `briefs` off, a release that just went out in a private
    repository gets its notes on the first pass, from the titles and descriptions of its pull requests and with no run of
-   a brief; that of a public one, or of one with `briefs: ask`, gets them only when asked.
+   a brief; that of a public one, or of one with `briefs: ask`, gets none until that route is called.
 8. **Leave out `claude_code_mod` and `desktop_app`.** *Done when* `kamar plugin install` with the mod off installs a
    plugin Claude Code accepts, with the skills and the MCP server and no mod, on the server and on a connected computer;
    turning the mod off or on installs the plugin again on both, with no command of the user; and Settings does not offer
