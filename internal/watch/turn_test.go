@@ -355,6 +355,56 @@ func TestARoundThatLeavesTheConflictWithTheSameBaseSpendsATry(t *testing.T) {
 	}
 }
 
+// spend has the agent of #7 go on until its tries are spent, each time leaving the conflict there.
+func (w *lineWorld) spend(t *testing.T) {
+	t.Helper()
+	for range BaseFixes {
+		w.wantLook(t, "with the conflict there", 7)
+		git(t, w.src, "switch", "--quiet", "b7")
+		git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Not what it was told")
+		w.end(t, 7, store.Done, time.Now())
+		w.save(t, 7)
+	}
+}
+
+func TestTheTriesStartAgainOnceTheUserHasTheTaskSettleIt(t *testing.T) {
+	for _, seen := range []bool{true, false} {
+		t.Run(fmt.Sprintf("seen up to date %v", seen), func(t *testing.T) {
+			w := newLineWorld(t, 7)
+			w.spend(t)
+			w.wantLook(t, "with the tries spent")
+			if s := w.state(t, 7); s != store.NeedsHuman {
+				t.Fatalf("with the tries spent the task is %s", s)
+			}
+			if err := w.store.Answer(w.tasks[7], "Keep what #7 says"); err != nil {
+				t.Fatal(err)
+			}
+			w.catchUp(t, 7)
+			if seen {
+				w.wantLook(t, "once the user had it settle the conflict")
+			}
+			w.mergeOther(t, 20)
+			w.wantLook(t, "once another merge conflicts with it", 7)
+			if n := w.tries(7); n != 1 {
+				t.Errorf("a new conflict is try %d", n)
+			}
+		})
+	}
+}
+
+func TestTheTriesSpentBeforeKamarKeptTheTurnsGoOnceThereIsNoConflict(t *testing.T) {
+	w := newLineWorld(t, 7)
+	w.wantLook(t, "once #1 merged", 7)
+	w.catchUp(t, 7)
+	w.store.SetFlag(baseFixFlag(w.tasks[7]), "2 "+w.rev("b7~1")+" "+w.rev("main"))
+	w.wantLook(t, "with #7 up to date")
+	w.mergeOther(t, 20)
+	w.wantLook(t, "once another merge conflicts with it", 7)
+	if n := w.tries(7); n != 1 {
+		t.Errorf("a new conflict is try %d", n)
+	}
+}
+
 func TestAConflictThatGoesAwayBeforeTheRoundRunsLeavesNoTries(t *testing.T) {
 	w := newLineWorld(t, 7)
 	w.wantLook(t, "once #1 merged", 7)
@@ -585,5 +635,87 @@ func TestWhatItsBaseBreaksAndWhatConflictsShareTheTurn(t *testing.T) {
 			w.watcher.now = func() time.Time { return time.Now().Add(baseSettle + time.Minute) }
 			w.wantLook(t, "with nothing pushed to #12", 14)
 		})
+	}
+}
+
+// onDesk has the task of pull request n run on a computer of the user's, and returns what has that computer on or off.
+func (w *lineWorld) onDesk(t *testing.T, n int) func(on bool) {
+	t.Helper()
+	d, _, err := w.store.AddDevice("desk (worker)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.store.ChangeMachine(w.tasks[n], "desk"); err != nil {
+		t.Fatal(err)
+	}
+	return func(on bool) {
+		w.watcher.now = nil
+		if !on {
+			w.watcher.now = func() time.Time { return time.Now().Add(store.MachineGone + time.Second) }
+		}
+	}
+}
+
+func TestATaskWhoseComputerIsOffKeepsNobodyBehind(t *testing.T) {
+	t.Run("off before its turn", func(t *testing.T) {
+		w := newLineWorld(t, 7, 8, 9)
+		w.onDesk(t, 7)(false)
+		w.wantLook(t, "with the computer of #7 off", 8)
+		w.wantLine(t, 8, 9, 7)
+	})
+	t.Run("off once its round waits in the queue", func(t *testing.T) {
+		w := newLineWorld(t, 7, 8, 9)
+		desk := w.onDesk(t, 7)
+		w.wantLook(t, "with the computer of #7 on", 7)
+		desk(false)
+		w.wantLook(t, "once the computer of #7 is off", 8)
+		w.wantLine(t, 8, 9, 7)
+		if replies, _ := w.store.RepliesOf(w.tasks[7]); len(replies) != 0 || w.tries(7) != 0 {
+			t.Errorf("#7 spent a round or a try with its computer off: %v, %d", replies, w.tries(7))
+		}
+		desk(true)
+		w.wantLook(t, "with the computer of #7 on again", 8)
+		w.wantLine(t, 8, 7, 9)
+		w.catchUp(t, 8)
+		w.close(t, 8, true)
+		w.wantLook(t, "once #8 merged", 7)
+	})
+	t.Run("off while it runs", func(t *testing.T) {
+		w := newLineWorld(t, 7, 8)
+		desk := w.onDesk(t, 7)
+		w.wantLook(t, "with the computer of #7 on", 7)
+		w.store.Start(w.tasks[7])
+		desk(false)
+		w.wantLook(t, "with the round of #7 begun", 7)
+		w.wantLine(t, 7, 8)
+	})
+	t.Run("nobody else to go", func(t *testing.T) {
+		w := newLineWorld(t, 7)
+		w.onDesk(t, 7)(false)
+		w.wantLook(t, "with the computer of #7 off", 7)
+		w.wantLook(t, "on the next look", 7)
+	})
+}
+
+func TestOneItsBaseBreaksWhoseComputerIsOffWaitsAgain(t *testing.T) {
+	w, _ := newBrokenWorld(t)
+	desk := w.onDesk(t, 12)
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	// The check of #12 merged into main after #7 is the desk's: what #30 broke is still so.
+	w.wantLook(t, "once #7 merged", 12)
+	w.open(t, 14, "main", time.Now())
+	w.mergeOther(t, 50)
+	desk(false)
+	w.wantLook(t, "once the computer of #12 is off", 14)
+	got := w.waits(t, 12)
+	if got == nil || !got.Breaks || got.Behind != 14 || w.tries(12) != 0 {
+		t.Fatalf("#12 waits %+v, with %d tries", got, w.tries(12))
+	}
+	if b, _ := behindOf(w.store, "acme/api", 12); !strings.HasPrefix(b.Reply, BaseBroke) || b.Since.IsZero() || b.Head != w.rev("b12") {
+		t.Errorf("kamar keeps of #12 %+v", b)
 	}
 }

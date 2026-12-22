@@ -445,7 +445,9 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		if err := w.Store.Hold(t.ID, why); err != nil {
 			return upTo, false, err
 		}
-		if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", try.n, at)); err != nil {
+		// What the user has it go on for now is to fix this one: once it does, the count starts again.
+		try.pair, try.tip, try.what = at, res.Tip, tryBreaks
+		if err := w.Store.SetFlag(key, try.String()); err != nil {
 			return upTo, false, err
 		}
 		w.say("%s#%d fails its gates merged into %s again: task %s waits for you", name, p.Pull.Number, p.Pull.Base, t.ID)

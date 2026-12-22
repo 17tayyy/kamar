@@ -209,8 +209,11 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 	try := tryOf(last)
 	// GitHub says mergeable false only for conflicts, and leaves it null while it works it out.
 	if st.MergeableState != "dirty" && (st.Mergeable == nil || *st.Mergeable) {
-		if st.Mergeable != nil && try.n > 0 && try.what == tryConflicts {
-			// Its agent settled it: a conflict another merge brings is a new one.
+		// A flag of before kamar kept what a round was for does not say it: with no commit since, it settled nothing.
+		conflict := try.what == tryConflicts || try.what == "" && !strings.HasPrefix(try.pair, st.HeadSHA+" ")
+		if st.Mergeable != nil && try.n > 0 && conflict {
+			// It is settled, by the last round or by one the user had it go on for: a conflict another merge brings is a new
+			// one.
 			if err := w.Store.SetFlag(key, "0"); err != nil {
 				return err
 			}
@@ -250,7 +253,10 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 		if err := w.Store.Hold(t.ID, why); err != nil {
 			return err
 		}
-		if err := w.Store.SetFlag(key, fmt.Sprintf("%d %s", try.n, at)); err != nil {
+		// What the user has it go on for now is to settle this one: once it does, the count starts again.
+		try.pair, try.what = at, tryConflicts
+		try.tip, _, _ = w.baseNews(ctx, r, gr, client.Token, p, st.HeadSHA)
+		if err := w.Store.SetFlag(key, try.String()); err != nil {
 			return err
 		}
 		w.say("%s#%d conflicts with %s again: task %s waits for you", repo.Name(t.Source), number, p.Pull.Base, t.ID)
@@ -310,13 +316,17 @@ type inLine struct {
 	alone    bool
 	approved bool
 	since    time.Time
+	// off is that its task would go on on a computer of the user's that is off.
+	off bool
 }
 
 // before orders the line: the ones the user asked to merge, the last asked first; the approved ones kamar merges by
-// itself; the other approved ones, the first approved first; and the rest.
+// itself; the other approved ones, the first approved first; and the rest. Those whose computer is off go after all.
 func (a inLine) before(b inLine) int {
 	rank := func(l inLine) int {
 		switch {
+		case l.off:
+			return 4
 		case l.first != "":
 			return 0
 		case l.approved && l.alone:
@@ -331,7 +341,8 @@ func (a inLine) before(b inLine) int {
 
 // giveTurn has the agent of the pull request whose turn it is bring it up to date with the base, and keeps behind which
 // one each of the others waits. The turn passes on once the pull request that has it is no longer open or its task
-// stopped short, or to one the user asked to merge once no round runs.
+// stopped short, to one the user asked to merge once no round runs, or to one that can go on now while the computer
+// its round waits for is off.
 func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, base string) error {
 	w.turns.Lock()
 	defer w.turns.Unlock()
@@ -345,7 +356,12 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 		return err
 	}
 	had, _ := strconv.Atoi(raw)
+	machines, err := w.Store.Machines()
+	if err != nil {
+		return err
+	}
 	turn, atWork, running := 0, false, 0
+	queued := map[int]inLine{}
 	var line []inLine
 	for _, p := range pulls {
 		if p.TaskID == "" || p.Pull.Base != base {
@@ -359,6 +375,9 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 		if p.Pull.Number == had && (busy || t.State == store.Done && !w.didNothing(p, t)) {
 			turn, atWork = had, busy
 		}
+		if t.State == store.Queued && w.off(machines, t) {
+			queued[p.Pull.Number] = inLine{pull: p, task: t}
+		}
 		if busy && running == 0 && (reason.Tells(t.Reply, reason.BaseConflicts) || reason.Tells(t.Reply, reason.BaseBroke)) {
 			running = p.Pull.Number
 		}
@@ -367,7 +386,7 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 			if t, err = w.Store.Get(p.TaskID); err != nil {
 				return err
 			}
-			line = append(line, w.placeOf(r, name, p, t, b))
+			line = append(line, w.placeOf(r, name, p, t, b, w.off(machines, t)))
 		}
 	}
 	if turn == 0 && running != 0 {
@@ -375,14 +394,25 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 		turn, atWork = running, true
 	}
 	slices.SortFunc(line, inLine.before)
-	if !atWork && len(line) > 0 {
-		next := line[0]
-		if i := slices.IndexFunc(line, func(l inLine) bool { return l.pull.Pull.Number == turn }); turn != 0 && next.first == "" {
-			next = inLine{}
-			if i >= 0 {
-				next = line[i]
-			}
+	if l, ok := queued[turn]; ok && len(line) > 0 && !line[0].off {
+		b, passes, err := w.takeBack(name, l)
+		if err != nil {
+			return err
 		}
+		if passes {
+			turn, atWork = 0, false
+		}
+		if b != nil {
+			t, err := w.Store.Get(l.task.ID)
+			if err != nil {
+				return err
+			}
+			line = append(line, w.placeOf(r, name, l.pull, t, *b, true))
+			slices.SortFunc(line, inLine.before)
+		}
+	}
+	if !atWork && len(line) > 0 {
+		next := nextOf(line, turn)
 		if next.task.ID != "" && !w.unsure(name, next) {
 			if err := w.goOnWithBase(ctx, r, client, gr, next); err != nil {
 				return err
@@ -428,6 +458,67 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 	return nil
 }
 
+// nextOf is the one of a sorted line that goes on now that no round runs, none when the one with the turn is up to date:
+// the first of the line when nobody has the turn, when the user asked to merge it, or when the computer of the one with
+// the turn is off and its own is not.
+func nextOf(line []inLine, turn int) inLine {
+	i := slices.IndexFunc(line, func(l inLine) bool { return l.pull.Pull.Number == turn })
+	first := line[0]
+	switch {
+	case turn == 0, !first.off && (first.first != "" || i >= 0 && line[i].off):
+		return first
+	case i >= 0:
+		return line[i]
+	}
+	return inLine{}
+}
+
+// off says whether a task would go on on a computer of the user's that is off, or that kamar does not know. One that
+// updates kamar is back soon.
+func (w *Watcher) off(machines []store.Machine, t store.Task) bool {
+	on := t.NextMachine()
+	if on == "" || on == store.AnyMachine {
+		return false
+	}
+	now := w.clock()
+	return !slices.ContainsFunc(machines, func(m store.Machine) bool { return m.Name == on && m.Worker() && (m.Online(now) || m.UpdatingNow(now)) })
+}
+
+// takeBack takes the turn from a pull request whose task waits in the queue for a computer that is off. The round kamar
+// asked for is taken back with its try, and it returns what the pull request has to catch up with, to wait in the line
+// again; one the user asked for stays in the queue. It says whether the turn passes on: not when the round began meanwhile.
+func (w *Watcher) takeBack(name string, l inLine) (*behind, bool, error) {
+	p, t := l.pull, l.task
+	breaks := reason.Tells(t.Reply, reason.BaseBroke)
+	if !breaks && !reason.Tells(t.Reply, reason.BaseConflicts) {
+		return nil, true, nil
+	}
+	key := baseFixFlag(t.ID)
+	last, _, _ := w.Store.Flag(key)
+	try := tryOf(last)
+	head, tip, _ := strings.Cut(try.pair, " ")
+	if try.finished.IsZero() || head == "" {
+		// Queued before kamar kept when it had ended.
+		return nil, true, nil
+	}
+	back, err := w.Store.TakeBack(t.ID, t.Reply, try.finished)
+	if err != nil || !back {
+		return nil, false, err
+	}
+	b := behind{Waiting: Waiting{Base: p.Pull.Base, Breaks: breaks}, Head: head, Tip: tip}
+	if breaks {
+		// Which merge broke it is no longer kept: any since it was opened may have.
+		b.Reply, b.Since = t.Reply, p.Pull.Created
+	}
+	// No round ran for that head and base.
+	try.n, try.pair = max(try.n-1, 0), "- -"
+	if err := w.Store.SetFlag(key, try.String()); err != nil {
+		return nil, false, err
+	}
+	w.say("%s#%d's task %s waits for %s, which is off: its turn to catch up with %s passes on", name, p.Pull.Number, t.ID, t.Machine, p.Pull.Base)
+	return &b, true, nil
+}
+
 // didNothing says whether the round a done task ran to fix what its base broke ended with nothing pushed, once pushing
 // had time: nothing says its pull request is up to date, and the others do not wait for it.
 func (w *Watcher) didNothing(p store.Pull, t store.Task) bool {
@@ -451,8 +542,8 @@ func (w *Watcher) unsure(name string, l inLine) bool {
 }
 
 // placeOf is a pull request with what orders it in the line.
-func (w *Watcher) placeOf(r config.Repo, name string, p store.Pull, t store.Task, b behind) inLine {
-	l := inLine{pull: p, task: t, behind: b, since: t.Finished}
+func (w *Watcher) placeOf(r config.Repo, name string, p store.Pull, t store.Task, b behind, off bool) inLine {
+	l := inLine{pull: p, task: t, behind: b, since: t.Finished, off: off}
 	l.first, _, _ = w.Store.Flag(BaseFirst(name, p.Pull.Number))
 	var rep factory.Report
 	if json.Unmarshal(t.Outlined(), &rep) == nil {
@@ -526,7 +617,7 @@ func (w *Watcher) brokenBy(name string, p store.Pull, b *behind) error {
 	}
 	key := baseFixFlag(p.TaskID)
 	last, _, _ := w.Store.Flag(key)
-	if try := tryOf(last); try.n > 0 && try.what == tryBreaks {
+	if tryOf(last).n > 0 {
 		if err := w.Store.SetFlag(key, "0"); err != nil {
 			return err
 		}
