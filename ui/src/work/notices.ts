@@ -64,7 +64,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
     const who = a.machine || t("mem.theServer");
     return {
       title: t("alert.planUnread.title", { who }),
-      what: t("alert.planUnread.what", { who }),
+      what: t("alert.planUnread.what"),
       steps: [t("alert.planUnread.version"), t("alert.fix.account"), t("alert.planUnread.then")],
       to: "/settings/computers",
     };
