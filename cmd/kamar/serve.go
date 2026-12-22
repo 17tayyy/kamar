@@ -388,7 +388,6 @@ func newServeCmd() *cobra.Command {
 				up.Run(ctx)
 			}()
 			go up.Confirm(ctx, func(ctx context.Context) error { return answers(ctx, ln) })
-			st.LinearKey = linearKey
 			st.Held = apps.OwnHeld
 			kept := make(chan struct{})
 			go func() {

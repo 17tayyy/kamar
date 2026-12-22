@@ -34,6 +34,8 @@ func (k *kamar) strange(cfg *config.Live, claude string) (*strange.Strange, erro
 		Data:    data,
 		Runner:  agent.Runner{Binary: claude},
 		Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
+		// An issue the user approves in the terminal or over MCP is created as one they approve in the apps.
+		LinearKey: linearKey,
 	}, nil
 }
 

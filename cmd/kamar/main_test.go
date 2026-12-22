@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -291,6 +295,43 @@ func TestDecidingWhatKamarProposes(t *testing.T) {
 	}
 	if _, err := execute(t, "start", tasks[1].ID); err == nil || !strings.Contains(err.Error(), "not in the backlog") {
 		t.Errorf("starting it twice: %v", err)
+	}
+}
+
+func TestAnIssueApprovedInTheTerminalIsCreatedInLinear(t *testing.T) {
+	conf, data := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	t.Setenv("KAMAR_DATA", data)
+	if err := os.MkdirAll(filepath.Join(conf, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(conf, "kamar", "linear-token"), []byte("lin_key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case r.Header.Get("Authorization") != "lin_key":
+			w.WriteHeader(http.StatusUnauthorized)
+		case strings.Contains(string(body), "issueCreate"):
+			io.WriteString(w, `{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`)
+		default:
+			io.WriteString(w, `{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}`)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv(linear.EndpointEnv, srv.URL)
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.Propose(store.Proposal{Why: "A defect of the code.", Items: []store.Item{{Kind: store.ItemIssue, Team: "OPS", Title: "Mark a message sent once it is", Body: "log.go marks it when it queues it."}}})
+	st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := execute(t, "approve", p.ID, "1"); err != nil || !strings.Contains(out, "  1. created OPS-1") {
+		t.Errorf("approve = %v\n%s", err, out)
 	}
 }
 
