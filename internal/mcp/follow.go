@@ -239,7 +239,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 	if len(r.Rounds) == 0 {
 		return v
 	}
-	last := r.Rounds[len(r.Rounds)-1]
+	last := r.Judged()
 	for _, g := range last.Gates {
 		gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 		if !g.OK {

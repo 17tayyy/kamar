@@ -660,7 +660,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Decision.NoAgent = canGoOn(t, r, "") != nil
 	}
 	if ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
-		last := r.Rounds[len(r.Rounds)-1]
+		last := r.Judged()
 		if len(last.Gates) > 0 {
 			passed := !slices.ContainsFunc(last.Gates, func(g gates.Outcome) bool { return !g.OK })
 			l.GatesPassed = &passed
@@ -1284,6 +1284,8 @@ type taskView struct {
 	ResumeOn string `json:"resume_on,omitempty"`
 	// CanGoOn says whether answer_task can have its agent go on.
 	CanGoOn bool `json:"can_go_on,omitempty"`
+	// JudgedRound is the round whose review stands, when the last one changed nothing and the task stopped there.
+	JudgedRound int `json:"judged_round,omitempty"`
 	// Setup is how the repository's setup command went in the task's new worktree, when it has one.
 	Setup *gateView `json:"setup,omitempty"`
 	// Cost is what its runs cost, an estimate, in all and by part, with CostNote saying what it is.
@@ -1502,6 +1504,9 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		if !r.Setup.OK {
 			v.Setup.Output = tail(r.Setup.Output, 2000)
 		}
+	}
+	if n := r.Judged().Number; n != r.Last().Number {
+		v.JudgedRound = n
 	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,

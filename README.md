@@ -782,7 +782,10 @@ published step is never edited: what changes goes in a new file.
 - **The factory is code, not a model.** Each task moves through fixed steps: admission,
   plan, reproduce, implement, gates, review, draft pull request, learn. Code decides
   what runs, in what order and within which limits: agents at once, time per step, and
-  two review rounds before a person takes over.
+  two review rounds before a person takes over. A second agent reads the code again for
+  each finding of the reviewer that blocks: one it shows to be wrong becomes minor and
+  costs no round. A round that changes nothing of what failed, or a problem the reviewer
+  finds again after a round to fix it, takes the task to a person with rounds left.
 - **Agents are Claude Code.** Each step is `claude -p` in the task's worktree, with
   stream-json output, a session id and narrow permissions. Lint, types and tests run
   outside the agent, and the agent that implements cannot touch the tests that judge it.
