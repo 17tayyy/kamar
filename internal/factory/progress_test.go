@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
 )
 
@@ -65,10 +65,12 @@ func TestOnlyARoundWhoseKamarStoppedIsCut(t *testing.T) {
 			f := fk.factory(t, false)
 			f.Runner.Grace = 100 * time.Millisecond
 			ctx, cancel := context.WithCancelCause(context.Background())
-			var once sync.Once
 			src := source(t)
-			r, err := f.Run(ctx, Task{Source: src, Text: "Add work.txt", Progress: func(Report) {
-				once.Do(func() { time.AfterFunc(300*time.Millisecond, func() { cancel(c.cause) }) })
+			// It stops once its agent has said the session to go on in, however long a loaded computer takes to start it.
+			r, err := f.Run(ctx, Task{Source: src, Text: "Add work.txt", Progress: func(Report) {}, OnEvent: func(e agent.Event) {
+				if e.Subtype == "init" {
+					cancel(c.cause)
+				}
 			}})
 			if err == nil || len(r.Rounds) != 1 || r.Rounds[0].Cut != c.cut {
 				t.Fatalf("report = %+v, %v", r, err)
