@@ -136,6 +136,11 @@ func issueLines(issue string) []string {
 	return []string{issueLine(issue, true, false), issueLine(issue, true, true), issueLine(issue, false, false), issueLine(issue, false, true)}
 }
 
+// saysUntil says whether a note has the line that keeps it until an issue closes.
+func saysUntil(n *note.Note, issue string) bool {
+	return slices.ContainsFunc(issueLines(issue), func(line string) bool { return strings.Contains(n.Body, line) })
+}
+
 // stillUntil is content, a change to the note now, with the issues that note is kept until, which a task that did not read
 // it leaves out: without them the note would outlive its defect, and the defect be proposed again. A note that was to go
 // whole with an issue, and now says something else, goes with it no longer, though the change repeats the line that says so,
@@ -215,13 +220,46 @@ func (s *Strange) linked(it store.Item, issue string) (string, error) {
 	if src := "linear:" + issue; !slices.Contains(n.Sources, src) {
 		n.Sources = append(slices.Clone(n.Sources), src)
 	}
-	if slices.ContainsFunc(issueLines(issue), func(line string) bool { return strings.Contains(n.Body, line) }) {
+	if saysUntil(n, issue) {
 		content, err := n.Marshal()
 		return string(content), err
 	}
 	n.Body = strings.TrimRight(n.Body, "\n") + "\n\n" + issueLine(issue, it.Path == "", s.speaksSpanish()) + "\n"
 	content, err := n.Marshal()
 	return string(content), err
+}
+
+// without is the item of a note no longer kept until some issues close: as it was before linked.
+func (s *Strange) without(it store.Item, issues []string) store.Item {
+	untied := func(content []byte, issues []string) string {
+		n, err := note.Parse(content)
+		if err != nil {
+			return string(content)
+		}
+		for _, issue := range issues {
+			n.Sources = slices.DeleteFunc(slices.Clone(n.Sources), func(src string) bool { return src == "linear:"+issue })
+			for _, line := range issueLines(issue) {
+				n.Body = strings.ReplaceAll(strings.ReplaceAll(n.Body, "\n\n"+line, ""), line, "")
+			}
+		}
+		n.Body = strings.TrimRight(n.Body, "\n") + "\n"
+		out, err := n.Marshal()
+		if err != nil {
+			return string(content)
+		}
+		return string(out)
+	}
+	it.Note = untied([]byte(it.Note), issues)
+	if slices.Contains(issues, it.Issue) {
+		it.Issue = ""
+	}
+	if it.Path != "" {
+		// A change that only had the note kept until then leaves it as the brain has it.
+		if f, err := s.Store.BrainFile(it.Path); err == nil && untied(f.Content, nil) == it.Note {
+			it.Note = string(f.Content)
+		}
+	}
+	return it
 }
 
 // keepWithIssue writes the note that goes with an issue the user approved, created as issue, over the brain as it is now,

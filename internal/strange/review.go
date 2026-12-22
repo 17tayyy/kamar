@@ -303,17 +303,25 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stor
 			if !ok {
 				continue
 			}
-			c := batch[k]
-			folded := changes[i][0].Path == "" && c[0].Path != ""
+			c, was := batch[k], changes[i][0]
+			folded := was.Path == "" && c[0].Path != ""
 			if folded && written[c[0].Path] {
 				continue
 			}
+			if from != nil && (v.Keep || v.Reason == memory.Defect) {
+				if closed := s.closedMeanwhile(ctx, from[i], c[0], c); len(closed) > 0 {
+					// It holds, and its issue is no longer there to fix it: the defect is one to propose.
+					c = slices.Clone(c)
+					c[0], was = s.without(c[0], closed), s.without(was, closed)
+					v.Keep, v.Reason, v.Issue = false, memory.Defect, s.approvedAs(from[i].Task, closed[0])
+				}
+			}
 			if v.Reason == memory.Defect {
 				if from != nil {
-					issue, open := s.reviewedDefect(ctx, from[i], c, changes[i][0], v)
+					issue, open := s.reviewedDefect(ctx, from[i], c, was, v)
 					if issue != nil {
 						if folded {
-							if both, err := s.once(*issue, []byte(changes[i][0].Note)); err == nil {
+							if both, err := s.once(*issue, []byte(was.Note)); err == nil {
 								*issue = both
 							}
 						}

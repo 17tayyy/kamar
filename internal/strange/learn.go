@@ -714,7 +714,7 @@ func (s *Strange) decidedLearned(p store.Proposal) {
 			shelf, _ = memory.ShelfOf(it.Path)
 		}
 		for i, n := range notes {
-			if n.Outcome != store.NoteWaiting || n.Name != stem || n.Shelf != shelf {
+			if n.Outcome != store.NoteWaiting || n.Reason == memory.Defect || n.Name != stem || n.Shelf != shelf {
 				continue
 			}
 			notes[i].Outcome, notes[i].Proposal, changed = store.NoteRejected, p.ID, true

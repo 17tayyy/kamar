@@ -577,6 +577,83 @@ func TestADefectThatComesBackOnceItsIssueClosedIsProposed(t *testing.T) {
 	}
 }
 
+func TestADefectWhoseIssueClosesWhileItsNoteWaitsIsProposed(t *testing.T) {
+	const likePath = "projects/api/messages-sent.md"
+	keeps := func(t *testing.T, s *Strange, state string) {
+		reviewer(t, s, state, map[string]any{"keep": true, "why": "log.go does so"})
+	}
+	for how, c := range map[string]struct {
+		brain, verdict, path string
+		settles              func(t *testing.T, s *Strange, state string)
+	}{
+		"approved by the reviewer":                    {"", "", sentPath, keeps},
+		"a defect to the reviewer":                    {"", "", sentPath, func(t *testing.T, s *Strange, state string) { reviewer(t, s, state, aDefect()) }},
+		"in the note its reviewer says the brain has": {likeSent, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"messages-sent says it."}`, likePath, keeps},
+		"in a note like it that came while it waited": {"", "", likePath, func(t *testing.T, s *Strange, state string) {
+			putNote(t, s.Store, likePath, likeSent)
+			keeps(t, s, state)
+		}},
+		"approved by the user": {"", "", sentPath, func(t *testing.T, s *Strange, _ string) {
+			on, off := s.Config, false
+			cfg := on.Get()
+			cfg.ReviewNotes = &off
+			s.Config = config.Fixed(cfg)
+			p, err := s.Decide(context.Background(), onlyProposal(t, s, store.ItemNote).ID, []int{1}, false)
+			if err != nil || !strings.Contains(p.Items[0].Outcome, "OPS-1 closed while it waited") {
+				t.Errorf("what came of the note: %+v, %v", p.Items, err)
+			}
+			s.Config = on
+		}},
+	} {
+		t.Run(how, func(t *testing.T) {
+			s, state, created := withDefects(t, "OPS")
+			if c.brain != "" {
+				putNote(t, s.Store, c.path, c.brain)
+			}
+			reports(t, s, reportOf("", sentReport))
+			if _, err := s.Decide(context.Background(), onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil || len(*created) != 1 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			task := ends(t, s, learnedReport(sentIsQueued, c.verdict))
+			if p := onlyProposal(t, s, store.ItemNote); !strings.Contains(p.Items[0].Note, "linear:OPS-1") {
+				t.Fatalf("the note that waits = %s", p.Items[0].Note)
+			}
+			(*created)[0]["state"] = "completed"
+			c.settles(t, s, state)
+
+			p := onlyProposal(t, s, store.ItemIssue)
+			if it := p.Items[0]; p.Task != task.ID || it.Title != reportTitle || it.Note == "" || strings.Contains(it.Note, "OPS-1") {
+				t.Errorf("the issue of the defect that came back: %+v", it)
+			}
+			if f, err := s.Store.BrainFile(c.path); err == nil && (c.path != likePath || string(f.Content) != likeSent) {
+				t.Errorf("the note was written with no issue open:\n%s", f.Content)
+			}
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || n.Proposal != p.ID {
+				t.Errorf("what came of the note = %+v", n)
+			}
+			if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil || len(*created) != 2 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			if n := parsed(t, s.Store, c.path); !slices.Contains(n.Sources, "linear:OPS-2") || strings.Contains(n.Body, "OPS-1") || strings.Count(n.Body, "OPS-2") != 1 {
+				t.Errorf("the note is not kept until the new issue closes: %v\n%s", n.Sources, n.Body)
+			}
+		})
+	}
+	t.Run("dropped by the reviewer", func(t *testing.T) {
+		s, state, created := withDefects(t, "OPS")
+		reports(t, s, reportOf("", sentReport))
+		if _, err := s.Decide(context.Background(), onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+		ends(t, s, learnedReport(sentIsQueued, ""))
+		(*created)[0]["state"] = "completed"
+		reviewer(t, s, state, map[string]any{"keep": false, "reason": "obsoleta", "why": "log.go was fixed"})
+		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 || inBrain(s, sentPath) {
+			t.Errorf("a defect that is fixed is proposed again: %+v", ps)
+		}
+	})
+}
+
 func TestTheIssueOfALearnedDefectGoesToLinearAlone(t *testing.T) {
 	for name, c := range map[string]struct {
 		repo   config.Repo

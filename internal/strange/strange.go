@@ -3,6 +3,7 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -143,6 +144,9 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			}
 			continue
 		}
+		if it.Kind == store.ItemNote && s.proposedAgain(ctx, p, it) {
+			continue
+		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
 		if it.Kind == store.ItemNote && it.Path != "" && strings.HasPrefix(it.Outcome, "rewrote ") {
 			written[it.Path] = true
@@ -157,6 +161,34 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	s.decidedIssues(p.Items, withIssue)
 	s.notesOfIssues(ctx, p, withIssue, unjudged)
 	return p, nil
+}
+
+// proposedAgain has the user decide on the defect a note they approve works around, when the issue it was to be kept until
+// closed while it waited, and says whether it did: the note goes then with the issue it proposes. Otherwise it is one to
+// write, kept until another issue of that defect closes when one is open, or on its own.
+func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item) bool {
+	closed := s.closedMeanwhile(ctx, p, *it, p.Items)
+	if len(closed) == 0 {
+		return false
+	}
+	was := *it
+	*it = s.without(*it, closed)
+	issue, open := s.reviewedDefect(ctx, p, []store.Item{*it}, *it, verdict{Issue: s.approvedAs(p.Task, closed[0])})
+	if issue != nil {
+		j := judged{items: []store.Item{*it}, was: was, judged: true, reason: memory.Defect, issue: issue}
+		if s.withIssue(ctx, &j, p.Task) {
+			why := cmp.Or(j.why, "its defect is proposed again, with it, on proposal "+j.proposal)
+			it.Outcome = "not written: " + closed[0] + " closed while it waited, and " + why
+			s.reviewedLearned(p.Task, []judged{j})
+			return true
+		}
+	}
+	if open != "" {
+		if content, err := s.linked(*it, open); err == nil {
+			it.Note = content
+		}
+	}
+	return false
 }
 
 // do carries out an approved item and says what came of it, with the task it made: in the backlog, or queued when

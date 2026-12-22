@@ -259,6 +259,44 @@ func (s *Strange) withoutNote(d defect) bool {
 	return err == nil && len(notes) == 0
 }
 
+// closedMeanwhile are the issues a note a task learned, waiting on p, would be kept until that Linear has open no more:
+// they closed while it waited. Those of the notes of the brain it takes the place of, which all says, do not count.
+func (s *Strange) closedMeanwhile(ctx context.Context, p store.Proposal, it store.Item, all []store.Item) []string {
+	at := notePath(it)
+	n, err := note.Parse([]byte(it.Note))
+	if p.Task == "" || at == "" || it.Archive || err != nil {
+		return nil
+	}
+	var had []string
+	for _, o := range all {
+		if o.Path != "" && (o.Path == at || o.After == at) {
+			had = append(had, s.issuesIn(o.Path)...)
+		}
+	}
+	return slices.DeleteFunc(linearIn(n), func(issue string) bool {
+		return slices.Contains(had, issue) || !saysUntil(n, issue) || s.openInLinear(ctx, issue)
+	})
+}
+
+// approvedAs is the defect of the repository of a task that the issue the user approved fixes, as that issue said it.
+func (s *Strange) approvedAs(task, issue string) *memory.Fix {
+	t, err := s.Store.Get(task)
+	if err != nil {
+		return nil
+	}
+	kept, err := s.Store.FixesOf(issuesOf(t.Source))
+	if err != nil {
+		return nil
+	}
+	for _, data := range kept {
+		var d defect
+		if json.Unmarshal([]byte(data), &d) == nil && d.Issue == issue {
+			return &memory.Fix{Title: d.Title, Body: d.Body}
+		}
+	}
+	return nil
+}
+
 // notesUntil names, among the fixes kamar keeps, the notes of the brain written to be kept until an issue closes.
 func notesUntil(issue string) string { return "until:" + issue }
 
@@ -270,7 +308,7 @@ func (s *Strange) tied(p, content string) {
 		return
 	}
 	for _, issue := range linearIn(n) {
-		if !slices.ContainsFunc(issueLines(issue), func(line string) bool { return strings.Contains(n.Body, line) }) {
+		if !saysUntil(n, issue) {
 			continue
 		}
 		if err := errors.Join(s.Store.AddFixes(notesUntil(issue), p), s.Store.AddFixes(p, issue)); err != nil {
