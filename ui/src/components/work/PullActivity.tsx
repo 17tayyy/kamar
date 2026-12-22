@@ -228,7 +228,7 @@ export function PullActions({ path, a, base, stacked, turn }: { path: string; a?
           <Button
             variant="outline"
             disabled={busy || (st.mergeable_state === "dirty" && !turn)}
-            onClick={() => act(path, "automerge", { method }, t("pull.autoSet"))}
+            onClick={() => act(path, "automerge", { method }, t(turn ? "pull.turn.first" : "pull.autoSet"))}
             title={t(turn ? "pull.turn.first" : "pull.autoHint")}
           >
             <Timer size={13} /> {t("pull.auto")}

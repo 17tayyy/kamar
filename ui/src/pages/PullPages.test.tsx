@@ -197,12 +197,19 @@ test("one that waits for its turn says behind which one, and can be asked to mer
     return path.endsWith("/decisions") ? { ...questions(), questions: [] } : { ...view(), waits_turn };
   };
   history.replaceState(null, "", "/pulls/acme/api/8");
-  await show(<pages.PullPage number="8" repo="acme/api" />);
+  const { Toaster } = await import("~/components/Toast");
+  await show(
+    <>
+      <pages.PullPage number="8" repo="acme/api" />
+      <Toaster />
+    </>,
+  );
   await wait(500);
   expect(says()).toContain("behind #7");
   expect(says()).not.toContain("resolve them before merging");
   await press("Merge when ready");
   expect(sent).toEqual([["/pulls/acme/api/8/act", { action: "automerge", method: "squash" }]]);
+  expect(says()).toContain("It goes next once the round under way ends");
 });
 
 const decision = (n: number, options: object[]) => ({
