@@ -30,10 +30,15 @@ func roundsOf(t *testing.T, fk fake, n int) Factory {
 	return f
 }
 
+// newMajor is the verdict of a review that finds a major problem no other review found, the i-th.
+func newMajor(i int) string {
+	return `{"summary":"One problem.","findings":[{"file":"work.txt","severity":"major","problem":"problem ` + strconv.Itoa(i) + `"}]}`
+}
+
 func TestTheRoundsSettingIsHowManyRoundsTheReviewerGetsBeforeAPerson(t *testing.T) {
 	fk := newFake(t)
 	for i := 1; i <= 4; i++ {
-		fk.set(t, "verdict-"+strconv.Itoa(i), "major")
+		fk.set(t, "verdict-"+strconv.Itoa(i), newMajor(i))
 	}
 	r, err := roundsOf(t, fk, 4).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
 	if err != nil {
@@ -47,7 +52,7 @@ func TestTheRoundsSettingIsHowManyRoundsTheReviewerGetsBeforeAPerson(t *testing.
 func TestWithTheRoundsSettingATaskStillFixesWhatTheReviewerFindsPastTheSecondRound(t *testing.T) {
 	fk := newFake(t)
 	for i := 1; i <= 3; i++ {
-		fk.set(t, "verdict-"+strconv.Itoa(i), "major")
+		fk.set(t, "verdict-"+strconv.Itoa(i), newMajor(i))
 	}
 	r, err := roundsOf(t, fk, 4).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
 	if err != nil {

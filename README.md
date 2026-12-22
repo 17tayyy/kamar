@@ -16,7 +16,8 @@ before it spends any of your Claude plan, and it needs neither Claude Code nor G
 
 `kamar doctor` checks Claude Code and its sign-in, git and who commits, GitHub and its
 token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and the port
-`kamar serve` listens on, and says how to fix each thing that fails.
+`kamar serve` listens on, and says how to fix each thing that fails; and it says where
+`kamar worker` keeps its log.
 
 `kamar init` reads a repository's `go.mod`, `package.json`, `pyproject.toml`,
 `Cargo.toml` or `Makefile`, at its root and in the folders right under it, shows the
@@ -32,9 +33,9 @@ each in its own git worktree, judges each change with your checks and a reviewer
 every piece of work ends in a draft pull request that kamar follows to the merge. Kamar's own
 app shows what needs you, the tasks, the pull requests and what reached production.
 
-**Status:** early. The factory, the Linear intake, the pull request briefs, the plugin and
-its MCP server, the API and a first desktop app work; mobile is the same interface opened
-from the phone.
+**Status:** early. The factory, the intake from GitHub and Linear, the pull request briefs,
+the plugin and its MCP server, the API and a first desktop app work; mobile is the same
+interface opened from the phone.
 
 ## Install
 
@@ -99,15 +100,31 @@ Each `--gate` is a command run in the worktree after the agent, as `NAME=COMMAND
 The GitHub token goes in `github-token` in kamar's config folder (`~/.config/kamar` on
 Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 (`chmod 600`): a fine-grained token with Contents and Pull requests set to read and
-write. Agents never see it. `kamar run --help` has the rest.
+write, and Issues too, to read, or to read and write for kamar to create the ones you
+approve. Agents never see it. `kamar run --help` has the rest.
+
+With a GitHub Enterprise, say where it is before connecting it, in Settings, GitHub, or in
+`kamar.yaml`:
+
+```yaml
+github:
+  web: https://github.example.com   # where you open it; github.com unless set
+  # api: https://github.example.com/api/v3   # only when its API is somewhere else
+```
+
+kamar then clones, pushes and opens pull requests only there, and your computers with it. It
+works with one GitHub at a time, and Settings does not change the address while kamar is
+connected or keeps a token, so that none reaches another GitHub: disconnect it and remove its
+tokens first. Connecting again registers an app on the new one. kamar's own builds still come
+from github.com, with no token.
 
 For more than one task, leave `kamar serve` running and pick your repositories in the
 app: the first time, it lists the git checkouts in your home folder and the repositories
 your GitHub token reaches to choose from, so kamar can run on a server with none checked
 out, and Settings changes them later, along with Linear and the keys. It
 runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
-takes Linear issues that carry the `kamar` label, and follows every pull request and
-release of those repositories. The app keeps all of it in `kamar.yaml` in the same
+takes GitHub and Linear issues that carry the `kamar` label, and follows every pull
+request and release of those repositories. The app keeps all of it in `kamar.yaml` in the same
 folder, which you can also write by hand; kamar reads it again when it changes:
 
 ```yaml
@@ -128,9 +145,12 @@ notify:
     days: 7                       # once its oldest pull request waited longer; 0 for never
 ```
 
+- Each round of a task passes the gates its repository has as the round starts, so a change of
+  its gates reaches the tasks made before it, and so does the check of a task's open pull
+  request when its base moves. A task made with `kamar add --gate` keeps its own.
 - Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
-  Linear, wait in the backlog until you start each, from its page, on the server or one of
-  your computers; the app and Claude Code can also create and start at once. A task you mark
+  GitHub or Linear, wait in the backlog until you start each, from its page, on the server or
+  one of your computers; the app and Claude Code can also create and start at once. A task you mark
   automatic, with the tasks it goes after, starts by itself once "the factory works alone" is
   on (`autostart.on` in `kamar.yaml`, off by default), each task it goes after is merged into
   main or done with no pull request, its computer has a free slot and the plan is below
@@ -153,9 +173,9 @@ notify:
   server was off it runs once, not once for each time it missed. One of report (`--report`)
   makes tasks that only read: no gates and no pull request, the reviewer judges the report,
   what the agent changed in the repository stays unpublished and the task says so, and the
-  Linear issues the report proposes wait in the Inbox, each created only once you approve it,
-  in its team or else the repository's `linear.team`. Scheduled tasks live in
-  kamar's database: Work, Scheduled, in the app; `kamar schedules` and
+  issues the report proposes wait in the Inbox, each created only once you approve it: in
+  Linear, in its team or else the repository's `linear.team`, or on GitHub, in the
+  repository. Scheduled tasks live in kamar's database: Work, Scheduled, in the app; `kamar schedules` and
   `kamar schedule add|edit|on|off|run|show|rm` at a terminal; and the `*_schedule` tools of
   `kamar mcp`.
 - Guards have kamar act when something happens. When the CI of a main branch goes red it runs
@@ -193,6 +213,16 @@ notify:
   A guard that fails three times in a row over an hour, such as one whose tracker does not take
   its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
   you try it again there, edit it, or turn it off and on.
+  So does other work kamar does on its own: the setup of the worktree a computer keeps ready,
+  after three failures in a row whatever its base brings, until you try it again or change the
+  setup or its secrets; and reading the plan's usage, once kamar cannot make sense of Claude
+  Code's `/usage`, on the server or on a computer, until you try it again or Claude Code or
+  kamar is another version there. A GitHub token of kamar's that is about to expire is told
+  seven days before, or `github_token_notice` in `kamar.yaml`, also in Settings, GitHub.
+- A repository's secrets, in Settings, Repositories, or with `kamar secrets set`, reach its
+  tasks as environment variables: the agent, the setup and the gates. Kamar hides their values
+  in what it keeps, but the agent can read them. Give a secret the hosts it goes to and it no
+  longer can: see [Secrets the agent cannot read](#secrets-the-agent-cannot-read).
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -218,22 +248,63 @@ notify:
 - On a public repository, where anyone can read its pull requests, kamar writes nothing
   internal there: a task's branch is `change/<token>`, with a Linear issue in front if it has
   one, and names neither the task nor kamar; its pull request has a neutral description in
-  English its agent writes, and its checks, but not the task's text nor a link to kamar; its
-  commits carry no `Task:`; the pull request that undoes a merge says only what it undoes and
-  why; and a draft comment on a pull request's decision carries nothing of the brain. Kamar
-  asks GitHub each time, and a repository it cannot tell of counts as public. A private one
-  you are about to open goes the same way, whatever GitHub says, with `public: true` under it
-  in `kamar.yaml`, "Write as public" in its settings or `public` in `edit_repo`: mark it
-  before opening it: what kamar wrote there before stays as it was, and a task whose branch
-  was made before waits for you instead of pushing more. Once GitHub says the repository is
-  public, kamar rewrites the title and text of its tasks' open pull requests, once.
+  English its agent writes, its checks, the open pull requests on the same files, by number,
+  and, when its issue is one of that repository on GitHub, the line that closes it, but not
+  the task's text, nor other work under way, nor a link to kamar; its commits carry no
+  `Task:`; the pull request that undoes a merge says only what it undoes and why; a draft
+  comment on a pull request's decision carries nothing of the brain; and the issues a report
+  proposes there are written with nothing internal, whose evidence stays in the report, and
+  their proposal says anyone will be able to read them. Kamar asks GitHub each time, and a
+  repository it cannot tell of counts as public. A private one you are about to open goes the
+  same way, whatever GitHub says, with `public: true` under it in `kamar.yaml`, "Write as
+  public" in its settings or `public` in `edit_repo`: mark it before opening it: what
+  kamar wrote there before stays as it was, and a task whose branch was made before waits for
+  you instead of pushing more. Once GitHub says the repository is public, kamar rewrites the
+  title and text of its tasks' open pull requests, once.
   Briefing pull requests on its own still goes by what GitHub says.
+- A repository's issues come from GitHub, or from Linear when it names a team under `linear:`;
+  `issues: github` or `issues: linear` under it in `kamar.yaml`, or "Where its issues come
+  from" in its settings, says it outright. Left unsaid, the app lists those of both places,
+  and the label and the reports go by the team. An open issue on GitHub with the `kamar` label
+  becomes a task in the backlog, once; kamar writes nothing on the issue, and merging the
+  task's pull request closes it. `github:` in `kamar.yaml` changes the `label`, how often
+  kamar looks (`every`, `2m` unless set) and whether a planner turns the issue into the task
+  first (`plan`), as `linear:` does for Linear. That planner reads the issue with its
+  comments, and reads both again when the task starts; on a public repository, where
+  anyone may write on it after the label, the task keeps the text of when kamar took it.
+  `autostart.github` has these tasks come in automatic, as `autostart.linear` does Linear's:
+
+  ```yaml
+  github:
+    label: kamar
+    every: 2m
+  repos:
+    - source: https://github.com/acme/api.git
+      issues: github              # or linear; left out, linear if it has a team there
+  ```
 - When a task from a Linear issue starts, a planner that only reads, with no network, first
   turns the issue and its comments into a task for an agent: why, what to do, when it is
   done with the proof of each point, what stays out and what is decided. It shows on the
   task's page and goes to the issue as a comment. An issue that needs a decision of yours,
   contradicts itself or is done already waits for your answer instead, with its questions
   on the issue too. `plan: false` under `linear:` in `kamar.yaml` takes issues as they are.
+- Every hour kamar compares its tasks with their issues, on Linear and GitHub, and `status`
+  lists those that no longer agree: a task still to finish whose issue is closed, and an open
+  issue whose task merged its pull request. It looks for the second in the 30 days after the
+  merge, and keeps one it found until it is settled or its tracker no longer has the issue. It
+  changes neither: you settle them.
+- Starting a task says which other tasks, at work or in the queue, and which open pull requests
+  touch the files its text names or that it changed already; for those tasks count too the
+  files they changed so far and those their texts name. A name with no folder that only two
+  texts say counts when kamar's clone has that file at the root. One that starts on its own
+  says it as it is added, by `kamar add` and `add_task`, and in the server's log. Trying one
+  again from the app counts also those the attempt before changed, with its pull request while
+  it is open. `status`, for those running, and its pull request, by what it changed, say it
+  too, without those in the queue.
+- `get_metrics` also counts, 14 and 30 days after a task's pull request merged, the fixes that
+  changed lines it wrote and its reverts, by the titles of the commits that came after it: each
+  in the week its days ended, whenever the task was created. One whose base is gone counts in
+  none.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks by area of the code and what it
   does beyond what it was asked. When a pull request gets new commits, its next brief says
@@ -251,8 +322,8 @@ notify:
   Claude Code session holds the release while preparing it; another
   that tries gets told who holds it and since when. It is let go by hand, or on its own when
   the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
-  on by default for the one kamar updates itself from, ships on each merge and has no next
-  release: `get_next_release` says the commit that runs instead, and since when.
+  on by default for the one kamar updates itself from unless it takes its releases,
+  ships on each merge and has no next release: `get_next_release` says the commit that runs instead, and since when.
   Kamar tells you on its own, with a notification, what the next release
   of each repository with releases carries: how many pull requests since its latest tag and
   since when, their medium and high risks, and what is left to do on deploying. It does each
@@ -396,6 +467,75 @@ notify:
   sidebar to see only its work.
   Each project can sign its commits with an author of its own.
 
+### Secrets the agent cannot read
+
+A secret may say which hosts it goes to, and in which header. Its tasks then get a marker in its
+variable, different for each task, and never the value. For each such task kamar runs a proxy on
+the task's computer, which the task's environment names, and the proxy puts the value in as the
+request leaves: only in that header, and only to those hosts.
+
+```yaml
+repos:
+  - source: owner/name
+    secrets:
+      - name: PAYMENTS_KEY            # its value stays in kamar's vault, never here
+        hosts: [api.example.com]
+        header: "Authorization: Bearer"   # the default; or x-api-key, api-key, Authorization: Basic…
+```
+
+The same goes in Settings, Repositories, Secrets, or at a terminal:
+`kamar secrets set owner/name PAYMENTS_KEY --host api.example.com`, `kamar secrets hosts` to
+change them, and `--anywhere` to take them away. A host is one whole name, by HTTPS on port 443
+unless it says another, as `api.example.com:8443`; `http://` before it allows plain HTTP. A header
+with a scheme, such as `Bearer`, takes the value only after that scheme.
+
+What it protects:
+
+- The agent, the setup and the gates cannot print, commit or send the value: kamar does not give
+  it to them. In a task, `kamar secrets env` leaves these secrets out. Once a repository has one, no
+  `kamar secrets` command run by a task changes its secrets or their hosts, and the rules of its
+  agent deny it those commands.
+- A request that carries the marker to any other host is cut. The task says so, and so does an
+  alert in the Inbox: something tried to take the secret out. So does one of the setup of a
+  worktree kamar makes ready before any task.
+- A task says which secrets its agent could read, and which it only had a marker of.
+
+What it does not:
+
+- A secret without hosts works as before: the agent can read it.
+- What goes on outside HTTP and HTTPS, such as a database's password or an encryption key, and
+  what runs in Docker containers, need the value itself: leave those secrets without hosts. The
+  same goes for a program that signs with the secret instead of sending it.
+- The agent can still use the secret at its own hosts, for whatever they let it do; and a host
+  that answers with the headers it got shows it the value. Give a key as few rights as it needs.
+- The marker is looked for as it is, in the address, the headers and the body. Compressed or
+  encoded it passes unseen, as in a WebSocket or in what the agent tells its own model; it is
+  worth nothing there, but no alert says so. A program that ignores the proxy sends only the marker too.
+- The agent runs as your user. Kamar keeps its file tools out of kamar's folder, but until its
+  terminal is sandboxed a command could look for the value where kamar has it, in the vault or in
+  its memory, or ask kamar's server for it as you, with this computer's token or by making
+  `kamar secrets` believe it runs outside a task: see [the plan](docs/agent-boundary.md).
+- Your own Claude Code sessions and the app's conversations get every secret as it is.
+- A worktree whose setup wrote the value to a file before the secret had hosts still has it.
+- The hosts are what makes a secret one of these. Remove the repository in the app and kamar
+  forgets its secrets with hosts, so give them again if you add it back; delete the hosts from
+  `kamar.yaml` by hand and its tasks get the value.
+
+An MCP server that names such a secret as `${NAME}` gets the marker too, so the secret's hosts have
+to include the server's.
+
+In a task with such a secret, every HTTPS request but those to Claude itself goes through the
+proxy, with a certificate authority made for that task: curl, Git, Go, Node.js, Python, Deno and
+Cargo trust it through their variables. A program that only trusts its own list of authorities, as
+Java, a browser and Go on macOS do, fails instead. Requests to this computer (`localhost`) go
+straight, unless a secret goes there. A computer connected with an older kamar gets
+none of these secrets until it updates.
+
+Node.js takes the proxy from its environment since 22.21 in version 22, and since 24. An older one
+ignores it, as some programs do: the marker reaches the API as it is, and the API answers that the
+key is wrong, usually with a 401. The value does not leave, but nothing in kamar says why either:
+update Node.js, or have the program use the proxy in `HTTPS_PROXY`.
+
 ## With Codex, OpenCode or Cursor
 
 Claude Code takes kamar from its plugin (`kamar plugin install`). For another agent, used on its
@@ -498,13 +638,18 @@ the account in that folder and its tasks with the other, so that each spends its
 `~/.claude` is Claude Code's own. Settings, Computers sets that folder for each computer, over its
 `worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its button signs in to
 the account there: it opens Claude's page and takes the code the page gives, with no terminal.
+What `kamar worker` says it also keeps in `~/.local/state/kamar/worker.log`, or under `XDG_STATE_HOME`,
+on Linux, WSL and macOS: when it started and stopped and why, and each task; at 5 MB it starts another
+and keeps the last four beside it.
 When a computer stops its `kamar worker`, as when it shuts down or restarts or a spot instance is
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
 is back. A new one whose agent had not started yet starts anew, once; it waits for you instead when
 its planner had already made its task, or when no agent had heard yet what you told it. If an agent
 had worked there and the computer could not say so, as with no network, what it did stays in a
 local branch, `kamar-aside/<task>/<commit>`, which the new agent is told of. Stopping it by hand, with
-Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them.
+Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them. A task the server handed a
+computer in an answer that never got there has not started: it is handed again the next time that
+computer asks for work, or waits in the queue when it has no room for it.
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by
 its name; only that of the tasks holds the queue. A conversation open when the account changes goes
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With
@@ -615,22 +760,37 @@ them with `kamar tasks` there and deploy with `FORCE=1`.
 
 ### The server updates itself
 
-With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for the newest
-build of `main` of `17tayyy/kamar` that CI published as a prerelease `build-<version>` once its
-checks passed (or, while there is none, the newest green run that kept the build as an artifact,
-as CI did before), and installs it when GitHub's comparison says its commit comes after the one
-that runs; it never goes back that way. It follows `main`, not the releases `install.sh` installs. `repo`, `branch`, `every` and `wait` change where and how often it looks.
+With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for a newer
+kamar and installs it. `update.channel` says from where:
+
+- `releases`, the releases `v*` of `17tayyy/kamar` that `install.sh` installs, for Linux and macOS
+  on amd64 and arm64, prereleases aside. Before it downloads any program it checks, as `install.sh`
+  does but with no `cosign` to install, that `release.yml` of that repository signed the release's
+  `SHA256SUMS` at its tag or on `main`, and that they name its version. It installs nothing whose
+  signature or sums do not hold, and never tries that release again. Sigstore's keys, which it
+  brings up to date from `tuf-repo-cdn.sigstore.dev`, stay in `sigstore/` of the data folder.
+- `main`, each build of `main` that CI published as a prerelease `build-<version>` once its checks
+  passed (or, while there is none, the newest green run that kept the build as an artifact, as CI
+  did before). It is only for Linux on amd64, and carries `SHA256SUMS` but no signature.
+
+Left out, kamar goes on from where the one that runs came: a release takes the releases, and a
+build of `main`, or a kamar that updated itself to one, goes on with `main`, as does one with
+`update.branch` set. Either way it installs only what comes after the version that runs. A release
+does not carry the desktop app for Windows, which a server on `main` offers. `repo`, `branch` (of
+the builds), `every` and `wait` change where and how often it looks.
+
 It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run
 on the server itself, and what the server is doing, such as a merge, a publication or a summary.
 The tasks of your computers go on there while it restarts and report to it once it answers, so
 they hold nothing, and your computers keep taking tasks all along. When something still runs on
 the server after `wait` (30m by default), the server starts no task or conversation of its own,
 saying why, for up to `max_hold` (15m by default, also in Settings, Server); past that it goes on,
-and the update waits until nothing runs there. It cuts nothing. The status of the queue in the
-app says which version waits, for what, and since when the server is held. Then it downloads the build, checks it against its `SHA256SUMS` and that its
-kamar says the version expected, puts `dist/` in the data folder, renames the new kamar over its
-own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
-lets the server start its own tasks again once it answers.
+and the update waits until nothing runs there. It cuts nothing. The status of the queue in the app
+says which version waits, for what, and since when the server is held. Then it downloads the new
+version, checks it against its `SHA256SUMS` and that its kamar says the version expected, puts
+`dist/` in the data folder and the new kamar in place of its own program, keeping the one before as
+`<program>.prev`, and runs it in its stead. The new kamar lets the server start its own tasks
+again once it answers.
 
 Your computers follow it. One whose kamar is older than the server's, on a system the server has
 kamar for, takes no new tasks, also on the first time it asks after starting: it ends those it
@@ -638,18 +798,28 @@ runs, updates and goes on. Its tasks, and those you start there, wait in its que
 the app shows it as updating. It waits so for up to `update.machine_hold` (1h by default, also
 in Settings, Server); past that it takes tasks again and updates as soon as it is free.
 
-A version that does not answer within two minutes, stops before it does, or starts a fourth
-time while on trial, as when systemd restarts it again and again, gives way to the one before,
-with its `dist/`, and is never installed again. The log says `updated itself to …` and `rolled
-back to …`; Settings, Server says the version that runs, the last one installed on its own and
-what went wrong. `update.json`, in the data folder, keeps the same.
+The kamar before watches the first start of the new one, which runs as its child: when the new
+program cannot run, ends before it answers, for whatever reason, or takes over ten minutes, the
+one before puts itself back, with its `dist/`, and serves again, with nothing needed of the new
+one or of what runs the service. The new one is never installed again. While the one before closes,
+the new one waits as `<program>.next`, and only its watcher puts it in place. So a kamar told to
+stop in the middle of an update, or killed before the new one starts, leaves the one before in
+place, which installs the new version later. Only a power cut in that first start, or a SIGKILL of
+both, leaves a new version in place that nobody has seen serve. The watcher, `kamar watch-update`,
+stays as the main process of the service until the next restart. This has been tried on Linux,
+under systemd; on macOS, under launchd, it builds but nobody has tried it. From then on the
+new version looks after itself while on trial: when it does not answer within two minutes, or
+starts a fourth time in a row without staying up, as when systemd restarts it again and again, it
+gives way to the one before too. The log says `updated itself to …` and `rolled back to …`;
+Settings, Server says the version that runs, the last one installed on its own and what went
+wrong. `update.json`, in the data folder, keeps the same.
 
-It needs a GitHub token that reaches the repository with Contents set to read, for the
-prereleases (and Actions set to read while it still takes artifacts), and to write where its
-program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
-the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
-it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
-as tests do.
+The releases of a public repository need no GitHub token. `main` does: one that reaches the
+repository with Contents set to read, for the prereleases (and Actions set to read while it still
+takes artifacts). Either way kamar has to write where its program is: a kamar in `/usr/local/bin`,
+owned by root, only says so. Install it where the service's user writes, such as
+`~/.local/bin/kamar`, and point the service's `ExecStart` to it. `update.api` points it at another
+address that stands for GitHub's API, which gets no token, as tests do.
 
 ## Checks
 
@@ -718,7 +888,10 @@ published step is never edited: what changes goes in a new file.
 - **The factory is code, not a model.** Each task moves through fixed steps: admission,
   plan, reproduce, implement, gates, review, draft pull request, learn. Code decides
   what runs, in what order and within which limits: agents at once, time per step, and
-  two review rounds before a person takes over.
+  two review rounds before a person takes over. A second agent reads the code again for
+  each finding of the reviewer that blocks: one it shows to be wrong becomes minor and
+  costs no round. A round that changes nothing of what failed, or a problem the reviewer
+  finds again after a round to fix it, takes the task to a person with rounds left.
 - **Agents are Claude Code.** Each step is `claude -p` in the task's worktree, with
   stream-json output, a session id and narrow permissions. Lint, types and tests run
   outside the agent, and the agent that implements cannot touch the tests that judge it.

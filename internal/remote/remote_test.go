@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -687,5 +688,138 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Q
 		if want := task.ID + " asked in round " + n + " with a decision kamar could not take: it has 1 options, not 2 to 4"; !strings.Contains(logged(), want) {
 			t.Errorf("the computer's log lacks %q:\n%s", want, logged())
 		}
+	}
+}
+
+func TestEachRoundOnAComputerPassesTheGatesTheServerHasAsItStarts(t *testing.T) {
+	s, st, url, token := server(t)
+	src := t.TempDir()
+	git(t, src, "init", "--quiet", "--initial-branch=main")
+	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+	bin := filepath.Join(t.TempDir(), "claude")
+	os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
+echo more >> made.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
+`), 0o755)
+	// The first round's gate changes kamar.yaml, as someone does in Settings while the task works, and fails.
+	dir := t.TempDir()
+	file, next := filepath.Join(dir, "kamar.yaml"), filepath.Join(dir, "next.yaml")
+	write := func(path, gate string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("learn: false\nrepos:\n  - source: "+src+"\n    gates: ["+gate+"]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(next, `"newest= true"`)
+	write(file, `"new= cp '`+next+`' '`+file+`'; false"`)
+	var err error
+	if s.Config, err = config.Open(file); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk", Gates: gates.Parse([]string{"old= false"})})
+	own, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk", Gates: gates.Parse([]string{"mine= true"}), OwnGates: true})
+	run(t, &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+		Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
+			Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+		LogEvery: 50 * time.Millisecond, Wait: 200 * time.Millisecond})
+	for id, want := range map[string]string{task.ID: "new newest", own.ID: "mine"} {
+		got := waitState(t, st, id, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+		var r factory.Report
+		if err := json.Unmarshal(got.Report, &r); err != nil || got.State != store.Done {
+			t.Fatalf("the task ended %s, %v: %s", got.State, err, got.Error)
+		}
+		var ran []string
+		for _, rd := range r.Rounds {
+			for _, g := range rd.Gates {
+				ran = append(ran, g.Gate.Name)
+			}
+		}
+		if strings.Join(ran, " ") != want {
+			t.Errorf("the rounds ran %v, not %s", ran, want)
+		}
+	}
+}
+
+// gatesDown is a network where the first down requests for a task's gates do not reach the server; onFirst runs before
+// the first of them.
+type gatesDown struct {
+	down    int64
+	asked   atomic.Int64
+	onFirst func()
+}
+
+func (g *gatesDown) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.HasSuffix(r.URL.Path, "/gates") {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	n := g.asked.Add(1)
+	if n == 1 {
+		g.onFirst()
+	}
+	if n <= g.down {
+		return nil, errors.New("no network")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestARoundAsksAgainForItsGatesAndSaysWhenItPassesThoseItLastHad(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		down int64
+		want string
+		says bool
+	}{
+		{"the server is back in a while", 3, "new", false},
+		{"the server does not answer", 7, "old", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, st, url, token := server(t)
+			src := t.TempDir()
+			git(t, src, "init", "--quiet", "--initial-branch=main")
+			git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
+			bin := filepath.Join(t.TempDir(), "claude")
+			os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in *" --input-format stream-json "*) IFS= read -r line ;; *) cat > /dev/null ;; esac
+echo made > made.txt
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s1","num_turns":1}'
+`), 0o755)
+			file := filepath.Join(t.TempDir(), "kamar.yaml")
+			write := func(gate string) {
+				if err := os.WriteFile(file, []byte("learn: false\nrepos:\n  - source: "+src+"\n    gates: [\""+gate+"= true\"]\n"), 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+			write("old")
+			var err error
+			if s.Config, err = config.Open(file); err != nil {
+				t.Fatal(err)
+			}
+			// The repository's gates change once the desk has the task and before its round starts.
+			network := &gatesDown{down: c.down, onFirst: func() { write("new") }}
+			task, _ := st.Add(store.Task{Source: src, Text: "Make a file", Machine: "desk"})
+			var mu sync.Mutex
+			var said []string
+			run(t, &Worker{Client: Client{Server: url, Token: token, HTTP: &http.Client{Transport: network}}, Machine: "desk", Slots: 1,
+				Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir(), Runner: agent.Runner{Binary: bin},
+					Identity: repo.Identity{Name: "Kamar", Email: "kamar@example.com"}}},
+				LogEvery: 50 * time.Millisecond, Wait: 200 * time.Millisecond, recordWait: time.Millisecond,
+				Say: func(l string) { mu.Lock(); said = append(said, l); mu.Unlock() }})
+			got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
+			var r factory.Report
+			if err := json.Unmarshal(got.Report, &r); err != nil || len(r.Rounds) != 1 || len(r.Rounds[0].Gates) != 1 {
+				t.Fatalf("the task ended %s, %v: %+v", got.State, err, r.Rounds)
+			}
+			if ran := r.Rounds[0].Gates[0].Gate.Name; ran != c.want {
+				t.Errorf("the round ran %s, not %s", ran, c.want)
+			}
+			mu.Lock()
+			all := strings.Join(said, "\n")
+			mu.Unlock()
+			if strings.Contains(all, task.ID+": this round passes the gates kamar's server last gave") != c.says {
+				t.Errorf("the desk said:\n%s", all)
+			}
+			t.Logf("asked %d times, it ran %s; the desk said:\n%s", network.asked.Load(), r.Rounds[0].Gates[0].Gate.Name, all)
+		})
 	}
 }

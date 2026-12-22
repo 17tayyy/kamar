@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // ReadyRepo is a repository this computer keeps a worktree ready for: its base, empty for its default branch, the
@@ -29,7 +32,12 @@ type ReadyRepo struct {
 	Setup   string            `json:"setup"`
 	Deps    []string          `json:"deps,omitempty"`
 	Secrets map[string]string `json:"secrets,omitempty"`
-	Token   string            `json:"github,omitempty"`
+	// Hosted are its secrets with hosts, which the setup gets a marker of.
+	Hosted []secretproxy.Secret `json:"hosted_secrets,omitempty"`
+	Token  string               `json:"github,omitempty"`
+	// Stopped says kamar's server has an alert up of this setup on this computer: it is not tried again until the user
+	// says so, which takes the alert down, or its command or its secrets change.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // readyWorktree is a worktree kept ready, detached at Commit of its base with Setup run in it.
@@ -43,6 +51,8 @@ type readyWorktree struct {
 	Dir     string    `json:"dir"`
 	Commit  string    `json:"commit"`
 	At      time.Time `json:"at"`
+	// Leaks are the requests of its setup kamar cut, which the task that takes it tells as its own.
+	Leaks []secretproxy.Leak `json:"leaks,omitempty"`
 }
 
 // readyPrefix starts the folder of a worktree made ready, under worktrees/: a task that takes it works there.
@@ -54,12 +64,17 @@ func readyFile(data, source, base string) string {
 	return filepath.Join(data, "ready", repo.Name(source)+"-"+hex.EncodeToString(sum[:4])+".json")
 }
 
-// secretsDigest stands for a setup's secrets, empty when there are none, so that a change of any of them shows.
-func secretsDigest(secrets map[string]string) string {
-	if len(secrets) == 0 {
+// secretsDigest stands for a setup's secrets, empty when there are none, so that a change of any of them shows; of one
+// with hosts, whose value the setup never has, only its name counts.
+func secretsDigest(secrets map[string]string, hosted []secretproxy.Secret) string {
+	if len(secrets)+len(hosted) == 0 {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(strings.Join(secretEnv(secrets), "\x00")))
+	all := secretEnv(secrets)
+	for _, s := range hosted {
+		all = append(all, s.Name)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(all, "\x00")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -154,7 +169,7 @@ func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, id, ba
 	}
 	_ = os.Remove(file)
 	target, err := clone.Resolve(ctx, "origin/"+base)
-	if rw.Setup != t.Setup || rw.Secrets != secretsDigest(t.Secrets) || err != nil {
+	if rw.Setup != t.Setup || rw.Secrets != secretsDigest(t.Secrets, t.Hosted) || err != nil {
 		dropReady(ctx, clone, rw.Dir)
 		return repo.Worktree{}, nil, false
 	}
@@ -171,6 +186,7 @@ func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, id, ba
 		return repo.Worktree{}, nil, false
 	}
 	w.Branch, w.Base = branch, "origin/"+base
+	t.proxy.Had(rw.Leaks)
 	if err := os.MkdirAll(filepath.Dir(takenFile(f.Data, w.Dir)), 0o700); err == nil {
 		_ = os.WriteFile(takenFile(f.Data, w.Dir), []byte(id+"\n"), 0o600)
 	}
@@ -236,14 +252,11 @@ func whileFree(ctx context.Context) (context.Context, func(), bool) {
 	}, true
 }
 
-// readyFailed is the last setup that failed on a worktree made ready, by its file, with the commit it failed on: it is
-// not tried again until either changes.
-var readyFailed sync.Map
-
 // Prepare keeps a worktree of the repository's base ready on this computer, with its setup run, while no task runs
 // here, and when the repository has a clone here: it makes one, or brings the one there is up to date, running the
-// setup again when the base changed a dependency file. The setup runs in this computer's heavy turn. It says what it
-// did, nothing when there was nothing to do, and stops when a task starts.
+// setup again when the base changed a dependency file. The setup runs in this computer's heavy turn. One that failed is
+// tried again when the base moves, or failedWait later, until it failed too many times in a row. It says what it did,
+// nothing when there was nothing to do, and stops when a task starts.
 func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	clone := repo.Clone{Dir: repo.CloneDir(f.Data, rr.Source), Source: rr.Source}
 	if rr.Setup == "" {
@@ -251,6 +264,14 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	}
 	if _, err := os.Stat(filepath.Join(clone.Dir, ".git")); err != nil {
 		return "", nil
+	}
+	failed := f.setupFailedOf(rr)
+	if failed.Told && rr.Stopped {
+		return "", nil
+	}
+	if failed.Told {
+		// The user had it tried again, so what failed before counts no more.
+		failed = setupFailed{}
 	}
 	ctx, done, ok := whileFree(ctx)
 	if !ok {
@@ -267,6 +288,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	}
 	var file, base, target, said string
 	var w repo.Worktree
+	var leaks []secretproxy.Leak
 	var err error
 	repo.Locked(clone.Dir, func() {
 		if clone, err = repo.Sync(ctx, rr.Source, clone.Dir, token); err != nil {
@@ -281,12 +303,12 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 			return
 		}
 		file = readyFile(f.Data, rr.Source, base)
-		if failed, ok := readyFailed.Load(file); ok && failed == rr.Setup+"\n"+secretsDigest(rr.Secrets)+"\n"+target {
+		if failed.Times > 0 && failed.Commit == target && time.Since(failed.At) < failedWait {
 			file = ""
 			return
 		}
 		rw, had := readReady(file)
-		if had && (rw.Setup != rr.Setup || rw.Secrets != secretsDigest(rr.Secrets)) {
+		if had && (rw.Setup != rr.Setup || rw.Secrets != secretsDigest(rr.Secrets, rr.Hosted)) {
 			_ = os.Remove(file)
 			dropReady(ctx, clone, rw.Dir)
 			had = false
@@ -312,6 +334,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 				said = fmt.Sprintf("brought the worktree ready for %s up to %s, with no change to its dependency files", base, short(target))
 				return
 			} else {
+				leaks = rw.Leaks
 				said = fmt.Sprintf("brought the worktree ready for %s up to %s and ran its setup again, since %s changed", base, short(target),
 					strings.Join(touched, ", "))
 				return
@@ -329,40 +352,63 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	if err != nil || file == "" {
 		return said, err
 	}
-	o := f.readySetup(ctx, rr, clone, w)
+	o, cut := f.readySetup(ctx, rr, clone, w)
+	leaks = slices.Concat(leaks, cut)
 	if !o.OK {
 		repo.Locked(clone.Dir, func() { dropReady(ctx, clone, w.Dir) })
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx)
 		}
-		readyFailed.Store(file, rr.Setup+"\n"+secretsDigest(rr.Secrets)+"\n"+target)
 		out := strings.TrimSpace(o.Output)
 		if r := []rune(out); len(r) > 500 {
 			out = "…" + string(r[len(r)-500:])
 		}
-		return "", fmt.Errorf("its setup failed, and is not tried again until it or the base changes: %s", out)
+		now := time.Now().UTC()
+		if failed.Times == 0 {
+			failed.Since = now
+		}
+		failed.Source, failed.Base, failed.Setup, failed.Secrets = rr.Source, rr.Base, rr.Setup, secretsDigest(rr.Secrets, rr.Hosted)
+		failed.Commit, failed.Why, failed.At = target, out, now
+		failed.Times++
+		if err := failed.save(failedFile(f.Data, rr)); err != nil {
+			return "", fmt.Errorf("its setup failed, and kamar could not keep that it did, %w: %s", err, out)
+		}
+		return "", fmt.Errorf("its setup failed, %d in a row: %s", failed.Times, out)
 	}
-	readyFailed.Delete(file)
+	_ = os.Remove(failedFile(f.Data, rr))
 	repo.Locked(clone.Dir, func() {
-		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Secrets: secretsDigest(rr.Secrets), Deps: deps, Dir: w.Dir, Commit: target,
-			At: time.Now().UTC()})
+		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Secrets: secretsDigest(rr.Secrets, rr.Hosted), Deps: deps, Dir: w.Dir, Commit: target,
+			At: time.Now().UTC(), Leaks: leaks})
 	})
 	return said, err
 }
 
 // readySetup runs the setup in a worktree being made ready, as a task's would but with no task, in this computer's
-// heavy turn.
-func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone, w repo.Worktree) gates.Outcome {
+// heavy turn, and gives the requests of it kamar cut.
+func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone, w repo.Worktree) (gates.Outcome, []secretproxy.Leak) {
 	env := []string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + clone.Dir}
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
 		l.Close()
 	}
 	if !heavyTurn(ctx) {
-		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1}
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1}, nil
 	}
 	defer func() { <-heavySlot }()
-	o := gates.Setup(ctx, w.Dir, rr.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, secretEnv(rr.Secrets)))
+	t, _, closeProxy, err := f.withProxy(Task{ID: filepath.Base(w.Dir), Secrets: rr.Secrets, Hosted: rr.Hosted})
+	if err != nil {
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1, Output: err.Error()}, nil
+	}
+	defer closeProxy()
+	o := gates.Setup(ctx, w.Dir, rr.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
+	o.Output = vault.Redact(o.Output, t.Hidden())
+	leaks := t.proxy.Leaks()
+	for _, l := range leaks {
+		log.Printf("making a worktree of %s ready, kamar cut a request that carried the secret %s to %s", repo.Name(rr.Source), l.Name, l.Host)
+	}
+	if len(leaks) > 0 && f.OnReadyCut != nil {
+		f.OnReadyCut(rr.Source, leaks)
+	}
 	if o.OK && ctx.Err() == nil {
 		if err := w.IgnoreUntracked(ctx); err != nil {
 			o.OK, o.Output = false, o.Output+"\nkamar could not keep what the setup made out of commits: "+err.Error()
@@ -370,7 +416,7 @@ func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone,
 	} else if ctx.Err() != nil {
 		o.OK = false
 	}
-	return o
+	return o, leaks
 }
 
 // PruneReady removes the worktrees kept ready on this computer that serve none of repos any more, as when a
@@ -393,6 +439,12 @@ func (f Factory) PruneReady(ctx context.Context, repos []ReadyRepo) {
 		}
 		clone := repo.Clone{Dir: repo.CloneDir(f.Data, rw.Source)}
 		repo.Locked(clone.Dir, func() { dropReady(ctx, clone, rw.Dir) })
+	}
+	failures, _ := filepath.Glob(filepath.Join(f.Data, "ready", "*"+failedExt))
+	for _, file := range failures {
+		if !slices.ContainsFunc(repos, func(rr ReadyRepo) bool { return failedFile(f.Data, rr) == file }) {
+			_ = os.Remove(file)
+		}
 	}
 	marks, _ := filepath.Glob(filepath.Join(f.Data, "ready", "taken", readyPrefix+"*"))
 	for _, m := range marks {
@@ -430,8 +482,9 @@ func taken(data, dir string) bool {
 }
 
 // KeepReady prunes the worktrees kept ready on this computer to those of repos, and then, one repository after
-// another and while no task runs here, makes ready or brings up to date the worktree of each. say hears what it did.
-func (f Factory) KeepReady(ctx context.Context, repos []ReadyRepo, say func(string)) {
+// another and while no task runs here, makes ready or brings up to date the worktree of each. say hears what it did, and
+// tell, when set, takes to kamar's server which setups stop being tried, and which go well again.
+func (f Factory) KeepReady(ctx context.Context, repos []ReadyRepo, tell func(context.Context, SetupReport) error, say func(string)) {
 	f.PruneReady(ctx, repos)
 	for _, rr := range repos {
 		if ctx.Err() != nil || Busy() {
@@ -445,6 +498,12 @@ func (f Factory) KeepReady(ctx context.Context, repos []ReadyRepo, say func(stri
 			say(fmt.Sprintf("keeping a worktree of %s ready: %v", repo.Name(rr.Source), err))
 		case did != "":
 			say(repo.Name(rr.Source) + ": " + did)
+		}
+		if tell == nil || ctx.Err() != nil {
+			continue
+		}
+		if terr := f.tellSetup(ctx, rr, err == nil, tell); terr != nil {
+			say(fmt.Sprintf("telling kamar's server how the setup of %s goes: %v", repo.Name(rr.Source), terr))
 		}
 	}
 }

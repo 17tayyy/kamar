@@ -6,6 +6,7 @@ package noteuse
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -212,11 +213,17 @@ func Refresh(st *store.Store, score float64) error {
 		return err
 	}
 	tasks = slices.DeleteFunc(tasks, func(t store.Task) bool { return t.Finished.Equal(since) && slices.Contains(done, seen(t)) })
-	if len(tasks) == 0 {
-		return nil
-	}
 	var brain *Brain
-	for _, t := range tasks {
+	left := false
+	for _, listed := range tasks {
+		t, err := st.Get(listed.ID)
+		if errors.Is(err, store.ErrNotFound) || err == nil && !t.Finished.Equal(listed.Finished) {
+			// It is gone, or went on: it leaves its marks when it ends again.
+			continue
+		} else if err != nil {
+			return err
+		}
+		left = true
 		if brain == nil && strings.Contains(string(t.Report), `"Received"`) {
 			files, err := st.BrainFiles()
 			if err != nil {
@@ -230,15 +237,19 @@ func Refresh(st *store.Store, score float64) error {
 		if !t.Finished.Equal(since) {
 			since, done = t.Finished, nil
 		}
-		done = append(done, seen(t))
+		done = append(done, seen(listed))
+	}
+	if !left {
+		return nil
 	}
 	return st.SetFlag(markedFlag, since.UTC().Format(time.RFC3339)+" "+strings.Join(done, ","))
 }
 
-// seen names a task as it ended, for a task that ends again within the same second to leave its marks again.
+// seen names a task of a list as it ended, for a task that ends again within the same second to leave its marks again:
+// its outline tells its reports apart, and naming it reads none.
 func seen(t store.Task) string {
 	h := fnv.New32a()
-	h.Write(t.Report)
+	h.Write(t.Outline)
 	return fmt.Sprintf("%s:%08x", t.ID, h.Sum32())
 }
 
@@ -263,6 +274,8 @@ type Finding struct {
 	Problem string `json:"problem"`
 	Fix     string `json:"fix"`
 	Note    string `json:"note"`
+	// Unconfirmed is why a second reading showed the finding wrong, when one did: it repeats no note.
+	Unconfirmed string `json:"unconfirmed"`
 }
 
 // Marks are the marks a task leaves on the notes it was given, as of when it ended: each was shown, what its agent
@@ -299,6 +312,9 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 			continue
 		}
 		for _, f := range rd.Review.Findings {
+			if f.Unconfirmed != "" {
+				continue
+			}
 			p := Named(f.Note, received, brain)
 			if p == "" && f.Note == "" && brain != nil {
 				p, _ = brain.Repeats(f, repo, received, score)

@@ -114,7 +114,7 @@ func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Decision != nil || r.Question != q || len(r.Rounds) != 1 || r.Rounds[0].Asked != q || r.Rounds[0].Unread != "" {
+	if r.Decision != nil || r.Question != q || len(r.Rounds) != 1 || r.Rounds[0].Asked != q || r.Rounds[0].UnreadWhy != "" {
 		t.Errorf("decision %+v, question %q, rounds %+v", r.Decision, r.Question, r.Rounds)
 	}
 }
@@ -150,10 +150,10 @@ func TestADecisionOverItsLimitsIsWrittenAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Decision == nil || r.Question != r.Decision.Text() || len(r.Rounds) != 2 || r.Rounds[1].Asked != r.Question || r.Rounds[1].Unread != "" {
+			if r.Decision == nil || r.Question != r.Decision.Text() || len(r.Rounds) != 2 || r.Rounds[1].Asked != r.Question || r.Rounds[1].UnreadWhy != "" {
 				t.Fatalf("%s: decision %+v, question %q, rounds %+v", why, r.Decision, r.Question, r.Rounds)
 			}
-			if rd := r.Rounds[0]; !strings.Contains(rd.Unread, why) || rd.Asked != "" || rd.Agent.Text != "Half of it." {
+			if rd := r.Rounds[0]; !strings.Contains(rd.UnreadWhy, why) || rd.Asked != "" || rd.Agent.Text != "Half of it." {
 				t.Errorf("the round kamar sent back = %+v", rd)
 			}
 			if p := fk.get(t, "prompt-1"); !strings.Contains(p, "a label of at most 60 characters") || !strings.Contains(p, "an effect of at most 200") {
@@ -208,7 +208,7 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Rounds) != 2 || r.Rounds[1].Unread == "" || r.Rounds[1].Asked != r.Question || (r.Decision != nil) != tc.decides {
+		if len(r.Rounds) != 2 || r.Rounds[1].UnreadWhy == "" || r.Rounds[1].Asked != r.Question || (r.Decision != nil) != tc.decides {
 			t.Errorf("%s: decision %+v, rounds %+v", tc.name, r.Decision, r.Rounds)
 		}
 		noJSON(t, tc.name, r.Question)

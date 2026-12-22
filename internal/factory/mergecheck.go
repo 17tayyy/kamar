@@ -9,6 +9,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // MergeCheck is a pull request to try merged into its base as the base is now: the repository's source and the
@@ -24,6 +25,7 @@ type MergeCheck struct {
 	Gates    []gates.Gate
 	Setup    string
 	Secrets  map[string]string
+	Hosted   []secretproxy.Secret `json:",omitempty"`
 }
 
 // MergeChecked is how a pull request went merged into its base: the base's head it was merged into, the files that
@@ -33,6 +35,8 @@ type MergeChecked struct {
 	Conflicts []string
 	Setup     *gates.Outcome
 	Gates     []gates.Outcome
+	// Leaks are the requests of the setup and the gates kamar cut, as Report.Leaks.
+	Leaks []secretproxy.Leak `json:",omitempty"`
 }
 
 // Passed says whether the merge went clean and every gate passed on it.
@@ -102,14 +106,19 @@ func (f Factory) CheckMerged(ctx context.Context, c MergeCheck) (MergeChecked, e
 	if err != nil || len(out.Conflicts) > 0 {
 		return out, err
 	}
-	t := Task{Source: c.Source, Base: c.Base, Gates: c.Gates, Setup: c.Setup, Secrets: c.Secrets}
+	t, _, closeProxy, err := f.withProxy(Task{ID: filepath.Base(at), Source: c.Source, Base: c.Base, Gates: c.Gates, Setup: c.Setup, Secrets: c.Secrets, Hosted: c.Hosted})
+	if err != nil {
+		return out, err
+	}
+	defer closeProxy()
 	if c.Setup != "" {
 		o := f.setup(ctx, t, fmt.Sprintf("pull-%d", c.Number), w)
-		out.Setup = &o
+		out.Setup, out.Leaks = &o, t.proxy.Leaks()
 		if !o.OK {
 			return out, nil
 		}
 	}
 	out.Gates = f.runGates(ctx, w, t)
+	out.Leaks = t.proxy.Leaks()
 	return out, ctx.Err()
 }

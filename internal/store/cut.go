@@ -8,17 +8,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
-
-// WorkerStopped starts why a task's run ends when kamar worker, which ran it, is stopped while it runs, as by SIGTERM
-// when its computer shuts down or restarts, or when the cloud takes the machine back: its round in flight is cut, and
-// the computer that comes back goes on with it.
-const WorkerStopped = "kamar worker was stopped on "
-
-// WorkerStoppedByHand starts why a task's run ends when a person stops kamar worker and the tasks it runs with it, as
-// Ctrl-C does, or the desktop app's Cancel them and stop: the task ends cancelled, stopped from kamar's command line on
-// that computer, not by kamar on its own.
-const WorkerStoppedByHand = "kamar worker was stopped by hand on "
 
 // ComputerBack is what kamar tells a task's agent as it goes on after the computer running it stopped answering.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
@@ -100,13 +92,13 @@ func (c cutReport) untouched() bool {
 }
 
 // SecretStored starts what kamar tells a task that waited for a secret once the user stored it.
-const SecretStored = "Kamar: the user stored the secret "
+var SecretStored = reason.SecretStored.Text()
 
 // saidByPerson says whether what a cut run never heard, as unfinished has it, is something a person said, which a task
 // that starts anew would lose, and not only kamar telling it that the user moved it or stored its secret.
 func saidByPerson(unheard string) bool {
 	said := strings.TrimPrefix(strings.TrimPrefix(unheard, MovedOn), toldBefore)
-	return said != "" && !strings.HasPrefix(said, SecretStored)
+	return said != "" && !reason.Tells(said, reason.SecretStored)
 }
 
 // planReady is the factory's PlanReady, the verdict of a planner that made its task.
@@ -184,7 +176,7 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	}
 	// queue has the task go back to the queue there, told reply, with set, SQL with its args, for its report and lease.
 	queue := func(reply, set string, args ...any) (bool, error) {
-		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', `+worked+`,
+		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', handed = '', `+worked+`,
 			`+set+`, `+toNext+` WHERE id = ? AND state = ?`,
 			slices.Concat([]any{Queued, reply, now}, args, []any{id, Running})...)
 		if n, err := rows(res, err); err != nil || n == 0 {
@@ -214,8 +206,12 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 // StillRuns has a task kamar queued to start anew, as the computer running it stopped answering, run there again as it
 // did, once that computer, by the device worker, says that run goes on or how it went: nothing of it is lost, and it
 // has not started anew. It reports whether it was so: not once the task started again, somebody stopped it or moved it
-// to another computer, or the run said it was stopped.
+// to another computer, or the run said it was stopped. One kamar queued again as its computer had not said it got it
+// runs there the same.
 func (s *Store) StillRuns(id, worker string) (bool, error) {
+	if ok, err := s.stillHas(id, worker); err != nil || ok {
+		return ok, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -279,7 +275,7 @@ func (t Task) TakenBack() bool {
 // who cancels it or has it go on, or once kamar queued it again, the run that ended says nothing; but for one queued to
 // start anew, which StillRuns has run again.
 func HeardLate(t Task, state State, failure string) bool {
-	return t.TakenBack() && (state != Cancelled || strings.HasPrefix(failure, WorkerStoppedByHand))
+	return t.TakenBack() && (state != Cancelled || reason.Is(failure, reason.WorkerStoppedByHand))
 }
 
 // cutDecision is a decision of kamar's own, as factory.Decision reads it, for a task its computer cut that cannot go

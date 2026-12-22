@@ -2,7 +2,7 @@ import type { CostPart, RoundReason, TaskState } from "~/data/work";
 import type { Interventions, MetricsSummary, MetricsTask } from "~/data/metrics";
 import { stateName } from "~/components/work/Status";
 import { locale, t, type Key } from "~/i18n";
-import { whyText } from "./format";
+import { whysText } from "./format";
 
 // How far kamar's work goes without a person: the goals of a week and what keeps it from them. Nothing here touches
 // the page.
@@ -100,28 +100,19 @@ const reasonGoal: Partial<Record<RoundReason, GoalId>> = {
   base: "alone",
 };
 
-export type Filter = { kind: "reason"; reason: RoundReason } | { kind: "intervened" } | { kind: "why"; why: string; state: TaskState };
+export type Filter = { kind: "reason"; reason: RoundReason } | { kind: "intervened" } | { kind: "why"; code: string; why: string; state: TaskState };
 
 export function filtered(tasks: MetricsTask[], f?: Filter): MetricsTask[] {
   if (!f) return tasks;
   if (f.kind === "reason") return tasks.filter((x) => x.round_reasons.slice(1).includes(f.reason));
   if (f.kind === "intervened") return tasks.filter((x) => x.interventions.total > 0);
-  return tasks.filter((x) => reasonOf(x.why) === f.why && x.state === f.state);
-}
-
-// reasonOf is why a task ended short as the summary's whys count it, as metrics.Reason does: its first line, before its
-// first ": ", with its numbers as N.
-function reasonOf(why?: string): string {
-  let r = (why || "").trim().split("\n")[0].trim();
-  const at = r.indexOf(": ");
-  if (at >= 0) r = r.slice(0, at);
-  return r ? r.replace(/\d+/g, "N") : "unknown";
+  return tasks.filter((x) => x.why_code === f.code && x.state === f.state);
 }
 
 export function filterName(f: Filter): string {
   if (f.kind === "reason") return t(("metrics.reason." + f.reason) as Key);
   if (f.kind === "intervened") return t("metrics.interventions");
-  return stateName(f.state) + ": " + whyText(f.why);
+  return stateName(f.state) + ": " + whysText(f.code, f.why);
 }
 
 export interface Cause {
@@ -172,13 +163,15 @@ export function causesOf(now: MetricsSummary, goals: Goal[], tasks: MetricsTask[
     });
   }
   for (const w of now.whys) {
-    const one = w.n === 1 ? tasks.find((x) => reasonOf(x.why) === w.why && x.state === w.state) : undefined;
+    const one = w.n === 1 ? tasks.find((x) => x.why_code === w.code && x.state === w.state) : undefined;
     out.push({
-      key: "why-" + w.state + w.why,
+      key: "why-" + w.state + w.code,
       n: w.n,
-      text: stateName(w.state) + ": " + whyText(w.why) + (one ? " · " + one.id : ""),
+      text: stateName(w.state) + ": " + whysText(w.code, w.why) + (one ? " · " + one.id : ""),
       goal: "autonomous",
-      action: one ? { label: t("metrics.cause.open"), to: "/tasks/" + one.id } : { label: t("metrics.cause.which"), filter: { kind: "why", why: w.why, state: w.state } },
+      action: one
+        ? { label: t("metrics.cause.open"), to: "/tasks/" + one.id }
+        : { label: t("metrics.cause.which"), filter: { kind: "why", code: w.code, why: w.why, state: w.state } },
     });
   }
   const gap = (c: Cause) => goals.find((g) => g.id === c.goal)?.gap || 0;

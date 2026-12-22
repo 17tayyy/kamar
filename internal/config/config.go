@@ -19,12 +19,16 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
 // digests it writes on its own.
 type Config struct {
-	Linear  Linear   `yaml:"linear,omitempty" json:"linear"`
+	Linear Linear `yaml:"linear,omitempty" json:"linear"`
+	// GitHub is where GitHub is, when it is not github.com, and how kamar takes the issues of the repositories whose
+	// issues are there, as Linear is for those of its teams.
+	GitHub  OnGitHub `yaml:"github,omitempty" json:"github"`
 	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
@@ -59,6 +63,8 @@ type Config struct {
 	Address string `yaml:"address,omitempty" json:"address"`
 	// Update is whether kamar serve installs the builds of kamar that CI makes on its own.
 	Update Update `yaml:"update,omitempty" json:"update"`
+	// follows says what kamar updates itself from, as Live.Follow was told.
+	follows func(Update) string
 	// Chat is how the user's conversations with Claude Code run.
 	Chat Chat `yaml:"chat,omitempty" json:"chat"`
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
@@ -76,6 +82,9 @@ type Config struct {
 	// BriefsPerDay is how many briefs kamar writes on its own of each such pull request a day, from 1 to
 	// MaxBriefsPerDay; DefaultBriefsPerDay unless set.
 	BriefsPerDay int `yaml:"briefs_per_day,omitempty" json:"briefs_per_day,omitempty"`
+	// GitHubTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert, from 1 to
+	// MaxTokenNotice; DefaultTokenNotice unless set.
+	GitHubTokenNotice int `yaml:"github_token_notice,omitempty" json:"github_token_notice,omitempty"`
 	// Diff is how the web shows the changes of a task or a pull request.
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
@@ -314,13 +323,15 @@ func (n NoteUse) Ignored() int {
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
 // backlog's order, once the tasks it goes after are in, its computer has a free slot and the plan allows it; and the
-// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic. Fallback is where an
-// automatic task runs while the computer it is for is off: "server" for kamar's server, the name of another computer,
+// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic, and GitHub those it
+// takes from GitHub. Fallback is where an automatic task runs while the computer it is for is off: "server" for kamar's
+// server, the name of another computer,
 // or, left empty, nowhere: it waits for its computer.
 type Autostart struct {
 	On       bool   `yaml:"on,omitempty" json:"on"`
 	Manual   bool   `yaml:"manual,omitempty" json:"manual"`
 	Linear   bool   `yaml:"linear,omitempty" json:"linear"`
+	GitHub   bool   `yaml:"github,omitempty" json:"github"`
 	Fallback string `yaml:"fallback,omitempty" json:"fallback"`
 }
 
@@ -536,6 +547,22 @@ const (
 	MaxBriefsPerDay     = 50
 )
 
+// DefaultTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert, unless kamar.yaml
+// says otherwise, and MaxTokenNotice the most it may say.
+const (
+	DefaultTokenNotice = 7
+	MaxTokenNotice     = 90
+)
+
+// TokenNotice is how long before a GitHub token of kamar's ends kamar raises an alert.
+func (c Config) TokenNotice() time.Duration {
+	days := c.GitHubTokenNotice
+	if days <= 0 {
+		days = DefaultTokenNotice
+	}
+	return time.Duration(min(days, MaxTokenNotice)) * 24 * time.Hour
+}
+
 // BriefQuiet is how long a pull request no task of kamar's made has to go without a push before kamar briefs it on
 // its own, so that a run of pushes gets one brief and not one each.
 func (c Config) BriefQuiet() time.Duration {
@@ -637,16 +664,19 @@ func (c Chat) AttachLimit() int {
 // Dictates says whether the box offers dictation where the browser can.
 func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
 
-// Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
-// looking every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
+// Update is how kamar serve updates itself: when On, it installs the newest version of Repo that Channel says, looking
+// every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
 // starts nothing of its own for up to MaxHold, while the user's computers go on. API is
-// GitHub's API, or another address that stands for it, which gets no token.
+// github.com's API, whatever GitHub kamar works with, or another address that stands for it, which gets no token.
 type Update struct {
-	On     bool   `yaml:"on,omitempty" json:"on"`
-	Repo   string `yaml:"repo,omitempty" json:"repo"`
-	Branch string `yaml:"branch,omitempty" json:"branch"`
-	Every  string `yaml:"every,omitempty" json:"every"`
-	Wait   string `yaml:"wait,omitempty" json:"wait"`
+	On bool `yaml:"on,omitempty" json:"on"`
+	// Channel is UpdateReleases, for the signed releases v* of Repo, or UpdateMain, for the builds of Branch whose CI
+	// passed. Left out, kamar goes on from where the one that runs came, as upgrade.Channel says.
+	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
+	Repo    string `yaml:"repo,omitempty" json:"repo"`
+	Branch  string `yaml:"branch,omitempty" json:"branch"`
+	Every   string `yaml:"every,omitempty" json:"every"`
+	Wait    string `yaml:"wait,omitempty" json:"wait"`
 	// MaxHold is the longest kamar keeps its server from starting tasks and conversations while it waits for those
 	// that run there to end, to update itself.
 	MaxHold string `yaml:"max_hold,omitempty" json:"max_hold"`
@@ -655,6 +685,12 @@ type Update struct {
 	MachineHold string `yaml:"machine_hold,omitempty" json:"machine_hold"`
 	API         string `yaml:"api,omitempty" json:"api,omitempty"`
 }
+
+// What update.channel takes.
+const (
+	UpdateReleases = "releases"
+	UpdateMain     = "main"
+)
 
 // What kamar serve updates itself from, and how often, unless kamar.yaml says otherwise.
 const (
@@ -1054,7 +1090,11 @@ type Digest struct {
 // Weekdays are the names Days takes.
 var Weekdays = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
-// Linear is how kamar takes issues: the label that hands an issue to kamar, and how often it looks.
+// DefaultLabel is the label that hands an issue to kamar unless kamar.yaml says another.
+const DefaultLabel = "kamar"
+
+// Linear is how kamar takes issues, from Linear or from GitHub: the label that hands an issue to kamar, and how often it
+// looks.
 type Linear struct {
 	Label string `yaml:"label,omitempty" json:"label"`
 	Every string `yaml:"every,omitempty" json:"every"`
@@ -1066,6 +1106,58 @@ type Linear struct {
 // Plans says whether a planner makes the task of each issue kamar takes before its first round, as it does unless
 // told not to.
 func (l Linear) Plans() bool { return l.Plan == nil || *l.Plan }
+
+// DefaultIssuesEvery is how often kamar looks for labeled issues unless kamar.yaml says.
+const DefaultIssuesEvery = 2 * time.Minute
+
+// Interval is how often kamar looks for labeled issues.
+func (l Linear) Interval() time.Duration {
+	if d, err := time.ParseDuration(l.Every); err == nil {
+		return d
+	}
+	return DefaultIssuesEvery
+}
+
+func (l Linear) check(name string) error {
+	if l.Every == "" {
+		return nil
+	}
+	if d, err := time.ParseDuration(l.Every); err != nil || d < 30*time.Second {
+		return fmt.Errorf("%s.every %q: give a duration of at least 30s, such as 2m", name, l.Every)
+	}
+	return nil
+}
+
+// Where the issues of a repository come from, as Repo.Issues says.
+const (
+	IssuesGitHub = "github"
+	IssuesLinear = "linear"
+)
+
+// IssuesFrom is where the issues of the repository come from: what Issues says or, left out, Linear when it names a team
+// there and GitHub when it does not.
+func (r Repo) IssuesFrom() string {
+	switch {
+	case r.Issues != "":
+		return r.Issues
+	case r.Linear.Team != "":
+		return IssuesLinear
+	}
+	return IssuesGitHub
+}
+
+// AnyFromLinear says whether issues of Linear may be of one of the repositories: they may unless each says GitHub.
+func AnyFromLinear(repos []Repo) bool {
+	return len(repos) == 0 || slices.ContainsFunc(repos, func(r Repo) bool { return r.Issues != IssuesGitHub })
+}
+
+// LinearTeam is the team of Linear whose issues are the repository's, or empty when they come from GitHub.
+func (r Repo) LinearTeam() string {
+	if r.IssuesFrom() != IssuesLinear {
+		return ""
+	}
+	return r.Linear.Team
+}
 
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
 // gates that judge its tasks, and the Linear issues that are its tasks. Each gate is NAME=COMMAND, a bare COMMAND, or
@@ -1091,7 +1183,9 @@ type Repo struct {
 	Deps  []string `yaml:"deps,omitempty" json:"deps"`
 	// Verify says how to try a change end to end in this repository, as a person would, beyond its tests: what to
 	// start and what to look at. The agent does it before it finishes, and says what it saw.
-	Verify  string     `yaml:"verify,omitempty" json:"verify"`
+	Verify string `yaml:"verify,omitempty" json:"verify"`
+	// Issues is where the repository's issues come from: IssuesGitHub or IssuesLinear or, left out, what IssuesFrom says.
+	Issues  string     `yaml:"issues,omitempty" json:"issues"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
 	Release Release    `yaml:"release,omitempty" json:"release"`
 	// Briefs says when kamar briefs the repository's pull requests: on its own (BriefsAuto), only when the user asks
@@ -1106,6 +1200,9 @@ type Repo struct {
 	AutoMergeLines     int      `yaml:"automerge_lines,omitempty" json:"automerge_lines"`
 	// MCP are the MCP servers the agents of the repository's tasks may use.
 	MCP []MCPServer `yaml:"mcp_servers,omitempty" json:"mcp_servers"`
+	// Secrets are where each secret of the repository that has hosts goes: its tasks get a marker instead of its value,
+	// which kamar puts in only on requests to those hosts. One that is not here reaches them as it is.
+	Secrets []secretproxy.Use `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	// Fixes, unless false, has the pull request of a task with an issue end its description with "Fixes <issue>", for
 	// GitHub to close it on merge. Off where the issue is linked otherwise, as Linear does by the branch's name.
 	Fixes *bool `yaml:"fixes,omitempty" json:"fixes,omitempty"`
@@ -1114,6 +1211,16 @@ type Repo struct {
 	// for a repository about to be opened, so that nothing it is not meant to show stays in it. What depends on who may
 	// read it or open pull requests in it, such as briefing them on its own, still goes by what GitHub says.
 	Public bool `yaml:"public,omitempty" json:"public,omitempty"`
+}
+
+// SecretUses are where the secrets with hosts of the repository at source go.
+func (c Config) SecretUses(source string) []secretproxy.Use {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return r.Secrets
+		}
+	}
+	return nil
 }
 
 // MCPServer is an MCP server the agents of a repository's tasks may use: one reached by HTTP at URL (MCPHTTP), or one
@@ -1278,6 +1385,16 @@ const DefaultAutoMergeLines = 400
 var DefaultDeps = []string{"uv.lock", "poetry.lock", "Pipfile.lock", "requirements*.txt", "package-lock.json", "pnpm-lock.yaml",
 	"yarn.lock", "bun.lockb", "go.sum", "Cargo.lock", "Gemfile.lock", "composer.lock"}
 
+// GatesOf are the gates of the repository at source, and whether kamar.yaml has it.
+func (c Config) GatesOf(source string) ([]gates.Gate, bool) {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return gates.Parse(r.Gates), true
+		}
+	}
+	return nil, false
+}
+
 // KeepsReady says whether computers keep a worktree of the repository ready for its next task: it has a setup, and
 // ready is not off.
 func (r Repo) KeepsReady() bool { return r.Setup != "" && (r.Ready == nil || *r.Ready) }
@@ -1341,13 +1458,21 @@ func (r Release) TagPattern() string {
 func (r Release) Notifies() bool { return r.Notify == nil || *r.Notify }
 
 // ShipsOnMerge says whether the repository r, named owner/name, reaches production with each merge, as its
-// release.on_merge says or, left out, when it is the repository kamar updates itself from.
+// release.on_merge says or, left out, when it is the repository kamar updates itself from, unless it takes only its
+// releases.
 func (c Config) ShipsOnMerge(r Repo, name string) bool {
 	if r.Release.OnMerge != nil {
 		return *r.Release.OnMerge
 	}
 	from, _ := c.Update.From()
-	return name != "" && strings.EqualFold(name, from)
+	if name == "" || !strings.EqualFold(name, from) {
+		return false
+	}
+	channel := c.Update.Channel
+	if c.follows != nil {
+		channel = c.follows(c.Update)
+	}
+	return channel != UpdateReleases
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review
@@ -1379,7 +1504,7 @@ func Load() (Config, error) {
 
 // LoadFile reads a config file; a missing file is an empty config.
 func LoadFile(path string) (Config, error) {
-	c := Config{Linear: Linear{Label: "kamar"}}
+	c := Config{Linear: Linear{Label: DefaultLabel}, GitHub: OnGitHub{Linear: Linear{Label: DefaultLabel}}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
@@ -1415,14 +1540,19 @@ func (c *Config) normalize() error {
 			c.Repos[i].Source = filepath.Join(home, rest)
 		}
 	}
-	if strings.TrimSpace(c.Linear.Label) == "" {
-		c.Linear.Label = "kamar"
+	for _, l := range []*Linear{&c.Linear, &c.GitHub.Linear} {
+		if strings.TrimSpace(l.Label) == "" {
+			l.Label = DefaultLabel
+		}
 	}
 	return nil
 }
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if err := c.GitHub.Check(); err != nil {
+		return err
+	}
 	if err := c.Agents.Check(); err != nil {
 		return err
 	}
@@ -1443,6 +1573,9 @@ func (c *Config) check() error {
 	if c.BriefsPerDay < 0 || c.BriefsPerDay > MaxBriefsPerDay {
 		return fmt.Errorf("briefs_per_day goes from 1 to %d", MaxBriefsPerDay)
 	}
+	if c.GitHubTokenNotice < 0 || c.GitHubTokenNotice > MaxTokenNotice {
+		return fmt.Errorf("github_token_notice goes from 1 to %d days", MaxTokenNotice)
+	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {
 		if r.Source == "" {
@@ -1453,6 +1586,9 @@ func (c *Config) check() error {
 		}
 		if r.AutoMerge != "" && r.AutoMerge != AutoMergeOff && r.AutoMerge != AutoMergeSafe {
 			return fmt.Errorf("%s: automerge %q: say off or safe", r.Source, r.AutoMerge)
+		}
+		if r.Issues != "" && r.Issues != IssuesGitHub && r.Issues != IssuesLinear {
+			return fmt.Errorf("%s: issues %q: say github, linear, or leave it out", r.Source, r.Issues)
 		}
 		if r.AutoMergeLines < 0 {
 			return fmt.Errorf("%s: automerge_lines %d: give how many lines at most, or leave it out", r.Source, r.AutoMergeLines)
@@ -1472,6 +1608,19 @@ func (c *Config) check() error {
 			}
 			servers[m.Name] = true
 		}
+		hosted := map[string]bool{}
+		for i, u := range r.Secrets {
+			if u.Name == "" {
+				return fmt.Errorf("%s: secrets: number %d has no name", r.Source, i+1)
+			}
+			if err := u.Check(); err != nil {
+				return fmt.Errorf("%s: secrets: %s: %w", r.Source, u.Name, err)
+			}
+			if hosted[u.Name] {
+				return fmt.Errorf("%s: secrets: %s is listed twice", r.Source, u.Name)
+			}
+			hosted[u.Name] = true
+		}
 		if seen[r.Source] {
 			return fmt.Errorf("%s is listed twice", r.Source)
 		}
@@ -1489,10 +1638,11 @@ func (c *Config) check() error {
 		}
 		projects[p.Name] = true
 	}
-	if c.Linear.Every != "" {
-		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
-			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
-		}
+	if err := c.Linear.check("linear"); err != nil {
+		return err
+	}
+	if err := c.GitHub.check("github"); err != nil {
+		return err
 	}
 	if a := c.Address; a != "" {
 		if u, err := url.Parse(a); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.Trim(u.Path, "/") != "" {
@@ -1504,6 +1654,12 @@ func (c *Config) check() error {
 	}
 	if r := c.Update.Repo; r != "" && !updateRepoRE.MatchString(r) {
 		return fmt.Errorf("update.repo %q: give a repository on GitHub as owner/name, such as %s", r, DefaultUpdateRepo)
+	}
+	if ch := c.Update.Channel; ch != "" && ch != UpdateReleases && ch != UpdateMain {
+		return fmt.Errorf("update.channel %q: say %s, for the signed releases, or %s, for each build of main", ch, UpdateReleases, UpdateMain)
+	}
+	if c.Update.Channel == UpdateReleases && c.Update.Branch != "" {
+		return fmt.Errorf("update.branch %q: only update.channel %s follows a branch; leave one of the two out", c.Update.Branch, UpdateMain)
 	}
 	if e := c.Update.Every; e != "" {
 		if d, err := time.ParseDuration(e); err != nil || d < time.Minute {
@@ -1574,6 +1730,7 @@ func (c Config) clone() Config {
 	for i := range c.Repos {
 		c.Repos[i].Gates = slices.Clone(c.Repos[i].Gates)
 		c.Repos[i].AutoMergeProtected = slices.Clone(c.Repos[i].AutoMergeProtected)
+		c.Repos[i].Secrets = slices.Clone(c.Repos[i].Secrets)
 		c.Repos[i].MCP = slices.Clone(c.Repos[i].MCP)
 		for j, m := range c.Repos[i].MCP {
 			c.Repos[i].MCP[j].Args = slices.Clone(m.Args)

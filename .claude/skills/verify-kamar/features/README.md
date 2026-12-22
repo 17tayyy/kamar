@@ -18,10 +18,12 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 - Browser actions go through `$V browse <journey> <steps>`, one journey per user path, so each has its own video.
 - Terminal actions go through `$V cli <name> -- kamar <args>`, MCP calls through `$V mcp <name> <tool> '<json>'`;
   `--worker` for the worker computer.
-- Stable handles only: routes, `href`s, the landmarks named in SKILL.md, visible English text.
-- The app at `/` is built from `ui/` since the first web, `web/`, was removed. Recipes whose selectors came from that
-  web (`.tk-tab`, `.ib-…`, `.evidence-shot`, `.feed`, `/memory/…` and the like) no longer match: drive those pages by
-  their roles and visible text, and fix the recipe as you go.
+- Stable handles only: routes, `href`s, roles with their names, `aria-label`s, `data-*`, ids and visible English text.
+  The classes of the app at `/`, built from `ui/`, are Tailwind's: they say nothing and change with the look.
+- `expect`, `click` and `fill` take the first element the selector finds: start with the part of the page it is in
+  (`main`, `aside[aria-label="Quick view"]`, `section[aria-label="Next"]`, `[role=tabpanel]`) and chain with `>>`.
+- A name with a count after it, such as a tab's, goes as a pattern: `role=tab[name=/^Reviewer/]`. The option of a
+  question has its key before its label («2 hasta luego»): find it by text, `button:has-text("hasta luego")`.
 - After a mutation, read the result from a second view: the terminal, the MCP tools or `$V api GET`.
 - Note each check with `$V log "…"`.
 
@@ -31,7 +33,7 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
 - Record the feature and entry point with each artifact: the journey's name says them.
 - An entry point you could not drive is reported as not verified, with the command and what was missing; never as
   verified through another path.
-- Where the agent double or the missing GitHub stops a journey, say so in log.md.
+- Where the agent double stops a journey, or GitHub does in a launch without `--github`, say so in log.md.
 
 ## Feature entry contract
 
@@ -50,6 +52,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [Answer or go on](./answer-and-go-on.md): answering a task's question, or telling a stopped task how to go on, from
   the web.
 - [A pull request's page](./pull-request-page.md): the list of pull requests and one's brief, risks and overlaps.
+- [GitHub](./github.md): with `launch --github`, a task's pull request opened on a local GitHub, its CI followed and fixed, and its
+  automerge; and the address of GitHub in kamar.yaml and Settings.
 - [The decisions of a pull request](./pull-decisions.md): a brief's product and design decisions as questions, on the
   pull request's page and in the inbox; the note proposed, the draft comment that waits for the user's OK, and the
   reviewer of a later task told the decision.
@@ -61,13 +65,13 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The plan's limit in the middle of a round](./plan-limit.md): a task whose run the plan's limit stops waits for the
   plan, says so, and goes on in the same round once it frees.
 - [What a task learned](./learned-notes.md): the notes a task learned, kept in the brain by kamar on its own once the
-  reviewer of the notes approves them, or dropped with their reason, on the task's page, in the MCP tools and in Settings › Performance.
+  reviewer of the notes approves them, or dropped with their reason, on the task's page and in the MCP tools.
 - [The utility of a note](./note-utility.md): what a task's agent says of each note it was given and the notes its
   reviewer says a finding repeats, kept as each note's utility, on the note in the app, in `read_note`, in Settings › Performance and in
   `kamar check`.
 - [The librarian](./librarian.md): what kamar's librarian does to a shelf of the brain on its own (keys, descriptions,
-  archiving what nobody used, the map) and undoes, and what it proposes on a card (merges, fixes, notes of state), on
-  the brain's Corrections page, in the Inbox and in Settings.
+  archiving what nobody used, the map) and undoes, in Settings › Brain › Health and in the Inbox, and what it proposes
+  (merges, fixes, notes of state), through the API.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a
   permission, is stopped in the middle and goes on after kamar worker restarts; the server's slots; and the queue of
   what is said in the middle of a turn and a worktree for a conversation, through the API.

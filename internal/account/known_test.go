@@ -145,3 +145,25 @@ func TestSigningInToAnotherAccountKeepsItApartAndKnowsIt(t *testing.T) {
 	t.Cleanup(func() { stop2(); <-done2 })
 	said2.wait(t, "the new accounts once started again", func(r account.Report) bool { return r.Accounts != nil && len(r.Accounts.Known) == 4 })
 }
+
+// Neither the tasks nor the settings name the folder, and only its Problem says there may be an account in it.
+func TestAnAccountClaudeCodeDidNotIdentifyIsToldWithItsProblem(t *testing.T) {
+	home, bin := setup(t)
+	write(t, filepath.Join(home, ".claude-work", ".claude.json"), "{}")
+	write(t, filepath.Join(home, ".claude-work", "busy"), "")
+	write(t, filepath.Join(home, ".claude-old", ".claude.json"), "{}")
+	var said reports
+	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Tell: said.tell, Look: 5 * time.Millisecond}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-done })
+	r := said.wait(t, "the accounts here", func(r account.Report) bool { return r.Accounts != nil })
+	problems := map[string]string{}
+	for _, a := range r.Accounts.Known {
+		problems[a.Folder] = a.Problem
+	}
+	if _, old := problems["~/.claude-old"]; old || !strings.Contains(problems["~/.claude-work"], "whose account it is") {
+		t.Errorf("accounts here: %+v", r.Accounts.Known)
+	}
+}

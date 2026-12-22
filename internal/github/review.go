@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
 )
 
 // What kamar reads of a pull request besides its files, to show it whole, and what it does on it when the user asks:
@@ -103,8 +105,12 @@ func (c Client) Annotations(ctx context.Context, r Repo, run int64) ([]Annotatio
 }
 
 // orApp is kamar's app on r's owner, for what a token of the user's own cannot read: a fine-grained token never
-// reaches the checks. False when the app is not installed there or c is the app already.
+// reaches the checks. False when the app is not installed there, c is the app already or c asks another GitHub than
+// the app's, as for kamar's own builds.
 func (c Client) orApp(ctx context.Context, r Repo) (Client, bool) {
+	if strings.TrimRight(c.api(), "/") != config.GitHubNow().API {
+		return c, false
+	}
 	app, err := AppToken(ctx)
 	if err != nil || app == c.Token || !installed.reaches(ctx, app, r.Owner) {
 		return c, false

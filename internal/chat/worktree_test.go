@@ -12,6 +12,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func gitMust(t *testing.T, dir string, args ...string) string {
@@ -244,6 +245,34 @@ func TestATurnThatStartsWhileItsWorktreeIsLookedAtIsNotCut(t *testing.T) {
 	h.Tidy("a", folder)
 	if isWorktree(worktreeDir(h.Data, "a")) || len(h.Running()) != 0 {
 		t.Error("between turns, its worktree stays")
+	}
+}
+
+// Git fails to read the branches of a repository when one goes meanwhile, as with the worktree of another conversation
+// archived at once, which left this one's there: Tidy looks at it only once nobody else changes the repository.
+func TestTidyLooksAtAWorktreeOnlyWhileNothingElseChangesItsRepository(t *testing.T) {
+	h, hd, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	at, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tidied := make(chan struct{})
+	repo.Locked(folder, func() {
+		go func() {
+			defer close(tidied)
+			h.Tidy("a", folder)
+		}()
+		// Enough for it to look, if it did not wait.
+		time.Sleep(200 * time.Millisecond)
+		err = os.WriteFile(filepath.Join(at, "late.txt"), []byte("mine"), 0o644)
+	})
+	<-tidied
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isWorktree(at) || hd.count("a", `"files":1`) != 1 {
+		t.Errorf("with a file written while its repository was held, its worktree is there: %v, and it says %v", isWorktree(at), hd.lines["a"])
 	}
 }
 

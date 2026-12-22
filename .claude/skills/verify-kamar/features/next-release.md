@@ -18,8 +18,7 @@ the release while preparing it; another that tries gets told who holds it and si
   since when, `from` `update` or `ci`, and the computers on another version of kamar) and `says`; `take_release`
   answers that there is no release to prepare. kamar's repository takes the version kamar runs (`main.release`, so
   the launch's `VERSION`), since its update installed it or since kamar serve started; another repository takes the
-  newest commit of its main branch whose CI passed (`ci.green`, which only `kamar sync` reads from GitHub: unit tests
-  cover it, `TestLastGreenCommitOfTheMainBranch`).
+  newest commit of its main branch whose CI passed (`ci.green`, which kamar reads from GitHub: with `launch --github`).
 - The app has no page for it since the redesign of December 2026: `/releases/next/<owner>/<name>` opens `/pulls`, and
   the Inbox makes no release wait nor notice.
 
@@ -46,11 +45,20 @@ Preconditions:
   `by: s-first` and `at`; `status` has `releases_held` and `list_releases` `next_release_held_by` with s-first;
   `"done":false` unchecks it and `drop_release` as s-first answers `let_go: true`.
 
+With `launch --github` ([github.md](./github.md)), after `$V automerge`:
+
+- **The CI of main.** `$V github run main ci success`, and within a few seconds `get_next_release` has `ci.state`
+  `passing` and `ci.green` the commit of main; with `failure`, `failing`.
+- **Ships on each merge.** Add `on_merge: true` under `release:` in `$RUN/server/home/.config/kamar/kamar.yaml`:
+  `get_next_release` says `on_merge`, no pull requests and `running` that green commit, `from` `ci`; `take_release` answers
+  that there is no release to prepare.
+- **A new tag.** Take the release as s-first, then `git -C $RUN/github/repos/verify-kamar-seed/demo.git tag v0.3.0 main`:
+  `list_releases` has `v0.3.0` with the pull requests merged on the local GitHub, `get_next_release` says `after: v0.3.0`,
+  and the hold is let go.
+
 ## Gotchas
 
 - `$V mcp` without `--session` is no Claude Code session: taking, letting go and checking are refused, by design.
-- The hold let go on its own by a new tag cannot be driven: tags arrive only through `kamar sync` from GitHub. Unit
-  tests cover it (`TestANewTagLetsTheReleaseGo`).
 - The checks belong to the latest release: a new seed starts with none checked.
-- The CI of the main branch comes from `kamar sync`, which reads GitHub: the seed sets it (`store.SetBranchCI`), and
-  unit tests cover the reading (`TestSyncKeepsHowTheCIOfTheMainBranchGoes`).
+- Without `--github` nothing reads the CI of main nor its tags: both stay as the seed sets them. With it, #9 and #10, the
+  seed's, are in no commit of the local GitHub, so a tag takes only the ones merged there.

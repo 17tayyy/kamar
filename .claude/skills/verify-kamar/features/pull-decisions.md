@@ -28,7 +28,7 @@ switching alone leaves the seeded ones answered.
 - The setting: Settings, Working alone (`/settings/factory`), "Decisions of pull requests" (recommended, ask, off)
   and "Which decisions" (`pull_decisions` in kamar.yaml).
 - The reviewer: a new task's review prompt lists the decision notes its change touches, and `get_task`'s review names
-  them in `Decisions`.
+  them in `decisions`.
 
 ## How to get to it (user POV)
 
@@ -40,29 +40,42 @@ the note applies to and read its review.
 
 Preconditions: a fresh `$V launch` and `$V doctor` all `ok`. The seed gives #8, by `teammate`, a brief with a product
 decision against the brain's `greetings-stay-lowercase` (`$V seed` says its path in `decision`), a design one and a
-technical one.
+technical one. With the default mode kamar answers them on start, so the questions need "Ask me" first and its answers
+deleted, as told above; the first two bullets do both.
 
-- The questions: `$V browse pull-decisions goto=/pulls/verify-kamar-seed/demo/8 'wait=text=Decisions to settle'
-  'expect=.scroll::It goes against your decision «greetings-stay-lowercase»' sleep=400 shot=before`; the first
-  question's black button is "Change it to lowercase, as now" with "Recommended", the second's is "Leave it as it is".
-- Change it: `… 'click=text=Change it to lowercase, as now' sleep=6000 'wait=text=Review comment, waiting for your OK'
-  sleep=400 shot=draft`; `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` says the answer's `draft` and
+- As kamar's: `$V browse decided-alone 'goto=/pulls/verify-kamar-seed/demo/8?part=decisiones'
+  'expect=#fd-decisiones::kamar decided it with the recommended option' sleep=400 shot=by-kamar`, before anything else:
+  each answer says kamar gave it, with a button for the other option.
+- Ask me: `$V browse ask-me goto=/settings/factory 'click=#opt-pull_decisions-mode button' 'click=role=menuitemradio[name=/^Ask me/]'
+  'expect=#opt-pull_decisions-mode::Ask me' sleep=400 shot=ask`, then the `DELETE` above on the run's database.
+- The questions: `$V browse pull-decisions goto=/pulls/verify-kamar-seed/demo/8 'expect=#fd-decisiones::Decisions to settle'
+  'expect=#fd-decisiones::It goes against your decision «greetings-stay-lowercase»' sleep=400 shot=before`; the block is
+  open while a decision waits. Each question is a `[role=group]` named after its decision: the first one recommends
+  "Change it to lowercase, as now", the second "Leave it as it is".
+- Change it: `… 'click=[role=group][aria-label="The greeting is written in uppercase."] button:has-text("Change it to lowercase, as now")'
+  sleep=6000 'expect=#fd-decisiones::Review comment, waiting for your OK' sleep=400 shot=draft`;
+  `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` says the answer's `draft` and
   `proposal`, with no `posted`; `$V api GET /proposals` is `[]`, and `$V api GET /proposals/<proposal>` has a rewrite of
   `greetings-stay-lowercase` with `https://github.com/verify-kamar-seed/demo/pull/8` added to its sources, `pending` until
   the reviewer settles it, a couple of minutes after the launch at most: then its item is `kept`, with its `outcome`, and
   `$V api GET /wong/changes` has the change by `reviewer`, to undo with `POST /wong/changes/<seq>/undo`.
-- The inbox: `$V browse decisions-inbox goto=/ 'click=text=Greet in uppercase >> nth=0'` shows "a comment waits for your
-  OK" and the draft in the quick view.
+- The inbox: `$V browse decisions-inbox goto=/
+  'expect=[data-ib^="decisions:verify-kamar-seed/demo#8:"]::a comment waits for your OK'
+  'click=[data-ib^="decisions:verify-kamar-seed/demo#8:"]'
+  'expect=aside[aria-label="Quick view"]::Review comment, waiting for your OK' sleep=400 shot=inbox` shows the draft in the
+  quick view.
 - Publishing stops at GitHub: "Publish on GitHub" answers `github: connect GitHub in kamar's settings` (the isolated
   kamar has no token), and the answer keeps no `posted`: nothing left the computer.
-- The reviewer of a task: once the note is kept (or at once, by hand: `$V api POST /proposals/<id>/decide '{"keep":[1]}'`), `$V mcp add-task
-  add_task '{"repo":"verify-kamar-seed/demo","task":"Change greet.sh to greet twice","start":true}'`; once done, the
-  reviewer's prompt in `$RUN/agent/prompt-*` lists the note, and `$V api GET /tasks/<id>` has its name in the review's
-  `Decisions`.
+- The reviewer of a task: `$V api POST /proposals/<id>/decide '{"keep":[1]}'` keeps the note at once, by hand. A review
+  gets only the decisions on a file the change touches, and the double's change is a line in `double.txt`, so it takes one on that file:
+  `$V api POST /memory/note '{"shelf":"demo","content":"---\nname: double-lines-are-short\ndescription: Each line of double.txt is short\nkind: decision\nscope: project:demo\nsources:\n  - file:demo/double.txt\napplies_to: [double.txt]\n---\n\nDecided when double.txt was first written.\n"}'`,
+  then `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Change greet.sh to greet twice","start":true}'`.
+  Once done, the reviewer's prompt in `$RUN/agent/prompt-*` (it starts "You are reviewing") lists it under "The user made these decisions for the
+  project", without `greetings-stay-lowercase`, and `$V api GET /tasks/<id>` has `"decisions":["double-lines-are-short"]` in the review.
 
 ## Gotchas
 
-- The double never writes a brief: the decisions to answer are the seed's; a new brief only comes from Claude.
+- The double writes briefs with no decisions: those to answer are the seed's; a new one only comes from Claude.
 - Answering waits 5 s behind a toast with Undo before it is sent: give the next step the time.
 - When the question cites a note, the proposal rewrites that note: changing #8's first decision, to lowercase, adds #8
   to the sources of `greetings-stay-lowercase`, and leaving it rewrites that note with the new criterion, keeping its sources, tags and files, and renames it

@@ -26,7 +26,7 @@ func (k *kit) serverTells(tasks string, known ...account.Known) {
 func TestTheServersAgentsWaitForThePlanOfTheirOwnAccount(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	runs := filepath.Join(t.TempDir(), "runs")
 	bin := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(bin, []byte(strings.Replace(approvesNotes, "cat > /dev/null", "cat > /dev/null; echo ran >> '"+runs+"'", 1)), 0o755); err != nil {
@@ -68,7 +68,7 @@ func TestTheServersAgentsWaitForThePlanOfTheirOwnAccount(t *testing.T) {
 func TestTheServersPlanIsNeverThatOfAnotherAccount(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	desk := k.worker("workstation", 1)
 	desk.pollAccounts()
 	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.97, 48*time.Hour)))
@@ -95,7 +95,7 @@ func TestTheServersPlanIsNeverThatOfAnotherAccount(t *testing.T) {
 func TestTheServersAgentsRunWithTheAccountWhosePlanLetsThem(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	full, roomy := filepath.Join(home, ".claude-full"), filepath.Join(home, ".claude-roomy")

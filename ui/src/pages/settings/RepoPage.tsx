@@ -68,7 +68,7 @@ function Head({ r }: { r: RepoSetting }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         {r.missing && <Chip tone="orange">{t("settings.missing")}</Chip>}
-        {r.linear.team && <Chip tone="purple">Linear {r.linear.team}</Chip>}
+        {r.issues !== "github" && r.linear.team && <Chip tone="purple">Linear {r.linear.team}</Chip>}
         <Chip tone="green">{ships}</Chip>
       </div>
     </div>
@@ -98,13 +98,23 @@ function General({ r, s, put }: { r: RepoSetting; s: Settings; put: Put }) {
         <Field desc={t("settings.baseDesc")} label={t("settings.base")}>
           <Kept aria-label={t("settings.base")} className="w-56" onKeep={(base) => put({ base })} placeholder={r.branch || "main"} value={r.base} />
         </Field>
-        <Field desc={t("settings.linearRepoDesc")} label={t("settings.linear")} wide>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {linearFields.map(([k, label]) => (
-              <Kept aria-label={t(label)} key={k} onKeep={(v) => linear({ [k]: v })} placeholder={t(label)} value={r.linear[k]} />
-            ))}
-          </div>
+        <Field desc={t("settings.issuesDesc")} label={t("settings.issues")} wide>
+          <Segments
+            label={t("settings.issues")}
+            onChange={(from) => put({ issues: from === "auto" ? "" : from })}
+            options={(["auto", "github", "linear"] as const).map((from) => ({ value: from, label: t(`settings.issues.${from}`) }))}
+            value={r.issues || "auto"}
+          />
         </Field>
+        {r.issues !== "github" && (
+          <Field desc={t("settings.linearRepoDesc")} label={t("settings.linear")} wide>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {linearFields.map(([k, label]) => (
+                <Kept aria-label={t(label)} key={k} onKeep={(v) => linear({ [k]: v })} placeholder={t(label)} value={r.linear[k]} />
+              ))}
+            </div>
+          </Field>
+        )}
         <OnOff desc={t("repo.fixesDesc")} label={t("repo.fixes")} on={r.fixes !== false} onChange={(fixes) => put({ fixes })} />
         <OnOff
           desc={r.visibility === "public" ? t("repo.publicOnGitHub") : t("repo.publicDesc")}
