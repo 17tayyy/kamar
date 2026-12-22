@@ -125,6 +125,50 @@ func issueLine(issue string, whole, spanish bool) string {
 	return "Once " + issue + " is closed, delete what this note says of the defect that issue fixes."
 }
 
+// stillUntil is content, a change to the note now, with the issues that note is kept until, which a task that did not read
+// it leaves out: without them the note would outlive its defect, and the defect be proposed again. A note that was to go
+// whole with an issue, and now says something else, goes with it no longer.
+func stillUntil(now, content []byte) string {
+	was, err := note.Parse(now)
+	if err != nil {
+		return string(content)
+	}
+	n, err := note.Parse(content)
+	if err != nil {
+		return string(content)
+	}
+	type kept struct {
+		issue          string
+		whole, spanish bool
+	}
+	var until []kept
+	rest := was.Body
+	for _, issue := range linearIn(was) {
+		for _, k := range []kept{{issue, true, false}, {issue, true, true}, {issue, false, false}, {issue, false, true}} {
+			if line := issueLine(k.issue, k.whole, k.spanish); strings.Contains(was.Body, line) {
+				until, rest = append(until, k), strings.ReplaceAll(rest, line, "")
+			}
+		}
+	}
+	same, changed := strings.TrimSpace(n.Body) == strings.TrimSpace(rest), false
+	for _, k := range until {
+		if src := "linear:" + k.issue; !slices.Contains(n.Sources, src) {
+			n.Sources, changed = append(slices.Clone(n.Sources), src), true
+		}
+		if !strings.Contains(n.Body, issueLine(k.issue, true, k.spanish)) && !strings.Contains(n.Body, issueLine(k.issue, false, k.spanish)) {
+			n.Body, changed = strings.TrimRight(n.Body, "\n")+"\n\n"+issueLine(k.issue, k.whole && same, k.spanish)+"\n", true
+		}
+	}
+	if !changed {
+		return string(content)
+	}
+	out, err := n.Marshal()
+	if err != nil {
+		return string(content)
+	}
+	return string(out)
+}
+
 // linked is a note as it stays once the user approved the issue that fixes what it works around: the issue is among its
 // sources, and a line says what goes when the issue closes. A note that was to go whole with another issue, and now says
 // more than that one's defect, goes with it no longer.

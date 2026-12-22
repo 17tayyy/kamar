@@ -1194,3 +1194,71 @@ func TestANoteOfTheBrainThatCannotBeReadIsNotWrittenOver(t *testing.T) {
 		}
 	}
 }
+
+func TestANoteKeptUntilItsIssueClosesKeepsItWhenAnotherTaskLearnsIt(t *testing.T) {
+	approved := func(t *testing.T) (*Strange, string, string) {
+		t.Helper()
+		s, state, _ := withDefects(t, "OPS")
+		ends(t, s, learnedReport(sentIsQueued, ""))
+		p, _ := pendingOne(t, s)
+		if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+		f, err := s.Store.BrainFile(sentPath)
+		if err != nil || !strings.Contains(string(f.Content), "linear:OPS-1") {
+			t.Fatalf("the note of the issue = %s, %v", f.Content, err)
+		}
+		return s, state, string(f.Content)
+	}
+	stays := func(t *testing.T, s *Strange, line string) string {
+		t.Helper()
+		n := parsed(t, s.Store, sentPath)
+		if !slices.Contains(n.Sources, "linear:OPS-1") || strings.Count(n.Body, "OPS-1") != 1 || !strings.Contains(n.Body, line) {
+			t.Errorf("the note is no longer kept until its issue closes: %v\n%s", n.Sources, n.Body)
+		}
+		ends(t, s, learnedReport(sentIsQueued, agreeSent))
+		ps, _ := s.Store.Proposals("", true, 10)
+		for _, p := range ps {
+			if len(p.Items) > 0 && p.Items[0].Kind == store.ItemIssue {
+				t.Errorf("the defect is proposed again while its issue is open: %+v", p)
+			}
+		}
+		return n.Body
+	}
+	t.Run("that says the same", func(t *testing.T) {
+		s, _, was := approved(t)
+		task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+			t.Errorf("a note the brain has waits: %+v", ps)
+		}
+		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteDropped || n.Reason != inBrainAlready {
+			t.Errorf("what came of it = %+v", n)
+		}
+		if f, _ := s.Store.BrainFile(sentPath); string(f.Content) != was {
+			t.Errorf("the note changed:\n%s", f.Content)
+		}
+		stays(t, s, issueLine("OPS-1", true, false))
+	})
+	t.Run("that says something else", func(t *testing.T) {
+		s, state, _ := approved(t)
+		ends(t, s, learnedReport(strings.Replace(sentIsQueued, "Look at the provider for what went out.", "Ask the provider: the log lies.", 1), agreeSent))
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "it says it better"}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		if body := stays(t, s, issueLine("OPS-1", false, false)); !strings.Contains(body, "Ask the provider") {
+			t.Errorf("the change was not kept:\n%s", body)
+		}
+	})
+	t.Run("that rewrites it", func(t *testing.T) {
+		s, state, _ := approved(t)
+		ends(t, s, learnedReport(strings.Replace(sentPlain, `"body":"Look at the provider for what went out."`, `"body":"Look at the provider, and at its bill.","action":"update","target":"`+sentPath+`"`, 1), ""))
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "it says more"}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		if body := stays(t, s, issueLine("OPS-1", false, false)); !strings.Contains(body, "at its bill") {
+			t.Errorf("the change was not kept:\n%s", body)
+		}
+	})
+}

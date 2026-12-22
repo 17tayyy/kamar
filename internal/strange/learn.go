@@ -323,6 +323,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 						// It waits as the new note it is, which is not written while the one of its name cannot be read.
 						it.Path, it.Sha, ln.Path = "", "", ""
 					}
+				} else if len(s.issuesIn(at)) > 0 && !s.changes(it) {
+					ln.Outcome, ln.Reason = store.NoteDropped, inBrainAlready
+					break
 				}
 				wait()
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
@@ -426,12 +429,12 @@ func (s *Strange) rewritable(p string, everywhere bool) bool {
 }
 
 // rewrite makes an item, and what came of its lesson, a change to the note of the brain at p, to read as content,
-// over the version it has now.
+// over the version it has now, still kept until the issues that one is kept until close.
 func (s *Strange) rewrite(it *store.Item, ln *store.LearnedNote, p string, content []byte) {
 	it.Path, it.Note, ln.Path = p, string(content), p
 	it.Shelf, _ = memory.ShelfOf(p)
 	if f, err := s.Store.BrainFile(p); err == nil {
-		it.Sha = f.Sha
+		it.Sha, it.Note = f.Sha, stillUntil(f.Content, content)
 	}
 }
 
