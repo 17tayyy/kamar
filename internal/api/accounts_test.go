@@ -45,7 +45,7 @@ func used(week float64, resets time.Duration) *agent.Usage {
 }
 
 func signedIn(folder, email string, u *agent.Usage) account.Known {
-	return account.Known{Folder: folder, Identity: account.Identity{SignedIn: true, Email: email}, Usage: u}
+	return account.Known{Folder: folder, Identity: account.Identity{SignedIn: true, Email: email, Plan: "max"}, Usage: u}
 }
 
 func TestEachComputerWaitsForThePlanOfTheAccountItsTasksSpend(t *testing.T) {
@@ -213,6 +213,67 @@ func TestASubscriptionClaudeDoesNotReadTakesNoTaskWhileAnotherCan(t *testing.T) 
 			}
 			if al, err := k.s.Store.AlertOf(store.AlertPlanUnread + ":workstation"); err != nil || al == nil {
 				t.Errorf("with none read the user is told nothing: %v", err)
+			}
+		})
+	}
+}
+
+// TestASignInWithNoPlanTakesNoTaskFromASubscription has a computer signed in to a subscription and, in another folder, to
+// an account with no plan, which is paid by use as one of the Anthropic Console is. With auto the tasks wait for the
+// subscription claude -p stops reading, the one that found it out too, whatever account the computer was set up with.
+func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
+	byUse := signedIn("~/.claude-console", "me@example.com", nil)
+	byUse.Plan = ""
+	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread.Unread = true
+	for name, had := range map[string]*agent.Usage{"the subscription with a reading, of the same email": used(0.10, 48*time.Hour), "the subscription not read yet": nil} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+			desk := k.worker("workstation", 1)
+			desk.pollAccounts()
+			desk.tell("~/.claude-console", byUse, signedIn("~/.claude", "me@example.com", had))
+			if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+				t.Fatalf("choosing auto: %d %s", code, body)
+			}
+			goes := func(when string) {
+				t.Helper()
+				if tasks, _ := desk.pollAccounts(); tasks == nil || *tasks != "~/.claude" {
+					t.Errorf("%s the tasks went to %v, not to the subscription", when, tasks)
+				}
+			}
+			goes("with the subscription read")
+			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
+				t.Fatalf("the task did not start: %s", body)
+			}
+			end, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "failure": agent.ErrSignedOut.Error(), "report": map[string]any{"ID": a.ID, "NeedsHuman": true}})
+			if code, body := desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(end)); code != http.StatusOK {
+				t.Fatalf("finishing: %d %s", code, body)
+			}
+
+			// Also with the tasks still on the account with no plan, as before the computer heard of auto.
+			for _, on := range []string{"~/.claude", "~/.claude-console"} {
+				desk.tell(on, byUse, unread)
+				goes("with the subscription not read")
+				if got := mustTask(t, k, a.ID); got.State != store.Queued {
+					t.Errorf("the task that found it out is %s, %q", got.State, got.Error)
+				}
+				if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+					t.Errorf("a task started, which spends money nobody chose to: %s", body)
+				}
+			}
+			if al, err := k.s.Store.AlertOf(store.AlertPlanUnread + ":workstation"); err != nil || al == nil {
+				t.Errorf("the user is told nothing: %v", err)
+			}
+
+			// Once the user chooses it, they go with it.
+			if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude-console"}`); code != http.StatusOK {
+				t.Fatalf("choosing the account with no plan: %d %s", code, body)
+			}
+			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) || !strings.Contains(body, `"account":{"folder":"~/.claude-console"}`) {
+				t.Errorf("the task does not start with the account the user chose: %s", body)
 			}
 		})
 	}

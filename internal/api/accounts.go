@@ -194,9 +194,10 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 
 // tasksFolderFor is the folder the tasks of machine, kamar's server when empty, go to from their next step, as Settings
 // name it: with account.MostRoom, the subscription of the computer's with the most room left in its plan, by kamar's
-// latest reading of each, or the first account paid by use when the computer has no subscription at all. One claude -p
-// no longer reads counts only while it reads none. Nil leaves them to the computer, as when Settings name none or no
-// account has a reading yet.
+// latest reading of each, or the first account paid by use when the computer has no subscription at all. A sign-in with
+// no plan, which is paid by use too, takes none of them from a subscription, and one claude -p no longer reads counts
+// only while it reads none, for them to wait. Nil leaves them to the computer, as when Settings name none or no account
+// has a reading yet.
 func (s *Server) tasksFolderFor(machine string) *string {
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
@@ -218,10 +219,14 @@ func (s *Server) tasksFolderFor(machine string) *string {
 			}
 		}
 	}
-	// The last usage kamar has of one claude -p no longer reads says nothing of what it can run.
+	all := len(known)
+	if slices.ContainsFunc(known, func(k account.Known) bool { return k.Plan != "" || k.Unread }) {
+		known = slices.DeleteFunc(known, func(k account.Known) bool { return k.SignedIn && k.Plan == "" && !k.Unread })
+	}
 	unread := func(k account.Known) bool { return k.Unread }
-	left := slices.ContainsFunc(known, unread) && slices.ContainsFunc(known, readable)
-	if left {
+	left := len(known) < all || slices.ContainsFunc(known, unread)
+	if slices.ContainsFunc(known, readable) {
+		// The last usage kamar has of one that is not read says nothing of what it can run.
 		known = slices.DeleteFunc(known, unread)
 	}
 	// The one in use goes first, so that it stays while another is no roomier.
@@ -247,8 +252,8 @@ func (s *Server) tasksFolderFor(machine string) *string {
 	if i := s.limits().Roomiest(us, s.now()); i >= 0 {
 		return &folders[i]
 	}
-	// Left to the computer, they could go with the one just left out.
-	if i := slices.IndexFunc(known, readable); left && i >= 0 {
+	// Left to the computer, they could go with one just left out.
+	if i := slices.IndexFunc(known, func(k account.Known) bool { return k.Unread || readable(k) }); left && i >= 0 {
 		return &known[i].Folder
 	}
 	return nil
@@ -256,7 +261,7 @@ func (s *Server) tasksFolderFor(machine string) *string {
 
 // readable says that k is a subscription tasks can run with, as far as its computer knows.
 func readable(k account.Known) bool {
-	return k.Kind == "" && k.SignedIn && k.Email != "" && !k.Unread
+	return k.Kind == "" && k.SignedIn && k.Email != "" && k.Plan != "" && !k.Unread
 }
 
 // holdingFor says whether the computer called machine, kamar's server when empty, starts no new task for now: the queue
