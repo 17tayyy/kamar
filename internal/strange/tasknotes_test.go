@@ -189,7 +189,7 @@ func TestNotesGoWithoutMarksWhileGitHangs(t *testing.T) {
 				}
 				s.marks.wait = 500 * time.Millisecond
 			}
-			logs, before := asked("log"), asked(tc.hangs)
+			files, before := asked("cat-file"), asked(tc.hangs)
 			os.WriteFile(hangs, nil, 0o644)
 
 			var tasks sync.WaitGroup
@@ -225,8 +225,8 @@ func TestNotesGoWithoutMarksWhileGitHangs(t *testing.T) {
 					t.Fatalf("once git answers, the notes still say:\n%s", w.Text)
 				}
 			}
-			if n := asked("log") - logs; tc.marked && n != 0 {
-				t.Errorf("the marks of before git hung were lost: it was asked %d times again when the files changed", n)
+			if n := asked("cat-file") - files; tc.marked && n != 0 {
+				t.Errorf("the marks of before git hung were lost: it was asked %d times again of their files", n)
 			}
 		})
 	}
