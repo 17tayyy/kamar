@@ -17,8 +17,10 @@ import (
 // are at.
 type approved struct {
 	review Review
-	// tried is the round whose trial, evidence and maps stood for the change then, and evidence the folder with them.
+	// tried is the round whose trial, evidence and maps stood for the change then, at its index, and evidence the folder
+	// with them.
 	tried    Round
+	at       int
 	evidence string
 	since    repo.Since
 }
@@ -104,8 +106,8 @@ func (r Report) standsOn(at int) int {
 		switch rd := r.Rounds[at]; {
 		case rd.Minors:
 			at--
-		case rd.Kept:
-			at = approvedIn(r.Rounds[:at], rd.Approved)
+		case rd.Kept > 0:
+			at = min(rd.Kept, at) - 1
 		default:
 			return at
 		}
@@ -125,12 +127,11 @@ func (f Factory) approvedSince(ctx context.Context, r Report, v Review) *approve
 	if err != nil || !ok || s.Lines > s.LinesBefore {
 		return nil
 	}
-	a := &approved{review: v, since: s}
-	if i := r.standsOn(at); i >= 0 {
-		a.tried = r.Rounds[i]
-		a.evidence = EvidenceDir(f.Data, r.ID, a.tried.Number)
+	if at = r.standsOn(at); at < 0 {
+		return nil
 	}
-	return a
+	tried := r.Rounds[at]
+	return &approved{review: v, tried: tried, at: at, evidence: EvidenceDir(f.Data, r.ID, tried.Number), since: s}
 }
 
 // affected are the files that may run and are not as they were tried: those the agent changed since, and those of the

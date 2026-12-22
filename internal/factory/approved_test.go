@@ -155,7 +155,7 @@ func TestAnApprovedChangeThatComesBackIsReviewedFromItsApproval(t *testing.T) {
 			if !c.r.Done() || len(c.r.Rounds) != 2 || c.r.Last().Approved != c.at || c.r.Last().Review.Since != c.at {
 				t.Errorf("report = %+v", c.r)
 			}
-			if got := strings.Count(c.fk.get(t, "gates"), "run"); got != 3 && got != 2 {
+			if got := strings.Count(c.fk.get(t, "gates"), "run"); got != 2 {
 				t.Errorf("the gates ran %d times", got)
 			}
 			if body := c.f.PullRequest(c.r, c.task, false).Body; !strings.Contains(body, "had approved the change at commit "+short(c.at)+", and read only what changed since") {
@@ -200,7 +200,7 @@ func TestAnApprovedChangeIsTriedAgainOnlyWhenWhatMayRunChanged(t *testing.T) {
 			c.works(t, tc.works+"; git add .; git diff --cached --quiet || git commit --quiet -m fix")
 			prompt := c.goOn(t, tc.told)
 			last := c.r.Last()
-			if !c.r.Done() || last.Tried != tc.tried || last.Kept == tc.tried || c.trials(t) > 1 != tc.tried {
+			if !c.r.Done() || last.Tried != tc.tried || last.Kept == 1 == tc.tried || c.trials(t) > 1 != tc.tried {
 				t.Fatalf("tried in %d runs; the round = %+v", c.trials(t), last)
 			}
 			if len(last.Gates) != 1 || !last.Gates[0].OK {
@@ -262,7 +262,7 @@ func TestAChangeThatComesBackIsReviewedWholeWhenItsApprovalIsNoStart(t *testing.
 			if !wholeAgain(prompt) && !strings.Contains(prompt, "Read the whole change with git diff origin/main...HEAD") {
 				t.Errorf("the reviewer was asked as:\n%s", prompt)
 			}
-			if last := c.r.Last(); last.Kept || last.Review.Since != "" || c.trials(t) != 2 {
+			if last := c.r.Last(); last.Kept > 0 || last.Review.Since != "" || c.trials(t) != 2 {
 				t.Errorf("tried in %d runs; the round = %+v", c.trials(t), last)
 			}
 			if trial := c.fk.get(t, "prompt-"+strconv.Itoa(c.calls+2)); strings.Contains(trial, "Try only what") {
@@ -277,7 +277,7 @@ func TestANewTaskIsReviewedWhole(t *testing.T) {
 	if prompt := c.fk.get(t, "prompt-3"); !wholeAgain(prompt) {
 		t.Errorf("the reviewer was asked as:\n%s", prompt)
 	}
-	if rd := c.r.Last(); rd.Approved != "" || rd.Kept || rd.Review.Since != "" {
+	if rd := c.r.Last(); rd.Approved != "" || rd.Kept > 0 || rd.Review.Since != "" {
 		t.Errorf("the round = %+v", rd)
 	}
 }
@@ -294,7 +294,7 @@ func TestARoundThatCameBackAndWasCutGoesOnFromTheApproval(t *testing.T) {
 	if !strings.Contains(prompt, "approved it at commit "+c.at) || !strings.Contains(readSince(t, c, prompt), "list_test.go") {
 		t.Errorf("the reviewer was asked as:\n%s", prompt)
 	}
-	if got := c.r.Last(); !c.r.Done() || !got.Kept || got.Review.Since != c.at || c.trials(t) != 1 {
+	if got := c.r.Last(); !c.r.Done() || got.Kept != 1 || got.Review.Since != c.at || c.trials(t) != 1 {
 		t.Errorf("tried in %d runs; the round = %+v", c.trials(t), got)
 	}
 }
@@ -316,6 +316,26 @@ func TestAnotherRoundOfAChangeThatCameBackKeepsToWhatChanged(t *testing.T) {
 	}
 	if got := c.r.Last(); !c.r.Done() || got.Review.Since != c.at {
 		t.Errorf("the round = %+v", got)
+	}
+}
+
+func TestAChangeThatComesBackTwiceStandsOnItsLastTrial(t *testing.T) {
+	c := approvedOnce(t)
+	c.works(t, "echo t > list_test.go; git add .; git commit --quiet -m fix")
+	c.goOn(t, ciFailed)
+	at := c.r.Last().Review.Head
+	c.calls = c.count(t)
+	c.works(t, "echo t >> list_test.go; git add .; git commit --quiet -m again")
+	c.fk.set(t, "verdict-3", "minor")
+	prompt := c.goOn(t, ciFailed)
+	if !strings.Contains(prompt, "approved it at commit "+at) || !strings.Contains(prompt, "summed by hand.") {
+		t.Errorf("the reviewer was asked as:\n%s", prompt)
+	}
+	if len(c.r.Rounds) != 4 || !c.r.Done() || c.r.Rounds[2].Kept != 1 || !c.r.Last().Minors || c.r.Last().Review.Since != at || c.trials(t) != 1 {
+		t.Fatalf("report = %+v", c.r)
+	}
+	if p := c.r.Proven(); p.Number != 1 {
+		t.Errorf("the evidence map that stands is of round %d", p.Number)
 	}
 }
 

@@ -167,8 +167,8 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 			"check loosened, so that the change passes, is a blocker.\n"
 	}
 	switch {
-	case since != nil && (t.Verify != "" || since.tried.Verified != ""):
-		given += since.verified(round.Kept, verified)
+	case since != nil && (since.tried.Tried || t.Verify == "" && since.tried.Verified != ""):
+		given += since.verified(round.Kept > 0, verified)
 	case round.Minors && approved != "":
 		given += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
 		if verified != "" && verified != approved {

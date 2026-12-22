@@ -206,6 +206,25 @@ func TestATaskApprovedWithMinorsMergesBySelfOnTheApprovedRoundsEvidence(t *testi
 	}
 }
 
+// A pull request that came back once approved, with nothing that may run changed since, gives no evidence map of its own:
+// the approved round's stands, also after a round at the minor findings.
+func TestATaskThatCameBackMergesBySelfOnTheApprovedRoundsEvidence(t *testing.T) {
+	for _, minors := range []bool{false, true} {
+		w := newSafeWorld(t, config.AutoMergeSafe)
+		w.finish(t, store.Done, func(r *factory.Report) {
+			first := r.Rounds[0]
+			r.Rounds = append(r.Rounds, factory.Round{Number: 2, Approved: "abc", Kept: 1, Gates: first.Gates, Review: &factory.Review{Summary: "Only a test changed.", Since: "abc"}})
+			if minors {
+				r.Rounds = append(r.Rounds, factory.Round{Number: 3, Minors: true, Gates: first.Gates, Review: &factory.Review{Summary: "The typo is fixed."}})
+			}
+		})
+		w.follow(t)
+		if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+			t.Errorf("minors %v: merged = %v, verdict = %+v", minors, w.merged, w.verdict(t))
+		}
+	}
+}
+
 // dropped is a finding the reviewer blocked on and a second reading of the code did not confirm.
 var dropped = factory.Finding{File: "retry.go", Severity: "minor", Problem: "it retries for ever", Was: "blocker", Unconfirmed: "retry.go:9 stops at three"}
 

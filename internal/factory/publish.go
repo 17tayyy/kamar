@@ -653,7 +653,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 		b.WriteString("\n## " + w.verified + "\n\n" + nested(verified) + "\n")
 		if since != "" {
 			after := w.afterMinors
-			if i := r.approvedRound(); slices.ContainsFunc(r.Rounds[i+1:], func(rd Round) bool { return rd.Kept }) {
+			if i := r.approvedRound(); slices.ContainsFunc(r.Rounds[i+1:], func(rd Round) bool { return rd.Kept > 0 }) {
 				after = w.afterApproved
 			}
 			b.WriteString("\n" + after + " " + nested(since) + "\n")

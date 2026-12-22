@@ -621,7 +621,7 @@ func (w *Watcher) context(p store.Pull) string {
 		if verified, _ := r.Verified(); last.Minors && verified != "" {
 			// The round at the minor findings does not try the change again: the trial of the approved change stands.
 			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
-		} else if last.Kept && verified != "" {
+		} else if last.Kept > 0 && verified != "" {
 			b.WriteString("\nHow its agent tried the change the reviewer had approved, which stands since nothing that runs changed in it: " + verified + "\n")
 		}
 		if v := r.Judged().Review; v != nil && v.Summary != "" {
