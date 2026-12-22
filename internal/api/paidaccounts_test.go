@@ -575,3 +575,46 @@ func TestATaskOfTheServerThatFindsTheSubscriptionUnreadWaits(t *testing.T) {
 		t.Errorf("one that ended for its gates is %s, and one of an hour ago %s", state(other), state(old))
 	}
 }
+
+// TestTheServersTasksLeaveTheSubscriptionClaudeDoesNotReadBeforeAnyStartsAgain has claude -p stop reading one of the two
+// subscriptions of kamar's server: once the queue may start a task, the one that found out is in it, and what starts runs
+// with the other.
+func TestTheServersTasksLeaveTheSubscriptionClaudeDoesNotReadBeforeAnyStartsAgain(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	for _, folder := range []string{".claude", ".claude-work"} {
+		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := setup(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.ClaudeConfig = account.MostRoom; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Bin: "/nonexistent/claude", Own: func() string { return "" }, Say: func(string) {}}
+	first, work := signedIn("~/.claude", "me@example.com", used(0.10, 48*time.Hour)), signedIn("~/.claude-work", "work@example.com", used(0.60, 20*time.Hour))
+	reads := func(known ...account.Known) {
+		t.Helper()
+		if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: account.TasksFolder(), Known: known}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads(first, work)
+	if got := account.TasksFolder(); got != "~/.claude" {
+		t.Fatalf("with both read the tasks run with %s", got)
+	}
+	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a"})
+	k.s.Store.Start(a.ID)
+	if err := k.s.Store.Finish(a.ID, store.NeedsHuman, json.RawMessage(`{"NeedsHuman":true}`), agent.ErrSignedOut.Error()); err != nil {
+		t.Fatal(err)
+	}
+	first.Usage, first.Unread = nil, true
+	reads(first, work)
+	if got := account.TasksFolder(); got != "~/.claude-work" || k.s.PlanUnread("") != "" {
+		t.Errorf("the tasks run with %s; %q", got, k.s.PlanUnread(""))
+	}
+	if got := mustTask(t, k, a.ID); got.State != store.Queued {
+		t.Errorf("the task that found it out is %s, %q", got.State, got.Error)
+	}
+}
