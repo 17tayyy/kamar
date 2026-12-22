@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -973,7 +972,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		spec := workSpec(t, session, evidence)
 		spec.Prompt, spec.Inbox = prompt, inbox
 		lastEvidence, lastInbox = evidence, inbox != nil
-		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
+		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, runName(RunImplement, round.Number), spec, r.Worktree)
 		round.Worked = time.Now().UTC()
 		inFlight = nil
 		if err != nil {
@@ -1538,7 +1537,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		}
 		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
 		prior := res
-		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
+		res, log, err = f.run(ctx, t, id, runName(name, n), s, w)
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
 		res.Tokens = res.Tokens.Add(prior.Tokens)
 		res.Duration += prior.Duration
@@ -1568,6 +1567,10 @@ func ranOut(ctx context.Context, res agent.Result, err error) string {
 
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
 func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	phase, kind, round, ok := RunOf(name)
+	if !ok {
+		return agent.Result{}, "", fmt.Errorf("the factory has no run %s: see RunKinds", name)
+	}
 	path := filepath.Join(f.Data, "runs", id, name+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return agent.Result{}, "", err
@@ -1600,8 +1603,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if !s.Trusted {
 		s.Settings = untrustedSettings
 	}
-	who, phase, round := runOf(name)
-	ran := f.agentRun(who)
+	ran := f.agentRun(kind.Agent)
 	s.Model, s.Effort = ran.Model, ran.Effort
 	if s.MaxTurns == 0 {
 		s.MaxTurns = f.maxTurns()
@@ -1648,7 +1650,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			res.SessionID = prior.SessionID
 		}
 	}
-	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
+	res.Agent, res.Phase, res.Round, res.Model, res.Effort = kind.Agent, phase, round, s.Model, s.Effort
 	return res, path, err
 }
 
@@ -1667,41 +1669,6 @@ func (f Factory) agentRun(name string) config.AgentRun {
 		r.Effort = f.Effort
 	}
 	return r
-}
-
-// runOf is which agent a run of a name is, as kamar.yaml's agents block names it, the phase of the task it is, and
-// the task's round it is in, 0 outside the rounds. A run's name is its log's: implement-2, implement-2-3 when the
-// agent went on in its second round, verify-2, review-2, plan-1, learn and so on.
-func runOf(name string) (who, phase string, round int) {
-	parts := strings.Split(name, "-")
-	phase = parts[0]
-	if len(parts) > 1 {
-		if n, err := strconv.Atoi(parts[1]); err == nil {
-			round = n
-		}
-	}
-	switch phase {
-	case "plan":
-		return config.AgentPlan, phase, 0
-	case "implement":
-		return config.AgentTask, phase, round
-	case "verify":
-		return config.AgentTrial, phase, round
-	case "review":
-		return config.AgentReviewer, phase, round
-	case "learn":
-		if name == "learn-consolidate" {
-			phase = name
-		}
-		return config.AgentLearn, phase, 0
-	case "describe":
-		return config.AgentLearn, phase, 0
-	case "notes":
-		return config.AgentNotes, phase, 0
-	case "brief":
-		return config.AgentBriefs, phase, 0
-	}
-	return config.AgentStrange, phase, 0
 }
 
 // planFreedPrompt is what a run the plan's limit stopped is told when it goes on, once the plan takes runs again.

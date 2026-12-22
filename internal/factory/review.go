@@ -166,7 +166,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
 	}
-	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
+	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, n), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 		Trusted: true,
 	}, w)

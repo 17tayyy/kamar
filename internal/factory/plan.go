@@ -177,7 +177,7 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 		}
 	}()
 	var err error
-	if p.Agent, _, err = f.run(ctx, t, id, fmt.Sprintf("plan-%d", len(p.Answers)+1), spec, w); err != nil {
+	if p.Agent, _, err = f.run(ctx, t, id, runName(RunPlan, len(p.Answers)+1), spec, w); err != nil {
 		return p, err
 	}
 	a, why := readPlan(p.Agent)
@@ -188,7 +188,7 @@ func (f Factory) plan(ctx context.Context, t Task, id string, w repo.Worktree, p
 			spec.Prompt = "These paths you cite are not in the repository at " + w.Base + ", nor in a folder it has: " + strings.Join(missing, ", ") +
 				". Cite only paths that exist, or a new file in a folder that exists, and give your verdict again."
 			prior := p.Agent
-			if p.Agent, _, err = f.run(ctx, t, id, fmt.Sprintf("plan-%d-paths", len(p.Answers)+1), spec, w); err != nil {
+			if p.Agent, _, err = f.run(ctx, t, id, runName(RunPlan, len(p.Answers)+1, "paths"), spec, w); err != nil {
 				return p, err
 			}
 			p.Agent.Turns, p.Agent.Tokens, p.Agent.CostUSD = p.Agent.Turns+prior.Turns, p.Agent.Tokens.Add(prior.Tokens), sessionCost(p.Agent, prior)

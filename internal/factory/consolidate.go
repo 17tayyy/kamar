@@ -127,7 +127,7 @@ func (f Factory) consolidate(ctx context.Context, t Task, id, session, evidence 
 		return lessons
 	}
 	prompt := consolidatePrompt + b.String() + f.writeIn("\nWrite each description, body and why in %s.")
-	res, _, err := f.run(ctx, t, id, "learn-consolidate", learnSpec(t, session, evidence, prompt, inbox), w)
+	res, _, err := f.run(ctx, t, id, RunConsolidate, learnSpec(t, session, evidence, prompt, inbox), w)
 	foldRun(learned, res)
 	if err != nil || res.IsError {
 		return lessons

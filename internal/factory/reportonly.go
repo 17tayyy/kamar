@@ -231,7 +231,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
-	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", round.Number), agent.Spec{
+	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, round.Number), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 		Trusted: true,
 	}, w)
