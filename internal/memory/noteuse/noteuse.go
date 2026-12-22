@@ -263,6 +263,8 @@ type Finding struct {
 	Problem string `json:"problem"`
 	Fix     string `json:"fix"`
 	Note    string `json:"note"`
+	// Unconfirmed is why a second reading showed the finding wrong, when one did: it repeats no note.
+	Unconfirmed string `json:"unconfirmed"`
 }
 
 // Marks are the marks a task leaves on the notes it was given, as of when it ended: each was shown, what its agent
@@ -299,6 +301,9 @@ func Marks(t store.Task, brain *Brain, score float64) []store.NoteMark {
 			continue
 		}
 		for _, f := range rd.Review.Findings {
+			if f.Unconfirmed != "" {
+				continue
+			}
 			p := Named(f.Note, received, brain)
 			if p == "" && f.Note == "" && brain != nil {
 				p, _ = brain.Repeats(f, repo, received, score)

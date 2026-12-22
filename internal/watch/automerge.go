@@ -151,7 +151,7 @@ func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, base s
 	if t.ID == "" || t.State != store.Done {
 		miss(MissTask, string(t.State))
 	}
-	if v := last.Review; v == nil || !v.Approved() || len(v.Findings) > 0 || len(last.Left) > 0 {
+	if v := last.Review; v == nil || !v.Approved() || len(v.Open()) > 0 || len(last.Left) > 0 {
 		miss(MissReview, "")
 	}
 	if len(last.Gates) == 0 || !gates.Passed(last.Gates) {

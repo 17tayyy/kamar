@@ -622,7 +622,11 @@ func (w *Watcher) context(p store.Pull) string {
 		if v := r.Judged().Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")
 			for _, f := range v.Findings {
-				fmt.Fprintf(&b, "- [%s] %s: %s\n", f.Severity, f.File, f.Problem)
+				fmt.Fprintf(&b, "- [%s] %s: %s", f.Severity, f.File, f.Problem)
+				if !f.Open() {
+					fmt.Fprintf(&b, " (found as %s; a second reading of the code did not confirm it, and nobody has to fix it: %s)", f.Was, f.Unconfirmed)
+				}
+				b.WriteString("\n")
 			}
 		}
 	}
