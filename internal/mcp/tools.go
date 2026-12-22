@@ -1456,7 +1456,8 @@ type roundView struct {
 	// Tried says the agent had a turn to try its change end to end; Evidence is what it left to show it, and
 	// EvidenceDropped what kamar did not keep of it, and why, and EvidenceFlattened what it moved out of a subfolder or renamed.
 	Tried bool `json:"tried,omitempty"`
-	// TrialStands says nothing that may run changed since the commit in Review's Since, so that the trial of then stands.
+	// TrialStands says nothing that may run changed since the commit in Review's Since, so that the trial of then stands;
+	// not when there was none.
 	TrialStands       bool           `json:"trial_stands,omitempty"`
 	Evidence          []evidenceView `json:"evidence,omitempty"`
 	EvidenceDropped   []string       `json:"evidence_dropped,omitempty"`
@@ -1595,9 +1596,9 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if n := r.Judged().Number; n != r.Last().Number {
 		v.JudgedRound = n
 	}
-	for _, rd := range r.Rounds {
+	for i, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
-			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, TrialStands: rd.Kept > 0, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
+			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, TrialStands: r.TrialStands(i), EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
 			Cut: rd.Cut && t.State != store.Running, Proofs: rd.Proofs, Unproven: rd.Unproven,
 			Work: rd.Work, Removes: rd.Removes, RemovesNothing: rd.RemovesNothing, Undone: rd.Undone,
 			Started: at(rd.Started), Worked: at(rd.Worked), TriedAt: at(rd.TriedAt), Ended: at(rd.Ended)}

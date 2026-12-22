@@ -119,6 +119,13 @@ func (r Report) standsOn(at int) int {
 	return -1
 }
 
+// TrialStands says the round at an index did not try the change because the trial of the approved one stands for it. A
+// round may keep the evidence and the maps of one that had no trial, where the repository does not say how to try it.
+func (r Report) TrialStands(at int) bool {
+	kept := r.Rounds[at].Kept
+	return kept > 0 && kept <= at && r.Rounds[kept-1].Tried
+}
+
 // approvedSince is what changed since v approved the change, for its reviewer and its trial to be only at that. Nil when
 // the change is to be read whole again: its commit is no longer in the branch, what came from the base cannot be told
 // apart, or more lines changed since than the approved change had.
@@ -171,11 +178,9 @@ func mayRun(file string) bool {
 	lower := strings.ToLower(file)
 	dirs := strings.Split(path.Dir(lower), "/")
 	base, ext := path.Base(lower), path.Ext(lower)
-	for _, d := range dirs {
-		switch d {
-		case "test", "tests", "__tests__", "testdata", "e2e":
-			return false
-		}
+	// Deeper down, a folder with one of the first names may be part of the product.
+	if slices.Contains([]string{"test", "tests", "e2e"}, dirs[0]) || slices.Contains(dirs, "__tests__") || slices.Contains(dirs, "testdata") {
+		return false
 	}
 	stem := strings.TrimSuffix(base, ext)
 	switch ext {

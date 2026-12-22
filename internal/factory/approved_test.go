@@ -346,6 +346,15 @@ func TestWhatTheUserAsksWhileItWorksCountsWhenItsRunDies(t *testing.T) {
 	}
 }
 
+func TestATrialStandsOnlyWhenThereWasOne(t *testing.T) {
+	r := Report{Rounds: []Round{{Number: 1, Tried: true}, {Number: 2, Kept: 1}, {Number: 3}, {Number: 4, Kept: 3}}}
+	for at, want := range []bool{false, true, false, false} {
+		if got := r.TrialStands(at); got != want {
+			t.Errorf("the trial stands for round %d = %v", at+1, got)
+		}
+	}
+}
+
 func TestANewTaskIsReviewedWhole(t *testing.T) {
 	c := approvedOnce(t)
 	if prompt := c.fk.get(t, "prompt-3"); !wholeAgain(prompt) {
@@ -418,6 +427,8 @@ func TestWhichFilesMayRun(t *testing.T) {
 		"a/b.go": true, "a/b_test.go": false, "web/x.test.tsx": false, "api/openapi.spec.yaml": true, "tests/data.json": false,
 		"test_x.py": false, "src/latest.py": true, "README.md": false, "docs/a/shot.png": false, "web/logo.png": true,
 		"requirements.txt": true, "docs/notes.txt": false, "plugin/skills/x/SKILL.md": true, "CLAUDE.md": true, "LICENSE": false,
+		"cmd/test/main.go": true, "app/tests/page.tsx": true, "web/e2e/server.js": true, "web/e2e/login.spec.ts": false, "e2e/login.js": false,
+		"internal/x/testdata/in.json": false, "ui/src/__tests__/setup.ts": false,
 		"Makefile": true, ".env": true, "strings/es.json": true, ".github/workflows/ci.yml": true,
 	} {
 		if got := mayRun(file); got != want {

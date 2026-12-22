@@ -113,7 +113,7 @@ func report(out io.Writer, r factory.Report) {
 			}
 			if v.Since != "" {
 				fmt.Fprintf(out, "    it read only what changed since %.7s, which was approved before\n", v.Since)
-				if rd.Kept > 0 {
+				if r.TrialStands(i) {
 					fmt.Fprintf(out, "    nothing that may run changed since: the trial of round %d stands\n", rd.Kept)
 				}
 			}
