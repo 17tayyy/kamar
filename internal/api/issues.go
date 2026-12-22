@@ -75,7 +75,7 @@ const issueBodyMost = 6000
 func linearTeams(cfg config.Config) []string {
 	var teams []string
 	for _, rp := range cfg.Repos {
-		if t := strings.ToUpper(strings.TrimSpace(rp.Linear.Team)); t != "" && !slices.Contains(teams, t) {
+		if t := strings.ToUpper(strings.TrimSpace(rp.LinearTeam())); t != "" && !slices.Contains(teams, t) {
 			teams = append(teams, t)
 		}
 	}
@@ -176,7 +176,7 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 		var wg sync.WaitGroup
 		tried := 0
 		for k, rp := range repos {
-			if !onGitHub[rp.Source] {
+			if !onGitHub[rp.Source] || rp.Issues == config.IssuesLinear {
 				continue
 			}
 			tried++
@@ -210,7 +210,8 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 	}
 
 	ln := sourceState{State: "none"}
-	if l, ok := s.Sources["linear"].(LinearIssues); ok && l.Ready() {
+	// Linear is left out once every repository here says its issues come from GitHub.
+	if l, ok := s.Sources["linear"].(LinearIssues); ok && l.Ready() && config.AnyFromLinear(repos) {
 		c, err := l.client()
 		var issues []linear.Issue
 		if err == nil {
@@ -222,7 +223,7 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 			ln.State = "ok"
 			mapped, here := map[string]bool{}, map[string]bool{}
 			for _, rp := range cfg.Repos {
-				if t := strings.ToUpper(rp.Linear.Team); t != "" {
+				if t := strings.ToUpper(rp.LinearTeam()); t != "" {
 					mapped[t] = true
 					if project == "" || rp.InProject() == project {
 						here[t] = true
@@ -354,14 +355,10 @@ func (s *Server) takeGitHubIssue(ctx context.Context, name, num, to string, star
 		}
 	}
 	ref := fmt.Sprintf("%s#%d", gr, i.Number)
-	text := strings.TrimSpace(i.Title)
-	if b := strings.TrimSpace(i.Body); b != "" {
-		text += "\n\n" + b
-	}
 	if machine, err = s.Store.PlaceFor(machine, chosen, target.Source); err != nil {
 		return store.Task{}, err
 	}
-	return s.Store.Add(store.Task{Issue: ref, Source: target.Source, Base: target.Base, Text: text, Gates: gates.Parse(target.Gates), WantsPR: true,
+	return s.Store.Add(store.Task{Issue: ref, Source: target.Source, Base: target.Base, Text: intake.GitHubText(i), Gates: gates.Parse(target.Gates), WantsPR: true,
 		Machine: machine, Placed: true, State: map[bool]store.State{true: store.Queued, false: store.Backlog}[start]})
 }
 

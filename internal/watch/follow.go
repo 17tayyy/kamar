@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -35,7 +36,7 @@ const BaseFixes = 2
 const baseSettle = 15 * time.Minute
 
 // BaseFix starts what kamar tells a task's agent to bring its pull request up to date with its base.
-const BaseFix = "Kamar: the base of your pull request"
+var BaseFix = reason.BaseConflicts.Text()
 
 // AutoMerge is the flag that says a pull request is to be merged when ready, by how: merge, squash or rebase.
 func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%s#%d", name, number) }
@@ -185,7 +186,7 @@ func (w *Watcher) fixCI(ctx context.Context, client github.Client, gr github.Rep
 		return nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Kamar: the CI of your pull request #%d failed on commit %s. Fix what fails, commit and stop; kamar pushes it.\n", p.Pull.Number, short(p.Pull.HeadSHA))
+	fmt.Fprintf(&b, "%s #%d failed on commit %s. Fix what fails, commit and stop; kamar pushes it.\n", reason.CIFailed.Text(), p.Pull.Number, short(p.Pull.HeadSHA))
 	for i, c := range real {
 		if i == 5 {
 			break
@@ -242,7 +243,7 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 		if w.clock().Sub(t.Finished) < baseSettle {
 			return nil
 		}
-		why := fmt.Sprintf("its pull request #%d still conflicts with %s: its agent did not bring it up to date", p.Pull.Number, p.Pull.Base)
+		why := reason.ConflictsStill.Text("n", p.Pull.Number, "base", p.Pull.Base)
 		if err := w.Store.Hold(t.ID, why); err != nil {
 			return err
 		}
@@ -250,7 +251,7 @@ func (w *Watcher) fixBase(ctx context.Context, r config.Repo, client github.Clie
 		return nil
 	}
 	if n >= BaseFixes {
-		why := fmt.Sprintf("its pull request #%d still conflicts with %s after kamar had its agent bring it up to date %d times", p.Pull.Number, p.Pull.Base, n)
+		why := reason.Conflicts.Text("n", p.Pull.Number, "base", p.Pull.Base, "times", n)
 		if err := w.Store.Hold(t.ID, why); err != nil {
 			return err
 		}
@@ -319,8 +320,8 @@ func baseFixed(flag string) (n int, pair string, finished time.Time) {
 // it back: done again as it ended before, with no round nor going on kept. When GitHub does not say, the task runs as
 // it was to.
 func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
-	conflict := strings.HasPrefix(t.Reply, BaseFix)
-	if t.State != store.Queued || !conflict && !strings.HasPrefix(t.Reply, BaseBroke) || t.PRNumber == 0 {
+	conflict := reason.Tells(t.Reply, reason.BaseConflicts)
+	if t.State != store.Queued || !conflict && !reason.Tells(t.Reply, reason.BaseBroke) || t.PRNumber == 0 {
 		return false
 	}
 	gr, client, err := w.GitHub(ctx, t.Source)
@@ -401,7 +402,7 @@ func (w *Watcher) settledBaseFixes(ctx context.Context) error {
 	for _, prefix := range []string{BaseFix, BaseBroke} {
 		ts, err := w.Store.EndedShortWith(prefix)
 		for _, t := range ts {
-			w.settle(ctx, t, false)
+			w.settleListed(ctx, t)
 		}
 		errs = append(errs, err)
 	}
@@ -413,9 +414,23 @@ func (w *Watcher) settledBaseFixes(ctx context.Context) error {
 func (w *Watcher) settledByMerge(ctx context.Context) error {
 	ts, err := w.Store.NeedingPersonWithPull()
 	for _, t := range ts {
-		w.settle(ctx, t, false)
+		w.settleListed(ctx, t)
 	}
 	return err
+}
+
+// settleListed is settle on a task of a list, whose whole report it reads only once its pull request was merged.
+func (w *Watcher) settleListed(ctx context.Context, t store.Task) {
+	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
+	if !ok {
+		return
+	}
+	if p, err := w.Store.GetPull(gr.String(), t.PRNumber); err != nil || p.Pull.Merged == nil {
+		return
+	}
+	if t, err := w.Store.Get(t.ID); err == nil {
+		w.settle(ctx, t, false)
+	}
 }
 
 // settle is Settle on t; ask says whether to ask GitHub when the store does not know the pull request was merged.
@@ -439,7 +454,7 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 			told = rd.Told
 		}
 	}
-	base := strings.HasPrefix(told, BaseFix) || strings.HasPrefix(told, BaseBroke)
+	base := reason.Tells(told, reason.BaseConflicts) || reason.Tells(told, reason.BaseBroke)
 	if !base && t.State != store.NeedsHuman {
 		return false
 	}
@@ -462,7 +477,7 @@ func (w *Watcher) settle(ctx context.Context, t store.Task, ask bool) bool {
 	if !merged {
 		return false
 	}
-	if strings.HasPrefix(told, BaseBroke) {
+	if reason.Tells(told, reason.BaseBroke) {
 		w.leaveBroken(t, r)
 		return false
 	}
@@ -502,9 +517,8 @@ func (w *Watcher) leaveBroken(t store.Task, r factory.Report) {
 	if r.Worktree.Branch != "" {
 		where = "on branch " + r.Worktree.Branch
 	}
-	why := fmt.Sprintf("its pull request #%d was merged while its agent fixed what %s broke in it: %s may be broken now, and what the round did, %s, is in no pull request",
-		t.PRNumber, base, base, where)
-	if t.State == store.NeedsHuman && t.Error == why {
+	why := reason.BaseBroken.With(fmt.Sprintf("%s may be broken now, and what the round did, %s, is in no pull request", base, where), "n", t.PRNumber, "base", base)
+	if t.State == store.NeedsHuman && reason.CodeOf(t.Error) == reason.BaseBroken {
 		return
 	}
 	// The failed push is behind: the pull request is merged, and pushing to it again would not reach the base.

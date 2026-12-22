@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -261,6 +262,34 @@ func TestMetricsCountWhatMendedTheMergedPullRequests(t *testing.T) {
 	for _, m := range rep.Tasks {
 		if m.ID == ids["done"] && (len(m.AfterMerge) != 2 || m.AfterMerge[0].Fixes[1].Subject != "fix: two") {
 			t.Errorf("the task's after_merge = %+v", m.AfterMerge)
+		}
+	}
+}
+
+func TestTheMetricsKeepNoWholeReport(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	long := strings.Repeat("said by its agent ", 10_000)
+	for range 3 {
+		task, err := st.Add(store.Task{Source: src, Text: "Long"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Start(task.ID)
+		r, _ := json.Marshal(factory.Report{Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: long, CostUSD: 1}}}})
+		st.Finish(task.ID, store.Done, r, "")
+	}
+	s := &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}
+	ins, err := s.measured(t.Context(), time.Now().Add(-time.Hour), "")
+	if err != nil || len(ins) != 3 {
+		t.Fatalf("measured %d tasks, %v", len(ins), err)
+	}
+	for _, in := range ins {
+		if n := len(in.Task.Report); n == 0 || n > 10_000 {
+			t.Errorf("the metrics keep %d bytes of the report of %s, which has %d", n, in.Task.ID, len(long))
 		}
 	}
 }

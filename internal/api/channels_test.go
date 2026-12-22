@@ -137,7 +137,7 @@ func TestWaitingTaskReachesTheWebhookWithItsQuestion(t *testing.T) {
 	}
 	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Pick a cache"})
 	k.s.Store.Start(task.ID)
-	k.s.Store.Finish(task.ID, store.Waiting, json.RawMessage(`{"question":"Redis or memory?"}`), "")
+	k.s.Store.Finish(task.ID, store.Waiting, json.RawMessage(`{"Question":"Redis or memory?"}`), "")
 	k.s.lookForNews(context.Background())
 	k.s.news.out.Wait()
 	got := calls()

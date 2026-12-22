@@ -46,7 +46,7 @@ func (s *Server) questionsOf(ctx context.Context, p store.Pull, answers map[stri
 	}
 	// When the task can never go on, nobody can have it change a decision: neither kamar nor the user.
 	if p.TaskID != "" && s.Tools != nil && len(out.Questions) > 0 {
-		if t, err := s.Store.Get(p.TaskID); err == nil {
+		if t, err := s.Store.Glance(p.TaskID); err == nil {
 			if why := s.Tools.NewTaskWhy(t); why != "" {
 				for i, q := range out.Questions {
 					if q.Answer == nil || q.Answer.Choice == store.AnswerTalk {

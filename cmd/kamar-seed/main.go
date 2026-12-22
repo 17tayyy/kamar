@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -184,7 +185,8 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 
-	human := factory.Report{NeedsHuman: true, Why: "the reviewer still blocks it after 2 rounds", Rounds: []factory.Round{
+	blocked := reason.Reviewer.Text("n", 2)
+	human := factory.Report{NeedsHuman: true, Why: blocked, Rounds: []factory.Round{
 		{Number: 1, Agent: paid(agent.Result{Subtype: "success", Text: "Added the date to the greeting.", Turns: 5, SessionID: "seed-needs-human"}, 2.35), Gates: []gates.Outcome{passed},
 			Review: &factory.Review{Summary: "It prints the date in the server's zone.", Agent: paid(agent.Result{Subtype: "success", Turns: 6}, 0.47),
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "the date ignores the user's time zone"}}}},
@@ -193,11 +195,11 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 				Findings: []factory.Finding{{File: "greet.sh", Line: 2, Severity: "blocker", Problem: "UTC is not the user's time zone", Fix: "read TZ"}}}},
 	}}
 	human.Decision = factory.ReviewerStop(2, "A reviewer who read your change found these problems:\n- [blocker] greet.sh:2: UTC is not the user's time zone Fix: read TZ\n")
-	if err := ended("needs_human", "Greet with today's date", "", store.NeedsHuman, human, "the reviewer still blocks it after 2 rounds"); err != nil {
+	if err := ended("needs_human", "Greet with today's date", "", store.NeedsHuman, human, blocked); err != nil {
 		return got, err
 	}
 
-	if err := ended("failed", "Greet by name", "", store.Failed, factory.Report{}, "the computer running it stopped answering"); err != nil {
+	if err := ended("failed", "Greet by name", "", store.Failed, factory.Report{}, reason.ComputerGone.Text()); err != nil {
 		return got, err
 	}
 
@@ -583,7 +585,7 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	}
 	cut := factory.Round{Number: 1, Cut: true, Agent: agent.Result{SessionID: "seed-trust"}}
 	resumed, err := run("resumed", "Greet in German", 10*time.Hour, 40*time.Minute,
-		step{state: store.Failed, rounds: []factory.Round{cut}, failure: "the round was cut: the kamar running it stopped"},
+		step{state: store.Failed, rounds: []factory.Round{cut}, failure: reason.Restarted.Text()},
 		step{state: store.Done, reply: "Go on", rounds: []factory.Round{cut,
 			{Number: 2, Told: "Go on", Agent: said("Said hallo.", 0.66), Gates: passed, Review: approved}}})
 	if err != nil {

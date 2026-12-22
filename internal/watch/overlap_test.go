@@ -325,3 +325,29 @@ func TestOneThatGoesAfterOthersDoesNotOverlapThem(t *testing.T) {
 	}
 	check("after one started before its turn", overlaps(second.ID), first.ID+"#5", other.ID+"#0", "#6", "#8")
 }
+
+func TestATaskThatWaitsToGoOnOverlapsByWhatItChangedBefore(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	before, err := st.Add(store.Task{Source: "/api", Text: "Read the page size"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Start(before.ID); err != nil {
+		t.Fatal(err)
+	}
+	report, _ := json.Marshal(factory.Report{Changes: []repo.Change{{Path: "internal/page.go", Previous: "internal/pager.go"}}})
+	if err := st.Finish(before.ID, store.NeedsHuman, report, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Answer(before.ID, "Go on"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := OverlapsAtStart(st, "acme/api", store.Task{ID: "mine", Source: "/api", Text: "Split internal/pager.go", State: store.Queued})
+	if err != nil || len(got) != 1 || got[0].Task != before.ID || !got[0].Queued {
+		t.Errorf("the overlaps are %+v, %v", got, err)
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
@@ -160,6 +161,8 @@ type Runner struct {
 	Linger  time.Duration
 	// ConfigDir is the folder of the Claude Code configuration and login it runs with; empty for those kamar runs with.
 	ConfigDir string
+	// Unread, when set, hears what /usage said that kamar could not read, and says whether ReadUsage spends a run on it.
+	Unread func(said string) bool
 	// folder is that of the configuration a run started with, as proc.Fold gives it, for its events and its usage to
 	// say whose account they are of: the account kamar's tasks go to may change while it runs.
 	folder string
@@ -172,10 +175,10 @@ var ErrNoResult = errors.New("claude ended without a result")
 // that Claude Code ended at once because it has no account signed in. Neither is the task's fault, nor goes away by
 // running it again: a person fixes it, as their text says.
 var (
-	ErrNotInstalled = errors.New("Claude Code is not installed: kamar cannot find claude on its PATH; install it with " +
-		"curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again")
-	ErrSignedOut = errors.New("Claude Code is not signed in: run claude and sign in with /login, with the account whose " +
-		"plan kamar's agents use, and try again")
+	ErrNotInstalled = errors.New(reason.NoClaude.Text("hint", "kamar cannot find claude on its PATH; install it with "+
+		"curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again"))
+	ErrSignedOut = errors.New(reason.SignedOut.Text("hint", "run claude and sign in with /login, with the account whose "+
+		"plan kamar's agents use, and try again"))
 )
 
 // Unavailable is ErrNotInstalled or ErrSignedOut when err is one of them, and nil otherwise: why Claude Code could not
@@ -189,9 +192,9 @@ func Unavailable(err error) error {
 	return nil
 }
 
-// Said says why is what ErrNotInstalled or ErrSignedOut say, as a task that stopped for one keeps it.
+// Said says why is what ErrNotInstalled or ErrSignedOut say, or said before, as a task that stopped for one keeps it.
 func Said(why string) bool {
-	return why != "" && (why == ErrNotInstalled.Error() || why == ErrSignedOut.Error())
+	return reason.Is(why, reason.NoClaude) || reason.Is(why, reason.SignedOut)
 }
 
 // notFound says err is that the program at path, or by its name on the PATH, does not exist; not that the folder the

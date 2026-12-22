@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // Stop is who stopped a task, or left it short, when and why: By is one of the StopBy kinds, Name the device, the
@@ -35,7 +37,7 @@ const (
 	PartAgent    = "agent"
 	PartGates    = "gates"
 	PartReviewer = "reviewer"
-	PartPublish  = "publish"
+	PartPublish  = reason.PartPublish
 	PartWorker   = "worker"
 	PartRestart  = "restart"
 	PartPull     = "pull"
@@ -75,19 +77,8 @@ const kamarStop = `json_object('by', 'kamar', 'name', ?, 'machine', machine, 'at
 
 // partOf is the part of kamar a task that ended short on its own ended in, from why it did.
 func partOf(why string) string {
-	switch {
-	case strings.Contains(why, "publishing: ") || strings.Contains(why, "updating its pull request: "):
-		return PartPublish
-	case strings.HasPrefix(why, "the gates "):
-		return PartGates
-	case strings.HasPrefix(why, "the reviewer "), strings.HasPrefix(why, "the evidence map "), strings.HasPrefix(why, "the work map "):
-		return PartReviewer
-	case strings.HasPrefix(why, "the agent "):
-		return PartAgent
-	case strings.HasPrefix(why, "kamar worker was stopped"), strings.HasPrefix(why, "the computer running it"):
-		return PartWorker
-	case strings.HasPrefix(why, "kamar stopped"), strings.HasPrefix(why, "kamar updated itself"):
-		return PartRestart
+	if part := reason.PartOf(why); part != "" {
+		return part
 	}
 	return PartFactory
 }

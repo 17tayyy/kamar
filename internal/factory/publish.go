@@ -169,14 +169,15 @@ const NeedsHuman = "[needs human] "
 
 // PullRequest is the draft pull request of a task's branch as its report stands. On a public repository it says only
 // what the agent wrote for anyone to read, how the checks went and which open pull requests touch the same files, as
-// anyone can see there: neither the task, nor its issue, nor other work kamar has not published, nor kamar.
+// anyone can see there: neither the task, nor other work kamar has not published, nor kamar, nor its issue unless it is one
+// of the repository itself, which anyone reads too.
 func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 	if public {
 		return github.PR{
 			Title: publicTitle(r),
 			Head:  r.Worktree.Branch,
 			Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-			Body:  publicBody(r, f.overlaps(r.ID, true)),
+			Body:  publicBody(r, t, f.overlaps(r.ID, true)...),
 			Draft: true,
 		}
 	}
@@ -381,9 +382,9 @@ func publicTitle(r Report) string {
 }
 
 // publicBody is the text of a task's pull request on a public repository: the description its agent wrote for anyone
-// to read and, below it, the open pull requests on the same files, the shortcuts its agent declares and each check by its
-// name and whether it passed.
-func publicBody(r Report, overlaps []Overlap) string {
+// to read and, below it, the line that links its issue when ownIssue gives one, the open pull requests on the same files,
+// the shortcuts its agent declares and each check by its name and whether it passed.
+func publicBody(r Report, t Task, overlaps ...Overlap) string {
 	var b strings.Builder
 	d := strings.TrimSpace(r.Description)
 	if c := mainCommit(r, true); d == "" && c != "" {
@@ -393,6 +394,12 @@ func publicBody(r Report, overlaps []Overlap) string {
 	}
 	if d != "" {
 		b.WriteString(d + "\n")
+	}
+	if issue := ownIssue(t); issue != "" && trailerOf(d) == "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("Fixes " + issue + "\n")
 	}
 	if look := lookAt(r.Scan, english); look != "" {
 		if b.Len() == 0 {
@@ -412,7 +419,7 @@ func publicBody(r Report, overlaps []Overlap) string {
 		}
 		b.WriteString(sc)
 	}
-	if gs := r.Last().Gates; len(gs) > 0 {
+	if gs := r.Judged().Gates; len(gs) > 0 {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
@@ -525,6 +532,9 @@ type prWords struct {
 	// stillOpen says the minor findings of an approved change that it ends with are still open, and stillOpenAfter
 	// after how many rounds at them.
 	stillOpen, stillOpenAfter string
+	// dropped heads the findings a second reading of the code did not confirm, and unconfirmed says of each the severity
+	// it had and why.
+	dropped, unconfirmed string
 	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
 	lookAt, ci, dependencies, urls string
 	// shortcuts heads what the agent says it took as shortcuts.
@@ -541,6 +551,8 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"The pages it published, in kamar: %s",
 	"Still open: the reviewer approved the change with these minor findings.",
 	"Still open after %s at the minor findings: the reviewer approved the change with these.",
+	"Not confirmed: a second reading of the code showed that these findings of the reviewer do not hold, and nobody has to fix them.",
+	"found as %s; %s",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
 	"Shortcuts the agent declares",
 	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "%d more"}
@@ -552,6 +564,8 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Las páginas que publicó, en kamar: %s",
 	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
 	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
+	"Sin confirmar: una segunda lectura del código vio que estos hallazgos del revisor no se sostienen, y nadie tiene que arreglarlos.",
+	"era %s; %s",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
 	"Atajos que declara el agente",
 	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "%d más"}
@@ -563,6 +577,20 @@ func wordsFor(language string) prWords {
 		return spanish
 	}
 	return english
+}
+
+// ownIssue is the task's issue when it is one of its own repository on GitHub, which whoever reads its pull request
+// reads too, unless the repository says its pull requests link none.
+func ownIssue(t Task) string {
+	issue := strings.TrimSpace(t.Issue)
+	if t.NoFixes || !githubIssue.MatchString(issue) {
+		return ""
+	}
+	name, _, _ := strings.Cut(issue, "#")
+	if r, err := github.Upstream(context.Background(), t.Source); err != nil || !strings.EqualFold(r.String(), name) {
+		return ""
+	}
+	return issue
 }
 
 // githubIssue is an issue on GitHub as kamar names it, such as acme/api#12.
@@ -627,24 +655,35 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 			b.WriteString("- " + nested(l) + "\n")
 		}
 	}
-	if v := last.Review; v != nil && v.Invalid == "" {
+	judged := r.Judged()
+	if v := judged.Review; v != nil && v.Invalid == "" {
 		b.WriteString("\n## " + w.review + "\n\n")
 		if v.Summary != "" {
 			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
-			if v.Approved() {
-				// kamar sent them back to the agent no more: they are still open, for the user to see before merging.
-				b.WriteString(stillOpen(w, r.Rounds) + "\n\n")
+			open := v.Open()
+			dropped := slices.DeleteFunc(slices.Clone(v.Findings), Finding.Open)
+			if len(open) > 0 {
+				if v.Approved() {
+					// kamar sent them back to the agent no more: they are still open, for the user to see before merging.
+					b.WriteString(stillOpen(w, r.Rounds) + "\n\n")
+				}
+				b.WriteString(listFindings(open))
 			}
-			b.WriteString(listFindings(v.Findings))
+			if len(dropped) > 0 {
+				if len(open) > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString(w.dropped + "\n\n" + findingLines(dropped, w.unconfirmed))
+			}
 		} else {
 			b.WriteString(w.noFindings + "\n")
 		}
 	}
-	if len(last.Gates) > 0 {
+	if len(judged.Gates) > 0 {
 		b.WriteString("\n## " + w.checks + "\n\n")
-		for _, g := range last.Gates {
+		for _, g := range judged.Gates {
 			state := w.passed
 			if !g.OK {
 				state = w.failed
@@ -679,7 +718,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 func stillOpen(w prWords, rounds []Round) string {
 	n := 0
 	for _, rd := range rounds {
-		if rd.Minors {
+		if rd.Minors && !rd.Cut {
 			n++
 		}
 	}

@@ -281,6 +281,17 @@ func Overlapping(ctx context.Context, s *store.Store, id string, of func(*store.
 // still change: once it ended, only while it changed none.
 func touchedBy(s *store.Store, t store.Task, pull []github.File) ([]touched, error) {
 	files := pathsOf(pull)
+	if t.Report == nil && t.State != store.Running {
+		// A list gives it so, whatever it changed. One at work is read from what its run last said, below: the status,
+		// which lists them all, reads no whole report.
+		before, err := s.ReportFiles(t.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range before {
+			files = append(files, touched{path: f})
+		}
+	}
 	// The report has the diffs too, which are not read.
 	var r struct {
 		Changes []struct{ Path, Previous string }

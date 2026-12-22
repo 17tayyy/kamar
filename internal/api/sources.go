@@ -147,7 +147,7 @@ func (g *GitHubIssues) List(ctx context.Context, q string) ([]Candidate, error) 
 		issues []github.Issue
 		err    error
 	}
-	repos := g.Config.Get().Repos
+	repos := slices.DeleteFunc(g.Config.Get().Repos, func(r config.Repo) bool { return r.Issues == config.IssuesLinear })
 	got := make([]read, len(repos))
 	var wg sync.WaitGroup
 	for i, r := range repos {
@@ -229,7 +229,7 @@ func (g *GitHubIssues) Read(ctx context.Context, ref string) (strange.Attached, 
 }
 
 // LinearIssues are the open issues of the Linear teams of kamar's repositories, or the ones assigned to the user when
-// none, read with the key Key gives.
+// none, and nothing when the issues of every repository come from GitHub, read with the key Key gives.
 type LinearIssues struct {
 	Config *config.Live
 	Key    func() (string, error)
@@ -249,13 +249,17 @@ func (l LinearIssues) client() (linear.Client, error) {
 }
 
 func (l LinearIssues) List(ctx context.Context, q string) ([]Candidate, error) {
+	repos := l.Config.Get().Repos
+	if !config.AnyFromLinear(repos) {
+		return nil, nil
+	}
 	c, err := l.client()
 	if err != nil {
 		return nil, err
 	}
 	var teams []string
-	for _, r := range l.Config.Get().Repos {
-		if t := r.Linear.Team; t != "" && !slices.Contains(teams, t) {
+	for _, r := range repos {
+		if t := r.LinearTeam(); t != "" && !slices.Contains(teams, t) {
 			teams = append(teams, t)
 		}
 	}

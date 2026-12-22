@@ -37,18 +37,30 @@ bubblewrap directly where the model would not run the command.
 | Files | Everything the user may read and write | No sandbox nor path rules: `agentSettings` and `untrustedSettings` (`internal/factory/factory.go`) carry no `sandbox` key |
 | Network | Any host | Same: no `sandbox.network` anywhere |
 | Processes | Its own process group, inside `kamar.slice` with a memory limit when the worker or the server set it up | `proc.OwnGroup` (`internal/proc/proc_unix.go`), `proc.Command` and `proc.Start` (`internal/proc/confine.go`) |
-| GitHub write token | Never in an agent's environment; kamar's own git gets it through a credential helper that reads `KAMAR_PUSH_TOKEN` | `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
+| GitHub write token | Never in an agent's environment nor in a git that loads configuration or hooks an agent can write: kamar's own git reaches GitHub from a temporary bare repository with no hooks, no configuration of the worktree, the clone or the computer, and the worktree's objects; a credential helper that reads `KAMAR_PUSH_TOKEN` gives it to the host of the address alone. A proxy for that git comes from `HTTPS_PROXY`, not from `http.proxy` | `goAway` and `tokenFor` (`internal/repo/away.go`), `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
+
+That git runs no hook and reads no filter, so kamar does not work with the files of Git LFS:
+
+- A branch that brings new ones is not pushed, as the `pre-push` hook of Git LFS is what uploads their content: `Worktree.Push`
+  (`internal/repo/repo.go`) names them and gives the command that pushes the branch with Git LFS, to run by hand:
+  `git -C <worktree> push <url> <branch>`, with a `--force-with-lease` when the branch was rewritten since it was pushed. The
+  address goes in it because `origin` pushes to `DISABLED` in kamar's clones. Files the repository on GitHub has already are no
+  matter: when one of its branches is at a commit the clone lacks, kamar cannot tell which those are, so it pushes the branch and
+  says the same only if GitHub refuses it.
+- kamar's clone of a private repository on GitHub (`Sync`, `internal/repo/repo.go`) starts with only their pointers. A worktree of it
+  downloads their content only when Git LFS is set up on the computer, and with the computer's own credentials, never kamar's token:
+  without them, making the worktree may fail.
 
 What sits in files that every agent can read today:
 
 - `~/.config/kamar/github-token`, kamar's GitHub token (`github.TokenFile`, `internal/github/github.go`).
 - `~/.config/kamar/worker.yaml` on a worker: the worker's `token` for kamar's server and the Cloudflare Access
   `access_id` and `access_secret` (`workerConfig`, `cmd/kamar/worker.go`). With that token anyone can claim tasks,
-  and a claimed task carries its repository's secrets and GitHub token (`remote.ClaimedTask`,
-  `internal/remote/remote.go`). So the worker's file stands for the secrets of every repository.
+  and a claimed task carries its repository's secrets and GitHub token (`api.ClaimedTask`,
+  `internal/api/worker.go`). So the worker's file stands for the secrets of every repository.
 - On the server, the vault: the secrets of every repository sealed in `kamar.db` with the key `vault.key`, both in
-  kamar's data folder (`vault.Vault`, `internal/vault/vault.go`; opened in `cmd/kamar/serve.go`). An agent on the
-  server reads both.
+  kamar's data folder (`vault.Vault`, `internal/vault/vault.go`; opened by `kamar.vault`, `cmd/kamar/assemble.go`). An
+  agent on the server reads both.
 - Kamar's data folder (`dataDir`, `cmd/kamar/main.go`, `~/.local/share/kamar` by default): the logs of every run of
   every task (`runs/<id>/`, written by `Factory.run`), the other tasks' worktrees and evidence, and the brain.
 - The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose; a conversation gets its own account's instead when it has one.
@@ -104,7 +116,7 @@ limit; "Bash" means the whole terminal as the user.
 | Plan | `Factory.plan` (`internal/factory/plan.go`) | `dontAsk`; Read anywhere and Bash limited to `git diff/log/show/status/blame/ls-files`, `ls`, `cat`, `head`, `tail`, `grep`, `wc` (`reviewAllowed`, `readDenied` in `internal/factory/review.go`) | none (`Untrusted`) | yes, through `Factory.run` | The task's text, and for an issue its body and, from Linear, its comments (`Linear.IssueText`, `Linear.withComments` in `internal/intake/intake.go`): whoever may write in the issue |
 | Task (implement, fix) | `Factory.runTask` with `workSpec`, through `Factory.implement` (`internal/factory/factory.go`) | `default` with kamar answering permissions (`agent.Spec.asks`, `Spec.answer`, `Spec.mayWrite` in `internal/agent/permission.go`); Read, Edit, Write, Bash allowed with no path; `git push` denied | the repository's, plus kamar's notes hook | yes, and MCP | The task's text (the user's, a guard's, an issue's), the code, CI logs when kamar follows its PR (`Watcher.fixCI`, `internal/watch/follow.go`) |
 | Trial (the end-to-end try) | `Factory.trial` (`internal/factory/trial.go`), same `workSpec` | same as the task | same | yes, and MCP | The repository's `verify` and the code; it starts the app, which may be Docker |
-| Reviewer | `Factory.review` (`internal/factory/review.go`), `Factory.reviewReport` (`internal/factory/reportonly.go`) | `dontAsk`, the readers' Read and Bash | the worktree's, with the agent's change in it: not `Untrusted`, and `agentSettings` has no `disableAllHooks` | yes | The diff the agent wrote and the task's text |
+| Reviewer | `Factory.review` (`internal/factory/review.go`), `Factory.confirm`, which reads the code again for what the review finds that blocks (`internal/factory/confirm.go`), `Factory.reviewReport` (`internal/factory/reportonly.go`) | `dontAsk`, the readers' Read and Bash | the worktree's, with the agent's change in it: not `Untrusted`, and `agentSettings` has no `disableAllHooks` | yes | The diff the agent wrote and the task's text |
 | Learn (learn, describe, consolidate) | `Factory.learn` (`internal/factory/learn.go`), `Factory.describe` (`describe.go`), `Factory.consolidate` (`consolidate.go`), all with `learnSpec`, which is `workSpec` | same as the task | the repository's | yes, and MCP | Its own session |
 | Notes reviewer, of a task | `Factory.reviewNotes` (`internal/factory/notereview.go`) | `dontAsk`, the readers' tools, plus the brain folder | none | yes | The notes the task's agent proposed |
 | Notes reviewer, Strange's | `Strange.reviewChanges` (`internal/strange/review.go`) | `dontAsk`; Read, Grep, Glob, `git -C * show/log/ls-tree` in the repositories' clones | the user's | no | Notes proposed by tasks, and what the user decided on pull requests. Changes to the user's own notes, in `me/`, go in runs of their own, which have those notes and no `git` nor clone |
@@ -547,7 +559,7 @@ without secrets:
 | Guard on idle pull requests | `Runner.stale` (`internal/guard/pulls.go`) | Makes no task; it shows the PR's brief | — |
 | Following a PR | `Watcher.fixCI` (`internal/watch/follow.go`) | The PR's failing checks, back to the task's agent | As above |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`) | Anyone's pull request | Anyone, on a public repository; already without secrets |
-| GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`) | The issue's title and body | Anyone, on a public repository |
+| GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`), when the user picks one; `GitHub.take`, `GitHub.withComments`, `GitHub.IssueText` (`internal/intake/github.go`), when one has the label | The issue's title and body, and with the label its comments too when a planner makes the task; read again when the task starts only on a private repository | Anyone, on a public repository, until kamar takes it; the label, only who may triage there |
 | Linear issues | `Linear.TakeOn`, `Linear.withComments`, `Linear.IssueText` (`internal/intake/intake.go`) | The issue and its comments | Anyone in the workspace |
 | Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or Strange from a conversation (`internal/mcp/schedules.go`) |
 | Strange | `chat.Host.Start` (`internal/chat/host.go`) | Issues, briefs and reports through kamar's MCP tools | As above |
