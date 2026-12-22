@@ -41,6 +41,8 @@ export const en = {
   "accounts.profile": "Or an AWS profile of the computer",
   "accounts.vertexKey": "Service account key, in JSON",
   "accounts.vertexKeyNone": "Empty for the computer's own sign-in with gcloud",
+  "accounts.vertexKeyFile":
+    "Claude Code reads this key from a file: where the account is in use, kamar writes it unsealed in its folder, for only you to read, and deletes it once nothing there uses it. Adding the account again with the key empty deletes the key.",
   "accounts.models": "Give the agents models this provider has, by an alias such as opus or its own name, in Settings › Agents.",
   "accounts.add": "Add",
   "accounts.added": "{folder} is ready to choose",
@@ -353,6 +355,8 @@ export const es: Record<keyof typeof en, string> = {
   "accounts.profile": "O un perfil de AWS del ordenador",
   "accounts.vertexKey": "Clave de la cuenta de servicio, en JSON",
   "accounts.vertexKeyNone": "Vacía para usar la sesión de gcloud del ordenador",
+  "accounts.vertexKeyFile":
+    "Claude Code lee esta clave de un fichero: donde se use la cuenta, kamar la escribe sin cifrar en su carpeta, donde solo tú puedes leerla, y la borra cuando nada la usa ahí. Si añades la cuenta otra vez con la clave vacía, la clave se borra.",
   "accounts.models": "Da a los agentes modelos que tenga este proveedor, con un alias como opus o con su nombre, en Ajustes › Agentes.",
   "accounts.add": "Añadir",
   "accounts.added": "{folder} ya se puede elegir",

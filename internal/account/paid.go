@@ -176,6 +176,9 @@ func dropKeys() {
 	}
 }
 
+// LeaveKeys has UsePaid not look, in this process, for the keys a kamar before left: another kamar here may run with them.
+func LeaveKeys() { sweepKeys.Do(func() {}) }
+
 // UsePaid has the Claude Code kamar starts here in the folder of each of ps sign in as that account, from the next run
 // on, in place of those given before. An account that cannot is left out, and the error says why.
 func UsePaid(ps []Paid) error {

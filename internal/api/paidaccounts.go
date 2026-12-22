@@ -66,14 +66,27 @@ func sameDir(a, b string) bool {
 
 // paidFor are the accounts paid by use the computer called machine runs its tasks or its conversations with, the only
 // ones whose secrets it gets.
-func (s *Server) paidFor(machine string) []account.Paid {
+func (s *Server) paidFor(machine string) []account.Paid { return s.paidIn(s.foldersOf(machine)) }
+
+// foldersOf are the folders Settings have the tasks and the conversations of machine, kamar's server when empty, run with.
+func (s *Server) foldersOf(machine string) []string {
 	var folders []string
 	if next := s.tasksFolderFor(machine); next != nil {
 		folders = append(folders, *next)
 	}
-	if a, err := s.Store.ChatAccountOf(machine); err == nil && a.Folder != nil {
+	if machine == "" {
+		if s.Config != nil {
+			folders = append(folders, s.Config.Get().Chat.ClaudeConfig)
+		}
+	} else if a, err := s.Store.ChatAccountOf(machine); err == nil && a.Folder != nil {
 		folders = append(folders, *a.Folder)
 	}
+	return folders
+}
+
+// paidIn are the accounts paid by use in folders that can run.
+func (s *Server) paidIn(folders []string) []account.Paid {
+	folders = slices.DeleteFunc(folders, func(f string) bool { return f == "" })
 	out := []account.Paid{}
 	if len(folders) == 0 {
 		return out
@@ -96,13 +109,15 @@ func paidSum(ps []account.Paid) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SettlePaid has the Claude Code of kamar's server know the accounts paid by use, as Settings and the vault have them.
+// SettlePaid has the Claude Code of kamar's server know the accounts paid by use its tasks and its conversations run
+// with, as Settings and the vault have them, and the one its tasks have not left yet; no other, whose key would lie in
+// a file here for nothing.
 func (s *Server) SettlePaid() error {
-	return account.UsePaid(slices.DeleteFunc(s.paidAccounts(), func(p account.Paid) bool { return p.Missing() != "" }))
+	return account.UsePaid(s.paidIn(append(s.foldersOf(""), account.Tasks())))
 }
 
-// RunPaid has the tasks of this process, as those of kamar run, go with the account claude_config names in kamar.yaml when
-// it is paid by use; with any other they go as Claude Code is signed in here.
+// RunPaid has the agents of a process other than kamar serve, as those of kamar run, go with the account claude_config
+// names in kamar.yaml when it is paid by use; with any other they go as Claude Code is signed in here.
 func (s *Server) RunPaid() error {
 	p := s.paidNamed(s.Config.Get().ClaudeConfig)
 	if p == nil {
@@ -111,7 +126,7 @@ func (s *Server) RunPaid() error {
 	if lacks := p.Missing(); lacks != "" {
 		return fmt.Errorf("the Claude account in %s: it has not %s", p.Folder, lacks)
 	}
-	// With the others too, as kamar serve may run with them here and the key of one kamar does not know goes.
+	account.LeaveKeys()
 	if err := s.SettlePaid(); err != nil {
 		return err
 	}
@@ -162,21 +177,6 @@ func (s *Server) PlanUnread(machine string) string {
 	return ""
 }
 
-// tellPlanUnread raises the alert that claude -p no longer reads the subscription of machine's tasks, or clears it.
-func (s *Server) tellPlanUnread(machine string) error {
-	key := store.AlertPlanUnread + ":" + machine
-	why := s.PlanUnread(machine)
-	if why == "" {
-		_, err := s.Store.ClearAlert(key)
-		return err
-	}
-	if was, err := s.Store.AlertOf(key); err != nil || was != nil {
-		return err
-	}
-	now := s.now()
-	return s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertPlanUnread, Name: machine, Machine: machine, Fix: "account", Why: why,
-		Times: 1, Since: now, At: now})
-}
 // doubtFor is how long kamar waits at most for a computer to read its accounts again.
 const doubtFor = time.Minute
 
@@ -204,6 +204,21 @@ func (s *Server) undoubt(machine string) {
 	delete(s.doubts, machine)
 }
 
+// tellPlanUnread raises the alert that claude -p no longer reads the subscription of machine's tasks, or clears it.
+func (s *Server) tellPlanUnread(machine string) error {
+	key := store.AlertPlanUnread + ":" + machine
+	why := s.PlanUnread(machine)
+	if why == "" {
+		_, err := s.Store.ClearAlert(key)
+		return err
+	}
+	if was, err := s.Store.AlertOf(key); err != nil || was != nil {
+		return err
+	}
+	now := s.now()
+	return s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertPlanUnread, Name: machine, Machine: machine, Fix: "account", Why: why,
+		Times: 1, Since: now, At: now})
+}
 
 // setPaidAccount keeps an account paid by use, an API key, Bedrock or Vertex, with its secrets in the vault, or forgets
 // it. Nothing runs with it until the user chooses it for a computer, or it has no subscription and goes with

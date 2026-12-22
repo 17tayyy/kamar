@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
@@ -237,17 +238,29 @@ func TestARunOutsideKamarServeGoesWithTheAccountPaidByUseOfKamarYAML(t *testing.
 		t.Error("the run has no API key")
 	}
 
-	// The key of another account, which kamar serve may run with here, stays.
+	// The key of the account the conversations of kamar serve run with here stays.
 	if code, body := k.do("POST", "/api/machines/accounts/paid",
 		`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"p","secrets":{"GOOGLE_CREDENTIALS_JSON":"{\"type\":\"service_account\"}"}}`); code != http.StatusOK {
 		t.Fatalf("adding Vertex: %d %s", code, body)
 	}
 	key := filepath.Join(home, ".claude-vertex", "kamar-vertex-key.json")
+	if _, err := os.Stat(key); err == nil {
+		t.Error("kamar's server wrote the key of an account it does not run with")
+	}
+	if code, body := k.do("POST", "/api/machines/accounts", `{"chats":"~/.claude-vertex"}`); code != http.StatusOK {
+		t.Fatalf("choosing Vertex for the conversations: %d %s", code, body)
+	}
 	if err := k.s.RunPaid(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(key); err != nil {
 		t.Errorf("the run took the key of another account: %v", err)
+	}
+	if code, body := k.do("POST", "/api/machines/accounts", `{"chats":""}`); code != http.StatusOK {
+		t.Fatalf("leaving Vertex: %d %s", code, body)
+	}
+	if _, err := os.Stat(key); err == nil {
+		t.Error("the key stayed in a file once the server left the account")
 	}
 	if code, body := k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-vertex","delete":true}`); code != http.StatusOK {
 		t.Fatalf("removing Vertex: %d %s", code, body)
@@ -341,5 +354,77 @@ func TestTheServersAgentsGoWithAnAccountPaidByUse(t *testing.T) {
 	}
 	if !slices.Contains(proc.ClaudeEnv(), "ANTHROPIC_API_KEY=sk-test-1") {
 		t.Error("an agent that starts has no key")
+	}
+}
+
+// TestTheKeyOfVertexStaysSealedOnTheServerWhenOnlyAComputerUsesIt has the key reach the computer whose tasks run with
+// it, and no file of kamar's server.
+func TestTheKeyOfVertexStaysSealedOnTheServerWhenOnlyAComputerUsesIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	home, _ := os.UserHomeDir()
+	desk := k.worker("workstation", 1)
+	desk.pollPaid("")
+	if code, body := k.do("POST", "/api/machines/accounts/paid",
+		`{"folder":"~/.claude-vertex","kind":"vertex","region":"global","project":"p","secrets":{"GOOGLE_CREDENTIALS_JSON":"{\"type\":\"service_account\"}"}}`); code != http.StatusOK {
+		t.Fatalf("adding Vertex: %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude-vertex"}`); code != http.StatusOK {
+		t.Fatalf("choosing Vertex: %d %s", code, body)
+	}
+	if err := k.s.SettlePaid(); err != nil {
+		t.Fatal(err)
+	}
+	if _, paid, _ := desk.pollPaid(""); len(paid) != 1 || paid[0].Secrets[account.VertexKey] == "" {
+		t.Errorf("the computer got %d accounts", len(paid))
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, ".claude-*", "*")); len(left) != 0 {
+		t.Errorf("kamar's server has %q", left)
+	}
+}
+
+// TestAComputerThatSaysNobodyIsSignedInGetsNoTaskUntilItReadsItsAccount covers the claim that waits for work while the
+// computer finds out, which would take what is queued meanwhile.
+func TestAComputerThatSaysNobodyIsSignedInGetsNoTaskUntilItReadsItsAccount(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 2)
+	sub := signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour))
+	desk.tell("~/.claude", sub)
+	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+	if body := desk.claim("workstation", 2, nil); !strings.Contains(body, a.ID) {
+		t.Fatalf("the task did not start: %s", body)
+	}
+	end, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "report": map[string]any{}, "failure": agent.ErrSignedOut.Error()})
+	if code, body := desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(end)); code != http.StatusOK {
+		t.Fatalf("finishing: %d %s", code, body)
+	}
+	b, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "b", Machine: "workstation"})
+	if body := desk.claim("workstation", 2, nil); strings.Contains(body, b.ID) {
+		t.Errorf("a task started before the computer read its account: %s", body)
+	}
+	desk.tell("~/.claude", sub)
+	if body := desk.claim("workstation", 2, nil); !strings.Contains(body, b.ID) {
+		t.Errorf("the task still waits: %s", body)
+	}
+}
+
+func TestTheAlertOfAComputerGoesWithIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	desk := k.worker("workstation", 1)
+	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread.Unread = true
+	desk.tell("~/.claude", unread)
+	if alerts, _ := k.s.Store.Alerts(); len(alerts) != 1 {
+		t.Fatalf("alerts = %+v", alerts)
+	}
+	ms, _ := k.s.Store.Machines()
+	if err := k.s.Store.RemoveDevice(ms[0].Device); err != nil {
+		t.Fatal(err)
+	}
+	if alerts, err := k.s.Store.Alerts(); err != nil || len(alerts) != 0 {
+		t.Errorf("the alert of a computer kamar no longer knows stays: %+v, %v", alerts, err)
 	}
 }

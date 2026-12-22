@@ -312,6 +312,7 @@ function AddPaid({ id, taken, onClose }: { id: string; taken: string[]; onClose:
             spellCheck={false}
             value={secret}
           />
+          <p className="text-muted-foreground text-xs leading-normal">{t("accounts.vertexKeyFile")}</p>
         </Labeled>
       )}
       {kind !== "api_key" && <p className="text-muted-foreground text-xs leading-normal">{t("accounts.models")}</p>}

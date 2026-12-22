@@ -316,6 +316,7 @@ test("an API key, Bedrock or Vertex is added as one more account, counted in dol
   // With no key it signs in with gcloud, and a key the folder had goes.
   await click("Add an API key, Bedrock or Vertex");
   await click("Google Vertex AI");
+  expect(box.textContent).toContain("kamar writes it unsealed in its folder");
   await write(box.querySelector<HTMLInputElement>("#paid-desk-region")!, "global");
   await write(box.querySelector<HTMLInputElement>("#paid-desk-project")!, "my-project");
   await click("Add");
