@@ -62,10 +62,9 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
 			return err
 		}
-		if machine == "" && s.Accounts != nil {
+		if machine == "" {
 			// A task that goes back to the queue, or the next one there, is not to start with an account just left out.
-			_ = s.SettlePaid()
-			s.Accounts.SettleTasks(s.tasksFolderFor(""))
+			s.moveTasks()
 		}
 		err := errors.Join(s.planReadings(machine, r), s.tellPlanUnread(machine))
 		s.RequeueUnread(machine)

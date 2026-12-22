@@ -204,7 +204,7 @@ func newServeCmd() *cobra.Command {
 				say(err.Error())
 			}
 			accounts.SettleTasks(apps.TasksFolder())
-			w.Usage, w.Blocked, w.Unsure = apps.TasksUsage, func() string { return apps.PlanUnread("") }, accounts.Unsure
+			w.Usage, w.Blocked, w.Unsure = apps.TasksUsage, apps.TasksHeld, accounts.Unsure
 			agent.OnSignedOut = accounts.Doubt
 			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {
 				ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)

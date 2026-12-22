@@ -618,3 +618,41 @@ func TestTheServersTasksLeaveTheSubscriptionClaudeDoesNotReadBeforeAnyStartsAgai
 		t.Errorf("the task that found it out is %s, %q", got.State, got.Error)
 	}
 }
+
+// TestATaskOfTheServerRunsWithTheKeyChosenAsItsSubscriptionWasNotRead has another process, such as kamar mcp, choose an
+// API key for the server's tasks, which wait as claude -p does not read their subscription: the queue goes on only with
+// the tasks moved to the key, and one that was still running with the subscription goes on with the key too.
+func TestATaskOfTheServerRunsWithTheKeyChosenAsItsSubscriptionWasNotRead(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	own := filepath.Join(os.Getenv("HOME"), ".claude-own")
+	if err := os.Mkdir(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", own)
+	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
+	unread := signedIn("~/.claude-own", "server@example.com", nil)
+	unread.Unread = true
+	k.serverTells("~/.claude-own", unread)
+	if why := k.s.TasksHeld(); why != account.PlanUnread {
+		t.Errorf("with a subscription claude -p does not read: held, as %q", why)
+	}
+	running, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a"})
+	k.s.Store.Start(running.ID)
+
+	key := "~/.claude-api"
+	if _, err := (&Server{Store: k.s.Store, Config: k.s.Config, Vault: k.s.Vault}).ChooseAccounts("", &key, nil); err != nil {
+		t.Fatal(err)
+	}
+	if why, with := k.s.TasksHeld(), account.TasksFolder(); why != "" || with != key {
+		t.Errorf("with the API key: held, as %q, and a task that starts runs with %s", why, with)
+	}
+	if err := k.s.Store.Finish(running.ID, store.NeedsHuman, json.RawMessage(`{"NeedsHuman":true}`), agent.ErrSignedOut.Error()); err != nil {
+		t.Fatal(err)
+	}
+	k.serverTells(key, unread, account.Known{Folder: key, Identity: account.Identity{SignedIn: true}, Kind: account.APIKey})
+	if got := mustTask(t, k, running.ID); got.State != store.Queued {
+		t.Errorf("the task that was running with the subscription is %s, %q", got.State, got.Error)
+	}
+}

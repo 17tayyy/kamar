@@ -298,6 +298,25 @@ func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 	return s.Store.Usage()
 }
 
+// moveTasks has the tasks of kamar's server run from their next step with the account its Settings name, as they are now:
+// another process may have changed them.
+func (s *Server) moveTasks() {
+	if s.Accounts == nil {
+		return
+	}
+	// With the keys of those paid by use first, as another process may have added one: kamar serve says what is wrong
+	// with them.
+	_ = s.SettlePaid()
+	s.Accounts.SettleTasks(s.tasksFolderFor(""))
+}
+
+// TasksHeld says why no task of kamar's server can start now, as PlanUnread has it, or "": one that starts then runs with
+// the account this looked at, not with the one the tasks had before.
+func (s *Server) TasksHeld() string {
+	s.moveTasks()
+	return s.PlanUnread("")
+}
+
 // OwnHeld says why the plan keeps the agents kamar's server runs of its own, such as the reviewer of the notes, the
 // librarian and those that write briefs and release notes, from starting now, or "": none does either while claude -p
 // does not read the subscription, and no plan holds an account paid by use. They run with the account of the
@@ -305,13 +324,7 @@ func (s *Server) TasksUsage() (agent.Usage, time.Time, error) {
 // its Settings name for the next step, so it moves the tasks there first: an agent that starts now runs with the account
 // whose plan this looked at, not with the one before, which may be the full one.
 func (s *Server) OwnHeld() string {
-	if s.Accounts != nil {
-		// With the keys of those paid by use first, as another process may have added one: kamar serve says what is wrong
-		// with them.
-		_ = s.SettlePaid()
-		s.Accounts.SettleTasks(s.tasksFolderFor(""))
-	}
-	if why := s.PlanUnread(""); why != "" {
+	if why := s.TasksHeld(); why != "" {
 		return why
 	}
 	u, _, err := s.TasksUsage()
