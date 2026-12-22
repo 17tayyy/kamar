@@ -205,6 +205,49 @@ func TestTheQueueFromTheCommandLine(t *testing.T) {
 	}
 }
 
+func TestATaskAddedWithGatesKeepsThemAndOneWithoutTakesItsRepositorys(t *testing.T) {
+	src := source(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	settings := func(gate string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(cfg, "kamar"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg, "kamar", "kamar.yaml"), []byte("repos:\n  - source: "+src+"\n    gates: [\""+gate+"\"]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\n" + `[ "$1" = auth ] && { echo '{"loggedIn": false}'; exit 1; }` + "\n" + `case " $* " in *" stream-json "*" stream-json "*) read -r _ ;; *) cat > /dev/null ;; esac` + "\n" + `case " $* " in *" --json-schema "*) echo '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"r","structured_output":{"summary":"Looks right.","findings":[]}}'; exit 0;; esac` + "\necho hi > done.txt\n" +
+		`echo '{"type":"result","subtype":"success","is_error":false,"result":"Added it.","session_id":"s","num_turns":2}'` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings("old= false")
+	add := func(args ...string) string {
+		t.Helper()
+		out, err := execute(t, append([]string{"add", "--repo", src, "--task", "Add done.txt"}, args...)...)
+		if err != nil {
+			t.Fatalf("add = %q, %v", out, err)
+		}
+		return strings.TrimSpace(strings.TrimPrefix(out, "queued "))
+	}
+	own, plain := add("--gate", "mine=grep -q hi done.txt"), add()
+	settings("new= true")
+	if out, err := executeUntil(t, plain+" done in 1 round", "serve", "--claude", bin, "--author", "Ada <ada@example.com>", "--agents", "1", "--listen", "127.0.0.1:0"); err != nil {
+		t.Fatalf("serve = %v\n%s", err, out)
+	}
+	for id, want := range map[string]string{own: "  ok   mine", plain: "  ok   new"} {
+		out, err := execute(t, "task", id)
+		if err != nil || !strings.Contains(out, want) || strings.Count(out, "  ok   ") != 1 {
+			t.Errorf("task lacks %q, alone: %v\n%s", want, err, out)
+		}
+		t.Logf("%s", out)
+	}
+}
+
 func TestLinearSaysWhatIsMissing(t *testing.T) {
 	t.Setenv("KAMAR_DATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

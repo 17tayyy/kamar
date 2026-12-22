@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -505,6 +506,16 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		}
 	}
 	exec.SetupFor = func(string) string { return ct.Setup }
+	// When the server cannot say, a round passes the gates it last said.
+	last := t.Gates
+	exec.GatesFor = func(string) ([]gates.Gate, bool) {
+		gctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if gs, err := w.Client.TaskGates(gctx, t.ID); err == nil {
+			last = gs
+		}
+		return last, true
+	}
 	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
 	exec.VerifyFor = func(string) string { return ct.Verify }
 	exec.MCPFor = func(string) []config.MCPServer { return ct.MCP }

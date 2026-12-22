@@ -115,7 +115,7 @@ func newMovedWorldOn(t *testing.T, gate, machine string) *movedWorld {
 		}
 	}))
 	t.Cleanup(api.Close)
-	m.repo = config.Repo{Source: m.src}
+	m.repo = config.Repo{Source: m.src, Gates: []string{"vet=" + gate}}
 	m.watcher = &Watcher{
 		Store:   m.store,
 		Factory: factory.Factory{Data: t.TempDir()},
@@ -650,5 +650,42 @@ func TestACheckWithAGateOutOfMemoryAndAnotherRedLeavesItsChecksStale(t *testing.
 	}
 	if said := strings.Join(*m.said, "\n"); strings.Contains(said, "did not fit") {
 		t.Errorf("kamar says the check did not fit:\n%s", said)
+	}
+}
+
+func TestTheCheckOnAMovedBasePassesTheGatesTheRepositoryHasNow(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		own  bool
+		want []string
+	}{
+		{"the repository's", false, []string{"ui", "plugin"}},
+		{"its own", true, []string{"vet"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMovedWorld(t)
+			if c.own {
+				if _, err := m.store.DB().Exec(`UPDATE tasks SET own_gates = 1 WHERE id = ?`, m.taskID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The repository's gates change once the task was made and opened its pull request.
+			m.repo.Gates = []string{"ui= true", "plugin= true"}
+			m.watcher.Config = config.Fixed(config.Config{Repos: []config.Repo{m.repo}})
+			var ran []string
+			m.watcher.checkMerge = func(ctx context.Context, mc factory.MergeCheck) (factory.MergeChecked, error) {
+				res, err := m.watcher.Factory.CheckMerged(ctx, mc)
+				for _, g := range res.Gates {
+					ran = append(ran, g.Gate.Name)
+				}
+				return res, err
+			}
+			m.merge(t, 9, "Say more", map[string]string{"handler.go": strings.Replace(handlerGo, "answers a webhook", "answers one webhook", 1)})
+			m.follow(t)
+			t.Logf("the check ran %v", ran)
+			if !slices.Equal(ran, c.want) {
+				t.Errorf("the check ran %v, not %v", ran, c.want)
+			}
+		})
 	}
 }

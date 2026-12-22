@@ -290,19 +290,20 @@ func overlap(a, b []github.File) bool {
 	return false
 }
 
-// checkMerged runs the gates of a task's pull request on its head merged into its base as it is now, after the pull
-// requests touched merged into it. When they fail, its checks are stale and, with fixes and the task done, its agent goes
-// on to bring it up to date, once for each head and base, within the BaseFixes tries fixBase counts too, after which the
-// task waits for the user. A check whose setup or gates the kernel killed for memory did not fit, and leaves the pull
-// request unchecked, with no stale checks nor round. The check runs where the task ran, as checkElsewhere has it for
-// a task of another computer. A task that ended otherwise, as one that waits for the user, is checked with no round. It
-// says whether the check ended, and up to which merge into the base, upTo unless the check ran on another computer
-// for an older one: not while the task is queued or runs, nor when the task ran or the pull request moved on while the
-// gates ran, since what they found is of a head that may no longer be its.
+// checkMerged runs the gates a task's pull request has to pass now, as Task.GatesNow has them, on its head merged into
+// its base as it is now, after the pull requests touched merged into it. When they fail, its checks are stale and, with
+// fixes and the task done, its agent goes on to bring it up to date, once for each head and base, within the BaseFixes
+// tries fixBase counts too, after which the task waits for the user. A check whose setup or gates the kernel killed for
+// memory did not fit, and leaves the pull request unchecked, with no stale checks nor round. The check runs where the
+// task ran, as checkElsewhere has it for a task of another computer. A task that ended otherwise, as one that waits for
+// the user, is checked with no round. It says whether the check ended, and up to which merge into the base, upTo unless
+// the check ran on another computer for an older one: not while the task is queued or runs, nor when the task ran or
+// the pull request moved on while the gates ran, since what they found is of a head that may no longer be its.
 func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull,
 	upTo time.Time, fixes bool) (time.Time, bool, error) {
 	t, err := w.Store.Get(p.TaskID)
-	if err != nil || len(t.Gates) == 0 {
+	gs := t.GatesNow(w.Config.Get().GatesOf)
+	if err != nil || len(gs) == 0 {
 		// A check left to a computer for a task kamar no longer has, or with no gates, says nothing.
 		return upTo, true, w.Store.DropMergeCheckOf(p.TaskID)
 	}
@@ -319,7 +320,7 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		secrets = w.Secrets(r.Source)
 	}
 	ask := factory.MergeCheck{Source: r.Source, FetchURL: w.fetchURL(gr), Token: client.Token,
-		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets}
+		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: gs, Setup: r.Setup, Secrets: secrets}
 	var res factory.MergeChecked
 	if t.Machine != "" {
 		var ended bool

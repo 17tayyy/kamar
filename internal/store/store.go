@@ -43,12 +43,15 @@ const (
 // proposal of Strange's it was approved from, if any, Report the factory's report once it ran, as JSON, and StopAsked
 // when someone asked to stop it while it ran.
 type Task struct {
-	ID        string
-	Issue     string
-	Source    string
-	Base      string
-	Text      string
+	ID     string
+	Issue  string
+	Source string
+	Base   string
+	Text   string
+	// Gates are the checks its changes pass: the ones it was given by hand, when OwnGates says so, or else its
+	// repository's as it was made, which stand only for a repository kamar.yaml no longer has: see GatesNow.
 	Gates     []gates.Gate
+	OwnGates  bool `json:",omitempty"`
 	WantsPR   bool
 	State     State
 	Report    json.RawMessage
@@ -108,6 +111,18 @@ type Task struct {
 	Investigates *TrackedError `json:",omitempty"`
 	// Chat is the conversation of the user's with kamar whose agent made it, if one did.
 	Chat string `json:",omitempty"`
+}
+
+// GatesNow are the gates the task passes now: its own, when it was given them by hand, or else those repo says its
+// repository has now, or the ones it was made with when repo knows no such repository.
+func (t Task) GatesNow(repo func(source string) ([]gates.Gate, bool)) []gates.Gate {
+	if t.OwnGates || t.ReportOnly || repo == nil {
+		return t.Gates
+	}
+	if gs, ok := repo(t.Source); ok {
+		return gs
+	}
+	return t.Gates
 }
 
 // Moved says whether the task goes on on another computer than the one that has its worktree.
@@ -214,10 +229,10 @@ func (s *Store) Add(t Task) (Task, error) {
 	}
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, placed, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
+		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, placed, own_gates, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat, t.Placed).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat, t.Placed, t.OwnGates).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
@@ -944,7 +959,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, own_gates`
 
 type scanner interface{ Scan(...any) error }
 
@@ -954,7 +969,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.OwnGates); err != nil {
 		return t, err
 	}
 	if investigates != "" {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1327,5 +1328,63 @@ func TestATaskOfReportEndsDoneWithItsReportAndPublishesNothing(t *testing.T) {
 	}
 	if !r.ReportOnly || r.Written == "" || !slices.Equal(r.Unpublished, []string{"done.txt"}) || len(r.Commits) != 0 || len(r.Rounds[0].Gates) != 0 {
 		t.Errorf("report = %+v", r)
+	}
+}
+
+func TestEachRoundPassesTheGatesItsRepositoryHasAsItStarts(t *testing.T) {
+	marks := t.TempDir()
+	// The agent changes something each round, for each to leave commits.
+	s, f := setup(t, "echo more >> done.txt")
+	src := source(t)
+	cfg := config.Config{Repos: []config.Repo{{Source: src, Gates: []string{"web= false"}}}}
+	e := Exec{Store: s, Factory: f, GatesFor: func(source string) ([]gates.Gate, bool) { return cfg.GatesOf(source) }}
+	e.Factory.Limits.Rounds = 2
+	made, _ := cfg.GatesOf(src)
+	task, _ := s.Add(store.Task{Source: src, Text: "Add done.txt", Gates: made})
+	own, _ := s.Add(store.Task{Source: src, Text: "Add done.txt", Gates: gates.Parse([]string{"mine= grep -q more done.txt"}), OwnGates: true})
+	unknown, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", Gates: gates.Parse([]string{"kept= true"})})
+
+	// Once the task is made, its repository gets other gates; the first round's gate changes them again, as someone
+	// does in Settings while the task works, and fails: the second round passes the newest.
+	changed := filepath.Join(marks, "changed")
+	cfg.Repos[0].Gates = []string{"ui= touch '" + changed + "'; false"}
+	e.GatesFor = func(source string) ([]gates.Gate, bool) {
+		if _, err := os.Stat(changed); err == nil {
+			cfg.Repos[0].Gates = []string{"ui= true", "plugin= true"}
+		}
+		return cfg.GatesOf(source)
+	}
+	for _, c := range []struct {
+		task store.Task
+		want [][]string
+	}{
+		{task, [][]string{{"ui"}, {"ui", "plugin"}}},
+		{own, [][]string{{"mine"}}},
+		{unknown, [][]string{{"kept"}}},
+	} {
+		if err := s.Start(c.task.ID); err != nil {
+			t.Fatal(err)
+		}
+		kept, _ := s.Get(c.task.ID)
+		if _, err := e.Run(context.Background(), kept, nil); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := s.Get(c.task.ID)
+		var r factory.Report
+		if err := json.Unmarshal(got.Report, &r); err != nil || got.State != store.Done {
+			t.Fatalf("the task ended %s, %v", got.State, err)
+		}
+		var ran [][]string
+		for _, rd := range r.Rounds {
+			var names []string
+			for _, g := range rd.Gates {
+				names = append(names, g.Gate.Name)
+			}
+			ran = append(ran, names)
+		}
+		t.Logf("made with %v, own %v: its rounds ran %v", c.task.Gates, c.task.OwnGates, ran)
+		if !reflect.DeepEqual(ran, c.want) {
+			t.Errorf("the rounds ran %v, not %v", ran, c.want)
+		}
 	}
 }

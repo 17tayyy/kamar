@@ -1469,7 +1469,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return s.short(ctx, t), nil
 	}
 	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, ReportOnly: t.ReportOnly}
-	for _, g := range t.Gates {
+	for _, g := range t.GatesNow(s.Config.Get().GatesOf) {
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
 	r, ok := report(t)

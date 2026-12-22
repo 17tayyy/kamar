@@ -1277,6 +1277,16 @@ const DefaultAutoMergeLines = 400
 var DefaultDeps = []string{"uv.lock", "poetry.lock", "Pipfile.lock", "requirements*.txt", "package-lock.json", "pnpm-lock.yaml",
 	"yarn.lock", "bun.lockb", "go.sum", "Cargo.lock", "Gemfile.lock", "composer.lock"}
 
+// GatesOf are the gates of the repository at source, and whether kamar.yaml has it.
+func (c Config) GatesOf(source string) ([]gates.Gate, bool) {
+	for _, r := range c.Repos {
+		if r.Source == source {
+			return gates.Parse(r.Gates), true
+		}
+	}
+	return nil, false
+}
+
 // KeepsReady says whether computers keep a worktree of the repository ready for its next task: it has a setup, and
 // ready is not off.
 func (r Repo) KeepsReady() bool { return r.Setup != "" && (r.Ready == nil || *r.Ready) }

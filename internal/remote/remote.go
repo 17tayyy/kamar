@@ -27,6 +27,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -386,6 +387,15 @@ func (c Client) GitHubToken(ctx context.Context, task string) (string, error) {
 	}
 	_, err := c.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(task)+"/github", "", nil, &out)
 	return out.Token, err
+}
+
+// TaskGates are the gates a task this computer runs passes now.
+func (c Client) TaskGates(ctx context.Context, task string) ([]gates.Gate, error) {
+	var out struct {
+		Gates []gates.Gate `json:"gates"`
+	}
+	_, err := c.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(task)+"/gates", "", nil, &out)
+	return out.Gates, err
 }
 
 // TaskPages are the pages the agent of a task published on the server, the most recently published first.

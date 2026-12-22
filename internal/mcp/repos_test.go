@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os/exec"
 	"path/filepath"
@@ -11,8 +12,10 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // reposWorld is a kamar whose config lives in a file, with acme/api, whose automerge and setup are set, as its one
@@ -221,5 +224,29 @@ func TestAddRepoKeepsTheProjectSettingsWouldGiveIt(t *testing.T) {
 	}
 	if added.Proposing || !strings.Contains(added.Note, "kamar serve proposes them") {
 		t.Errorf("without an agent to propose, add_repo says %+v", added)
+	}
+}
+
+func TestGetTaskShowsTheGatesItsNextRoundPassesAndThoseEachRoundRan(t *testing.T) {
+	s := reposWorld(t)
+	src := s.Config.Get().Repos[0].Source
+	report := json.RawMessage(`{"Rounds":[{"Number":1,"Gates":[{"Gate":{"Name":"old","Command":"true"},"OK":true}]}]}`)
+	for _, c := range []struct {
+		own  bool
+		want []string
+	}{{false, []string{"test:  go test ./...", "web:  cd web && pnpm check"}}, {true, []string{"old: true"}}} {
+		task, err := s.Store.Add(store.Task{Source: src, Text: "Add it", Gates: gates.Parse([]string{"old=true"}), OwnGates: c.own})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Store.Start(task.ID)
+		if err := s.Store.Finish(task.ID, store.Done, report, ""); err != nil {
+			t.Fatal(err)
+		}
+		var got taskView
+		callOK(t, s, "get_task", `{"id":"`+task.ID+`"}`, &got)
+		if !slices.Equal(got.Gates, c.want) || len(got.Rounds) != 1 || len(got.Rounds[0].Gates) != 1 || got.Rounds[0].Gates[0].Name != "old" {
+			t.Errorf("own %v: gates %q, rounds %+v", c.own, got.Gates, got.Rounds)
+		}
 	}
 }

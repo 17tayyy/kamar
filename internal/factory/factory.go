@@ -37,13 +37,15 @@ import (
 // it. Issue is the issue it comes from, if any: a Linear one goes in its branch's name. OnEvent, when set, gets the
 // events of its agents instead of the runner's OnEvent.
 type Task struct {
-	ID      string
-	Issue   string
-	Source  string
-	Base    string
-	Text    string
-	Gates   []gates.Gate
-	OnEvent func(agent.Event)
+	ID     string
+	Issue  string
+	Source string
+	Base   string
+	Text   string
+	Gates  []gates.Gate
+	// GatesNow, when set, is the gates the task passes now, read as each round starts, in place of Gates.
+	GatesNow func() []gates.Gate
+	OnEvent  func(agent.Event)
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, for a repository whose issues link otherwise.
 	NoFixes bool
 	// MarkedPublic says kamar.yaml marks the task's repository public: its branch, commits and pull request are for
@@ -869,6 +871,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	for n := 1; n <= limit; n++ {
 		if cutShort(ctx) {
 			return r, context.Cause(ctx)
+		}
+		if t.GatesNow != nil {
+			t.Gates = t.GatesNow()
 		}
 		round := Round{Number: before + n + extra, Machine: t.Machine, Minors: minors, Started: time.Now().UTC()}
 		var prompt string
