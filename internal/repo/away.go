@@ -81,6 +81,9 @@ func goAway(ctx context.Context, from, url, token string) (*away, error) {
 		if err := os.WriteFile(filepath.Join(a.dir, "packed-refs"), []byte(packed.String()), 0o600); err != nil {
 			return err
 		}
+		if err := a.askForMissing(ctx); err != nil {
+			return err
+		}
 		// Where the history of a shallow clone starts.
 		if data, err := os.ReadFile(shallow); err == nil {
 			starts := strings.Join(shallowCommit.FindAllString(string(data), -1), "\n") + "\n"
@@ -94,6 +97,22 @@ func goAway(ctx context.Context, from, url, token string) (*away, error) {
 	}
 	a.env = append(ownEnv(), "GIT_DIR="+a.dir, "GIT_OBJECT_DIRECTORY="+objects)
 	return a, nil
+}
+
+// askForMissing has a's git ask url for the objects from lacks, as from's own would, when from is a partial clone: url may
+// send a file as what changed from one of them. The git that asks collects no garbage either.
+func (a *away) askForMissing(ctx context.Context) error {
+	if out, err := git(ctx, a.from, "config", "--get-regexp", `^(remote\..*\.promisor|extensions\.partialclone)$`); err != nil || out == "" {
+		return nil
+	}
+	for _, kv := range [][2]string{
+		{"remote.kamar.url", a.url}, {"remote.kamar.promisor", "true"}, {"gc.auto", "0"}, {"maintenance.auto", "false"},
+	} {
+		if _, err := gitWith(ctx, a.dir, ownEnv(), "", "config", "--file", filepath.Join(a.dir, "config"), kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *away) end() { _ = os.RemoveAll(a.dir) }
@@ -194,4 +213,65 @@ func gitWith(ctx context.Context, dir string, env []string, in string, args ...s
 		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// lfsPointer starts what git has of a file of Git LFS, whose content is elsewhere.
+const lfsPointer = "version https://git-lfs.github.com/spec/v1"
+
+// maxLFS is how many files of Git LFS newLFS names.
+const maxLFS = 10
+
+// newLFS are the files of Git LFS in the commits of head, of the worktree w, that neither origin nor the commit last,
+// when there is one, ever had there. Only the pre-push hook of Git LFS sends their content, and kamar's push runs none, so
+// GitHub would refuse the branch.
+func (a *away) newLFS(ctx context.Context, w Worktree, head, last string) ([]string, error) {
+	had := []string{"--remotes=origin"}
+	if last != "" {
+		had = append(had, last)
+	}
+	// A pointer takes less than 1 KiB. What a partial clone lacks came from its origin.
+	out, err := a.git(ctx, slices.Concat([]string{"rev-list", "--objects", "--missing=allow-any", "--filter=blob:limit=1k", head, "--not"}, had)...)
+	if err != nil {
+		return nil, err
+	}
+	var ids strings.Builder
+	paths := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if id, path, _ := strings.Cut(l, " "); path != "" {
+			paths[id] = path
+			ids.WriteString(id + "\n")
+		}
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	said, err := gitWith(ctx, a.dir, a.env, ids.String(), "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for before, rest, ok := strings.Cut(said, "\n"+lfsPointer); ok && len(files) < maxLFS; before, rest, ok = strings.Cut(rest, "\n"+lfsPointer) {
+		id, _, _ := strings.Cut(before[strings.LastIndexByte(before, '\n')+1:], " ")
+		path := paths[id]
+		if path == "" {
+			continue
+		}
+		attr, err := git(ctx, w.Dir, "check-attr", "filter", "--", path)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.HasSuffix(attr, ": filter: lfs") {
+			continue
+		}
+		// One that comes back as it once was is there already. This reads no file, which a partial clone would ask for.
+		was, err := a.git(ctx, slices.Concat([]string{"--literal-pathspecs", "log", "-m", "--no-renames", "--raw", "--no-abbrev", "--format="}, had, []string{"--", path})...)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.Contains(was, id) {
+			files = append(files, path)
+		}
+	}
+	slices.Sort(files)
+	return files, nil
 }

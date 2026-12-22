@@ -618,7 +618,7 @@ func (w Worktree) ForgetPushed(ctx context.Context) error {
 // there. When url's branch is not what the lease expects, as when somebody brought it up to date by hand and the agent
 // worked on top, the branch is pushed leasing on url's when it has all of it; when it does not, Push says which commits
 // of url's it lacks. Git goes to url from an away of the worktree, whose hooks and configuration the token never
-// reaches.
+// reaches. No hook runs, that of Git LFS included, so a branch that brings files of its own is not pushed.
 func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if _, err := os.Stat(w.Dir); err != nil {
 		return fmt.Errorf("git push to %s: the worktree %s is not on this computer: %w", url, w.Dir, err)
@@ -636,6 +636,17 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	last, err := git(ctx, w.Dir, "rev-parse", "--verify", "--quiet", pushedRef(w.Branch))
 	if err != nil || last == "" {
 		last = w.wasThere(ctx, a)
+	}
+	// Where this cannot be told, url says it as it refuses the branch.
+	if files, err := a.newLFS(ctx, w, head, last); err == nil && len(files) > 0 {
+		// Somebody may have pushed them since, with Git LFS.
+		if there := w.wasThere(ctx, a); there != "" {
+			files, err = a.newLFS(ctx, w, head, there)
+		}
+		if err == nil && len(files) > 0 {
+			return fmt.Errorf("git push to %s: %s brings files of Git LFS, whose content kamar does not upload: %s: push the branch from %s with Git LFS, and then try again",
+				url, w.Branch, strings.Join(files, ", "), w.Dir)
+		}
 	}
 	var lease []string
 	if last != "" {
@@ -709,8 +720,8 @@ func (a *away) behind(ctx context.Context, branch, head string) (string, []strin
 	return there, lacks, nil
 }
 
-// wasThere is the commit the branch points to where a reaches, when the local branch once pointed to it too, as its reflog says:
-// the branch as kamar pushed it, and nobody else since. It is empty otherwise, or when that cannot be read.
+// wasThere is the commit the branch points to where a reaches, when the local branch once pointed to it too, as its
+// reflog says: the branch as kamar pushed it, and nobody else since. It is empty otherwise, or when that cannot be read.
 func (w Worktree) wasThere(ctx context.Context, a *away) string {
 	out, err := a.remote(ctx, "ls-remote", "--heads", a.url, "refs/heads/"+w.Branch)
 	if err != nil {

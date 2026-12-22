@@ -2,6 +2,8 @@ package repo
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -255,4 +257,125 @@ func TestABranchOfAShallowFolderIsPushed(t *testing.T) {
 	if got := run(t, w.Dir, "git", "log", "-1", "--format=%H", "refs/remotes/origin/main"); got != tip {
 		t.Errorf("origin/main is at %s, not at %s", got, tip)
 	}
+}
+
+func TestABranchOfAPartialCloneIsPushedAndItsBaseFetched(t *testing.T) {
+	both(t, func(t *testing.T, onGitHub bool) {
+		ctx := context.Background()
+		noLFS(t)
+		_, _, bare, address := trapped(t, onGitHub)
+		run(t, bare, "git", "config", "uploadpack.allowFilter", "true")
+		run(t, bare, "git", "config", "uploadpack.allowAnySHA1InWant", "true")
+		other := filepath.Join(t.TempDir(), "other")
+		run(t, bare, "git", "clone", "--quiet", bare, other)
+		// Each version of the file goes as what changed from the one before.
+		change := func(line int) string {
+			t.Helper()
+			lines := make([]string, 2000)
+			for i := range lines {
+				lines[i] = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d %v", i, i <= line)))
+			}
+			if err := os.WriteFile(filepath.Join(other, "big.txt"), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tip := commitIn(t, other, fmt.Sprintf("change-%d.txt", line))
+			run(t, other, "git", "push", "--quiet", "origin", "main")
+			return tip
+		}
+		change(1)
+		folder := filepath.Join(t.TempDir(), "api")
+		run(t, bare, "git", "clone", "--quiet", "--filter=blob:none", "file://"+bare, folder)
+		w, err := Clone{Dir: folder}.AddWorktree(ctx, filepath.Join(t.TempDir(), "t1"), "kamar/t2", "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := commitIn(t, w.Dir, "task.txt")
+		// The folder has the commit of this version, and not the file.
+		change(2)
+		run(t, folder, "git", "fetch", "--quiet", "origin")
+		tip := change(3)
+		if err := w.FetchBase(ctx, address, pushToken, "main"); err != nil {
+			t.Fatalf("FetchBase = %v", err)
+		}
+		if got := run(t, w.Dir, "git", "rev-parse", "refs/remotes/origin/main"); got != tip {
+			t.Errorf("origin/main is at %s, not at %s", got, tip)
+		}
+		if err := w.Push(ctx, address, pushToken); err != nil {
+			t.Fatalf("Push = %v", err)
+		}
+		if got := run(t, bare, "git", "rev-parse", "kamar/t2"); got != head {
+			t.Errorf("the branch there is at %s, not at %s", got, head)
+		}
+		lfsPointerIn(t, w.Dir, "logo.png", "a logo")
+		if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "files of Git LFS, whose content kamar does not upload: logo.png: ") {
+			t.Errorf("Push of a new file of Git LFS = %v", err)
+		}
+	})
+}
+
+// noLFS keeps Git LFS out of a test, where this computer's configuration sets it up: it would look for the content.
+func noLFS(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+// lfsPointerIn commits in dir, where the images are of Git LFS, what git has of a file whose content is of.
+func lfsPointerIn(t *testing.T, dir, file, of string) {
+	t.Helper()
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%x\nsize %d\n", sha256.Sum256([]byte(of)), len(of))
+	for name, text := range map[string]string{".gitattributes": "*.png filter=lfs diff=lfs merge=lfs -text\n", file: pointer} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitIn(t, dir, "with-"+file+".txt")
+}
+
+func TestABranchWithNewFilesOfGitLFSIsNotPushed(t *testing.T) {
+	ctx := context.Background()
+	noLFS(t)
+	src := source(t)
+	lfsPointerIn(t, src, "logo.png", "the first logo")
+	lfsPointerIn(t, src, "logo.png", "the second logo")
+	bare := filepath.Join(t.TempDir(), "api.git")
+	run(t, src, "git", "clone", "--quiet", "--bare", src, bare)
+	c, err := Sync(ctx, bare, filepath.Join(t.TempDir(), "api"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := c.AddWorktree(ctx, filepath.Join(t.TempDir(), "t1"), "kamar/t1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushed := func(why string) {
+		t.Helper()
+		if err := w.Push(ctx, bare, ""); err != nil {
+			t.Errorf("%s: Push = %v", why, err)
+		}
+		if got, want := run(t, bare, "git", "for-each-ref", "--format=%(objectname)", "refs/heads/kamar"), run(t, w.Dir, "git", "rev-parse", "HEAD"); got != want {
+			t.Errorf("%s: the branch there is at %q, not at %s", why, got, want)
+		}
+	}
+	run(t, w.Dir, "git", "mv", "logo.png", "brand.png")
+	lfsPointerIn(t, w.Dir, "logo.png", "the first logo")
+	pushed("a file renamed and another as it once was")
+	lfsPointerIn(t, w.Dir, "example.txt", "an example")
+	pushed("the text of a pointer in a file that is not of Git LFS")
+
+	was := run(t, bare, "git", "rev-parse", "kamar/t1")
+	lfsPointerIn(t, w.Dir, "new one.png", "a new file")
+	lfsPointerIn(t, w.Dir, "logo.png", "the third logo")
+	commitIn(t, w.Dir, "more.txt")
+	err = w.Push(ctx, bare, "")
+	if err == nil || !strings.Contains(err.Error(), "kamar/t1 brings files of Git LFS, whose content kamar does not upload: logo.png, new one.png: ") {
+		t.Errorf("Push = %v", err)
+	}
+	if got := run(t, bare, "git", "rev-parse", "kamar/t1"); got != was {
+		t.Errorf("the branch there moved from %s to %s", was, got)
+	}
+	// Somebody pushes them with Git LFS, and the branch goes on.
+	run(t, w.Dir, "git", "push", "--quiet", bare, "kamar/t1")
+	pushed("files somebody pushed")
+	commitIn(t, w.Dir, "last.txt")
+	pushed("work after them")
 }
