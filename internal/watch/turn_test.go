@@ -758,6 +758,9 @@ func TestOneItsBaseBreaksWhoseComputerIsOffWaitsAgain(t *testing.T) {
 func TestOneTakenBackStillWaitsWhenTheNextCannotGoOn(t *testing.T) {
 	w, _ := newBrokenWorld(t)
 	desk := w.onDesk(t, 12)
+	if first, err := GoFirst(w.store, "acme/api", 12); err != nil || !first {
+		t.Fatalf("#12 does not go first: %v %v", first, err)
+	}
 	w.catchUp(t, 7)
 	w.close(t, 7, true)
 	w.wantLook(t, "once #7 merged", 12)
@@ -786,4 +789,7 @@ func TestOneTakenBackStillWaitsWhenTheNextCannotGoOn(t *testing.T) {
 	if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 15 {
 		t.Errorf("#12 waits %+v", got)
 	}
+	desk(true)
+	w.catchUp(t, 15)
+	w.wantLook(t, "with the computer of #12, asked to merge first, on again and #15 not merged", 12, 14)
 }

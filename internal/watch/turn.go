@@ -531,9 +531,19 @@ func (w *Watcher) takeBack(name string, l inLine) (*behind, bool, error) {
 	if err := w.Store.SetFlag(key, try.String()); err != nil {
 		return nil, false, err
 	}
+	// Nor does it keep the turn: with its task done, it would seem to have run its round. While the task is queued with
+	// nobody's turn kept, it has it.
+	turn := BaseTurn(name, p.Pull.Base)
+	had, _, err := w.Store.Flag(turn)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := w.Store.SetFlag(turn, ""); err != nil {
+		return nil, false, err
+	}
 	back, err := w.Store.TakeBack(t.ID, t.Reply, try.finished)
 	if err != nil || !back {
-		return nil, false, errors.Join(err, w.Store.SetFlag(key, last), w.keepBehind(name, p.Pull.Number, nil))
+		return nil, false, errors.Join(err, w.Store.SetFlag(turn, had), w.Store.SetFlag(key, last), w.keepBehind(name, p.Pull.Number, nil))
 	}
 	w.say("%s#%d's task %s waits for %s, which is off: its turn to catch up with %s passes on", name, p.Pull.Number, t.ID, t.Machine, p.Pull.Base)
 	return &b, true, nil
