@@ -159,7 +159,8 @@ var tools = []tool{
 		Title: "List tasks",
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why; and how each starts from the backlog: manual or auto, the tasks " +
-			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
+			"it goes after, and whether the factory working alone starts it on its own (starts_alone). A task of the backlog has a " +
+			"position, which only orders it against the others, the lowest first: it is not its place counted from the first.",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
 			"state":    enum("Only tasks in this state; active is those not over yet, all of them, with the done ones whose pull request waits for a merge, and ended the rest.", "active", "ended", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
@@ -539,8 +540,9 @@ type taskLine struct {
 	// PlanUntil, while it runs, says one of its runs hit the plan's usage limit and it waits for the plan until then,
 	// to go on with that same run.
 	PlanUntil *time.Time `json:"plan_until,omitempty"`
-	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position its place in
-	// the backlog, the lowest first; and Demoted why an automatic task went back to manual, when it did.
+	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position orders it in the
+	// backlog, the lowest first, and is not its place counted from the first; and Demoted why an automatic task went back
+	// to manual, when it did.
 	Start    string   `json:"start"`
 	After    []string `json:"after,omitempty"`
 	Position int      `json:"position,omitempty"`

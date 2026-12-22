@@ -78,6 +78,8 @@ type Task struct {
 	// Worker is the paired device that runs it on a computer, and Lease when that device last said it still does.
 	Worker string
 	Lease  time.Time
+	// Handed says that device was handed the task and has said nothing of it yet, as when it never got the answer.
+	Handed bool `json:"-"`
 	// Reply is what the user said for a task that ended short to go on with, until it runs again.
 	Reply string `json:",omitempty"`
 	// Publishing says its pull request waits to be opened by the computer that ran it, which has its worktree.
@@ -250,23 +252,25 @@ func (s *Store) Add(t Task) (Task, error) {
 
 // Claim takes the oldest queued task that runs on kamar's server and marks it running in this process, or reports
 // there is none.
-func (s *Store) Claim() (Task, bool, error) { return s.claim(ServerMachine, "", os.Getpid(), nil) }
+func (s *Store) Claim() (Task, bool, error) {
+	return s.claim(ServerMachine, "", os.Getpid(), nil, false)
+}
 
 // ClaimFor takes the oldest queued task that runs on the computer called machine, or that any may run when it is its
 // turn, and marks it running there, by the paired device worker, or reports there is none. A task of still, which the
 // worker still runs, as when kamar queued it again after its computer stopped answering, waits for that run to end, so
 // that its end is not taken for the new run's.
 func (s *Store) ClaimFor(machine, worker string, still ...string) (Task, bool, error) {
-	return s.claim(machine, worker, 0, still)
+	return s.claim(machine, worker, 0, still, false)
 }
 
 // Renew records that the device worker still runs the tasks of ids, and returns those of them it no longer has to:
 // the ones that ended, someone asked to stop, or another device runs. One kamar queued to start anew as the worker's
-// computer stopped answering runs on.
+// computer stopped answering runs on. The worker has got those it was handed that it runs.
 func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 	now := stamp(time.Now())
 	for _, id := range ids {
-		res, err := s.db.Exec(`UPDATE tasks SET lease = ? WHERE id = ? AND worker = ? AND state = ?`, now, id, worker, Running)
+		res, err := s.db.Exec(`UPDATE tasks SET lease = ?, handed = '' WHERE id = ? AND worker = ? AND state = ?`, now, id, worker, Running)
 		n, err := rows(res, err)
 		if err != nil {
 			return nil, err
@@ -289,9 +293,14 @@ func (s *Store) Renew(worker string, ids []string) (stop []string, err error) {
 // when it was turned off, and returns how many. Each goes back to the queue on that computer, to go on in its session
 // when it answers again, or to start anew when its agent had not started, or waits for a person with a decision, as
 // cutRun says, saying which computer it was and since when it said nothing; one somebody had asked to stop ends
-// cancelled as they asked, saying why it ended then.
+// cancelled as they asked, saying why it ended then. One its computer was handed and never said it got goes back to
+// the queue as it was, as it never ran.
 func (s *Store) Lapse(after time.Duration) (int, error) {
 	before := stamp(time.Now().Add(-after))
+	n, err := s.lapseHanded(before)
+	if err != nil {
+		return n, err
+	}
 	type lapsed struct {
 		id, machine, lease string
 		moving             bool
@@ -302,9 +311,8 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			return l, row.Scan(&l.id, &l.machine, &l.lease, &l.moving)
 		}, Running, before)
 	if err != nil {
-		return 0, err
+		return n, err
 	}
-	n := 0
 	for _, l := range gone {
 		if l.moving {
 			if ok, err := requeueMoved(s.db, l.id, nil); err != nil {
@@ -379,7 +387,7 @@ func (s *Store) Begin(id, machine string) error {
 // Start marks a queued task running in this process, for one run at once by hand instead of from the queue.
 func (s *Store) Start(id string) error {
 	now := stamp(time.Now())
-	res, err := s.db.Exec(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, `+firstStart+` WHERE id = ? AND state = ?`,
+	res, err := s.db.Exec(`UPDATE tasks SET state = ?, started_at = ?, pid = ?, handed = '', `+firstStart+` WHERE id = ? AND state = ?`,
 		Running, now, os.Getpid(), now, id, Queued)
 	return affected(res, err, fmt.Errorf("task %s is not queued", id))
 }
@@ -715,6 +723,9 @@ func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
 	return len(gone), nil
 }
 
+// Waited is how long all that asked the database has waited for its one connection since it was opened.
+func (s *Store) Waited() time.Duration { return s.db.Stats().WaitDuration }
+
 // Get returns a task by its id, or by the start of it when only one task's id starts so.
 func (s *Store) Get(id string) (Task, error) { return s.get(id, columns, scan) }
 
@@ -937,7 +948,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != ''`
 
 // lineColumns are columns with what lists show of the report in its place, for a list never to read the reports whole.
 var lineColumns = strings.Replace(columns, " report,", ` coalesce((SELECT outline FROM task_outlines WHERE task = tasks.id), ''),`, 1)
@@ -957,7 +968,7 @@ func scan(row scanner) (Task, error) {
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed); err != nil {
 		return t, err
 	}
 	if investigates != "" {

@@ -44,14 +44,15 @@ CREATE TABLE tasks_new (
 	moving           INTEGER NOT NULL DEFAULT 0,
 	moved_at         TEXT NOT NULL DEFAULT '',
 	ran_on           TEXT NOT NULL DEFAULT '',
+	handed           TEXT NOT NULL DEFAULT '',
 	report           TEXT NOT NULL DEFAULT ''
 );
 INSERT INTO tasks_new (rowid, id, source, base, text, gates, wants_pr, state, pr_number, pr_url, error, pid, created_at, started_at, finished_at,
 	issue, stop_asked, proposal, machine, worker, lease, reply, cleanup, publish, first_started_at, worked, plan, issue_read, stopped, start_mode,
-	after_tasks, position, demoted, schedule, edited, guard, report_only, investigates, chat, placed, next_machine, moving, moved_at, ran_on, report)
+	after_tasks, position, demoted, schedule, edited, guard, report_only, investigates, chat, placed, next_machine, moving, moved_at, ran_on, handed, report)
 SELECT rowid, id, source, base, text, gates, wants_pr, state, pr_number, pr_url, error, pid, created_at, started_at, finished_at,
 	issue, stop_asked, proposal, machine, worker, lease, reply, cleanup, publish, first_started_at, worked, plan, issue_read, stopped, start_mode,
-	after_tasks, position, demoted, schedule, edited, guard, report_only, investigates, chat, placed, next_machine, moving, moved_at, ran_on, report
+	after_tasks, position, demoted, schedule, edited, guard, report_only, investigates, chat, placed, next_machine, moving, moved_at, ran_on, handed, report
 FROM tasks ORDER BY rowid;
 DROP TABLE tasks;
 ALTER TABLE tasks_new RENAME TO tasks;

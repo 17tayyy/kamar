@@ -118,6 +118,10 @@ type Server struct {
 	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
 	// Now, when set, is the time, as in tests.
 	Now func() time.Time
+	// ReadyWait, when set, is how long a request for work waits for its task to be readied, instead of answerWait.
+	ReadyWait time.Duration
+	// ReadyLimit, when set, is how long readying a task may take in all, instead of readyLimit.
+	ReadyLimit time.Duration
 
 	ctx   context.Context
 	turns sync.WaitGroup
@@ -164,6 +168,8 @@ type Server struct {
 	untold sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
+	// readyings are the tasks being readied for the computers that asked for work, by task, until they have them.
+	readyings map[string]*readying
 	// shelving says the librarian goes through the brain now, as the user asked.
 	shelving atomic.Bool
 }
