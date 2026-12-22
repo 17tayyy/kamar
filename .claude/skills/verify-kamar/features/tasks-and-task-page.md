@@ -77,8 +77,8 @@ Preconditions:
   Reviewer has both rounds' findings and the gates; Summary has the learned notes, the runs and how to go on.
   On a phone (`VK_SIZE=390x844`) the band piles up and the row of tabs scrolls sideways to the open one.
 - **Old links.** `$V browse task-old-links "goto=/tasks/$D?tab=review&part=revisor" "expect=$OPEN::Reviewer" "goto=/tasks/$D?tab=review&part=pruebas" "expect=$OPEN::Proofs" "goto=/tasks/$D?tab=review&part=actividad" "expect=$OPEN::Rounds" "goto=/tasks/$D?tab=review&part=mas" "expect=$OPEN::Summary"`.
-- **From the Inbox.** `$V browse inbox-tabs goto=/ "click=[data-ib]:has-text(\"Greet in Spanish\")" "click=aside[aria-label=\"Quick view\"] >> a[href*=\"tab=\"]" "expect=$OPEN::Proofs"`,
-  and `goto=/ "click=[data-ib]:has-text(\"Greet with today\")" press=Enter "expect=$OPEN::Reviewer"`: «See in the task» of a
+- **From the Inbox.** `$V browse inbox-tabs goto=/ "click=[data-ib]:has-text(\"Greet in Spanish\")" "click=aside[aria-label=\"Quick view\"] >> a:has-text(\"See in the task\")" "expect=$OPEN::Proofs" sleep=400 shot=proofs`,
+  and `$V browse inbox-stopped goto=/ "click=[data-ib]:has-text(\"Greet with today\")" press=Enter "expect=$OPEN::Reviewer" sleep=400 shot=reviewer`: «See in the task» of a
   pull request opens Proofs, and a task the reviewer stopped opens on Reviewer.
 - **Rounds, gates and review.** `$V browse task-rounds "goto=/tasks/$D?tab=rounds" "expect=$PANEL::finished round 1" "expect=$PANEL::test fails" "expect=$PANEL::asked for changes" "click=$PANEL summary:has-text(\"asked for changes\")" "expect=$PANEL::the second greeting still says hello" "expect=$PANEL::finished round 2" "expect=$PANEL::approved the change" sleep=400 shot=rounds`.
   Round 1 failed its gate `test` and the review asked for changes with a Major finding on `greet.sh:3`, folded under its

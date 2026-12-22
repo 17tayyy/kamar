@@ -30,10 +30,10 @@ Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V br
 
 - Tie the demo to its shelf: a task with `[learn]`, as in learned-notes.md, writes `remotes.yaml`; until then the
   block a task starts with has only the user's preferences, not the shelf's notes.
-- Two notes on the demo's shelf, as history: `$V api POST /memory/note '{"shelf":"demo","content":"---\nname:
-  greet-useful-where\ndescription: greet.sh prints the greeting the demo shows\nkind: pitfall\nscope:
-  project:demo\n---\n\nChange the greeting in greet.sh.\n"}'` and the same for `test-misleading-place` ("test.sh of
-  the greeting lives in scripts/").
+- Two notes on the demo's shelf, as history, each a pitfall, which kamar refuses without `sources`:
+  `$V api POST /memory/note '{"shelf":"demo","content":"---\nname: greet-useful-where\ndescription: greet.sh prints the greeting the demo shows\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/greet.sh\n---\n\nChange the greeting in greet.sh.\n"}'`
+  and
+  `$V api POST /memory/note '{"shelf":"demo","content":"---\nname: test-misleading-place\ndescription: test.sh of the greeting lives in scripts/\nkind: pitfall\nscope: project:demo\nsources:\n  - file:demo/test.sh\n---\n\nLook for test.sh in scripts/.\n"}'`.
 - Queue a task given both: `$V mcp add-task add_task '{"repo":"verify-kamar-seed/demo","task":"Change the greeting of
   greet.sh and its test [notes-used] [repeat-note]","start":true}'`, then `$V api GET /tasks/<id>` until `done`. The
   double says the `useful` note helped, the `misleading` one confused it and the rest went unused; its first review

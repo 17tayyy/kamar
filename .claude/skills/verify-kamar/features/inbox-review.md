@@ -55,6 +55,7 @@ Preconditions:
   `$V api GET /pulls/verify-kamar-seed/demo/8/decisions` has it as a question with a draft that waits, no `act` call
   went out, and `/pulls/verify-kamar-seed/demo/8` shows it to edit, Publish or Drop.
 - **On a phone.** `VK_SIZE=390x844 $V browse review-phone goto=/review "wait=article h2" sleep=400 shot=card "click=details summary:has-text(\"need you\")" sleep=400 shot=aside`.
+  What does not need the user comes from the unread notices: with all of them read, there is no such fold.
 
 ## Gotchas
 

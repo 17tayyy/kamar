@@ -65,7 +65,7 @@ Preconditions:
   read it back with `$V api GET /inbox/marks` (`alone:verify-kamar-seed/demo#11` in `read`), then a new browse
   (another device reads the same marks) still shows it seen. #11 is `first_pass`, with a brief, a review and a «Done
   when» with `greeting.png`.
-- **The filter.** `$V browse inbox-filter goto=/ "click=role=button[name=\"Filter\"]" "click=role=menuitemradio[name=/^Kamar's PRs/]" "url=/?type=kamar" "gone=[data-ib^=\"ask:\"]" sleep=400 shot=kamar`.
+- **The filter.** `$V browse inbox-filter goto=/ "click=role=button[name=\"Filter\"]" "click=role=menuitemradio[name=/^Kamar.s PRs/]" "url=/?type=kamar" "gone=[data-ib^=\"ask:\"]" sleep=400 shot=kamar`.
 - **On a phone.** `VK_SIZE=390x844 $V browse inbox-phone goto=/ "expect=[role=tab][aria-selected=true]::Waiting for you" sleep=400 shot=list "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=$QUICK::To merge by itself" sleep=400 shot=sheet "click=$QUICK >> role=button[name=\"Close\"]" "wait=[data-ib]"`.
 
 ## Gotchas
