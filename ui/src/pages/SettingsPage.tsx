@@ -122,6 +122,9 @@ const groups: { group: Key; pages: Page[] }[] = [
 const pages = groups.flatMap((g) => g.pages);
 const labelOf = (p: Page) => (p.label === "Linear" || p.label === "GitHub" ? p.label : t(p.label));
 
+// settingsPages are the pages of the settings by their names, for what searches the whole app.
+export const settingsPages = () => pages.map((p) => ({ label: labelOf(p), to: p.to || "/settings/" + p.id }));
+
 function Appearance({ s }: { s: Settings }) {
   return (
     <>

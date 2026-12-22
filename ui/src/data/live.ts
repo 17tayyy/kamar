@@ -124,6 +124,12 @@ export class Live {
     }
   }
 
+  // again asks for a path the app shows now, whatever its pace.
+  again(path: string) {
+    const list = this.lists.get(path);
+    if (list?.watchers.size && !list.loading) void this.load(path, list);
+  }
+
   // shown asks for what changed while the page was hidden.
   shown() {
     for (const [path, list] of this.lists) if (list.stale) this.plan(path, list);
