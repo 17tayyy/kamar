@@ -111,6 +111,8 @@ func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
 	for _, q := range []string{
 		"Should the farewell say adiós or hasta luego? I would pick adiós.",
 		"[1] adiós or [2] hasta luego?",
+		"{id} or {name}: which should the path hold?",
+		"Which should the path hold?\n{id} or {name}, as in [id]",
 		"Should the path hold {id}, or {name}, as in `{\"name\": \"x\"}`?",
 		"Should the answer be this?\n{\"ok\": true}\nOr nothing at all? I would pick nothing.",
 	} {
@@ -215,6 +217,8 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 			false, []string{"Which farewell?", "in its session"}},
 		{"keys of its own, cut halfway", `{"pregunta": "Which?", "opciones": [{"etiqueta": "A"}, {"etiqueta": "B`, false, []string{"its session has it"}},
 		{"a list of them", `[{"opcion": "A"}, {"opcion": "B"}]`, false, []string{"its session has it"}},
+		{"a list of them, after some words", "Which farewell?\n[{\"opcion\": \"A\"}, {\"opcion\": \"B\"}]", false, []string{"Which farewell?", "in its session"}},
+		{"a list of texts in a fence, after some words", "Which farewell?\n```json\n[\"A\", \"B\"]\n```", false, []string{"Which farewell?", "in its session"}},
 		{"keys without quotes", `{question: "Which?", options: [{label: "A"}, {label: "B"}], recommended: 1}`, false, []string{"its session has it"}},
 		{"keys without quotes, after some words", "Which farewell?\n```\n{question: \"Which?\", options: [{label: \"A\"}, {label: \"B\"}]}\n```",
 			false, []string{"Which farewell?", "in its session"}},

@@ -191,10 +191,12 @@ func readDecision(question string) (*Decision, error) {
 var (
 	// decisionKey is a key of a decision's JSON: a question that has one was meant as a decision.
 	decisionKey = regexp.MustCompile(`(?i)"(question|context|options|label|effect|recommended)"\s*:`)
+	// jsonOpens is how JSON starts, in a fence or not: an object with its first key, in quotes or not, or a list of
+	// objects or texts. A brace alone is not enough: words may have {id} in them.
+	jsonOpens = "(```(json)?\\s*)?(\\{\\s*([\"']|[\\p{L}\\p{N}_]+\\s*:)|\\[\\s*[{\"'])"
 	// decisionJSON is JSON where a decision's goes, at the start of the question or on lines of its own at its end: a
 	// question that has it was meant as a decision too, whatever its keys and however they are written.
-	decisionJSON = regexp.MustCompile("(?is)^\\s*(```json|(```\\s*)?(\\{|\\[\\s*[{\"]))|" +
-		"\\n\\s*(```(json)?\\s*)?\\{\\s*([\"']|\\w+\\s*:).*\\}[\\s`]*$")
+	decisionJSON = regexp.MustCompile("(?is)^\\s*" + jsonOpens + "|\\n\\s*" + jsonOpens + ".*[}\\]][\\s`]*$")
 	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
 	decisionSaid = regexp.MustCompile(`(?i)"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
 	// decisionOptions is where its options start, and optionPiece what they are made of: a brace, a bracket, or a string,
