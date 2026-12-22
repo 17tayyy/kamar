@@ -156,7 +156,9 @@ func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
 	}
 	branches := func() string { return gitMust(t, origin, "branch", "--format=%(refname:short)") }
 	tip := gitMust(t, origin, "rev-parse", "main")
-	for _, away := range [][]string{{"checkout", "-q", "-b", "release"}, {"checkout", "-q", "--ignore-other-worktrees", "main"}, {"checkout", "-q", "--detach"}} {
+	// Detached from the conversation's branch, not from main just rewritten: main is one commit, and rewriting it again in
+	// another second would leave nothing in common with it.
+	for _, away := range [][]string{{"checkout", "-q", "-b", "release"}, {"checkout", "-q", "--ignore-other-worktrees", "main"}, {"checkout", "-q", "--detach", "kamar/chat-a"}} {
 		gitMust(t, dir, away...)
 		gitMust(t, dir, "commit", "-q", "--allow-empty", "--amend", "-m", "Rewritten")
 		want := GitOtherBranch
