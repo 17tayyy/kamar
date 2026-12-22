@@ -45,3 +45,23 @@ test("what the agent is writing shows as it grows, and once when it is whole", (
   // A run cut halfway leaves what it was writing out.
   expect(texts(mergeLog([], [step(0, 50, [], draft("The gree"))]), false)).toEqual([]);
 });
+
+test("what the user says while the agent writes shows once, before what it is writing", () => {
+  const said = event("user", 2, { text: "In Spanish" });
+  const draft = (text: string) => [said, event("delta", 1, { block: "text", text })];
+  const all = (steps: LogStep[], running = true) =>
+    taskMessages({ asked: "Greet" }, steps, { running }).flatMap((m) => (m.role === "system" ? [] : [m.role + ": " + (m.content as { text: string }[]).map((p) => p.text).join()]));
+  const ids = (steps: LogStep[]) => taskMessages({ asked: "Greet" }, steps, { running: true }).map((m) => m.id);
+  let log = mergeLog([], [step(0, 50, [event("text", 0, { text: "First." })], draft("The gree"))]);
+  const first = ids(log);
+  for (const text of ["The greeting ", "The greeting now "]) {
+    log = mergeLog(log, [step(50, 50, [], draft(text))]);
+    expect(all(log)).toEqual(["user: Greet", "assistant: First.", "user: In Spanish", "assistant: " + text]);
+    expect(ids(log)).toEqual(first);
+  }
+  // A run cut there leaves out what it was writing, not what the user said.
+  expect(all(log, false)).toEqual(["user: Greet", "assistant: First.", "user: In Spanish"]);
+  log = mergeLog(log, [step(50, 200, [said, event("text", 3, { text: "It says hola." })])]);
+  expect(all(log)).toEqual(["user: Greet", "assistant: First.", "user: In Spanish", "assistant: It says hola."]);
+  expect(ids(log)).toEqual(first);
+});

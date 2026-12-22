@@ -74,3 +74,44 @@ func TestALogSaysWhenEachEventCameAndWhatTheAgentIsWriting(t *testing.T) {
 		t.Errorf("read up to %d of %d", st.Size, info.Size())
 	}
 }
+
+func TestWhatTheUserSaysWhileTheAgentWritesIsGivenOnce(t *testing.T) {
+	delta := func(text string) string {
+		return `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"` + text + `"}}}` + "\n"
+	}
+	said := `{"type":"kamar_user","text":"In Spanish","at":"2026-12-22T09:00:03Z"}` + "\n"
+	path := filepath.Join(t.TempDir(), "implement-1.jsonl")
+	log := delta("The gree") + said + delta("ting ")
+	// read is what a read of the log gives, from where the last one read up to.
+	var from int64
+	read := func() (events, draft string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		st, err := chatEvents(path, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from = st.Size
+		texts := func(es []chat.Event) (s string) {
+			for _, e := range es {
+				s += e.Kind + ":" + e.Text + "|"
+			}
+			return s
+		}
+		return texts(st.Events), texts(st.Draft)
+	}
+	for range 2 {
+		if events, draft := read(); events != "" || draft != "user:In Spanish|delta:The greeting |" || from != 0 {
+			t.Errorf("while it writes: events %q, draft %q, up to %d", events, draft, from)
+		}
+	}
+	log += `{"type":"assistant","message":{"content":[{"type":"text","text":"The greeting says hola"}]}}` + "\n"
+	if events, draft := read(); events != "user:In Spanish|text:The greeting says hola|" || draft != "" || from != int64(len(log)) {
+		t.Errorf("once whole: events %q, draft %q, up to %d of %d", events, draft, from, len(log))
+	}
+	if events, draft := read(); events != "" || draft != "" {
+		t.Errorf("read again: events %q, draft %q", events, draft)
+	}
+}

@@ -508,7 +508,7 @@ export function askWhy(a: Pick<Ask, "input" | "description">): string {
 }
 
 // LogStep is a run of an agent of a task, as the events of a conversation, read up to size of its log. draft is what the
-// agent is writing after them, whole each time.
+// agent is writing after them, whole each time, with what the user said since it started before it.
 export interface LogStep {
   name: string;
   size: number;
@@ -520,14 +520,18 @@ export interface LogStep {
 // grows, one read from the start again is replaced. Each event gets a seq of its own across the task, which stays.
 export function mergeLog(prev: LogStep[], got: (LogStep & { from: number })[]): LogStep[] {
   let seq = 0;
-  for (const s of prev) for (const e of s.events) seq = Math.max(seq, e.seq || 0);
+  for (const s of prev) for (const e of [...s.events, ...(s.draft || [])]) seq = Math.max(seq, e.seq || 0);
   const before = new Map(prev.map((s) => [s.name, s]));
   const out = got.map((g) => {
     const was = before.get(g.name);
     const grows = !!was && g.from === was.size;
     if (grows && g.events.length === 0 && g.size === was.size && written(g.draft) === written(was.draft)) return was;
-    const added = g.events.map((e) => ({ ...e, seq: ++seq }));
-    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added, draft: g.draft };
+    // What the user said comes again with the draft until this is whole, and once more then: it keeps its seq.
+    const said = grows ? (was.draft || []).filter((e) => e.kind === "user").map((e) => e.seq) : [];
+    const numbered = (e: ChatEvent) => ({ ...e, seq: (e.kind === "user" && said.shift()) || ++seq });
+    const added = g.events.map(numbered);
+    const draft = g.draft?.map((e) => (e.kind === "user" ? numbered(e) : e));
+    return { name: g.name, size: g.size, events: grows ? [...was.events, ...added] : added, draft };
   });
   return out.length === prev.length && out.every((s, i) => s === prev[i]) ? prev : out;
 }
@@ -595,8 +599,10 @@ export function taskMessages(
       if (round?.user_said && n > 1) out.push({ id: "said" + n, role: "user", content: [{ type: "text", text: round.user_said }] });
     } else note({ kind: "step", round: n, step: what });
     const handed = new Set(s.events.filter((e) => e.kind === "tool_use" && handIn.has(e.tool || "")).map((e) => e.tool_id));
-    const events = s.events.filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
-    out.push(...toMessages(events, { running: live, draft: live && s.draft ? { after: events.at(-1)?.seq ?? 0, parts: s.draft } : null }));
+    const said = (s.draft || []).filter((e) => e.kind === "user");
+    const written = (s.draft || []).filter((e) => e.kind !== "user");
+    const events = [...s.events, ...said].filter((e) => !(e.kind === "tool_use" && handIn.has(e.tool || "")) && !(e.kind === "tool_result" && handed.has(e.tool_id)));
+    out.push(...toMessages(events, { running: live, draft: live && written.length ? { after: events.at(-1)?.seq ?? 0, parts: written } : null }));
     if (what === "implement" && round?.agent_asked) note({ kind: "asked", round: n });
     if (what === "implement" && round?.gates?.length && !live) note({ kind: "checks", round: n });
     if (what === "review" && round?.review) note({ kind: "verdict", round: n });

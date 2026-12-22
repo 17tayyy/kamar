@@ -104,7 +104,8 @@ type step struct {
 }
 
 // chatStep is a run of an agent of a task as the events of a conversation, read from From up to Size of its log. Draft
-// is what the agent is writing after them, whole: Size stays before it, for each read to give it whole again.
+// is what the agent is writing after them, whole: Size stays before it, for each read to give it whole again. What the
+// user said meanwhile goes first in Draft, not in Events, which only give what a later read does not give again.
 type chatStep struct {
 	Name   string       `json:"name"`
 	From   int64        `json:"from"`
@@ -226,6 +227,8 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 	primeReader(&rd, io.NewSectionReader(f, 0, offset))
 	br := bufio.NewReaderSize(f, 64<<10)
 	var beforeDraft int64
+	// said is what the user said since the draft started.
+	var said []chat.Event
 	for {
 		line, err := br.ReadBytes('\n')
 		if err != nil {
@@ -245,7 +248,12 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			continue
 		}
 		if head.Type == "kamar_user" {
-			st.Events = append(st.Events, chat.Event{Kind: chat.User, Text: head.Text, At: head.At})
+			e := chat.Event{Kind: chat.User, Text: head.Text, At: head.At}
+			if len(st.Draft) > 0 {
+				said = append(said, e)
+			} else {
+				st.Events = append(st.Events, e)
+			}
 			continue
 		}
 		for _, e := range rd.Line(line).Events {
@@ -253,7 +261,7 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 			n := len(st.Draft)
 			switch {
 			case e.Kept():
-				st.Events, st.Draft = append(st.Events, e), nil
+				st.Events, st.Draft, said = append(append(st.Events, said...), e), nil, nil
 			case e.Kind != chat.Delta:
 			case n > 0 && st.Draft[n-1].Block == e.Block:
 				st.Draft[n-1].Text += e.Text
@@ -266,7 +274,7 @@ func chatEvents(path string, offset int64) (chatStep, error) {
 		}
 	}
 	if len(st.Draft) > 0 {
-		st.Size = beforeDraft
+		st.Size, st.Draft = beforeDraft, append(said, st.Draft...)
 	}
 	return st, nil
 }
