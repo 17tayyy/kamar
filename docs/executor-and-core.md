@@ -56,8 +56,12 @@ which `runOf`, in the same file, reads back.
 Five more call `Runner.Run` without `Factory.run`: `Factory.ReleaseNotes` (`internal/factory/release.go`),
 `Factory.ReviewInbox` (`internal/factory/inboxreview.go`) and, through `Strange.run` (`internal/strange/review.go`),
 the brain's three agents: `Strange.fixNote` (`internal/strange/maintain.go`), `Strange.reviewChanges`
-(`internal/strange/review.go`) and `Strange.ask` (`internal/strange/librarian.go`). A sixth runs no agent's work, only
-the `/usage` command: `Runner.AskUsage` (`internal/agent/usage.go`).
+(`internal/strange/review.go`) and `Strange.ask` (`internal/strange/librarian.go`).
+
+Two more only ask where the plan stands, and make seven. `Runner.AskUsage` (`internal/agent/usage.go`) runs the
+`/usage` command, which spends nothing. `Runner.ReadUsage`, in the same file, which the queue calls while it is paused,
+runs that first and, when its answer cannot be read, makes a real run, the smallest that reports the plan's limits: with
+the model `haiku`, a prompt and a system prompt of its own.
 
 #### What each place takes from Claude Code
 
@@ -78,7 +82,7 @@ the `/usage` command: `Runner.AskUsage` (`internal/agent/usage.go`).
 | Structured answer | `--json-schema`, read from `structured_output`; empty makes the verdict invalid | `Runner.handle` (`internal/agent/agent.go`), `Factory.review` (`internal/factory/review.go`) |
 | Tokens and cost | `usage` and `total_cost_usd` of the `result` event, which counts the whole session | `Runner.handle` (`internal/agent/agent.go`), `sessionCost` (`internal/factory/cost.go`) |
 | The plan's limits | `rate_limit_event`, a 429 or a sentence in the answer; the run waits and goes on in its session | `Result.limited` (`internal/agent/agent.go`), `Factory.run` and `Factory.waitPlan` (`internal/factory/factory.go`) |
-| Pausing the queue | The usage each run reports, or `/usage`, asked while the queue is paused | `usageKeeper.event` (`internal/queue/usage.go`), `Worker.readUsage` (`internal/queue/queue.go`), `Limits.Wait` (`internal/plan/plan.go`) |
+| Pausing the queue | The usage each run reports; while the queue is paused, `/usage`, or a small run with `haiku` when its answer cannot be read | `usageKeeper.event` (`internal/queue/usage.go`), `Worker.readUsage` (`internal/queue/queue.go`), `Runner.ReadUsage` (`internal/agent/usage.go`), `Limits.Wait` (`internal/plan/plan.go`) |
 | Knowing the accounts | Every Claude account of a computer, from its configuration folders: who is signed in, by `claude auth status`, and its plan's usage, by `/usage`, read by a loop on the server and on each computer | `Keeper.Run`, `Keeper.read` and `Keeper.usage` (`internal/account/keeper.go`), `Discover` (`internal/account/known.go`), `Identify` (`internal/account/account.go`) |
 | Choosing the account of the tasks | The folder Settings name for each computer or, with `claude_config: auto`, that of its account with the most room left in its plan; the tasks move to it from their next step | `Server.tasksFolderFor` (`internal/api/accounts.go`), `Limits.Roomiest` (`internal/plan/plan.go`), `keepTasksAccount` (`cmd/kamar/chataccount.go`), `Keeper.UseTasks` (`internal/account/keeper.go`) |
 | Holding a computer | While the plan of that account is at its limit the computer takes no task, whatever the task is: it is asked before looking at which one is next | `Server.holdingFor` (`internal/api/accounts.go`), asked by `Server.claimWork` (`internal/api/worker.go`); on the server, `Server.TasksUsage` (`internal/api/accounts.go`), read by `Worker.hold` (`internal/queue/queue.go`) |
@@ -214,7 +218,8 @@ on in one session, so they share the task's; kamar refuses a configuration that 
 
 ### Steps
 
-Each is one task, in this order. The reviewer comes before the implementer because it needs the least.
+Each is one task, in this order, and can be finished with only those before it. The reviewer comes before the
+implementer because it needs the least; what takes a task with no run of Claude Code waits for the writer, step 7.
 
 1. **Have the ACP client open today's OpenCode.** Send `clientInfo.version`, and read the models from `configOptions`
    when `models` is missing. *Done when* a conversation of the app with OpenCode 1.19.6 answers and its model can be
@@ -222,34 +227,39 @@ Each is one task, in this order. The reviewer comes before the implementer becau
 2. **Put the interface in, with Claude Code as its only executor.** `Factory.Runner` and `Strange.Runner` become the
    interface; the tool names, rules and settings move into Claude Code's. *Done when* no file of `internal/factory`
    or `internal/strange` names a tool or a flag of Claude Code, and a test shows that `claude` gets the same arguments
-   as before in each run of the table above and in the six outside it.
-3. **Read a run's log by its executor.** *Done when* `Server.taskLog` shows a run logged from ACP updates with its
+   as before in each run of the table above and in the seven outside it, their models and system prompts included.
+3. **Read a run's log by its executor.** *Done when* `Server.taskLog` shows a recorded log of ACP updates with its
    text, its tools and their results, and the logs of before read the same.
 4. **Give OpenCode the reader's access.** An executor over ACP with its rules by `OPENCODE_CONFIG_CONTENT` and the JSON
    block checked against the schema. *Done when* it reviews a change and `Factory.review` takes its verdict; and, told
    to edit, push and read a file of the home, also through a script, it does none of them or the step names which it
    cannot hold.
 5. **Choose the executor of each role.** `executor` in the `agents` block, in Settings and in what a worker receives
-   (`remote.ClaimedTask`, `internal/remote/remote.go`). Each computer says which executors it has ready, as it says its
-   Claude accounts today, and `Server.claimWork` (`internal/api/worker.go`) gives it only tasks it can run whole. The
-   Claude account, `claude_config` or the one `Server.tasksFolderFor` (`internal/api/accounts.go`) picks, goes only to
-   the runs of Claude Code. *Done when* a task implemented by Claude Code is reviewed by OpenCode, the task's page says
-   which agent did each run, a configuration that splits the task's session is refused, and a computer with no Claude
-   account takes a task whose roles all use OpenCode and none that needs Claude Code.
-6. **Count usage, and hold, by executor.** `Server.holdingFor` (`internal/api/accounts.go`) and `Worker.hold`
-   (`internal/queue/queue.go`) answer for a task and not for a computer: a task waits for Claude's plan only when one of
-   its roles runs with Claude Code, and the next one that does not may go before it. *Done when* a run with no known
-   cost shows as unknown and not as 0, the metrics leave it out of the averages of cost, and, with the plan of the
-   Claude account at its limit, on the server and on a connected computer, also with `claude_config: auto`, a task
-   whose roles all use another agent starts while one with a role of Claude Code waits.
+   (`remote.ClaimedTask`, `internal/remote/remote.go`). kamar takes for a role only an executor whose `Can` holds its
+   access: OpenCode, for now, those that only read and start a new session each time. Each computer says which executors
+   it has ready, as it says its Claude accounts today, and `Server.claimWork` (`internal/api/worker.go`) gives it only
+   tasks it can run whole. The Claude account, `claude_config` or the one `Server.tasksFolderFor`
+   (`internal/api/accounts.go`) picks, goes only to the runs of Claude Code. *Done when* a task implemented by Claude
+   Code is reviewed by OpenCode; the task's page says which agent did each run; a computer without OpenCode takes no
+   task that OpenCode reviews; and kamar refuses, saying why, OpenCode as the implementer and a configuration that
+   splits the task's session.
+6. **Count usage by executor.** *Done when* a review by an executor that says no cost shows it as unknown and not as 0,
+   the metrics leave it out of the averages of cost, and a review by OpenCode leaves the usage kamar keeps of Claude's
+   plan as it was.
 7. **Give OpenCode the writer's access.** Resuming, the trial, the learn step, MCP servers, the notes by file and
-   stopping what it left running. *Done when* a small task goes from its text to a draft pull request with no `claude`
-   on the PATH, and one cut halfway goes on in its session.
-8. **Try Codex with an account, and add it.** *Done when* this document has the probes above run with Codex, and it
+   stopping what it left running. *Done when* kamar takes OpenCode for every role; a small task goes from its text to a
+   draft pull request with no `claude` on the PATH, and one cut halfway goes on in its session; and a connected computer
+   with no Claude account takes a task whose roles all use OpenCode and none that needs Claude Code.
+8. **Hold by executor.** `Server.holdingFor` (`internal/api/accounts.go`) and `Worker.hold` (`internal/queue/queue.go`)
+   answer for a task and not for a computer: a task waits for Claude's plan only when one of its roles runs with Claude
+   Code, and the next one that does not may go before it. *Done when*, with the plan of the Claude account at its limit,
+   on the server and on a connected computer, also with `claude_config: auto`, a task whose roles all use OpenCode
+   starts while one with a role of Claude Code waits.
+9. **Try Codex with an account, and add it.** *Done when* this document has the probes above run with Codex, and it
    passes the same tests as OpenCode in the roles it can hold.
-9. **Start without Claude Code.** `kamar doctor`, `kamar init` and the README ask for one agent, not for Claude Code.
-   *Done when* on a computer with only OpenCode, `kamar doctor` reports no failure and the first task of the
-   README ends.
+10. **Start without Claude Code.** `kamar doctor`, `kamar init` and the README ask for one agent, not for Claude Code.
+    *Done when* on a computer with only OpenCode, `kamar doctor` reports no failure and the first task of the
+    README ends.
 
 ## Plan 2: the core and its modules
 
@@ -305,7 +315,7 @@ modules:
 | --- | --- | --- | --- |
 | `conversations` | Talks with an agent from the app: `Server.RunChats` (`internal/api/chats.go`), `chat.Host` (`internal/chat/host.go`), and `remote.Chats.Run` (`internal/remote/chats.go`) on each computer | It cannot. `chat`, `config.Chat` (`internal/config/config.go`), only sets its limits | `Server.settleChats` and `Server.watchChats` (`internal/api/chats.go`), which `Server.ServeListener` (`internal/api/api.go`) starts; the agents of `Host.Start` (`internal/chat/host.go`); the computers' polling; the `/api/chats` routes |
 | `pages` | Keeps the pages an agent publishes for the user to see and comment on: `publishPage`, `listPages` and `pageComments` (`internal/mcp/pages.go`), and `Server.page`, `Server.commentPage` and `Server.pageFile` (`internal/api/pages.go`). `Factory.runTask` (`internal/factory/factory.go`) tells the agent of every task, but one that only reports, of them with `pagesNote`, `Factory.writeMCP` (`internal/factory/mcp.go`) gives it kamar's MCP server for them alone, and its pull request links them with `Factory.pages` (`internal/factory/publish.go`) | It cannot | The three tools, the `/api/pages` and `/p/` routes and the section; `pagesNote` in the prompts, and `kamar mcp` beside the agent of each task, which has no other use; the links in the pull request; and what `Server.instructionsFor` (`internal/mcp/mcp.go`) says of pages to a conversation |
-| `brain` | Gives notes to each task, `Strange.NotesFor`, `Strange.BrainFor` (`internal/strange/learn.go`) and `Strange.DecisionsFor` (`internal/strange/decisions.go`); has it learn, `Factory.learn` (`internal/factory/learn.go`); reviews what it learned, `Factory.reviewNotes` (`internal/factory/notereview.go`) and `Strange.KeepReviewed` (`internal/strange/review.go`); and checks and fixes notes, `Strange.KeepBrain` (`internal/strange/maintain.go`) | In parts: `learn` and `review_notes`, read by `Config.Learns` and `Config.ReviewsNotes` (`internal/config/config.go`), `brain.off` and `prompt_notes.off`. None of them is read by `Strange.NotesFor` (`internal/strange/learn.go`) nor `Strange.DecisionsFor` (`internal/strange/decisions.go`). `brain.off` stops only `Strange.KeepBrain` (`internal/strange/maintain.go`) and the librarian: with it, `Strange.ReviewWaiting` (`internal/strange/review.go`) still has an agent settle the notes proposed, and writes them | Those loops; the runs of learn, consolidate and notes, three fewer at most for each task; the notes in the prompts and the hook of `Factory.fileHookFor` (`internal/factory/filenotes.go`); the sync of `keepBrain` (`cmd/kamar/worker.go`); what `kamar hook` answers (`cmd/kamar/hook.go`) |
+| `brain` | Gives notes to each task, `Strange.NotesFor`, `Strange.BrainFor` (`internal/strange/learn.go`) and `Strange.DecisionsFor` (`internal/strange/decisions.go`); has it learn, `Factory.learn` (`internal/factory/learn.go`); reviews what it learned, `Factory.reviewNotes` (`internal/factory/notereview.go`) and `Strange.KeepReviewed` (`internal/strange/review.go`); and checks and fixes notes, `Strange.KeepBrain` (`internal/strange/maintain.go`) | In parts: `learn` and `review_notes`, read by `Config.Learns` and `Config.ReviewsNotes` (`internal/config/config.go`), `brain.off` and `prompt_notes.off`. None of them is read by `Strange.NotesFor` (`internal/strange/learn.go`), `Strange.DecisionsFor` nor `Strange.DecisionNotes` (`internal/strange/decisions.go`). `brain.off` stops only `Strange.KeepBrain` (`internal/strange/maintain.go`) and the librarian: with it, `Strange.ReviewWaiting` (`internal/strange/review.go`) still has an agent settle the notes proposed, and writes them | Those loops; the runs of learn, consolidate and notes, three fewer at most for each task; the notes in the prompts, those of the briefs included, and the hook of `Factory.fileHookFor` (`internal/factory/filenotes.go`); the sync of `keepBrain` (`cmd/kamar/worker.go`); what `kamar hook` answers (`cmd/kamar/hook.go`) |
 | `librarian` | Tidies the brain once a day: `Strange.KeepLibrary` (`internal/strange/librarian.go`) | `librarian.off`, or `brain.off`: `Strange.LibrarianDue` (`internal/strange/librarian.go`) reads both | That loop and its agents |
 | `briefs` | Explains every pull request, whoever wrote it: `Watcher.BriefNext` (`internal/watch/watch.go`) with `Factory.Brief` (`internal/factory/brief.go`); answers their decisions: `Server.DecideAllAlone` (`internal/api/pulldecisions.go`); and prepares the review of the inbox when asked: `Factory.ReviewInbox` (`internal/factory/inboxreview.go`) | By repository, `briefs: ask`, read by `Automatic` (`internal/watch/watch.go`); and `pull_decisions.mode: off` | Those agents, and the pass over decisions of `watchEvery` and `decideEvery` (`cmd/kamar/watch.go`). `Watcher.Sync` (`internal/watch/watch.go`) goes on, since `Watcher.baseMoved` (`internal/watch/basemoved.go`) needs the files others merged |
 | `releases` | Reads what shipped, `Watcher.releases`, and writes its notes, `Watcher.NotesNext` (`internal/watch/watch.go`); and tells what is not deployed, `Server.releaseNews` (`internal/api/releasenews.go`) | Its notices only: `notify.release`, and `release.notify` of the repository. The notes go by `briefs` | The three, with the fetch of tags in `Watcher.releases` (`internal/watch/watch.go`) |
@@ -358,11 +368,24 @@ and guards go with `automations`, and pages with `pages`.
 - **What needs a module that is off says so.** `librarian` needs `brain`. `automerge: safe` needs `briefs`, because
   `missing` (`internal/watch/automerge.go`) asks for a brief with no new risks. Settings refuses a change that leaves
   such a pair, and kamar says so as it starts with one written by hand, rather than never merging in silence.
-- **`briefs` works without `brain`, and then proposes no notes.** Answering a decision of a pull request, by the user or
-  by kamar alone, goes through `Server.answerPull` (`internal/api/pulldecisions.go`), which has
-  `Strange.ProposeDecision` (`internal/strange/decisions.go`) propose a note of it. With `brain` off the answer is kept
-  and does what it does today, but no note is proposed: `Strange.KeepReviewed` (`internal/strange/review.go`) would not
-  be there to settle it. Proposals of notes from before wait, out of sight, until the module is back.
+- **`briefs` works without `brain`, and then neither reads nor proposes notes.** Today both happen whatever `brain.off`
+  says. The decision notes of the project, `Strange.DecisionNotes` (`internal/strange/decisions.go`), reach the brief's
+  agent by `Watcher.decisions` (`internal/watch/watch.go`), to say which one each decision goes against, and the
+  questions by `Server.questionsOf` (`internal/api/pulldecisions.go`), which recommend changing what goes against one;
+  and `Server.answerPull`, in the same file, has `Strange.ProposeDecision` (`internal/strange/decisions.go`) propose a
+  note of each answer. With `brain` off:
+  - Neither gets any note, not even for a brief written before. Then `Questions` and `ask`
+    (`internal/watch/decisions.go`) cite none and recommend leaving every decision as it is, as they do today in a
+    project with no decision notes. So `Server.DecideAlone` (`internal/api/pulldecisions.go`) leaves them all, and
+    neither sends a task back to its agent nor drafts a comment for a note.
+  - The user can still have a decision changed, which sends the task back or drafts the comment as today.
+  - No answer proposes a note, since `Strange.KeepReviewed` (`internal/strange/review.go`) would not be there to settle
+    it, and no option promises one: neither those of `ask`, nor the app's (`ui/src/strings/work.ts`), nor what the tool
+    `answer_pull_decision` (`internal/mcp/tools.go`) and the setting `pull_decisions.mode`
+    (`internal/settings/options.go`) say of themselves.
+  - Proposals of notes from before wait, out of sight, until the module is back.
+- **`releases` works without `brain` too.** What is left to do for the next release then leaves out the notes that wait
+  for it, which `Server.releaseNotes` (`internal/mcp/nextrelease.go`) reads today.
 
 ### Steps
 
@@ -380,11 +403,13 @@ Each is one task, in this order. None depends on the steps of the first plan.
 4. **Turn off `pages`.** *Done when* with it off the prompt of a task says nothing of pages, its agent gets no MCP
    server when its repository has none of its own, and its pull request links none; a conversation is not told of them;
    and the pages published before are there, with their comments, once the module is back.
-5. **Turn off `brain` and `librarian`.** *Done when* a test with a `claude` that counts its runs takes a task from an
-   issue to its pull request with only plan, implement, verify, review and describe, its prompts carry no notes, the
-   figures count describe apart from learn, which `costOf` (`internal/metrics/cost.go`) adds as one part today, and
-   no loop of `internal/strange` launches an agent in a day of a test's clock; and, with `briefs` on, answering a
-   decision of a pull request, by the user and by kamar alone, keeps the answer and leaves no proposal of a note.
+5. **Turn off `brain` and `librarian`.** *Done when* a test with a `claude` that counts its runs shows that those of a
+   task, from its issue to its pull request, are only plan, implement, verify, review and describe, and that its prompts
+   carry no notes; the figures count describe apart from learn, which `costOf` (`internal/metrics/cost.go`) adds as one
+   part today; and no loop of `internal/strange` launches an agent in a day of a test's clock. And, with `briefs` on and
+   a decision that goes against a note: the prompt of the brief carries no notes; the question cites none, recommends
+   leaving it and promises no note, in the app and by MCP; kamar alone leaves it, with no new round of the task; and an
+   answer, the user's or kamar's, is kept and leaves no proposal.
 6. **Turn off `briefs`.** *Done when* with it off nobody's pull request gets a brief nor a decision, and the CI of a
    task's pull request that fails, or its conflict with the base, still sends its agent back.
 7. **Turn off `releases` and `automations`.** *Done when* with both off a pass of the watcher fetches no tags and writes
