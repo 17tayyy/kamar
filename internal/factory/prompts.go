@@ -337,7 +337,7 @@ func gateFeedback(outcomes []gates.Outcome) string {
 
 // reviewFeedback tells the agent what the reviewer found that must change, and what would be nice.
 func reviewFeedback(v Review) string {
-	return "A reviewer who read your change found these problems:\n" + listFindings(v.Findings)
+	return "A reviewer who read your change found these problems:\n" + listFindings(v.Open())
 }
 
 func listFindings(fs []Finding) string {

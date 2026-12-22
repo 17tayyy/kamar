@@ -26,5 +26,11 @@ test("why a task stopped with rounds left is said in the apps' language", async 
   expect(await whyIn("es-ES", "the reviewer finds again a problem the agent had a round to fix")).toBe(
     "el revisor vuelve a ver un problema que el agente ya tuvo una ronda para arreglar",
   );
+  expect(await whyIn("es-ES", "the evidence map still lacks proofs and the last round added none: point 1")).toBe(
+    "al mapa de pruebas le siguen faltando pruebas y la última ronda no añadió ninguna: point 1",
+  );
+  expect(await whyIn("es-ES", "the work map still lacks points and the last round added none")).toBe(
+    "al mapa de trabajo le siguen faltando puntos y la última ronda no añadió ninguno",
+  );
   expect(await whyIn("en-US", "the gates still fail and the last round changed nothing: lint")).toBe("the checks still fail and the last round changed nothing: lint");
 });

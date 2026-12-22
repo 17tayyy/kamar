@@ -400,7 +400,7 @@ func publicBody(r Report) string {
 		}
 		b.WriteString(sc)
 	}
-	if gs := r.Last().Gates; len(gs) > 0 {
+	if gs := r.Judged().Gates; len(gs) > 0 {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
@@ -546,14 +546,8 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 			b.WriteString(nested(v.Summary) + "\n\n")
 		}
 		if len(v.Findings) > 0 {
-			var open, dropped []Finding
-			for _, f := range v.Findings {
-				if f.open() {
-					open = append(open, f)
-				} else {
-					dropped = append(dropped, f)
-				}
-			}
+			open := v.Open()
+			dropped := slices.DeleteFunc(slices.Clone(v.Findings), Finding.Open)
 			if len(open) > 0 {
 				if v.Approved() {
 					// kamar sent them back to the agent no more: they are still open, for the user to see before merging.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -248,6 +249,239 @@ func TestAnotherRoundTheUserGaveThatChangesNothingGoesToTheUser(t *testing.T) {
 	r3, err := f.Run(context.Background(), task)
 	if err != nil || !r3.Done() || len(r3.Rounds) != 3 {
 		t.Errorf("after the user's own words: %+v, %v", r3, err)
+	}
+}
+
+func TestARoundThatChangesNothingAfterTheUserSaidSomethingReachesTheReviewer(t *testing.T) {
+	const note = "That finding is not real: leave the line as it is."
+	for name, c := range map[string]struct {
+		rounds, option int
+		note, verdict  string
+		done, reviewed bool
+	}{
+		"a note to another round":                        {rounds: 5, option: 2, note: note, done: true, reviewed: true},
+		"a note the reviewer does not agree with":        {rounds: 5, option: 2, note: note, verdict: "major", reviewed: true},
+		"another round, and nothing else":                {rounds: 5, option: 2},
+		"a note to the round of a task out of rounds":    {rounds: 1, option: 1, note: note, done: true, reviewed: true},
+		"the round of a task out of rounds, and no note": {rounds: 1, option: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "implementer", firstRoundOnly)
+			fk.set(t, "verdict-1", "major")
+			if c.verdict != "" {
+				fk.set(t, "verdict-2", c.verdict)
+			}
+			f := roundsOf(t, fk, c.rounds)
+			task := Task{Source: source(t), Text: "Add work.txt"}
+			r, err := f.Run(context.Background(), task)
+			if err != nil || r.Decision == nil {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			task.Prior, task.Reply = &r, r.Decision.Chosen(c.option, c.note)
+			r2, err := f.Run(context.Background(), task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if last := r2.Last(); len(r2.Rounds) != len(r.Rounds)+1 || r2.Done() != c.done || (last.Review != nil) != c.reviewed {
+				t.Fatalf("after the user's choice: %+v", r2)
+			}
+			if !c.done {
+				stuckDecision(t, r2, "", 4)
+			}
+			if !c.reviewed {
+				return
+			}
+			// The agent's round and its review come after the runs of the task before, which ended with its description.
+			before := 2*len(r.Rounds) + 1
+			if c.rounds == 5 {
+				before--
+			}
+			if p := fk.get(t, "prompt-"+strconv.Itoa(before+2)); !strings.Contains(p, note) || !strings.Contains(p, "already read this change and found:") {
+				t.Errorf("the reviewer was asked:\n%s", p)
+			}
+		})
+	}
+}
+
+func TestWhatTheUserSaysToARoundThatChangesNothingReachesTheReviewer(t *testing.T) {
+	const say = "The finding is wrong: leave it."
+	fk := newFake(t)
+	fk.set(t, "implementer", `S="`+fk.state+`"
+if [ -f work.txt ]; then touch "$S/second"; while [ ! -f "$S/heard" ]; do sleep 0.05; done; fi
+`+firstRoundOnly)
+	fk.set(t, "verdict-1", "major")
+	said := false
+	inbox := func() []string {
+		if _, err := os.Stat(filepath.Join(fk.state, "second")); err != nil {
+			return nil
+		}
+		if said {
+			// The round ends once kamar has what the user said.
+			fk.set(t, "heard", "")
+			return nil
+		}
+		said = true
+		return []string{say}
+	}
+	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt", Inbox: inbox})
+	if err != nil || !r.Done() || len(r.Rounds) != 2 || r.Rounds[1].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if p := fk.get(t, "prompt-4"); !strings.Contains(p, say) {
+		t.Errorf("the reviewer was asked:\n%s", p)
+	}
+}
+
+func TestARoundThatLeavesItsMapsLackingTheSameGoesToTheUser(t *testing.T) {
+	maps := func(evidence, third string) string {
+		return `Did it.\n\nEVIDENCE MAP\n` + evidence + `\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n` + third + `\n\nREMOVED\n- nothing\n\nVerified: ran it.`
+	}
+	const shown, third = "1: go-test.txt", "3: work.txt:1"
+	noPoint, noProof, neither, whole := maps(shown, ""), maps("", third), maps("", ""), maps(shown, third)
+	const changes = `echo more >> work.txt && git add work.txt && git commit --quiet -m more`
+	for name, c := range map[string]struct {
+		says        []string
+		implementer string
+		rounds      int
+		why         string
+	}{
+		"the same point":             {says: []string{noPoint, noPoint}, rounds: 2, why: `the work map still lacks points and the last round added none: what to do, point 3, "Say the page count."`},
+		"the same proof":             {says: []string{noProof, noProof}, rounds: 2, why: `the evidence map still lacks proofs and the last round added none: point 1, "The pager shows page 2."`},
+		"one less, then the same":    {says: []string{neither, noPoint, noPoint}, rounds: 3, why: "the work map still lacks points and the last round added none: "},
+		"one less, then none":        {says: []string{neither, noPoint, whole}, rounds: 3},
+		"the same, but changes code": {says: []string{noPoint, noPoint, whole}, implementer: changes, rounds: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			implementer := firstRoundOnly
+			if c.implementer != "" {
+				implementer = c.implementer
+			}
+			fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
+`+implementer)
+			for i, says := range c.says {
+				fk.set(t, "says-"+strconv.Itoa(i+1), says)
+			}
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask})
+			if err != nil || len(r.Rounds) != c.rounds || r.Done() != (c.why == "") || !strings.HasPrefix(r.Why, c.why) {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if c.why != "" {
+				stuckDecision(t, r, "Missing: ", 4)
+			}
+		})
+	}
+}
+
+func TestAnotherRoundForWhatTheMapsLackStopsAgainOrGoesOn(t *testing.T) {
+	maps := func(third string) string {
+		return `Did it.\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n` + third + `\n\nREMOVED\n- nothing\n\nVerified: ran it.`
+	}
+	fk := newFake(t)
+	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
+`+firstRoundOnly)
+	// The third run writes the pull request's description of the task that stopped, and so does the fifth.
+	for _, n := range []string{"1", "2", "4"} {
+		fk.set(t, "says-"+n, maps(""))
+	}
+	fk.set(t, "says-6", maps("3: work.txt:1"))
+	f := roundsOf(t, fk, 5)
+	task := Task{Source: source(t), Text: todoTask}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || r.Decision == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	task.Prior, task.Reply = &r, r.Decision.Chosen(2, "")
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.NeedsHuman || len(r2.Rounds) != 3 {
+		t.Fatalf("after another round that lacks the same: %+v, %v", r2, err)
+	}
+	stuckDecision(t, r2, "Missing: what to do, point 3", 4)
+	task.Prior, task.Reply = &r2, r2.Decision.Chosen(2, "")
+	if r3, err := f.Run(context.Background(), task); err != nil || !r3.Done() || len(r3.Rounds) != 4 {
+		t.Errorf("after another round that lacks nothing: %+v, %v", r3, err)
+	}
+}
+
+func TestAReportWhoseMapLacksTheSameGoesToTheUser(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "true")
+	fk.set(t, "says-1", "The cache is stale.")
+	fk.set(t, "says-2", "The cache is stale, I say again.")
+	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: doneTask, ReportOnly: true})
+	if err != nil || !r.NeedsHuman || len(r.Rounds) != 2 || !strings.HasPrefix(r.Why, "the evidence map still lacks proofs and the last round added none: ") {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	stuckDecision(t, r, "Missing: point 1", 3)
+}
+
+func TestAPullRequestAfterARoundThatChangedNothingSaysWhatTheJudgedRoundDid(t *testing.T) {
+	const left = `The finding is wrong.\nVerified: not run, nothing changed.`
+	file := []gates.Gate{{Name: "file", Command: "test -f work.txt"}}
+	for name, c := range map[string]struct {
+		verdicts []string
+		says     map[string]string
+		verified string
+	}{
+		"after the first review": {verdicts: []string{"major"}, says: map[string]string{"1": `Did it.\nVerified: paged to page 2.`, "3": left},
+			verified: "## Verified\n\npaged to page 2.\n\n## "},
+		"after a round at the minor findings": {verdicts: []string{"minor", "major"},
+			says:     map[string]string{"1": `Did it.\nVerified: paged to page 2.`, "3": `Renamed it.\nVerified: ran go test.`, "5": left},
+			verified: "## Verified\n\npaged to page 2.\n\nAfter the minor findings of the review: ran go test.\n\n## "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			for i, v := range c.verdicts {
+				fk.set(t, "verdict-"+strconv.Itoa(i+1), v)
+			}
+			for n, says := range c.says {
+				fk.set(t, "says-"+n, says)
+			}
+			// Every round but the last changes the code.
+			fk.set(t, "implementer", `[ "$(cat "`+fk.state+`/count")" = `+strconv.Itoa(2*len(c.verdicts)+1)+` ] || { echo more >> work.txt && git add work.txt && git commit --quiet -m work; }`)
+			f := roundsOf(t, fk, 5)
+			task := Task{Source: source(t), Text: "Add work.txt", Gates: file}
+			r, err := f.Run(context.Background(), task)
+			if err != nil || !strings.Contains(r.Why, "the last round changed nothing") || r.Last().Gates != nil {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if body := f.PullRequest(r, task, false).Body; !strings.Contains(body, c.verified) || strings.Contains(body, "not run") ||
+				!strings.Contains(body, "## Checks\n\n- file: `test -f work.txt` passed\n") {
+				t.Errorf("the pull request says:\n%s", body)
+			}
+			if body := f.PullRequest(r, task, true).Body; !strings.HasSuffix(body, "## Checks\n\n- file: passed\n") {
+				t.Errorf("the public pull request says:\n%s", body)
+			}
+		})
+	}
+}
+
+func TestTheAgentDoesNotHearOfWhatTheSecondReadingDidNotConfirm(t *testing.T) {
+	const typo, lost = "a typo in the title", "it loses the last line"
+	for name, c := range map[string]struct{ open, asked string }{
+		"beside a minor finding": {"minor", "approved it, with these minor findings:\n- [minor] work.txt: " + typo},
+		"beside one that blocks": {"major", "found these problems:\n- [major] work.txt: " + typo},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "verdict-1", `{"summary":"Two.","findings":[{"file":"work.txt","severity":"blocker","problem":"`+lost+`"},{"file":"work.txt","severity":"`+c.open+`","problem":"`+typo+`"}]}`)
+			fk.set(t, "confirm-1", `{"verdicts":[{"finding":1,"stands":false,"why":"work.txt:1 keeps every line"}]}`)
+			fk.set(t, "verdict-2", "minor")
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil || !r.Done() || len(r.Rounds) != 3 {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if p := fk.get(t, "prompt-3"); !strings.Contains(p, c.asked) || strings.Contains(p, lost) {
+				t.Errorf("the agent was asked:\n%s", p)
+			}
+			if p := fk.get(t, "prompt-4"); !strings.Contains(p, typo) || !strings.Contains(p, lost) || !strings.Contains(p, "did not confirm it: work.txt:1 keeps every line") {
+				t.Errorf("the reviewer was asked:\n%s", p)
+			}
+			if p := fk.get(t, "prompt-5"); strings.Contains(p, lost) {
+				t.Errorf("the agent's next round was asked:\n%s", p)
+			}
+		})
 	}
 }
 

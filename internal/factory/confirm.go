@@ -142,8 +142,19 @@ func undoChanges(ctx context.Context, w repo.Worktree, head string) (bool, error
 	return true, w.Restore(ctx, head)
 }
 
-// open says the finding is one for the agent to fix or say why not: no second reading showed it wrong.
-func (f Finding) open() bool { return f.Unconfirmed == "" }
+// Open says the finding is one for the agent to fix or say why not: no second reading showed it wrong.
+func (f Finding) Open() bool { return f.Unconfirmed == "" }
+
+// Open are the findings of the review that no second reading showed wrong.
+func (v Review) Open() []Finding {
+	var open []Finding
+	for _, f := range v.Findings {
+		if f.Open() {
+			open = append(open, f)
+		}
+	}
+	return open
+}
 
 // asksForCode reports whether something that blocks asks for a change in the branch, and not only for better evidence,
 // which a round can give without touching it.
@@ -170,12 +181,17 @@ func repeated(before []Round, now []Finding) (Finding, bool) {
 }
 
 // anotherRound says the user had the task go on with the option of its decision that gives the agent another round at
-// what stopped it.
-func (r Report) anotherRound(reply string) bool {
-	return r.Decision != nil && slices.ContainsFunc(r.Decision.Options, func(o Option) bool {
-		say := strings.TrimSpace(o.Say)
-		return o.Do == DoGoOn && say != "" && strings.Contains(reply, say)
-	})
+// what stopped it, and whether the reply says something else besides, such as a note of theirs.
+func (r Report) anotherRound(reply string) (picked, adds bool) {
+	if r.Decision == nil {
+		return false, false
+	}
+	for i, o := range r.Decision.Options {
+		if say := strings.TrimSpace(o.Say); o.Do == DoGoOn && say != "" && strings.Contains(reply, say) {
+			return true, strings.TrimSpace(strings.Replace(reply, r.Decision.Chosen(i+1, ""), "", 1)) != ""
+		}
+	}
+	return false, false
 }
 
 // owes is what another round of a task that stopped goes on from: the review whose findings it is at, what it has to
@@ -183,7 +199,11 @@ func (r Report) anotherRound(reply string) bool {
 // what changed then is not what was judged.
 func (r Report) owes(head string) (last *Review, owed int, feedback string) {
 	j := r.Judged()
+	lacks := len(j.Unproven) > 0 || len(j.Undone) > 0
 	if r.ReportOnly {
+		if lacks {
+			return nil, owesMaps, ""
+		}
 		if j.Review == nil || j.Review.Approved() {
 			return nil, owesNothing, ""
 		}
@@ -194,6 +214,8 @@ func (r Report) owes(head string) (last *Review, owed int, feedback string) {
 		return nil, owesNothing, ""
 	case !gates.Passed(j.Gates):
 		return nil, owesGates, gateFeedback(j.Gates)
+	case lacks:
+		return nil, owesMaps, ""
 	case j.Review == nil || j.Review.Approved():
 		return nil, owesNothing, ""
 	case asksForCode(j.Review.Findings):

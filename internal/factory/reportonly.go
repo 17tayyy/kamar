@@ -277,5 +277,5 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 
 // reportFeedback tells the agent what the reviewer found in its report.
 func reportFeedback(v Review) string {
-	return "A reviewer who read your report found these problems:\n" + listFindings(v.Findings)
+	return "A reviewer who read your report found these problems:\n" + listFindings(v.Open())
 }

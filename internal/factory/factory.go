@@ -417,18 +417,18 @@ func (r Report) Last() Round {
 	return r.Rounds[len(r.Rounds)-1]
 }
 
-// Verified is what the agent says it ran to try the change end to end and what it saw, as of the task's last round.
-// When that round is one at the minor findings, which do not try the change again, it is what the agent said in the
+// Verified is what the agent says it ran to try the change end to end and what it saw, as of the round that stands for
+// the change: see Judged. When that round is one at the minor findings, which do not try the change again, it is what the agent said in the
 // round the reviewer approved, and minors is what it says of the rounds at the minor findings since, when it says
 // something else, a line for each.
 func (r Report) Verified() (verified, minors string) {
 	i := r.approvedRound()
 	if i < 0 || r.Rounds[i].Verified == "" {
-		return r.Last().Verified, ""
+		return r.Judged().Verified, ""
 	}
 	verified = r.Rounds[i].Verified
 	var said []string
-	for _, rd := range r.Rounds[i+1:] {
+	for _, rd := range r.Rounds[i+1 : r.judgedAt()+1] {
 		if rd.Verified != "" && rd.Verified != verified && !slices.Contains(said, rd.Verified) {
 			said = append(said, rd.Verified)
 		}
@@ -450,23 +450,23 @@ func (r Report) Shortcuts() string {
 	return ""
 }
 
-// Proven is the round whose evidence map stands for the change as of the task's last round: that round, or, when it is
+// Proven is the round whose evidence map stands for the change: the one Judged says, or, when it is
 // one at the minor findings, which neither give a map nor have one checked, the round the reviewer approved.
 func (r Report) Proven() Round {
 	if i := r.approvedRound(); i >= 0 {
 		return r.Rounds[i]
 	}
-	return r.Last()
+	return r.Judged()
 }
 
-// approvedRound is the index of the round the reviewer approved when the task's last rounds are at its minor findings:
-// the last round before them; -1 when the last round is not at them, or no round is before them.
+// approvedRound is the index of the round the reviewer approved when the rounds up to the one Judged says are at its
+// minor findings: the last round before them; -1 when that one is not at them, or no round is before them.
 func (r Report) approvedRound() int {
-	n := len(r.Rounds)
-	if n == 0 || !r.Rounds[n-1].Minors {
+	at := r.judgedAt()
+	if at < 0 || !r.Rounds[at].Minors {
 		return -1
 	}
-	for i := n - 2; i >= 0; i-- {
+	for i := at - 1; i >= 0; i-- {
 		if !r.Rounds[i].Minors {
 			return i
 		}
@@ -478,11 +478,12 @@ func (r Report) approvedRound() int {
 // the reviewer reads each, and what it still finds goes back to the agent while the round before changed something.
 const MinorRounds = 3
 
-// What a round leaves the next one to change in the branch: nothing, what the gates failed on, or what the reviewer
-// found. A round that owes it and changes nothing stops the task for the user, with a decision.
+// What a round leaves the next one to change: nothing, what the gates failed on, what its maps lack, or what the
+// reviewer found. A round that owes it and changes nothing stops the task for the user, with a decision.
 const (
 	owesNothing = iota
 	owesGates
+	owesMaps
 	owesReview
 )
 
@@ -851,11 +852,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	t.hook = f.fileHookFor(t, r.ID, r.Worktree)
 	t.public = r.Public
 	minorsHad = slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors })
-	if t.Prior != nil && t.Prior.anotherRound(t.Reply) {
-		// The round is at what stopped the task, as if it had not stopped.
-		if head, herr := r.Worktree.Head(ctx); herr == nil {
-			reviewed, owed, feedback = t.Prior.owes(head)
-			reviewedAt = head
+	// plain says the user only had the task do another round, with nothing of their own for the reviewer to hear.
+	plain := false
+	if t.Prior != nil {
+		if picked, adds := t.Prior.anotherRound(t.Reply); picked {
+			// The round is at what stopped the task, as if it had not stopped.
+			plain = !adds
+			if head, herr := r.Worktree.Head(ctx); herr == nil {
+				reviewed, owed, feedback = t.Prior.owes(head)
+				reviewedAt = head
+			}
 		}
 	}
 	// said is what the user told the agent besides the task, in earlier rounds, to go on and while it worked, for the
@@ -877,6 +883,13 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return texts
 		}
 	}
+	// heard is how much the user has said so far, and heeded how much of it the last review took into account.
+	heard := func() int {
+		heardMu.Lock()
+		defer heardMu.Unlock()
+		return len(said)
+	}
+	heeded := heard()
 	points, todo := donePoints(t.Text), todoPoints(t.Text)
 	if t.ReportOnly {
 		// A report changes no line for a work map to point at.
@@ -953,6 +966,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			heardMu.Lock()
 			said = append(said, again)
 			heardMu.Unlock()
+		}
+		if n+extra == 1 && plain {
+			heeded = heard()
 		}
 		if earlier := minorFindings(r.Rounds); len(earlier) > 0 {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
@@ -1111,9 +1127,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			break
 		}
-		if fixing == owesReview && !changed && !t.ReportOnly && !work.differs(r.Rounds, todo) && !moreShortcuts(r.Rounds, round.Shortcuts) {
-			// The code is as the reviewer read it, and so are the work map, the list of what it removes and its shortcuts:
-			// the gates, the trial and the reviewer would say the same again.
+		if fixing == owesReview && !changed && !t.ReportOnly && heard() == heeded &&
+			!work.differs(r.Rounds, todo) && !moreShortcuts(r.Rounds, round.Shortcuts) {
+			// The code is as the reviewer read it, and so are the work map, the list of what it removes and its shortcuts,
+			// and the user said nothing since: the gates, the trial and the reviewer would say the same again.
 			end(round)
 			r.NeedsHuman, r.Why = true, unchangedWhy(*reviewed)
 			r.Decision = UnchangedStop(withoutShortcuts(withoutVerified(round.Agent.Text)), feedback)
@@ -1229,6 +1246,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			round.Undone = undone(round.Work, work.listed(), changed)
 		}
 		if len(round.Unproven) > 0 || len(round.Undone) > 0 {
+			asked := r.Last()
 			end(round)
 			feedback = ""
 			if len(round.Unproven) > 0 {
@@ -1242,6 +1260,16 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				n--
 				continue
 			}
+			if fixing == owesMaps && !changed && slices.Equal(round.Unproven, asked.Unproven) && slices.Equal(round.Undone, asked.Undone) {
+				lacks := slices.Concat(round.Unproven, round.Undone)
+				r.NeedsHuman, r.Why = true, "the evidence map still lacks proofs and the last round added none"+lacking(lacks)
+				if len(round.Unproven) == 0 {
+					r.Why = "the work map still lacks points and the last round added none" + lacking(lacks)
+				}
+				r.Decision = MapsUnchangedStop(lacks, feedback, !t.ReportOnly)
+				break
+			}
+			owed = owesMaps
 			if n == limit {
 				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
@@ -1283,6 +1311,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if rerr != nil {
 			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
 		}
+		heeded = len(told)
 		again, back := repeated(r.Rounds[:len(r.Rounds)-1], review.Findings)
 		// The reviewer read again the code it had asked to change, for what the agent said of it, such as its work map.
 		same := !t.ReportOnly && reviewed != nil && asksForCode(reviewed.Findings) && head == reviewedAt
@@ -1320,11 +1349,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		case !review.Approved():
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			continue
-		case slices.ContainsFunc(review.Findings, Finding.open) && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
+		case len(review.Open()) > 0 && !t.ReportOnly && minorsRun < MinorRounds && (!round.Minors || changed):
 			// The minor findings go back to the agent, in a round of their own that does not count, as long as the
 			// reviewer finds some, up to MinorRounds in a run: once a round at them changes nothing, another would not
-			// either. Findings a second reading showed wrong cost no round on their own. Those the task ends with are still open, and say so on the task and in its pull request.
-			feedback, reviewed, reviewedAt = listFindings(review.Findings), &review, head
+			// either. Those the task ends with are still open, and say so on the task and in its pull request. The agent
+			// hears nothing of what a second reading showed wrong.
+			feedback, reviewed, reviewedAt = listFindings(review.Open()), &review, head
 			minors, minorsHad = true, true
 			minorsRun++
 			extra++
@@ -1510,12 +1540,20 @@ func worked(rd Round) bool {
 // Judged is the round whose gates and review stand for the change as the task ends: its last one, or the last before it
 // that changed or judged anything when the task stopped for a person after rounds that did not.
 func (r Report) Judged() Round {
+	if i := r.judgedAt(); i >= 0 {
+		return r.Rounds[i]
+	}
+	return Round{}
+}
+
+// judgedAt is the index of the round Judged says, or -1 before any.
+func (r Report) judgedAt() int {
 	for i := len(r.Rounds) - 1; i >= 0 && r.NeedsHuman && !r.Rounds[i].Cut; i-- {
 		if worked(r.Rounds[i]) {
-			return r.Rounds[i]
+			return i
 		}
 	}
-	return r.Last()
+	return len(r.Rounds) - 1
 }
 
 // approvedAsIs says the task's last round ended whole and the reviewer approved it, with no finding left for a round
@@ -1523,7 +1561,7 @@ func (r Report) Judged() Round {
 func (r Report) approvedAsIs() bool {
 	l := r.Last()
 	return r.Done() && !l.Cut && l.Review != nil && strings.TrimSpace(l.Review.Summary) != "" &&
-		!slices.ContainsFunc(l.Review.Findings, Finding.open)
+		len(l.Review.Open()) == 0
 }
 
 // goOn is the report of a task that ran before, ready for its agent to go on with reply: in the same worktree and in
@@ -1857,7 +1895,7 @@ func minorFindings(rounds []Round) []Finding {
 		if !rd.Minors || i == 0 || rounds[i-1].Review == nil {
 			continue
 		}
-		for _, f := range rounds[i-1].Review.Findings {
+		for _, f := range rounds[i-1].Review.Open() {
 			if !slices.Contains(fs, f) {
 				fs = append(fs, f)
 			}
