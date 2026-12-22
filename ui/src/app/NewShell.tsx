@@ -161,7 +161,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
             {...toggles(pop, "plan", setPop)}
           >
             {frame.accounts.slice(0, 2).map((a, i) => (
-              <span className="flex min-w-0 items-center gap-1" data-ring={a.email || ""} key={a.email || i}>
+              <span className="flex min-w-0 items-center gap-0.75" data-ring={a.email || ""} key={a.email || i}>
                 <Ring percent={a.usage?.week_used_percent} />
                 <span className="min-w-0 truncate">{accountName(a)}</span>
                 <span className="shrink-0 whitespace-nowrap text-app-fg2 tabular-nums">{a.usage ? `${a.usage.week_used_percent} %` : "–"}</span>
