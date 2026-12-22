@@ -60,7 +60,7 @@ var (
 	pyTest   = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(`)
 	pyDef    = regexp.MustCompile(`(?m)^[ \t]*(?:async[ \t]+)?(?:def|class)\b`)
 	pyAssert = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*assert\b|\bself\.(?:assert\w*|fail)\(|\bpytest\.(?:raises|warns|fail)\(|\bassert_\w*\(`)
-	jsTest   = regexp.MustCompile(`(?:^|[^\w.$])([xf]?(?:it|test))\b`)
+	jsMarked = regexp.MustCompile(`^[xf](?:it|test|describe|context|suite)\b`)
 	// The matchers of expect, such as expect.any, are no assertion of their own.
 	jsAssert = regexp.MustCompile(`\bexpect(?:TypeOf|\.(?:soft|poll|element|fail|unreachable|assertions|hasAssertions))?\s*(?:<[^()]*>)?\(|` +
 		`\bassert(?:\.\w+)*\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
@@ -69,6 +69,9 @@ var (
 	jsWord   = regexp.MustCompile(`^\.\s*(\w+)`)
 	jsRegexp = regexp.MustCompile(`(?:^|[(,=:\[!&|?{;+\-*%>~^]|\b(?:return|typeof|case|in|of|do|else|void|delete|await|yield))\s*$`)
 )
+
+// jsTest is what calls a test of JavaScript.
+const jsTest = `[xf]?(?:it|test)`
 
 // jsModifiers are what may come between it or test and its title, and jsCalled those of them that take arguments first.
 var (
@@ -356,7 +359,7 @@ func elements(code string, open int) int {
 
 func jsSpans(text, code string) []testSpan {
 	var out []testSpan
-	for _, m := range jsTest.FindAllStringSubmatchIndex(code, -1) {
+	for _, m := range jsCalls(code, jsTest).FindAllStringSubmatchIndex(code, -1) {
 		if s, ok := jsSpan(text, code, m[2], m[3]); ok {
 			out = append(out, s)
 		}
@@ -368,7 +371,7 @@ func jsSpans(text, code string) []testSpan {
 // it.each([1, 2])("adds %i", …); or false when that is no call of a test.
 func jsSpan(text, code string, start, at int) (testSpan, bool) {
 	s := testSpan{top: start, start: start}
-	focused := code[start] == 'x' || code[start] == 'f'
+	focused := jsMarked.MatchString(code[start:at])
 	modifier := ""
 	for {
 		at += len(code[at:]) - len(strings.TrimLeft(code[at:], " \t\r\n"))

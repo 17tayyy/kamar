@@ -18,6 +18,9 @@ const (
 	scopeFunc  = "function"
 )
 
+// jsGroup is what calls a group of tests of JavaScript.
+const jsGroup = `[xf]?(?:describe|context|suite)|(?:it|test)\.describe`
+
 // scopeSep goes between the names of a path.
 const scopeSep = "\x00"
 
@@ -40,10 +43,13 @@ var (
 	goFunc    = regexp.MustCompile(`(?m)^func (?:\((?:\w+ )?\*?(\w+)[^)]*\) )?(\w+)`)
 	pyBlock   = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?(def|class)[ \t]+(\w+)`)
 	pyOneLine = regexp.MustCompile(`^[ \t]*(?:if|elif|else|for|while|except)\b.*:[ \t]*(?:raise[ \t]+)?[\w.]*$`)
+	pyIf      = regexp.MustCompile(`\bif\b`)
+	pyNamed   = regexp.MustCompile(`(?m)^[ \t]*(\w+)[ \t]*(?::[^=\n]*)?=`)
 	pyKeyword = regexp.MustCompile(`^(\w+)\s*=(?:[^=]|$)`)
-	jsGroup   = regexp.MustCompile(`(?:^|[^\w.$])([xf]?(?:describe|context|suite)|(?:it|test)\.describe)\b`)
 	jsFunc    = regexp.MustCompile(`\bfunction\b\s*\*?\s*([\w$]+)|\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=\n]*)?=\s*(?:async\b\s*)?(?:function\b|\(|[\w$]+\s*=>)`)
+	jsNamed   = regexp.MustCompile(`(?:\b(?:const|let|var)\s+|[;{})\n][ \t]*)([\w$]+)\s*(?::[^=\n;]*)?=`)
 	jsArrow   = regexp.MustCompile(`^\s*(?::[^={\n]*)?=>\s*`)
+	jsHook    = regexp.MustCompile(`(?:^|[^\w.$])((?:(?:it|test)\.)?(?:before|beforeEach|beforeAll|setup|suiteSetup))\s*\(`)
 	jsIf      = regexp.MustCompile(`(?:&&|\|\||\?|:|\belse)$`)
 	javaScope = regexp.MustCompile(`\b(?:class|interface|enum|record)\s+(\w+)|\b(\w+)\s*\((?:[^()]|\([^()]*\))*\)\s*(?:throws\s+[\w.,\s]+)?\{`)
 	javaWords = []string{"if", "for", "while", "switch", "catch", "synchronized", "try"}
@@ -121,7 +127,7 @@ func scopesOf(l, file, text, code string, tests []testSpan) []scopeSpan {
 			}
 		}
 	case "js":
-		for _, m := range jsGroup.FindAllStringSubmatchIndex(code, -1) {
+		for _, m := range jsCalls(code, jsGroup).FindAllStringSubmatchIndex(code, -1) {
 			if s, ok := jsSpan(text, code, m[2], m[3]); ok {
 				add(scopeGroup, s)
 			}
@@ -199,7 +205,7 @@ func jsFunction(code string, m []int) (testSpan, bool) {
 }
 
 // skipsOf are the skips of a file in language l whose scopes are at scopes, each with its line as it reads without
-// spaces around.
+// spaces around. One that the file gives a name to, as in slow = pytest.mark.skip, is of what takes the name.
 func skipsOf(l, file, text, code string, scopes []scopeSpan) []testSkip {
 	re := skipCalls[l]
 	if l == "go" {
@@ -208,11 +214,10 @@ func skipsOf(l, file, text, code string, scopes []scopeSpan) []testSkip {
 	if re == nil {
 		return nil
 	}
-	var out []testSkip
-	for _, m := range re.FindAllStringSubmatchIndex(code, -1) {
-		at := m[2]
+	// skipAt is the skip at a place of the code, and where what it is of is.
+	skipAt := func(at int, does string, always bool) (testSkip, scopeSpan) {
 		start := strings.LastIndexByte(text[:at], '\n') + 1
-		s := testSkip{language: l, line: clip(strings.TrimSpace(text[start:lineEnd(text, at)]), 120), of: testScope{file, scopeFile, ""}}
+		s := testSkip{language: l, line: clip(strings.TrimSpace(text[start:lineEnd(text, at)]), 120), of: testScope{file, scopeFile, ""}, does: does, always: always}
 		of := scopeSpan{testSpan: testSpan{end: len(code)}}
 		for _, c := range scopes {
 			if l == "java" {
@@ -225,7 +230,6 @@ func skipsOf(l, file, text, code string, scopes []scopeSpan) []testSkip {
 				of, s.of = c, c.testScope
 			}
 		}
-		s.does, s.always = skipDoes(l, code, code[at:m[3]], m[3])
 		switch l {
 		case "go":
 			s.always = braces(code[of.top:at]) <= 1
@@ -240,12 +244,162 @@ func skipsOf(l, file, text, code string, scopes []scopeSpan) []testSkip {
 				if s.of.kind == scopeFile {
 					deep = 0
 				}
+				if inHook(code[of.top:at]) {
+					deep++
+				}
 				s.always = s.always && braces(code[of.top:at]) <= deep && !jsUnderCondition(code[of.top:at])
 			}
 		}
-		out = append(out, s)
+		return s, of
+	}
+	found := re.FindAllStringSubmatchIndex(code, -1)
+	values := namedValues(l, code)
+	valueAt := func(at int) int {
+		return slices.IndexFunc(values, func(v testSpan) bool { return v.body <= at && at < v.end })
+	}
+	var out []testSkip
+	// follow adds the skip at a place or, when it is the value of a name, those of the places that take the name.
+	var follow func(at int, does string, always bool, seen map[int]bool)
+	follow = func(at int, does string, always bool, seen map[int]bool) {
+		if seen[at] {
+			return
+		}
+		seen[at] = true
+		s, of := skipAt(at, does, always)
+		i := valueAt(at)
+		if i < 0 || values[i].start < of.start || s.part || s.of.kind == scopeTest || s.of.kind == scopeFunc || braces(code[values[i].body:at]) > 0 {
+			out = append(out, s)
+			return
+		}
+		v := values[i]
+		always = s.always && !(l == "python" && pyIf.MatchString(code[v.body:v.end]))
+		for _, m := range nameOf(v.name).FindAllStringSubmatchIndex(code[v.end:of.end], -1) {
+			use, next := v.end+m[2], strings.TrimLeft(code[v.end+m[3]:], " \t\r\n")
+			if strings.HasPrefix(next, "=") && !strings.HasPrefix(next, "==") {
+				// Another value, or an argument of that name.
+				continue
+			}
+			if l == "js" && valueAt(use) < 0 && (next == "" || !strings.ContainsRune("(.<", rune(next[0]))) {
+				continue
+			}
+			if !slices.ContainsFunc(found, func(f []int) bool { return f[2] <= use && use < f[3] }) {
+				follow(use, does, always, seen)
+			}
+		}
+	}
+	for _, m := range found {
+		does, always := skipDoes(l, code, code[m[2]:m[3]], m[3])
+		if strings.ContainsAny(code[m[3]-1:m[3]], `("`) {
+			// This one skips there and then, whatever name takes what it gives, as in np = pytest.importorskip("numpy").
+			s, _ := skipAt(m[2], does, always)
+			out = append(out, s)
+			continue
+		}
+		follow(m[2], does, always, map[int]bool{})
 	}
 	return out
+}
+
+// nameOf finds a name in code, but not as an attribute of another.
+func nameOf(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[^\w.$])(` + regexp.QuoteMeta(name) + `)\b`)
+}
+
+// inHook says whether code ends inside the function given to a hook that runs before tests, which is no condition.
+func inHook(code string) bool {
+	for _, m := range jsHook.FindAllStringIndex(code, -1) {
+		if closing(code, m[1]-1) == len(code) {
+			return true
+		}
+	}
+	return false
+}
+
+// namedValues are the values that a file of Python or JavaScript gives to names, each from its name, at start, to where
+// it ends, but for the pytestmark of pytest, which is a skip of the whole file or class.
+func namedValues(l, code string) []testSpan {
+	re := map[string]*regexp.Regexp{"python": pyNamed, "js": jsNamed}[l]
+	if re == nil {
+		return nil
+	}
+	var out []testSpan
+	end := 0
+	for _, m := range re.FindAllStringSubmatchIndex(code, -1) {
+		if m[2] < end || m[1] < len(code) && (code[m[1]] == '=' || code[m[1]] == '>') {
+			continue
+		}
+		end = valueEnd(l, code, m[1])
+		if name := code[m[2]:m[3]]; name != "pytestmark" {
+			out = append(out, testSpan{name: name, top: m[2], start: m[2], body: m[1], end: end})
+		}
+	}
+	return out
+}
+
+// valueEnd is where the value that starts at from ends: at the end of its line, unless a bracket is open there or, as
+// JavaScript allows, what comes before or after the end of the line goes on.
+func valueEnd(l, code string, from int) int {
+	depth := 0
+	for i := from; i < len(code); i++ {
+		switch code[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth--; depth < 0 {
+				return i
+			}
+		case ';':
+			if depth == 0 {
+				return i
+			}
+		case '\n':
+			if depth > 0 || l == "python" && code[i-1] == '\\' {
+				continue
+			}
+			before, after := strings.TrimRight(code[from:i], " \t\r\n"), strings.TrimLeft(code[i:], " \t\r\n")
+			if l != "js" || after == "" || before != "" && !strings.ContainsRune("=?:&|", rune(before[len(before)-1])) && !strings.ContainsRune("?:.&|", rune(after[0])) {
+				return i
+			}
+			i = len(code) - len(after) - 1
+		}
+	}
+	return len(code)
+}
+
+// jsCalls finds the calls of what a pattern says, a test or a group of them, and of the names that code gives to one, as
+// in const itDb = db ? it : it.skip.
+func jsCalls(code, call string) *regexp.Regexp {
+	given := regexp.MustCompile(`(?:^|[^\w.$])(?:` + call + `)(?:\.(?:` + strings.Join(jsModifiers, "|") + `))*$`)
+	for _, v := range namedValues("js", code) {
+		value := strings.TrimSpace(code[v.body:v.end])
+		if open := opening(value); open > 0 && strings.HasSuffix(value[:open], "If") {
+			value = value[:open]
+		}
+		if given.MatchString(value) {
+			call += "|" + regexp.QuoteMeta(v.name)
+		}
+	}
+	return regexp.MustCompile(`(?:^|[^\w.$])(` + call + `)\b`)
+}
+
+// opening is where the bracket that code ends by closing opens, or -1 when it ends by none.
+func opening(code string) int {
+	depth := 0
+	for i := len(code) - 1; i >= 0; i-- {
+		switch code[i] {
+		case ')', ']', '}':
+			depth++
+		case '(', '[', '{':
+			depth--
+		}
+		if depth == 0 {
+			if i == len(code)-1 {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
 }
 
 // skipDoes is what the call or the decorator of a skip does, two ways to write the same being one, and whether it does
@@ -374,7 +528,8 @@ func pyUnderCondition(code string, of scopeSpan, at int) bool {
 
 // newSkips are the skips after a change that were not there before it. One was when what it is of had it, or had one
 // that does the same with another text, under its name or, renamed or moved, under one the change takes out; when the
-// scope around had it for all its tests; or when the same line comes from a function its test may call or goes to one.
+// scope around had it for all its tests, or each test in what it is of had one; or when the same line comes from a
+// function its test may call or goes to one.
 // had and has are the scopes of the files before and after, and moved the files that tests moved between.
 func newSkips(before, after []testSkip, had, has map[testScope]bool, moved map[move]bool) []testSkip {
 	covers := func(b, a testSkip) bool {
@@ -389,6 +544,25 @@ func newSkips(before, after []testSkip, had, has map[testScope]bool, moved map[m
 		return func(b, a testSkip) bool { return b.line == a.line && same(b, a) }
 	}
 	owned := func(b, a testSkip) bool { return b.of == a.of && covers(b, a) }
+	all := before
+	lifted := func(a testSkip) bool {
+		if a.of.kind != scopeGroup && a.of.kind != scopeFile || a.part {
+			return false
+		}
+		some := false
+		for t := range has {
+			if t.kind != scopeTest || t.file != a.of.file || !encloses(a.of.path, t.path) {
+				continue
+			}
+			some = true
+			if !slices.ContainsFunc(all, func(b testSkip) bool {
+				return b.of.file == t.file && b.of.kind != scopeFunc && !b.part && covers(b, a) && encloses(b.of.path, t.path)
+			}) {
+				return false
+			}
+		}
+		return some
+	}
 	for _, pass := range []struct {
 		same func(b, a testSkip) bool
 		many bool // one before stands for all it covers after
@@ -432,5 +606,5 @@ func newSkips(before, after []testSkip, had, has map[testScope]bool, moved map[m
 			return i >= 0
 		})
 	}
-	return after
+	return slices.DeleteFunc(slices.Clone(after), lifted)
 }

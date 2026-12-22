@@ -348,6 +348,100 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 	}
 }
 
+func TestASkipWithANameIsOfTheTestsThatTakeIt(t *testing.T) {
+	// py has the tests a, b and c, each after its mark.
+	py := func(top, a, b, c string) string {
+		out := "import pytest\n\n" + top + "\n\n"
+		for i, mark := range []string{a, b, c} {
+			name := string(rune('a' + i))
+			out += mark + "def test_" + name + "():\n    assert " + name + "()\n\n\n"
+		}
+		return out
+	}
+	it := func(call, title string) string {
+		return call + "(\"" + title + "\", () => {\n  expect(a()).toBe(1)\n})\n"
+	}
+	group := func(call, body string) string { return call + "(\"g\", () => {\n" + body + "})\n" }
+	class := func(mark, a, b string) string {
+		return mark + "class TestA:\n" + a + "    def test_a(self):\n        assert a()\n\n" + b + "    def test_b(self):\n        assert b()\n"
+	}
+	const skipif, skip = "@pytest.mark.skipif(win, reason=\"posix\")\n", "@pytest.mark.skip\n"
+	const nowin = "nowin = pytest.mark.skipif(win, reason=\"posix\")\n"
+	const itDb, describeDb = "const itDb = db ? it : it.skip\n", "const describeDb = db ? describe : describe.skip\n"
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"given a name", "test_app.py", py("", skipif, skipif, ""), py(nowin, "@nowin\n", "@nowin\n", ""), nil},
+		{"given a name in several lines", "test_app.py", py("", skipif, skipif, ""), py("nowin = pytest.mark.skipif(\n    win,\n    reason=\"posix\",\n)\n", "@nowin\n", "@nowin\n", ""), nil},
+		{"given a name and a test more", "test_app.py", py("", skipif, skipif, ""), py(nowin, "@nowin\n", "@nowin\n", "@nowin\n"), []string{"skip added: test_app.py: @nowin"}},
+		{"taken from its name to its tests", "test_app.py", py(nowin, "@nowin\n", "@nowin\n", ""), py("", skipif, skipif, ""), nil},
+		{"with a name, on one test more", "test_app.py", py(nowin, "@nowin\n", "", ""), py(nowin, "@nowin\n", "", "@nowin\n"), []string{"skip added: test_app.py: @nowin"}},
+		{"with a name, taken out, and others added", "test_app.py", py("slow = pytest.mark.skip(reason=\"slow\")\n", "@slow\n", "", ""), py("", "", skip, skip), []string{"skip added: test_app.py: @pytest.mark.skip"}},
+		{"with a name that nothing takes, taken out, and one added", "test_app.py", py("slow = pytest.mark.skip\n", "", "", ""), py("", "", skip, ""), []string{"skip added: test_app.py: @pytest.mark.skip"}},
+		{"with a name whose condition goes", "test_app.py", py(nowin, "@nowin\n", "", ""), py("nowin = pytest.mark.skip\n", "@nowin\n", "", ""), []string{"skip added: test_app.py: @nowin"}},
+		{"with a name given under a condition that goes", "test_app.py", py("nowin = pytest.mark.skip if win else pytest.mark.posix\n", "@nowin\n", "", ""), py("nowin = pytest.mark.skip\n", "@nowin\n", "", ""), []string{"skip added: test_app.py: @nowin"}},
+		{"with a name of another", "test_app.py", py("", skipif, "", ""), py(nowin+"both = [nowin, pytest.mark.db]\n", "@pytest.mark.usefixtures(both)\n", "", ""), nil},
+		{"with a name, of the module", "test_app.py", py("", "", "", ""), py(nowin+"pytestmark = [nowin]\n", "", "", ""), []string{"skip added: test_app.py: pytestmark = [nowin]"}},
+		{"of the module, taken to its tests", "test_app.py", py("pytestmark = pytest.mark.skip\n", "", "", ""), py("", skip, skip, ""), nil},
+		{"of a module that lacks a package", "test_app.py", py("", "", "", ""), py("np = pytest.importorskip(\"numpy\")\n", "", "", ""), []string{`skip added: test_app.py: np = pytest.importorskip("numpy")`}},
+
+		{"given a name in JavaScript", "app.test.ts", it("it.skipIf(!db)", "x") + it("it.skipIf(!db)", "y"), itDb + it("itDb", "x") + it("itDb", "y"), nil},
+		{"given a name by skipIf", "app.test.ts", it("it.skipIf(!db)", "x") + it("it.skipIf(!db)", "y"), "const itDb = it.skipIf(!db);\n" + it("itDb", "x") + it("itDb", "y"), nil},
+		{"given a name in several lines of JavaScript", "app.test.ts", it("it.skipIf(!db)", "x"), "const itDb = db\n  ? it\n  : it.skip\n" + it("itDb", "x"), nil},
+		{"taken from its name in JavaScript", "app.test.ts", itDb + it("itDb", "x") + it("itDb", "y"), it("it.skipIf(!db)", "x") + it("it.skipIf(!db)", "y"), nil},
+		{"with a name, on one test more in JavaScript", "app.test.ts", itDb + it("itDb", "x") + it("it", "y"), itDb + it("itDb", "x") + it("itDb", "y"), []string{`skip added: app.test.ts: itDb("y", () => {`}},
+		{"with a name, taken out in JavaScript, and others added", "app.test.ts", itDb + it("itDb", "x") + it("it", "y"), it("it", "x") + it("it.skipIf(ci)", "y"), []string{`skip added: app.test.ts: it.skipIf(ci)("y", () => {`}},
+		{"taken out of its name in JavaScript", "app.test.ts", itDb + it("itDb", "x"), "const itDb = it\n" + it("itDb", "x"), nil},
+		{"of a describe, given a name", "app.test.ts", group("describe.skipIf(!db)", it("it", "x")), describeDb + group("describeDb", it("it", "x")), nil},
+		{"of a describe with a name, new", "app.test.ts", group("describe", it("it", "x")), describeDb + group("describeDb", it("it", "x")), []string{`skip added: app.test.ts: describeDb("g", () => {`}},
+
+		{"taken from every test of a class to it", "test_app.py", class("", "    "+skip, "    "+skip), class(skip, "", ""), nil},
+		{"taken from some tests of a class to it", "test_app.py", class("", "    "+skip, ""), class(skip, "", ""), []string{"skip added: test_app.py: @pytest.mark.skip"}},
+		{"taken from every test of a class to it, with no condition", "test_app.py", class("", "    "+skipif, "    "+skipif), class(skip, "", ""), []string{"skip added: test_app.py: @pytest.mark.skip"}},
+		{"taken from every test of a module to it", "test_app.py", py("", skip, skip, skip), py("pytestmark = pytest.mark.skip\n", "", "", ""), nil},
+		{"taken from every test of a describe to it", "app.test.ts", group("describe", it("it.skip", "x")+it("it.skip", "y")), group("describe.skip", it("it", "x")+it("it", "y")), nil},
+		{"taken from some tests of a describe to it", "app.test.ts", group("describe", it("it.skip", "x")+it("it", "y")), group("describe.skip", it("it", "x")+it("it", "y")), []string{`skip added: app.test.ts: describe.skip("g", () => {`}},
+		{"taken from the tests of a describe to it, with a new one", "app.test.ts", group("describe", it("it.skip", "x")), group("describe.skip", it("it", "x")+it("it", "y")), []string{`skip added: app.test.ts: describe.skip("g", () => {`}},
+		{"of a describe with no test", "app.test.ts", it("it", "x"), it("it", "x") + group("describe.skip", ""), []string{`skip added: app.test.ts: describe.skip("g", () => {`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines()
+			if !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAHookOfJavaScriptIsNoConditionOfItsSkip(t *testing.T) {
+	in := func(hook, body string) string {
+		return "describe(\"g\", () => {\n  " + hook + "\n" + body + "  })\n\n  it(\"x\", () => {\n    expect(a()).toBe(1)\n  })\n})\n"
+	}
+	const mocha, playwright = "before(function () {", "test.beforeEach(async ({ page }) => {"
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"a condition taken out in Mocha", "app.test.js", in(mocha, "    if (!db) this.skip()\n"), in(mocha, "    this.skip()\n"), []string{"skip added: app.test.js: this.skip()"}},
+		{"a condition with braces taken out in Mocha", "app.test.js", in(mocha, "    if (!db) {\n      this.skip()\n    }\n"), in(mocha, "    this.skip()\n"), []string{"skip added: app.test.js: this.skip()"}},
+		{"a condition taken out of a hook of the file", "app.test.js", "before(function () { if (!db) this.skip() })\n" + renders(1), "before(function () { this.skip() })\n" + renders(1), []string{"skip added: app.test.js: before(function () { this.skip() })"}},
+		{"a condition made true in Playwright", "app.spec.ts", in(playwright, "    test.skip(isMobile, \"small\")\n"), in(playwright, "    test.skip(true, \"small\")\n"), []string{`skip added: app.spec.ts: test.skip(true, "small")`}},
+		{"a condition taken out after another hook", "app.spec.ts", in("test.beforeAll(open)\n  "+playwright, "    if (isMobile) {\n      test.skip()\n    }\n"), in("test.beforeAll(open)\n  "+playwright, "    test.skip()\n"), []string{"skip added: app.spec.ts: test.skip()"}},
+		{"a condition put in Mocha", "app.test.js", in(mocha, "    this.skip()\n"), in(mocha, "    if (!db) {\n      this.skip()\n    }\n"), nil},
+		{"a condition changed for another in Playwright", "app.spec.ts", in(playwright, "    test.skip(isMobile, \"small\")\n"), in(playwright, "    test.skip(isTablet, \"small\")\n"), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines()
+			if !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestATableRenamedStandsForTheCasesItGains(t *testing.T) {
 	it := func(title string, n int) string {
 		return "it(\"" + title + "\", () => {\n" + strings.Repeat("  expect(a()).toBe(1)\n", n) + "})\n"
