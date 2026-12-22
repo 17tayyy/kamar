@@ -86,10 +86,12 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   true}` the brain was never checked: "Run now" checks it first, as it does whenever the last check is over an hour
   old, so that what it writes never hides a note to review.
 - Run it: `$V browse librarian-run 'goto=/settings/brain?view=health' 'wait=role=button[name="Run now"]' sleep=400 shot=before 'click=role=button[name="Run now"]'
-  'expect=body::Strange asks for your go-ahead::30' shot=go-ahead 'click=role=button[name="Open"]' url=/ 'wait=[data-ib]' 'gone=[data-ib^="proposal:"]' sleep=400 shot=not-there
+  'expect=[role=status]:has-text("The librarian went through the shelf demo")::Strange asks for your go-ahead::60' shot=go-ahead
+  'click=[role=status]:has-text("The librarian went through the shelf demo") >> role=button[name="Open"]' url=/ 'wait=[data-ib]' 'gone=[data-ib^="proposal:"]' sleep=400 shot=not-there
   'goto=/settings/brain?view=health' 'expect=section[aria-label="Librarian"]::The librarian kept::30' sleep=400 shot=after`.
-  Each proposal that waits gives a notice, those of what kamar decided alone on the seed's pull requests too, and opens
-  the Inbox, which has no row for it (see above). The section lists the run,
+  Each proposal that waits gives a notice with the same title, those of what kamar decided alone on the seed's pull
+  requests too, so the step looks for the text of the librarian's own. Its "Open" leads to the Inbox, which has no row
+  for it (see above). The section lists the run,
   `demo: keys for …, 1 description rewritten, 1 archived unused, a map of 1 subject`; the counts of keys follow the seed.
   What it proposes is only in the run's `ops` and in the proposal.
 - What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
