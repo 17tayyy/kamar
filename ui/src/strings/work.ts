@@ -1100,6 +1100,10 @@ export const en = {
   "alert.noComputer.what":
     "Its task ran on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
   "alert.fix.computer": "Connect {machine} again in Settings › Computers, under that name.",
+  "alert.notesReviewer.name": "The reviewer of the notes",
+  "alert.notesReviewer.title": "The reviewer of the notes stopped",
+  "alert.notesReviewer.what":
+    "It failed {n} times in a row since {since}, so kamar stopped it until you see to it. Meanwhile what kamar proposes for the brain waits. The last error: {why}",
   "inbox.guard.ciRed": "Main's CI still red in {repo}",
   "inbox.guard.ciFlaky": "Flaky CI in {repo}",
   "inbox.guard.ciBilling": "GitHub did not start the CI in {repo}",
@@ -2228,6 +2232,10 @@ export const es: Record<keyof typeof en, string> = {
   "alert.noComputer.what":
     "Su tarea corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",
   "alert.fix.computer": "Vuelve a conectar {machine} en Ajustes › Ordenadores, con ese nombre.",
+  "alert.notesReviewer.name": "El revisor de notas",
+  "alert.notesReviewer.title": "El revisor de notas se ha parado",
+  "alert.notesReviewer.what":
+    "Falló {n} veces seguidas desde {since}, así que kamar lo ha parado hasta que lo mires. Mientras, lo que kamar propone para el cerebro espera. El último error: {why}",
   "inbox.guard.ciRed": "El CI de main sigue en rojo en {repo}",
   "inbox.guard.ciFlaky": "CI inestable en {repo}",
   "inbox.guard.ciBilling": "GitHub no arrancó el CI en {repo}",

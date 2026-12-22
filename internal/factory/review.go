@@ -170,6 +170,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		prompt += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
+	prompt += shortcutsPrompt(round.Shortcuts)
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
@@ -243,4 +244,19 @@ func evidencePrompt(dir string, files []EvidenceFile, dropped, flattened []strin
 		b.WriteString("kamar removed what could not be kept: " + strings.Join(dropped, "; ") + ".\n")
 	}
 	return b.String()
+}
+
+// shortcutsPrompt tells a reviewer the shortcuts the agent says it took in the round it reads, for it to judge each.
+func shortcutsPrompt(said string) string {
+	switch {
+	case said == "":
+		return ""
+	case noShortcuts(said):
+		return "\nThe agent says it took no shortcuts: no special cases for one particular case, no tests changed or removed, " +
+			"nothing left untried. When you find one it did not declare, say so as a finding.\n"
+	}
+	return "\nThe agent declares these shortcuts, of special cases it added for one particular case, tests it changed or " +
+		"removed and why, and what it did not try: " + said + "\nJudge each against the task and what it says it tried: " +
+		"when one hides a problem, breaks what the task asks or leaves untried something the change could break, say so as " +
+		"a finding; one that is fine needs none.\n"
 }

@@ -27,7 +27,7 @@ How to work:
 
 - Secrets: never ask for a secret's value in your reply, and never print, echo, log or commit one.{{if .Secrets}} These are in your environment, by name: {{.Secrets}}. Use them through the environment variable, without printing them.{{end}} If the work needs a secret you lack, such as an API key or a password, stop and end your reply with a line that says only SECRET FOR THE USER, followed by a line with its name as an environment variable (capitals, digits and underscores) and what it is for. The user stores it in kamar, which gives it to you in your environment, and you go on.
 
-When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a line that starts with "Verified:" and says what you ran to try the change beyond the checks and what you saw, or "Verified: not run" and why. No introduction, no repeating the task, no closing remarks.
+When you finish, reply with a short summary, which the user reads in kamar and in the pull request: at most five points, of one line each, saying what you changed and anything left open or decided on your own. Then one line that starts with "Shortcuts:" and says, in a few words each and separated by semicolons, the special cases you added for one particular case, the tests you changed or removed and why, and what you did not try; or "Shortcuts: none" when there is none: the user and the reviewer read it, and judge each shortcut. End it with a line that starts with "Verified:" and says what you ran to try the change beyond the checks and what you saw, or "Verified: not run" and why. No introduction, no repeating the task, no closing remarks.
 `))
 
 var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Branch}} needs another round.
@@ -35,14 +35,14 @@ var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Bra
 {{.Feedback}}
 Fix what needs fixing, run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
 
-When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. End it with a "Verified:" line, as before. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 var minorTemplate = template.Must(template.New("minor").Parse(`A reviewer read your change on {{.Branch}} and approved it, with these minor findings:
 {{.Findings}}
 Fix each one now, or leave it when you have a good reason: the reviewer reads what you change, and what it still finds comes back to you. Run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must.
 
-When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each finding you left, a line that starts with "{{.Marker}}", in these words whatever language you write in, and says the finding in a few words and why you left it; the user reads those lines in the pull request. End with a "Verified:" line, as before. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each finding you left, a line that starts with "{{.Marker}}", in these words whatever language you write in, and says the finding in a few words and why you left it; the user reads those lines in the pull request. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Cut}}Your last run was cut short before it finished: the kamar running it stopped. Whatever you had changed is still in this worktree; check where you were with git status and git log before going on.
@@ -53,7 +53,7 @@ var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Cut}}Your l
 
 Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user again only if you must.
 
-When you finish, reply with a short summary: at most five points, of one line each, saying what you changed and anything left open or decided on your own. End it with a "Verified:" line, as before. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most five points, of one line each, saying what you changed and anything left open or decided on your own. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 // verifiedOf is what an agent says it ran to try its change and what it saw, from the line of its summary that starts
@@ -73,6 +73,66 @@ func verifiedOf(reply string) string {
 		}
 	}
 	return ""
+}
+
+// shortcutsOf is what an agent says it took as shortcuts, from the line of its summary that starts with "Shortcuts:",
+// or "Atajos:" in Spanish, or from the list below it when that line says nothing else: the special cases it added for
+// one particular case, the tests it changed or removed and why, and what it did not try. It is "none" when the agent
+// says it took none, and nothing when it has no such line.
+func shortcutsOf(reply string) string {
+	lines := strings.Split(reply, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if said, ok := shortcutsLine(lines[i]); ok {
+			if said == "" {
+				items, _ := listAfter(lines, i+1)
+				said = strings.Join(items, "; ")
+			}
+			return said
+		}
+	}
+	return ""
+}
+
+// shortcutsLine says whether a line of an agent's summary is the one that starts with "Shortcuts:" or "Atajos:", and
+// what it says after it.
+func shortcutsLine(line string) (string, bool) {
+	line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "-*•> "))
+	line = strings.TrimLeft(line, "*_")
+	for _, marker := range []string{"shortcuts:", "atajos:"} {
+		if len(line) >= len(marker) && strings.EqualFold(line[:len(marker)], marker) {
+			return strings.TrimSpace(strings.Trim(line[len(marker):], " *_")), true
+		}
+	}
+	return "", false
+}
+
+var listItem = regexp.MustCompile(`^(?:[-*•]|[0-9]+[.)])\s+(.+)$`)
+
+// listAfter are the items of the list that starts at line from of lines, past blank lines before it, and the line
+// after the list; a "Verified:" line ends it.
+func listAfter(lines []string, from int) (items []string, end int) {
+	end = from
+	for i := from; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "" && len(items) == 0 {
+			continue
+		}
+		m := listItem.FindStringSubmatch(line)
+		if m == nil || verifiedOf(line) != "" {
+			break
+		}
+		items, end = append(items, strings.TrimSpace(strings.Trim(m[1], " *_;"))), i+1
+	}
+	return items, end
+}
+
+// noShortcuts says whether what an agent says of its shortcuts is that it took none.
+func noShortcuts(said string) bool {
+	switch strings.ToLower(strings.TrimRight(strings.TrimSpace(said), ".")) {
+	case "", "none", "no", "nothing", "ninguno", "ninguna", "nada":
+		return true
+	}
+	return false
 }
 
 // askMarker is the line with which an agent ends its reply to ask the user something before it goes on.
@@ -151,6 +211,13 @@ func notFixedLine(line string) string {
 	return strings.TrimSpace(strings.Trim(line[len(notFixedMarker):], " *_"))
 }
 
+// shortcutsReminder has an agent that goes on after a round that declared shortcuts say them again, as they stand in
+// the whole change, for the pull request to show only its last "Shortcuts:" line.
+func shortcutsReminder(said string) string {
+	return "\nIn an earlier round you declared these shortcuts: " + said + "\nYour \"Shortcuts:\" line says again those that " +
+		"are still in the change, beside any new one, and leaves out only those you undid: only your last one reaches the pull request.\n"
+}
+
 // minorsReminder has an agent that goes on after its rounds at the minor findings say again which of them it still
 // leaves, for the pull request to list only those.
 func minorsReminder(findings []Finding) string {
@@ -182,14 +249,14 @@ var computerBackTemplate = template.Must(template.New("computer-back").Parse(`{{
 
 Whatever you had changed is still in this worktree, on {{.Branch}}; check where you were with git status and git log before going on, without redoing what is done. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user only if you must.
 
-When you finish, reply with the summary you were asked for, ending with its "Verified:" line. No introduction and no closing remarks.
+When you finish, reply with the summary you were asked for, ending with its "Shortcuts:" and "Verified:" lines. No introduction and no closing remarks.
 `))
 
 var ranOutTemplate = template.Must(template.New("ran-out").Parse(`You ran out of {{.What}} before you finished. What you changed so far is still in this worktree, on {{.Branch}}.
 
 Go on from where you left it, without redoing what is done. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user only if you must.
 
-When you finish, reply with the summary you were asked for, ending with its "Verified:" line. No introduction and no closing remarks.
+When you finish, reply with the summary you were asked for, ending with its "Shortcuts:" and "Verified:" lines. No introduction and no closing remarks.
 `))
 
 // ranOutPrompt has an agent that ran out of turns or time go on in its session.

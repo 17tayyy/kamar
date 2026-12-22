@@ -308,11 +308,14 @@ func TestATaskWhoseComputerWentOffBeforeItsFirstReportGoesOnOnTheServer(t *testi
 		t.Fatal(err)
 	}
 	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", Machine: "attic"})
-	if _, ok, err := s.ClaimFor("attic", d.ID); !ok || err != nil {
-		t.Fatalf("the attic took nothing: %v", err)
-	}
-	if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
-		t.Fatalf("Lapse = %d, %v", n, err)
+	// Its computer goes off twice before its agent starts: kamar has it start anew there only once.
+	for range 2 {
+		if _, ok, err := s.ClaimFor("attic", d.ID); !ok || err != nil {
+			t.Fatalf("the attic took nothing: %v", err)
+		}
+		if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
 	}
 	if _, err := s.ChangeMachine(task.ID, ""); err != nil {
 		t.Fatal(err)

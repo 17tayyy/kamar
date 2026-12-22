@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -565,4 +566,224 @@ func TestATaskThatNeverSaidHowItWentStartsAsNewWithWhatItIsTold(t *testing.T) {
 	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, "Add work.txt") || !strings.Contains(prompt, "Only one line.") {
 		t.Errorf("the agent is not told the task and what the user said:\n%s", prompt)
 	}
+}
+
+// What a run that never said how it went committed here stays in a branch of its own, with what it had not committed, as
+// its task starts as a new one would, until the task is done with. A run that committed nothing leaves none.
+func TestATaskThatStartsAsNewKeepsTheCommitsOfTheRunBefore(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if prompt := fk.get(t, "prompt-1"); strings.Contains(prompt, "never got to say how it went") {
+		t.Errorf("a new task is told of a run before:\n%s", prompt)
+	}
+	had := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(r.Worktree.Dir, "half.txt"), []byte("half\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.Run(context.Background(), task)
+	if err != nil || !again.Done() || len(again.Commits) != 1 {
+		t.Fatalf("started again: %+v, %v", again, err)
+	}
+	clone := repo.CloneDir(f.Data, src)
+	aside := git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*")
+	if aside == "" || strings.Contains(aside, "\n") {
+		t.Fatalf("the branches set aside: %q", aside)
+	}
+	git(t, clone, "merge-base", "--is-ancestor", had, aside)
+	if files := git(t, clone, "ls-tree", "--name-only", aside); !strings.Contains(files, "half.txt") {
+		t.Errorf("what it had not committed is gone: %s", files)
+	}
+	if prompt := fk.get(t, "prompt-3"); !strings.Contains(prompt, aside) {
+		t.Errorf("its agent is not told of %s:\n%s", aside, prompt)
+	}
+	// Set aside before, as when it was cut in between, the same commit does not keep the task from starting.
+	head := git(t, again.Worktree.Dir, "rev-parse", "HEAD")
+	git(t, clone, "branch", asideOf(task.ID)+head[:12], head)
+	if third, err := f.Run(context.Background(), task); err != nil || !third.Done() || len(third.Commits) != 1 {
+		t.Fatalf("started once more: %+v, %v", third, err)
+	}
+	if prompt := fk.get(t, "prompt-5"); !strings.Contains(prompt, aside) || !strings.Contains(prompt, asideOf(task.ID)+head[:12]) {
+		t.Errorf("its agent is not told of both branches:\n%s", prompt)
+	}
+	if err := f.Cleanup(context.Background(), src, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left := git(t, clone, "branch", "--list", "kamar*"); left != "" {
+		t.Errorf("once it is done with, its branches stay: %s", left)
+	}
+
+	// Cut before its agent started, a run leaves a worktree with nothing of its own.
+	task.ID, task.Setup = "ef56ab78", "false"
+	if r, err := f.Run(context.Background(), task); err != nil || !r.NeedsHuman {
+		t.Fatalf("with a setup that fails: %+v, %v", r, err)
+	}
+	task.Setup = ""
+	if r, err := f.Run(context.Background(), task); err != nil || !r.Done() {
+		t.Fatalf("started again: %+v, %v", r, err)
+	}
+	if left := git(t, clone, "branch", "--list", asideOf(task.ID)+"*"); left != "" {
+		t.Errorf("a run that did nothing left %s", left)
+	}
+}
+
+// A new task whose repository another task is cloning here waits for that clone, rather than read it half made.
+func TestANewTaskWaitsForTheCloneAnotherTaskMakes(t *testing.T) {
+	src := source(t)
+	f := newFake(t).factory(t, false)
+	type end struct {
+		r   Report
+		err error
+	}
+	ended := make(chan end, 1)
+	dir := repo.CloneDir(f.Data, src)
+	repo.Locked(dir, func() {
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			r, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt"})
+			ended <- end{r, err}
+		}()
+		select {
+		case got := <-ended:
+			t.Errorf("it did not wait for the clone: %v", got.err)
+			ended <- got
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := <-ended; got.err != nil || !got.r.Done() {
+		t.Errorf("once the clone is made: %+v, %v", got.r, got.err)
+	}
+}
+
+// What an agent had not committed yet as its computer went off, as in the middle of its first round, is kept too as its
+// task starts as a new one would, but not what a setup left as it was cut, though an agent worked for the task before.
+func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommitted(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, false)
+	clone := repo.CloneDir(f.Data, src)
+	task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+	cutHalfway(t, fk, f, task)
+
+	asides := func() []string {
+		return strings.Fields(git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*"))
+	}
+	prompt := "prompt-" + next(t, strings.TrimSpace(fk.get(t, "count")))
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.Done() || len(r.Commits) != 1 {
+		t.Fatalf("started again: %+v, %v", r, err)
+	}
+	had := asides()
+	if len(had) != 1 || git(t, clone, "show", had[0]+":half.txt") != "half" {
+		t.Fatalf("what its agent had not committed is gone: %q", had)
+	}
+	if told := fk.get(t, prompt); !strings.Contains(told, had[0]) {
+		t.Errorf("its agent is not told of %s:\n%s", had[0], told)
+	}
+
+	task.Setup = "echo left > debris.txt; false"
+	if r, err := f.Run(context.Background(), task); err != nil || !r.NeedsHuman {
+		t.Fatalf("with a setup that fails: %+v, %v", r, err)
+	}
+	had = asides()
+	task.Setup = ""
+	if r, err := f.Run(context.Background(), task); err != nil || !r.Done() {
+		t.Fatalf("started once more: %+v, %v", r, err)
+	}
+	if now := asides(); len(now) != len(had) {
+		t.Errorf("what a setup left is set aside: %q, before %q", now, had)
+	}
+}
+
+// What an agent had not committed is kept though the repository's hook refuses work half done, git was killed as it
+// wrote the index, or the agent left another branch of its own with commits, which is kept too.
+func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommittedWhateverIsThere(t *testing.T) {
+	for name, tc := range map[string]struct {
+		leave func(t *testing.T, w repo.Worktree)
+		// aside is how many branches it sets aside.
+		aside int
+	}{
+		"a hook that refuses it": {func(t *testing.T, w repo.Worktree) {
+			hook := git(t, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit")
+			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\n! git diff --cached --name-only | grep -q half.txt\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+		"an index locked": {func(t *testing.T, w repo.Worktree) {
+			if err := os.WriteFile(git(t, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+		"another branch with commits": {func(t *testing.T, w repo.Worktree) {
+			git(t, w.Dir, "branch", w.Branch+"-backup", git(t, w.Dir, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "backup"))
+		}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			f := fk.factory(t, false)
+			task := Task{ID: "ab12cd34", Source: src, Text: "Add work.txt", Machine: "desk"}
+			tc.leave(t, cutHalfway(t, fk, f, task).Worktree)
+			prompt := "prompt-" + next(t, strings.TrimSpace(fk.get(t, "count")))
+			r, err := f.Run(context.Background(), task)
+			if err != nil || !r.Done() || len(r.Commits) != 1 {
+				t.Fatalf("started again: %+v, %v", r, err)
+			}
+			clone, told := repo.CloneDir(f.Data, src), fk.get(t, prompt)
+			aside := strings.Fields(git(t, clone, "branch", "--list", "--format=%(refname:short)", asideOf(task.ID)+"*"))
+			half := 0
+			for _, b := range aside {
+				if strings.Contains(git(t, clone, "ls-tree", "--name-only", b), "half.txt") {
+					half++
+				}
+				if !strings.Contains(told, b) {
+					t.Errorf("its agent is not told of %s:\n%s", b, told)
+				}
+			}
+			if len(aside) != tc.aside || half != 1 {
+				t.Errorf("set aside %q, %d with what its agent had not committed", aside, half)
+			}
+		})
+	}
+}
+
+// cutHalfway runs the task until its agent wrote half.txt in its first round, and cuts it there, with nothing committed.
+func cutHalfway(t *testing.T, fk fake, f Factory, task Task) Report {
+	t.Helper()
+	fk.set(t, "implementer", `echo half > half.txt; touch "`+fk.state+`/working"; sleep 60`)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan Report, 1)
+	go func() {
+		r, _ := f.Run(ctx, task)
+		ended <- r
+	}()
+	for range 400 {
+		if _, err := os.Stat(filepath.Join(fk.state, "working")); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	cancel()
+	cut := <-ended
+	if out := git(t, cut.Worktree.Dir, "status", "--porcelain"); out != "?? half.txt" || git(t, cut.Worktree.Dir, "rev-list", "--count", cut.Worktree.Base+"..HEAD") != "0" {
+		t.Fatalf("the run cut in its first round left %q: %+v", out, cut)
+	}
+	if err := os.Remove(filepath.Join(fk.state, "implementer")); err != nil {
+		t.Fatal(err)
+	}
+	return cut
 }
