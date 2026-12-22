@@ -129,18 +129,19 @@ test("a card says what kamar answers after the click, as when the agent stops fo
   }
 });
 
+// Its task is of its own: the cards of the tests before stay on the page, and have theirs asked for again as this one runs.
 test("a task that ended asks what to change only once the user presses to ask for changes", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("fetch", async (url: string) => {
-    if (url.includes("/chats/c1/follow")) return new Response(JSON.stringify({ tasks: [] }));
-    if (url.endsWith("/tasks/t1")) return new Response(JSON.stringify({ id: "t1", state: "done", repo: "acme/api", task: "Fix the login" }));
+    if (url.includes("/chats/c5/follow")) return new Response(JSON.stringify({ tasks: [] }));
+    if (url.endsWith("/tasks/t5")) return new Response(JSON.stringify({ id: "t5", state: "done", repo: "acme/api", task: "Fix the login" }));
     return new Response("{}");
   });
   const box = document.body.appendChild(document.createElement("div"));
   await act(async () =>
     createRoot(box).render(
-      <CardChat.Provider value="c1">
-        <KamarCard card={{ type: "task", id: "t1" }} />
+      <CardChat.Provider value="c5">
+        <KamarCard card={{ type: "task", id: "t5" }} />
       </CardChat.Provider>,
     ),
   );
