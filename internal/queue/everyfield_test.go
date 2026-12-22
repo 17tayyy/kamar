@@ -24,27 +24,48 @@ var notForTheFactory = []string{"WantsPR", "State", "Report", "PRNumber", "PRURL
 func TestEachFieldOfATaskReachesTheFactory(t *testing.T) {
 	// A task of report, as Investigates means nothing for another.
 	base := store.Task{ReportOnly: true}
-	was := TaskOf(base)
+	was := TaskOf(base, config.TaskSettings{})
 	for field, task := range everyfield.Changed(base) {
-		reaches, left := !reflect.DeepEqual(TaskOf(task), was), slices.Contains(notForTheFactory, field)
+		reaches, left := !reflect.DeepEqual(TaskOf(task, config.TaskSettings{}), was), slices.Contains(notForTheFactory, field)
 		if reaches == left {
 			t.Errorf("Task.%s: it reaches the factory = %v, and notForTheFactory has it = %v", field, reaches, left)
 		}
 	}
 }
 
-// A setting added to config.TaskSettings has to change how Exec or its factory run a task, on kamar's server and on the
-// user's computers, which both run them with Configure.
+// goesBy is what a run of a task by e goes by: its job, with what the functions of its factory say.
+func goesBy(e Exec) []any {
+	j := e.job(context.Background(), store.Task{Plan: true})
+	return []any{j.task, j.factory.Identity, everyfield.Says(j.factory), j.liveEvery, j.liveLimit}
+}
+
+// A setting added to config.TaskSettings has to change the factory a task runs with, the task as the factory takes it, or
+// the rest of its job, on kamar's server and on the user's computers, which both run them with Configure.
 func TestEachSettingOfATaskReachesItsRun(t *testing.T) {
-	says := func(s config.TaskSettings) [2]map[string][]any {
+	by := func(s config.TaskSettings) []any {
 		var e Exec
 		e.Configure(func(string) config.TaskSettings { return s }, func(author string) (repo.Identity, bool) { return repo.Identity{Name: author}, true })
-		return [2]map[string][]any{everyfield.Says(e), everyfield.Says(e.Factory)}
+		return goesBy(e)
 	}
-	was := says(config.TaskSettings{})
+	was := by(config.TaskSettings{})
 	for field, s := range everyfield.Changed(config.TaskSettings{}) {
-		if reflect.DeepEqual(says(s), was) {
-			t.Errorf("TaskSettings.%s changes nothing of how a task runs: put it in Configure", field)
+		if reflect.DeepEqual(by(s), was) {
+			t.Errorf("TaskSettings.%s changes nothing of how a task runs: put it in TaskOf, or in a Configure", field)
+		}
+	}
+}
+
+// notOfTheRun are the functions of Exec a run does not go by: they hear of it, or publish it.
+var notOfTheRun = []string{"Publisher", "OnFinish", "OnStart", "OnPlanned"}
+
+// A function added to Exec, as for something new the server hands with a task, has to be put in job or in notOfTheRun.
+func TestEachFunctionOfExecReachesTheRun(t *testing.T) {
+	for field, e := range everyfield.Answering(Exec{}) {
+		if slices.Contains(notOfTheRun, field) {
+			continue
+		}
+		if reflect.DeepEqual(goesBy(e[0]), goesBy(e[1])) {
+			t.Errorf("Exec.%s changes nothing of how a task runs: put it in job", field)
 		}
 	}
 }

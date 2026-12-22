@@ -71,6 +71,34 @@ func Says(v any, skip ...string) map[string][]any {
 	return out
 }
 
+// Answering is base with one of its functions at a time answering nothing, and then something in all it answers, by the
+// field's name.
+func Answering[T any](base T) map[string][2]T {
+	out := map[string][2]T{}
+	for _, f := range fields(reflect.TypeFor[T]()) {
+		if f.Type.Kind() != reflect.Func {
+			continue
+		}
+		var both [2]T
+		for i := range both {
+			both[i] = base
+			reflect.ValueOf(&both[i]).Elem().FieldByIndex(f.Index).Set(reflect.MakeFunc(f.Type, func([]reflect.Value) []reflect.Value {
+				var said []reflect.Value
+				for r := range f.Type.NumOut() {
+					v := reflect.New(f.Type.Out(r)).Elem()
+					if i == 1 {
+						change(v, 0)
+					}
+					said = append(said, v)
+				}
+				return said
+			}))
+		}
+		out[f.Name] = both
+	}
+	return out
+}
+
 func fields(t reflect.Type) []reflect.StructField {
 	return slices.DeleteFunc(reflect.VisibleFields(t), func(f reflect.StructField) bool { return f.Anonymous || !f.IsExported() })
 }

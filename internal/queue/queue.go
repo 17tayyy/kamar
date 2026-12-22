@@ -58,20 +58,10 @@ type Exec struct {
 	ShelfNotesFor func(ctx context.Context, t store.Task) map[string]memory.NoteCopy
 	// Steer lets the user talk to a task's agent while it implements: its run reads what they say without stopping.
 	Steer bool
-	// SetupFor, when set, is the setup command of a task's repository, which readies its new worktree.
-	SetupFor func(source string) string
+	// Settings, when set, are how the tasks of a repository run, as TaskOf gives them to the factory.
+	Settings func(source string) config.TaskSettings
 	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
 	SecretsFor func(source string) map[string]string
-	// VerifyFor, when set, is how to try a change end to end in a task's repository.
-	VerifyFor func(source string) string
-	// MCPFor, when set, is the MCP servers of a task's repository, which its agent may use.
-	MCPFor func(source string) []config.MCPServer
-	// FixesFor, when set, says whether the pull request of a task of a repository with an issue says "Fixes <issue>";
-	// with none, it does.
-	FixesFor func(source string) bool
-	// PublicFor, when set, says whether kamar.yaml marks a task's repository public, so that what kamar writes in it is
-	// for anyone to read whatever GitHub says; with none, GitHub alone decides.
-	PublicFor func(source string) bool
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -85,11 +75,7 @@ type Exec struct {
 // identity, when set, is who the commits of a project's author are by, when it knows them.
 func (e *Exec) Configure(settings func(source string) config.TaskSettings, identity func(author string) (repo.Identity, bool)) {
 	e.Factory.Configure(func() config.TaskSettings { return settings("") })
-	e.SetupFor = func(source string) string { return settings(source).Setup }
-	e.VerifyFor = func(source string) string { return settings(source).Verify }
-	e.MCPFor = func(source string) []config.MCPServer { return settings(source).MCP }
-	e.FixesFor = func(source string) bool { return !settings(source).NoFixes }
-	e.PublicFor = func(source string) bool { return settings(source).Public }
+	e.Settings = settings
 	e.Live = func() (time.Duration, int) {
 		s := settings("")
 		return s.LiveEvery, s.LiveLimit
@@ -171,62 +157,32 @@ func (e Exec) movedOn(id string, err error) bool {
 	return gerr == nil && t.State == store.Queued
 }
 
-func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
-	f := e.Factory
+// job is what a run of a task goes by: the factory, the task as it takes it, and how often what its worktree changes is
+// kept, with the most bytes of diffs that carries.
+type job struct {
+	factory   factory.Factory
+	task      factory.Task
+	liveEvery time.Duration
+	liveLimit int
+}
+
+// job is all the functions of e say of t, for its run.
+func (e Exec) job(ctx context.Context, t store.Task) job {
+	j := job{factory: e.Factory}
 	if e.IdentityFor != nil {
 		if id, ok := e.IdentityFor(t.Source); ok {
-			f.Identity = id
+			j.factory.Identity = id
 		}
+	}
+	if e.Live != nil {
+		j.liveEvery, j.liveLimit = e.Live()
 	}
 	if e.IssueFor != nil && t.Plan {
 		t.Text = e.IssueFor(ctx, t)
 	}
-	// The plan's usage is kept as the agents report it, not only once the task ends, for what judges by it meanwhile.
-	keep := e.usage
-	if keep == nil {
-		keep = newUsageKeeper(nil)
-	}
-	on := onEvent
-	if on == nil {
-		on = f.Runner.OnEvent
-	}
-	rec := e.record()
-	onEvent = func(ev agent.Event) {
-		keep.event(rec, ev)
-		if on != nil {
-			on(ev)
-		}
-	}
-	ft := TaskOf(t)
-	ft.OnEvent, ft.MarkedPublic = onEvent, e.markedPublic(t.Source)
-	ft.Planned = func(text string) {
-		t.Text = text
-		if err := e.record().SetPlanned(t.ID, text); err != nil {
-			return
-		}
-		if e.OnPlanned != nil {
-			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			defer cancel()
-			e.OnPlanned(pctx, t.ID)
-		}
-	}
-	if e.SetupFor != nil {
-		ft.Setup = e.SetupFor(t.Source)
-	}
-	if e.VerifyFor != nil {
-		ft.Verify = e.VerifyFor(t.Source)
-	}
+	ft := TaskOf(t, e.settings(t.Source))
 	if e.SecretsFor != nil {
 		ft.Secrets = e.SecretsFor(t.Source)
-	}
-	if e.MCPFor != nil {
-		ft.MCP = e.MCPFor(t.Source)
-	}
-	if e.Steer {
-		ft.Inbox = func() []string {
-			texts, _ := e.record().TakeMessages(t.ID)
-			return texts
-		}
 	}
 	if e.NotesFor != nil {
 		w := e.NotesFor(ctx, t)
@@ -247,6 +203,48 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)
 	}
+	j.task = ft
+	return j
+}
+
+func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) (factory.Report, error) {
+	j := e.job(ctx, t)
+	f, ft := j.factory, j.task
+	t.Text = ft.Text
+	// The plan's usage is kept as the agents report it, not only once the task ends, for what judges by it meanwhile.
+	keep := e.usage
+	if keep == nil {
+		keep = newUsageKeeper(nil)
+	}
+	on := onEvent
+	if on == nil {
+		on = f.Runner.OnEvent
+	}
+	rec := e.record()
+	onEvent = func(ev agent.Event) {
+		keep.event(rec, ev)
+		if on != nil {
+			on(ev)
+		}
+	}
+	ft.OnEvent = onEvent
+	ft.Planned = func(text string) {
+		t.Text = text
+		if err := e.record().SetPlanned(t.ID, text); err != nil {
+			return
+		}
+		if e.OnPlanned != nil {
+			pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			e.OnPlanned(pctx, t.ID)
+		}
+	}
+	if e.Steer {
+		ft.Inbox = func() []string {
+			texts, _ := e.record().TakeMessages(t.ID)
+			return texts
+		}
+	}
 	// A task whose computer went off before it reported anything starts as a new one would, with what it is told: its
 	// report is empty here, and null as a computer of the user's gets it.
 	if t.Reply != "" && (len(t.Report) == 0 || string(t.Report) == "null") {
@@ -262,12 +260,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	// The queue hears at once that the plan is full, for nothing else to start meanwhile.
 	ft.OnLimit = func(u agent.Usage) { _ = e.record().SetUsage(u) }
 	p := startProgress(e.record(), t.ID)
-	var every time.Duration
-	limit := 0
-	if e.Live != nil {
-		every, limit = e.Live()
-	}
-	l := startLive(ctx, e.record(), t.ID, every, limit, ft.Secrets)
+	l := startLive(ctx, e.record(), t.ID, j.liveEvery, j.liveLimit, ft.Secrets)
 	ft.Progress = func(r factory.Report) {
 		l.at(r.Worktree)
 		p.send(r)
@@ -488,30 +481,26 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 	if err != nil {
 		return github.Opened{}, "", err
 	}
-	pr, text, err := e.Factory.PublishText(ctx, r, e.prTask(t), p)
+	pr, text, err := e.Factory.PublishText(ctx, r, TaskOf(t, e.settings(t.Source)), p)
 	if err != nil {
 		return pr, "", err
 	}
 	return pr, text, e.record().SetPR(t.ID, pr.Number, pr.URL)
 }
 
-// TaskOf is a task of the store as the factory takes it, to run it or to write its pull request: what the store keeps
-// of a task reaches the factory here alone.
-func TaskOf(t store.Task) factory.Task {
+// TaskOf is a task of the store as the factory takes it, to run it or to write its pull request, with the settings of its
+// repository: what the store and the settings say of a task reaches the factory here alone.
+func TaskOf(t store.Task, s config.TaskSettings) factory.Task {
 	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, Plan: t.Plan,
-		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, Machine: store.MachineKey(t.Machine), Moved: t.Moved()}
+		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, Machine: store.MachineKey(t.Machine), Moved: t.Moved(),
+		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public}
 }
 
-// prTask is the task as its pull request needs it.
-func (e Exec) prTask(t store.Task) factory.Task {
-	ft := TaskOf(t)
-	ft.NoFixes, ft.MarkedPublic = e.FixesFor != nil && !e.FixesFor(t.Source), e.markedPublic(t.Source)
-	return ft
-}
-
-// markedPublic says whether kamar.yaml marks the repository of source public.
-func (e Exec) markedPublic(source string) bool {
-	return e.PublicFor != nil && e.PublicFor(source)
+func (e Exec) settings(source string) config.TaskSettings {
+	if e.Settings == nil {
+		return config.TaskSettings{}
+	}
+	return e.Settings(source)
 }
 
 // update brings the pull request of a task that went on after it was opened up to date: it pushes the branch, once
@@ -526,7 +515,7 @@ func (e Exec) update(ctx context.Context, t store.Task, r factory.Report) (strin
 	if err != nil {
 		return r.PRText, err
 	}
-	task := e.prTask(t)
+	task := TaskOf(t, e.settings(t.Source))
 	public := factory.PublicOn(ctx, p, task.MarkedPublic)
 	ed, ok := p.(interface {
 		EditPR(ctx context.Context, number int, pr github.PR) error

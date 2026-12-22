@@ -871,7 +871,7 @@ func TestARepositoryWithoutFixesOpensItsPullRequestWithoutIt(t *testing.T) {
 		s, f := setup(t, `echo done > done.txt`)
 		p := &fakePublisher{}
 		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
-			FixesFor: func(string) bool { return links }}
+			Settings: func(string) config.TaskSettings { return config.TaskSettings{NoFixes: !links} }}
 		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt", WantsPR: true})
 		s.Start(task.ID)
 		if _, err := e.Run(context.Background(), task, nil); err != nil {
@@ -891,7 +891,7 @@ func TestATaskOfAPrivateRepositoryMarkedPublicIsPublishedForAnyoneToRead(t *test
 		f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
 		p := &fakePublisher{}
 		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
-			PublicFor: func(string) bool { return marked }}
+			Settings: func(string) config.TaskSettings { return config.TaskSettings{Public: marked} }}
 		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt for Acme", WantsPR: true})
 		s.Start(task.ID)
 		if _, err := e.Run(context.Background(), task, nil); err != nil {
@@ -1273,8 +1273,8 @@ echo hi > done.txt`)
 	secrets := map[string]string{}
 	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
 		SecretsFor: func(string) map[string]string { return secrets },
-		MCPFor: func(string) []config.MCPServer {
-			return []config.MCPServer{{Name: "errors", Type: config.MCPHTTP, URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer ${ERRORS_TOKEN}"}}}
+		Settings: func(string) config.TaskSettings {
+			return config.TaskSettings{MCP: []config.MCPServer{{Name: "errors", Type: config.MCPHTTP, URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer ${ERRORS_TOKEN}"}}}}
 		}}
 	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix the error", WantsPR: true})
 	s.Start(task.ID)

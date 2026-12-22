@@ -180,7 +180,7 @@ func (w *Watcher) publicTexts(ctx context.Context, gr github.Repo, client github
 		if json.Unmarshal(t.Report, &r) != nil || r.Public {
 			continue
 		}
-		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, queue.TaskOf(t), true)); err != nil {
+		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, queue.TaskOf(t, w.Config.Get().TaskSettings(t.Source)), true)); err != nil {
 			w.say("%s#%d, of task %s, still says what only made sense in kamar: %v", name, p.Pull.Number, t.ID, err)
 			continue
 		}

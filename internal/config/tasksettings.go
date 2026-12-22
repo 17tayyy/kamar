@@ -4,7 +4,8 @@ import "time"
 
 // TaskSettings are what kamar.yaml says of how the tasks of a repository run, with its defaults filled in: kamar runs
 // its own tasks by them, and hands them with each task to the computer that runs it. To add one, add its field here, fill
-// it in Config.TaskSettings and apply it in Factory.Configure or Exec.Configure, which both run by.
+// it in Config.TaskSettings, and have the runs of both go by it: in queue.TaskOf when the factory takes it with each task,
+// in Factory.Configure when it holds for every task, or in Exec.Configure when it is neither's.
 type TaskSettings struct {
 	// Author is who the commits are by, when the repository's project says.
 	Author string `json:"author,omitempty"`

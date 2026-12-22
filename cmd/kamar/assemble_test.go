@@ -151,7 +151,7 @@ func TestTheTasksOfEveryCommandRunAsKamarYAMLSays(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := k.exec(cfg, factory.Factory{})
-	if e.SetupFor("/code/api") != "make setup" || e.VerifyFor("/code/api") != "run it" || !e.PublicFor("/code/api") || e.PublicFor("/code/web") ||
+	if s := e.Settings("/code/api"); s.Setup != "make setup" || s.Verify != "run it" || !s.Public || e.Settings("/code/web").Public ||
 		e.SecretsFor("/code/api")["API_KEY"] != "a secret value" {
 		t.Error("a task does not run as kamar.yaml says of its repository")
 	}
