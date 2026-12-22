@@ -86,7 +86,11 @@ func (r Report) approvedAt(commit string) *Review {
 	return nil
 }
 
+// approvedIn is the index of the round of that review, -1 when there is none.
 func approvedIn(rounds []Round, commit string) int {
+	if commit == "" {
+		return -1
+	}
 	for i, rd := range slices.Backward(rounds) {
 		if v := rd.Review; v != nil && !rd.Cut && v.Head == commit && v.verdict() && v.Approved() {
 			return i
@@ -204,6 +208,9 @@ func (a approved) read(w repo.Worktree) string {
 		"conflicts with its base, its base breaks it or its CI fails. Judge only what changed since that commit, not the whole change again.\n", a.review.Head)
 	if a.review.Summary != "" {
 		b.WriteString("What that reviewer said of it: " + strings.TrimSpace(a.review.Summary) + "\n")
+	}
+	if len(a.review.Findings) == 0 {
+		b.WriteString("It had no findings.\n")
 	}
 	fmt.Fprintf(&b, "\nRead what the agent changed since with git diff %s HEAD, and its commits with git log --first-parent %s..HEAD.", a.since.From, a.review.Head)
 	if a.since.Merged == "" {

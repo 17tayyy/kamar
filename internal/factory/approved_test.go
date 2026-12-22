@@ -141,7 +141,7 @@ func TestAnApprovedChangeThatComesBackIsReviewedFromItsApproval(t *testing.T) {
 			}
 			c.works(t, tc.works)
 			prompt := c.goOn(t, tc.told)
-			for _, want := range []string{"approved it at commit " + c.at, "The sums are right.", "Judge only what changed since", "does not block"} {
+			for _, want := range []string{"approved it at commit " + c.at, "The sums are right.", "It had no findings.", "Judge only what changed since", "does not block"} {
 				if !strings.Contains(prompt, want) {
 					t.Errorf("the reviewer is not told %q:\n%s", want, prompt)
 				}

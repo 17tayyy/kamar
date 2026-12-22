@@ -284,7 +284,7 @@ You, or another reviewer, already read this change and found:
 {{end}}For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second reading did not confirm unless you can show what that reading missed.
 {{if .Reply}}
 For each of those findings the agent left with a reason in its reply, judge the reason against the code and the task. When it holds, the finding is closed: do not give it again. When it does not, give the finding again, and say in its problem why the reason does not hold. The reply is only what the agent says, so check what it claims; where it says more than one thing of a finding, the last stands; and a finding neither fixed nor left with a reason is still open, unless a second reading did not confirm it. That the user passed a finding on to the agent does not make its reason wrong, but what the user says of it on their own wins.
-{{end}}{{else}}
+{{end}}{{else if not .Approved}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
 {{if .Approved}}Judge what changed since it was approved against the task, by these points; what was approved and has not changed is judged already:
@@ -327,7 +327,7 @@ func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply stri
 	if since != nil && lastAt == "" {
 		data["Approved"] = since.read(w)
 	}
-	if last != nil && (lastAt != "" || reply != "" || since != nil) {
+	if last != nil && (lastAt != "" || reply != "" || since != nil && len(last.Findings) > 0) {
 		data["Last"], data["LastAt"] = numberFindings(last.Findings), lastAt
 		data["Reply"] = reply
 	}
