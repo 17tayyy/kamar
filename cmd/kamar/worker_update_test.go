@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -204,5 +205,34 @@ func TestTheWorkerStopsRemoteControlOnlyToRunTheNewKamar(t *testing.T) {
 	err := u.update(context.Background(), "v2")
 	if err == nil || len(events) != 0 {
 		t.Errorf("a failed download did %v: %v", events, err)
+	}
+}
+
+func TestTheDeadlinesOfAnUpdateKeepTheirOrder(t *testing.T) {
+	if updateLimit >= lockWait {
+		t.Errorf("the worker waits %s for another update, which may take %s", lockWait, updateLimit)
+	}
+	if lockWait >= lockStale {
+		t.Errorf("a lock counts as left behind after %s, while the worker still waits up to %s for it", lockStale, lockWait)
+	}
+
+	t.Setenv("TMPDIR", t.TempDir())
+	unlock, ok := updateLock()
+	if !ok {
+		t.Fatal("the lock is taken from the start")
+	}
+	defer unlock()
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("kamar-update-%d.lock", os.Getuid()))
+	for _, at := range []struct {
+		age   time.Duration
+		taken bool
+	}{{updateLimit, true}, {lockWait, true}, {lockStale + time.Minute, false}} {
+		then := time.Now().Add(-at.age)
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := updateLock(); ok == at.taken {
+			t.Errorf("a lock %s old: another update takes it: %v, want %v", at.age, ok, !at.taken)
+		}
 	}
 }

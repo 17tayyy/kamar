@@ -59,6 +59,8 @@ type Config struct {
 	Address string `yaml:"address,omitempty" json:"address"`
 	// Update is whether kamar serve installs the builds of kamar that CI makes on its own.
 	Update Update `yaml:"update,omitempty" json:"update"`
+	// follows says what kamar updates itself from, as Live.Follow was told.
+	follows func(Update) string
 	// Chat is how the user's conversations with Claude Code run.
 	Chat Chat `yaml:"chat,omitempty" json:"chat"`
 	// OOMScore is the oom_score_adj the agents, gates and conversations kamar serve starts run with, from 1 to 1000,
@@ -655,16 +657,19 @@ func (c Chat) AttachLimit() int {
 // Dictates says whether the box offers dictation where the browser can.
 func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
 
-// Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
-// looking every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
+// Update is how kamar serve updates itself: when On, it installs the newest version of Repo that Channel says, looking
+// every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
 // starts nothing of its own for up to MaxHold, while the user's computers go on. API is
 // GitHub's API, or another address that stands for it, which gets no token.
 type Update struct {
-	On     bool   `yaml:"on,omitempty" json:"on"`
-	Repo   string `yaml:"repo,omitempty" json:"repo"`
-	Branch string `yaml:"branch,omitempty" json:"branch"`
-	Every  string `yaml:"every,omitempty" json:"every"`
-	Wait   string `yaml:"wait,omitempty" json:"wait"`
+	On bool `yaml:"on,omitempty" json:"on"`
+	// Channel is UpdateReleases, for the signed releases v* of Repo, or UpdateMain, for the builds of Branch whose CI
+	// passed. Left out, kamar goes on from where the one that runs came, as upgrade.Channel says.
+	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
+	Repo    string `yaml:"repo,omitempty" json:"repo"`
+	Branch  string `yaml:"branch,omitempty" json:"branch"`
+	Every   string `yaml:"every,omitempty" json:"every"`
+	Wait    string `yaml:"wait,omitempty" json:"wait"`
 	// MaxHold is the longest kamar keeps its server from starting tasks and conversations while it waits for those
 	// that run there to end, to update itself.
 	MaxHold string `yaml:"max_hold,omitempty" json:"max_hold"`
@@ -673,6 +678,12 @@ type Update struct {
 	MachineHold string `yaml:"machine_hold,omitempty" json:"machine_hold"`
 	API         string `yaml:"api,omitempty" json:"api,omitempty"`
 }
+
+// What update.channel takes.
+const (
+	UpdateReleases = "releases"
+	UpdateMain     = "main"
+)
 
 // What kamar serve updates itself from, and how often, unless kamar.yaml says otherwise.
 const (
@@ -1359,13 +1370,21 @@ func (r Release) TagPattern() string {
 func (r Release) Notifies() bool { return r.Notify == nil || *r.Notify }
 
 // ShipsOnMerge says whether the repository r, named owner/name, reaches production with each merge, as its
-// release.on_merge says or, left out, when it is the repository kamar updates itself from.
+// release.on_merge says or, left out, when it is the repository kamar updates itself from, unless it takes only its
+// releases.
 func (c Config) ShipsOnMerge(r Repo, name string) bool {
 	if r.Release.OnMerge != nil {
 		return *r.Release.OnMerge
 	}
 	from, _ := c.Update.From()
-	return name != "" && strings.EqualFold(name, from)
+	if name == "" || !strings.EqualFold(name, from) {
+		return false
+	}
+	channel := c.Update.Channel
+	if c.follows != nil {
+		channel = c.follows(c.Update)
+	}
+	return channel != UpdateReleases
 }
 
 // LinearRepo picks a repository's issues: those of a team, and of one project when Project is set. Started and Review
@@ -1525,6 +1544,12 @@ func (c *Config) check() error {
 	}
 	if r := c.Update.Repo; r != "" && !updateRepoRE.MatchString(r) {
 		return fmt.Errorf("update.repo %q: give a repository on GitHub as owner/name, such as %s", r, DefaultUpdateRepo)
+	}
+	if ch := c.Update.Channel; ch != "" && ch != UpdateReleases && ch != UpdateMain {
+		return fmt.Errorf("update.channel %q: say %s, for the signed releases, or %s, for each build of main", ch, UpdateReleases, UpdateMain)
+	}
+	if c.Update.Channel == UpdateReleases && c.Update.Branch != "" {
+		return fmt.Errorf("update.branch %q: only update.channel %s follows a branch; leave one of the two out", c.Update.Branch, UpdateMain)
 	}
 	if e := c.Update.Every; e != "" {
 		if d, err := time.ParseDuration(e); err != nil || d < time.Minute {
