@@ -62,7 +62,7 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   run gives the verdicts of the two before it and the next one starts with it; with nothing before it the run fails,
   `$RUN/logs/server.log` says when it tries again, 10 minutes later and then twice as long each time, and the changes of
   that run then go one in each. One that gets no verdict goes again before the next, and the third run of its own drops
-  it: its proposal is `superseded` and says so, and the next change goes at once. With two that say `[cut]` and no other,
+  it: its proposal is `superseded` and says so, and the next change goes at the next look, within a minute. With two that say `[cut]` and no other,
   both are dropped so and no alert is left. With three or more and no other, the third dropped leaves an alert
   `notes_reviewer` in `status`, which Now shows under Notices and "Try again" clears.
   To skip a wait, turn `review_notes` off with `$V api POST /settings '{"review_notes":false}'`, give the reviewer a minute to look, and
