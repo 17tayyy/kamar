@@ -45,7 +45,7 @@ func TokenExpiries(ctx context.Context) []TokenExpiry {
 		e := TokenExpiry{Owner: owner, File: path}
 		var token string
 		if token, e.Err = ReadToken(path); e.Err == nil {
-			e.At, e.Err = Client{Token: token, API: Endpoints.API}.Expires(ctx)
+			e.At, e.Err = Client{Token: token}.Expires(ctx)
 		}
 		out = append(out, e)
 	}

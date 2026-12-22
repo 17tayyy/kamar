@@ -218,7 +218,7 @@ func TestASecretReachesTheRunAndNeverItsReport(t *testing.T) {
 }
 
 // TestTheKeyOfTheAccountIsNeverKept has an agent that prints the key of the API key it runs with everywhere kamar keeps
-// what a run does, and gates and a setup that look for it in vain.
+// what a run does, and the value of a secret with hosts with it, and gates and a setup that look for the key in vain.
 func TestTheKeyOfTheAccountIsNeverKept(t *testing.T) {
 	src := source(t)
 	home := t.TempDir()
@@ -231,13 +231,14 @@ func TestTheKeyOfTheAccountIsNeverKept(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "implementer", `printf 'The key is %s.' "$ANTHROPIC_API_KEY" > "`+fk.state+`/says-1"
 env > "$KAMAR_EVIDENCE/env.txt"
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"It is '"$ANTHROPIC_API_KEY"'"}]}}'
+echo "It holds `+hostedValue+`" >> "$KAMAR_EVIDENCE/env.txt"
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"It is '"$ANTHROPIC_API_KEY"', and `+hostedValue+`"}]}}'
 echo x > work.txt && git add work.txt && git commit --quiet -m work`)
 	f := fk.factory(t, false)
 	var events strings.Builder
 	none := `test -z "$ANTHROPIC_API_KEY" && ! env | grep sk-ant`
 	r, err := f.Run(context.Background(), Task{ID: "t1", Source: src, Text: "Add work.txt", Setup: none,
-		Gates:    []gates.Gate{{Name: "none", Command: none}},
+		Gates: []gates.Gate{{Name: "none", Command: none}}, Hosted: hostedKey(),
 		OnEvent:  func(e agent.Event) { events.Write(e.Raw) },
 		Progress: func(r Report) { raw, _ := json.Marshal(r); events.Write(raw) }})
 	if err != nil || !r.Done() || r.Setup == nil || !r.Setup.OK {
@@ -258,7 +259,7 @@ echo x > work.txt && git add work.txt && git commit --quiet -m work`)
 	}
 	said := 0
 	for name, text := range kept {
-		if strings.Contains(text, "sk-ant-abc123") {
+		if strings.Contains(text, "sk-ant-abc123") || strings.Contains(text, hostedValue) {
 			t.Errorf("%s keeps the key", name)
 		}
 		if strings.Contains(text, hidden) {

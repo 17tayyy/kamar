@@ -13,6 +13,8 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -115,7 +117,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 		}
 	}
 
+	st, err := store.Open(filepath.Join(os.Getenv("KAMAR_DATA"), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SavePull(store.Pull{Repo: repo.Name(src), Pull: github.Pull{Number: 7, Title: "Drop it", State: "open"}, Files: []github.File{{Path: "done.txt"}}}); err != nil {
+		t.Fatal(err)
+	}
 	out, err = execute(t, "run", "--repo", src, "--task", "Add done.txt", "--claude", bin, "--author", "Ada <ada@example.com>", "--gate", "false")
+	if !strings.Contains(out, "changed already:\n  #7 Drop it: done.txt\n") {
+		t.Errorf("run does not say the other work on its files:\n%s", out)
+	}
 	if !errors.Is(err, errQuiet) || !strings.Contains(out, "round 2\n") || !strings.Contains(out, "\nneeds a human: the gates still fail after 2 rounds: false\n") {
 		t.Errorf("a failing gate: %v\n%s", err, out)
 	}
@@ -425,6 +438,53 @@ func TestDecidingWhatKamarProposes(t *testing.T) {
 	}
 	if _, err := execute(t, "start", tasks[1].ID); err == nil || !strings.Contains(err.Error(), "not in the backlog") {
 		t.Errorf("starting it twice: %v", err)
+	}
+}
+
+func TestStartingATaskSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("KAMAR_DATA", data)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	src := "https://github.com/acme/api.git"
+	if err := st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Page once", State: "open"},
+		Files: []github.File{{Path: "internal/pager.go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(text string) store.Task {
+		task, err := st.Add(store.Task{Source: src, Text: text, State: store.Backlog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	warned, quiet := add("Rework internal/pager.go"), add("Rework internal/log.go")
+	want := "other work touches the files it names or changed already:\n  #7 Page once: internal/pager.go\n"
+	if out, err := execute(t, "start", warned.ID); err != nil || !strings.HasSuffix(out, "queued to run on kamar's server\n"+want) {
+		t.Errorf("start = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "start", quiet.ID); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("start of one on its own files = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--task", "Split internal/pager.go"); err != nil ||
+		!strings.HasSuffix(out, "\n"+strings.Replace(want, "  #7", "  task "+warned.ID+" (queued) Rework internal/pager.go: internal/pager.go\n  #7", 1)) {
+		t.Errorf("add = %v\n%s", err, out)
+	}
+	// One that starts on its own says it as it is added.
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "other work") || !strings.Contains(out, "task "+quiet.ID+" (queued)") {
+		t.Errorf("add --start auto = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--after", quiet.ID, "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "after "+quiet.ID) || strings.Contains(out, "other work") {
+		t.Errorf("add --start auto --after = %v\n%s", err, out)
+	}
+	if out, err := execute(t, "add", "--repo", src, "--backlog", "--task", "Tidy internal/log.go"); err != nil || strings.Contains(out, "other work") {
+		t.Errorf("add --backlog = %v\n%s", err, out)
 	}
 }
 

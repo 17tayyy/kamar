@@ -12,7 +12,9 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/chat"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -28,6 +30,8 @@ type ChatOrders struct {
 	// of them the next time.
 	Paid    []account.Paid `json:"paid_accounts"`
 	PaidSum string         `json:"paid_sum"`
+	// GitHubAt is where the GitHub the server works with is, as in Claimed.
+	GitHubAt *config.GitHub `json:"github_at,omitempty"`
 }
 
 // ChatPoll asks the server what this computer is to do with its conversations, saying which run here and the folders it
@@ -142,6 +146,10 @@ func (c *Chats) Run(ctx context.Context) error {
 				c.Account.UseTasks()
 				c.Account.Wake()
 			}
+		}
+		// A conversation may come before any task: its repository is cloned from that GitHub, with the token lent for it.
+		if got.GitHubAt != nil {
+			github.Use(*got.GitHubAt)
 		}
 		if folder, tasks = got.Folder, got.Tasks; c.Account != nil {
 			c.Account.Settle(got.Folder)

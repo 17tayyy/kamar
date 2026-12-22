@@ -206,6 +206,42 @@ func TestATaskApprovedWithMinorsMergesBySelfOnTheApprovedRoundsEvidence(t *testi
 	}
 }
 
+// dropped is a finding the reviewer blocked on and a second reading of the code did not confirm.
+var dropped = factory.Finding{File: "retry.go", Severity: "minor", Problem: "it retries for ever", Was: "blocker", Unconfirmed: "retry.go:9 stops at three"}
+
+func TestAFindingASecondReadingDidNotConfirmDoesNotKeepKamarFromMerging(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) { r.Rounds[0].Review.Findings = []factory.Finding{dropped} })
+	w.follow(t)
+	if len(w.merged) != 1 || w.merged[0] != "squash "+w.head7 {
+		t.Fatalf("merged = %v, verdict = %+v", w.merged, w.verdict(t))
+	}
+
+	w = newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) {
+		r.Rounds[0].Review.Findings = []factory.Finding{dropped, {File: "retry.go", Severity: "minor", Problem: "a typo"}}
+	})
+	w.follow(t)
+	if v := w.verdict(t); len(w.merged) != 0 || len(v.Missing) != 1 || v.Missing[0] != (Missing{Code: MissReview}) {
+		t.Errorf("merged = %v, verdict = %+v, with another finding open", w.merged, v)
+	}
+}
+
+func TestTheBriefOfAPullRequestHearsWhatWasNotConfirmed(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.finish(t, store.Done, func(r *factory.Report) {
+		r.Rounds[0].Review.Findings = []factory.Finding{{File: "retry.go", Severity: "minor", Problem: "a typo"}, dropped}
+	})
+	p, err := w.store.GetPull("acme/api", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said := w.watcher.context(p); !strings.Contains(said, "- [minor] retry.go: a typo\n- [minor] retry.go: it retries for ever "+
+		"(found as blocker; a second reading of the code did not confirm it, and nobody has to fix it: retry.go:9 stops at three)\n") {
+		t.Errorf("the brief is asked with:\n%s", said)
+	}
+}
+
 func TestEachConditionKeepsKamarFromMergingBySelf(t *testing.T) {
 	for _, c := range []struct {
 		name string

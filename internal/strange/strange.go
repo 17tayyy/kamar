@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // Strange settles what kamar proposes to the user, the notes each task learned and the fixes to the brain among them,
@@ -157,7 +158,15 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			return "not made: " + err.Error(), ""
 		}
 		if start {
-			return "queued as task " + t.ID, t.ID
+			said := "queued as task " + t.ID
+			if overlaps, err := watch.Overlapping(ctx, s.Store, t.ID, watch.OverlapsAtStart); err == nil && len(overlaps) > 0 {
+				lines := make([]string, len(overlaps))
+				for i, o := range overlaps {
+					lines[i] = o.String()
+				}
+				said += "; other work touches the files it names: " + strings.Join(lines, "; ")
+			}
+			return said, t.ID
 		}
 		return "put in the backlog as task " + t.ID + ", which the user starts when they want", t.ID
 	case store.ItemStop:

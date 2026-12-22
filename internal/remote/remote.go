@@ -30,6 +30,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -178,6 +179,11 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	return out, err
 }
 
+// ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
+func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
+	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
+}
+
 // ErrGone is how the client says the server dropped what it asked about.
 var ErrGone = errors.New("the server dropped it")
 
@@ -308,6 +314,20 @@ func (c Client) TaskPages(ctx context.Context, task string) ([]store.Page, error
 	}
 	_, err := c.do(ctx, http.MethodGet, "/api/pages?task="+url.QueryEscape(task), "", nil, &out)
 	return out.Pages, err
+}
+
+// TaskOverlaps is the other work on the files a task this computer ran touches, as the server knows it; with public, the
+// open pull requests alone.
+func (c Client) TaskOverlaps(ctx context.Context, task string, public bool) ([]factory.Overlap, error) {
+	var out struct {
+		Overlaps []factory.Overlap `json:"overlaps"`
+	}
+	path := "/api/worker/tasks/" + url.PathEscape(task) + "/overlaps"
+	if public {
+		path += "?public=1"
+	}
+	_, err := c.do(ctx, http.MethodGet, path, "", nil, &out)
+	return out.Overlaps, err
 }
 
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
@@ -627,6 +647,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets"`
+	// Hosted are the names of the secrets with hosts, which a task's agent is not to get this way.
+	Hosted []string `json:"hosted"`
 	// PromptNotes is how many notes each message of the user brings to a session, as the server's kamar.yaml says.
 	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }

@@ -37,9 +37,9 @@ func TestAGitHubTokenThatEndsSoonRaisesItsAlertDaysBefore(t *testing.T) {
 		w.Write([]byte(`{"login":"ada"}`))
 	}))
 	defer gh.Close()
-	was := github.Endpoints
-	github.Endpoints.API = gh.URL
-	defer func() { github.Endpoints = was }()
+	was := config.GitHubNow()
+	github.Use(config.GitHub{API: gh.URL, Web: was.Web})
+	defer func() { github.Use(was) }()
 	write := func(name, token string) {
 		t.Helper()
 		dir := filepath.Join(home, "kamar")
@@ -95,6 +95,9 @@ func TestAGitHubTokenThatEndsSoonRaisesItsAlertDaysBefore(t *testing.T) {
 	}
 
 	// So does what renews the token of kamar's app.
+	if err := github.SaveApp(github.App{ClientID: "Iv1", Slug: "kamar-1a2b3c"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := github.SaveUser(github.UserToken{Access: "ghu", Refresh: "ghr", RefreshExpires: time.Now().Add(2 * day), Login: "ada"}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +109,23 @@ func TestAGitHubTokenThatEndsSoonRaisesItsAlertDaysBefore(t *testing.T) {
 func TestSavingANewTokenTakesItsAlertAwayWithoutWaiting(t *testing.T) {
 	k := setup(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := github.SaveApp(github.App{ClientID: "Iv1", Slug: "kamar-1a2b3c"}); err != nil {
+		t.Fatal(err)
+	}
 	soon := github.UserToken{Access: "ghu", Refresh: "ghr", RefreshExpires: time.Now().Add(24 * time.Hour), Login: "ada"}
 	if err := github.SaveUser(soon); err != nil {
 		t.Fatal(err)
 	}
 	if err := k.s.CheckTokens(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Two saves at once may leave the file with one time, which here are a while apart.
+	dir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	then := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "github-user.json"), then, then); err != nil {
 		t.Fatal(err)
 	}
 	seen := k.s.tokensSeen()

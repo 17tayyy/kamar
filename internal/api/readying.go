@@ -104,6 +104,8 @@ func (s *Server) readied(ctx context.Context, t store.Task, wait time.Duration) 
 	// Its text may be its issue's, read as it was readied; the rest of the task is as it is handed now.
 	t.Text = ct.Task.Text
 	ct.Task = t
+	// Its secrets as they are now: one given hosts since it was readied goes apart, for no agent to get its value.
+	ct.Secrets, ct.Hosted = s.runSecrets(t.Source)
 	return ct, true
 }
 
@@ -143,7 +145,6 @@ func (s *Server) getReady(ctx context.Context, t store.Task) ClaimedTask {
 		lap("its issue")
 	}
 	ct := s.claimed(ctx, t)
-	ct.Secrets = s.secretsFor(t.Source)
 	lap("its token and setup")
 	if s.NotesFor != nil {
 		w := s.NotesFor(ctx, t)

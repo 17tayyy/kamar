@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -208,6 +209,63 @@ func pathInBranch(cited, worktree string) string {
 		name = strings.TrimPrefix(name, filepath.ToSlash(worktree)+"/")
 	}
 	return strings.TrimPrefix(name, "./")
+}
+
+// differs says the reply gave a work map or a list of what the change removes that says something else than those the
+// last review of rounds read, which may be all a finding asks for: another point done or not done, or another thing
+// removed. The agent writes both again each round, so the lines it cites and its reasons do not count.
+func (w workSaid) differs(rounds []Round, points []string) bool {
+	var read Round
+	for _, rd := range rounds {
+		if rd.Review != nil && rd.Work != nil {
+			read = rd
+		}
+	}
+	if read.Work == nil {
+		return w.Map != nil || w.listed()
+	}
+	done := func(p WorkPoint) bool { return p.NotDone == "" && len(p.Where) > 0 }
+	if w.Map != nil {
+		for i := range points {
+			if i >= len(read.Work) || done(w.Map[i+1]) != done(read.Work[i]) {
+				return true
+			}
+		}
+	}
+	return w.listed() && !slices.Equal(things(w.Removes), things(read.Removes))
+}
+
+// moreShortcuts says an agent declares more shortcuts in said than the last review of rounds read, which may be all a
+// finding asks for. It words them anew each round, so only how many they are counts.
+func moreShortcuts(rounds []Round, said string) bool {
+	read := ""
+	for _, rd := range rounds {
+		if rd.Review != nil {
+			read = rd.Shortcuts
+		}
+	}
+	return countShortcuts(said) > countShortcuts(read)
+}
+
+func countShortcuts(said string) int {
+	n := 0
+	for _, s := range strings.Split(said, ";") {
+		if !noShortcuts(s) {
+			n++
+		}
+	}
+	return n
+}
+
+// things are what a list of removals names, in order and once each, without why: "- thing: why".
+func things(removes []string) []string {
+	var out []string
+	for _, r := range removes {
+		name, _, _ := strings.Cut(r, ": ")
+		out = append(out, plain(strings.Trim(strings.ReplaceAll(name, "`", ""), " *_.:")))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // undone is what a round's work map and its list of what the change removes lack: each point the map does not cover,

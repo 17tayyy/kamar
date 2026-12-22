@@ -1057,11 +1057,13 @@ func TestAConversationTakesTwoChangesOfModelInARow(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "wake"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			evs := k.waitChat(c.ID, "what Claude Code goes on with", func(c store.ClaudeChat, _ []chat.Event) bool {
+			k.waitChat(c.ID, "what Claude Code goes on with", func(c store.ClaudeChat, _ []chat.Event) bool {
 				return strings.Contains(chattest.Read(t, dir, "stdin"), `"get_settings"`) && c.Model == want.model && c.Effort == "high"
 			})
+			// What it says of the one refused is kept before Claude Code is asked, so it is read after: the events waitChat
+			// gives were read before it saw the question.
 			var notice string
-			for _, e := range evs {
+			for _, e := range k.chatEventsOf(c.ID) {
 				if e.Code == chat.NoticeModelKept {
 					notice += e.Text
 				}

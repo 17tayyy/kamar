@@ -74,7 +74,7 @@ type Server struct {
 	Memory func() MemoryState
 	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
 	Accounts *account.Keeper
-	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
+	// GitHubAPI is where GitHub's API is, when not where kamar.yaml says, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
 	Worktrees Worktrees
@@ -356,6 +356,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/worker/tasks/{id}/log", s.paired(s.appendLog))
 	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
+	paired("POST /api/worker/ready-cut", s.workReadyCut)
 	paired("POST /api/worker/account", s.workAccount)
 	paired("POST /api/worker/setup", s.workSetup)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
@@ -366,6 +367,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/prtext", s.workPRText)
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
+	paired("GET /api/worker/tasks/{id}/overlaps", s.workOverlaps)
 	paired("POST /api/worker/checks/{id}", s.workChecked)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("GET /api/worker/tasks/{id}/gates", s.workGates)
@@ -465,6 +467,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repos/suggestion", s.decideSuggestion)
 	paired("GET /api/suggestions", s.suggestions)
 	paired("GET /api/secrets", s.listSecrets)
+	paired("GET /api/secrets/hosts", s.secretsHaveHosts)
 	paired("POST /api/secrets", s.setSecret)
 	paired("POST /api/tasks/{id}/secret", s.giveTaskSecret)
 	paired("POST /api/settings/projects", s.saveProject)

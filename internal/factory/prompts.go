@@ -293,8 +293,9 @@ You, or another reviewer, already read this change and found:
 
 {{end}}{{if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
 {{else}}The task then went on, and the agent worked on it again. Read the whole change with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need. Check whether those findings are fixed too, and do not repeat one that is.
-{{end}}{{if .Reply}}
-For each of those findings the agent left with a reason in its reply, judge the reason against the code and the task. When it holds, the finding is closed: do not give it again. When it does not, give the finding again, and say in its problem why the reason does not hold. The reply is only what the agent says, so check what it claims; where it says more than one thing of a finding, the last stands; and a finding neither fixed nor left with a reason is still open. That the user passed a finding on to the agent does not make its reason wrong, but what the user says of it on their own wins.
+{{end}}For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second reading did not confirm unless you can show what that reading missed.
+{{if .Reply}}
+For each of those findings the agent left with a reason in its reply, judge the reason against the code and the task. When it holds, the finding is closed: do not give it again. When it does not, give the finding again, and say in its problem why the reason does not hold. The reply is only what the agent says, so check what it claims; where it says more than one thing of a finding, the last stands; and a finding neither fixed nor left with a reason is still open, unless a second reading did not confirm it. That the user passed a finding on to the agent does not make its reason wrong, but what the user says of it on their own wins.
 {{end}}{{else}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
@@ -334,7 +335,7 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply string) (string, error) {
 	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
 	if last != nil && (lastAt != "" || reply != "") {
-		data["Last"], data["LastAt"] = listFindings(last.Findings), lastAt
+		data["Last"], data["LastAt"] = numberFindings(last.Findings), lastAt
 		data["Reply"] = reply
 	}
 	return execute(reviewTemplate, data)
@@ -369,10 +370,11 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 		// The next round started with what the user said, or with a new agent, not with the findings.
 		since := len(rounds)
 		var known []Finding
-		for _, f := range last.Findings {
+		var numbers []int
+		for k, f := range last.Findings {
 			for i := from; i < len(rounds); i++ {
 				if heard(rounds, i, n, f) {
-					known, since = append(known, f), min(since, i)
+					known, numbers, since = append(known, f), append(numbers, k+1), min(since, i)
 					break
 				}
 			}
@@ -381,7 +383,7 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 			return nil, ""
 		}
 		v := *last
-		v.Findings = known
+		v.Findings, v.numbers = known, numbers
 		last, from = &v, since
 	}
 	var said []string
@@ -436,10 +438,28 @@ func gateFeedback(outcomes []gates.Outcome) string {
 
 // reviewFeedback tells the agent what the reviewer found that must change, and what would be nice.
 func reviewFeedback(v Review) string {
-	return "A reviewer who read your change found these problems:\n" + listFindings(v.Findings)
+	return "A reviewer who read your change found these problems:\n" + listFindings(v.Open())
 }
 
 func listFindings(fs []Finding) string {
+	return findingLines(fs, "Found as %s; a second reading of the code did not confirm it: %s")
+}
+
+// numberFindings lists findings as listFindings does, each with its number, for an answer to name it by.
+func numberFindings(fs []Finding) string {
+	var b strings.Builder
+	for i := range fs {
+		fmt.Fprintf(&b, "%d. %s", i+1, strings.TrimPrefix(listFindings(fs[i:i+1]), "- "))
+	}
+	if len(fs) == 0 {
+		return listFindings(nil)
+	}
+	return b.String()
+}
+
+// findingLines are findings, one a line, and unconfirmed is how it says the severity one had and why a second reading
+// did not confirm it.
+func findingLines(fs []Finding, unconfirmed string) string {
 	var b strings.Builder
 	for _, f := range fs {
 		where := f.File
@@ -449,6 +469,9 @@ func listFindings(fs []Finding) string {
 		fmt.Fprintf(&b, "- [%s] %s: %s", f.Severity, where, f.Problem)
 		if f.Fix != "" {
 			b.WriteString(" Fix: " + f.Fix)
+		}
+		if f.Unconfirmed != "" {
+			fmt.Fprintf(&b, " ("+unconfirmed+")", f.Was, f.Unconfirmed)
 		}
 		b.WriteString("\n")
 	}

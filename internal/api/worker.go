@@ -28,7 +28,10 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // The user's computers run the tasks meant for them: each asks kamar for work, sends the logs of its agents as they
@@ -58,6 +61,9 @@ const machineQuiet = 2 * time.Minute
 // Claimed is what a computer gets when it asks for work: the task it is to start, if one is ready for it, with who its
 // commits are by when its project says, and the ones it runs that it is to stop.
 type Claimed struct {
+	// GitHubAt is where the GitHub kamar works with is, which the computer clones from, pushes to and asks too.
+	GitHubAt *config.GitHub `json:"github_at,omitempty"`
+
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
 	// Clean are tasks the computer ran whose pull requests are merged or closed: their worktrees and branches can go.
@@ -141,6 +147,8 @@ type ClaimedTask struct {
 	// Account is the Claude account the task runs with, as Settings have it now: the computer may not have heard yet that
 	// it is another one.
 	Account *TaskAccount `json:"account,omitempty"`
+	// Hosted are those with hosts, apart so that a computer whose kamar knows of no hosts gives the agent none of them.
+	Hosted []secretproxy.Secret `json:"hosted_secrets,omitempty"`
 	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
 	GitHubIssues bool `json:"github_issues,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
@@ -394,6 +402,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if len(out.Tasks) > 0 {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
+	at := config.GitHubNow()
+	out.GitHubAt = &at
 	reply(w, http.StatusOK, out)
 }
 
@@ -416,7 +426,8 @@ func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeC
 			mc.Gates = gs
 		}
 	}
-	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
+	mc.Token = s.tokenFor(ctx, mc.Source)
+	mc.Secrets, mc.Hosted = s.runSecrets(mc.Source)
 	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
 }
 
@@ -474,7 +485,8 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
-		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles()}
+		rr.Secrets, rr.Hosted = s.runSecrets(rp.Source)
 		if _, rr.Stopped = stopped[rp.Source]; rr.Stopped {
 			delete(stopped, rp.Source)
 		}
@@ -639,6 +651,43 @@ func (s *Server) appendLog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{"size": offset + int64(len(data))})
+}
+
+// ReadyCut tells the user of the requests kamar cut while a worktree of one of its repositories was made ready.
+func (s *Server) ReadyCut(source string, leaks []secretproxy.Leak) error {
+	if s.Config == nil || !slices.ContainsFunc(s.Config.Get().Repos, func(r config.Repo) bool { return r.Source == source }) {
+		return errors.New("kamar does not follow that repository")
+	}
+	if err := s.Store.RaiseReadyLeaks(source, repo.Name(source), leaks); err != nil {
+		return err
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	return nil
+}
+
+// workReadyCut takes the requests a computer cut while it made a worktree ready.
+func (s *Server) workReadyCut(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Source string             `json:"source"`
+		Leaks  []secretproxy.Leak `json:"leaks"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if ok, err := s.isMachine(r.Context().Value(deviceKey{}).(store.Device)); err != nil || !ok {
+		fail(w, http.StatusForbidden, errors.New("only a computer of kamar's makes worktrees ready"))
+		return
+	}
+	in.Leaks = in.Leaks[:min(len(in.Leaks), 100)]
+	for i := range in.Leaks {
+		in.Leaks[i].Name, in.Leaks[i].Host = clip(in.Leaks[i].Name, 64), clip(in.Leaks[i].Host, 300)
+	}
+	if err := s.ReadyCut(in.Source, in.Leaks); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{})
 }
 
 func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {
@@ -893,6 +942,25 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
+}
+
+// workOverlaps is the other work on the files a computer's task touches, for the pull request it writes there: with
+// public=1, for one anyone can read, the open pull requests alone.
+func (s *Server) workOverlaps(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	of := watch.OverlapsOf
+	if r.URL.Query().Get("public") == "1" {
+		of = watch.OverlapsOpen
+	}
+	overlaps, err := of(s.Store, repoName(r.Context(), t.Source), t)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"overlaps": overlaps})
 }
 
 // workGates is the gates a computer's running task passes now, which it asks for as each round starts.

@@ -9,6 +9,9 @@ import (
 	_ "time/tzdata"
 
 	"github.com/spf13/cobra"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
 )
 
 var release = "dev"
@@ -34,6 +37,12 @@ func newRootCmd() *cobra.Command {
 		Version:       release,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRun: func(*cobra.Command, []string) {
+			// A kamar.yaml that cannot be read is for the command that needs it to say.
+			if c, err := config.Load(); err == nil {
+				github.Use(c.GitHub.GitHub)
+			}
+		},
 	}
 	root.SetVersionTemplate("kamar {{.Version}}\n")
 	root.AddCommand(&cobra.Command{

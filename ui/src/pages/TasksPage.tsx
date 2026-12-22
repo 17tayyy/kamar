@@ -10,7 +10,7 @@ import { Select } from "~/components/work/Select";
 import { More } from "~/components/work/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "~/components/work/Issue";
 import { SelectionBar, useSelection } from "~/components/work/Selection";
-import { act, deleteTasks, moved, onTasks } from "~/data/act";
+import { act, begin, deleteTasks, moved, onTasks } from "~/data/act";
 import { scoped, useProject } from "~/work/project";
 import { Empty } from "~/components/work/Empty";
 import { Skeleton } from "~/components/work/Skeleton";
@@ -587,7 +587,7 @@ export function TasksPage() {
             onClick={() => {
               const ids = startable.map((x) => x.id);
               sel.clear();
-              act(() => Promise.all(ids.map((id) => api(`/tasks/${id}/start`, {}))), {
+              act(() => Promise.all(ids.map((id) => begin(id))), {
                 change: onTasks(ids, (x) => ({ ...x, state: "queued" })),
               });
             }}

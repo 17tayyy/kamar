@@ -77,6 +77,15 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
       to: "/settings/brain",
     };
   }
+  if (a.kind === "secret_leak") {
+    const setup = !a.ref;
+    return {
+      title: setup ? t("alert.leak.setupTitle", { repo: a.name || "" }) : t("alert.leak.title", { task: a.ref || "" }),
+      what: tn(setup ? "alert.leak.setupWhatN" : "alert.leak.whatN", a.times, { why: a.why }),
+      steps: [t(setup ? "alert.leak.setupFix" : "alert.fix.leak"), t("alert.leak.hosts"), t(setup ? "alert.leak.setupThen" : "alert.leak.then")],
+      to: setup ? "/settings/repos/" + encodeURIComponent(a.name || "") + "/secrets" : "/tasks/" + a.ref,
+    };
+  }
   const where = a.machine || t("alert.server");
   if (a.kind === "setup") {
     return {
@@ -119,6 +128,7 @@ export function alertSays(a: Alert): { title: string; detail?: string; what: str
 
 // tryAgain has kamar try again what it stopped, and says so.
 export function tryAgain(a: Alert) {
+  if (a.kind === "secret_leak") return act(() => retryAlert(a.key), { says: t("alert.leak.seenSaid") });
   if (a.kind === "setup" || a.kind === "plan_usage" || a.kind === "github_token") return act(() => retryAlert(a.key), { says: t("alert.retriedLater") });
   const name = a.kind === "notes_reviewer" ? t("alert.notesReviewer.name") : a.name || "";
   return act(() => retryAlert(a.key), { says: t("alert.retried", { name }) });

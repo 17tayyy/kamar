@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // show prints what an agent does as it does it: each tool it uses and the first line of what it says, after prefix.
@@ -122,6 +123,9 @@ func rounds(out io.Writer, r factory.Report) {
 					where = fmt.Sprintf("%s:%d", f.File, f.Line)
 				}
 				fmt.Fprintf(out, "    [%s] %s: %s\n", f.Severity, where, f.Problem)
+				if f.Unconfirmed != "" {
+					fmt.Fprintf(out, "      found as %s; a second reading of the code did not confirm it: %s\n", f.Was, f.Unconfirmed)
+				}
 			}
 		}
 	}
@@ -134,6 +138,7 @@ func rounds(out io.Writer, r factory.Report) {
 	} else if len(r.Rounds) > 0 {
 		fmt.Fprintln(out, "commits: none")
 	}
+	secretsLines(out, r.ReadSecrets, r.HostedSecrets, r.Leaks)
 	if u := r.Usage(); !u.SevenDay.ResetsAt.IsZero() {
 		fmt.Fprintf(out, "plan at %.0f%% of 5 h and %.0f%% of the week\n", 100*u.FiveHour.Utilization, 100*u.SevenDay.Utilization)
 	}
@@ -159,6 +164,19 @@ func ending(out io.Writer, r factory.Report) {
 		fmt.Fprintln(out, "needs a human: "+r.Why)
 	default:
 		fmt.Fprintln(out, "not done: "+r.Why)
+	}
+}
+
+// secretsLines tells which secrets the agent of a task could read, which it only had a marker of, and the requests cut.
+func secretsLines(out io.Writer, read, hosted []string, leaks []secretproxy.Leak) {
+	if len(read) > 0 {
+		fmt.Fprintln(out, "secrets the agent could read: "+strings.Join(read, ", "))
+	}
+	if len(hosted) > 0 {
+		fmt.Fprintln(out, "secrets it only had a marker of: "+strings.Join(hosted, ", "))
+	}
+	for _, l := range leaks {
+		fmt.Fprintf(out, "kamar cut %s on its way to %s\n", l.Name, l.Host)
 	}
 }
 

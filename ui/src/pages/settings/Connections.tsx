@@ -14,23 +14,24 @@ import { t, type Key } from "~/i18n";
 import { desktop, openOutside } from "~/lib/desktop";
 import { anchor } from "~/work/options";
 import { keep, NumberOpt, SwitchOpt, TextOpt } from "./fields";
-import { Opt } from "./Opt";
+import { Advanced, Opt } from "./Opt";
 import { onSettings } from "./save";
 
 const keyInfo: Record<string, { title: string; desc: Key; url: string }> = {
-  github: { title: "GitHub", desc: "settings.githubDesc", url: "https://github.com/settings/personal-access-tokens/new" },
+  github: { title: "GitHub", desc: "settings.githubDesc", url: "/settings/personal-access-tokens/new" },
   linear: { title: "Linear", desc: "settings.linearKeyDesc", url: "https://linear.app/settings/account/security" },
 };
 
-// infoOf describes a key: one of kamar's, or the GitHub token of one owner, named github:<owner>.
-function infoOf(name: string) {
+// infoOf describes a key: one of kamar's, or the GitHub token of one owner, named github:<owner>. web is where GitHub is.
+function infoOf(name: string, web = "") {
   const owner = name.startsWith("github:") ? name.slice(7) : "";
-  return owner ? { title: "GitHub · " + owner, desc: "settings.githubOwnerDesc" as Key, url: keyInfo.github.url } : keyInfo[name];
+  if (owner) return { title: "GitHub · " + owner, desc: "settings.githubOwnerDesc" as Key, url: web + keyInfo.github.url };
+  return name === "github" ? { ...keyInfo.github, url: web + keyInfo.github.url } : keyInfo[name];
 }
 
 // KeyRow is a key kamar keeps: whether it works, and how to give, change or forget it. Its value never comes back.
-function KeyRow({ name, k, open, onSaved }: { name: string; k: KeyState; open?: boolean; onSaved?: () => void }) {
-  const info = infoOf(name);
+function KeyRow({ name, k, web, open, onSaved }: { name: string; k: KeyState; web?: string; open?: boolean; onSaved?: () => void }) {
+  const info = infoOf(name, web);
   const [editing, setEditing] = useState(!!open);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -182,6 +183,7 @@ export function GitHub({ s }: { s: Settings }) {
   const [owner, setOwner] = useState("");
   const anyToken = owners.length > 0 || (s.keys.github && s.keys.github.state !== "missing");
   const { data: me } = useData<{ github?: boolean }>("/me");
+  const host = s.github.web.replace(/^https?:\/\//, "");
   return (
     <Section desc={t("settings.githubPageDesc")} title="GitHub">
       {me?.github === false && (
@@ -189,6 +191,9 @@ export function GitHub({ s }: { s: Settings }) {
           <TriangleAlert className="size-3.5 shrink-0" /> {t("gh.off")}
         </p>
       )}
+      <Box className="mb-3">
+        <TextOpt k="github.web" mono now={s.github.web} set={(web) => keep({ github: { ...s.github, web } })} wide />
+      </Box>
       <Box>
         <Connect />
       </Box>
@@ -206,9 +211,9 @@ export function GitHub({ s }: { s: Settings }) {
           />
         ) : (
           <>
-            <KeyRow k={s.keys.github || { state: "missing" }} name="github" />
+            <KeyRow k={s.keys.github || { state: "missing" }} name="github" web={s.github.web} />
             {owners.map((name) => (
-              <KeyRow k={s.keys[name]} key={name} name={name} />
+              <KeyRow k={s.keys[name]} key={name} name={name} web={s.github.web} />
             ))}
             <Row
               end={
@@ -222,11 +227,11 @@ export function GitHub({ s }: { s: Settings }) {
             >
               {adding && (
                 <Input
-                  aria-label={t("settings.githubOwner")}
+                  aria-label={t("settings.githubOwner", { host })}
                   autoFocus
                   className="mt-3"
                   onChange={(e) => setOwner(e.target.value.trim())}
-                  placeholder={t("settings.githubOwner")}
+                  placeholder={t("settings.githubOwner", { host })}
                   value={owner}
                 />
               )}
@@ -241,6 +246,7 @@ export function GitHub({ s }: { s: Settings }) {
                   setOwner("");
                 }}
                 open
+                web={s.github.web}
               />
             )}
           </>
@@ -249,6 +255,9 @@ export function GitHub({ s }: { s: Settings }) {
       <Box className="mt-3">
         <NumberOpt hi={90} k="github_token_notice" lo={1} now={s.github_token_notice} set={(github_token_notice) => keep({ github_token_notice })} />
       </Box>
+      <Advanced n={1}>
+        <TextOpt k="github.api" mono now={s.github.api} set={(api) => keep({ github: { ...s.github, api } })} wide />
+      </Advanced>
     </Section>
   );
 }

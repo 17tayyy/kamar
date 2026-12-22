@@ -202,7 +202,7 @@ func TestTheLabelAndThePlannerOfGitHubIssuesAreSettings(t *testing.T) {
 	f := &fakeGitHub{issues: map[string]map[int]*ghIssue{"acme/api": {
 		7: {title: "Fix the pager", labels: []string{"kamar"}}, 8: {title: "Fix the header", labels: []string{"for agents"}}}}}
 	off := false
-	g := gitHubIntake(t, f, config.Config{GitHub: config.Linear{Label: "for agents", Plan: &off}, Repos: []config.Repo{{Source: apiSource}}})
+	g := gitHubIntake(t, f, config.Config{GitHub: config.OnGitHub{Linear: config.Linear{Label: "for agents", Plan: &off}}, Repos: []config.Repo{{Source: apiSource}}})
 	if n, err := g.Poll(context.Background()); err != nil || n != 1 {
 		t.Fatalf("Poll = %d, %v", n, err)
 	}

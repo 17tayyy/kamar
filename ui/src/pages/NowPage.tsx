@@ -1,4 +1,4 @@
-import { act, answered, onStatus, onTasks } from "~/data/act";
+import { act, answered, begin, onStatus, onTasks } from "~/data/act";
 import { openNewTask } from "~/components/work/NewTask";
 import {
   ArrowUpRight,
@@ -42,6 +42,7 @@ import { alertSays, guardNoticeText, tryAgain } from "~/work/notices";
 import { librarianWords } from "~/work/notices";
 import { brainPath } from "~/work/notes";
 import { DoneWhen } from "~/components/work/DoneWhen";
+import { verdictText } from "~/components/work/Findings";
 import { Reply } from "~/components/work/GoOn";
 import { Kbd } from "~/components/work/Kbd";
 import { Markdown } from "~/components/work/Markdown";
@@ -71,6 +72,7 @@ import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { pullIn } from "~/work/pull";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
 // and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
@@ -341,7 +343,11 @@ function noticesOf(
       place: a.kind === "notes_reviewer" ? undefined : a.name,
       at: a.at,
       to: said.to,
-      asks: { what: said.what, steps: said.steps, act: planUnread ? undefined : { label: t("alert.retry"), run: () => tryAgain(a) } },
+      asks: {
+        what: said.what,
+        steps: said.steps,
+        act: planUnread ? undefined : { label: t(a.kind === "secret_leak" ? "alert.leak.seen" : "alert.retry"), run: () => tryAgain(a) },
+      },
       stays: true,
     });
   }
@@ -519,8 +525,8 @@ function firstLine(text: string): string {
 
 // pullURL is where the app shows a pull request GitHub's address names.
 function pullURL(url: string): string {
-  const m = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/);
-  return m ? pullPath(m[1] + "#" + m[2]) : url;
+  const p = pullIn(url);
+  return p ? pullPath(p.repo + "#" + p.number) : url;
 }
 
 // Where the inbox is: its view and its filter, as the address says.
@@ -1491,7 +1497,7 @@ function ScheduledQuick({ task, onClose }: { task: TaskLine; onClose: () => void
   const name = task.scheduled?.name || task.scheduled?.id || task.guard?.name || task.guard?.id || "";
   function decide(start: boolean) {
     onClose();
-    act(() => (start ? api(`/tasks/${task.id}/start`, {}) : api(`/tasks/${task.id}/cancel`, { reason: t("inbox.scheduled.reason") })), {
+    act(() => (start ? begin(task.id) : api(`/tasks/${task.id}/cancel`, { reason: t("inbox.scheduled.reason") })), {
       change: onStatus((s) => ({ ...s, asking_ok: s.asking_ok?.filter((x) => x.id !== task.id) })),
       says: start ? t("inbox.scheduled.started") : t("inbox.scheduled.skipped"),
       sub: firstLine(task.task),
@@ -1869,7 +1875,6 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
   const reviewed = [...rounds].reverse().find((r) => r.review);
   const proved = [...rounds].reverse().find((r) => r.proofs?.length);
   const review = reviewed?.review;
-  const minors = review?.findings?.length || 0;
   return (
     <>
       <QuickHead
@@ -1933,7 +1938,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
                 <Tile icon={ShieldCheck} tone={review.approved ? "green" : "orange"} size={24} />
                 <div className="flex-1 min-w-0">
                   <div className="pt-[3px] text-muted-foreground [&_b]:text-foreground [&_b]:font-medium">
-                    <b>{t("review.reviewer")}</b> {review.approved ? (minors ? tn("review.minors", minors) : t("review.clean")) : t("activity.changesAsked")}
+                    <b>{t("review.reviewer")}</b> {verdictText(review)}
                   </div>
                   {review.summary && (
                     <div className="mt-1.5 text-foreground">

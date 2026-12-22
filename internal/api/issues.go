@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // The issues page lists what the user might hand to kamar: the open issues of the project's repositories on GitHub,
@@ -297,7 +299,20 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, map[string]any{"id": t.ID, "state": t.State})
+	out := map[string]any{"id": t.ID, "state": t.State}
+	if in.Start {
+		overlaps, err := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t)
+		sayOverlaps(out, overlaps, err)
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// sayOverlaps adds to the answer to starting a task the other work on the files it is to touch, if any. It starts all
+// the same when that could not be read.
+func sayOverlaps(out map[string]any, overlaps []factory.Overlap, err error) {
+	if err == nil && len(overlaps) > 0 {
+		out["overlaps"] = overlaps
+	}
 }
 
 // configuredRepo is the repository of kamar's the apps call name, or the one at source when name is empty.

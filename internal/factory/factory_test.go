@@ -47,8 +47,9 @@ func source(t *testing.T) string {
 // something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
 // with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict, or the verdict
-// itself as JSON; and "major" for any review whose prompt says what state/major-when holds, as a reviewer that takes it
-// for a problem would.
+// itself as JSON; and "major", another each time, for any review whose prompt says what state/major-when holds, as a
+// reviewer that takes it for a problem would. Reading a review's findings again to confirm them, it keeps its prompt in state/confirm-prompt-<n>,
+// counted apart, and gives the verdict in state/confirm-<n>, or says nothing of any, with which all stand.
 type fake struct {
 	bin   string
 	state string
@@ -60,6 +61,13 @@ func newFake(t *testing.T) fake {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
 S="` + state + `"
+case " $* " in *'"stands"'*)
+	c=$(( $(cat "$S/confirms" 2>/dev/null || echo 0) + 1 )); echo $c > "$S/confirms"
+	` + takePrompt(`"$S/confirm-prompt-$c"`) + `
+	if [ -f "$S/tamper-confirm" ]; then echo x > confirm-tampered.txt; fi
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"confirmed","session_id":"confirm-'$c'","total_cost_usd":0.05,"structured_output":'"$(cat "$S/confirm-$c" 2>/dev/null || echo '{"verdicts":[]}')"'}'
+	exit 0 ;;
+esac
 n=$(( $(cat "$S/count" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/count"
 for a in "$@"; do if [ "$kamar_prev" = --settings ] && [ -f "$a" ]; then cat "$a"; echo; else printf '%s\n' "$a"; fi; kamar_prev=$a; done > "$S/args-$n"
 ` + takePrompt(`"$S/prompt-$n"`) + `
@@ -89,10 +97,10 @@ case " $* " in
 *" --json-schema "*)
 	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"
 	v=$(cat "$S/verdict-$r" 2>/dev/null || echo approve)
-	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; fi
+	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; which=", the $r-th"; fi
 	case $v in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
-	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
+	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '"$v"' problem'"$which"'","fix":"do it right"}]}' ;;
 	tamper) echo x > tampered.txt; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
 	none) out='"x":0' ;;
 	"{"*) out='"structured_output":'"$v" ;;
@@ -267,8 +275,8 @@ func TestAMajorFindingAfterTheMinorRoundGoesBackAsBefore(t *testing.T) {
 	fk = newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
-	fk.set(t, "verdict-3", "major")
-	fk.set(t, "verdict-4", "major")
+	fk.set(t, "verdict-3", newMajor(3))
+	fk.set(t, "verdict-4", newMajor(4))
 	r, err = fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
 	if err != nil || r.Done() || !r.NeedsHuman || len(r.Rounds) != 4 || !strings.Contains(r.Why, "after 2 rounds") {
 		t.Errorf("report = %+v, %v", r, err)

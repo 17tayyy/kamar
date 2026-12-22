@@ -2,6 +2,7 @@ import { Select } from "~/components/work/Select";
 import { MachinePicker, useHome } from "~/components/work/MachinePicker";
 import { Box, GitBranch, GitPullRequest, ListOrdered, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type Overlap, sayOverlaps } from "~/data/act";
 import { api, useData } from "~/data/api";
 import type { Machine, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
@@ -62,7 +63,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      const added = await api<{ id: string }>("/tasks", {
+      const added = await api<{ id: string; state: string; overlaps?: Overlap[] }>("/tasks", {
         repo,
         task: text,
         pr: wantsPR,
@@ -73,6 +74,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
         ...(base ? { base } : {}),
       });
       toast(start ? t("toast.taskQueued") : t("toast.taskBacklog"), { sub: text.split("\n")[0] });
+      sayOverlaps(added);
       onClose();
       navigate("/tasks/" + added.id);
     } catch (e) {

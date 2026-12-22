@@ -12,13 +12,14 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 )
 
 // mcpMissing is the first secret the task's MCP servers name that its repository lacks, and the question that asks
 // for it, or nothing when it has them all.
 func mcpMissing(t Task) (name, question string) {
 	for _, m := range t.MCP {
-		if _, err := m.Resolved(t.Secrets); err != nil {
+		if _, err := m.Resolved(t.given()); err != nil {
 			var miss *config.MissingSecret
 			if errors.As(err, &miss) {
 				return miss.Name, reason.MCPSecret.Text("server", miss.Server)
@@ -41,10 +42,10 @@ func (f Factory) writeMCP(id string, t Task) (string, error) {
 		// kamar's own, with the tools of the task's pages alone, for its agent to publish pages and read what the
 		// user says of them.
 		servers[kamarMCP] = map[string]any{"type": "stdio", "command": f.Kamar, "args": []string{"mcp", "--task", id},
-			"env": f.kamarEnv()}
+			"env": f.kamarEnv(t.proxy != nil)}
 	}
 	for _, m := range t.MCP {
-		s, err := m.Resolved(t.Secrets)
+		s, err := m.Resolved(t.given())
 		if err != nil {
 			return "", err
 		}
@@ -83,9 +84,13 @@ func (f Factory) writeMCP(id string, t Task) (string, error) {
 
 // kamarEnv is what kamar's MCP server of a task's agent needs beyond the agent's clean environment to be this kamar:
 // its data folder and the folders it reads its configuration and its brain from, when this process names them, so
-// that it opens this kamar's store, or reaches this computer's server as kamar worker does, and not another.
-func (f Factory) kamarEnv() map[string]string {
+// that it opens this kamar's store, or reaches this computer's server as kamar worker does, and not another. With
+// proxied, it is off the proxy of the task.
+func (f Factory) kamarEnv(proxied bool) map[string]string {
 	env := map[string]string{}
+	if proxied {
+		env = secretproxy.Direct()
+	}
 	for _, k := range []string{"KAMAR_DATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "WONG_BRAIN"} {
 		if v := os.Getenv(k); v != "" {
 			env[k] = v

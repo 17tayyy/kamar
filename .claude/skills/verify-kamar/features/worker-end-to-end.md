@@ -39,9 +39,9 @@ Preconditions:
   `git log` has the double's commit.
 - **The server's record.** `$V cli t-done -- kamar task $T` shows two rounds, `ok   test`, `review: approved`, and the
   worktree on the worker's data folder.
-- **Publish.** `$V mcp --worker publish-worker publish_task "{\"id\":\"$T\"}"` and `$V cli publish-server -- kamar publish $T` both
-  stop at `github: connect GitHub in kamar's settings`: the GitHub boundary, with no double behind it yet. Report the
-  publish as not verified.
+- **Publish.** With `$V launch --github`, `$V mcp --worker publish-worker publish_task "{\"id\":\"$T\"}"` has the worker push the branch and
+  open the pull request, which `$V github pulls` lists. Without it, `$V mcp --worker publish-worker publish_task "{\"id\":\"$T\"}"` and `$V cli publish-server -- kamar publish $T` both
+  stop at `github: connect GitHub in kamar's settings`: report the publish as not verified there.
 - **Drain.** `$V cli --worker drain -- kamar worker drain` says the worker stops once its tasks end; the worker's
   process ends and doctor's worker line fails. Run it last.
 

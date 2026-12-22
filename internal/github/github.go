@@ -31,13 +31,26 @@ type Repo struct {
 func (r Repo) String() string { return r.Owner + "/" + r.Name }
 
 // CloneURL is the https address kamar pushes to with its token.
-func (r Repo) CloneURL() string { return "https://github.com/" + r.Owner + "/" + r.Name + ".git" }
+func (r Repo) CloneURL() string {
+	return config.GitHubNow().Web + "/" + r.Owner + "/" + r.Name + ".git"
+}
 
-var remoteRE = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+var nameRE = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
-// ParseRemote reads the repository a GitHub remote URL names, https or ssh.
+// ParseRemote reads the repository a remote URL on the GitHub kamar works with names, https or ssh.
 func ParseRemote(url string) (Repo, bool) {
-	m := remoteRE.FindStringSubmatch(strings.TrimSpace(url))
+	url = strings.TrimSpace(url)
+	for _, start := range config.GitHubNow().Remotes() {
+		if name, ok := strings.CutPrefix(url, start); ok {
+			return Named(name)
+		}
+	}
+	return Repo{}, false
+}
+
+// Named is the repository called "owner/name".
+func Named(name string) (Repo, bool) {
+	m := nameRE.FindStringSubmatch(name)
 	if m == nil {
 		return Repo{}, false
 	}
@@ -153,7 +166,7 @@ func ReadToken(path string) (string, error) {
 		"with Contents and Pull requests set to read and write")
 }
 
-// Client calls GitHub's API with kamar's token. API is GitHub's address unless a test sets another.
+// Client calls GitHub's API with kamar's token. API is that of the GitHub kamar works with unless set.
 type Client struct {
 	Token string
 	API   string
@@ -329,7 +342,7 @@ func (c Client) ask(ctx context.Context, method, path string, in, out any, again
 		}
 		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.api(), "/")+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.at(path), body)
 	if err != nil {
 		return 0, "", 0, err
 	}
@@ -355,6 +368,15 @@ func (c Client) ask(ctx context.Context, method, path string, in, out any, again
 		}
 	}
 	return status, string(data), tries, nil
+}
+
+// at is the address of a path of the API. A GitHub Enterprise Server has GraphQL beside its REST API, not under it.
+func (c Client) at(path string) string {
+	api := strings.TrimSuffix(c.api(), "/")
+	if root, ok := strings.CutSuffix(api, "/api/v3"); ok && path == "/graphql" {
+		return root + "/api/graphql"
+	}
+	return api + path
 }
 
 func networkFailed(status int, err error) bool {

@@ -2135,7 +2135,7 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
 			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks,
-				"paid_accounts": paid, "paid_sum": sum})
+				"paid_accounts": paid, "paid_sum": sum, "github_at": config.GitHubNow()})
 			return
 		}
 		select {
