@@ -30,4 +30,5 @@ Preconditions:
 ## Gotchas
 
 - Writing a release's notes runs an agent: the double gives an empty answer. The seed's notes are already written.
-- A release only gets new pull requests from `kamar sync`, which reads GitHub, and the local one has no releases: not available here.
+- A new release comes from a tag on GitHub: with `launch --github`, tag main as [next-release.md](./next-release.md) says,
+  and it has the pull requests merged there. Without it there is none but the seed's.

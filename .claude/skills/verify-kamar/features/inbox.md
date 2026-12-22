@@ -54,9 +54,12 @@ Preconditions:
 - **The groups and a pull request's quick view.** `$V browse inbox goto=/ "expect=.ib-head::Waiting for you" "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=.ib-alone::To merge by itself" "expect=.ib-alone::9 of 9" sleep=400 shot=pull`.
   The quick view says what #17 meets; #7's says what it lacks.
 - **Merge from the quick view.** Continue with `"click=.ib-quick-foot button.primary" "expect=.ib-quick-foot::Sure?" "click=.ib-quick-foot button.primary" sleep=1500 shot=merged`.
-  The isolated kamar has no GitHub: the request reaches the server, which asks GitHub to merge #17 and shows GitHub's
-  refusal in a toast. That the server merges through GitHub, at the commit the quick view read, is `TestMergingAPullRequestFromTheApp` in
-  `internal/api`.
+  #17 is the seed's and on no GitHub, so what shows is a refusal in a toast. To merge one for real, `launch --github` and
+  open a pull request as [github.md](./github.md) says, with a check left pending so that kamar does not merge it first:
+  its row merges the same way, and `$V github pulls` says `merged (squash)`. The same without the web, with `H` its
+  `head_sha`: `$V api POST /pulls/verify-kamar-seed/demo/<n>/act '{"action":"ready"}'`, then
+  `'{"action":"merge","method":"squash","sha":"'$H'"}'`; a draft, or another `sha`, is refused with 405 or 409 in
+  `$V github requests`.
 - **Answer a question.** `$V browse inbox-answer goto=/ "click=[data-ib^=\"ask:$A:\"]" "fill=.ib-quick .go-on textarea::adiós" "click=.ib-quick .go-on button.primary" "expect=.toast::Answer sent" shot=answered`;
   read it back with `$V cli after-answer -- kamar task $A`, which says `queued` (then `failed` with `the task's worktree
   is gone`, see answer-and-go-on.md).

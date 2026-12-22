@@ -45,7 +45,10 @@ Preconditions:
   request, `$V github run main ci success`, wait a minute, and fail it again.
   `$V mcp guards list_guards '{}'` gives its `last` either way.
 - **From a computer.** After `$V worker`, a task with `"machine":"verify-worker"` has the worker clone, push and open its pull
-  request on the local GitHub, whose address only the server has in its kamar.yaml.
+  request on the local GitHub, whose address only the server has in its kamar.yaml. So does a conversation on it, before
+  any task: [new-interface.md](./new-interface.md).
+- **Merged by the user.** From the app or its API, at the commit they read: [inbox.md](./inbox.md).
+- **A release.** The CI of main and a new tag, for the next release: [next-release.md](./next-release.md).
 - **The address.** `$V browse github-address goto=/settings/github "expect=main::Address of GitHub" shot=address`; changing it
   answers that kamar is connected, as does `$V mcp move-github set_setting '{"key":"github.web","value":"https://github.example.com"}'`.
 - **What kamar asked.** `$V github requests` lists every request, with its answer and never the token.
@@ -58,7 +61,8 @@ Preconditions:
 - With `--github`, kamar serve looks every 5 seconds (`--watch 5s`), and the demo's source is its address on the local GitHub,
   not the folder `$RUN/src/demo`.
 - The local GitHub answers what kamar uses, under `/api/v3` and `/api/graphql` as a GitHub Enterprise Server: anything
-  else is a 404 in `$V github requests`. It has no branch protection, releases, issues, artifacts or app to install, and
-  its web pages do not exist: do not click Open on GitHub. With no protection, a review that asks for changes does not
+  else is a 404 in `$V github requests`. It has no branch protection, releases with files (a tag is a release to kamar), issues, artifacts or app to install, and
+  its web pages do not exist: do not click Open on GitHub. Connecting through kamar's app, also after moving to another
+  address, is `TestConnectingAfterMovingToAnotherGitHubRegistersAnAppThere` in `internal/api`. With no protection, a review that asks for changes does not
   keep a pull request from merging.
 - `scripts/verifygithub_test.go` runs kamar's own client against it, so a call the double lacks fails there first.
