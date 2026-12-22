@@ -197,3 +197,39 @@ func TestAnAccountClaudeCodeDidNotIdentifyIsToldWithItsProblem(t *testing.T) {
 		t.Errorf("accounts here: %+v", r.Accounts.Known)
 	}
 }
+
+// TestTheKeeperSaysWhichSignInsHaveAPlan has Claude Code name no plan: one whose usage /usage gives has one all the same.
+// Another account signed in to in that folder, with the same email, is asked again.
+func TestTheKeeperSaysWhichSignInsHaveAPlan(t *testing.T) {
+	home, bin := setup(t)
+	write(t, bin, strings.NewReplacer(`\"subscriptionType\": \"max\"`, `\"subscriptionType\": \"$(cat "$dir/plan" 2>/dev/null)\"`, `read -r prompt`,
+		`[ ! -f "$dir/console" ] || { cat "`+bareUsage(t)+`"; exit 0; }
+	read -r prompt`).Replace(fakeClaude))
+	dir := filepath.Join(home, ".claude-tasks")
+	write(t, filepath.Join(dir, "plan"), "max")
+	var r reports
+	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Say: func(string) {}, Look: 5 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	reads := func(what, plan string, planned bool) {
+		t.Helper()
+		r.wait(t, what, func(r account.Report) bool {
+			return r.Accounts != nil && len(r.Accounts.Known) == 1 && r.Accounts.Known[0].Plan == plan && r.Accounts.Known[0].Planned == planned &&
+				(r.Accounts.Known[0].Usage != nil) == planned
+		})
+	}
+	reads("a plan Claude Code names", "max", true)
+	write(t, filepath.Join(dir, "console"), "")
+	if err := os.Remove(filepath.Join(dir, "plan")); err != nil {
+		t.Fatal(err)
+	}
+	k.Wake()
+	reads("an account with no plan, with the same email", "", false)
+	if err := os.Remove(filepath.Join(dir, "console")); err != nil {
+		t.Fatal(err)
+	}
+	k.Wake()
+	reads("a plan /usage gives and nothing names", "", true)
+}

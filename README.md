@@ -632,7 +632,8 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
   account; and while Claude Code does not say whose a folder is, kamar takes it for what it was when it
   last said, or for a subscription if it never did. A folder signed in to an account with no plan, such as
   one of the Anthropic Console, is paid by use too: with no subscription the tasks go to it, and to the
-  first account of `kamar.yaml` when there is none.
+  first account of `kamar.yaml` when there is none. One whose plan's usage `/usage` gives is a
+  subscription, also when Claude Code does not name its plan.
 - `kamar run`, `kamar sync` and `kamar init --agent` go with the account `claude_config` names when it
   is paid by use, and otherwise with the one Claude Code is signed in to.
 - No plan holds its tasks. Settings, Computers says what kamar's runs cost on it on each computer, a

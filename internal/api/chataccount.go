@@ -51,28 +51,40 @@ func (s *Server) chatAccountOf(machine, device string) *chatAccountView {
 }
 
 // asLastSaid is what a computer says now of its accounts, was being what it said before. That Claude Code does not say
-// whose one is says nothing new of it: it keeps what it said last, and is one claude -p does not read if it was.
+// whose one is says nothing new of it: it keeps what it said last, and is one claude -p does not read if it was. One whose
+// plan's usage was read has a plan while it is the same, whether it is read now or not.
 func asLastSaid(now account.Accounts, was store.MachineAccounts) account.Accounts {
 	now.Known = slices.Clone(now.Known)
 	for i := range now.Known {
 		k := &now.Known[i]
 		k.Last = nil
+		// A kamar of before says only the usage.
+		k.Planned = k.Planned || k.Usage != nil
+		j := slices.IndexFunc(was.Accounts.Known, func(w account.Known) bool { return w.Folder == k.Folder && w.Kind == "" })
 		if k.SignedIn || k.Problem == "" || was.Told.IsZero() {
+			k.Planned = k.Planned || j >= 0 && was.Accounts.Known[j].Planned && k.Identity == whose(was.Accounts.Known[j])
 			continue
 		}
-		j := slices.IndexFunc(was.Accounts.Known, func(w account.Known) bool { return w.Folder == k.Folder && w.Kind == "" })
 		if j < 0 {
 			// A computer leaves out those nobody is signed in to, but for the ones it uses.
 			k.Last = &account.Identity{}
 			continue
 		}
 		w := was.Accounts.Known[j]
-		k.Unread = k.Unread || w.Unread
+		k.Unread, k.Planned = k.Unread || w.Unread, w.Planned
 		if k.Last = w.Last; w.SignedIn || w.Problem == "" {
 			k.Last = &w.Identity
 		}
 	}
 	return now
+}
+
+// whose is what Claude Code said last of whose k is.
+func whose(k account.Known) account.Identity {
+	if k.Last != nil {
+		return *k.Last
+	}
+	return k.Identity
 }
 
 // KeepAccount keeps what the computer called machine, kamar's server when empty, says of its accounts.

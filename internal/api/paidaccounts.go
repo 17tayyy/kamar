@@ -186,13 +186,11 @@ func (s *Server) byUse(a store.MachineAccounts, folder string) bool {
 	return slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return account.SameDir(k.Folder, folder) && noPlan(k) })
 }
 
-// noPlan says that k is a sign-in to an account with no plan, by what Claude Code said last of it.
+// noPlan says that k is a sign-in to an account with no plan, by what Claude Code said last of it: it names none, and
+// /usage gave none's usage.
 func noPlan(k account.Known) bool {
-	id := k.Identity
-	if k.Last != nil {
-		id = *k.Last
-	}
-	return k.Kind == "" && id.SignedIn && id.Plan == "" && !k.Unread
+	id := whose(k)
+	return k.Kind == "" && id.SignedIn && id.Plan == "" && !k.Planned && !k.Unread
 }
 
 // PlanUnread says why no task can run on machine, kamar's server when empty, when claude -p no longer reads the

@@ -286,12 +286,12 @@ func (s *Server) tasksFolderFor(machine string) *string {
 // mayHavePlan says that k is a subscription, or may be one, as Claude Code does not say whose it is and never said that
 // it was none.
 func mayHavePlan(k account.Known) bool {
-	return k.Plan != "" || k.Unread || !k.SignedIn && k.Problem != "" && (k.Last == nil || k.Last.Plan != "")
+	return k.Plan != "" || k.Planned || k.Unread || !k.SignedIn && k.Problem != "" && (k.Last == nil || k.Last.Plan != "")
 }
 
 // readable says that k is a subscription tasks can run with, as far as its computer knows.
 func readable(k account.Known) bool {
-	return k.Kind == "" && k.SignedIn && k.Email != "" && k.Plan != "" && !k.Unread
+	return k.Kind == "" && k.SignedIn && k.Email != "" && (k.Plan != "" || k.Planned) && !k.Unread
 }
 
 // holdingFor says whether the computer called machine, kamar's server when empty, starts no new task for now: the queue

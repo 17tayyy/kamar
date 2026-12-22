@@ -115,7 +115,7 @@ func (k unreadKit) signOut() {
 func (k unreadKit) unread() {
 	k.t.Helper()
 	k.signOut()
-	known := signedIn("~/.claude", "me@example.com", nil)
+	known := subscribed("~/.claude", "me@example.com", nil)
 	known.Unread = true
 	if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", Known: []account.Known{known}}}); err != nil {
 		k.t.Fatal(err)
@@ -232,7 +232,7 @@ func TestThePlannerIsNotAnsweredByKamar(t *testing.T) {
 // that nobody is signed in, before their accounts are read again: its issue and the user hear of it only once kamar
 // knows that the user has to sign in.
 func TestNobodyHearsOfATaskThatGoesOnByItself(t *testing.T) {
-	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread := subscribed("~/.claude", "me@example.com", nil)
 	unread.Unread = true
 	for name, c := range map[string]struct {
 		server bool

@@ -460,7 +460,8 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 			a.Problem = err.Error()
 		}
 		if id.SignedIn && !byUse {
-			key := d + "\n" + id.Email
+			// One that signed in again to an account with no plan has no usage of the plan it had.
+			key := d + "\n" + id.Email + "\n" + id.Plan
 			if was, ok := k.readings[key]; ok && was.usage != nil && time.Since(was.at) < every {
 				a.Usage = was.usage
 			} else if !k.rests(ctx, d) {
@@ -474,6 +475,7 @@ func (k *Keeper) read(ctx context.Context, folder string, every time.Duration) R
 					r.Unread = append(r.Unread, Unread{Folder: a.Folder, Said: *said})
 				}
 			}
+			a.Planned = a.Usage != nil
 		}
 		if d == tasks {
 			st.Tasks, r.TasksUsage = id, a.Usage

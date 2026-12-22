@@ -245,6 +245,8 @@ func TestDoctorChecksTheAccountsTheTasksRunWith(t *testing.T) {
 		over, out, noPlan, broken []string
 		// noKey leaves kamar's vault without the key of the account paid by use.
 		noKey bool
+		// unnamed are those with a plan Claude Code does not name.
+		unnamed []string
 		// want is what the checks of the accounts say, in order: how each went, and the folder it names.
 		want []string
 	}{
@@ -265,6 +267,7 @@ func TestDoctorChecksTheAccountsTheTasksRunWith(t *testing.T) {
 		"the one Settings name for the computer":                {worker: worker, settings: `{"tasks":"~/.claude-kamar"}`, over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
 		"the one paid by use Settings name for the computer":    {worker: worker, settings: `{"tasks":"~/.claude-kamar","tasks_paid":true}`, out: []string{".claude", ".claude-kamar"}, want: []string{"ok ~/.claude-kamar"}},
 		"auto, with one over and one with no plan":              {kamar: "claude_config: auto\n", over: []string{".claude"}, noPlan: []string{".claude-kamar"}, want: []string{"ok ~/.claude", "FAIL ~/.claude"}},
+		"auto, with a plan not named and one with no plan":      {kamar: paid + "claude_config: auto\n", unnamed: []string{".claude"}, noPlan: []string{".claude-kamar"}, want: []string{"ok ~/.claude", "ok ~/.claude"}},
 		"auto, with no plan at all":                             {kamar: paid + "claude_config: auto\n", noPlan: []string{".claude"}, out: []string{".claude-kamar"}, want: []string{"ok ~/.claude", "ok ~/.claude"}},
 		"auto, with no plan, and its own signed out":            {kamar: paid + "claude_config: auto\n", noPlan: []string{".claude-kamar"}, out: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
 		"auto, with one that does not say and one with no plan": {kamar: paid + "claude_config: auto\n", broken: []string{".claude"}, noPlan: []string{".claude-kamar"}, want: []string{"warn ~/.claude", "ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
@@ -282,8 +285,8 @@ case "$1" in
 --version) echo "2.1.0 (Claude Code)" ;;
 auth) if [ -f "$at/broken" ]; then exit 1; fi
 if [ -f "$at/out" ]; then echo '{"loggedIn": false}'; exit 1; fi
-if [ -f "$at/noplan" ]; then echo '{"loggedIn": true, "authMethod": "console"}'; exit 0; fi; echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
--p) if [ -f "$at/over" ]; then printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nTotal duration (API):  0s"}'
+if [ -f "$at/noplan" ] || [ -f "$at/unnamed" ]; then echo '{"loggedIn": true, "authMethod": "console"}'; exit 0; fi; echo '{"loggedIn": true, "subscriptionType": "max"}' ;;
+-p) if [ -f "$at/over" ] || [ -f "$at/noplan" ]; then printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nTotal duration (API):  0s"}'
 else printf '%s\n' '{"type":"result","subtype":"success","result":"Current session: 5% used\nCurrent week (all models): 9% used"}'; fi ;;
 esac`)
 			write := func(path, text string) {
@@ -310,6 +313,9 @@ esac`)
 			}
 			for _, folder := range c.noPlan {
 				write(filepath.Join(home, folder, "noplan"), "x")
+			}
+			for _, folder := range c.unnamed {
+				write(filepath.Join(home, folder, "unnamed"), "x")
 			}
 			for _, folder := range c.broken {
 				write(filepath.Join(home, folder, "broken"), "x")

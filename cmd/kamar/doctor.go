@@ -386,10 +386,6 @@ func (d doctor) claudePlan(ctx context.Context, claude, dir string) (f checked, 
 		f.Fix = runClaude(dir) + " and sign in with /login, with the account whose plan kamar's agents use"
 		return f, true
 	}
-	if who.Plan == "" {
-		f.Status, f.Detail = checkOK, "no subscription at "+folder+": its agents are paid by use"
-		return f, false
-	}
 	tmp, err := os.MkdirTemp("", "kamar-doctor-")
 	if err != nil {
 		f.Status, f.Detail = checkWarn, "kamar could not ask for it: "+err.Error()
@@ -401,7 +397,11 @@ func (d doctor) claudePlan(ctx context.Context, claude, dir string) (f checked, 
 	u, _, err := agent.Runner{Binary: claude, ConfigDir: dir}.AskUsage(ctx, tmp)
 	switch {
 	case err == nil:
-		f.Status, f.Detail = checkOK, "claude -p reads the "+who.Plan+" subscription at "+folder+": "+u.String()
+		// It has a plan, also when Claude Code does not name it.
+		f.Status, f.Detail = checkOK, "claude -p reads the "+strings.TrimSpace(who.Plan+" subscription")+" at "+folder+": "+u.String()
+	case who.Plan == "":
+		f.Status, f.Detail = checkOK, "no subscription at "+folder+": its agents are paid by use"
+		return f, false
 	case agent.Unread(err):
 		f.Status, f.Detail = checkFail, "claude -p does not read the "+who.Plan+" subscription at "+folder+", as in its bare mode: kamar's agents cannot run with it"
 		f.Fix = runClaude(dir) + " and sign in again with /login, in case the session is over;\n" +

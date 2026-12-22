@@ -31,6 +31,13 @@ func (k *kit) withPaid() {
 	}
 }
 
+// subscribed is signedIn with the plan Claude Code names.
+func subscribed(folder, email string, u *agent.Usage) account.Known {
+	k := signedIn(folder, email, u)
+	k.Plan = "max"
+	return k
+}
+
 // pollPaid polls as a kamar worker that runs with accounts paid by use, and gives the folder of its tasks and what it
 // is given of those accounts.
 func (w *worker) pollPaid(sum string) (string, []account.Paid, string) {
@@ -60,7 +67,7 @@ func TestTheTasksGoToASubscriptionBeforeAnAPIKey(t *testing.T) {
 	desk := k.worker("workstation", 1)
 	desk.pollPaid("")
 	key := account.Known{Folder: "~/.claude-api", Identity: account.Identity{SignedIn: true}, Kind: account.APIKey}
-	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.43, 20*time.Hour)), key)
+	desk.tell("~/.claude", subscribed("~/.claude", "me@example.com", used(0.43, 20*time.Hour)), key)
 	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
 		t.Fatalf("choosing auto: %d %s", code, body)
 	}
@@ -68,7 +75,7 @@ func TestTheTasksGoToASubscriptionBeforeAnAPIKey(t *testing.T) {
 		t.Errorf("with room in the subscription the tasks went to %q, and the computer got %d keys", tasks, len(paid))
 	}
 	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
-	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.95, 20*time.Hour)), key)
+	desk.tell("~/.claude", subscribed("~/.claude", "me@example.com", used(0.95, 20*time.Hour)), key)
 	if tasks, _, _ := desk.pollPaid(""); tasks != "~/.claude" {
 		t.Errorf("with the subscription at its limit the tasks went to %q, which spends money nobody chose to", tasks)
 	}
@@ -98,7 +105,7 @@ func TestAnAPIKeyTheUserChoosesReachesOnlyItsComputerAndIsNeverShown(t *testing.
 	k.withPaid()
 	desk, lap := k.worker("workstation", 1), k.worker("laptop", 1)
 	desk.pollPaid("")
-	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
+	desk.tell("~/.claude", subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
 	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"laptop","tasks":"~/.claude-api"}`); code != http.StatusBadRequest || !strings.Contains(body, "update kamar") {
 		t.Errorf("a computer whose kamar takes no key: %d %s", code, body)
 	}
@@ -124,7 +131,7 @@ func TestAnAPIKeyTheUserChoosesReachesOnlyItsComputerAndIsNeverShown(t *testing.
 
 	// What it spent there is told also once the computer runs with another account.
 	data, _ := json.Marshal(account.Report{Accounts: &account.Accounts{Tasks: "~/.claude",
-		Known: []account.Known{signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour))},
+		Known: []account.Known{subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour))},
 		Spent: map[string]account.Spent{"~/.claude-api": {MonthUSD: 1.25, TotalUSD: 3.5}}}})
 	desk.do("POST", "/api/worker/account", string(data))
 	if _, machines := k.do("GET", "/api/machines", ""); !strings.Contains(machines, `"month_usd":1.25,"total_usd":3.5`) {
@@ -155,7 +162,7 @@ func TestKamarMCPChoosesAnAPIKeyForAComputer(t *testing.T) {
 	k.pair()
 	k.withPaid()
 	desk := k.worker("workstation", 1)
-	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
+	desk.tell("~/.claude", subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
 	apart := &Server{Store: k.s.Store, Config: k.s.Config, Vault: k.s.Vault}
 	key := "~/.claude-api"
 	if _, err := apart.ChooseAccounts("workstation", &key, nil); err == nil || !strings.Contains(err.Error(), "update kamar") {
@@ -176,7 +183,7 @@ func TestAnAccountPaidByUseIsRefusedWhenItCannotWork(t *testing.T) {
 	k.pair()
 	k.withPaid()
 	desk := k.worker("workstation", 1)
-	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", nil))
+	desk.tell("~/.claude-work", subscribed("~/.claude-work", "work@example.com", nil))
 	for body, says := range map[string]string{
 		`{"folder":"~/.claude-x","kind":"api_key"}`:                                                                      "API key",
 		`{"folder":"~/.claude-x","kind":"bedrock","region":"us-east-1"}`:                                                 "AWS",
@@ -199,8 +206,8 @@ func TestTheTasksWaitWhileClaudeDoesNotReadTheSubscription(t *testing.T) {
 	k.withPaid()
 	desk := k.worker("workstation", 1)
 	desk.pollPaid("")
-	sub := signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour))
-	unread := signedIn("~/.claude", "me@example.com", nil)
+	sub := subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour))
+	unread := subscribed("~/.claude", "me@example.com", nil)
 	unread.Unread = true
 	desk.tell("~/.claude", unread)
 	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
@@ -333,11 +340,11 @@ func TestTheServersAgentsGoWithAnAccountPaidByUse(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", own)
 	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
 
-	k.serverTells("~/.claude-own", signedIn("~/.claude-own", "server@example.com", used(0.95, 48*time.Hour)))
+	k.serverTells("~/.claude-own", subscribed("~/.claude-own", "server@example.com", used(0.95, 48*time.Hour)))
 	if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") {
 		t.Errorf("with the subscription over its limit: held, as %q", why)
 	}
-	unread := signedIn("~/.claude-own", "server@example.com", nil)
+	unread := subscribed("~/.claude-own", "server@example.com", nil)
 	unread.Unread = true
 	k.serverTells("~/.claude-own", unread)
 	if why := k.s.OwnHeld(); why != account.PlanUnread {
@@ -391,7 +398,7 @@ func TestAComputerThatSaysNobodyIsSignedInGetsNoTaskUntilItReadsItsAccount(t *te
 	k := setup(t)
 	k.pair()
 	desk := k.worker("workstation", 2)
-	sub := signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour))
+	sub := subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour))
 	desk.tell("~/.claude", sub)
 	a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
 	if body := desk.claim("workstation", 2, nil); !strings.Contains(body, a.ID) {
@@ -415,7 +422,7 @@ func TestTheAlertOfAComputerGoesWithIt(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	desk := k.worker("workstation", 1)
-	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread := subscribed("~/.claude", "me@example.com", nil)
 	unread.Unread = true
 	desk.tell("~/.claude", unread)
 	if alerts, _ := k.s.Store.Alerts(); len(alerts) != 1 {
@@ -438,7 +445,7 @@ func TestATaskSaysItsAccount(t *testing.T) {
 	k.withPaid()
 	desk := k.worker("workstation", 2)
 	desk.pollPaid("")
-	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
+	desk.tell("~/.claude", subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
 	k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
 	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, `"account":{"folder":null}`) {
 		t.Errorf("with nothing named: %s", body)
@@ -460,7 +467,7 @@ func TestTheTaskThatFindsTheSubscriptionUnreadWaitsWithTheOthers(t *testing.T) {
 		k := setup(t)
 		k.pair()
 		desk := k.worker("workstation", 1)
-		sub, unread := signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)), signedIn("~/.claude", "me@example.com", nil)
+		sub, unread := subscribed("~/.claude", "me@example.com", used(0.10, 20*time.Hour)), subscribed("~/.claude", "me@example.com", nil)
 		unread.Unread = true
 		desk.tell("~/.claude", sub)
 		a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
@@ -561,7 +568,7 @@ func TestATaskOfTheServerThatFindsTheSubscriptionUnreadWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, other := end("first", agent.ErrSignedOut.Error()), end("other", "the gates still fail")
-	unread := signedIn("~/.claude", "me@example.com", nil)
+	unread := subscribed("~/.claude", "me@example.com", nil)
 	unread.Unread = true
 	if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", Known: []account.Known{unread}}}); err != nil {
 		t.Fatal(err)
@@ -593,7 +600,7 @@ func TestTheServersTasksLeaveTheSubscriptionClaudeDoesNotReadBeforeAnyStartsAgai
 		t.Fatal(err)
 	}
 	k.s.Accounts = &account.Keeper{Data: t.TempDir(), Bin: "/nonexistent/claude", Own: func() string { return "" }, Say: func(string) {}}
-	first, work := signedIn("~/.claude", "me@example.com", used(0.10, 48*time.Hour)), signedIn("~/.claude-work", "work@example.com", used(0.60, 20*time.Hour))
+	first, work := subscribed("~/.claude", "me@example.com", used(0.10, 48*time.Hour)), subscribed("~/.claude-work", "work@example.com", used(0.60, 20*time.Hour))
 	reads := func(known ...account.Known) {
 		t.Helper()
 		if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: account.TasksFolder(), Known: known}}); err != nil {
@@ -640,7 +647,7 @@ func TestATaskOfTheServerRunsWithTheKeyChosenAsItsSubscriptionWasNotRead(t *test
 			}
 			t.Setenv("CLAUDE_CONFIG_DIR", own)
 			k.s.Accounts = &account.Keeper{Data: t.TempDir(), Own: func() string { return "" }, Say: func(string) {}}
-			unread := signedIn("~/.claude-own", "server@example.com", nil)
+			unread := subscribed("~/.claude-own", "server@example.com", nil)
 			unread.Unread = true
 			k.serverTells("~/.claude-own", unread, chosen)
 			if why := k.s.TasksHeld(); why != account.PlanUnread {
@@ -684,7 +691,7 @@ func TestAFolderOfKamarYAMLIsItsAccountHoweverItIsWritten(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			work := signedIn("~/.claude-work", "work@example.com", used(0.95, 48*time.Hour))
+			work := subscribed("~/.claude-work", "work@example.com", used(0.95, 48*time.Hour))
 			k.serverTells("~/.claude", work)
 			if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") {
 				t.Errorf("over the limit of its plan, held as %q", why)
@@ -701,7 +708,7 @@ func TestAFolderOfKamarYAMLIsItsAccountHoweverItIsWritten(t *testing.T) {
 			if alerts, err := k.s.Store.Alerts(); err != nil || len(alerts) != 1 || alerts[0].Kind != store.AlertPlanUnread {
 				t.Errorf("alerts = %+v, %v", alerts, err)
 			}
-			unread := signedIn("~/.claude", "me@example.com", nil)
+			unread := subscribed("~/.claude", "me@example.com", nil)
 			unread.Unread, work.Unread = true, false
 			k.serverTells("~/.claude-work", work, unread)
 			if !k.s.leftUnread("") {
@@ -733,7 +740,7 @@ func TestAnAccountPaidByUseWithNoKeyLiftsNoLimit(t *testing.T) {
 		}
 	}
 	full := used(0.95, 48*time.Hour)
-	k.serverTells("~/.claude", signedIn("~/.claude", "me@example.com", full))
+	k.serverTells("~/.claude", subscribed("~/.claude", "me@example.com", full))
 	if err := k.s.Store.SetUsage(*full); err != nil {
 		t.Fatal(err)
 	}
@@ -767,14 +774,14 @@ func TestASignInWithNoPlanSaysWhatItSpent(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	k.withPaid()
-	k.serverTells("~/.claude", signedIn("~/.claude", "me@example.com", used(0.2, 48*time.Hour)))
+	k.serverTells("~/.claude", subscribed("~/.claude", "me@example.com", used(0.2, 48*time.Hour)))
 	spent := map[string]account.Spent{
 		"~/.claude": {Month: "2026-12", MonthUSD: 40, TotalUSD: 90}, "~/.claude-console": {Month: "2026-12", MonthUSD: 1.5, TotalUSD: 4},
 	}
 	console := account.Known{Folder: "~/.claude-console", Identity: account.Identity{SignedIn: true, Email: "me@example.com"}}
 	idle := account.Known{Folder: "~/.claude-idle", Identity: account.Identity{SignedIn: true, Email: "idle@example.com"}}
 	if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", Spent: spent,
-		Known: []account.Known{signedIn("~/.claude", "me@example.com", nil), console, idle, {Folder: "~/.claude-out"}}}}); err != nil {
+		Known: []account.Known{subscribed("~/.claude", "me@example.com", nil), console, idle, {Folder: "~/.claude-out"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	said := map[string]*account.Spent{}
@@ -843,7 +850,7 @@ func TestNoPlanHoldsASignInWithNoPlan(t *testing.T) {
 		return account.Known{Folder: "~/.claude-console", Identity: account.Identity{SignedIn: true, Email: email}}
 	}
 	full := used(0.95, 48*time.Hour)
-	sub := signedIn("~/.claude", "me@example.com", full)
+	sub := subscribed("~/.claude", "me@example.com", full)
 	silent := account.Known{Folder: "~/.claude-console", Problem: "claude did not answer"}
 	limits := func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 
@@ -898,4 +905,75 @@ func TestNoPlanHoldsASignInWithNoPlan(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestASubscriptionWithNoPlanNamedWaitsForItsPlan has Claude Code name no plan of an account whose plan's usage /usage
+// gave: nothing configured, its tasks wait for that plan as they always did, also while it is not read again.
+func TestASubscriptionWithNoPlanNamedWaitsForItsPlan(t *testing.T) {
+	full := used(0.95, 48*time.Hour)
+	me, later := signedIn("~/.claude", "me@example.com", full), signedIn("~/.claude", "me@example.com", nil)
+	silent := account.Known{Folder: "~/.claude", Problem: "claude did not answer"}
+	// A computer tells its accounts again without the usage, may fail to read it, and a kamar of before marks nothing.
+	says := []account.Known{me, later, silent, silent, later}
+	limits := func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+
+	t.Run("on kamar's server", func(t *testing.T) {
+		k := setup(t)
+		k.pair()
+		k.s.Tools.Pause = limits
+		if err := k.s.Store.SetUsage(*full); err != nil {
+			t.Fatal(err)
+		}
+		for i, known := range says {
+			k.serverTells("~/.claude", known)
+			if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") {
+				t.Errorf("%d: held as %q", i, why)
+			}
+			for what, usage := range map[string]func() (agent.Usage, time.Time, error){
+				"the queue": k.s.TasksUsage, "what makes tasks": func() (agent.Usage, time.Time, error) { return k.s.PlanUsage("") },
+			} {
+				if u, _, err := usage(); err != nil || u.SevenDay.Utilization != 0.95 {
+					t.Errorf("%d: %s goes by %+v, %v", i, what, u, err)
+				}
+			}
+			if v := k.s.accountsOf("", "").Known[0]; v.Spent != nil || known.SignedIn && v.Usage == nil {
+				t.Errorf("%d: Settings say it is paid by use: %+v", i, v)
+			}
+		}
+		// Signed in there to an account with no plan, it is that one.
+		k.serverTells("~/.claude", signedIn("~/.claude", "dev@example.com", nil))
+		if u, _, err := k.s.TasksUsage(); err != nil || u.SevenDay.Utilization != 0 || k.s.accountsOf("", "").Known[0].Spent == nil {
+			t.Errorf("another account there goes by the plan of the one before: %+v, %v", u, err)
+		}
+	})
+	t.Run("on a connected computer", func(t *testing.T) {
+		k := setup(t)
+		k.pair()
+		k.s.Tools.Pause = limits
+		desk := k.worker("workstation", 1)
+		desk.pollAccounts()
+		a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+		for i, known := range says {
+			desk.tell("~/.claude", known)
+			k.s.Holding = func() bool { return !known.SignedIn }
+			if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+				t.Fatalf("%d: a task started with the plan at its limit: %s", i, body)
+			}
+		}
+	})
+	t.Run("with auto, beside one whose plan is named", func(t *testing.T) {
+		k := setup(t)
+		k.pair()
+		k.withPaid()
+		k.s.Tools.Pause = limits
+		desk := k.worker("workstation", 1)
+		desk.pollPaid("")
+		desk.tell("~/.claude", subscribed("~/.claude", "me@example.com", full), signedIn("~/.claude-work", "work@example.com", used(0.2, 48*time.Hour)))
+		if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+			t.Fatalf("choosing auto: %d %s", code, body)
+		}
+		if tasks, _, _ := desk.pollPaid(""); tasks != "~/.claude-work" {
+			t.Errorf("the tasks went to %q, not to the subscription with room", tasks)
+		}
+	})
 }
