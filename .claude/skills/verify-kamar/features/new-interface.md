@@ -8,7 +8,7 @@ its thread and the box to write to Claude. Each section has its address.
 
 - `next-counts`: the sections' counts, from the API: Now, Work, Pull requests, Scheduled and Guards.
   Now leaves out the pull requests, which have their own, and what the brain proposes for itself, and Pull requests
-  leaves out the drafts and the repositories kamar no longer has: 5 in the seed, of the 9 `/pulls?state=open` lists.
+  leaves out the drafts: 5 in the seed, of the 6 `/pulls?state=open` lists.
 - `next-brain`: Settings → Brain has what the brain does and its settings, its history with undo, how sound it is, and
   a search to read a note. Nothing of it waits for the user, in any page.
 - `next-chat-page`: the address of any conversation, also of one the sidebar does not list, such as an archived one.
