@@ -302,6 +302,9 @@ func TestALongReadDoesNotHoldUpTheHandingOutOfWork(t *testing.T) {
 	}
 }
 
+// seeded are the lists of what only seedLists makes.
+var seeded = regexp.MustCompile(`5c4ed01e|90a4d001|/api/pulls/`)
+
 // TestMeasureLists says how long each list takes over 500 tasks with 100 MB of reports, one of them of 2 MB, the
 // median of a few calls. It checks nothing, and runs only when asked with KAMAR_MEASURE_LISTS=1.
 func TestMeasureLists(t *testing.T) {
@@ -331,6 +334,9 @@ func TestMeasureLists(t *testing.T) {
 	}
 	t.Logf("%d MB of reports, the biggest of %d KB", total>>20, len(big)>>10)
 	for _, c := range append(slices.Clone(listCalls), "/api/metrics", "/api/tasks/00000251") {
+		if seeded.MatchString(c) {
+			continue
+		}
 		var took []time.Duration
 		for range 3 {
 			at := time.Now()

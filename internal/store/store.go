@@ -748,8 +748,8 @@ func (s *Store) List(limit int) ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanLine, limit)
 }
 
-// EachSince calls do with each task created from since on, with its whole report, the newest first, one at a time so
-// that they are never all in memory, until it fails.
+// EachSince calls do with each task created from since on, with its whole report, the newest first, until it fails: one
+// at a time, for do to keep only what it needs.
 func (s *Store) EachSince(since time.Time, do func(Task) error) error {
 	rows, err := s.read.Query(`SELECT `+columns+` FROM tasks WHERE created_at >= ? ORDER BY created_at DESC, rowid DESC`, stamp(since))
 	if err != nil {
