@@ -78,6 +78,12 @@ function NoteText({ note, summary }: { note: string; summary: string }) {
   );
 }
 
+// issueGoesTo is where an issue is created once approved: the repository on GitHub, or a team of Linear.
+function issueGoesTo({ repo, team }: { repo?: string; team?: string }) {
+  if (repo) return t("proposal.issueOnGitHub", { repo });
+  return team ? t("proposal.issueIn", { team }) : t("proposal.issueNoTeam");
+}
+
 // ProposalCard shows what Strange proposes; the user keeps the items they want and approves them, or turns it down,
 // with a few seconds to take that back. The notes for the brain go with what they keep: they are not theirs to review.
 export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDecided?: () => void }) {
@@ -191,9 +197,7 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                   {it.kind === "issue" && (
                     <>
                       <span>{it.title}</span>
-                      <span className="text-muted-foreground font-mono text-2xs font-normal">
-                        {[it.team ? t("proposal.issueIn", { team: it.team }) : t("proposal.issueNoTeam"), ...(it.labels || [])].join(" · ")}
-                      </span>
+                      <span className="text-muted-foreground font-mono text-2xs font-normal">{[issueGoesTo(it), ...(it.labels || [])].join(" · ")}</span>
                     </>
                   )}
                   {it.kind === "note" && (

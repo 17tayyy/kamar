@@ -71,6 +71,18 @@ test("an issue shows the note that goes with it", async () => {
   expect(document.body.textContent).toContain("Look at the provider.");
 });
 
+test("an issue says where it will be created", async () => {
+  const items: Proposal["items"] = [
+    { kind: "issue", title: "Mark a message sent once it is", repo: "acme/api", labels: ["bug"] },
+    { kind: "issue", title: "Rotate the logs", team: "OPS" },
+    { kind: "issue", title: "Say how to run it" },
+  ];
+  await act(async () => root.render(<ProposalCard key="p4" proposal={{ ...proposal, id: "p4", items }} />));
+  expect(document.body.textContent).toContain("GitHub issue in acme/api · bug");
+  expect(document.body.textContent).toContain("Linear issue in OPS");
+  expect(document.body.textContent).toContain("Linear issue, without a team");
+});
+
 test("a proposal whose notes were settled meanwhile is approved with what is left of it", async () => {
   const sent: string[] = [];
   vi.stubGlobal("fetch", async (_: string, init?: RequestInit) => {
