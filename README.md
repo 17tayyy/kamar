@@ -251,7 +251,7 @@ notify:
   Claude Code session holds the release while preparing it; another
   that tries gets told who holds it and since when. It is let go by hand, or on its own when
   the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
-  on by default for the one kamar updates itself from unless `update.channel` is `releases`,
+  on by default for the one kamar updates itself from unless it takes its releases,
   ships on each merge and has no next release: `get_next_release` says the commit that runs instead, and since when.
   Kamar tells you on its own, with a notification, what the next release
   of each repository with releases carries: how many pull requests since its latest tag and
@@ -643,7 +643,7 @@ saying why, for up to `max_hold` (15m by default, also in Settings, Server); pas
 and the update waits until nothing runs there. It cuts nothing. The status of the queue in the app
 says which version waits, for what, and since when the server is held. Then it downloads the new
 version, checks it against its `SHA256SUMS` and that its kamar says the version expected, puts
-`dist/` in the data folder, renames the new kamar over its own program, keeping the one before as
+`dist/` in the data folder and the new kamar in place of its own program, keeping the one before as
 `<program>.prev`, and runs it in its stead. The new kamar lets the server start its own tasks
 again once it answers.
 
@@ -656,10 +656,13 @@ in Settings, Server); past that it takes tasks again and updates as soon as it i
 The kamar before watches the first start of the new one, which runs as its child: when the new
 program cannot run, ends before it answers, for whatever reason, or takes over ten minutes, the
 one before puts itself back, with its `dist/`, and serves again, with nothing needed of the new
-one, of systemd or of launchd. The new one is never installed again. Told to stop meanwhile, it
-also goes back, and installs the new version later. Only a power cut in that first start, or a
-SIGKILL of both, leaves a new version in place that nobody has seen serve. The watcher, `kamar
-watch-update`, stays as the main process of the service until the next restart. From then on the
+one or of what runs the service. The new one is never installed again. While the one before closes,
+the new one waits as `<program>.next`, and only its watcher puts it in place. So a kamar told to
+stop in the middle of an update, or killed before the new one starts, leaves the one before in
+place, which installs the new version later. Only a power cut in that first start, or a SIGKILL of
+both, leaves a new version in place that nobody has seen serve. The watcher, `kamar watch-update`,
+stays as the main process of the service until the next restart. This has been tried on Linux,
+under systemd; on macOS, under launchd, it builds but nobody has tried it. From then on the
 new version looks after itself while on trial: when it does not answer within two minutes, or
 starts a fourth time in a row without staying up, as when systemd restarts it again and again, it
 gives way to the one before too. The log says `updated itself to …` and `rolled back to …`;
