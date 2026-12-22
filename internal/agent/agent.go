@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // Spec is one run of Claude Code in a working directory. Tools is the whole set the agent may use, Allowed the ones it
@@ -172,10 +173,10 @@ var ErrNoResult = errors.New("claude ended without a result")
 // that Claude Code ended at once because it has no account signed in. Neither is the task's fault, nor goes away by
 // running it again: a person fixes it, as their text says.
 var (
-	ErrNotInstalled = errors.New("Claude Code is not installed: kamar cannot find claude on its PATH; install it with " +
-		"curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again")
-	ErrSignedOut = errors.New("Claude Code is not signed in: run claude and sign in with /login, with the account whose " +
-		"plan kamar's agents use, and try again")
+	ErrNotInstalled = errors.New(reason.NoClaude.Text("hint", "kamar cannot find claude on its PATH; install it with "+
+		"curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again"))
+	ErrSignedOut = errors.New(reason.SignedOut.Text("hint", "run claude and sign in with /login, with the account whose "+
+		"plan kamar's agents use, and try again"))
 )
 
 // Unavailable is ErrNotInstalled or ErrSignedOut when err is one of them, and nil otherwise: why Claude Code could not

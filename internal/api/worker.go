@@ -25,6 +25,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -658,7 +659,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
 		return
 	}
-	if in.State != store.Cancelled || strings.HasPrefix(in.Failure, store.WorkerStopped) || strings.HasPrefix(in.Failure, store.WorkerStoppedByHand) {
+	if in.State != store.Cancelled || reason.Is(in.Failure, reason.WorkerStopped) || reason.Is(in.Failure, reason.WorkerStoppedByHand) {
 		// Its run went on while the computer was quiet, and says how it went.
 		var err error
 		if t, err = s.stillRuns(t); err != nil {

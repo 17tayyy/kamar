@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -157,7 +158,7 @@ func TestWhatADoneTaskWasToldIsNotLostWhenItsComputerStopsBeforeHearingIt(t *tes
 		t.Fatalf("claiming it again: %v, %v", ok, err)
 	}
 	// Its computer shuts down as its run fetches the base, before its agent starts: the run ends with the report it had.
-	if err := s.Finish(task.ID, store.Cancelled, done, store.WorkerStopped+"laptop"); err != nil {
+	if err := s.Finish(task.ID, store.Cancelled, done, reason.WorkerStopped.Text("name", "laptop")); err != nil {
 		t.Fatal(err)
 	}
 	queued, _ := s.Get(task.ID)

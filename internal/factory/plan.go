@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -365,7 +366,7 @@ func (f Factory) planned(ctx context.Context, t Task, r *Report, prior *Plan, pr
 	r.Plan = p
 	switch {
 	case err != nil:
-		return t, fmt.Errorf("the planner did not finish: %w", err)
+		return t, fmt.Errorf("%s: %w", reason.PlannerFailed.Text(), err)
 	case p.Invalid != "":
 		r.NeedsHuman, r.Why = true, p.Invalid
 	case !p.Ready():

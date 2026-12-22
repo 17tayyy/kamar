@@ -8,17 +8,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
-
-// WorkerStopped starts why a task's run ends when kamar worker, which ran it, is stopped while it runs, as by SIGTERM
-// when its computer shuts down or restarts, or when the cloud takes the machine back: its round in flight is cut, and
-// the computer that comes back goes on with it.
-const WorkerStopped = "kamar worker was stopped on "
-
-// WorkerStoppedByHand starts why a task's run ends when a person stops kamar worker and the tasks it runs with it, as
-// Ctrl-C does, or the desktop app's Cancel them and stop: the task ends cancelled, stopped from kamar's command line on
-// that computer, not by kamar on its own.
-const WorkerStoppedByHand = "kamar worker was stopped by hand on "
 
 // ComputerBack is what kamar tells a task's agent as it goes on after the computer running it stopped answering.
 const ComputerBack = "Kamar: the computer running you stopped answering before your last run finished, and it answers again. " +
@@ -100,13 +92,13 @@ func (c cutReport) untouched() bool {
 }
 
 // SecretStored starts what kamar tells a task that waited for a secret once the user stored it.
-const SecretStored = "Kamar: the user stored the secret "
+var SecretStored = reason.SecretStored.Text()
 
 // saidByPerson says whether what a cut run never heard, as unfinished has it, is something a person said, which a task
 // that starts anew would lose, and not only kamar telling it that the user moved it or stored its secret.
 func saidByPerson(unheard string) bool {
 	said := strings.TrimPrefix(strings.TrimPrefix(unheard, MovedOn), toldBefore)
-	return said != "" && !strings.HasPrefix(said, SecretStored)
+	return said != "" && !reason.Tells(said, reason.SecretStored)
 }
 
 // planReady is the factory's PlanReady, the verdict of a planner that made its task.
@@ -279,7 +271,7 @@ func (t Task) TakenBack() bool {
 // who cancels it or has it go on, or once kamar queued it again, the run that ended says nothing; but for one queued to
 // start anew, which StillRuns has run again.
 func HeardLate(t Task, state State, failure string) bool {
-	return t.TakenBack() && (state != Cancelled || strings.HasPrefix(failure, WorkerStoppedByHand))
+	return t.TakenBack() && (state != Cancelled || reason.Is(failure, reason.WorkerStoppedByHand))
 }
 
 // cutDecision is a decision of kamar's own, as factory.Decision reads it, for a task its computer cut that cannot go

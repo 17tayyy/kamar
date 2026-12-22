@@ -322,7 +322,7 @@ func TestWeeksSumTheTasksOfEachRepositoryAndOfAll(t *testing.T) {
 	if all.Done != 3 || all.Waiting != 1 || all.Failed != 1 || all.NeedsHuman != 1 {
 		t.Errorf("done %d waiting %d failed %d needs human %d", all.Done, all.Waiting, all.Failed, all.NeedsHuman)
 	}
-	wantWhys := []Why{{State: "failed", Why: "the agent did not finish", N: 1}, {State: "needs_human", Why: "the gates still fail after N rounds", N: 1}}
+	wantWhys := []Why{{State: "failed", Code: "agentFailed", Why: "the agent did not finish", N: 1}, {State: "needs_human", Code: "gates", Why: "the gates still fail after N rounds", N: 1}}
 	if !slices.Equal(all.Whys, wantWhys) {
 		t.Errorf("whys = %+v", all.Whys)
 	}

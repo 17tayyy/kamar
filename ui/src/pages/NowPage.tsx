@@ -61,6 +61,7 @@ import { Tile } from "~/components/work/Tile";
 import { toast } from "~/components/Toast";
 import { Undo } from "~/components/work/Undo";
 import { at as clockAt, short, shortRepo, stopText, usd, whyText } from "~/work/format";
+import { reasonsOf } from "~/work/reasons";
 import { locale, t, tn, type Key } from "~/i18n";
 import { asksUser } from "~/data/sidebar";
 import { applied, runSays } from "~/work/librarian";
@@ -422,9 +423,9 @@ function noticesOf(
   for (const task of [...(happened?.tasks_ended || []), ...status.ended_last_day]) if (!ended.has(task.id)) ended.set(task.id, task);
   for (const task of ended.values()) {
     if (!recent(task.ended) || !kept(task.repo) || waiting.has(task.id)) continue;
-    const base = { kind: "tasks" as const, place: shortRepo(task.repo) + (task.issue ? " · " + task.issue : ""), at: task.ended!, to: taskPath(task.id, partFor(task.why)), task };
+    const base = { kind: "tasks" as const, place: shortRepo(task.repo) + (task.issue ? " · " + task.issue : ""), at: task.ended!, to: taskPath(task.id, partFor(task)), task };
     const name = quoted(task.task);
-    const unpublished = task.why?.includes("publishing:") ? task.why.slice(task.why.indexOf("publishing:") + "publishing:".length).trim() : undefined;
+    const unpublished = task.why_code === "publishing" ? reasonsOf(task.why)[0].args.what || "" : undefined;
     if (task.state === "done" && !task.pr && task.wants_pr && !task.publishing && unpublished !== undefined) {
       out.push({
         ...base,
@@ -481,7 +482,7 @@ function noticesOf(
         icon: task.state === "failed" ? CircleX : TriangleAlert,
         title: t(task.state === "failed" ? "inbox.notice.failed" : "inbox.notice.needsHuman", { task: name }),
         detail: stopText(task) || whyText(task.why),
-        asks: { what: t(task.state === "failed" ? "inbox.ask.failed" : "inbox.ask.needsHuman"), act: { label: t("inbox.act.openTask"), to: taskPath(task.id, partFor(task.why)) } },
+        asks: { what: t(task.state === "failed" ? "inbox.ask.failed" : "inbox.ask.needsHuman"), act: { label: t("inbox.act.openTask"), to: taskPath(task.id, partFor(task)) } },
       });
     } else {
       out.push({
@@ -1054,7 +1055,7 @@ function openPath(i: Item): string | undefined {
     case "chat":
       return "/chat/" + w.chat.id;
     case "task":
-      return taskPath(w.task.id, partFor(w.task.why));
+      return taskPath(w.task.id, partFor(w.task));
     case "setup":
       return "/settings/repos";
     case "decisions":
@@ -1992,9 +1993,11 @@ function PartHead({ title, task, part }: { title: string; task: string; part: Ta
 }
 
 // partFor is the tab of a task's page that says why it stopped: its reviewer and its gates, or its summary.
-function partFor(why?: string): TaskTab {
-  return why && /^the (reviewer|gates) /.test(why) ? "reviewer" : "summary";
+function partFor(task: TaskLine): TaskTab {
+  return judged.has(task.why_code || "") ? "reviewer" : "summary";
 }
+
+const judged = new Set(["gates", "reviewer", "reviewerChanged", "reviewerChangedFiles", "noVerdict", "reviewerFailed"]);
 
 function rank(level: string): number {
   return level === "high" ? 3 : level === "medium" ? 2 : level === "low" ? 1 : 0;
@@ -2008,7 +2011,7 @@ function TaskQuick({ task, focus, onClose, onAnswer }: { task: TaskLine; focus: 
         icon={asks ? MessageCircleQuestionMark : TriangleAlert}
         crumb={shortRepo(task.repo)}
         strong={t("inbox.ref.task", { id: task.id })}
-        to={asks ? "/tasks/" + task.id : taskPath(task.id, partFor(task.why))}
+        to={asks ? "/tasks/" + task.id : taskPath(task.id, partFor(task))}
         onClose={onClose}
       />
       <div className="flex-1 min-h-0 overflow-auto px-5.5 pt-5 pb-6 [&_h2]:mx-0 [&_h2]:mt-0 [&_h2]:mb-2.5 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:leading-[1.3] [&_h3]:mx-0 [&_h3]:mt-5 [&_h3]:mb-1.5 [&_h3]:text-xs [&_h3]:font-medium [&_p]:m-0">

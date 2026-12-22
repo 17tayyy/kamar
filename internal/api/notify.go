@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/push"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -354,7 +355,7 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 			h.Subject, h.Recommended = firstLine(d.Question, 160), d.Options[d.Recommended-1].Label
 		}
 	case store.Done, store.NeedsHuman:
-		if t.WantsPR && t.PRURL == "" && !strings.Contains(t.Error, "publishing:") && now.Sub(t.Finished) < 2*time.Minute {
+		if t.WantsPR && t.PRURL == "" && !reason.Is(t.Error, reason.Publishing) && now.Sub(t.Finished) < 2*time.Minute {
 			return h, false
 		}
 		h.Kind = hDone

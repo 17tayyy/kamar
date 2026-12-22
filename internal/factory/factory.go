@@ -29,6 +29,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -831,7 +832,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		o := f.setup(ctx, t, r.ID, r.Worktree)
 		r.Setup = &o
 		if !o.OK {
-			r.NeedsHuman, r.Why = true, "the setup of its worktree failed"
+			r.NeedsHuman, r.Why = true, reason.SetupFailed.Text()
 			return r, nil
 		}
 	}
@@ -981,7 +982,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			round.Cut = cutShort(ctx)
 			end(round)
-			return r, fmt.Errorf("the agent did not finish: %w", err)
+			return r, fmt.Errorf("%s: %w", reason.AgentFailed.Text(), err)
 		}
 		if round.Agent.SessionID != "" {
 			session = round.Agent.SessionID
@@ -1080,12 +1081,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if round.Agent.IsError || (len(r.Commits) == 0 && !t.ReportOnly) || (t.ReportOnly && r.Written == "") {
 			end(round)
-			r.Why = "the agent left no changes"
+			r.Why = reason.NoChanges.Text()
 			if t.ReportOnly {
-				r.Why = "the agent wrote no report"
+				r.Why = reason.NoReport.Text()
 			}
 			if round.Agent.IsError {
-				r.Why = fmt.Sprintf("the agent stopped: %s, in round %d", round.Agent.Subtype, round.Number)
+				r.Why = reason.AgentStoppedRound.Text("what", round.Agent.Subtype, "n", round.Number)
 			}
 			break
 		}
@@ -1109,7 +1110,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if terr != nil {
 				round.Cut = cutShort(ctx)
 				end(round)
-				return r, fmt.Errorf("the agent did not finish trying its change: %w", terr)
+				return r, fmt.Errorf("%s: %w", reason.TrialFailed.Text(), terr)
 			}
 			if trial.SessionID != "" {
 				session = trial.SessionID
@@ -1166,7 +1167,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", n, strings.Join(failedGates(round.Gates), ", "))
+				r.NeedsHuman, r.Why = true, reason.Gates.With(strings.Join(failedGates(round.Gates), ", "), "n", n)
 				r.Decision = GatesStop(n, failedGates(round.Gates), feedback)
 			}
 			continue
@@ -1205,9 +1206,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", n)+lacking(round.Unproven)
+				r.NeedsHuman, r.Why = true, reason.Proofs.Text("n", n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
-					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", n) + lacking(round.Undone)
+					r.Why = reason.WorkMap.Text("n", n) + lacking(round.Undone)
 				}
 			}
 			continue
@@ -1243,25 +1244,23 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		round.Cut = rerr != nil && cutShort(ctx)
 		end(round)
 		if rerr != nil {
-			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
+			return r, fmt.Errorf("%s: %w", reason.ReviewerFailed.Text(), rerr)
 		}
 		switch {
 		case review.Tampered && t.ReportOnly:
-			r.NeedsHuman, r.Why = true, "the reviewer changed files"
+			r.NeedsHuman, r.Why = true, reason.ReviewerChangedFiles.Text()
 		case review.Tampered:
-			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
+			r.NeedsHuman, r.Why = true, reason.ReviewerChanged.Text()
 		case review.Invalid != "":
-			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
+			r.NeedsHuman, r.Why = true, reason.NoVerdict.With(review.Invalid)
 		case !review.Approved() && round.Minors:
 			feedback, reviewed, reviewedAt = reviewFeedback(review), &review, head
 			extra++
 			n--
 			continue
 		case !review.Approved() && n == limit:
-			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", n)
-			if f, ok := firstBlocker(review.Findings); ok {
-				r.Why += ": " + f
-			}
+			blocker, _ := firstBlocker(review.Findings)
+			r.NeedsHuman, r.Why = true, reason.Reviewer.With(blocker, "n", n)
 			r.Decision = ReviewerStop(n, reviewFeedback(review))
 		case !review.Approved() && t.ReportOnly:
 			feedback, reviewed, reviewedAt = reportFeedback(review), &review, head

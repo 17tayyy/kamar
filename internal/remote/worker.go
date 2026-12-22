@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -380,9 +381,9 @@ type WorkerStopped struct {
 
 func (e WorkerStopped) Error() string {
 	if e.ByHand {
-		return store.WorkerStoppedByHand + e.Machine + ", and its tasks with it"
+		return reason.WorkerStoppedByHand.Text("name", e.Machine)
 	}
-	return store.WorkerStopped + e.Machine
+	return reason.WorkerStopped.Text("name", e.Machine)
 }
 func (e WorkerStopped) Unwrap() []error { return []error{queue.ErrStopped, factory.ErrCut} }
 
@@ -578,7 +579,7 @@ func (w *Worker) publish(ctx context.Context, ct ClaimedTask) {
 	pr, err := w.exec(ctx, ct).Publish(ctx, t)
 	failure := ""
 	if err != nil {
-		failure = "publishing: " + err.Error()
+		failure = reason.Publishing.With(err.Error())
 		w.say(t.ID + ": " + failure)
 	} else {
 		w.say(t.ID + ": opened " + pr.URL)

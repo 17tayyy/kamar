@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -95,7 +97,7 @@ func (f Factory) DetectSetup(ctx context.Context, source, base string) (RepoSetu
 	}
 	switch {
 	case res.IsError:
-		return RepoSetup{}, fmt.Errorf("the agent stopped: %s", res.Subtype)
+		return RepoSetup{}, errors.New(reason.AgentStopped.With(res.Subtype))
 	case len(res.Structured) == 0:
 		return RepoSetup{}, fmt.Errorf("the agent ended without a proposal")
 	}

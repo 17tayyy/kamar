@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -27,7 +28,7 @@ import (
 // BaseBroke starts what kamar tells a task's agent to bring its pull request up to date with a base that breaks it
 // without conflicting. It must not start as BaseFix does: Stale gives those back when nothing conflicts, and these only
 // when their pull request was merged or closed.
-const BaseBroke = "Kamar: what came into the base of your pull request breaks it"
+var BaseBroke = reason.BaseBroke.Text()
 
 // BaseMoved is the flag that keeps, by repository, when the newest merge kamar has seen was merged: where an open pull
 // request kamar has not looked at yet starts from.
@@ -386,7 +387,7 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		return upTo, true, nil
 	}
 	if n >= BaseFixes {
-		why := fmt.Sprintf("its pull request #%d still fails its gates merged into %s after kamar had its agent bring it up to date with its base %d times", p.Pull.Number, p.Pull.Base, n)
+		why := reason.FailsMerged.Text("n", p.Pull.Number, "base", p.Pull.Base, "times", n)
 		if err := w.Store.Hold(t.ID, why); err != nil {
 			return upTo, false, err
 		}

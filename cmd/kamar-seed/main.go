@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -197,7 +198,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 		return got, err
 	}
 
-	if err := ended("failed", "Greet by name", "", store.Failed, factory.Report{}, "the computer running it stopped answering"); err != nil {
+	if err := ended("failed", "Greet by name", "", store.Failed, factory.Report{}, reason.ComputerGone.Text()); err != nil {
 		return got, err
 	}
 

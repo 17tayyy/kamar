@@ -173,7 +173,7 @@ func newServeCmd() *cobra.Command {
 				},
 			}
 			if up.JustUpdated() {
-				w.Restarted = "it updated itself to " + up.Version
+				w.Restarted = up.Version
 			}
 			st, err := k.strange(cfg, af.claude)
 			if err != nil {
