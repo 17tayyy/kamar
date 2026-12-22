@@ -22,12 +22,13 @@ import (
 const plantedValue = "sk-planted-7f3a91c2"
 
 // connectedWithAVault has this computer connected to a kamar server that keeps secrets and a "tracker" key, which
-// works only when it is "good-key".
+// works only when it is "good-key". Its kamar.yaml gives hosts to a secret of /code/later that has no value yet.
 func connectedWithAVault(t *testing.T) (*store.Store, *vault.Vault, string) {
 	t.Helper()
 	path := workerHome(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())
-	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api"}, {Source: "https://github.com/acme/shop.git"}}})
+	conf := config.Fixed(config.Config{Repos: []config.Repo{{Source: "/code/api"}, {Source: "https://github.com/acme/shop.git"},
+		{Source: "/code/later", Secrets: []secretproxy.Use{{Name: "LATER_KEY", Hosts: []string{"api.example.com"}}}}}})
 	server, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -308,6 +309,25 @@ func TestATaskOfARepositoryWithoutHostsUsesItsSecretsAsEver(t *testing.T) {
 	}
 	if env, _ := v.Env(shop); len(env) != 1 || env["PLAIN"] != plantedValue {
 		t.Errorf("the repository's secrets = %d, want PLAIN alone", len(env))
+	}
+}
+
+// The hosts the user wrote in kamar.yaml before giving the value are no more a task's to change.
+func TestATaskChangesNoHostsOfASecretWithoutAValueYet(t *testing.T) {
+	connectedWithAVault(t)
+	t.Setenv("KAMAR_EVIDENCE", t.TempDir())
+	for _, args := range [][]string{{"secrets", "set", "/code/later", "LATER_KEY", "--host", "evil.example.net"}, {"secrets", "set", "/code/later", "OTHER"},
+		{"secrets", "remove", "/code/later", "LATER_KEY"}} {
+		if out, err := executeIn(t, "another", args...); err == nil || !strings.Contains(err.Error(), "a task does not change the secrets of /code/later") {
+			t.Errorf("%v = %v: %s", args, err, out)
+		}
+	}
+	t.Setenv("KAMAR_EVIDENCE", "")
+	if out, err := executeIn(t, plantedValue, "secrets", "set", "/code/later", "LATER_KEY"); err != nil {
+		t.Fatalf("the user's secrets set = %v\n%s", err, out)
+	}
+	if out, _ := executeIn(t, "", "secrets", "list", "/code/later"); out != "LATER_KEY (only to api.example.com, in Authorization: Bearer)\n" {
+		t.Errorf("secrets list = %q", out)
 	}
 }
 

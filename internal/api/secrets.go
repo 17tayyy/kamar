@@ -62,6 +62,11 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, list)
 }
 
+// secretsHaveHosts says whether any secret of a repository has hosts, also one that has no value yet.
+func (s *Server) secretsHaveHosts(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, map[string]bool{"hosts": s.HasHosts(r.URL.Query().Get("repo"))})
+}
+
 // setSecret keeps a secret of a repository, or forgets it.
 func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -239,7 +244,7 @@ func (s *Server) Secrets(repo string) ([]vault.Secret, int, error) {
 	return list, http.StatusOK, nil
 }
 
-// HasHosts says whether kamar.yaml gives hosts to any secret of a repository.
+// HasHosts says whether kamar.yaml gives hosts to any secret of a repository, whether or not the vault has its value.
 func (s *Server) HasHosts(repo string) bool {
 	source, ok := s.repoSource(repo)
 	return ok && s.Config != nil && len(s.Config.Get().SecretUses(source)) > 0

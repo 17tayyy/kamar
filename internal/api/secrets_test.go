@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -83,6 +84,23 @@ func TestTheHostsOfASecretAreKeptAndItsValueGoesApart(t *testing.T) {
 	k.do("POST", "/api/secrets", `{"repo":"api","name":"API_KEY","delete":true}`)
 	if uses := k.s.Config.Get().SecretUses("/code/api"); len(uses) != 0 {
 		t.Errorf("a forgotten secret leaves %+v", uses)
+	}
+}
+
+func TestASecretWithHostsAndNoValueYetHasHosts(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
+	k.do("POST", "/api/secrets", `{"repo":"api","name":"PLAIN","value":"plain-1234567"}`)
+	if code, body := k.do("GET", "/api/secrets/hosts?repo=api", ""); code != http.StatusOK || !strings.Contains(body, `"hosts":false`) {
+		t.Errorf("without hosts it says %d %s", code, body)
+	}
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Repos[0].Secrets = []secretproxy.Use{{Name: "API_KEY", Hosts: []string{"api.example.com"}}}
+		return nil
+	})
+	if code, body := k.do("GET", "/api/secrets/hosts?repo=api", ""); code != http.StatusOK || !strings.Contains(body, `"hosts":true`) {
+		t.Errorf("with hosts and no value it says %d %s", code, body)
 	}
 }
 

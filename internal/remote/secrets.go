@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -36,10 +35,17 @@ func (c Client) Secrets(ctx context.Context, repo string) ([]vault.Secret, error
 	return out, err
 }
 
-// HasHosts says whether any secret the server keeps for a repository has hosts.
+// HasHosts says whether the server's kamar.yaml gives hosts to any secret of a repository. A server older than them, which
+// does not know the question, gives none.
 func (c Client) HasHosts(ctx context.Context, repo string) (bool, error) {
-	list, err := c.Secrets(ctx, repo)
-	return slices.ContainsFunc(list, func(s vault.Secret) bool { return len(s.Hosts) > 0 }), err
+	var out struct {
+		Hosts bool `json:"hosts"`
+	}
+	status, err := c.do(ctx, http.MethodGet, "/api/secrets/hosts?"+url.Values{"repo": {repo}}.Encode(), "", nil, &out)
+	if status == http.StatusNotFound {
+		return false, nil
+	}
+	return out.Hosts, err
 }
 
 // SaveKey keeps one of the server's keys, which it checks first, or removes it when remove is set.

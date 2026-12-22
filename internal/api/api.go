@@ -442,6 +442,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/settings/repos/suggestion", s.decideSuggestion)
 	paired("GET /api/suggestions", s.suggestions)
 	paired("GET /api/secrets", s.listSecrets)
+	paired("GET /api/secrets/hosts", s.secretsHaveHosts)
 	paired("POST /api/secrets", s.setSecret)
 	paired("POST /api/tasks/{id}/secret", s.giveTaskSecret)
 	paired("POST /api/settings/projects", s.saveProject)
