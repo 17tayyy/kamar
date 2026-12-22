@@ -10,6 +10,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/metrics"
+	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -85,10 +86,6 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if unused := now.AddDate(0, 0, -7*use.Weeks()); a.Brain && unused.Before(from) {
 		from = unused
 	}
-	tasks, err := s.Store.List(50000)
-	if err != nil {
-		return nil, err
-	}
 	replies, err := s.Store.Replies()
 	if err != nil {
 		return nil, err
@@ -110,13 +107,10 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return nil, err
 	}
 	var ins []metrics.Input
-	for _, t := range tasks {
-		if t.Created.Before(from) {
-			break
-		}
+	err = s.Store.EachSince(from, func(t store.Task) error {
 		name := s.repoOf(ctx, t.Source)
 		if (a.Repo != "" && !refers(a.Repo, t.Source, name)) || !s.inScope(ctx, t.Source, name) {
-			continue
+			return nil
 		}
 		merged, ok := byTask[t.ID]
 		if !ok && t.PRURL != "" {
@@ -124,6 +118,10 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		}
 		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
 			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
 	if a.Repo == "" && s.Project == "" {

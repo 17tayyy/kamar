@@ -6,6 +6,7 @@ package noteuse
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -211,12 +212,21 @@ func Refresh(st *store.Store, score float64) error {
 	if err != nil {
 		return err
 	}
-	tasks = slices.DeleteFunc(tasks, func(t store.Task) bool { return t.Finished.Equal(since) && slices.Contains(done, seen(t)) })
-	if len(tasks) == 0 {
-		return nil
-	}
+	first := since
 	var brain *Brain
-	for _, t := range tasks {
+	left := false
+	for _, listed := range tasks {
+		t, err := st.Get(listed.ID)
+		if errors.Is(err, store.ErrNotFound) || err == nil && !t.Finished.Equal(listed.Finished) {
+			// It is gone, or went on: it leaves its marks when it ends again.
+			continue
+		} else if err != nil {
+			return err
+		}
+		if t.Finished.Equal(first) && slices.Contains(done, seen(t)) {
+			continue
+		}
+		left = true
 		if brain == nil && strings.Contains(string(t.Report), `"Received"`) {
 			files, err := st.BrainFiles()
 			if err != nil {
@@ -231,6 +241,9 @@ func Refresh(st *store.Store, score float64) error {
 			since, done = t.Finished, nil
 		}
 		done = append(done, seen(t))
+	}
+	if !left {
+		return nil
 	}
 	return st.SetFlag(markedFlag, since.UTC().Format(time.RFC3339)+" "+strings.Join(done, ","))
 }
