@@ -30,13 +30,18 @@ type Alert struct {
 
 // The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
 // not run again and again; one left to a computer kamar does not know, as one renamed or removed, which waits
-// for it, and its pull request to merge, until a computer of that name asks for work; and the reviewer of the notes,
-// whose runs gave no answer again and again.
+// for it, and its pull request to merge, until a computer of that name asks for work; the reviewer of the notes,
+// whose runs gave no answer again and again; the setup of the worktree a computer keeps ready for a repository; the
+// /usage of Claude Code, which kamar can no longer read for the account in the folder Name on a computer; and a token
+// of GitHub's, the owner Name's when it says one, about to expire at Ref, in RFC 3339.
 const (
 	AlertGuard         = "guard"
 	AlertMergeCheck    = "merge_check"
 	AlertNoComputer    = "no_computer"
 	AlertNotesReviewer = "notes_reviewer"
+	AlertSetup         = "setup"
+	AlertPlanUsage     = "plan_usage"
+	AlertGitHubToken   = "github_token"
 )
 
 const alertFlag = "alert:"

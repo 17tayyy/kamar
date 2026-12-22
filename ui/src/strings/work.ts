@@ -1081,6 +1081,7 @@ export const en = {
   "alert.then": "Then try it again: kamar looks at once.",
   "alert.retry": "Try again",
   "alert.retried": "{name} looks again",
+  "alert.retriedLater": "kamar tries it again",
   "alert.mergeCheck.title": "The check of {name} stopped",
   "alert.mergeCheck.what":
     "Checking it merged into its base as it is now failed {n} times in a row since {since}, so kamar stopped trying it, and it waits to merge, until you see to it. The last error: {why}",
@@ -1088,6 +1089,27 @@ export const en = {
   "alert.noComputer.what":
     "Its task ran on {machine}, which checks it merged into its base as it is now, and it waits to merge until it is checked. No computer called {machine} is connected to kamar now: it was renamed or removed.",
   "alert.fix.computer": "Connect {machine} again in Settings › Computers, under that name.",
+  "alert.server": "kamar's server",
+  "alert.setup.title": "The setup of {name} always fails",
+  "alert.setup.what":
+    "Getting a worktree ready on {where} failed {n} times in a row since {since}, so kamar stopped trying it there, whatever its base brings, until you see to it. Tasks still run their own setup. The last error: {why}",
+  "alert.setup.then": "Then try it again: kamar runs it the next time {where} is free. Changing the setup or its secrets tries it again too.",
+  "alert.fix.setup": "Fix the setup in the repository's settings, or install what it lacks on {where}.",
+  "alert.planUsage.title": "kamar cannot read how much of the plan is used on {where}",
+  "alert.planUsage.what":
+    "kamar could not make sense of what Claude Code's /usage says of the account in {folder}, {n} times in a row since {since}, so it stopped asking. Meanwhile {where} says nothing of its usage, and its tasks may wait for the plan of another account. It said: {why}",
+  "alert.planUsage.whatServer":
+    "kamar could not make sense of what Claude Code's /usage says of the account in {folder}, {n} times in a row since {since}, so it stopped asking, and spends no run on finding it out. Meanwhile, if the plan holds the queue, it goes on when the window starts over. It said: {why}",
+  "alert.planUsage.then": "Then try it again: kamar asks within a quarter of an hour. It also does on its own once Claude Code or kamar is another version there.",
+  "alert.fix.claude": "Update kamar, which has to know what Claude Code says now, and Claude Code on {where}.",
+  "alert.githubToken.title": "kamar's GitHub token expires on {when}",
+  "alert.githubToken.titleOf": "The GitHub token of {name} expires on {when}",
+  "alert.githubToken.titleOver": "kamar's GitHub token has expired",
+  "alert.githubToken.titleOverOf": "The GitHub token of {name} has expired",
+  "alert.githubToken.what": "From {when} on, kamar can open no pull requests nor read any CI with it.",
+  "alert.githubToken.whatOver": "It expired on {when}: kamar can open no pull requests nor read any CI with it.",
+  "alert.githubToken.then": "Saving the new one takes this notice away. Trying again asks GitHub at once when it expires.",
+  "alert.fix.renew": "Make a new token on GitHub and save it in Settings › GitHub; if kamar goes in with its app, connect it again there.",
   "alert.notesReviewer.name": "The reviewer of the notes",
   "alert.notesReviewer.title": "The reviewer of the notes stopped",
   "alert.notesReviewer.what":
@@ -2201,6 +2223,7 @@ export const es: Record<keyof typeof en, string> = {
   "alert.then": "Luego vuelve a intentarlo: kamar mira en el momento.",
   "alert.retry": "Reintentar",
   "alert.retried": "{name} vuelve a mirar",
+  "alert.retriedLater": "kamar lo vuelve a intentar",
   "alert.mergeCheck.title": "La comprobación de {name} se ha parado",
   "alert.mergeCheck.what":
     "Comprobarlo unido a su base tal como está falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo, y no se mergea, hasta que lo mires. El último error: {why}",
@@ -2208,6 +2231,27 @@ export const es: Record<keyof typeof en, string> = {
   "alert.noComputer.what":
     "Su tarea corrió en {machine}, que es quien lo comprueba unido a su base tal como está, y no se mergea hasta comprobarlo. Ahora no hay ningún ordenador llamado {machine} conectado a kamar: se renombró o se quitó.",
   "alert.fix.computer": "Vuelve a conectar {machine} en Ajustes › Ordenadores, con ese nombre.",
+  "alert.server": "el servidor de kamar",
+  "alert.setup.title": "El setup de {name} falla siempre",
+  "alert.setup.what":
+    "Preparar un worktree en {where} falló {n} veces seguidas desde {since}, así que kamar ha dejado de intentarlo ahí, traiga lo que traiga su base, hasta que lo mires. Las tareas siguen corriendo su propio setup. El último error: {why}",
+  "alert.setup.then": "Luego vuelve a intentarlo: kamar lo corre en cuanto {where} esté libre. Cambiar el setup o sus secretos también lo vuelve a probar.",
+  "alert.fix.setup": "Arregla el setup en los ajustes del repositorio, o instala lo que le falta en {where}.",
+  "alert.planUsage.title": "kamar no entiende cuánto plan se ha usado en {where}",
+  "alert.planUsage.what":
+    "kamar no entendió lo que dice el /usage de Claude Code de la cuenta de {folder}, {n} veces seguidas desde {since}, así que ha dejado de preguntarlo. Mientras, {where} no informa de su uso, y sus tareas pueden quedarse esperando por el plan de otra cuenta. Dijo: {why}",
+  "alert.planUsage.whatServer":
+    "kamar no entendió lo que dice el /usage de Claude Code de la cuenta de {folder}, {n} veces seguidas desde {since}, así que ha dejado de preguntarlo, y no gasta ejecuciones en averiguarlo. Mientras, si el plan para la cola, sigue cuando la ventana empieza de nuevo. Dijo: {why}",
+  "alert.planUsage.then": "Luego vuelve a intentarlo: kamar pregunta en un cuarto de hora como mucho. También lo hace solo cuando Claude Code o kamar cambian de versión ahí.",
+  "alert.fix.claude": "Actualiza kamar, que tiene que conocer lo que Claude Code dice ahora, y Claude Code en {where}.",
+  "alert.githubToken.title": "El token de GitHub de kamar caduca el {when}",
+  "alert.githubToken.titleOf": "El token de GitHub de {name} caduca el {when}",
+  "alert.githubToken.titleOver": "El token de GitHub de kamar ha caducado",
+  "alert.githubToken.titleOverOf": "El token de GitHub de {name} ha caducado",
+  "alert.githubToken.what": "Desde el {when}, kamar no podrá abrir pull requests ni leer el CI con él.",
+  "alert.githubToken.whatOver": "Caducó el {when}: kamar no puede abrir pull requests ni leer el CI con él.",
+  "alert.githubToken.then": "Al guardar el nuevo, este aviso se va. Si lo vuelves a intentar, kamar le pregunta a GitHub en el momento cuándo caduca.",
+  "alert.fix.renew": "Crea un token nuevo en GitHub y guárdalo en Ajustes › GitHub; si kamar entra con su app, conéctala otra vez ahí.",
   "alert.notesReviewer.name": "El revisor de notas",
   "alert.notesReviewer.title": "El revisor de notas se ha parado",
   "alert.notesReviewer.what":

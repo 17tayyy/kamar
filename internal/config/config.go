@@ -76,6 +76,9 @@ type Config struct {
 	// BriefsPerDay is how many briefs kamar writes on its own of each such pull request a day, from 1 to
 	// MaxBriefsPerDay; DefaultBriefsPerDay unless set.
 	BriefsPerDay int `yaml:"briefs_per_day,omitempty" json:"briefs_per_day,omitempty"`
+	// GitHubTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert, from 1 to
+	// MaxTokenNotice; DefaultTokenNotice unless set.
+	GitHubTokenNotice int `yaml:"github_token_notice,omitempty" json:"github_token_notice,omitempty"`
 	// Diff is how the web shows the changes of a task or a pull request.
 	Diff Diff `yaml:"diff,omitempty" json:"diff"`
 	// Live is how the Changes of a running task follow what its agent changes as it works.
@@ -534,6 +537,22 @@ const (
 	DefaultBriefsPerDay = 3
 	MaxBriefsPerDay     = 50
 )
+
+// DefaultTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert, unless kamar.yaml
+// says otherwise, and MaxTokenNotice the most it may say.
+const (
+	DefaultTokenNotice = 7
+	MaxTokenNotice     = 90
+)
+
+// TokenNotice is how long before a GitHub token of kamar's ends kamar raises an alert.
+func (c Config) TokenNotice() time.Duration {
+	days := c.GitHubTokenNotice
+	if days <= 0 {
+		days = DefaultTokenNotice
+	}
+	return time.Duration(min(days, MaxTokenNotice)) * 24 * time.Hour
+}
 
 // BriefQuiet is how long a pull request no task of kamar's made has to go without a push before kamar briefs it on
 // its own, so that a run of pushes gets one brief and not one each.
@@ -1441,6 +1460,9 @@ func (c *Config) check() error {
 	}
 	if c.BriefsPerDay < 0 || c.BriefsPerDay > MaxBriefsPerDay {
 		return fmt.Errorf("briefs_per_day goes from 1 to %d", MaxBriefsPerDay)
+	}
+	if c.GitHubTokenNotice < 0 || c.GitHubTokenNotice > MaxTokenNotice {
+		return fmt.Errorf("github_token_notice goes from 1 to %d days", MaxTokenNotice)
 	}
 	seen := map[string]bool{}
 	for i, r := range c.Repos {

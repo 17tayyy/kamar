@@ -460,15 +460,28 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 	if err != nil {
 		return nil, err
 	}
+	stopped, err := s.setupsStopped(machine)
+	if err != nil {
+		return nil, err
+	}
 	for _, rp := range s.Config.Get().Repos {
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
 		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		if _, rr.Stopped = stopped[rp.Source]; rr.Stopped {
+			delete(stopped, rp.Source)
+		}
 		if token {
 			rr.Token = s.tokenFor(ctx, rp.Source)
 		}
 		out = append(out, rr)
+	}
+	// The alert of a setup that is no longer run there says nothing any more.
+	for _, key := range stopped {
+		if _, err := s.Store.ClearAlert(key); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

@@ -31,3 +31,31 @@ test("the reviewer of the notes that stopped says what failed and sends to the b
   expect(said.steps.join(" ")).not.toMatch(/kamar (approve|reject)/);
   expect(said.to).toBe("/settings/brain");
 });
+
+test("a setup that always fails says on which computer, and sends to its repository", () => {
+  const setup = { key: "setup:desk:/src/api", kind: "setup", ref: undefined, name: "acme/api", source: "/src/api", fix: "setup", why: "terraform: not found" } as const;
+  const said = alertSays(alert({ ...setup, machine: "desk" }));
+  expect(said.title).toBe("The setup of api always fails");
+  expect(said.what).toContain("on desk failed 3 times in a row");
+  expect(said.what).toContain("terraform: not found");
+  expect(said.to).toBe("/settings/repos/%2Fsrc%2Fapi");
+  expect(alertSays(alert(setup)).what).toContain("on kamar's server");
+});
+
+test("a /usage kamar cannot read says on which computer and of which account", () => {
+  const usage = { key: "plan_usage:desk:~/.claude", kind: "plan_usage", ref: undefined, name: "~/.claude", fix: "claude", why: "Your plan is fine." } as const;
+  const said = alertSays(alert({ ...usage, machine: "desk" }));
+  expect(said.title).toContain("on desk");
+  expect(said.what).toContain("~/.claude");
+  expect(said.what).toContain("Your plan is fine.");
+  expect(alertSays(alert(usage)).what).toContain("spends no run");
+});
+
+test("a GitHub token about to expire says whose and, once it did, that it expired", () => {
+  const token = { key: "github_token:github-token-acme", kind: "github_token", name: "acme", fix: "renew", why: "" } as const;
+  const soon = alertSays(alert({ ...token, ref: new Date(Date.now() + 3 * 86_400_000).toISOString() }));
+  expect(soon.title).toMatch(/^The GitHub token of acme expires on /);
+  expect(soon.to).toBe("/settings/github");
+  expect(alertSays(alert({ ...token, ref: "2020-01-02T00:00:00Z" })).title).toBe("The GitHub token of acme has expired");
+  expect(alertSays(alert({ ...token, name: undefined, ref: "2020-01-02T00:00:00Z" })).title).toBe("kamar's GitHub token has expired");
+});
