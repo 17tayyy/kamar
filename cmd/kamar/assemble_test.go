@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/everyfield"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -113,5 +114,25 @@ func TestTheLocalMCPServerIsGivenAllItsToolsTake(t *testing.T) {
 		if !slices.Contains(onlyInServe, field) && !slices.Contains(ofTheSession, field) {
 			t.Errorf("mcp.Server.%s: the kamar mcp of this computer is not given it", field)
 		}
+	}
+}
+
+// kamar run, sync, publish and serve all take from exec what kamar.yaml and the vault say of a task's repository.
+func TestTheTasksOfEveryCommandRunAsKamarYAMLSays(t *testing.T) {
+	k := here(t, "address: https://kamar.example.com\nrounds: 4\nstrange:\n  language: español\nrepos:\n  - source: /code/api\n    setup: make setup\n    verify: run it\n    public: true\n")
+	cfg, err := config.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.vault().Set("/code/api", "API_KEY", "a secret value"); err != nil {
+		t.Fatal(err)
+	}
+	e := k.exec(cfg, factory.Factory{})
+	if e.SetupFor("/code/api") != "make setup" || e.VerifyFor("/code/api") != "run it" || !e.PublicFor("/code/api") || e.PublicFor("/code/web") ||
+		e.SecretsFor("/code/api")["API_KEY"] != "a secret value" {
+		t.Error("a task does not run as kamar.yaml says of its repository")
+	}
+	if f := e.Factory; f.Rounds() != 4 || f.Language() != "español" || f.Address() != "https://kamar.example.com" || f.Data != k.data {
+		t.Errorf("the factory takes %d rounds, in %q, at %q", f.Rounds(), f.Language(), f.Address())
 	}
 }
