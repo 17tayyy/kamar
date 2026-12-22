@@ -220,6 +220,9 @@ test("the bar has the six pages, what waits and the projects with what runs", as
   await click($('[data-project="blog"]'));
   expect(localStorage.getItem("kamar.project")).toBe("blog");
   expect($('[data-project="blog"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect($("main h1")?.textContent).toBe("PRs");
+  await click(button("Take the filter off"));
+  expect(localStorage.getItem("kamar.project")).toBeNull();
 });
 
 test("the foot opens the plan, which closes with another press, with Escape and with a press outside", async () => {
@@ -295,6 +298,8 @@ test("/ searches tasks, pull requests, notes and settings, and Enter opens the f
 
 test("on a phone there are five tabs, and all of the frame that is pressed is at least 40 px high", async () => {
   phone = true;
+  // A page of before keeps the project's menu on top, where a new one has its title.
+  history.replaceState(null, "", "/guards");
   await open();
   const tabs = $('nav[aria-label="Pages"]')!;
   expect([...tabs.querySelectorAll("a, button")].map((b) => b.querySelector("span:not(.sr-only)")?.textContent || b.textContent)).toEqual([

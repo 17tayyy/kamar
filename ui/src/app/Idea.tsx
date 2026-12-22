@@ -1,4 +1,4 @@
-import { Lightbulb } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
 import { api, changed } from "~/data/api";
@@ -60,7 +60,7 @@ export function Idea({ open, onClose, projects, phone }: { open: boolean; onClos
     <Layer label={t("frame.idea")} onClose={onClose} open={open} phone={phone}>
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
         <h2 className="flex items-center gap-1.75 font-medium text-app-mut">
-          <Lightbulb className="size-3.5" />
+          <Pencil className="size-3.5" />
           {t("frame.idea")}
         </h2>
         <textarea

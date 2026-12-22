@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, Gauge, Lightbulb, Plus, Search as SearchIcon, Settings, Undo2, WifiOff } from "lucide-react";
+import { ChevronDown, Ellipsis, Gauge, Pencil, Plus, Search as SearchIcon, Settings, Undo2, WifiOff, X } from "lucide-react";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
@@ -90,6 +90,8 @@ interface Parts {
   setPop: (pop: Pop) => void;
   onSearch: () => void;
   onIdea: () => void;
+  // title is that of a page of the new app; one of before has its own.
+  title?: string;
 }
 
 const toggles = (pop: Pop, of: Pop, setPop: (pop: Pop) => void) => ({
@@ -112,7 +114,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
           <Key>/</Key>
         </button>
         <button className={cn(row, focus)} onClick={onIdea} type="button">
-          <Lightbulb />
+          <Pencil />
           <span className="min-w-0 flex-1 truncate">{t("frame.idea")}</span>
           <Key>C</Key>
         </button>
@@ -176,19 +178,48 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
   );
 }
 
-function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea }: Parts) {
+// PageTop heads a page of the new app, with the project it is filtered by.
+function PageTop({ frame, project, title }: Pick<Parts, "frame" | "project" | "title">) {
+  return (
+    <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-4.5 pe-3">
+      <h1 className="font-semibold text-app">{title}</h1>
+      {project && (
+        <button
+          aria-label={`${project}: ${t("frame.unfilter")}`}
+          className={cn(
+            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs hover:bg-app-hov",
+            focus,
+          )}
+          onClick={() => store(projectKey, "")}
+          title={t("frame.unfilter")}
+          type="button"
+        >
+          <ProjectMark at={frame.projects.findIndex((p) => p.name === project)} name={project} />
+          <span className="min-w-0 truncate">{project}</span>
+          <X className="size-2.75 shrink-0" />
+        </button>
+      )}
+    </header>
+  );
+}
+
+function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title }: Parts) {
   const at = frame.projects.findIndex((p) => p.name === project);
   return (
     <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
-      <button
-        className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 font-semibold text-app-title", focus)}
-        type="button"
-        {...toggles(pop, "projects", setPop)}
-      >
-        {project ? <ProjectMark at={at} name={project} /> : <KamarMark className="size-5" />}
-        <span className="min-w-0 truncate">{project || t("frame.all")}</span>
-        <ChevronDown className="size-4 shrink-0 text-app-mut" />
-      </button>
+      {title ? (
+        <h1 className="min-w-0 truncate font-semibold text-app-title">{title}</h1>
+      ) : (
+        <button
+          className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 font-semibold text-app-title", focus)}
+          type="button"
+          {...toggles(pop, "projects", setPop)}
+        >
+          {project ? <ProjectMark at={at} name={project} /> : <KamarMark className="size-5" />}
+          <span className="min-w-0 truncate">{project || t("frame.all")}</span>
+          <ChevronDown className="size-4 shrink-0 text-app-mut" />
+        </button>
+      )}
       <span className="flex-1" />
       <button
         aria-label={t("frame.plan")}
@@ -367,7 +398,17 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   }, [gone]);
 
   if (!loaded.data && !loaded.error) return <Loading />;
-  const parts: Parts = { frame, pages, path, project, pop, setPop, onSearch: () => show("search"), onIdea: () => show("idea") };
+  const parts: Parts = {
+    frame,
+    pages,
+    path,
+    project,
+    pop,
+    setPop,
+    onSearch: () => show("search"),
+    onIdea: () => show("idea"),
+    title: whole && page && !(phone && page.name === "board") ? t(`frame.${page.name}`) : undefined,
+  };
   return (
     <div className={cn("flex h-full overflow-hidden text-app text-app-fg", phone ? "flex-col bg-app-bg" : "bg-app-side")} data-frame="new">
       {phone ? <PhoneTop {...parts} /> : <Bar {...parts} />}
@@ -380,6 +421,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             {t("live.off")}
           </p>
         )}
+        {!phone && parts.title && <PageTop {...parts} />}
         <BeforeTabs page={page} path={path} />
         <div className="relative flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
