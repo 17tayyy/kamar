@@ -50,14 +50,14 @@ func TestATaskBackToManualIsToldAndShown(t *testing.T) {
 func TestTheFactorySwitchIsASetting(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	if code, body := k.do("GET", "/api/settings", ""); code != 200 || !strings.Contains(body, `"autostart":{"on":false,"manual":false,"linear":false,"fallback":""}`) {
+	if code, body := k.do("GET", "/api/settings", ""); code != 200 || !strings.Contains(body, `"autostart":{"on":false,"manual":false,"linear":false,"github":false,"fallback":""}`) {
 		t.Fatalf("by default: %d %s", code, body)
 	}
-	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"manual":false,"linear":true,"fallback":"server"}}`); code != 200 ||
-		!strings.Contains(body, `"autostart":{"on":true,"manual":false,"linear":true,"fallback":"server"}`) {
+	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"manual":false,"linear":true,"github":true,"fallback":"server"}}`); code != 200 ||
+		!strings.Contains(body, `"autostart":{"on":true,"manual":false,"linear":true,"github":true,"fallback":"server"}`) {
 		t.Fatalf("turning it on: %d %s", code, body)
 	}
-	if c := k.s.Config.Get().Autostart; !c.On || !c.Linear || c.Fallback != "server" {
+	if c := k.s.Config.Get().Autostart; !c.On || !c.Linear || !c.GitHub || c.Fallback != "server" {
 		t.Fatalf("kamar.yaml keeps %+v", c)
 	}
 	if code, body := k.do("POST", "/api/settings", `{"autostart":{"on":true,"fallback":"nowhere"}}`); code != 400 {

@@ -209,6 +209,45 @@ type Report struct {
 	Brain []ShelfUse `json:"brain,omitempty"`
 }
 
+// Lean is a task's report without the long texts that no measure reads: what its runs said, the output of its gates and
+// its diff. Whoever measures many tasks keeps these, not the whole reports, which may be megabytes each. A report that
+// is not one stays as it is.
+func Lean(report json.RawMessage) json.RawMessage {
+	var r factory.Report
+	if len(report) == 0 || json.Unmarshal(report, &r) != nil {
+		return report
+	}
+	quiet := func(runs ...*agent.Result) {
+		for _, run := range runs {
+			if run != nil {
+				run.Text, run.Structured = "", nil
+			}
+		}
+	}
+	quiet(r.Learn, r.Describe, r.NoteReview)
+	if r.Plan != nil {
+		quiet(&r.Plan.Agent)
+	}
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		quiet(&rd.Agent, rd.Trial)
+		rd.Log, rd.Changes = "", nil
+		for k := range rd.Gates {
+			rd.Gates[k].Output = ""
+		}
+		if rd.Review != nil {
+			quiet(&rd.Review.Agent)
+			rd.Review.Log = ""
+		}
+	}
+	r.Log, r.Changes, r.Setup, r.DiffStat, r.Description, r.PRText = nil, nil, nil, "", "", ""
+	lean, err := json.Marshal(r)
+	if err != nil {
+		return report
+	}
+	return lean
+}
+
 // Measure measures one task, with its week in loc.
 func Measure(in Input, loc *time.Location) Task {
 	t := in.Task

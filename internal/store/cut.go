@@ -176,7 +176,7 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 	}
 	// queue has the task go back to the queue there, told reply, with set, SQL with its args, for its report and lease.
 	queue := func(reply, set string, args ...any) (bool, error) {
-		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', `+worked+`,
+		res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', handed = '', `+worked+`,
 			`+set+`, `+toNext+` WHERE id = ? AND state = ?`,
 			slices.Concat([]any{Queued, reply, now}, args, []any{id, Running})...)
 		if n, err := rows(res, err); err != nil || n == 0 {
@@ -206,8 +206,12 @@ func cutRun(tx execer, id string, report json.RawMessage, why, still string, arg
 // StillRuns has a task kamar queued to start anew, as the computer running it stopped answering, run there again as it
 // did, once that computer, by the device worker, says that run goes on or how it went: nothing of it is lost, and it
 // has not started anew. It reports whether it was so: not once the task started again, somebody stopped it or moved it
-// to another computer, or the run said it was stopped.
+// to another computer, or the run said it was stopped. One kamar queued again as its computer had not said it got it
+// runs there the same.
 func (s *Store) StillRuns(id, worker string) (bool, error) {
+	if ok, err := s.stillHas(id, worker); err != nil || ok {
+		return ok, err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err

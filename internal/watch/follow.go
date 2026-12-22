@@ -402,7 +402,7 @@ func (w *Watcher) settledBaseFixes(ctx context.Context) error {
 	for _, prefix := range []string{BaseFix, BaseBroke} {
 		ts, err := w.Store.EndedShortWith(prefix)
 		for _, t := range ts {
-			w.settle(ctx, t, false)
+			w.settleListed(ctx, t)
 		}
 		errs = append(errs, err)
 	}
@@ -414,9 +414,23 @@ func (w *Watcher) settledBaseFixes(ctx context.Context) error {
 func (w *Watcher) settledByMerge(ctx context.Context) error {
 	ts, err := w.Store.NeedingPersonWithPull()
 	for _, t := range ts {
-		w.settle(ctx, t, false)
+		w.settleListed(ctx, t)
 	}
 	return err
+}
+
+// settleListed is settle on a task of a list, whose whole report it reads only once its pull request was merged.
+func (w *Watcher) settleListed(ctx context.Context, t store.Task) {
+	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
+	if !ok {
+		return
+	}
+	if p, err := w.Store.GetPull(gr.String(), t.PRNumber); err != nil || p.Pull.Merged == nil {
+		return
+	}
+	if t, err := w.Store.Get(t.ID); err == nil {
+		w.settle(ctx, t, false)
+	}
 }
 
 // settle is Settle on t; ask says whether to ask GitHub when the store does not know the pull request was merged.

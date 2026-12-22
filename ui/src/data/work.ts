@@ -187,16 +187,19 @@ export interface Guard {
 
 // AlertFix is what the user can do about something kamar stopped trying: add the error tracker, the secret with its
 // token, a token the tracker takes, a new GitHub token, a search the tracker takes, change the guard, look at the
-// error and try again, or connect again the computer a check waits for.
-export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer";
+// error and try again, connect again the computer a check waits for, fix the setup of a repository, update Claude Code
+// or renew a GitHub token about to expire.
+export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "guard" | "retry" | "computer" | "setup" | "claude" | "renew";
 
 // Alert is something of kamar's that runs on its own, such as a guard, that failed again and again, and that kamar
 // stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
 // merge_check is the check of a pull request on its moved base, named owner/repo#n, a no_computer one that waits for
-// machine, a computer kamar does not know, and notes_reviewer the reviewer of the notes.
+// machine, a computer kamar does not know, and notes_reviewer the reviewer of the notes. A setup one is the setup of the
+// worktree machine, kamar's server without one, keeps ready for source; plan_usage, the /usage of the account in the
+// folder name there; and github_token, a token, of the owner name when there is one, that expires at ref.
 export interface Alert {
   key: string;
-  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer";
+  kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer" | "setup" | "plan_usage" | "github_token";
   ref?: string;
   name?: string;
   repo?: string;
@@ -762,6 +765,8 @@ export interface RepoSetting {
   // public marks the repository public for what kamar writes on GitHub in it, whatever GitHub says.
   public?: boolean;
   suggestion?: import("~/components/work/SetupSuggestion").Suggestion;
+  // issues is where its issues come from; empty, from Linear when it has a team there and from GitHub when it does not.
+  issues?: "" | "github" | "linear";
   linear: { team: string; project: string; started: string; review: string };
   // release.notify, when false, keeps kamar from telling about the repository's next release on its own.
   release: { tags: string; branch: string; sections?: string[] | null; files?: string[] | null; on_merge?: boolean | null; notify?: boolean | null };
@@ -822,6 +827,8 @@ export interface Settings {
   brief_wait: number;
   // briefs_per_day is how many briefs of each pull request of someone else's kamar writes on its own a day.
   briefs_per_day: number;
+  // github_token_notice is how many days before a GitHub token of kamar's expires kamar says so in Now.
+  github_token_notice: number;
   // live_changes is how the Changes of a running task follow it: every so many seconds, with so many MB of diffs.
   live_changes: LiveChanges;
   // prompt_notes is how many notes of the brain each message of the user brings to a Claude Code session, and from what score.
@@ -928,6 +935,8 @@ export interface LiveChanges {
 export interface ServerUpdate {
   version: string;
   on: boolean;
+  // channel is what it updates itself from: the signed releases, or the builds of main.
+  channel?: "releases" | "main";
   repo: string;
   branch: string;
   installed?: string;

@@ -51,7 +51,7 @@ func signedIn(folder, email string, u *agent.Usage) account.Known {
 func TestEachComputerWaitsForThePlanOfTheAccountItsTasksSpend(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	// The plan of the tasks as a whole, as kamar kept it before, says to wait: each computer goes by its own account.
 	k.s.Holding = func() bool { return true }
 	desk, lap := k.worker("workstation", 1), k.worker("laptop", 1)
@@ -104,7 +104,7 @@ func TestATaskAccountMustBeOneTheComputerHasSignedIn(t *testing.T) {
 func TestTheAccountWithTheMostRoomTakesTheTasksOnItsOwn(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	desk := k.worker("workstation", 1)
 	desk.pollAccounts()
 	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.76, 48*time.Hour)),
@@ -229,7 +229,7 @@ func TestKamarMCPOnTheServersComputerChoosesTheAccountOfAComputer(t *testing.T) 
 func TestALimitReachedWithTheAccountTheTasksLeftIsThatAccounts(t *testing.T) {
 	k := setup(t)
 	k.pair()
-	k.s.Tools.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	desk := k.worker("workstation", 1)
 	desk.pollAccounts()
 	desk.tell("~/.claude-work", signedIn("~/.claude-work", "work@example.com", used(0.85, 48*time.Hour)),

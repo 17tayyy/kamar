@@ -83,7 +83,7 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 	if p, err := s.Store.GetPull(name, n); err == nil && p.Pull.Title != "" {
 		return short + " · " + firstLine(p.Pull.Title, 100)
 	}
-	if t, err := s.Store.Get(f.Name); err == nil {
+	if t, err := s.Store.Glance(f.Name); err == nil {
 		return short + " · " + firstLine(t.Text, 100)
 	}
 	return short

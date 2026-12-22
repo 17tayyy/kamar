@@ -24,7 +24,7 @@ func init() {
 			InputSchema: object(nil, map[string]any{
 				"query": str("Only the settings whose key, name or description has all these words."),
 				"page": enum("Only the settings of one page of Settings.", settings.PageFactory, settings.PageComputers, settings.PageServer,
-					settings.PageChat, settings.PageBrain, settings.PageLinear, settings.PageErrors, settings.PageNotify, settings.PageLanguage,
+					settings.PageChat, settings.PageBrain, settings.PageLinear, settings.PageGitHub, settings.PageErrors, settings.PageNotify, settings.PageLanguage,
 					settings.PageLooks, settings.PageInbox),
 			}),
 			Annotations: readOnly,

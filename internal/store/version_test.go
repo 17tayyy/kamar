@@ -13,7 +13,7 @@ import (
 // those.
 var unversioned = map[string]string{
 	"tasks": "id source base gates wants_pr pr_url pid issue proposal machine worker lease reply cleanup first_started_at worked plan " +
-		"issue_read stopped schedule guard report_only chat placed next_machine moving ran_on",
+		"issue_read stopped schedule guard report_only chat placed next_machine moving ran_on handed own_gates",
 	"conversations": "id kind digest title session created_at model effort project pinned archived source base machine branch untrusted changes pr",
 	"messages":      "conversation seq role text at tools context model",
 	"proposals":     "id conversation why state created_at task replaced_by",
@@ -34,7 +34,7 @@ var unversioned = map[string]string{
 const apart = "schema_migrations sqlite_sequence synced devices pairings subscriptions brain_files brain_history task_messages session_turns " +
 	"session_messages cached follows release_holds release_checks usage_reads inbox_marks chats chat_events chat_commands live_changes " +
 	"note_reads note_marks machine_settings merge_checks guard_counts chat_queue chat_changes machine_places task_leftovers chat_accounts " +
-	"pages page_files page_comments machine_accounts account_usage"
+	"pages page_files page_comments machine_accounts account_usage task_outlines"
 
 func TestEveryTableAndColumnIsInTheVersionOrLeftOutOfIt(t *testing.T) {
 	s, _ := open(t)

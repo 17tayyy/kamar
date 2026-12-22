@@ -93,7 +93,6 @@ export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: P
 }
 
 // mergesWaiting counts the open pull requests of these repositories that wait for a merge, which a draft does not.
-// kamar still lists those of a repository it no longer has.
 export function mergesWaiting(pulls: Pull[], repos: Repo[]): number {
   const has = hasRepo(repos);
   return pulls.filter((p) => p.state === "open" && has(p.pull.split("#")[0])).length;

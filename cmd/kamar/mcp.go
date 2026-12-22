@@ -16,13 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/kamar/internal/api"
-	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
-	"github.com/17tayyy/kamar/internal/repos"
-	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
 func newMCPCmd() *cobra.Command {
@@ -69,30 +64,23 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 					})
 				}
 			}
-			cfg, err := config.Open("")
-			if err != nil {
-				return err
-			}
 			k, err := open()
 			if err != nil {
 				return err
 			}
 			defer k.Close()
-			exec := k.exec(factory.Factory{})
-			st, err := k.strange(cfg, "")
+			cfg, err := openConfig(&upgrade.Updater{Data: k.data, Version: release})
 			if err != nil {
 				return err
 			}
-			s := &mcp.Server{Decide: st.Decide, Store: k.store, Config: cfg, Version: release, Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), InChat: inChat, Task: task,
-				Watching: func(session string) bool { return watchRunning(session, time.Now()) },
-				Data:     k.data, Address: func() string { return api.PublicAddress(cfg, k.data) },
-				Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
-				Reach:   reachRepo, GitHub: github.Connected, Errors: k.errorTrackers(cfg)}
-			apps := &api.Server{Store: k.store, Strange: st, Config: cfg, Data: k.data, Tools: s}
-			s.PullQuestions, s.AnswerPull = apps.PullQuestions, apps.AnswerPull
-			s.DecideAllAlone = apps.DecideAllAlone
-			// What it chooses goes to the store and kamar.yaml, which kamar serve reads at each computer's next call.
-			s.Accounts = apps.ChooseAccounts
+			apps, err := k.local(cfg)
+			if err != nil {
+				return err
+			}
+			defer apps.Settle()
+			s := apps.Tools
+			s.Session, s.InChat, s.Task = os.Getenv("CLAUDE_CODE_SESSION_ID"), inChat, task
+			s.Watching = func(session string) bool { return watchRunning(session, time.Now()) }
 			return s.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
@@ -139,15 +127,4 @@ func bridge(ctx context.Context, in io.Reader, out io.Writer, ask func(context.C
 	}
 	wg.Wait()
 	return scanner.Err()
-}
-
-// reachRepo checks that this computer's GitHub access reaches a repository being added, and says the login of the
-// user's own account on GitHub.
-func reachRepo(ctx context.Context, r github.Repo) (string, error) {
-	token, _ := github.TokenFor(r.Owner)
-	if err := repos.Reach(ctx, r, token, ""); err != nil {
-		return "", err
-	}
-	login, _ := github.Client{Token: token}.User(ctx)
-	return login, nil
 }

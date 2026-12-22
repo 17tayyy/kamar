@@ -23,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
@@ -863,6 +864,20 @@ func TestADuplicatedTaskOfReportStillEndsWithItsReport(t *testing.T) {
 	}
 	if copied.Investigates == nil || !reflect.DeepEqual(*copied.Investigates, *tracked) {
 		t.Errorf("the copy of an error's investigation looks into %+v, not %+v", copied.Investigates, tracked)
+	}
+}
+
+func TestACopyOfATaskKeepsWhetherItsGatesAreItsOwn(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	for _, own := range []bool{false, true} {
+		task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Add it", Gates: gates.Parse([]string{"mine= true"}), OwnGates: own})
+		code, body := k.do("POST", "/api/tasks/"+task.ID+"/duplicate", `{}`)
+		var out struct{ ID string }
+		json.Unmarshal([]byte(body), &out)
+		if copied, err := k.s.Store.Get(out.ID); code != http.StatusCreated || err != nil || copied.OwnGates != own || len(copied.Gates) != 1 {
+			t.Errorf("the copy of a task with gates of its own %v = %d %+v, %v", own, code, copied, err)
+		}
 	}
 }
 
