@@ -60,8 +60,8 @@ func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
 				dirs[filepath.Base(d)] = d
 			}
 		}
-		mark, save := s.marks.at(ctx, dirs, s.statePath(changedState))
-		defer save()
+		mark, done := s.marks.at(ctx, dirs, s.statePath(changedState))
+		defer done()
 		b.Doubts = mark
 	}
 	w := b.ForTask(s.shelvesOf(ctx, t.Source), name, t.Text)
