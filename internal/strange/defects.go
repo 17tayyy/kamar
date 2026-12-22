@@ -190,16 +190,24 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 // decided says whether the user decided already on the issue of a defect of the repository at source: they turned it
 // down, or approved it and a note of the brain is still kept until it closes. One approved with no note to say so counts.
 func (s *Strange) decided(source string, d defect) bool {
+	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || o.Path == "" || s.keptUntil(o.Issue) })
+}
+
+// issueOpen says whether the user approved the issue of a defect of the repository at source and a note of the brain is
+// still kept until it closes.
+func (s *Strange) issueOpen(source string, d defect) bool {
+	return s.decidedOn(source, d, func(o defect) bool { return o.Issue != "" && s.keptUntil(o.Issue) })
+}
+
+// decidedOn says whether the user decided on the issue of a defect of the repository at source in a way that counts.
+func (s *Strange) decidedOn(source string, d defect, counts func(defect) bool) bool {
 	kept, err := s.Store.FixesOf(issuesOf(source))
 	if err != nil {
 		return false
 	}
 	return slices.ContainsFunc(kept, func(data string) bool {
 		var o defect
-		if json.Unmarshal([]byte(data), &o) != nil || !o.same(d) {
-			return false
-		}
-		return o.Issue == "" || o.Path == "" || s.keptUntil(o.Issue)
+		return json.Unmarshal([]byte(data), &o) == nil && o.same(d) && counts(o)
 	})
 }
 

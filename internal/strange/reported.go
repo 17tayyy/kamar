@@ -14,8 +14,8 @@ import (
 // Reported proposes, once a task that ends with its report is done, the issues of Linear its report proposes, on the
 // task's one proposal, each an item the user approves or not in the Inbox: none is created before. An issue without a
 // team goes to the team of the task's repository in kamar.yaml. When the task ran again, those of its earlier report
-// that still wait leave, for the new ones or for none. The issue of a defect that waits already, or that the task
-// proposed with what it learned, is left out: approving both would create it twice.
+// that still wait leave, for the new ones or for none. The issue of a defect that waits already, that the user approved
+// and is still open, or that the task proposed with what it learned, is left out: approving both would create it twice.
 func (s *Strange) Reported(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || !t.ReportOnly || t.State != store.Done || len(t.Report) == 0 {
@@ -39,12 +39,14 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 		if it.Team == "" {
 			it.Team = team
 		}
-		if found := s.defectIn(it); s.issueWaiting(t, found) != "" || s.learnedIssue(t.ID, found) {
+		if found := s.defectIn(it); s.issueWaiting(t, found) != "" || s.issueOpen(t.Source, found) || s.learnedIssue(t.ID, found) {
 			continue
 		}
 		items = append(items, it)
 	}
-	s.replaceOn(t, items, func(it store.Item) bool { return it.Reported })
+	if s.replaceOn(t, items, func(it store.Item) bool { return it.Reported }) == "" && len(items) > 0 {
+		return
+	}
 	for _, e := range s.reportsApart(t.ID) {
 		if err := s.Store.Decide(e, store.Superseded); err != nil {
 			log.Printf("superseding the issues of the report of task %s before: %v", t.ID, err)

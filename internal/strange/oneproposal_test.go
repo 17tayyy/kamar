@@ -294,6 +294,17 @@ func TestADefectBothReportedAndLearnedIsOneIssue(t *testing.T) {
 			t.Errorf("the issues that wait: %v", got)
 		}
 	})
+	t.Run("by another task while the issue is open", func(t *testing.T) {
+		s, _, _ := withDefects(t, "OPS")
+		ends(t, s, learnedReport(sentIsQueued, ""))
+		if _, err := s.Decide(ctx, onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+		reports(t, s, reportOf("", sentReport+","+rotateLogs))
+		if got := titlesOf(onlyProposal(t, s, store.ItemIssue)); !slices.Equal(got, []string{"Rotate the logs"}) {
+			t.Errorf("the issues that wait: %v", got)
+		}
+	})
 	t.Run("by the reports of two tasks", func(t *testing.T) {
 		s, _, _ := withDefects(t, "OPS")
 		reports(t, s, reportOf("", rotateLogs))
