@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -43,6 +44,22 @@ func TestOnlyClaudeCodeIsToldToRunKamarWatchWithMonitor(t *testing.T) {
 	discover := `{"jsonrpc":"2.0","id":2,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","version":"1"}}}}`
 	if got := instructionsOf(t, serve(t, s, discover)[0]); !strings.Contains(got, "Monitor") {
 		t.Errorf("Claude Code that discovers the server is not told of Monitor:\n%s", got)
+	}
+}
+
+func TestEveryAgentIsToldToWeighASessionBeforeATask(t *testing.T) {
+	s, _ := world(t)
+	told := map[string]string{"a conversation of the app": s.instructionsFor(WithChat(context.Background()), ClaudeCode)}
+	for _, client := range []string{ClaudeCode, "codex-mcp-client", "opencode", "cursor-vscode", ""} {
+		told[fmt.Sprintf("%q", client)] = instructionsOf(t, serve(t, s, initialize(client))[0])
+	}
+	for client, got := range told {
+		for _, want := range []string{"weigh it against a separate session of the user's coding agent", "let the user choose",
+			"never do it in this session without asking", "kamar is the default", "to manual with set_start"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: the instructions lack %q:\n%s", client, want, got)
+			}
+		}
 	}
 }
 
