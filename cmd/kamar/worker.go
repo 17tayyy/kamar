@@ -534,7 +534,7 @@ func newWorkerUpdateCmd() *cobra.Command {
 				return nil
 			}
 			defer unlock()
-			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			ctx, cancel := context.WithTimeout(cmd.Context(), updateLimit)
 			defer cancel()
 			exe, err := replaceSelf(ctx, wc.client(), args[0])
 			if err != nil {
@@ -548,7 +548,7 @@ func newWorkerUpdateCmd() *cobra.Command {
 // updateLock keeps two updates of kamar on this computer from running at once, as when two sessions start together.
 func updateLock() (func(), bool) {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("kamar-update-%d.lock", os.Getuid()))
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 15*time.Minute {
+	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > lockStale {
 		_ = os.Remove(path)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
