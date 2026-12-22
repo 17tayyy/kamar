@@ -849,23 +849,40 @@ func shortItem(i int, it store.Item) itemLine {
 	return l
 }
 
-// waiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the notes
-// settles, unless kamar.yaml leaves them to the user.
+// waiting are the proposals of proposalsWaiting as status gives them.
 func (s *Server) waiting(ctx context.Context) ([]proposalLine, error) {
-	ps, err := s.Store.Proposals("", true, 100000)
+	ps, err := s.proposalsWaiting(ctx)
 	var out []proposalLine
 	for _, p := range ps {
-		if len(out) == 50 {
-			break
-		}
-		if !strange.WaitsForUser(s.Config.Get(), p) || !s.proposalInScope(ctx, p) {
-			continue
-		}
 		l := proposalLine{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, Created: at(p.Created), Items: []itemLine{}}
 		for i, it := range p.Items {
 			l.Items = append(l.Items, shortItem(i, it))
 		}
 		out = append(out, l)
+	}
+	return out, err
+}
+
+// ProposalsWaiting are the proposals that wait for the user as status gives them, of a project when one is named.
+func (s *Server) ProposalsWaiting(ctx context.Context, project string) ([]store.Proposal, error) {
+	if project != "" {
+		s = s.scoped(project)
+	}
+	return s.proposalsWaiting(ctx)
+}
+
+// proposalsWaiting are the latest proposals that wait for the user: not those of the brain, which the reviewer of the
+// notes settles, unless kamar.yaml leaves them to the user.
+func (s *Server) proposalsWaiting(ctx context.Context) ([]store.Proposal, error) {
+	ps, err := s.Store.Proposals("", true, 100000)
+	var out []store.Proposal
+	for _, p := range ps {
+		if len(out) == 50 {
+			break
+		}
+		if strange.WaitsForUser(s.Config.Get(), p) && s.proposalInScope(ctx, p) {
+			out = append(out, p)
+		}
 	}
 	return out, err
 }

@@ -1,0 +1,557 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+func (k *kit) board(query string) boardView {
+	k.t.Helper()
+	code, body := k.do("GET", "/api/board"+query, "")
+	var v boardView
+	if err := json.Unmarshal([]byte(body), &v); code != http.StatusOK || err != nil {
+		k.t.Fatalf("the board = %d %s", code, body)
+	}
+	return v
+}
+
+func (k *kit) add(t store.Task) store.Task {
+	k.t.Helper()
+	if t.Source == "" {
+		t.Source = listSource
+	}
+	got, err := k.s.Store.Add(t)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return got
+}
+
+// titles are the cards of a column by their titles, in its order.
+func titles[T any](cards []T, title func(T) string) string {
+	var out []string
+	for _, c := range cards {
+		out = append(out, title(c))
+	}
+	return strings.Join(out, ", ")
+}
+
+func endedOf(cards []boardEnded) string {
+	return titles(cards, func(c boardEnded) string { return c.Title + ":" + c.Kind })
+}
+
+func TestTheBoardSaysHowEachIssueStarts(t *testing.T) {
+	k := setupLists(t)
+	k.issueSources(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[{"number":12,"title":"With a task","state":"open","html_url":"u12","updated_at":"2026-11-16T09:00:00Z","labels":[{"name":"bug"}]},
+			{"number":13,"title":"With no task","state":"open","html_url":"u13","updated_at":"2026-11-15T09:00:00Z","labels":[{"name":"search"}]}]`)
+	})
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Autostart.On = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	first := k.add(store.Task{Text: "Alone", State: store.Backlog, Start: store.Auto, Issue: "acme/api#12"})
+	k.add(store.Task{Text: "Behind\n\nIn detail.", State: store.Backlog, Start: store.Auto, After: []string{first.ID}})
+	k.add(store.Task{Text: "By hand", State: store.Backlog})
+	k.add(store.Task{Text: "Asks", Start: store.Ask})
+	// The first board has the issues read, which the next one shows.
+	if v := k.board(""); v.GitHub.State != "reading" || len(v.Issues) != 3 {
+		t.Errorf("before the issues were ever read: %+v", v)
+	}
+	k.s.Settle()
+	v := k.board("")
+	got := titles(v.Issues, func(c boardIssue) string { return c.Title + ":" + c.Starts })
+	if want := "Alone:alone, Behind:after, By hand:person, With no task:person"; got != want {
+		t.Fatalf("the issues are %s, not %s", got, want)
+	}
+	if a := v.Issues[1].After; len(a) != 1 || a[0] != (boardRef{Task: first.ID, Title: "Alone"}) {
+		t.Errorf("the one behind goes after %+v", a)
+	}
+	if c := v.Issues[0]; c.URL != "u12" || !slices.Equal(c.Labels, []string{"bug"}) || c.Task != first.ID {
+		t.Errorf("a task does not say what its issue does: %+v", c)
+	}
+	if c := v.Issues[3]; c.Issue != "acme/api#13" || c.Task != "" || c.Repo != "acme/api" || c.Project != "api" {
+		t.Errorf("the issue with no task = %+v", c)
+	}
+	if v.GitHub.State != "ok" || v.Linear.State != "none" {
+		t.Errorf("the sources = %+v %+v", v.GitHub, v.Linear)
+	}
+	if got := titles(v.Waiting, func(c boardWait) string { return c.Title + ":" + c.Kind }); got != "Asks:scheduled" {
+		t.Errorf("what waits for the OK is %s", got)
+	}
+}
+
+// issueSources has kamar read the issues of GitHub from answer.
+func (k *kit) issueSources(answer http.HandlerFunc) {
+	k.t.Helper()
+	gh := httptest.NewServer(answer)
+	k.t.Cleanup(gh.Close)
+	k.t.Cleanup(k.s.Settle)
+	k.s.Sources = map[string]Source{"issue": &GitHubIssues{Config: k.s.Config, Keyed: func() bool { return true },
+		Access: func(ctx context.Context, source string) (github.Repo, github.Client, error) {
+			r, err := github.Upstream(ctx, source)
+			return r, github.Client{Token: "t", API: gh.URL}, err
+		}}}
+}
+
+func TestTheBoardSaysWhatEachTaskUnderWayDoesOrWaitsFor(t *testing.T) {
+	k := setupLists(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	report := reportJSON(t, factory.Report{Changes: []repo.Change{{Path: "a.go", Additions: 5, Deletions: 1, Patch: "At length."}, {Path: "b.go", Additions: 2}},
+		Rounds: []factory.Round{{Number: 1}, {Number: 2}}})
+	k.addRaw("00000001", store.Running, report, now.Add(-time.Hour), nil)
+	k.addRaw("00000002", store.Running, report, now.Add(-time.Hour), map[string]any{"machine": "desk"})
+	k.addRaw("00000003", store.Queued, "", now.Add(-time.Hour), nil)
+	k.addRaw("00000004", store.Queued, "", now.Add(-time.Hour), map[string]any{"machine": "laptop"})
+	if err := k.s.Store.LiveChanges("00000002", json.RawMessage(`{"files":[{"path":"a.go","additions":30,"deletions":4},{"path":"b.go","additions":1}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	runs := filepath.Join(k.s.Data, "runs", "00000001")
+	if err := os.MkdirAll(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "review-2.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	say := func(c boardWork) string {
+		return fmt.Sprintf("%s %s %s %d +%d -%d %s", strings.TrimLeft(c.Task, "0"), c.State, c.Machine, c.Round, c.Additions, c.Deletions, c.Waits)
+	}
+	v := k.board("")
+	want := "1 running server 2 +7 -1 , 2 running desk 2 +31 -4 , 3 queued server 0 +0 -0 slot, 4 queued laptop 0 +0 -0 machine_off"
+	if got := titles(v.Working, say); got != want {
+		t.Fatalf("the work under way is\n%s\nnot\n%s", got, want)
+	}
+	if c := v.Working[0]; c.Phase != factory.StepReview || c.Since == nil || !c.Since.Equal(now.Add(-time.Hour+time.Minute)) {
+		t.Errorf("the running one = %+v", c)
+	}
+	if err := k.s.Store.SetPaused(true); err != nil {
+		t.Fatal(err)
+	}
+	if v := k.board(""); v.Working[2].Waits != "paused" || v.Working[3].Waits != "paused" {
+		t.Errorf("with the queue paused they wait for %+v", v.Working[2:])
+	}
+}
+
+func TestTheBoardShowsWhatWaitsWithAllItTakesToDecide(t *testing.T) {
+	k := setupLists(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	k.addRaw("00000001", store.Waiting, reportJSON(t, factory.Report{Question: "Which way?", Decision: &factory.Decision{Question: "Left or right?", Context: "Both work",
+		Recommended: 2, Options: []factory.Option{{Label: "Left", Effect: "it goes left"}, {Label: "Right", Effect: "it goes right"}}}}), now.Add(-time.Hour), nil)
+	k.addRaw("00000002", store.Waiting, reportJSON(t, factory.Report{Question: "To read the API", Secret: "API_KEY"}), now.Add(-time.Hour), nil)
+	k.addRaw("00000003", store.Done, reportJSON(t, factory.Report{Rounds: []factory.Round{{Number: 1}, {Number: 2}, {Number: 3}}}), now.Add(-time.Hour),
+		map[string]any{"pr_number": 7, "pr_url": "https://github.com/acme/api/pull/7", "issue": "ENG-7"})
+	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: "00000003", Pull: github.Pull{Number: 7, Title: "Keep the cart", State: "open", HeadSHA: "abc",
+		Created: now, Updated: now, URL: "u7"}, Files: []github.File{{Path: "a.go", Additions: 240, Deletions: 20}}}); err != nil {
+		t.Fatal(err)
+	}
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: "It does.", Risks: []factory.BriefRisk{{Level: "low", What: "x"}, {Level: "medium", What: "y"}}})
+	if err := k.s.Store.SetBrief("acme/api", 7, "abc", brief); err != nil {
+		t.Fatal(err)
+	}
+	for round, names := range map[int][]string{1: {"old.png"}, 2: {"a-test.txt", "cart.png", "later.png"}, 3: {"go-test.txt"}} {
+		dir := factory.EvidenceDir(k.s.Data, "00000003", round)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range names {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	v := k.board("")
+	if got := titles(v.Waiting, func(c boardWait) string { return c.Task + ":" + c.Kind }); got != "00000002:secret, 00000001:question, 00000003:pull" {
+		t.Fatalf("what waits is %s", got)
+	}
+	if c := v.Waiting[0]; c.Secret != "API_KEY" || c.Question != "To read the API" {
+		t.Errorf("the missing secret = %+v", c)
+	}
+	if c := v.Waiting[1]; c.Question != "Left or right?" || c.Context != "Both work" || c.Recommended != 2 ||
+		!slices.Equal(c.Options, []boardOption{{1, "Left", "it goes left", ""}, {2, "Right", "it goes right", ""}}) {
+		t.Errorf("the question = %+v", c)
+	}
+	c := v.Waiting[2]
+	if p := c.Pull; c.Title != "Keep the cart" || c.Issue != "ENG-7" || p.Number != 7 || p.Rounds != 3 || p.Additions != 240 || p.Deletions != 20 || p.Risk != "medium" ||
+		p.Image == nil || *p.Image != (boardImage{2, "cart.png", "/api/tasks/00000003/evidence/2/cart.png"}) {
+		t.Errorf("the pull request = %+v %+v", c, c.Pull)
+	}
+	if code, _ := k.do("GET", c.Pull.Image.URL, ""); code != http.StatusOK {
+		t.Errorf("its image = %d", code)
+	}
+	if len(v.Ended) != 0 {
+		t.Errorf("a task whose pull request waits ended too: %s", endedOf(v.Ended))
+	}
+	// Taken off the inbox, it no longer waits, and its task is with what ended.
+	if err := k.s.Store.Mark(store.MarkChange{Gone: []string{c.Key}}, now); err != nil {
+		t.Fatal(err)
+	}
+	k.s.Now = func() time.Time { return now.Add(-time.Hour + 5*time.Minute) }
+	if v := k.board(""); len(v.Waiting) != 2 || endedOf(v.Ended) != "Do number 3:done" {
+		t.Errorf("once taken off, %d wait and %s ended", len(v.Waiting), endedOf(v.Ended))
+	}
+}
+
+func TestATaskThatDidNotMakeItIsWithWhatEndedUntilItGoesOnOrIsDropped(t *testing.T) {
+	k := setupLists(t)
+	old := time.Now().UTC().AddDate(0, 0, -40)
+	why := reportJSON(t, factory.Report{NeedsHuman: true, Why: "the reviewer still blocks it"})
+	k.addRaw("00000001", store.NeedsHuman, why, old, nil)
+	k.addRaw("00000002", store.Failed, "", old.Add(time.Hour), map[string]any{"error": "the computer stopped answering"})
+	k.addRaw("00000003", store.NotDone, reportJSON(t, factory.Report{Why: "2 rounds and the gates fail"}), old.Add(2*time.Hour), nil)
+	k.addRaw("00000004", store.NeedsHuman, why, time.Now().Add(-10*time.Minute), nil)
+	k.addRaw("00000005", store.Done, "", old, nil)
+	v := k.board("")
+	if got, want := titles(v.Ended, func(c boardEnded) string { return c.Task[7:] + ":" + c.Kind + ":" + c.Why }),
+		"4:failed:the reviewer still blocks it, 3:failed:2 rounds and the gates fail, 2:failed:the computer stopped answering, 1:failed:the reviewer still blocks it"; got != want {
+		t.Fatalf("what did not make it is\n%s\nnot\n%s", got, want)
+	}
+	if len(v.Waiting) != 0 || v.EndedYesterday != 0 {
+		t.Errorf("%d wait and %d ended yesterday", len(v.Waiting), v.EndedYesterday)
+	}
+	if err := k.s.Store.Answer("00000003", "try again"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.s.Store.Cancel("00000001", store.Stop{By: store.StopByUser}); err != nil {
+		t.Fatal(err)
+	}
+	if v = k.board(""); titles(v.Ended, func(c boardEnded) string { return c.Task[7:] }) != "4, 2" || len(v.Working) != 1 {
+		t.Errorf("once one goes on and another is dropped, what ended is %s and %d are under way", endedOf(v.Ended), len(v.Working))
+	}
+}
+
+func TestTheBoardLeavesOutConversationsAndProposalsOfNotesAlone(t *testing.T) {
+	k := setupLists(t)
+	stamp := time.Now().UTC().Format(time.RFC3339)
+	if _, err := k.s.Store.DB().Exec(`INSERT INTO chats (id, title, repo, permission, state, created_at, updated_at) VALUES ('c1', 'a chat', '', 'auto', 'waiting', ?, ?)`, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Config.Update(func(c *config.Config) error { off := false; c.ReviewNotes = &off; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	note := store.Item{Kind: store.ItemNote, Shelf: "acme", Note: pager}
+	for _, items := range [][]store.Item{{note}, {note, {Kind: store.ItemTask, Repo: "acme/api", Source: listSource, Task: "Fix the pager"}}} {
+		if _, err := k.s.Store.Propose(store.Proposal{Why: "w", Items: items}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := titles(k.board("").Waiting, func(c boardWait) string { return c.Kind + ":" + c.Title }); got != "proposal:Fix the pager" {
+		t.Errorf("what waits is %s", got)
+	}
+}
+
+// inboxOfTheApp is what the app's inbox reads, each part from its route.
+func (k *kit) inboxOfTheApp() inboxReads {
+	k.t.Helper()
+	var in inboxReads
+	for path, out := range map[string]any{"/api/status": &in.Status, "/api/pulls?state=open&limit=200": &in.Open, "/api/decisions": &in.Decisions,
+		"/api/suggestions": &in.Suggestions} {
+		if code, body := k.do("GET", path, ""); code != http.StatusOK || json.Unmarshal([]byte(body), out) != nil {
+			k.t.Fatalf("%s = %d %s", path, code, body)
+		}
+	}
+	return in
+}
+
+// TestTheBoardShowsWhatTheInboxCounts holds the board to the keys of waits.go, but for the two kinds it leaves out.
+func TestTheBoardShowsWhatTheInboxCounts(t *testing.T) {
+	k := setupLists(t)
+	k.seedLists()
+	k.addRaw("00000090", store.Backlog, "", time.Now(), nil)
+	if _, err := k.s.Store.DB().Exec(`UPDATE tasks SET start_mode = 'ask' WHERE id = '00000090'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemTask, Repo: "acme/api", Source: listSource, Task: "Fix it"}}}); err != nil {
+		t.Fatal(err)
+	}
+	k.s.setSuggestion(listSource, suggestion{State: "ready", At: time.Now().UTC()})
+	in := k.inboxOfTheApp()
+	counted, err := k.s.inboxNow(context.Background(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := counted.keys(), in.keys(); !slices.Equal(got, want) {
+		t.Errorf("the summary counts\n%s\nand the app reads\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	in.Chats = append(in.Chats, chatRead{ID: "c1", State: string(store.ChatWaiting), Asks: &askRead{Request: "r1"}})
+	kinds := map[string]bool{}
+	var want []string
+	for _, key := range in.keys() {
+		kind, _, _ := strings.Cut(key, ":")
+		kinds[kind] = true
+		if kind != "task" && kind != "chat" {
+			want = append(want, key)
+		}
+	}
+	if len(kinds) != 8 {
+		t.Fatalf("the inbox has only %v to compare", kinds)
+	}
+	v := k.board("")
+	var got []string
+	for _, c := range v.Waiting {
+		got = append(got, c.Key)
+		if c.Title == "" || c.Repo == "" {
+			t.Errorf("a card says too little: %+v", c)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the board has\n%s\nand the inbox counts\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestTheBoardShowsWhatEndedTodayWhereTheUserIs(t *testing.T) {
+	k := setupLists(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// It is the 23rd, 01:30, in Tokyo, and still the 22nd in UTC.
+	now := time.Date(2026, 12, 22, 16, 30, 0, 0, time.UTC)
+	k.s.Now = func() time.Time { return now }
+	merged := func(number int, task string, at time.Time) {
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: task, Pull: github.Pull{Number: number, Title: fmt.Sprintf("Pull %d", number), State: "closed",
+			Merged: &at, Created: at, Updated: at, URL: "u"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// addRaw ends each two minutes after it is made.
+	k.addRaw("00000001", store.Done, "", now.Add(-10*time.Minute), nil)
+	k.addRaw("00000002", store.Done, "", now.Add(-2*time.Hour), nil)
+	k.addRaw("00000003", store.Done, "", now.Add(-20*time.Hour), nil)
+	k.addRaw("00000004", store.Done, "", now.Add(-30*time.Hour), nil)
+	k.addRaw("00000005", store.Done, "", now.Add(-20*time.Minute), map[string]any{"report_only": 1})
+	k.addRaw("00000006", store.Done, "", now.AddDate(0, 0, -9), map[string]any{"pr_number": 6, "pr_url": "https://github.com/acme/api/pull/6"})
+	k.addRaw("00000007", store.Done, "", now.AddDate(0, 0, -9), map[string]any{"pr_number": 8, "pr_url": "https://github.com/acme/api/pull/8"})
+	k.addRaw("00000009", store.Cancelled, "", now.Add(-10*time.Minute), nil)
+	merged(6, "00000006", now.Add(-5*time.Minute))
+	merged(8, "00000007", now.Add(-4*time.Minute))
+	merged(9, "", now.Add(-3*time.Minute))
+	if err := k.s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1", At: now, Pulls: []int{6}}); err != nil {
+		t.Fatal(err)
+	}
+	v := k.board("")
+	if got, want := endedOf(v.Ended), "Pull 9:merged, Do number 7:merged, Do number 6:production, Do number 1:done, Do number 5:report"; got != want {
+		t.Errorf("today ended\n%s\nnot\n%s", got, want)
+	}
+	if v.EndedYesterday != 2 {
+		t.Errorf("%d ended yesterday, not 2", v.EndedYesterday)
+	}
+}
+
+func TestTheBoardOfAProjectHasOnlyItsWork(t *testing.T) {
+	k := setupLists(t)
+	const other = "https://github.com/acme/web.git"
+	if err := k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: other, Project: "Web"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{listSource, other} {
+		name := strings.TrimSuffix(filepath.Base(source), ".git")
+		k.add(store.Task{Source: source, Text: "issue of " + name, State: store.Backlog})
+		k.add(store.Task{Source: source, Text: "queued of " + name})
+		k.add(store.Task{Source: source, Text: "asks of " + name, Start: store.Ask})
+		failed := k.add(store.Task{Source: source, Text: "failed of " + name})
+		if err := k.s.Store.Start(failed.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.Finish(failed.ID, store.Failed, nil, "it broke"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := k.board("?project=Web")
+	if len(v.Issues) != 1 || len(v.Working) != 1 || len(v.Waiting) != 1 || len(v.Ended) != 1 ||
+		v.Issues[0].Title != "issue of web" || v.Working[0].Title != "queued of web" || v.Waiting[0].Title != "asks of web" || v.Ended[0].Title != "failed of web" || v.Ended[0].Project != "Web" {
+		t.Errorf("the board of Web = %+v", v)
+	}
+	if v := k.board(""); len(v.Issues) != 2 || len(v.Working) != 2 || len(v.Waiting) != 2 || len(v.Ended) != 2 {
+		t.Errorf("the whole board = %+v", v)
+	}
+	if code, body := k.do("GET", "/api/board?project=nope", ""); code != http.StatusBadRequest {
+		t.Errorf("a project kamar has not = %d %s", code, body)
+	}
+}
+
+func TestTheBoardDoesNotWaitForTheIssuesToBeRead(t *testing.T) {
+	k := setupLists(t)
+	stuck := make(chan struct{})
+	k.issueSources(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-stuck:
+		case <-r.Context().Done():
+		}
+	})
+	linear := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-stuck:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(linear.Close)
+	t.Cleanup(k.s.Settle)
+	t.Cleanup(func() { close(stuck) })
+	k.s.Sources["linear"] = LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: linear.URL}
+	k.client.Timeout = 5 * time.Second
+
+	if v := k.board(""); v.GitHub.State != "reading" || v.Linear.State != "reading" || len(v.Issues) != 0 {
+		t.Errorf("with nothing read yet: %+v", v)
+	}
+	long := time.Now().Add(-time.Hour)
+	for key, issues := range map[string]string{
+		"issues:github:" + listSource: `[{"number":3,"title":"Dark mode","state":"open"}]`,
+		linearKey(k.s.Config.Get()):   `[{"identifier":"ENG-1","title":"Retry the webhook","team":"ENG"}]`,
+	} {
+		if err := k.s.Store.SetCached(key, store.Cached{Value: []byte(issues), At: long}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := k.board("")
+	got := strings.Split(titles(v.Issues, func(c boardIssue) string { return c.Title }), ", ")
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"Dark mode", "Retry the webhook"}) || v.GitHub.State != "ok" || v.Linear.State != "ok" {
+		t.Errorf("with both stuck it has %v, %+v, %+v", got, v.GitHub, v.Linear)
+	}
+}
+
+func TestTheAppsHearOfABoardThatMoves(t *testing.T) {
+	k := setupLists(t)
+	k.addRaw("00000001", store.Running, "", time.Now(), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	t.Cleanup(func() { cancel(); <-done })
+	next := k.openStream("/api/events")
+	go func() { defer close(done); k.s.watch(ctx, 10*time.Millisecond) }()
+	is := func(kind string) func(Event) bool { return func(e Event) bool { return e.Type == kind } }
+
+	k.add(store.Task{Text: "another"})
+	next(is("changed"))
+	if err := k.s.Store.LiveChanges("00000001", json.RawMessage(`{"files":[{"path":"a.go","additions":3}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	next(is("board"))
+	if c := k.board("").Working[0]; c.Additions != 3 {
+		t.Errorf("the board the apps heard of = %+v", c)
+	}
+}
+
+func TestTheBoardMovesWithTheDayAndWithWhatRuns(t *testing.T) {
+	k := setupLists(t)
+	k.addRaw("00000001", store.Running, "", time.Now(), nil)
+	now := time.Now()
+	was := k.s.boardMoves(now)
+	if again := k.s.boardMoves(now); again != was {
+		t.Errorf("it moves on its own: %s and %s", was, again)
+	}
+	if k.s.boardMoves(now.AddDate(0, 0, 1)) == was {
+		t.Error("another day is the same board")
+	}
+	runs := filepath.Join(k.s.Data, "runs", "00000001")
+	if err := os.MkdirAll(runs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "review-1.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if k.s.boardMoves(now) == was {
+		t.Error("another phase is the same board")
+	}
+}
+
+// TestTheBoardReadsNoWholeReport takes the whole reports away: the board is the same without them.
+func TestTheBoardReadsNoWholeReport(t *testing.T) {
+	k := setupLists(t)
+	k.seedLists()
+	now := time.Now()
+	k.s.Now = func() time.Time { return now }
+	_, want := k.do("GET", "/api/board", "")
+	if _, err := k.s.Store.DB().Exec(`ALTER TABLE tasks RENAME COLUMN report TO gone`); err != nil {
+		t.Fatal(err)
+	}
+	if code, got := k.do("GET", "/api/board", ""); code != http.StatusOK || got != want {
+		t.Errorf("without the whole reports the board is %d\n%s\nand with them\n%s", code, got, want)
+	}
+}
+
+// TestMeasureBoard says how long the board takes over 500 tasks with reports of 200 KB, 40 open pull requests and 360
+// merged ones, 300 open issues and 6 tasks at work with 1 MB of changes each. It runs only when asked with
+// KAMAR_MEASURE_LISTS=1.
+func TestMeasureBoard(t *testing.T) {
+	if os.Getenv("KAMAR_MEASURE_LISTS") == "" {
+		t.Skip("KAMAR_MEASURE_LISTS=1 measures the board")
+	}
+	k := setupLists(t)
+	k.issueSources(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `[]`) })
+	report, now := reportJSON(t, longReport(3, 9_500)), time.Now()
+	var issues []github.Issue
+	for i := range 300 {
+		issues = append(issues, github.Issue{Number: 1300 + i, Title: fmt.Sprintf("Issue %d", i), Body: strings.Repeat("In detail. ", 200), State: "open", Updated: now})
+	}
+	raw, _ := json.Marshal(issues)
+	if err := k.s.Store.SetCached("issues:github:"+listSource, store.Cached{Value: raw, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	brief, _ := json.Marshal(factory.Brief{SHA: "def456", Summary: strings.Repeat("It does. ", 1000), Risks: []factory.BriefRisk{{Level: "low", What: "x"}}})
+	changes := json.RawMessage(`{"files":[{"path":"a.go","additions":30,"deletions":4,"patch":"` + strings.Repeat("x", 1<<20) + `"}]}`)
+	for i := range 500 {
+		id, state, more := fmt.Sprintf("%08d", i+1), store.Done, map[string]any{"issue": fmt.Sprintf("acme/api#%d", 900+i)}
+		switch {
+		case i < 40:
+			state = store.Backlog
+		case i < 46:
+			state = store.Running
+		case i < 56:
+			state = store.Queued
+		case i < 66:
+			state = store.Waiting
+		case i < 100:
+			state = store.NeedsHuman
+		default:
+			more["pr_number"], more["pr_url"] = i, fmt.Sprintf("https://github.com/acme/api/pull/%d", i)
+		}
+		at := now.Add(-time.Duration(500-i) * 10 * time.Minute)
+		k.addRaw(id, state, report, at, more)
+		if state == store.Running {
+			if err := k.s.Store.LiveChanges(id, changes); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if state != store.Done {
+			continue
+		}
+		p := store.Pull{Repo: "acme/api", TaskID: id, Files: []github.File{{Path: "a.go", Additions: 3}},
+			Pull: github.Pull{Number: i, Title: "Of " + id, State: "open", Created: at, Updated: at, HeadSHA: "def456"}}
+		if i < 460 {
+			p.Pull.State, p.Pull.Merged = "closed", &at
+		}
+		if err := k.s.Store.SavePull(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SetBrief("acme/api", i, "def456", brief); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := k.board("")
+	t.Logf("500 tasks with reports of %d KB: %d issues, %d under way, %d waiting, %d ended, %d yesterday", len(report)>>10, len(v.Issues), len(v.Working),
+		len(v.Waiting), len(v.Ended), v.EndedYesterday)
+	var took []time.Duration
+	for range 30 {
+		at := time.Now()
+		k.list("/api/board")
+		took = append(took, time.Since(at))
+	}
+	slices.Sort(took)
+	t.Logf("GET /api/board, 30 times: median %.1f ms, slowest %.1f ms", took[15].Seconds()*1000, took[29].Seconds()*1000)
+}

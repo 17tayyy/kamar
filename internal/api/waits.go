@@ -22,22 +22,29 @@ type inboxReads struct {
 }
 
 type statusRead struct {
-	Waiting   []taskRead `json:"waiting_for_user"`
-	Ended     []taskRead `json:"ended_last_day"`
-	Asking    []taskRead `json:"asking_ok"`
-	Proposals []struct {
-		ID      string    `json:"id"`
-		Why     string    `json:"why"`
-		Created time.Time `json:"created"`
-		Items   []struct {
-			Kind string `json:"kind"`
-			Repo string `json:"repo"`
-			Task string `json:"task"`
-		} `json:"items"`
-	} `json:"proposals_waiting"`
-	Repos []struct {
-		Repo string `json:"repo"`
-	} `json:"repos"`
+	Waiting   []taskRead     `json:"waiting_for_user"`
+	Ended     []taskRead     `json:"ended_last_day"`
+	Asking    []taskRead     `json:"asking_ok"`
+	Proposals []proposalRead `json:"proposals_waiting"`
+	Repos     []repoRead     `json:"repos"`
+}
+
+type repoRead struct {
+	Repo string `json:"repo"`
+}
+
+type proposalRead struct {
+	ID    string     `json:"id"`
+	Items []itemRead `json:"items"`
+	// why and at, and what each item says, are only for the board.
+	why string
+	at  time.Time
+}
+
+type itemRead struct {
+	Kind string `json:"kind"`
+	repo string
+	task string
 }
 
 type taskRead struct {
