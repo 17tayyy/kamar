@@ -399,10 +399,10 @@ var tools = []tool{
 		Title: "List pull requests",
 		Description: "The pull requests kamar follows, everyone's and not only kamar's, the most recently updated first, each with its brief " +
 			"in short: what it does, why, its high risks, how many risks are new since its brief before, and what it does beyond " +
-			"what it was asked. The open ones are " +
-			"those waiting for a merge; overlaps_with names the open ones of the same repository that touch a file it " +
-			"touches. brief_status says whether the brief read its latest commit. merged_alone marks the merged ones kamar " +
-			"merged by itself, with nobody asking.",
+			"what it was asked. The open ones are those waiting for a merge, as status counts them: none of a repository " +
+			"kamar no longer has, whose merged and closed ones stay. overlaps_with names the open ones of the same " +
+			"repository that touch a file it touches. brief_status says whether the brief read its latest commit. " +
+			"merged_alone marks the merged ones kamar merged by itself, with nobody asking.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -2439,6 +2439,10 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		state := pullState(p.Pull)
 		wanted := a.State == "all" || state == a.State || (a.State == "open" && state == "draft")
 		if !wanted || (a.Repo != "" && !refers(a.Repo, p.Repo, p.Repo)) || !s.inScope(ctx, "", p.Repo) {
+			continue
+		}
+		// As in status: one still open in a repository taken out of the configuration waits for nobody.
+		if p.Pull.Open() && !s.isConfigured(ctx, p.Repo) {
 			continue
 		}
 		if a.Author != "" && !strings.EqualFold(p.Pull.Author, a.Author) {
