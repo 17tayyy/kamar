@@ -75,7 +75,7 @@ The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers th
 | --- | --- | --- |
 | `app-side` | 252 px | The width of the bar |
 | `app-row` | 30 px | A row of the bar |
-| `app-top` | 46 px | The header of a page |
+| `app-top` | 46 px | The header of a page: its title and, beside it, the project it is filtered by |
 | `app-panel` | 330 px | The panel of the plan |
 | `app-dialog` | 600 px | A window, such as the search |
 | `app-top-phone` | 52 px | The top of a phone |
