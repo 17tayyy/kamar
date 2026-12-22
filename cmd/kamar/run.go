@@ -37,6 +37,8 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Only the gates it is given judge it, none when it is given none.
+			t.OwnGates = true
 			k, err := open()
 			if err != nil {
 				return err
@@ -96,7 +98,9 @@ func newAddCmd() *cobra.Command {
 		Use:   "add --repo <path-or-url> --task <text>",
 		Short: "Queue a task for kamar serve",
 		Long: "Queue a task for kamar serve, which runs it as soon as an agent is free. The flags are\n" +
-			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.\n\n" +
+			"kamar run's: what to do, on which repository, the gates, and --pr for a draft pull request.\n" +
+			"With --gate, the task keeps those gates; without it, each of its rounds passes the gates its\n" +
+			"repository has in kamar.yaml as the round starts.\n\n" +
 			"--backlog leaves it in the backlog instead, for the user to start. --start auto, or --after with the\n" +
 			"tasks it goes after, leave it there too: an automatic task starts on its own once the factory works\n" +
 			"alone, which autostart.on of kamar.yaml turns on, the tasks it goes after are in and there is room.",

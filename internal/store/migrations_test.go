@@ -312,3 +312,96 @@ func TestTheServersDatabaseGetsTaskMessages(t *testing.T) {
 		t.Errorf("TakeMessages = %v, %v", got, err)
 	}
 }
+
+func TestTheTasksOfBeforeGivenGatesByHandKeepThem(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "kamar.db"))
+	must(t, err)
+	defer db.Close()
+	at := slices.IndexFunc(migrations, func(m migration) bool { return strings.HasSuffix(m.name, "-alter-tasks-own-gates") })
+	must(t, applyMigrations(db, migrations[:at]))
+	_, err = db.Exec(`UPDATE schema_migrations SET applied_at = '2026-12-10T12:00:00Z' WHERE name = '0053-alter-tasks-placed'`)
+	must(t, err)
+	const before, since, mine = "2026-12-09T10:00:00Z", "2026-12-11T10:00:00Z", `[{"Name":"mine","Command":"true"}]`
+	cases := []struct {
+		id, created, gates, column string
+		value                      any
+		want                       bool
+	}{
+		{"by hand", since, mine, "text", "", true},
+		{"with none", since, "[]", "text", "", false},
+		{"placed", since, mine, "placed", 1, false},
+		{"of an issue", since, mine, "issue", "ENG-1", false},
+		{"of a proposal", since, mine, "proposal", "p1", false},
+		{"scheduled", since, mine, "schedule", "s1", false},
+		{"of a guard", since, mine, "guard", "g1", false},
+		{"of a chat", since, mine, "chat", "c1", false},
+		{"before placed", before, mine, "text", "", false},
+	}
+	for _, c := range cases {
+		_, err := db.Exec(`INSERT INTO tasks (id, source, text, state, created_at, gates) VALUES (?, 'acme/api', '', 'backlog', ?, ?)`, c.id, c.created, c.gates)
+		must(t, err)
+		_, err = db.Exec(`UPDATE tasks SET `+c.column+` = ? WHERE id = ?`, c.value, c.id)
+		must(t, err)
+	}
+	must(t, applyMigrations(db, migrations))
+	for _, c := range cases {
+		var own bool
+		must(t, db.QueryRow(`SELECT own_gates FROM tasks WHERE id = ?`, c.id).Scan(&own))
+		if own != c.want {
+			t.Errorf("the task %s has gates of its own: %v", c.id, own)
+		}
+	}
+}
+
+func TestMakingTheTableOfTasksAnewForTheirGatesLosesNothing(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "kamar.db"))
+	must(t, err)
+	defer db.Close()
+	at := slices.IndexFunc(migrations, func(m migration) bool { return strings.HasSuffix(m.name, "-alter-tasks-own-gates") })
+	must(t, applyMigrations(db, migrations[:at]))
+	columnsOf := func() []string {
+		names, err := many(db, `SELECT name FROM pragma_table_info('tasks') WHERE name != 'own_gates' ORDER BY cid`, func(row scanner) (string, error) {
+			var n string
+			return n, row.Scan(&n)
+		})
+		must(t, err)
+		return names
+	}
+	names := columnsOf()
+	values := make([]string, len(names))
+	for i, n := range names {
+		values[i] = fmt.Sprintf("'%d'", i+1)
+		if n == "report" {
+			values[i] = `'{"Why":"it stopped","Rounds":[{"Tried":true}]}'`
+		}
+	}
+	_, err = db.Exec(`INSERT INTO tasks (rowid, ` + strings.Join(names, ", ") + `) VALUES (7, ` + strings.Join(values, ", ") + `)`)
+	must(t, err)
+	// kept is the row of the task with each column's name, its outline, and the indexes and triggers of the table.
+	kept := func() []string {
+		pairs := make([]string, len(names))
+		for i, n := range names {
+			pairs[i] = "'" + n + "=' || " + n
+		}
+		out, err := many(db, `SELECT rowid || ' ' || `+strings.Join(pairs, " || ' ' || ")+` FROM tasks
+			UNION ALL SELECT task || ' ' || outline FROM task_outlines
+			UNION ALL SELECT sql FROM (SELECT sql FROM sqlite_schema WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') AND sql != '' ORDER BY name)`,
+			func(row scanner) (string, error) {
+				var s string
+				return s, row.Scan(&s)
+			})
+		must(t, err)
+		return out
+	}
+	before := kept()
+	if len(before) < 8 {
+		t.Fatalf("a task, its outline, three indexes and three triggers: %q", before)
+	}
+	must(t, applyMigrations(db, migrations[:at+1]))
+	if got := columnsOf(); !slices.Equal(got, names) {
+		t.Errorf("the columns are %v, want %v", got, names)
+	}
+	if after := kept(); !slices.Equal(after, before) {
+		t.Errorf("the table has\n%s\nwant\n%s", strings.Join(after, "\n"), strings.Join(before, "\n"))
+	}
+}

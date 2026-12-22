@@ -354,6 +354,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
 	paired("POST /api/worker/checks/{id}", s.workChecked)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
+	paired("GET /api/worker/tasks/{id}/gates", s.workGates)
 	paired("POST /api/worker/chats/poll", s.pollChats)
 	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
 	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)
