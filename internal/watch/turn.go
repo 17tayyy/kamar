@@ -49,7 +49,7 @@ type Waiting struct {
 	Base   string `json:"base"`
 	Breaks bool   `json:"breaks,omitempty"`
 	Behind int    `json:"behind"`
-	Turn   int    `json:"turn"`
+	Turn   int    `json:"turn,omitempty"`
 }
 
 // behind is a pull request that has to catch up, with what its task is told once its turn comes.
@@ -146,6 +146,14 @@ func (w *Watcher) catchUp(ctx context.Context, r config.Repo, client github.Clie
 				}
 			}
 		}
+	}
+	// A base with no pull request left has no turn either.
+	turns, err := w.Store.FlagsWith(BaseTurn(name, ""))
+	if err != nil {
+		return append(errs, err.Error())
+	}
+	for base := range turns {
+		bases[base] = true
 	}
 	for base := range bases {
 		if err := w.giveTurn(ctx, r, client, gr, base); err != nil {
@@ -333,6 +341,10 @@ func (w *Watcher) giveTurn(ctx context.Context, r config.Repo, client github.Cli
 			running = p.Pull.Number
 		}
 		if b, ok := behindOf(w.Store, name, p.Pull.Number); ok && t.State == store.Done && b.Base == base {
+			// When its reviewer approved it is only in its whole report.
+			if t, err = w.Store.Get(p.TaskID); err != nil {
+				return err
+			}
 			line = append(line, w.placeOf(r, name, p, t, b))
 		}
 	}

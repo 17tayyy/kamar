@@ -1,0 +1,531 @@
+package watch
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+// lineWorld is a repository with pull requests of tasks that all change the same line of shared.go, so that merging one
+// into main has the others conflict: GitHub says of each what git says of merging it now.
+type lineWorld struct {
+	src     string
+	db      string
+	store   *store.Store
+	watcher *Watcher
+	repo    config.Repo
+	api     string
+	tasks   map[int]string
+	bases   map[int]string
+	// unknown are the pull requests GitHub is still working out.
+	unknown map[int]bool
+	merged  int
+	said    []string
+}
+
+// newLineWorld opens pull requests by these numbers, each of a done task approved an hour after the one before, and
+// then has someone else's #1 merge into main, which conflicts with all of them.
+func newLineWorld(t *testing.T, numbers ...int) *lineWorld {
+	t.Helper()
+	w := &lineWorld{src: t.TempDir(), db: filepath.Join(t.TempDir(), "kamar.db"), tasks: map[int]string{}, bases: map[int]string{}, unknown: map[int]bool{}}
+	git(t, w.src, "init", "--quiet", "--initial-branch=main")
+	w.write(t, "shared.go", "package api\n")
+	git(t, w.src, "add", ".")
+	git(t, w.src, "commit", "--quiet", "-m", "An API")
+	git(t, w.src, "branch", "next")
+	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		var n int
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			rw.Write([]byte(`{"check_runs":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			rw.Write([]byte(`{"statuses":[]}`))
+		default:
+			if _, err := fmt.Sscanf(r.URL.Path, "/repos/acme/api/pulls/%d", &n); err != nil {
+				http.NotFound(rw, r)
+				return
+			}
+			p, err := w.store.GetPull("acme/api", n)
+			if err != nil {
+				http.NotFound(rw, r)
+				return
+			}
+			mergeable, state := "true", "clean"
+			if w.unknown[n] {
+				mergeable, state = "null", "unknown"
+			} else if w.conflicts(p) {
+				mergeable, state = "false", "dirty"
+			}
+			fmt.Fprintf(rw, `{"state":%q,"draft":false,"merged":%v,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q},"base":{"ref":%q,"sha":%q}}`,
+				p.Pull.State, p.Pull.Merged != nil, mergeable, state, p.Pull.HeadSHA, p.Pull.Base, w.rev(p.Pull.Base))
+		}
+	}))
+	t.Cleanup(api.Close)
+	w.api = api.URL
+	w.repo = config.Repo{Source: w.src}
+	w.start(t)
+	for i, n := range numbers {
+		w.open(t, n, "main", time.Date(2026, 12, 1, 10+i, 0, 0, 0, time.UTC))
+	}
+	w.mergeOther(t, 1)
+	return w
+}
+
+// start has kamar start on what its store keeps.
+func (w *lineWorld) start(t *testing.T) {
+	t.Helper()
+	if w.store != nil {
+		w.store.Close()
+	}
+	st, err := store.Open(w.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	w.store = st
+	w.watcher = &Watcher{
+		Store:   st,
+		Factory: factory.Factory{Data: filepath.Join(filepath.Dir(w.db), "data")},
+		Config:  config.Fixed(config.Config{Repos: []config.Repo{w.repo}}),
+		GitHub: func(context.Context, string) (github.Repo, github.Client, error) {
+			return github.Repo{Owner: "acme", Name: "api"}, github.Client{Token: "tok", API: w.api}, nil
+		},
+		Say:   func(s string) { w.said = append(w.said, s) },
+		fetch: func(github.Repo) string { return w.src },
+	}
+}
+
+func (w *lineWorld) write(t *testing.T, file, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(w.src, file), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *lineWorld) rev(name string) string {
+	out, _ := exec.Command("git", "-C", w.src, "rev-parse", name).Output()
+	return strings.TrimSpace(string(out))
+}
+
+func (w *lineWorld) conflicts(p store.Pull) bool {
+	return exec.Command("git", "-C", w.src, "merge-tree", "--write-tree", p.Pull.Base, p.Pull.HeadSHA).Run() != nil
+}
+
+// open opens pull request n of a task on a base, approved at a time.
+func (w *lineWorld) open(t *testing.T, n int, base string, approved time.Time) {
+	t.Helper()
+	git(t, w.src, "switch", "--quiet", "-c", fmt.Sprint("b", n), base)
+	w.write(t, "shared.go", fmt.Sprintf("package api\n\n// By #%d.\n", n))
+	git(t, w.src, "commit", "--quiet", "-am", fmt.Sprintf("Change %d", n))
+	task, err := w.store.Add(store.Task{Source: w.src, Text: fmt.Sprintf("Change %d", n), Gates: []gates.Gate{{Name: "vet", Command: "true"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.tasks[n], w.bases[n] = task.ID, base
+	w.store.SetPR(task.ID, n, fmt.Sprintf("https://github.com/acme/api/pull/%d", n))
+	w.end(t, n, store.Done, approved)
+	w.save(t, n)
+}
+
+// save has kamar keep pull request n as it is on GitHub now, open.
+func (w *lineWorld) save(t *testing.T, n int) {
+	t.Helper()
+	head := w.rev(fmt.Sprint("b", n))
+	git(t, w.src, "update-ref", fmt.Sprintf("refs/pull/%d/head", n), head)
+	at := time.Now().UTC()
+	if err := w.store.SavePull(store.Pull{Repo: "acme/api", TaskID: w.tasks[n], Files: []github.File{{Path: "shared.go", Status: "modified"}},
+		Pull: github.Pull{Number: n, Title: fmt.Sprintf("Change %d", n), State: "open", Head: fmt.Sprint("b", n), HeadSHA: head, Base: w.bases[n],
+			Created: at, Updated: at}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// end has the run of the task of pull request n end so, with the reviewer's approval at a time when there is one.
+func (w *lineWorld) end(t *testing.T, n int, state store.State, approved time.Time) {
+	t.Helper()
+	w.store.Start(w.tasks[n])
+	round := factory.Round{Number: 1}
+	if !approved.IsZero() {
+		round.Review = &factory.Review{Summary: "Good.", At: approved}
+	}
+	rep := factory.Report{Rounds: []factory.Round{round}}
+	rep.Worktree.Dir = "/w"
+	data, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.Finish(w.tasks[n], state, data, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// catchUp has the agent of pull request n merge its base into it, as kamar told it, and kamar push it.
+func (w *lineWorld) catchUp(t *testing.T, n int) {
+	t.Helper()
+	git(t, w.src, "switch", "--quiet", fmt.Sprint("b", n))
+	git(t, w.src, "merge", "--quiet", "-X", "ours", "-m", "Merge "+w.bases[n], w.bases[n])
+	w.end(t, n, store.Done, time.Now().UTC())
+	w.save(t, n)
+}
+
+// close has pull request n merged into its base, or closed without merging.
+func (w *lineWorld) close(t *testing.T, n int, merge bool) {
+	t.Helper()
+	p, err := w.store.GetPull("acme/api", n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Pull.State = "closed"
+	if merge {
+		git(t, w.src, "switch", "--quiet", p.Pull.Base)
+		git(t, w.src, "merge", "--quiet", "--no-ff", "-m", fmt.Sprintf("Merge #%d", n), p.Pull.Head)
+		w.merged++
+		at := time.Now().UTC().Add(time.Duration(w.merged) * time.Minute)
+		p.Pull.Merged, p.Pull.Updated = &at, at
+	}
+	if err := w.store.SavePull(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mergeOther has someone else's pull request n change the same line of main.
+func (w *lineWorld) mergeOther(t *testing.T, n int) {
+	t.Helper()
+	git(t, w.src, "switch", "--quiet", "-c", fmt.Sprint("b", n), "main")
+	w.write(t, "shared.go", fmt.Sprintf("package api\n\n// By someone else, in #%d.\n", n))
+	git(t, w.src, "commit", "--quiet", "-am", fmt.Sprintf("Change %d", n))
+	w.bases[n] = "main"
+	w.save(t, n)
+	w.close(t, n, true)
+}
+
+// look has kamar follow the pull requests once, and says which ones have their task go on.
+func (w *lineWorld) look(t *testing.T) []int {
+	t.Helper()
+	if err := w.watcher.Follow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.watcher.Wait()
+	var going []int
+	for n := range w.tasks {
+		if s := w.state(t, n); s == store.Queued || s == store.Running {
+			going = append(going, n)
+		}
+	}
+	slices.Sort(going)
+	return going
+}
+
+func (w *lineWorld) wantLook(t *testing.T, when string, want ...int) {
+	t.Helper()
+	if got := w.look(t); !slices.Equal(got, want) {
+		t.Fatalf("%s, the tasks of %v go on, not those of %v; kamar said:\n%s", when, got, want, strings.Join(w.said, "\n"))
+	}
+}
+
+func (w *lineWorld) state(t *testing.T, n int) store.State {
+	t.Helper()
+	task, err := w.store.Get(w.tasks[n])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task.State
+}
+
+func (w *lineWorld) waits(t *testing.T, n int) *Waiting {
+	t.Helper()
+	p, err := w.store.GetPull("acme/api", n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return WaitsTurn(w.store, p)
+}
+
+// wantLine says that these pull requests wait, in this order, behind the first one, whose turn it is.
+func (w *lineWorld) wantLine(t *testing.T, turn int, waiting ...int) {
+	t.Helper()
+	before := turn
+	for _, n := range waiting {
+		if got := w.waits(t, n); got == nil || got.Behind != before || got.Turn != turn || got.Base != "main" {
+			t.Errorf("#%d waits %+v, not behind #%d with the turn of #%d", n, got, before, turn)
+		}
+		before = n
+	}
+	if got := w.waits(t, turn); got != nil {
+		t.Errorf("#%d has the turn and waits for it: %+v", turn, got)
+	}
+}
+
+func (w *lineWorld) tries(n int) int {
+	raw, _, _ := w.store.Flag(baseFixFlag(w.tasks[n]))
+	return tryOf(raw).n
+}
+
+func TestPullRequestsThatConflictWithTheirBaseCatchUpOneAtATime(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9)
+	w.wantLook(t, "once #1 merged", 7)
+	w.wantLine(t, 7, 8, 9)
+	w.wantLook(t, "while #7 catches up", 7)
+	for _, n := range []int{8, 9} {
+		if replies, _ := w.store.RepliesOf(w.tasks[n]); len(replies) != 0 || w.tries(n) != 0 || w.state(t, n) != store.Done {
+			t.Errorf("#%d spent a round or a try waiting: %v, %d", n, replies, w.tries(n))
+		}
+	}
+	w.catchUp(t, 7)
+	w.wantLook(t, "with #7 up to date and not merged")
+	w.wantLine(t, 7, 8, 9)
+	w.close(t, 7, true)
+	w.wantLook(t, "once #7 merged", 8)
+	w.wantLine(t, 8, 9)
+	w.catchUp(t, 8)
+	w.wantLook(t, "with #8 up to date and not merged")
+	w.close(t, 8, true)
+	w.wantLook(t, "once #8 merged", 9)
+	w.catchUp(t, 9)
+	w.wantLook(t, "with #9 up to date and not merged")
+	w.close(t, 9, true)
+	w.wantLook(t, "once all merged")
+	for n, id := range w.tasks {
+		if replies, _ := w.store.RepliesOf(id); len(replies) != 1 {
+			t.Errorf("the task of #%d went on %d times, not once", n, len(replies))
+		}
+	}
+	if left, _ := w.store.FlagsWith(baseWaits); len(left) != 0 {
+		t.Errorf("kamar still keeps who waits: %v", left)
+	}
+	if turn, _, _ := w.store.Flag(BaseTurn("acme/api", "main")); turn != "" {
+		t.Errorf("the turn is still #%s's", turn)
+	}
+	t.Logf("kamar said:\n%s", strings.Join(w.said, "\n"))
+}
+
+func TestAPullRequestBroughtUpToDateThatConflictsAgainSpendsNoTries(t *testing.T) {
+	for _, seen := range []bool{true, false} {
+		t.Run(fmt.Sprintf("seen up to date %v", seen), func(t *testing.T) {
+			w := newLineWorld(t, 7)
+			for i := range 4 {
+				w.wantLook(t, fmt.Sprintf("the time %d it conflicts", i+1), 7)
+				if n := w.tries(7); n != 1 {
+					t.Fatalf("the time %d it conflicts is try %d", i+1, n)
+				}
+				w.catchUp(t, 7)
+				if seen {
+					w.wantLook(t, "once it is up to date")
+				}
+				w.mergeOther(t, 20+i)
+			}
+			if s := w.state(t, 7); s != store.Done {
+				t.Errorf("its task is %s", s)
+			}
+		})
+	}
+}
+
+func TestARoundThatLeavesTheConflictWithTheSameBaseSpendsATry(t *testing.T) {
+	w := newLineWorld(t, 7, 8)
+	for i := range BaseFixes {
+		w.wantLook(t, "with the conflict there", 7)
+		if n := w.tries(7); n != i+1 {
+			t.Fatalf("the round %d is try %d", i+1, n)
+		}
+		// Its agent pushes something else, and leaves the conflict.
+		git(t, w.src, "switch", "--quiet", "b7")
+		git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Not what it was told")
+		w.end(t, 7, store.Done, time.Now())
+		w.save(t, 7)
+	}
+	w.wantLook(t, "with the tries spent", 8)
+	if s := w.state(t, 7); s != store.NeedsHuman {
+		t.Errorf("the task of #7 is %s after %d tries", s, BaseFixes)
+	}
+}
+
+func TestTheTurnPassesOnWhenItsTaskStopsShort(t *testing.T) {
+	ends := map[string]func(*testing.T, *lineWorld){
+		"failed":             func(t *testing.T, w *lineWorld) { w.end(t, 7, store.Failed, time.Time{}) },
+		"not done":           func(t *testing.T, w *lineWorld) { w.end(t, 7, store.NotDone, time.Time{}) },
+		"asks the user":      func(t *testing.T, w *lineWorld) { w.end(t, 7, store.Waiting, time.Time{}) },
+		"needs a person":     func(t *testing.T, w *lineWorld) { w.end(t, 7, store.NeedsHuman, time.Time{}) },
+		"closed, not merged": func(t *testing.T, w *lineWorld) { w.catchUp(t, 7); w.close(t, 7, false) },
+		"cancelled": func(t *testing.T, w *lineWorld) {
+			if _, err := w.store.Cancel(w.tasks[7], store.Stop{}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"settled nothing": func(t *testing.T, w *lineWorld) {
+			w.end(t, 7, store.Done, time.Now())
+			w.watcher.now = func() time.Time { return time.Now().Add(baseSettle + time.Minute) }
+		},
+	}
+	for how, end := range ends {
+		t.Run(how, func(t *testing.T) {
+			w := newLineWorld(t, 7, 8, 9)
+			w.wantLook(t, "once #1 merged", 7)
+			end(t, w)
+			w.wantLook(t, "once the task of #7 "+how, 8)
+			w.wantLine(t, 8, 9)
+		})
+	}
+}
+
+func TestTheTurnOutlivesARestart(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9)
+	w.wantLook(t, "once #1 merged", 7)
+	w.start(t)
+	w.wantLook(t, "started again as #7 catches up", 7)
+	w.catchUp(t, 7)
+	w.start(t)
+	w.wantLine(t, 7, 8, 9)
+	w.wantLook(t, "started again with #7 up to date and not merged")
+	w.close(t, 7, true)
+	w.start(t)
+	w.wantLook(t, "started again once #7 merged", 8)
+}
+
+func TestTheOneAlreadyCatchingUpHasTheTurnWhenKamarKeptNone(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9)
+	if err := w.store.GoOnForKamar(w.tasks[9], BaseFix+" #9, main, moved on"); err != nil {
+		t.Fatal(err)
+	}
+	w.wantLook(t, "with #9 going on from before", 9)
+	w.wantLine(t, 9, 7, 8)
+}
+
+func TestTheLineGoesByWhatMergesAloneThenByWhenItWasApproved(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9, 10)
+	w.end(t, 7, store.Done, time.Time{})
+	w.store.SetFlag(AutoMerge("acme/api", 10), "squash")
+	w.wantLook(t, "once #1 merged", 10)
+	w.wantLine(t, 10, 8, 9, 7)
+}
+
+func TestTheOneTheUserAsksToMergeGoesNextOnceTheRoundEnds(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9)
+	w.wantLook(t, "once #1 merged", 7)
+	if first, err := GoFirst(w.store, "acme/api", 9); err != nil || !first {
+		t.Fatalf("#9 does not go first: %v %v", first, err)
+	}
+	w.wantLook(t, "while the round of #7 runs", 7)
+	w.wantLine(t, 7, 9, 8)
+	w.catchUp(t, 7)
+	w.wantLook(t, "once the round of #7 ended", 9)
+	w.wantLine(t, 9, 8)
+	if first, _ := GoFirst(w.store, "acme/api", 9); first {
+		t.Error("#9 goes first with the turn already")
+	}
+	if first, err := GoFirst(w.store, "acme/api", 77); first || err != nil {
+		t.Errorf("a pull request kamar does not follow goes first: %v %v", first, err)
+	}
+}
+
+func TestEachBaseHasItsTurnAndOthersPullRequestsHaveNone(t *testing.T) {
+	w := newLineWorld(t, 7, 8)
+	w.open(t, 11, "next", time.Now())
+	git(t, w.src, "switch", "--quiet", "next")
+	w.write(t, "shared.go", "package api\n\n// Next.\n")
+	git(t, w.src, "commit", "--quiet", "-am", "Next")
+	// Someone else's, open, conflicts with main too.
+	git(t, w.src, "switch", "--quiet", "-c", "b5", "main~1")
+	w.write(t, "shared.go", "package api\n\n// Someone else's.\n")
+	git(t, w.src, "commit", "--quiet", "-am", "Someone else's")
+	w.bases[5] = "main"
+	w.save(t, 5)
+	w.wantLook(t, "with two bases", 7, 11)
+	w.wantLine(t, 7, 8)
+	if got := w.waits(t, 5); got != nil {
+		t.Errorf("someone else's pull request waits for a turn: %+v", got)
+	}
+}
+
+func TestWhileGitHubWorksOutTheFirstOfTheLineNobodyTakesItsTurn(t *testing.T) {
+	w := newLineWorld(t, 7, 8, 9)
+	w.wantLook(t, "once #1 merged", 7)
+	w.catchUp(t, 7)
+	w.close(t, 7, true)
+	w.unknown[8] = true
+	w.wantLook(t, "with GitHub working out #8")
+	w.unknown[8] = false
+	w.wantLook(t, "once GitHub says it", 8)
+}
+
+func TestWhatItsBaseBreaksAndWhatConflictsShareTheTurn(t *testing.T) {
+	for _, broken := range []bool{true, false} {
+		t.Run(fmt.Sprintf("still broken at its turn %v", broken), func(t *testing.T) {
+			w := newLineWorld(t, 7)
+			w.repo.Gates = []string{"vet=true"}
+			w.start(t)
+			// #12 does not conflict, and its gates fail merged into main.
+			git(t, w.src, "switch", "--quiet", "-c", "b12", "main")
+			w.write(t, "other.go", "package api\n")
+			git(t, w.src, "add", ".")
+			git(t, w.src, "commit", "--quiet", "-m", "Another file")
+			task, err := w.store.Add(store.Task{Source: w.src, Text: "Another file"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.tasks[12], w.bases[12] = task.ID, "main"
+			w.end(t, 12, store.Done, time.Now())
+			w.save(t, 12)
+			fails := true
+			w.watcher.checkMerge = func(context.Context, factory.MergeCheck) (factory.MergeChecked, error) {
+				return factory.MergeChecked{Tip: w.rev("main"), Gates: []gates.Outcome{{Gate: gates.Gate{Name: "vet"}, OK: !fails, ExitCode: 1, Output: "undefined: Shared"}}}, nil
+			}
+			w.wantLook(t, "once #1 merged", 7)
+			w.mergeOther(t, 30)
+			w.wantLook(t, "once #30 breaks #12", 7)
+			if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 7 || w.tries(12) != 0 {
+				t.Fatalf("#12 waits %+v, with %d tries", got, w.tries(12))
+			}
+			fails = broken
+			w.catchUp(t, 7)
+			w.close(t, 7, true)
+			if !broken {
+				w.wantLook(t, "once #7 merged and #12 passes")
+				if got := w.waits(t, 12); got != nil {
+					t.Errorf("#12 still waits: %+v", got)
+				}
+				return
+			}
+			w.wantLook(t, "once #7 merged", 12)
+			if told, _ := w.store.Get(w.tasks[12]); !strings.HasPrefix(told.Reply, BaseBroke) || !strings.Contains(told.Reply, "undefined: Shared") {
+				t.Errorf("the task of #12 is told %q", told.Reply)
+			}
+			// Each time its agent settles it, what breaks it next is new.
+			for i := range BaseFixes {
+				w.catchUp(t, 12)
+				w.mergeOther(t, 40+i)
+				w.wantLook(t, "once another merge breaks #12", 12)
+				if n := w.tries(12); n != 1 {
+					t.Fatalf("a base that breaks #12 anew is try %d", n)
+				}
+			}
+			// One that pushes nothing spends its tries, and keeps nobody behind.
+			w.open(t, 14, "main", time.Now())
+			w.mergeOther(t, 50)
+			w.end(t, 12, store.Done, time.Now())
+			w.wantLook(t, "with nothing pushed to #12 and another merge", 12)
+			if n := w.tries(12); n != 2 {
+				t.Fatalf("a round of #12 that pushed nothing leaves the next one as try %d", n)
+			}
+			w.end(t, 12, store.Done, time.Now())
+			w.wantLook(t, "with #12 just ended")
+			w.watcher.now = func() time.Time { return time.Now().Add(baseSettle + time.Minute) }
+			w.wantLook(t, "with nothing pushed to #12", 14)
+		})
+	}
+}

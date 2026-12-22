@@ -40,6 +40,8 @@ interface PullRead {
   state: string;
   additions?: number;
   deletions?: number;
+  // waits_turn is there while kamar has yet to have its task bring it up to date with its base: it is not the user's.
+  waits_turn?: unknown;
 }
 
 export interface InboxReads<T, P, C, D, S, L> {
@@ -86,6 +88,6 @@ export function waitsOf<T extends TaskRead, P extends ProposalRead, C extends Ch
   for (const setup of from.suggestions || [])
     if ((setup.state === "ready" || (setup.state === "failed" && setup.blocked)) && kept(setup.repo)) all.push({ key: `setup:${setup.source}:${setup.at}`, kind: "setup", setup });
   for (const pull of from.open || [])
-    if (kept(pull.pull.split("#")[0])) all.push({ key: `pull:${pull.pull}:${pull.additions}:${pull.deletions}:${pull.state}`, kind: "pull", pull });
+    if (kept(pull.pull.split("#")[0]) && !pull.waits_turn) all.push({ key: `pull:${pull.pull}:${pull.additions}:${pull.deletions}:${pull.state}`, kind: "pull", pull });
   return all;
 }

@@ -15,6 +15,15 @@ export interface Stopped {
   proposal?: string;
 }
 
+// WaitsTurn is how a pull request that conflicts with its base, or that its base breaks without conflicting, waits for
+// its turn to catch up: turn is the one whose turn it is, and behind the one just before it.
+export interface WaitsTurn {
+  base: string;
+  breaks?: boolean;
+  behind: number;
+  turn?: number;
+}
+
 export interface TaskLine {
   id: string;
   state: TaskState;
@@ -23,6 +32,8 @@ export interface TaskLine {
   task: string;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";
+  // waits_turn, once it is done, says its pull request waits for its turn to catch up with its base.
+  waits_turn?: WaitsTurn;
   // wants_pr says kamar opens a pull request for it once it is done.
   wants_pr?: boolean;
   // report_only says it ends with its agent's report instead of a change; proposed_issues, once it ended, is how many
@@ -568,6 +579,8 @@ export interface PullLine {
   brief?: BriefLine;
   // automerge, on an open pull request of one of kamar's tasks, says whether kamar merges it by itself.
   automerge?: AutoMerge;
+  // waits_turn, on an open one of a task, says it waits for its turn to catch up with its base.
+  waits_turn?: WaitsTurn;
   // merged_alone, on a merged one, says kamar merged it by itself, with nobody asking.
   merged_alone?: boolean;
   // reverted_by, on one kamar merged by itself, is the number of the pull request that undoes it; reverts, on that

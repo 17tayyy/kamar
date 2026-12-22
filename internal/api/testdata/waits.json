@@ -24,6 +24,7 @@
   "open": [
     { "pull": "acme/web#7", "state": "open", "additions": 3, "deletions": 1 },
     { "pull": "acme/api#8", "state": "draft", "additions": 0, "deletions": 2 },
+    { "pull": "acme/api#10", "state": "open", "additions": 4, "deletions": 4, "waits_turn": { "base": "main", "behind": 8, "turn": 8 } },
     { "pull": "other/gone#9", "state": "open", "additions": 1, "deletions": 1 }
   ],
   "decisions": [

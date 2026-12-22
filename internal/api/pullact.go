@@ -103,6 +103,13 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
 	text := strings.TrimSpace(in.Body)
+	if in.Action == "merge" || in.Action == "automerge" {
+		// One that waits for its turn to catch up with its base goes next: GitHub cannot merge it before.
+		if _, err := watch.GoFirst(s.Store, repo.String(), number); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	switch in.Action {
 	case "merge":
 		method := in.Method

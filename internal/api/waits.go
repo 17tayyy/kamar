@@ -48,6 +48,8 @@ type pullRead struct {
 	State     string `json:"state"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
+	// WaitsTurn is set while kamar has yet to have its task bring it up to date with its base: it is not the user's.
+	WaitsTurn *struct{} `json:"waits_turn"`
 }
 
 type setupRead struct {
@@ -120,7 +122,7 @@ func (in inboxReads) keys() []string {
 		}
 	}
 	for _, p := range in.Open {
-		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) {
+		if name, _, _ := strings.Cut(p.Pull, "#"); kept(name) && p.WaitsTurn == nil {
 			keys = append(keys, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
 		}
 	}

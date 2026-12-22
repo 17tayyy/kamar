@@ -120,7 +120,9 @@ var tools = []tool{
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
 			"repository was last read from GitHub. A task that runs says in overlaps the other tasks at work and the open pull " +
-			"requests that touch its files. What kamar keeps in the user's brain never waits for them while " +
+			"requests that touch its files. The pull requests of tasks that conflict with their base, or that it breaks, catch up " +
+			"with it one at a time: waits_turn, and waiting_turn of all of them, say behind which one each waits, and nothing of " +
+			"it waits for the user. What kamar keeps in the user's brain never waits for them while " +
 			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
@@ -433,7 +435,8 @@ var tools = []tool{
 			"what it does beyond what it was asked and what it mixes in; also the files it touches, the task kamar made it " +
 			"for, and the release that carried it. A brief written after an earlier one, compared_with, says what changed " +
 			"since, marks its new risks and lists the earlier ones resolved. On an open pull request of one of kamar's tasks, " +
-			"automerge says whether kamar merges it by itself, and what it misses when it does not.",
+			"automerge says whether kamar merges it by itself, and what it misses when it does not, and waits_turn that it " +
+			"conflicts with its base, or that its base breaks it, and waits for its turn to catch up, behind another.",
 		InputSchema: object([]string{"number"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -572,6 +575,8 @@ type taskLine struct {
 	// Overlaps, for one that runs, in status and get_task, are the other tasks at work and the open pull requests on the
 	// files it touches.
 	Overlaps []factory.Overlap `json:"overlaps,omitempty"`
+	// WaitsTurn, for one that is done, says its pull request has to catch up with its base and waits for its turn.
+	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -694,23 +699,33 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if ok && t.State == store.Running && !r.PlanWait.IsZero() {
 		l.PlanUntil = at(r.PlanWait)
 	}
-	l.PRState = s.prState(t)
+	p, followed := s.pullOf(t)
+	if l.PRState = prStateOf(p, followed); t.State == store.Done && (l.PRState == "open" || l.PRState == "draft") {
+		l.WaitsTurn = watch.WaitsTurn(s.Store, p)
+	}
 	return l
 }
 
 // prState is where a task's pull request stands, as the pull requests kamar follows say; empty when kamar does not
 // follow it.
-func (s *Server) prState(t store.Task) string {
+func (s *Server) prState(t store.Task) string { return prStateOf(s.pullOf(t)) }
+
+// pullOf is a task's pull request, and whether kamar follows it.
+func (s *Server) pullOf(t store.Task) (store.Pull, bool) {
 	if t.PRNumber == 0 {
-		return ""
+		return store.Pull{}, false
 	}
 	gr, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
 	if !ok {
-		return ""
+		return store.Pull{}, false
 	}
 	p, err := s.Store.GetPull(gr.String(), t.PRNumber)
+	return p, err == nil
+}
+
+func prStateOf(p store.Pull, followed bool) string {
 	switch {
-	case err != nil:
+	case !followed:
 		return ""
 	case p.Pull.Merged != nil:
 		return "merged"
@@ -893,6 +908,15 @@ type pendingView struct {
 	WithoutFreshBrief int        `json:"without_fresh_brief"`
 	Overlapping       int        `json:"overlapping"`
 	Newest            []pullLine `json:"newest"`
+	// WaitingTurn are those that have to catch up with their base and wait for their turn, among all the open ones.
+	WaitingTurn []turnLine `json:"waiting_turn,omitempty"`
+}
+
+// turnLine is a pull request of a task that waits for its turn to catch up with its base.
+type turnLine struct {
+	Pull string `json:"pull"`
+	Task string `json:"task"`
+	watch.Waiting
 }
 
 type releaseLine struct {
@@ -1127,6 +1151,10 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	v.Pending.Open = len(open)
 	for i, p := range open {
+		turn := watch.WaitsTurn(s.Store, p)
+		if turn != nil {
+			v.Pending.WaitingTurn = append(v.Pending.WaitingTurn, turnLine{Pull: key(p), Task: p.TaskID, Waiting: *turn})
+		}
 		if b.status(p) != "fresh" {
 			v.Pending.WithoutFreshBrief++
 		}
@@ -1135,7 +1163,7 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 		if i < 10 {
 			l := pullLineOf(p, overlaps, b)
-			l.AutoMerge = s.verdict(ctx, p)
+			l.AutoMerge, l.WaitsTurn = s.verdict(ctx, p), turn
 			v.Pending.Newest = append(v.Pending.Newest, l)
 		}
 	}
@@ -2428,6 +2456,8 @@ type pullLine struct {
 	// what it misses; MergedAlone, on a merged one, that kamar merged it with nobody asking.
 	AutoMerge   *watch.Verdict `json:"automerge,omitempty"`
 	MergedAlone bool           `json:"merged_alone,omitempty"`
+	// WaitsTurn, on an open one of a task, says it has to catch up with its base and waits for its turn, behind which one.
+	WaitsTurn *watch.Waiting `json:"waits_turn,omitempty"`
 	// RevertedBy, on one kamar merged by itself, is the pull request that undoes it; Reverts, on that one, the one it
 	// undoes.
 	RevertedBy int `json:"reverted_by,omitempty"`
@@ -2571,6 +2601,7 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			continue
 		}
 		l := pullLineOf(p, overlaps, b)
+		l.WaitsTurn = watch.WaitsTurn(s.Store, p)
 		l.undoing(p, byKamar[key(p)], undo)
 		out = append(out, l)
 	}
@@ -2650,7 +2681,7 @@ func getPull(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			v.Decisions = append(v.Decisions, pullDecisionOf(q))
 		}
 	}
-	v.AutoMerge = s.verdict(ctx, p)
+	v.AutoMerge, v.WaitsTurn = s.verdict(ctx, p), watch.WaitsTurn(s.Store, p)
 	undo, err := s.undoFlags()
 	if err != nil {
 		return nil, err
