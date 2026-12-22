@@ -68,6 +68,30 @@ test('a task of the session that waits shows a toast and tells Claude its line',
   expect(seen.told.map(t => t.text)).toEqual([waits.line])
 })
 
+// failed is a line of kamar feed for a task that failed, with more news of the same look after it, if it says so.
+const failed = (id: string, more?: number) => ({
+  kind: 'news',
+  line: `kamar task ${id} failed (api): it broke`,
+  task: { id, state: 'failed', repo: 'api', task: `Fix ${id}`, pr: '', secret: '', back_in_queue: false },
+  ...(more ? { more } : {}),
+})
+
+for (const { what, lines, told } of [
+  { what: 'three news of one look reach Claude in one message', lines: [failed('a', 2), failed('b', 1), failed('c')], told: [['a', 'b', 'c']] },
+  { what: 'news of two looks reach Claude in a message each', lines: [failed('a', 1), failed('b'), failed('c')], told: [['a', 'b'], ['c']] },
+  { what: 'news of a kamar that does not say how many are left reach Claude one by one', lines: [failed('a'), failed('b')], told: [['a'], ['b']] },
+  { what: 'news of a feed cut halfway through a look reach Claude all the same', lines: [failed('a', 2), failed('b', 1)], told: [['a', 'b']] },
+]) {
+  test(what, async ($, on) => {
+    const { seen, clock } = world(on, lines)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await clock.settle()
+
+    expect(seen.told.map(t => t.text)).toEqual(told.map(ids => ids.map(id => failed(id).line).join('\n')))
+    expect(seen.toasts.length).toBe(lines.length)
+  })
+}
+
 test('the band says what waits and runs, on every surface, and without the panel its button asks Claude', { options: { panel: false } }, async ($, on) => {
   const { seen, clock } = world(on, [{ kind: 'counts', waiting: 2, running: 3 }])
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

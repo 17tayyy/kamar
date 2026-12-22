@@ -52,10 +52,11 @@ A task done that wants a pull request is told once it has one, waiting for it up
 does not end meanwhile; if none opens by then, its line says so and why, when kamar knows.
 
 It remembers in a file what it printed, so that started again it prints what happened meanwhile and never the
-same line twice. A session's watches share that file with the hooks of kamar's plugin, which tell the session the
-same lines with each message of the user: what one told, the others do not tell again. Run from Claude Code with
-Monitor, each line wakes the session. While it watches a session's tasks, it leaves a sign that it runs, so that
-kamar mcp stops reminding the session to start one.
+same line twice. Of an issue, a repository, a project or all, a session hears what changes since it follows them,
+and not what had ended, stopped or waited by then. A session's watches share that file with the hooks of kamar's
+plugin, which tell the session the same lines with each message of the user: what one told, the others do not tell
+again. Run from Claude Code with Monitor, each line wakes the session. While it watches a session's tasks, it leaves
+a sign that it runs, so that kamar mcp stops reminding the session to start one.
 
 On a computer connected with kamar worker connect it watches that server's tasks, as kamar mcp does.`,
 		Args: cobra.NoArgs,
@@ -159,8 +160,9 @@ type taskWatch struct {
 	// stay keeps it watching after every task it watches has ended, for new ones to join, and says nothing when the
 	// session follows none yet.
 	stay bool
-	// tell, when set, takes each change in place of the line printed on out; afterLook, when set, runs after each look.
-	tell      func(watched)
+	// tell, when set, takes each change in place of the line printed on out, with how many more the same look found
+	// after it; afterLook, when set, runs after each look.
+	tell      func(t watched, more int)
 	afterLook func(ctx context.Context)
 
 	seen   map[string]string
@@ -191,9 +193,13 @@ type watched struct {
 	Ended       string `json:"ended"`
 	WantsPR     bool   `json:"wants_pr"`
 	BackInQueue bool   `json:"back_in_queue"`
+	QueuedAgain string `json:"queued_again,omitempty"`
 	StartsAlone bool   `json:"starts_alone"`
 	GatesPassed *bool  `json:"gates_passed"`
-	Review      *struct {
+	// FollowedSince is since when the session follows what takes the task in; empty for one it follows by its id, and
+	// for any from a server too old to say it.
+	FollowedSince string `json:"followed_since,omitempty"`
+	Review        *struct {
 		Approved bool   `json:"approved"`
 		Summary  string `json:"summary"`
 	} `json:"review"`
@@ -398,7 +404,7 @@ func (w *taskWatch) fetch(ctx context.Context) (tasks []watched, endless bool, n
 		return nil, false, nil, err
 	}
 	for _, t := range tasks {
-		if slices.Contains(f.Tasks, t.ID) || (t.Issue != "" && slices.ContainsFunc(f.Issues, func(i string) bool { return strings.EqualFold(i, t.Issue) })) {
+		if slices.Contains(f.Tasks, t.ID) || (t.FollowedSince == "" && t.Issue != "" && slices.ContainsFunc(f.Issues, func(i string) bool { return strings.EqualFold(i, t.Issue) })) {
 			named[t.ID] = true
 		}
 	}
@@ -413,9 +419,9 @@ func (w *taskWatch) check(ctx context.Context) (over bool, wake time.Time, err e
 	if err != nil {
 		return false, time.Time{}, err
 	}
-	for _, t := range news {
+	for i, t := range news {
 		if w.tell != nil {
-			w.tell(t)
+			w.tell(t, len(news)-1-i)
 			continue
 		}
 		fmt.Fprintln(w.out, newsLine(t))
@@ -466,8 +472,12 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 		ids[t.ID] = true
 		key := t.State + "@" + t.Ended
 		before, had := w.seen[t.ID]
-		if before == key || !(slices.Contains(notable, st) || backToQueue(t)) || (!had && w.fresh && !named[t.ID]) {
+		old, dated := beforeFollowed(t)
+		if !dated {
 			// The first time, what ended before is news only for what the session named one by one.
+			old = !had && w.fresh && !named[t.ID]
+		}
+		if before == key || !(slices.Contains(notable, st) || backToQueue(t)) || old {
 			w.seen[t.ID] = key
 			delete(w.held, t.ID)
 			continue
@@ -705,6 +715,21 @@ func newsLine(t watched) string {
 		}
 	}
 	return head + " " + t.State + where
+}
+
+// beforeFollowed says whether a task already stood as it does when the session followed what takes it in, and whether
+// kamar gave the dates to tell. They are to the second: what changed in the same one counts as after, to miss nothing.
+func beforeFollowed(t watched) (old, dated bool) {
+	changed := t.Ended
+	if backToQueue(t) {
+		changed = t.QueuedAgain
+	}
+	since, err := time.Parse(time.RFC3339, t.FollowedSince)
+	if err != nil {
+		return false, false
+	}
+	at, err := time.Parse(time.RFC3339, changed)
+	return err == nil && at.Before(since), err == nil
 }
 
 // backToQueue says whether kamar queued a task again on its own, as when the computer running it stopped answering.

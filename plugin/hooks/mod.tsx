@@ -1,7 +1,7 @@
 // kamar's mod for the Claude Code app. It runs kamar feed for the session and, from what it says:
 //   - a notice for each change of a task the session queued or follows that asks something of the user (done, waiting
 //     for them, stopped short, cancelled): a toast for the user and the line kamar watch would print for Claude, which
-//     wakes the session as kamar watch under Monitor does;
+//     wakes the session as kamar watch under Monitor does, once for all that one look at the tasks found;
 //   - a band above the prompt while something of kamar waits for the user: how many wait and how many run.
 // It also draws a card under each call of kamar's tools (cards.tsx), and kamar's panel beside the chat (panel.tsx), which
 // /kamar opens and closes. Each part can be turned off in the plugin's options.
@@ -32,7 +32,8 @@ type FeedTask = {
   back_in_queue: boolean
 }
 
-type FeedLine = { kind: 'news'; line: string; task: FeedTask } | { kind: 'counts'; waiting: number; running: number }
+// more is how many news of the same look come after this one; a kamar too old to say it leaves it out.
+type FeedLine = { kind: 'news'; line: string; task: FeedTask; more?: number } | { kind: 'counts'; waiting: number; running: number }
 
 // toast is the user's one line for a change of a task: what it asked, cut, and what came of it.
 export function toast(t: FeedTask, w: Words): string {
@@ -62,8 +63,15 @@ export function toast(t: FeedTask, w: Words): string {
 const WAITS =
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#C27C0E"/><path d="M8 4.6v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="11.3" r="1" fill="#fff"/></svg>'
 
-// take acts on one line of kamar feed.
-async function take($: EngineInterface, raw: string) {
+// tell gives Claude the lines held in news as one message, and leaves none held.
+async function tell($: EngineInterface, news: string[]) {
+  if (news.length > 0) {
+    await $.prompt.submit({ text: news.splice(0).join('\n'), wait: false })
+  }
+}
+
+// take acts on one line of kamar feed, holding in news the lines for Claude until the last one of their look.
+async function take($: EngineInterface, raw: string, news: string[]) {
   let line: FeedLine
   try {
     line = JSON.parse(raw) as FeedLine
@@ -80,7 +88,10 @@ async function take($: EngineInterface, raw: string) {
     return
   }
   $.ui.toast(toast(line.task, lang.words), { timeoutMs: 8000 })
-  await $.prompt.submit({ text: line.line, wait: false })
+  news.push(line.line)
+  if (!line.more) {
+    await tell($, news)
+  }
 }
 
 // follow runs kamar feed for the session as long as the mod is loaded, and runs it again when it ends, waiting
@@ -92,6 +103,7 @@ async function follow($: EngineInterface, notices: boolean, env: Record<string, 
   for (;;) {
     const began = await $.clock.now()
     let rest = ''
+    const news: string[] = []
     try {
       for await (const piece of $.process.spawn({ argv, env })) {
         if (piece.stream === 'stderr') {
@@ -102,12 +114,14 @@ async function follow($: EngineInterface, notices: boolean, env: Record<string, 
         for (let at = rest.indexOf('\n'); at >= 0; at = rest.indexOf('\n')) {
           const raw = rest.slice(0, at)
           rest = rest.slice(at + 1)
-          await take($, raw)
+          await take($, raw, news)
         }
       }
     } catch (err) {
       $.ui.log(`kamar feed: ${String(err)}`, { to: 'debug' })
     }
+    // kamar does not tell again what a feed cut halfway through a look wrote.
+    await tell($, news)
     if ((await $.clock.now()) - began > 60_000) {
       wait = 1000
     }
