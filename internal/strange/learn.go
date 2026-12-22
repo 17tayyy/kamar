@@ -241,10 +241,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		}
 		var found defect
 		if fix != nil {
-			found = defect{Path: cmp.Or(l.Target, notePath(it)), Title: fix.Title, Body: fix.Body}
-			// One the brain has a note on is told by that note, whatever files this task saw it in.
-			if l.Action != memory.None {
-				found.Files = filesIn(l.Sources)
+			found = defect{Path: cmp.Or(l.Target, notePath(it)), Files: filesIn(l.Sources), Title: fix.Title, Body: fix.Body}
+			if l.Action == memory.None {
+				found = s.on(found, l.Target)
 			}
 		}
 		withIssue := fix != nil && team != "" && !s.decided(t.Source, found)
@@ -256,7 +255,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			if waiting = s.issueWaiting(t.Source, found); waiting != "" {
 				return false
 			}
-			issues, issueKeys = append(issues, s.issueWith(ctx, t, *fix, it)), append(issueKeys, issueKey(shelf, stem)+fix.Title)
+			issue := s.issueWith(ctx, t, *fix, it)
+			issue.Files = found.Files
+			issues, issueKeys = append(issues, issue), append(issueKeys, issueKey(shelf, stem)+fix.Title)
 			return true
 		}
 		wait := func() {
@@ -278,6 +279,8 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				l.Target = similar[0]
 			}
 			l.Action, l.Why = memory.None, v.Why
+			found = s.on(found, l.Target)
+			withIssue = !s.decided(t.Source, found)
 		}
 		switch {
 		case l.Action == memory.None:
@@ -315,7 +318,10 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				at := folder + "/" + stem + ".md"
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
 				if s.rewrite(&it, &ln, at, content); withIssue {
-					it = s.once(it, content)
+					if it, err = s.once(it, content); err != nil {
+						// It waits as the new note it is, which is not written while the one of its name cannot be read.
+						it.Path, it.Sha, ln.Path = "", "", ""
+					}
 				}
 				wait()
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
@@ -327,7 +333,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				}
 				ln.Reason, ln.Why = store.WaitsChange, "on the subject of "+similar[0]+", so it is proposed as what it adds to that note"
 				if s.rewrite(&it, &ln, similar[0], folded); withIssue {
-					it = s.once(it, content)
+					if both, err := s.once(it, content); err == nil {
+						it = both
+					}
 				}
 				change = true
 			case errors.Is(err, memory.ErrState):

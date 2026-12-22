@@ -114,8 +114,9 @@ func (s *Strange) withFix(why string, fix memory.Fix) string {
 }
 
 // reviewedDefect is the issue for a change the reviewer of the notes says works around a defect of the code: a note a
-// task learned, whose repository has a Linear team, unless the user decided on that issue before.
-func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, v verdict) *store.Item {
+// task learned, whose repository has a Linear team, unless the user decided on that issue before. was is the note as it
+// waited, which cites the files the defect was found in, before it went into one on its subject.
+func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, was store.Item, v verdict) *store.Item {
 	head := c[0]
 	if p.Task == "" || len(c) != 1 || head.Archive || head.Rename != "" || head.NoIssue || head.Issue != "" || onMe(c) || s.mine(head) {
 		return nil
@@ -126,6 +127,7 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 	}
 	_, description := NoteHead(head)
 	it := s.issueWith(ctx, t, defectOf(v.Issue, v.Why, description), head)
+	it.Files = citedBy([]byte(was.Note))
 	if s.decided(t.Source, defectIn(it)) {
 		return nil
 	}

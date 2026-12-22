@@ -936,3 +936,113 @@ func TestTwoIssuesThatAddToOneListLeaveItOnce(t *testing.T) {
 		t.Errorf("the note:\n%s", n.Body)
 	}
 }
+
+func TestADefectIsKnownByItsFilesHoweverItIsTold(t *testing.T) {
+	const near = "The log says a message is sent before it is sent"
+	lesson := func(name, description, body, action, target, title, told string, files ...string) string {
+		data, _ := json.Marshal(memory.Lesson{Name: name, Description: description, Kind: "pitfall", Body: body, Sources: files, Action: action, Target: target,
+			Defect: &memory.Fix{Title: title, Body: told}})
+		return string(data)
+	}
+	// The link of the first is to no note of the brain, so its issue goes with no note.
+	noNote := lesson("sent-is-queued", "A message marked sent was only queued", "See [[the-queue]].", "", "", sentTitle, "The line is written when it goes in the queue.", "file:api/log.go")
+	own := lesson("count-by-provider", "The provider alone has the total of the day", "Ask it for the total.", "", "", near, "Counting lines gives more than what went out.", "file:api/log.go")
+	inBrainNote := lesson("log-notes", "What the log of the messages says", "The log rotates daily.", memory.None, logPath, near, "Whoever reads it thinks it went out.", "file:api/queue.go")
+	elsewhere := lesson("count-by-provider", "The provider alone has the total of the day", "Ask it for the total.", "", "", near, "Counting lines gives more than what went out.", "file:api/other.go")
+	for _, c := range []struct {
+		name, first, second string
+		note                bool
+		again               bool
+	}{
+		{"whose issue goes with no note", noNote, own, false, false},
+		{"whose second issue goes with no note", own, noNote, false, false},
+		{"on which the brain has a note", own, inBrainNote, true, false},
+		{"on which the brain had a note", inBrainNote, own, true, false},
+		{"in another file", noNote, elsewhere, false, true},
+	} {
+		for _, decide := range []string{"waits", "approved", "turned down"} {
+			t.Run(c.name+", the first "+decide, func(t *testing.T) {
+				s, _, _ := withDefects(t, "OPS")
+				if c.note {
+					putNote(t, s.Store, logPath, logNote)
+				}
+				ends(t, s, learnedReport(c.first, ""))
+				p, it := pendingOne(t, s)
+				if it.Kind != store.ItemIssue || len(it.Files) == 0 || (it.Note == "") != (c.first == noNote) {
+					t.Fatalf("the first issue: %+v", it)
+				}
+				if decide != "waits" {
+					if _, err := s.Decide(context.Background(), p.ID, map[string][]int{"approved": {1}}[decide], false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ends(t, s, learnedReport(c.second, ""))
+				again := slices.ContainsFunc(waitingIssues(t, s), func(o store.Proposal) bool { return o.ID != p.ID })
+				if again != c.again {
+					t.Errorf("proposed again: %v, want %v", again, c.again)
+				}
+			})
+		}
+	}
+	t.Run("on which its reviewer says the brain has a note", func(t *testing.T) {
+		s, _, _ := withDefects(t, "OPS")
+		content := strings.NewReplacer("log-notes", "messages-sent", "What the log of the messages says", "A message marked sent was only queued").Replace(logNote)
+		putNote(t, s.Store, "projects/api/messages-sent.md", content)
+		ends(t, s, learnedReport(own, ""))
+		p, _ := pendingOne(t, s)
+		if _, err := s.Decide(context.Background(), p.ID, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		again := lesson("sent-is-queued", "A message marked sent was only queued", "Look at the queue.", "", "", sentTitle, "The line is written when it goes in the queue.", "file:api/queue.go")
+		ends(t, s, learnedReport(again, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"messages-sent says it."}`))
+		if ps := waitingIssues(t, s); len(ps) != 0 {
+			t.Errorf("the issue turned down was proposed again: %+v", ps)
+		}
+	})
+}
+
+func TestANoteOfTheBrainThatCannotBeReadIsNotWrittenOver(t *testing.T) {
+	const broken = "---\nname: [sent-is-queued\n---\n\nThe user's own words.\n"
+	for name, before := range map[string]bool{"broken when the task learns": true, "broken while the issue waits": false} {
+		for _, approve := range []bool{true, false} {
+			t.Run(name+map[bool]string{true: ", approved", false: ", turned down"}[approve], func(t *testing.T) {
+				s, state, created := withDefects(t, "OPS")
+				if before {
+					putNote(t, s.Store, sentPath, broken)
+				}
+				task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+				p, it := pendingOne(t, s)
+				if it.Kind != store.ItemIssue || it.Path != "" || !strings.Contains(it.Note, "Look at the provider") {
+					t.Fatalf("the issue proposed: %+v", it)
+				}
+				if !before {
+					putNote(t, s.Store, sentPath, broken)
+				}
+				var picked []int
+				if approve {
+					picked = []int{1}
+				}
+				got, err := s.Decide(context.Background(), p.ID, picked, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if approve && (len(*created) != 1 || !strings.Contains(got.Items[0].Outcome, "its note was not written: "+sentPath+" already exists")) {
+					t.Errorf("approving it: %+v, issues %v", got.Items, *created)
+				}
+				if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting {
+					t.Errorf("what came of the note = %+v", n)
+				}
+				say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "log.go does so"}}})
+				if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+					t.Fatal(err)
+				}
+				if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteDropped || n.Reason != store.FailsChecks {
+					t.Errorf("what came of the note once reviewed = %+v", n)
+				}
+				if f, err := s.Store.BrainFile(sentPath); err != nil || string(f.Content) != broken {
+					t.Errorf("the note that cannot be read is now %q, %v", f.Content, err)
+				}
+			})
+		}
+	}
+}

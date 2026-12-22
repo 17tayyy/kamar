@@ -3,6 +3,7 @@ package strange
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"regexp"
 	"slices"
@@ -16,7 +17,7 @@ import (
 )
 
 // defect is a defect of a repository's code as its issue says it, with the path of the note that works around it and the
-// files that note cites. Issue is the one the user approved, "" for one that waits or that they turned down.
+// files it was found in. Issue is the one the user approved, "" for one that waits or that they turned down.
 type defect struct {
 	Path  string   `json:"path,omitempty"`
 	Files []string `json:"files,omitempty"`
@@ -58,8 +59,8 @@ func share(a, b []string) bool {
 
 // same says whether two defects are one, which those of files apart never are. Those of one note are when their titles
 // have most in common, or most of what they say, as a note may work around several. Those of two notes need more than
-// their titles: a file in common, or bodies that say the same when the files of one are not known. In doubt they are two:
-// an issue proposed twice costs the user a no, and one taken for another is lost.
+// their titles: a file in common or, when the files of one are not known, the same title or bodies that say the same. In
+// doubt they are two: an issue proposed twice costs the user a no, and one taken for another is lost.
 func (d defect) same(o defect) bool {
 	a, b := d.files(), o.files()
 	known := len(a) > 0 && len(b) > 0
@@ -71,11 +72,16 @@ func (d defect) same(o defect) bool {
 	case !alike(d.Title, "", o.Title, "", false):
 		return false
 	}
-	return known || graph.Jaccard(graph.Words(d.Body), graph.Words(o.Body)) >= alikeTitle
+	return known || strings.EqualFold(d.Title, o.Title) || graph.Jaccard(graph.Words(d.Body), graph.Words(o.Body)) >= alikeTitle
 }
 
-// files are those a defect is in, as its note cites them and its title names them.
-func (d defect) files() []string { return slices.Concat(d.Files, fileRE.FindAllString(d.Title, -1)) }
+// files are those a defect is in: the ones it was found in and its title names or, with neither, those its body does.
+func (d defect) files() []string {
+	if in := slices.Concat(d.Files, fileRE.FindAllString(d.Title, -1)); len(in) > 0 {
+		return in
+	}
+	return fileRE.FindAllString(d.Body, -1)
+}
 
 // filesIn are the files among the sources of a note.
 func filesIn(sources []string) []string {
@@ -90,12 +96,28 @@ func filesIn(sources []string) []string {
 
 // defectIn is the defect an issue of a proposal fixes.
 func defectIn(it store.Item) defect {
-	d := defect{Title: it.Title, Body: it.Body}
+	d := defect{Title: it.Title, Body: it.Body, Files: it.Files}
 	if it.Note != "" {
-		d.Path = notePath(noteOf(it))
-		if n, err := note.Parse([]byte(it.Note)); err == nil {
-			d.Files = filesIn(n.Sources)
+		if d.Path = notePath(noteOf(it)); len(d.Files) == 0 {
+			d.Files = citedBy([]byte(it.Note))
 		}
+	}
+	return d
+}
+
+// citedBy are the files a note cites.
+func citedBy(content []byte) []string {
+	n, err := note.Parse(content)
+	if err != nil {
+		return nil
+	}
+	return filesIn(n.Sources)
+}
+
+// on is a defect the note of the brain at p works around already, whatever other files it was found in this time.
+func (s *Strange) on(d defect, p string) defect {
+	if f, err := s.Store.BrainFile(p); err == nil {
+		d.Path, d.Files = p, slices.Concat(d.Files, citedBy(f.Content))
 	}
 	return d
 }
@@ -199,7 +221,7 @@ func linearIn(n *note.Note) []string {
 // onLatest is the note of an item as it goes in the brain as it is now, which may have changed while the item waited: a
 // change to a note is done again over its current version, a new note whose name or subject the brain has by now is what
 // it adds to that one, and a change to a note that is no longer there is a new note with what it added. Its Note is
-// empty when that leaves nothing.
+// empty when that leaves nothing. A new note whose name is that of one that cannot be read stays new, which is not written.
 func (s *Strange) onLatest(it store.Item) store.Item {
 	if it.Path != "" {
 		f, err := s.Store.BrainFile(it.Path)
@@ -222,24 +244,39 @@ func (s *Strange) onLatest(it store.Item) store.Item {
 			return it
 		}
 	}
+	into := it
 	if f, err := s.Store.BrainFile(notePath(it)); err == nil {
-		content := []byte(it.Note)
-		it.Path, it.Sha = f.Path, f.Sha
-		return s.once(it, content)
+		into.Path, into.Sha = f.Path, f.Sha
+	} else {
+		c, _ := s.ontoSimilar([]store.Item{it})
+		into = c[0]
 	}
-	c, _ := s.ontoSimilar([]store.Item{it})
-	return s.once(c[0], []byte(it.Note))
+	if into.Path == "" {
+		return it
+	}
+	if both, err := s.once(into, []byte(it.Note)); err == nil {
+		return both
+	}
+	return it
 }
 
 // once is an item whose note, content, goes into the one of the brain at its path, with each paragraph and each item of a
-// list both have there once: the note of an issue is written with no reviewer to see that it says something twice.
-func (s *Strange) once(it store.Item, content []byte) store.Item {
-	if f, err := s.Store.BrainFile(it.Path); err == nil && f.Sha == it.Sha {
-		if both, err := redone(nil, f.Content, content); err == nil {
-			it.Note = string(both)
-		}
+// list both have there once: the note of an issue is written with no reviewer to see that it says something twice. It
+// fails when the two cannot be made one, such as when the one of the brain cannot be read, and must not be written over it.
+func (s *Strange) once(it store.Item, content []byte) (store.Item, error) {
+	f, err := s.Store.BrainFile(it.Path)
+	if err != nil {
+		return it, err
 	}
-	return it
+	if f.Sha != it.Sha {
+		return it, fmt.Errorf("%s changed meanwhile", it.Path)
+	}
+	both, err := redone(nil, f.Content, content)
+	if err != nil {
+		return it, fmt.Errorf("adding to %s: %w", it.Path, err)
+	}
+	it.Note = string(both)
+	return it, nil
 }
 
 // version is the content the note of the brain at p had in the version sha, or nil.

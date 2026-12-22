@@ -127,11 +127,13 @@ type Item struct {
 	// it, so that the note is judged on its own.
 	NoIssue bool `json:"no_issue,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
-	// names of its labels. URL is the issue kamar created, once approved.
+	// names of its labels. Files are those the defect it fixes was found in, with or without a note that cites them. URL is
+	// the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`
 	Body   string   `json:"body,omitempty"`
 	Team   string   `json:"team,omitempty"`
 	Labels []string `json:"labels,omitempty"`
+	Files  []string `json:"files,omitempty"`
 	URL    string   `json:"url,omitempty"`
 }
 

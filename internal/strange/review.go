@@ -296,9 +296,11 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stor
 			}
 			if v.Reason == memory.Defect {
 				if from != nil {
-					if issue := s.reviewedDefect(ctx, from[i], c, v); issue != nil {
+					if issue := s.reviewedDefect(ctx, from[i], c, changes[i][0], v); issue != nil {
 						if folded {
-							*issue = s.once(*issue, []byte(changes[i][0].Note))
+							if both, err := s.once(*issue, []byte(changes[i][0].Note)); err == nil {
+								*issue = both
+							}
 						}
 						out[i] = judged{items: slices.Clone(c), judged: true, reason: v.Reason, why: v.Why, issue: issue}
 						continue
