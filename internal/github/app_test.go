@@ -122,3 +122,38 @@ func TestAGitHubThatFailsIsNotAskedAgainAtOnce(t *testing.T) {
 		t.Errorf("once the user connected it again, GitHub was asked %d times, want 2", n)
 	}
 }
+
+// Nor is one that hangs, whether who asks runs out of time or waits for as long as it takes.
+func TestAGitHubThatHangsIsNotAskedAgainAtOnce(t *testing.T) {
+	var asked atomic.Int32
+	hung := make(chan struct{})
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		<-hung
+	}))
+	defer gh.Close()
+	defer close(hung)
+	was := Endpoints
+	Endpoints.API = gh.URL
+	defer func() { Endpoints = was }()
+	for name, tc := range map[string]struct{ asker, cache time.Duration }{
+		"who asks runs out of time":          {100 * time.Millisecond, time.Minute},
+		"who asks would wait for a long one": {15 * time.Second, 100 * time.Millisecond},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked.Store(0)
+			c := installedCache{wait: tc.cache}
+			began := time.Now()
+			for range 3 {
+				ctx, cancel := context.WithTimeout(context.Background(), tc.asker)
+				if !c.reaches(ctx, "ghu_1", "acme") {
+					t.Error("kamar takes the app for not installed when GitHub did not say")
+				}
+				cancel()
+			}
+			if n, took := asked.Load(), time.Since(began); n != 1 || took > 10*time.Second {
+				t.Errorf("GitHub was asked %d times, want once, and kamar waited %s", n, took)
+			}
+		})
+	}
+}

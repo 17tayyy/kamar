@@ -373,9 +373,11 @@ func (c Client) InstalledRepos(ctx context.Context, installation int64, limit in
 }
 
 // installed remembers, for a while, the accounts the app is installed on, to know which owners the app reaches.
-var installed installedCache
+var installed = installedCache{wait: 10 * time.Second}
 
 type installedCache struct {
+	// wait is how long it waits for GitHub to say, as all that need a token wait behind who asks.
+	wait     time.Duration
 	mu       sync.Mutex
 	accounts []string
 	at       time.Time
@@ -402,10 +404,12 @@ func (c *installedCache) list(ctx context.Context, token string) ([]string, erro
 	if c.failed != nil && time.Since(c.failedAt) < failedKept {
 		return nil, c.failed
 	}
-	list, err := Client{Token: token, API: Endpoints.API}.Installations(ctx)
+	asking, cancel := context.WithTimeout(ctx, c.wait)
+	defer cancel()
+	list, err := Client{Token: token, API: Endpoints.API}.Installations(asking)
 	if err != nil {
-		// One that stopped waiting says nothing of GitHub.
-		if ctx.Err() == nil {
+		// Who left says nothing of GitHub; who ran out of time does.
+		if !errors.Is(ctx.Err(), context.Canceled) {
 			c.failed, c.failedAt = err, time.Now()
 		}
 		return nil, err
