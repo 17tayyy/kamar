@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -1029,5 +1030,88 @@ func TestWatchWaitsForATaskThatMayGoOnByItself(t *testing.T) {
 	}
 	if l := statusLine(watched{ID: "t1", State: "needs_human", Unsettled: true}, false); !strings.Contains(l, "may go on by itself") {
 		t.Errorf("a session that starts is told %q", l)
+	}
+}
+
+// TestTheWatchOnKamarServesComputerWaitsForATaskThatMayGoOnByItself has kamar watch and kamar mcp, which read the store
+// in a process of their own, meet a task that ended as Claude Code said that nobody is signed in: they go by what kamar
+// serve keeps there, and the watch looks again though nothing else in the store changes.
+func TestTheWatchOnKamarServesComputerWaitsForATaskThatMayGoOnByItself(t *testing.T) {
+	mine := account.Known{Folder: "~/.claude", Identity: account.Identity{SignedIn: true, Email: "me@example.com", Plan: "max"}}
+	unread, out := mine, account.Known{Folder: "~/.claude"}
+	unread.Unread = true
+	for name, c := range map[string]struct {
+		read account.Known
+		says string
+	}{
+		"nobody is signed in":           {out, " needs a person (api): "},
+		"the subscription was not read": {unread, " done (api)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := watchWorld(t)
+			id := addAs(t, "a", "api", "One")
+			task, err := st.Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tells := func(k account.Known, at time.Time) {
+				t.Helper()
+				if err := st.SetMachineAccounts(task.Machine, account.Accounts{Tasks: "~/.claude", Known: []account.Known{k}}, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tells(mine, time.Now().Add(-5*time.Minute))
+			finish(t, st, id, store.NeedsHuman, factory.Report{NeedsHuman: true}, agent.ErrSignedOut.Error())
+			unsettled := func() bool { return strings.Contains(tool(t, "a", "get_task", `{"id":"`+id+`"}`), `"unsettled":true`) }
+			if !unsettled() {
+				t.Error("kamar mcp says that the task needs a person before kamar knows")
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			lines, looks := make(chan string, 8), make(chan bool, 64)
+			w := &taskWatch{session: "a", out: io.Discard, errs: io.Discard, statePath: filepath.Join(t.TempDir(), "w.json"),
+				tell: func(t watched) { lines <- newsLine(t) }, checked: func(over bool) { looks <- over }}
+			changes, closes, err := w.connect(ctx, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closes()
+			ended := make(chan error, 1)
+			go func() { ended <- w.run(ctx, changes) }()
+			if over := within(t, "the watch to look at the tasks", looks); over || len(lines) != 0 {
+				t.Errorf("before kamar knows, the watch ends = %v, and told %d changes", over, len(lines))
+			}
+
+			before, _ := st.Version()
+			tells(c.read, time.Now().Add(time.Second))
+			if after, _ := st.Version(); after != before {
+				t.Error("the store says that a task changed, which this test is not to need")
+			}
+			if c.read.Unread {
+				// Until kamar serve puts it back in the queue, which comes right after, it is no news either.
+				if !unsettled() {
+					t.Error("kamar mcp says that the task needs a person as it goes back to the queue")
+				}
+				if err := st.GoOnFrom(id, store.SubscriptionBack, nil); err != nil {
+					t.Fatal(err)
+				}
+				finish(t, st, id, store.Done, factory.Report{}, "")
+			}
+			if err := <-ended; err != nil || ctx.Err() != nil {
+				t.Fatalf("the watch ended with %v, %v", err, ctx.Err())
+			}
+			close(lines)
+			var told []string
+			for l := range lines {
+				told = append(told, l)
+			}
+			if len(told) != 1 || !strings.Contains(told[0], c.says) {
+				t.Errorf("the watch told %q", told)
+			}
+			if unsettled() {
+				t.Error("kamar mcp says that the task may still go on by itself")
+			}
+		})
 	}
 }

@@ -152,7 +152,7 @@ type Server struct {
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
 	logins map[string]account.Login
-	// doubts is when each computer last said Claude Code is not signed in there, until it says of its accounts again.
+	// doubts is when each computer last said Claude Code is not signed in there, zero once it says of its accounts again.
 	doubts map[string]time.Time
 	// requeuing has one RequeueUnread go at a time.
 	requeuing sync.Mutex

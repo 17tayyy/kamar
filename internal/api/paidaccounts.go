@@ -196,17 +196,21 @@ func (s *Server) doubt(machine string) {
 	s.doubts[machine] = s.now()
 }
 
-func (s *Server) doubted(machine string) bool {
+// doubted says whether machine is in doubt, and whether this process heard of it at all.
+func (s *Server) doubted(machine string) (doubted, knows bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at, ok := s.doubts[machine]
-	return ok && s.now().Sub(at) < doubtFor
+	return ok && s.now().Sub(at) < doubtFor, ok
 }
 
 func (s *Server) undoubt(machine string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.doubts, machine)
+	if s.doubts == nil {
+		s.doubts = map[string]time.Time{}
+	}
+	s.doubts[machine] = time.Time{}
 }
 
 // RequeueUnread has the tasks of machine, kamar's server when empty, that just ended as Claude Code said that nobody is
@@ -272,15 +276,24 @@ func signedOut(t store.Task) bool {
 }
 
 // Unsettled says a task just ended as Claude Code said that nobody is signed in, and the computer that ran it has not
-// said of its accounts since: it may go on by itself, as RequeueUnread has it.
+// said of its accounts since: it may go on by itself, as RequeueUnread has it. kamar serve knows it from the computers,
+// and any other process, as kamar watch and kamar mcp, from what kamar serve keeps in the store.
 func (s *Server) Unsettled(t store.Task) bool {
-	if !signedOut(t) || time.Since(t.Finished) >= doubtFor {
+	if !signedOut(t) || s.now().Sub(t.Finished) >= doubtFor {
 		return false
 	}
-	if t.Machine == "" {
-		return s.Accounts != nil && s.Accounts.Unsure()
+	if t.Machine == "" && s.Accounts != nil {
+		return s.Accounts.Unsure()
 	}
-	return s.doubted(t.Machine)
+	if doubted, knows := s.doubted(t.Machine); knows {
+		return doubted
+	}
+	a, err := s.Store.MachineAccountsOf(t.Machine)
+	if err != nil || a.Told.IsZero() {
+		return false
+	}
+	// The store keeps whole seconds, and what the computer said in the one the task ended in may be from before.
+	return !a.Told.After(t.Finished) || s.PlanUnread(t.Machine) != "" || s.leftUnread(t.Machine)
 }
 
 // OnceEnded is hears for OnFinish: it hears of a task that ended, but not of one that waits in the queue for claude -p to

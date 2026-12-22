@@ -466,8 +466,12 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 		}
 		ids[t.ID] = true
 		if t.Unsettled {
-			// It may go back to the queue by itself: it is told, if it stays, once kamar knows.
+			// It may go back to the queue by itself: it is told, if it stays, once kamar knows, which may change nothing in
+			// the store.
 			pending = true
+			if soon := now.Add(settleEvery); wake.IsZero() || soon.Before(wake) {
+				wake = soon
+			}
 			continue
 		}
 		key := t.State + "@" + t.Ended
@@ -520,6 +524,9 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 	}
 	return news, tasks, !endless && !pending && len(w.held) == 0, wake, nil
 }
+
+// settleEvery is how often a watch looks again at a task that may go on by itself.
+const settleEvery = 2 * time.Second
 
 // watchLockHeld is the longest a look holds the lock of a session's file; one held longer was left by a look that
 // died, and is taken.
