@@ -69,9 +69,15 @@ func inInterface(name string, src []byte) []string {
 	return found
 }
 
+// isInterface says whether a file is code of what the user sees: kamar's interface, or the plugin's hooks.
+func isInterface(rel string) bool {
+	return (strings.HasPrefix(rel, "ui/src/") || strings.HasPrefix(rel, "plugin/hooks/")) &&
+		(strings.HasSuffix(rel, ".ts") || strings.HasSuffix(rel, ".tsx")) && !strings.Contains(rel, ".test.")
+}
+
 func TestNoAddressOfGitHubIsWrittenByHand(t *testing.T) {
 	root := filepath.Join("..", "..")
-	read := 0
+	read, hooks := 0, 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -85,7 +91,7 @@ func TestNoAddressOfGitHubIsWrittenByHand(t *testing.T) {
 			return nil
 		}
 		isGo := strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") && rel != "internal/config/github.go"
-		isUI := strings.HasPrefix(rel, "ui/src/") && (strings.HasSuffix(rel, ".ts") || strings.HasSuffix(rel, ".tsx")) && !strings.Contains(rel, ".test.")
+		isUI := isInterface(rel)
 		if !isGo && !isUI {
 			return nil
 		}
@@ -94,6 +100,9 @@ func TestNoAddressOfGitHubIsWrittenByHand(t *testing.T) {
 			return err
 		}
 		read++
+		if strings.HasPrefix(rel, "plugin/hooks/") {
+			hooks++
+		}
 		found := inInterface(rel, src)
 		if isGo {
 			found = inGo(t, rel, src)
@@ -106,8 +115,8 @@ func TestNoAddressOfGitHubIsWrittenByHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read < 300 {
-		t.Errorf("read %d files only: is %s the repository?", read, root)
+	if read < 300 || hooks == 0 {
+		t.Errorf("read %d files only, %d of them the plugin's: is %s the repository?", read, hooks, root)
 	}
 }
 

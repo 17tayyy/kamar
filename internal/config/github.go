@@ -21,7 +21,7 @@ type GitHub struct {
 	API string `yaml:"api,omitempty" json:"api"`
 }
 
-// Filled is g with both addresses, without a slash at the end: github.com when it says nothing, and the API where each
+// Filled is g with both addresses, without a slash at the end and with the host in lower case: github.com when it says nothing, and the API where each
 // kind of GitHub has it, at api. of github.com and of the ghe.com ones and under /api/v3 of a GitHub Enterprise Server.
 func (g GitHub) Filled() GitHub {
 	web, api := trimAddress(g.Web), trimAddress(g.API)
@@ -63,7 +63,17 @@ func (g GitHub) Remotes() []string {
 	return []string{g.Filled().Web + "/", "git@" + host + ":", "ssh://git@" + host + "/"}
 }
 
-func trimAddress(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
+// trimAddress is an address as GitHub writes its own: with no slash at the end, and its scheme and host in lower case.
+func trimAddress(s string) string {
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
+	_, rest, ok := strings.Cut(s, "://")
+	if !ok {
+		return s
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	end := len(s) - len(rest) + len(host)
+	return strings.ToLower(s[:end]) + s[end:]
+}
 
 // Check says what makes an address one kamar cannot send its token to.
 func (g GitHub) Check() error {

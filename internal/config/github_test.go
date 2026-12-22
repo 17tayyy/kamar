@@ -11,6 +11,10 @@ func TestTheAPIOfGitHubFollowsFromItsAddress(t *testing.T) {
 		{GitHub{Web: "https://github.com/"}, GitHub{Web: "https://github.com", API: "https://api.github.com"}},
 		{GitHub{Web: "https://github.example.com/"}, GitHub{Web: "https://github.example.com", API: "https://github.example.com/api/v3"}},
 		{GitHub{Web: "https://acme.ghe.com"}, GitHub{Web: "https://acme.ghe.com", API: "https://api.acme.ghe.com"}},
+		{GitHub{Web: "HTTPS://GitHub.Example.com/"}, GitHub{Web: "https://github.example.com", API: "https://github.example.com/api/v3"}},
+		{GitHub{Web: "https://GitHub.com"}, GitHub{Web: "https://github.com", API: "https://api.github.com"}},
+		{GitHub{Web: "https://Acme.GHE.com"}, GitHub{Web: "https://acme.ghe.com", API: "https://api.acme.ghe.com"}},
+		{GitHub{Web: "https://github.example.com", API: "https://API.Example.com/GitHub/v3"}, GitHub{Web: "https://github.example.com", API: "https://api.example.com/GitHub/v3"}},
 		{GitHub{Web: "https://github.example.com", API: "https://api.example.com/"}, GitHub{Web: "https://github.example.com", API: "https://api.example.com"}},
 	} {
 		if got := c.in.Filled(); got != c.want {
