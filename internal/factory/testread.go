@@ -18,8 +18,8 @@ type testFunc struct {
 	says       *testText
 }
 
-// testText is what the body of a test says, but for what any test does and for its skips: its lines, the words of them and, of these, the
-// names, which are no text nor number. Those of a table have the words of its cases too.
+// testText is what the body of a test says, but for what any test does and for its skips: its lines, the words of them
+// and, of these, the names, which are no text nor number. Those of a table have the words of its cases too.
 type testText struct{ lines, words, names map[string]bool }
 
 // uncounted is how many cases a table has when its file does not say it.
@@ -184,7 +184,7 @@ func textOf(text, code string, s testSpan, values []testSpan) *testText {
 			if i < to && !strings.ContainsRune("\n;{}", rune(code[i])) {
 				continue
 			}
-			// The strings are only in text, and the comments too.
+			// The strings are only in text, but so are the comments, which are left out.
 			line := []byte(text[start:i])
 			for j := range line {
 				if code[start+j] == ' ' {
