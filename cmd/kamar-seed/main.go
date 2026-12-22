@@ -585,7 +585,7 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	}
 	cut := factory.Round{Number: 1, Cut: true, Agent: agent.Result{SessionID: "seed-trust"}}
 	resumed, err := run("resumed", "Greet in German", 10*time.Hour, 40*time.Minute,
-		step{state: store.Failed, rounds: []factory.Round{cut}, failure: reason.Stopped.Text()},
+		step{state: store.Failed, rounds: []factory.Round{cut}, failure: reason.Restarted.Text()},
 		step{state: store.Done, reply: "Go on", rounds: []factory.Round{cut,
 			{Number: 2, Told: "Go on", Agent: said("Said hallo.", 0.66), Gates: passed, Review: approved}}})
 	if err != nil {
