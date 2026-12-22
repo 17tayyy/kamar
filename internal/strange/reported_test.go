@@ -3,6 +3,7 @@ package strange
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,8 +30,9 @@ func fakeLinear(t *testing.T) *[]map[string]any {
 		case strings.Contains(c.Query, "issueCreate"):
 			mu.Lock()
 			created = append(created, c.Variables["input"].(map[string]any))
+			id := fmt.Sprintf("OPS-%d", len(created))
 			mu.Unlock()
-			w.Write([]byte(`{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`))
+			w.Write([]byte(strings.ReplaceAll(`{"data":{"issueCreate":{"success":true,"issue":{"id":"u1","identifier":"OPS-1","title":"t","url":"https://linear.example/OPS-1","team":{"key":"OPS"},"state":{"name":"Backlog"}}}}}`, "OPS-1", id)))
 		case strings.Contains(c.Query, "teams("):
 			w.Write([]byte(`{"data":{"teams":{"nodes":[{"id":"team-ops","labels":{"nodes":[{"id":"l-bug","name":"bug"}]}}]},"issueLabels":{"nodes":[]}}}`))
 		default:

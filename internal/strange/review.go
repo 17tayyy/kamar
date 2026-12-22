@@ -700,6 +700,9 @@ func (s *Strange) changeText(n int, c []store.Item) string {
 	if slices.ContainsFunc(c, s.mine) {
 		b.WriteString("It keeps the user's own words.\n")
 	}
+	if head.Issue != "" {
+		fmt.Fprintf(&b, "The user approved the issue that fixes what it works around, %s, and the note stays until that closes, as it says: approve it or drop it for another reason, not as defecto.\n", head.Issue)
+	}
 	if head.NoIssue {
 		b.WriteString("The issue that would fix what it works around was turned down or could not be created: approve the note or drop it for another reason, not as defecto.\n")
 	}
@@ -837,7 +840,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 // withIssue proposes to the user the issue of a change the reviewer of the notes says works around a defect, with the
 // note, which waits no more on its own, and says whether it could. A note that waits already with an issue is dropped.
 func (s *Strange) withIssue(j *judged, task string) bool {
-	if on := s.issueWaiting(noteOf(*j.issue)); on != "" {
+	if on := s.issueWaiting(j.issue.Source, defectIn(*j.issue)); on != "" {
 		j.reason, j.why = "repetida", "it waits already with the issue of proposal "+on
 		j.drop()
 		return true

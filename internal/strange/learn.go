@@ -165,7 +165,9 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // takes the name of one the brain has, and what nobody reviewed.
 // A note that works around a defect of the repository's code, as its agent or the reviewer says, is never kept on its
 // own when the repository has a Linear team: it goes with the issue that fixes the defect, which waits for the user,
-// unless the reviewer found the note not worth keeping. With no team it is judged as the rest, with the fix in its why.
+// unless the reviewer found the note not worth keeping, or no defect in it. With no team, or when the user decided on
+// that issue before, it is judged as the rest, with the fix in its why. The issue of a defect the brain has a note on
+// already goes with that note, unless it has an issue, and that of one whose note does not pass the checks, alone.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
 // newer text of those named the same. What came of each note is kept, for the task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
@@ -216,46 +218,70 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			continue
 		}
 		stem, _ := memory.Stem(strings.TrimSpace(l.Name))
-		if settled[shelf+"/"+stem] || slices.Contains(fixes, issueKey(shelf, stem)) {
+		if settled[shelf+"/"+stem] {
 			continue
 		}
 		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description)}
 		ln := store.LearnedNote{Name: stem, Description: strings.TrimSpace(l.Description), Shelf: shelf, Outcome: store.NoteWaiting, At: now}
 		v, judged := verdicts[stem]
 		judged = judged && review && !l.Everywhere
-		defect := l.Defect.Clean()
-		if judged && v.Reason == memory.Defect {
-			if defect == nil || v.Issue.Clean() != nil {
-				fix := defectOf(v.Issue, v.Why, ln.Description)
-				defect = &fix
+		fix := l.Defect.Clean()
+		switch {
+		case l.Everywhere, judged && v.Keep:
+			fix = nil
+		case judged && v.Reason == memory.Defect:
+			if fix == nil || v.Issue.Clean() != nil {
+				said := defectOf(v.Issue, v.Why, ln.Description)
+				fix = &said
 			}
 			v.Keep, v.Reason = true, ""
 		}
-		if l.Everywhere {
-			defect = nil
+		if proposedBefore(fixes, issueKey(shelf, stem), fix) {
+			continue
 		}
-		withIssue := defect != nil && team != ""
-		if defect != nil && !withIssue {
-			it.Task = s.withFix(it.Task, *defect)
+		var found defect
+		if fix != nil {
+			found = defect{Path: cmp.Or(l.Target, notePath(it)), Title: fix.Title, Body: fix.Body}
+		}
+		withIssue := fix != nil && team != "" && !s.decided(t.Source, found)
+		if fix != nil && !withIssue {
+			it.Task = s.withFix(it.Task, *fix)
+		}
+		waiting := ""
+		propose := func() bool {
+			if waiting = s.issueWaiting(t.Source, found); waiting != "" {
+				return false
+			}
+			issues, issueKeys = append(issues, s.issueWith(ctx, t, *fix, it)), append(issueKeys, issueKey(shelf, stem)+fix.Title)
+			return true
 		}
 		wait := func() {
-			if !withIssue {
+			switch {
+			case !withIssue:
 				items = append(items, it)
-				return
+			case propose():
+				ln.Reason = memory.Defect
+			default:
+				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, "repetida", "it waits already with the issue of proposal "+waiting
 			}
-			if p := s.issueWaiting(it); p != "" {
-				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, "repetida", "it waits already with the issue of proposal "+p
-				return
-			}
-			ln.Reason = memory.Defect
-			issues, issueKeys = append(issues, s.issueWith(ctx, t, *defect, it)), append(issueKeys, issueKey(shelf, stem))
 		}
 		n, _ := note.Parse(content)
 		says := note.State(n)
 		change := false
 		switch {
 		case l.Action == memory.None:
-			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, "ya-en-cerebro", l.Why, l.Target
+			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, inBrainAlready, l.Why, l.Target
+			f, err := s.Store.BrainFile(l.Target)
+			if !withIssue || err == nil && len(s.issuesIn(l.Target)) > 0 {
+				break
+			}
+			it.Note = ""
+			if err == nil {
+				s.rewrite(&it, &ln, l.Target, f.Content)
+			}
+			if propose() && it.Note != "" {
+				ln.Outcome, ln.Reason = store.NoteWaiting, memory.Defect
+			}
 		case says != "":
 			ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, "it reads as how work stands: "+says
 		case judged && !v.Keep:
@@ -271,12 +297,18 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			_, similar, err := b.Vet(shelf, content)
 			switch {
 			case errors.Is(err, memory.ErrTaken):
-				if !judged {
+				if !judged && !withIssue {
 					continue
 				}
 				folder, _ := wongmemory.Folder(shelf)
+				at := folder + "/" + stem + ".md"
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
-				s.rewrite(&it, &ln, folder+"/"+stem+".md", content)
+				if f, err := s.Store.BrainFile(at); withIssue && err == nil {
+					if folded, err := memory.Fold(f.Content, content); err == nil {
+						content = folded
+					}
+				}
+				s.rewrite(&it, &ln, at, content)
 				wait()
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
 				f, ferr := s.Store.BrainFile(similar[0])
@@ -317,8 +349,12 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				wait()
 			}
 		}
-		if defect != nil && !withIssue && ln.Outcome != store.NoteDropped {
-			ln.Why = s.withFix(ln.Why, *defect)
+		if withIssue && ln.Outcome == store.NoteDropped && (ln.Reason == store.FailsChecks || ln.Reason == memory.Stated) && (!judged || v.Keep) {
+			it.Note, it.Path, it.Sha = "", "", ""
+			propose()
+		}
+		if fix != nil && !withIssue && ln.Outcome != store.NoteDropped {
+			ln.Why = s.withFix(ln.Why, *fix)
 		}
 		outcomes = append(outcomes, ln)
 	}

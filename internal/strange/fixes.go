@@ -50,25 +50,17 @@ func noteOf(it store.Item) store.Item {
 	return store.Item{Kind: store.ItemNote, Shelf: it.Shelf, Path: it.Path, Sha: it.Sha, Note: it.Note, Task: name + ": " + description}
 }
 
-// issueWaiting is the proposal that waits for the user with an issue whose note is the one n is about, or "".
-func (s *Strange) issueWaiting(n store.Item) string {
-	at := notePath(n)
-	ps, err := s.Store.Proposals("", true, 1000)
-	if err != nil || at == "" {
-		return ""
-	}
-	for _, p := range ps {
-		if slices.ContainsFunc(p.Items, func(it store.Item) bool {
-			return it.Kind == store.ItemIssue && it.Note != "" && notePath(noteOf(it)) == at
-		}) {
-			return p.ID
-		}
-	}
-	return ""
-}
+// issueKey names, among the fixes of a task, the issues that carry a note it learned; the title of each comes after.
+func issueKey(shelf, stem string) string { return "issue:" + shelf + "/" + stem + "\n" }
 
-// issueKey names, among the fixes of a task, the issue that carries a note it learned.
-func issueKey(shelf, stem string) string { return "issue:" + shelf + "/" + stem }
+// proposedBefore says whether a task proposed already, as its fixes have it, the issue a note it learned goes with: that
+// of the same defect, or any when the note says none now.
+func proposedBefore(fixes []string, key string, fix *memory.Fix) bool {
+	return slices.ContainsFunc(fixes, func(f string) bool {
+		title, ok := strings.CutPrefix(f, key)
+		return ok && (fix == nil || alike(title, "", fix.Title, "", false))
+	})
+}
 
 // proposeIssues proposes the issues that fix what a task's notes work around, and returns the proposal's id, or "" when
 // it could not. It keeps their keys, for the task to propose each once, however often it ends.
@@ -76,10 +68,15 @@ func (s *Strange) proposeIssues(t store.Task, items []store.Item, keys []string)
 	if len(items) == 0 {
 		return ""
 	}
-	why := fmt.Sprintf("Defects of the code task %s (%s) ran into: an issue for each, with the note that works around it until it is closed.", t.ID, clip(firstLine(t.Text), 80))
+	why, with := "Defects of the code task %s (%s) ran into: an issue for each", ", with the note that works around it until it is closed"
 	if s.speaksSpanish() {
-		why = fmt.Sprintf("Defectos del código con los que se topó el trabajo %s (%s): una issue para cada uno, con la nota que lo esquiva hasta que se cierre.", t.ID, clip(firstLine(t.Text), 80))
+		why, with = "Defectos del código con los que se topó el trabajo %s (%s): una issue para cada uno", ", con la nota que lo esquiva hasta que se cierre"
 	}
+	why = fmt.Sprintf(why, t.ID, clip(firstLine(t.Text), 80))
+	if slices.ContainsFunc(items, func(it store.Item) bool { return it.Note != "" }) {
+		why += with
+	}
+	why += "."
 	p, err := s.Store.Propose(store.Proposal{Why: why, Items: items})
 	if err != nil {
 		log.Printf("proposing the issues of task %s: %v", t.ID, err)
@@ -116,10 +113,10 @@ func (s *Strange) withFix(why string, fix memory.Fix) string {
 }
 
 // reviewedDefect is the issue for a change the reviewer of the notes says works around a defect of the code: a note a
-// task learned, whose repository has a Linear team, unless the user turned that issue down before.
+// task learned, whose repository has a Linear team, unless the user decided on that issue before.
 func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, v verdict) *store.Item {
 	head := c[0]
-	if p.Task == "" || len(c) != 1 || head.Archive || head.Rename != "" || head.NoIssue || onMe(c) || s.mine(head) {
+	if p.Task == "" || len(c) != 1 || head.Archive || head.Rename != "" || head.NoIssue || head.Issue != "" || onMe(c) || s.mine(head) {
 		return nil
 	}
 	t, err := s.Store.Get(p.Task)
@@ -128,71 +125,105 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 	}
 	_, description := NoteHead(head)
 	it := s.issueWith(ctx, t, defectOf(v.Issue, v.Why, description), head)
+	if s.decided(t.Source, defectIn(it)) {
+		return nil
+	}
 	return &it
 }
 
+// issueLine is the line that ends a note kept until an issue closes: the note goes then, whole when all of it works around
+// the defect that issue fixes, or only what it says of that. Package memory leaves it out when it looks for notes on the
+// same subject.
+func issueLine(issue string, whole, spanish bool) string {
+	switch {
+	case whole && spanish:
+		return "Esta nota se borra al cerrarse " + issue + ": solo esquiva el defecto que arregla esa issue."
+	case spanish:
+		return "Al cerrarse " + issue + " se borra lo que esta nota dice del defecto que arregla esa issue."
+	case whole:
+		return "Delete this note once " + issue + " is closed: it only works around the defect that issue fixes."
+	}
+	return "Once " + issue + " is closed, delete what this note says of the defect that issue fixes."
+}
+
 // linked is a note as it stays once the user approved the issue that fixes what it works around: the issue is among its
-// sources, and a line says that it goes when the issue closes, which package memory leaves out when it looks for notes on
-// the same subject.
+// sources, and a line says what goes when the issue closes. A note that was to go whole with another issue, and now says
+// more than that one's defect, goes with it no longer.
 func (s *Strange) linked(it store.Item, issue string) (string, error) {
 	n, err := note.Parse([]byte(it.Note))
 	if err != nil {
 		return "", err
 	}
+	if it.Path != "" {
+		for _, other := range linearIn(n) {
+			for _, spanish := range []bool{false, true} {
+				n.Body = strings.ReplaceAll(n.Body, issueLine(other, true, spanish), issueLine(other, false, spanish))
+			}
+		}
+	}
 	if src := "linear:" + issue; !slices.Contains(n.Sources, src) {
 		n.Sources = append(slices.Clone(n.Sources), src)
 	}
-	line := "Delete this note once " + issue + " is closed: it only works around the defect that issue fixes."
-	if it.Path != "" {
-		line = "Once " + issue + " is closed, delete what this note says of the defect that issue fixes."
-	}
-	if s.speaksSpanish() {
-		line = "Esta nota se borra al cerrarse " + issue + ": solo esquiva el defecto que arregla esa issue."
-		if it.Path != "" {
-			line = "Al cerrarse " + issue + " se borra lo que esta nota dice del defecto que arregla esa issue."
-		}
-	}
-	n.Body = strings.TrimRight(n.Body, "\n") + "\n\n" + line + "\n"
+	n.Body = strings.TrimRight(n.Body, "\n") + "\n\n" + issueLine(issue, it.Path == "", s.speaksSpanish()) + "\n"
 	content, err := n.Marshal()
 	return string(content), err
 }
 
-// keepWithIssue writes the note that goes with an issue the user approved, created as issue, and says what came of it.
+// keepWithIssue writes the note that goes with an issue the user approved, created as issue, over the brain as it is now,
+// and says what came of it.
 func (s *Strange) keepWithIssue(ctx context.Context, it store.Item, issue string) (withNote, string) {
-	c, _ := s.ontoSimilar([]store.Item{noteOf(it)})
-	n := c[0]
-	content, err := s.linked(n, issue)
-	if err != nil {
-		return withNote{note: n}, "its note was not written: " + err.Error()
-	}
-	n.Note = content
-	said, _ := s.do(ctx, "", n, false)
-	p, wrote := strings.CutPrefix(said, "wrote the note ")
-	if !wrote {
-		if p, wrote = strings.CutPrefix(said, "rewrote the note "); !wrote {
-			return withNote{note: n}, "its note was " + said
+	out := withNote{issue: issue}
+	said := ""
+	// A note written meanwhile has the change done again.
+	for range 3 {
+		out.note = s.onLatest(noteOf(it))
+		if out.note.Issue = issue; out.note.Note == "" {
+			return out, "its note is no longer in the brain"
 		}
+		content, err := s.linked(out.note, issue)
+		if err != nil {
+			return out, "its note was not written: " + err.Error()
+		}
+		out.note.Note = content
+		said, _ = s.do(ctx, "", out.note, false)
+		p, wrote := strings.CutPrefix(said, "wrote the note ")
+		if !wrote {
+			p, wrote = strings.CutPrefix(said, "rewrote the note ")
+		}
+		if !wrote {
+			continue
+		}
+		out.path = p
+		// The issue is the note's fix: a finding that repeats the note asks for no other.
+		if err := s.Store.AddFixes(p, issue); err != nil {
+			log.Printf("keeping that %s fixes what %s works around: %v", issue, p, err)
+		}
+		return out, said
 	}
-	// The issue is the note's fix: a finding that repeats the note asks for no other.
-	if err := s.Store.AddFixes(p, issue); err != nil {
-		log.Printf("keeping that %s fixes what %s works around: %v", issue, p, err)
-	}
-	return withNote{n, p}, said
+	return out, "its note was " + said
 }
 
-// withNote is the note of an issue the user decided on: as an item, and the path it was written at, "" when it was not.
+// withNote is the note of an issue the user approved: the issue Linear made, the note as an item, and the path it was
+// written at, "" when it was not.
 type withNote struct {
-	note store.Item
-	path string
+	issue string
+	note  store.Item
+	path  string
 }
 
-// notesOfIssues settles the notes that went with the issues of a proposal the user decided, those kept with their issue
-// by its index. The rest, whose issue the user turned down or Linear did not take, go to the reviewer of the notes, as
-// any other a task learned.
-func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, kept map[int]withNote) {
+// notesOfIssues settles the notes that went with the issues of a proposal the user decided, those whose issue was made
+// by its index. The notes of the rest, whose issue the user turned down or Linear did not take, go to the reviewer of the
+// notes, as any other a task learned, one for each note of the brain with what all of them change in it. One that changes
+// nothing in the brain, as when the brain had the note, is left as it is.
+func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[int]withNote) {
 	var t store.Task
 	var left []store.Item
-	var all []withNote
+	type settled struct {
+		was   store.Item
+		path  string
+		waits bool
+	}
+	var all []settled
 	for i, it := range p.Items {
 		if it.Kind != store.ItemIssue || it.Note == "" {
 			continue
@@ -205,21 +236,22 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, kept map[
 				return
 			}
 		}
-		n, ok := kept[i]
+		n, ok := made[i]
 		if !ok {
-			n.note = noteOf(it)
-		}
-		if n.path == "" {
+			n.note = s.onLatest(noteOf(it))
 			n.note.NoIssue = true
-			left = append(left, n.note)
 		}
-		all = append(all, n)
+		waits := n.path == "" && n.note.Note != "" && s.changes(n.note)
+		if waits {
+			left = s.together(left, n.note)
+		}
+		all = append(all, settled{noteOf(it), n.path, waits})
 	}
 	if len(all) == 0 {
 		return
 	}
 	project, known := s.shelfFor(ctx, t.Source)
-	if !known && len(left) < len(all) {
+	if !known && slices.ContainsFunc(all, func(n settled) bool { return n.path != "" }) {
 		s.linkShelf(ctx, t.Source, project)
 	}
 	waits := ""
@@ -227,30 +259,68 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, kept map[
 		waits = s.proposeLearned(ctx, t, left, project, known)
 	}
 	for _, n := range all {
-		s.settledWithIssue(t.ID, p.ID, n.note, n.path, waits)
+		on := ""
+		if n.waits {
+			on = waits
+		}
+		s.settledWithIssue(t.ID, p.ID, n.was, n.path, on)
 	}
 }
 
+// changes says whether a note's item leaves the brain otherwise than it is.
+func (s *Strange) changes(it store.Item) bool {
+	if it.Path == "" {
+		return true
+	}
+	f, err := s.Store.BrainFile(it.Path)
+	return err != nil || string(f.Content) != it.Note
+}
+
+// together is items with one more, which goes into the one about the same note when there is one.
+func (s *Strange) together(items []store.Item, it store.Item) []store.Item {
+	i := slices.IndexFunc(items, func(o store.Item) bool { return notePath(o) == notePath(it) })
+	if i < 0 {
+		return append(items, it)
+	}
+	var both []byte
+	var err error
+	if it.Path == "" {
+		both, err = memory.Fold([]byte(items[i].Note), []byte(it.Note))
+	} else {
+		both, err = redone(s.version(it.Path, it.Sha), []byte(items[i].Note), []byte(it.Note))
+	}
+	if err == nil {
+		items[i].Note = string(both)
+	}
+	return items
+}
+
 // settledWithIssue keeps what came of a note a task learned once the user decided on its issue, on proposal: written at
-// path, or waiting for the reviewer of the notes on waits.
-func (s *Strange) settledWithIssue(task, proposal string, it store.Item, path, waits string) {
+// path, waiting for the reviewer of the notes on waits, or, with neither, left as the brain has it. When the task learned
+// several for one note, each call settles the next, in the order of their issues.
+func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, waits string) {
 	notes, err := s.Store.LearnedOf(task)
 	if err != nil {
 		return
 	}
-	name, _ := NoteHead(it)
+	name, _ := NoteHead(was)
 	stem, _ := memory.Stem(name)
-	for i, n := range notes {
-		if n.Outcome != store.NoteWaiting || n.Proposal != proposal || !(n.Path != "" && n.Path == it.Path || n.Name == stem) {
-			continue
-		}
-		if path != "" {
-			notes[i].Outcome, notes[i].Reason, notes[i].Path = store.NoteAccepted, "", path
-			continue
-		}
-		notes[i].Reason, notes[i].Proposal = store.WaitsUnreviewed, waits
-		if it.Path != "" {
-			notes[i].Reason = store.WaitsChange
+	i := slices.IndexFunc(notes, func(n store.LearnedNote) bool {
+		return n.Outcome == store.NoteWaiting && n.Proposal == proposal && (n.Path != "" && n.Path == was.Path || n.Name == stem)
+	})
+	if i < 0 {
+		return
+	}
+	n := &notes[i]
+	switch {
+	case path != "":
+		n.Outcome, n.Reason, n.Path = store.NoteAccepted, "", path
+	case waits == "":
+		n.Outcome, n.Reason, n.Proposal = store.NoteDropped, inBrainAlready, ""
+	default:
+		n.Reason, n.Proposal = store.WaitsUnreviewed, waits
+		if was.Path != "" {
+			n.Reason = store.WaitsChange
 		}
 	}
 	if err := s.Store.SetLearned(task, notes); err != nil {
@@ -258,9 +328,13 @@ func (s *Strange) settledWithIssue(task, proposal string, it store.Item, path, w
 	}
 }
 
+// inBrainAlready is why a note is not written: the brain has it.
+const inBrainAlready = "ya-en-cerebro"
+
 // Checks proposes, once a task ended, the tasks that turn into a check the mistakes its agent says agents repeat and the
 // notes its reviewer's findings repeated: a note that did not keep the mistake from happening again needs more than a
-// note. Each is proposed once, a note's for all the tasks that repeat it; none is made before the user approves it.
+// note. Each is proposed once, a note's for all the tasks that repeat it, and one its agent says unless another like it
+// waits, is under way or was turned down; none is made before the user approves it.
 func (s *Strange) Checks(ctx context.Context, id string) {
 	cfg := s.Config.Get()
 	t, err := s.Store.Get(id)
@@ -297,6 +371,8 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 			if fixes, err := s.Store.FixesOf(checkKey(path, name)); err != nil || len(fixes) > 0 || slices.ContainsFunc(items, func(it store.Item) bool { return it.Path == path }) {
 				return
 			}
+		} else if s.checkProposed(t.Source, text) {
+			return
 		}
 		shelf, _ := memory.ShelfOf(path)
 		items = append(items, store.Item{Kind: store.ItemTask, Target: t.ID, Repo: name, Source: t.Source, Task: text, PR: true, Path: path, Shelf: shelf})
@@ -343,6 +419,33 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	if err != nil {
 		log.Printf("keeping what task %s proposed: %v", t.ID, err)
 	}
+}
+
+// checkProposed says whether a task like the one of a check was proposed for the repository at source, by any task, and
+// it waits for the user, they turned it down, or it is not over yet. Those made from a note are told apart by it.
+func (s *Strange) checkProposed(source, text string) bool {
+	ps, err := s.Store.Proposals("", false, 1000)
+	if err != nil {
+		return false
+	}
+	title, body, _ := strings.Cut(text, "\n")
+	for _, p := range ps {
+		for _, it := range p.Items {
+			if it.Kind != store.ItemTask || it.Source != source || it.Path != "" || p.State == store.Superseded {
+				continue
+			}
+			if other, rest, _ := strings.Cut(it.Task, "\n"); !alike(title, body, other, rest, true) {
+				continue
+			}
+			if p.State != store.Approved || !it.Kept {
+				return true
+			}
+			if t, err := s.Store.Get(it.TaskID); err == nil && !slices.Contains([]store.State{store.Done, store.NotDone, store.Failed, store.Cancelled}, t.State) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkKey names a note among those whose check was proposed: a project's once, and one of the user's, which holds in all

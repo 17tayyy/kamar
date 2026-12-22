@@ -115,7 +115,11 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		}
 		if it.Kind == store.ItemIssue {
 			var issue string
-			if it.Outcome, it.URL, issue = s.createIssue(ctx, *it); issue != "" && it.Note != "" {
+			if it.Outcome, it.URL, issue = s.createIssue(ctx, *it); issue == "" {
+				continue
+			}
+			withIssue[i] = withNote{issue: issue}
+			if it.Note != "" {
 				var said string
 				withIssue[i], said = s.keepWithIssue(ctx, *it, issue)
 				it.Outcome += "; " + said
@@ -131,6 +135,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		return p, err
 	}
 	s.decidedLearned(p)
+	s.decidedIssues(p.Items, withIssue)
 	s.notesOfIssues(ctx, p, withIssue)
 	return p, nil
 }
