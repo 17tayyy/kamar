@@ -2,6 +2,7 @@ package strange
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
 
+	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -209,22 +211,43 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 }
 
 // decided says whether the user decided already on the issue of a defect of the repository at source: they turned it
-// down, or approved it and a note of the brain is still kept until it closes. One approved with no note to say so counts.
+// down, or approved it and a note of the brain is still kept until it closes. One approved with no note to say so is told
+// by openWithoutNote.
 func (s *Strange) decided(source string, d defect) bool {
-	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) || s.withoutNote(o) })
+	return s.decidedOn(source, d, func(o defect) bool { return o.Issue == "" || s.keptUntil(o.Issue) })
 }
 
 // openWithoutNote is the issue the user approved for a defect of the repository at source when no note was ever kept until
-// it closes, as when a report proposed it, or "": the note a task learns of that defect is to be.
-func (s *Strange) openWithoutNote(source string, d defect) string {
+// it closes, as when a report proposed it, or "", as when a note waits for another issue of that defect to close: the note a
+// task learns of it is to be. Once that issue closed the defect is back, and is one to propose.
+func (s *Strange) openWithoutNote(ctx context.Context, source string, d defect) string {
 	issue := ""
+	if s.issueOpen(source, d) {
+		return issue
+	}
 	s.decidedOn(source, d, func(o defect) bool {
-		if s.withoutNote(o) && !s.keptUntil(o.Issue) {
+		if s.withoutNote(o) && s.openInLinear(ctx, o.Issue) {
 			issue = o.Issue
 		}
 		return issue != ""
 	})
 	return issue
+}
+
+// openInLinear says whether Linear has an issue open. One it does not have, or cannot be asked of, does not count: a
+// defect proposed twice costs the user a no, and a note kept until an issue that closed before silences it for good.
+func (s *Strange) openInLinear(ctx context.Context, issue string) bool {
+	key := s.linearKey()
+	if key == "" {
+		return false
+	}
+	got, err := linearTracker{linear.Client{Key: key}}.Issues(ctx, []string{issue})
+	if err != nil {
+		log.Printf("asking Linear whether %s is open: %v", issue, err)
+		return false
+	}
+	i, ok := got[issue]
+	return ok && !i.Closed()
 }
 
 // withoutNote says whether the user approved the issue of a defect and no note was ever kept until it closes.

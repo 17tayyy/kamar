@@ -247,7 +247,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		// open is the issue the user approved for the defect with no note, which this one is kept until.
 		withIssue, open := false, ""
 		decide := func() {
-			open = s.openWithoutNote(t.Source, found)
+			open = s.openWithoutNote(ctx, t.Source, found)
 			withIssue = team != "" && open == "" && !s.decided(t.Source, found)
 		}
 		if fix != nil {
@@ -288,8 +288,8 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		n, _ := note.Parse(content)
 		says := note.State(n)
 		change := false
-		if withIssue && judged && !v.Keep && v.Reason == inBrainAlready {
-			// The brain has the note, as its reviewer says: the defect still needs its issue.
+		if (withIssue || open != "") && judged && !v.Keep && v.Reason == inBrainAlready {
+			// The brain has the note, as its reviewer says: the defect still needs its issue, or that note the one it has.
 			if _, similar, _ := b.Vet(shelf, content); l.Target == "" && len(similar) > 0 {
 				l.Target = similar[0]
 			}

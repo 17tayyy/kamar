@@ -446,6 +446,27 @@ func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
 			ends(t, s, learnedReport(sentPlain, ""))
 			reviewer(t, s, state, aDefect())
 		}},
+		"in the note its reviewer says the brain has": {like, likePath, func(t *testing.T, s *Strange, state string) {
+			task := ends(t, s, learnedReport(sentIsQueued, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"messages-sent says it."}`))
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != store.WaitsChange || n.Path != likePath {
+				t.Errorf("what came of the note = %+v", n)
+			}
+			reviewer(t, s, state, keep())
+			if n := parsed(t, s.Store, likePath); strings.Contains(n.Body, "Look at the provider") {
+				t.Errorf("the note says what the brain had already:\n%s", n.Body)
+			}
+		}},
+		"in a note like it that came while it waited": {"", likePath, func(t *testing.T, s *Strange, state string) {
+			ends(t, s, learnedReport(sentIsQueued, ""))
+			if p := onlyProposal(t, s, store.ItemNote); !strings.Contains(p.Items[0].Note, issueLine("OPS-1", true, false)) {
+				t.Errorf("the note that waits = %s", p.Items[0].Note)
+			}
+			putNote(t, s.Store, likePath, like)
+			reviewer(t, s, state, keep())
+			if n := parsed(t, s.Store, likePath); !strings.Contains(n.Body, "The log rotates daily.") || !strings.Contains(n.Body, "Look at the provider") {
+				t.Errorf("the note lost what it said, or what the task learned:\n%s", n.Body)
+			}
+		}},
 		"in the note of its name": {strings.Replace(logNote, "log-notes", "sent-is-queued", 1), sentPath, func(t *testing.T, s *Strange, state string) {
 			ends(t, s, learnedReport(sentIsQueued, ""))
 			reviewer(t, s, state, keep())
@@ -474,7 +495,8 @@ func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
 					t.Errorf("an issue the user approved, or its note, still waits: %+v", ps)
 				}
 				n := parsed(t, s.Store, c.path)
-				if !slices.Contains(n.Sources, "linear:OPS-1") || strings.Count(n.Body, issueLine("OPS-1", c.brain == "", false)) != 1 || strings.Count(n.Body, "OPS-1") != 1 {
+				whole := c.brain == "" && c.path == sentPath
+				if !slices.Contains(n.Sources, "linear:OPS-1") || strings.Count(n.Body, issueLine("OPS-1", whole, false)) != 1 || strings.Count(n.Body, "OPS-1") != 1 {
 					t.Errorf("the note is not kept until its issue closes: %v\n%s", n.Sources, n.Body)
 				}
 			}
@@ -493,6 +515,108 @@ func TestANoteLearnedOnceItsIssueWasApprovedIsKeptUntilItCloses(t *testing.T) {
 				t.Errorf("the issue of the defect that came back: %+v", p.Items[0])
 			}
 		})
+	}
+}
+
+func TestADefectThatComesBackOnceItsIssueClosedIsProposed(t *testing.T) {
+	for name, closed := range map[string]func(t *testing.T, s *Strange, created *[]map[string]any){
+		"done":      func(_ *testing.T, _ *Strange, created *[]map[string]any) { (*created)[0]["state"] = "completed" },
+		"cancelled": func(_ *testing.T, _ *Strange, created *[]map[string]any) { (*created)[0]["state"] = "canceled" },
+		"which Linear cannot say": func(_ *testing.T, s *Strange, _ *[]map[string]any) {
+			s.LinearKey = func() (string, error) { return "", nil }
+		},
+	} {
+		for how, learns := range map[string]func(t *testing.T, s *Strange, state string) store.Task{
+			"as its agent says": func(t *testing.T, s *Strange, _ string) store.Task {
+				return ends(t, s, learnedReport(sentIsQueued, agreeSent))
+			},
+			"as the reviewer finds": func(t *testing.T, s *Strange, state string) store.Task {
+				task := ends(t, s, learnedReport(sentPlain, ""))
+				reviewer(t, s, state, aDefect())
+				return task
+			},
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				s, state, created := withDefects(t, "OPS")
+				reports(t, s, reportOf("", sentReport))
+				if _, err := s.Decide(context.Background(), onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil || len(*created) != 1 {
+					t.Fatalf("created %v, %v", *created, err)
+				}
+				key := s.LinearKey
+				closed(t, s, created)
+				task := learns(t, s, state)
+				p := onlyProposal(t, s, store.ItemIssue)
+				if it := p.Items[0]; it.Title != sentTitle || it.Note == "" || strings.Contains(it.Note, "OPS-1") || inBrain(s, sentPath) {
+					t.Errorf("the issue of the defect that came back: %+v", it)
+				}
+				if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || n.Proposal != p.ID {
+					t.Errorf("what came of the note = %+v", n)
+				}
+				s.LinearKey = key
+				if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil || len(*created) != 2 {
+					t.Fatalf("created %v, %v", *created, err)
+				}
+				if n := parsed(t, s.Store, sentPath); !slices.Contains(n.Sources, "linear:OPS-2") || strings.Contains(n.Body, "OPS-1") {
+					t.Errorf("the note is not kept until the new issue closes: %v\n%s", n.Sources, n.Body)
+				}
+				ends(t, s, learnedReport(sentIsQueued, agreeSent))
+				if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+					t.Errorf("the defect is proposed again while its issue is open: %+v", ps)
+				}
+			})
+		}
+	}
+}
+
+func TestTheIssueOfALearnedDefectGoesToLinearAlone(t *testing.T) {
+	for name, c := range map[string]struct {
+		repo   config.Repo
+		linear bool
+	}{
+		"a repository with a team":                       {config.Repo{Linear: config.LinearRepo{Team: "OPS"}}, true},
+		"one whose issues come from GitHub all the same": {config.Repo{Issues: config.IssuesGitHub, Linear: config.LinearRepo{Team: "OPS"}}, false},
+		"one with no team":                               {config.Repo{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, created := withDefects(t, "OPS")
+			cfg := s.Config.Get()
+			c.repo.Source, c.repo.Project = apiSource, "acme"
+			cfg.Repos = []config.Repo{c.repo}
+			s.Config = config.Fixed(cfg)
+			onGitHub := fakeGitHub(t, s, false)
+			task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+			if !c.linear {
+				if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteKept || !strings.Contains(n.Why, "The fix: "+sentTitle) {
+					t.Errorf("the note is not judged with the fix in its why: %+v", n)
+				}
+				if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+					t.Errorf("what waits: %+v", ps)
+				}
+				return
+			}
+			p := onlyProposal(t, s, store.ItemIssue)
+			got, err := s.Decide(context.Background(), p.ID, []int{1}, false)
+			if err != nil || len(*created) != 1 || len(*onGitHub) != 0 || !strings.HasPrefix(got.Items[0].Outcome, "created OPS-1; wrote the note") {
+				t.Fatalf("created %v in Linear and %v on GitHub: %+v, %v", *created, *onGitHub, got.Items, err)
+			}
+			if n := parsed(t, s.Store, sentPath); !slices.Contains(n.Sources, "linear:OPS-1") {
+				t.Errorf("the note is not kept until its issue closes: %v", n.Sources)
+			}
+		})
+	}
+}
+
+func TestAReportWithIssuesForGitHubKeepsThemOnTheOneProposal(t *testing.T) {
+	s, _, created := withDefects(t, "")
+	onGitHub := fakeGitHub(t, s, false)
+	task := reports(t, s, reportOf(retryPlain, `{"title":"Rotate the logs","body":"They fill the disk."},{"title":"Expire the cache","team":"ops"}`))
+	p := onlyProposal(t, s, store.ItemIssue, store.ItemIssue, store.ItemNote)
+	if p.Task != task.ID || p.Items[0].Repo != "acme/api" || p.Items[1].Team != "OPS" || p.Items[1].Repo != "" ||
+		!strings.Contains(p.Why, "Issues of GitHub (acme/api) and Linear the report of task "+task.ID) || !strings.Contains(p.Why, "acme/api is public") {
+		t.Errorf("the proposal = %+v", p)
+	}
+	if _, err := s.Decide(context.Background(), p.ID, []int{1, 2}, false); err != nil || len(*created) != 1 || len(*onGitHub) != 1 {
+		t.Errorf("created %v in Linear and %v on GitHub, %v", *created, *onGitHub, err)
 	}
 }
 

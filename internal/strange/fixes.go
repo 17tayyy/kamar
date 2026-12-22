@@ -110,7 +110,7 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 		it.Files = brought(it.Files, citedBy(s.version(was.Path, was.Sha)))
 	}
 	found := s.defectIn(it)
-	if open = s.openWithoutNote(t.Source, found); open != "" || it.Team == "" || s.decided(t.Source, found) {
+	if open = s.openWithoutNote(ctx, t.Source, found); open != "" || it.Team == "" || s.decided(t.Source, found) {
 		return nil, open
 	}
 	return &it, ""
@@ -138,7 +138,8 @@ func issueLines(issue string) []string {
 
 // stillUntil is content, a change to the note now, with the issues that note is kept until, which a task that did not read
 // it leaves out: without them the note would outlive its defect, and the defect be proposed again. A note that was to go
-// whole with an issue, and now says something else, goes with it no longer, though the change repeats the line that says so.
+// whole with an issue, and now says something else, goes with it no longer, though the change repeats the line that says so,
+// nor does it with one the change brings to it.
 func stillUntil(now, content []byte) string {
 	was, err := note.Parse(now)
 	if err != nil {
@@ -164,6 +165,16 @@ func stillUntil(now, content []byte) string {
 		}
 	}
 	same, changed := strings.TrimSpace(says) == strings.TrimSpace(rest), false
+	for _, issue := range linearIn(n) {
+		if slices.Contains(linearIn(was), issue) {
+			continue
+		}
+		for _, spanish := range []bool{false, true} {
+			if whole := issueLine(issue, true, spanish); strings.Contains(n.Body, whole) {
+				n.Body, changed = strings.ReplaceAll(n.Body, whole, issueLine(issue, false, spanish)), true
+			}
+		}
+	}
 	for _, k := range until {
 		if src := "linear:" + k.issue; !slices.Contains(n.Sources, src) {
 			n.Sources, changed = append(slices.Clone(n.Sources), src), true
@@ -344,7 +355,7 @@ func (s *Strange) together(items []store.Item, it store.Item) []store.Item {
 		return append(items, it)
 	}
 	if both, err := redone(s.version(it.Path, it.Sha), []byte(items[i].Note), []byte(it.Note)); err == nil {
-		items[i].Note = string(both)
+		items[i].Note = stillUntil([]byte(items[i].Note), both)
 	}
 	return items
 }
