@@ -60,8 +60,9 @@ type behind struct {
 	Tip string `json:"tip"`
 	// Unsure says GitHub is working out again whether it conflicts.
 	Unsure bool `json:"unsure,omitempty"`
-	// Reply is what the task is told when its base breaks it.
-	Reply string `json:"reply,omitempty"`
+	// Reply is what the task is told when its base breaks it, and Since a moment just before a merge that did.
+	Reply string    `json:"reply,omitempty"`
+	Since time.Time `json:"since,omitzero"`
 }
 
 // WaitsTurn is how an open pull request of a task waits for its turn to catch up with its base, or nil when it does not.
@@ -176,7 +177,12 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 		}
 		return w.keepBehind(name, number, b)
 	}
+	was, waited := behindOf(w.Store, name, number)
 	t, err := w.Store.Get(p.TaskID)
+	if err == nil && t.State != store.Done && waited && was.Breaks {
+		// It went on for something else: once it is done, it is broken still, or has a new commit to check.
+		return nil
+	}
 	if err != nil || t.State != store.Done {
 		return keep(nil)
 	}
@@ -192,7 +198,6 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 	if err != nil {
 		return err
 	}
-	was, waited := behindOf(w.Store, name, number)
 	if st.Merged || st.State != "open" {
 		if err := w.release(name, p.Pull.Base, number); err != nil {
 			return err
@@ -213,8 +218,12 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 		switch {
 		case !waited:
 			return nil
-		case was.Breaks && was.Head == st.HeadSHA:
+		case was.Breaks && was.Head == st.HeadSHA && was.Base == p.Pull.Base:
 			return nil
+		case was.Breaks:
+			if err := w.checkAgain(name, number, was.Since); err != nil {
+				return err
+			}
 		case !was.Breaks && st.Mergeable == nil:
 			was.Unsure, was.Head = true, st.HeadSHA
 			return keep(&was)
@@ -248,6 +257,19 @@ func (w *Watcher) lookAtBase(ctx context.Context, r config.Repo, client github.C
 		return keep(nil)
 	}
 	return keep(&behind{Waiting: Waiting{Base: p.Pull.Base}, Head: st.HeadSHA, Tip: st.BaseSHA})
+}
+
+// checkAgain has the gates of a pull request run again on it merged into its base, for the merges since then: what they
+// failed on was of another commit, and until they run it does not merge.
+func (w *Watcher) checkAgain(name string, number int, since time.Time) error {
+	if since.IsZero() {
+		return nil
+	}
+	at := since.UTC().Format(time.RFC3339Nano)
+	if err := w.Store.SetFlag(BasePending(name, number), at); err != nil {
+		return err
+	}
+	return w.Store.SetFlag(BaseChecked(name, number), at)
 }
 
 // settled says whether the last round a task went on for brought its pull request, now at head, up to date with the base

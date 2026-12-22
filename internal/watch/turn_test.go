@@ -463,35 +463,74 @@ func TestWhileGitHubWorksOutTheFirstOfTheLineNobodyTakesItsTurn(t *testing.T) {
 	w.wantLook(t, "once GitHub says it", 8)
 }
 
+// newBrokenWorld is a lineWorld with #7 catching up and #12, of a task, waiting behind it: it does not conflict, and its
+// gates fail merged into main while the bool it returns says so.
+func newBrokenWorld(t *testing.T) (*lineWorld, *bool) {
+	t.Helper()
+	w := newLineWorld(t, 7)
+	w.repo.Gates = []string{"vet=true"}
+	w.start(t)
+	git(t, w.src, "switch", "--quiet", "-c", "b12", "main")
+	w.write(t, "other.go", "package api\n")
+	git(t, w.src, "add", ".")
+	git(t, w.src, "commit", "--quiet", "-m", "Another file")
+	task, err := w.store.Add(store.Task{Source: w.src, Text: "Another file"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.tasks[12], w.bases[12] = task.ID, "main"
+	w.end(t, 12, store.Done, time.Now())
+	w.save(t, 12)
+	fails := new(true)
+	w.watcher.checkMerge = func(context.Context, factory.MergeCheck) (factory.MergeChecked, error) {
+		return factory.MergeChecked{Tip: w.rev("main"), Gates: []gates.Outcome{{Gate: gates.Gate{Name: "vet"}, OK: !*fails, ExitCode: 1, Output: "undefined: Shared"}}}, nil
+	}
+	w.wantLook(t, "once #1 merged", 7)
+	w.mergeOther(t, 30)
+	w.wantLook(t, "once #30 breaks #12", 7)
+	if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 7 || w.tries(12) != 0 {
+		t.Fatalf("#12 waits %+v, with %d tries", got, w.tries(12))
+	}
+	return w, fails
+}
+
+func TestAPullRequestItsBaseBreaksThatGoesOnForSomethingElseIsCheckedAgain(t *testing.T) {
+	for _, pushed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("pushed %v", pushed), func(t *testing.T) {
+			w, _ := newBrokenWorld(t)
+			if err := w.store.Answer(w.tasks[12], "Rename it"); err != nil {
+				t.Fatal(err)
+			}
+			w.wantLook(t, "while the user has #12 go on", 7, 12)
+			if got := w.waits(t, 12); got != nil {
+				t.Errorf("#12, at work, waits: %+v", got)
+			}
+			if pushed {
+				git(t, w.src, "switch", "--quiet", "b12")
+				git(t, w.src, "commit", "--quiet", "--allow-empty", "-m", "Rename it")
+				w.save(t, 12)
+			}
+			w.end(t, 12, store.Done, time.Now())
+			w.wantLook(t, "once #12 is done", 7)
+			if pending, _, _ := w.store.Flag(BasePending("acme/api", 12)); pushed && pending == "" {
+				t.Error("the new commit of #12 can merge with no check on its base")
+			}
+			w.wantLook(t, "on the next look", 7)
+			if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 7 {
+				t.Errorf("#12, broken still, waits %+v", got)
+			}
+			if stale, _, _ := w.store.Flag(StaleChecks("acme/api", 12)); stale != w.rev("b12") {
+				t.Errorf("the checks of #12 are stale at %q, not at its head", stale)
+			}
+		})
+	}
+}
+
 func TestWhatItsBaseBreaksAndWhatConflictsShareTheTurn(t *testing.T) {
 	for _, broken := range []bool{true, false} {
 		t.Run(fmt.Sprintf("still broken at its turn %v", broken), func(t *testing.T) {
-			w := newLineWorld(t, 7)
-			w.repo.Gates = []string{"vet=true"}
-			w.start(t)
-			// #12 does not conflict, and its gates fail merged into main.
-			git(t, w.src, "switch", "--quiet", "-c", "b12", "main")
-			w.write(t, "other.go", "package api\n")
-			git(t, w.src, "add", ".")
-			git(t, w.src, "commit", "--quiet", "-m", "Another file")
-			task, err := w.store.Add(store.Task{Source: w.src, Text: "Another file"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			w.tasks[12], w.bases[12] = task.ID, "main"
-			w.end(t, 12, store.Done, time.Now())
-			w.save(t, 12)
-			fails := true
-			w.watcher.checkMerge = func(context.Context, factory.MergeCheck) (factory.MergeChecked, error) {
-				return factory.MergeChecked{Tip: w.rev("main"), Gates: []gates.Outcome{{Gate: gates.Gate{Name: "vet"}, OK: !fails, ExitCode: 1, Output: "undefined: Shared"}}}, nil
-			}
-			w.wantLook(t, "once #1 merged", 7)
-			w.mergeOther(t, 30)
-			w.wantLook(t, "once #30 breaks #12", 7)
-			if got := w.waits(t, 12); got == nil || !got.Breaks || got.Behind != 7 || w.tries(12) != 0 {
-				t.Fatalf("#12 waits %+v, with %d tries", got, w.tries(12))
-			}
-			fails = broken
+			w, fails := newBrokenWorld(t)
+			*fails = broken
 			w.catchUp(t, 7)
 			w.close(t, 7, true)
 			if !broken {

@@ -452,8 +452,11 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		return upTo, true, nil
 	}
 	// Its agent brings it up to date in its turn, which checkBases gives once the checks end.
-	return upTo, true, w.brokenBy(name, p, &behind{Waiting: Waiting{Base: p.Pull.Base, Breaks: true}, Head: p.Pull.HeadSHA, Tip: res.Tip,
-		Reply: baseBrokeReply(p, touched, res)})
+	broken := behind{Waiting: Waiting{Base: p.Pull.Base, Breaks: true}, Head: p.Pull.HeadSHA, Tip: res.Tip, Reply: baseBrokeReply(p, touched, res)}
+	if len(touched) > 0 {
+		broken.Since = touched[0].Pull.Merged.Add(-time.Nanosecond)
+	}
+	return upTo, true, w.brokenBy(name, p, &broken)
 }
 
 // checkElsewhere leaves the check of the pull request of a task that ran on another of the user's computers to that
