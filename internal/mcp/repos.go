@@ -156,7 +156,7 @@ func addRepo(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	in := a.Repo
 	if ownerName.MatchString(in) {
-		in = "https://github.com/" + in
+		in = config.GitHubNow().Web + "/" + in
 	}
 	src, err := repos.Source(in)
 	if err != nil {

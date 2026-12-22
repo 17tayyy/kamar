@@ -76,6 +76,7 @@ import { link, navigate, query, useAddress } from "~/router";
 import { tabOf, taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { pullIn } from "~/work/pull";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const TaskSession = lazy(() => import("~/components/work/TaskSession"));
@@ -87,16 +88,17 @@ function counts(changes?: string): [number, number] | undefined {
   return [add ? +add[1] : 0, del ? +del[1] : 0];
 }
 
-// Pull is where a task's pull request is: its repository and number, and its page in kamar.
+// Pull is where a task's pull request is: its repository, with its address, its number, and its page in kamar.
 interface Pull {
   repo: string;
+  home: string;
   number: string;
   path: string;
 }
 
 function pullOf(url?: string): Pull | undefined {
-  const m = url ? /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(url) : null;
-  return m ? { repo: m[1] + "/" + m[2], number: m[3], path: `/pulls/${m[1]}/${m[2]}/${m[3]}` } : undefined;
+  const p = pullIn(url);
+  return p && { ...p, path: `/pulls/${p.repo}/${p.number}` };
 }
 
 const ended = (task: TaskView) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(task.state);
@@ -227,7 +229,7 @@ export function TaskPage({ id }: { id: string }) {
             <div className="w-full max-w-280 mx-auto my-0 px-10 pt-7 pb-0 max-md:px-4 max-md:pt-4.5 flex-none">{top}</div>
           </div>
           {tab === "changes" ? (
-            <TaskChanges id={task.id} repo={pull?.repo} state={task.state} canGoOn={task.can_go_on} />
+            <TaskChanges id={task.id} home={pull?.home} state={task.state} canGoOn={task.can_go_on} />
           ) : (
             <div className="flex flex-1 min-h-0 mt-0 max-md:h-full">
               <Suspense fallback={null}>

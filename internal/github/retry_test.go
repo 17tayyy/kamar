@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/network"
 )
 
@@ -178,9 +179,9 @@ func TestADownloadIsTriedAgainWhileTheNetworkFails(t *testing.T) {
 
 func TestTheUsersTokenIsRenewedOnceTheNetworkIsBack(t *testing.T) {
 	c, asked := failingFirst(t, 2, cutOff, answers(200, `{"access_token":"ghu_new","expires_in":28800,"refresh_token":"ghr_new"}`))
-	was := Endpoints
-	Endpoints.Web = c.API
-	t.Cleanup(func() { Endpoints = was })
+	was := config.GitHubNow()
+	Use(config.GitHub{API: was.API, Web: c.API})
+	t.Cleanup(func() { Use(was) })
 	u, err := (App{ClientID: "Iv1.x", ClientSecret: "s"}).oauth(context.Background(), map[string][]string{"grant_type": {"refresh_token"}})
 	if err != nil || u.Access != "ghu_new" || asked.Load() != 3 {
 		t.Errorf("oauth = %+v, %v, in %d requests", u, err, asked.Load())

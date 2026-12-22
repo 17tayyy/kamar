@@ -121,8 +121,10 @@ Preconditions:
   carries its count.
 - The activity folds what more a line has (what the agent said, a gate's output, an earlier review) in a closed
   `<details>`: `expect` reads only what shows, so click the line before expecting its text.
-- The seed has no GitHub: the CI and the merge buttons of an open pull request need its activity, so the band says
-  «CI not read» and Next offers to open the pull request instead of merging it.
+- The seeded pull requests are on no GitHub: the CI and the merge buttons of an open one need its activity, so on their
+  tasks the band says «CI not read» and Next offers to open the pull request instead of merging it. For the CI and the
+  merge, `launch --github` and look at the page of a task whose pull request kamar opened there, with
+  `$V github check <n> tests pending|failure|success` ([github.md](./github.md)).
 - The seeded tasks have reports but no worktrees: the Changes tab shows what the report keeps, not a diff read from
   git. Only the done task has runs' logs; the others' Session tabs show what they ask and that no agent ran.
 - A running task's Session reads its log every 2.5 s and when kamar says its agent did something: a run's log has no

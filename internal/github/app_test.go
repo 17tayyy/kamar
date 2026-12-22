@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
 )
 
 func TestTheAppsTokenGoesWhereTheAppIsInstalled(t *testing.T) {
@@ -21,9 +23,9 @@ func TestTheAppsTokenGoesWhereTheAppIsInstalled(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer gh.Close()
-	was := Endpoints
-	Endpoints.API, Endpoints.Web = gh.URL, gh.URL
-	defer func() { Endpoints = was; Forget() }()
+	was := config.GitHubNow()
+	Use(config.GitHub{API: gh.URL, Web: gh.URL})
+	defer func() { Use(was); Forget() }()
 	Forget()
 
 	if _, err := TokenFor("me"); err != ErrNotConnected {
@@ -71,9 +73,9 @@ func TestTheAppReadsTheChecksAFineGrainedTokenCannot(t *testing.T) {
 		}
 	}))
 	defer gh.Close()
-	was := Endpoints
-	Endpoints.API, Endpoints.Web = gh.URL, gh.URL
-	defer func() { Endpoints = was; Forget() }()
+	was := config.GitHubNow()
+	Use(config.GitHub{API: gh.URL, Web: gh.URL})
+	defer func() { Use(was); Forget() }()
 	Forget()
 	r := Repo{Owner: "acme", Name: "api"}
 	pat := Client{Token: "github_pat_x", API: gh.URL}
@@ -101,9 +103,9 @@ func TestAGitHubThatFailsIsNotAskedAgainAtOnce(t *testing.T) {
 		http.Error(w, "no", http.StatusForbidden)
 	}))
 	defer gh.Close()
-	was := Endpoints
-	Endpoints.API = gh.URL
-	defer func() { Endpoints = was; Forget() }()
+	was := config.GitHubNow()
+	Use(config.GitHub{API: gh.URL, Web: was.Web})
+	defer func() { Use(was); Forget() }()
 	Forget()
 	left, leave := context.WithCancel(context.Background())
 	leave()
@@ -133,9 +135,9 @@ func TestAGitHubThatHangsIsNotAskedAgainAtOnce(t *testing.T) {
 	}))
 	defer gh.Close()
 	defer close(hung)
-	was := Endpoints
-	Endpoints.API = gh.URL
-	defer func() { Endpoints = was }()
+	was := config.GitHubNow()
+	Use(config.GitHub{API: gh.URL, Web: was.Web})
+	defer func() { Use(was) }()
 	for name, tc := range map[string]struct{ asker, cache time.Duration }{
 		"who asks runs out of time":          {100 * time.Millisecond, time.Minute},
 		"who asks would wait for a long one": {15 * time.Second, 100 * time.Millisecond},

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/proc"
 )
@@ -38,7 +39,7 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 	c := Clone{Dir: dir, Source: source}
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	auth := []string{}
-	private := token != "" && strings.HasPrefix(source, "https://github.com/")
+	private := token != "" && strings.HasPrefix(source, config.GitHubNow().Web+"/")
 	if private {
 		var given []string
 		auth, given = tokenFor(source, token)

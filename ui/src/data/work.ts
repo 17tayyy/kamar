@@ -811,6 +811,8 @@ export interface Settings {
   problem?: string;
   projects: ProjectSetting[];
   repos: RepoSetting[];
+  // github is where GitHub is, its web, and its API when it is not where the web says; and how kamar takes its issues.
+  github: { web: string; api: string; label: string; every: string; plan: boolean };
   // linear.plan says whether a planner makes the task of each issue before its first round.
   linear: { label: string; every: string; plan: boolean };
   notify: NotifySettings;

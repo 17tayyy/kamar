@@ -378,7 +378,7 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 // pullPath is where the app shows a pull request on GitHub, empty when url is not one.
 func pullPath(u string) string {
 	p, err := url.Parse(u)
-	if err != nil || p.Host != "github.com" {
+	if err != nil || p.Host != config.GitHubNow().Host() {
 		return ""
 	}
 	parts := strings.Split(strings.Trim(p.Path, "/"), "/")

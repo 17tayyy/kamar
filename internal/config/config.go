@@ -25,9 +25,9 @@ import (
 // digests it writes on its own.
 type Config struct {
 	Linear Linear `yaml:"linear,omitempty" json:"linear"`
-	// GitHub is how kamar takes the issues of the repositories whose issues are on GitHub, as Linear is for those of its
-	// teams.
-	GitHub  Linear   `yaml:"github,omitempty" json:"github"`
+	// GitHub is where GitHub is, when it is not github.com, and how kamar takes the issues of the repositories whose
+	// issues are there, as Linear is for those of its teams.
+	GitHub  OnGitHub `yaml:"github,omitempty" json:"github"`
 	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
@@ -665,7 +665,7 @@ func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
 // Update is how kamar serve updates itself: when On, it installs the newest version of Repo that Channel says, looking
 // every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
 // starts nothing of its own for up to MaxHold, while the user's computers go on. API is
-// GitHub's API, or another address that stands for it, which gets no token.
+// github.com's API, whatever GitHub kamar works with, or another address that stands for it, which gets no token.
 type Update struct {
 	On bool `yaml:"on,omitempty" json:"on"`
 	// Channel is UpdateReleases, for the signed releases v* of Repo, or UpdateMain, for the builds of Branch whose CI
@@ -1489,7 +1489,7 @@ func Load() (Config, error) {
 
 // LoadFile reads a config file; a missing file is an empty config.
 func LoadFile(path string) (Config, error) {
-	c := Config{Linear: Linear{Label: DefaultLabel}, GitHub: Linear{Label: DefaultLabel}}
+	c := Config{Linear: Linear{Label: DefaultLabel}, GitHub: OnGitHub{Linear: Linear{Label: DefaultLabel}}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
@@ -1525,7 +1525,7 @@ func (c *Config) normalize() error {
 			c.Repos[i].Source = filepath.Join(home, rest)
 		}
 	}
-	for _, l := range []*Linear{&c.Linear, &c.GitHub} {
+	for _, l := range []*Linear{&c.Linear, &c.GitHub.Linear} {
 		if strings.TrimSpace(l.Label) == "" {
 			l.Label = DefaultLabel
 		}
@@ -1535,6 +1535,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if err := c.GitHub.Check(); err != nil {
+		return err
+	}
 	if err := c.Agents.Check(); err != nil {
 		return err
 	}
