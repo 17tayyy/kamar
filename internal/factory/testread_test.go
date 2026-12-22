@@ -143,7 +143,7 @@ func TestAListOfWeakenedTestsCutShortSaysHowManyItLeavesOut(t *testing.T) {
 }
 
 func TestATextThatNeverEndsIsReadInTime(t *testing.T) {
-	deep := strings.Repeat("`${", 5000)
+	deep := strings.Repeat("`${", 50000)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

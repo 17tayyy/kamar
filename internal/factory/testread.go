@@ -308,6 +308,8 @@ func skipsOf(l, text string) []string {
 // all double quotes, those of several lines a single one: what is left is code, each byte where it was.
 func codeOf(l, text string) string {
 	out := []byte(text)
+	// Each template with no end is read to the end of the file: past a few, they are left as they are.
+	endless := 0
 	for i := 0; i < len(text); {
 		end, with := i+1, byte(0)
 		switch c := text[i]; {
@@ -318,9 +320,11 @@ func codeOf(l, text string) string {
 			if n := strings.Index(text[i+2:], "*/"); n >= 0 {
 				end = i + 2 + n + 2
 			}
-		case c == '"', c == '\'', c == '`', c == '/' && l == "js" && jsRegexp.Match(out[max(0, i-40):i]):
+		case c == '"', c == '\'', c == '`' && endless < 50, c == '/' && l == "js" && jsRegexp.Match(out[max(0, i-40):i]):
 			if e := literalEnd(l, text, i); e > 0 {
 				end, with = e, '"'
+			} else if c == '`' {
+				endless++
 			}
 		}
 		for ; with != 0 && i < end; i++ {
