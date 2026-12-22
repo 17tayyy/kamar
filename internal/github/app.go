@@ -379,12 +379,18 @@ type installedCache struct {
 	mu       sync.Mutex
 	accounts []string
 	at       time.Time
+	// failed is why GitHub did not say, and since when, so that not everyone who asks waits for it again.
+	failed   error
+	failedAt time.Time
 }
+
+// failedKept is how long kamar takes GitHub for unable to say where its app is installed before it asks again.
+const failedKept = time.Minute
 
 func (c *installedCache) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.accounts, c.at = nil, time.Time{}
+	c.accounts, c.at, c.failed = nil, time.Time{}, nil
 }
 
 func (c *installedCache) list(ctx context.Context, token string) ([]string, error) {
@@ -393,11 +399,18 @@ func (c *installedCache) list(ctx context.Context, token string) ([]string, erro
 	if c.accounts != nil && time.Since(c.at) < 5*time.Minute {
 		return c.accounts, nil
 	}
+	if c.failed != nil && time.Since(c.failedAt) < failedKept {
+		return nil, c.failed
+	}
 	list, err := Client{Token: token, API: Endpoints.API}.Installations(ctx)
 	if err != nil {
+		// One that stopped waiting says nothing of GitHub.
+		if ctx.Err() == nil {
+			c.failed, c.failedAt = err, time.Now()
+		}
 		return nil, err
 	}
-	c.accounts, c.at = []string{}, time.Now()
+	c.accounts, c.at, c.failed = []string{}, time.Now(), nil
 	for _, i := range list {
 		c.accounts = append(c.accounts, i.Account)
 	}
