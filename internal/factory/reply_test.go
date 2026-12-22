@@ -88,6 +88,7 @@ func TestTheReasonReachesTheReviewerPastARoundThatFixesTheChecks(t *testing.T) {
 }
 
 func TestWithoutAReplyTheNextReviewerIsAskedAsBefore(t *testing.T) {
+	t.Parallel()
 	for name, says := range map[string]string{"nothing": "", "only lines of their own": `Shortcuts: none\nVerified: ran it.`} {
 		fk := newFake(t)
 		fk.set(t, "verdict-1", "major")
@@ -111,6 +112,7 @@ func TestWithoutAReplyTheNextReviewerIsAskedAsBefore(t *testing.T) {
 }
 
 func TestTheAgentNamesEachFindingItLeaves(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
@@ -130,6 +132,7 @@ func TestTheAgentNamesEachFindingItLeaves(t *testing.T) {
 // A task out of rounds that the user has go on starts another run: its reviewer reads the whole change again, and why
 // the agent left what the review before the stop found.
 func TestAfterAnotherRoundTheReviewerReadsWhyTheAgentLeftAFinding(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", leavesFrom(fk, "6"))
 	fk.set(t, "verdict-1", "major")
@@ -167,6 +170,7 @@ func TestAfterAnotherRoundTheReviewerReadsWhyTheAgentLeftAFinding(t *testing.T) 
 }
 
 func TestATaskThatGoesOnWithNoFindingsOrNoReplyIsReviewedAsBefore(t *testing.T) {
+	t.Parallel()
 	want := "The task it was given:\nAdd work.txt\n\nRead what it changed with git diff origin/main...HEAD and git log origin/main..HEAD, " +
 		"and read the code around it as you need.\n\nJudge the change against the task:\n"
 	for name, c := range map[string]struct {
@@ -222,6 +226,7 @@ func TestAReviewThatDidNotFinishIsNotTheLastOne(t *testing.T) {
 // The findings of a review are not what the agent replies to when it never heard of them, nor when it started without
 // the work they are about.
 func TestTheReviewerHearsOfFindingsOnlyWhenTheAgentDid(t *testing.T) {
+	t.Parallel()
 	const words = "Also mind the tests."
 	for _, c := range []struct {
 		name                       string
@@ -311,6 +316,7 @@ func TestAfterGoingOnTheReviewerReadsWhyAMinorFindingIsStillOpen(t *testing.T) {
 // A task with its branch published moves to another computer while its agent worked on the findings: the new agent has
 // neither that round nor its findings, but for the minor ones, which kamar tells it again.
 func TestATaskMovedWhileItsAgentFixedTheFindingsIsReviewedByWhatTheNewAgentHeard(t *testing.T) {
+	t.Parallel()
 	for verdict, reads := range map[string]bool{"major": false, "minor": true} {
 		src := source(t)
 		fk := newFake(t)
@@ -346,6 +352,7 @@ func TestATaskMovedWhileItsAgentFixedTheFindingsIsReviewedByWhatTheNewAgentHeard
 // The user passed the findings on, but the agent that got them asked something and the task moved with its answer: the
 // new agent is told all the user said, the findings too, so the reviewer reads why it leaves one.
 func TestTheReviewerReadsWhyANewAgentLeftAFindingTheUserPassedOnBefore(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "major")

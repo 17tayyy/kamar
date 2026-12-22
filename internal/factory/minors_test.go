@@ -221,6 +221,7 @@ func TestMinorFindingsGoBackAtMostMinorRoundsTimesAndStayInSight(t *testing.T) {
 }
 
 func TestARoundAtTheMinorFindingsThatChangesNothingIsTheLast(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	// The agent commits a change but in its round at the minor findings, the third call.
 	fk.set(t, "implementer", "S=\""+fk.state+"\"\n"+`if [ "$(cat "$S/count")" != 3 ]; then echo change >> work.txt && git add work.txt && git commit --quiet -m work; fi`)

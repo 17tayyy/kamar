@@ -74,6 +74,7 @@ func TestATaskMovedToAnotherComputerGoesOnFromItsPublishedBranch(t *testing.T) {
 }
 
 func TestATaskThatCouldNotStartWhereItMovedStartsThereOnceItCan(t *testing.T) {
+	t.Parallel()
 	for _, published := range []bool{true, false} {
 		t.Run(fmt.Sprintf("published %v", published), func(t *testing.T) {
 			src := source(t)
@@ -149,6 +150,7 @@ func TestATaskThatCouldNotStartWhereItMovedStartsThereOnceItCan(t *testing.T) {
 }
 
 func TestATaskBackBeforeAnAgentStartedElsewhereGoesOnWhereItWas(t *testing.T) {
+	t.Parallel()
 	signedOut := func(r Report) Report {
 		r.Why = agent.ErrSignedOut.Error()
 		r.Rounds = append(slices.Clone(r.Rounds), Round{Number: 2, Machine: "laptop", Told: r.NewAgent.told(), Agent: agent.Result{SessionID: "nothing", Text: "Please log in."}})
@@ -237,6 +239,7 @@ func TestATaskBackBeforeAnAgentStartedElsewhereGoesOnWhereItWas(t *testing.T) {
 }
 
 func TestATaskBackAfterAnAgentWorkedElsewhereKeepsWhatItLeft(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name            string
 		published, gone bool
@@ -352,6 +355,7 @@ func TestAPlannerThatAskedElsewhereReadsTheIssueAgain(t *testing.T) {
 }
 
 func TestAPlannerThatMakesTheTaskOnAnotherComputerHasItDoneThere(t *testing.T) {
+	t.Parallel()
 	asks := `{"verdict":"decision","why":"Two names.","what":[],"done_when":[],"out":[],"decided":[],"questions":["Which name?"],"done_in":""}`
 	ready := `{"verdict":"ready","why":"It only says hello.","what":["Add ` + "`work.txt`" + `."],"done_when":[{"point":"work.txt is there","proof":"git show"}],"out":[],"decided":[],"questions":[],"done_in":""}`
 	for name, change := range map[string]func(*Report){
@@ -571,6 +575,7 @@ func TestATaskThatNeverSaidHowItWentStartsAsNewWithWhatItIsTold(t *testing.T) {
 // What a run that never said how it went committed here stays in a branch of its own, with what it had not committed, as
 // its task starts as a new one would, until the task is done with. A run that committed nothing leaves none.
 func TestATaskThatStartsAsNewKeepsTheCommitsOfTheRunBefore(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	f := fk.factory(t, false)
@@ -668,6 +673,7 @@ func TestANewTaskWaitsForTheCloneAnotherTaskMakes(t *testing.T) {
 // What an agent had not committed yet as its computer went off, as in the middle of its first round, is kept too as its
 // task starts as a new one would, but not what a setup left as it was cut, though an agent worked for the task before.
 func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommitted(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	f := fk.factory(t, false)
@@ -708,6 +714,7 @@ func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommitted(t *testing.T) {
 // What an agent had not committed is kept though the repository's hook refuses work half done, git was killed as it
 // wrote the index, or the agent left another branch of its own with commits, which is kept too.
 func TestATaskThatStartsAsNewKeepsWhatItsAgentHadNotCommittedWhateverIsThere(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		leave func(t *testing.T, w repo.Worktree)
 		// aside is how many branches it sets aside.

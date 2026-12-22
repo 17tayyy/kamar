@@ -249,6 +249,7 @@ func TestTheAgentFixesWhatTheReviewerFound(t *testing.T) {
 }
 
 func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "major")
@@ -266,6 +267,7 @@ func TestATaskTheReviewerKeepsRejectingNeedsAHuman(t *testing.T) {
 }
 
 func TestAMajorFindingAfterTheMinorRoundGoesBackAsBefore(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
@@ -342,6 +344,7 @@ func TestAnAgentThatStopsInTheMinorRoundGetsARoundToFinish(t *testing.T) {
 }
 
 func TestTheFixOfWhatTheMinorRoundBrokeDoesNotCount(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	r, err := fk.factory(t, true).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt",
@@ -352,6 +355,7 @@ func TestTheFixOfWhatTheMinorRoundBrokeDoesNotCount(t *testing.T) {
 }
 
 func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "minor")
 	fk.set(t, "verdict-2", "major")
@@ -441,6 +445,7 @@ func TestAReviewerThatChangesFilesIsUndone(t *testing.T) {
 }
 
 func TestAReviewerWorksInACopyOfTheWorktreeThatGoesAway(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "scratch")

@@ -29,6 +29,7 @@ func TestAnAgentCanAskTheUser(t *testing.T) {
 }
 
 func TestATaskWaitsForTheUsersAnswerAndGoesOn(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nShould work.txt keep one line or many?`)
@@ -78,6 +79,7 @@ func TestATaskWaitsForTheUsersAnswerAndGoesOn(t *testing.T) {
 }
 
 func TestATaskThatGoesOnFindsItsBaseAsItIsNow(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "says-1", `Started on it.\nQUESTION FOR THE USER\nOne line or many?`)
@@ -103,6 +105,7 @@ func TestATaskThatGoesOnFindsItsBaseAsItIsNow(t *testing.T) {
 }
 
 func TestTheUserTellsATaskThatNeedsAPersonHowToGoOn(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "major")

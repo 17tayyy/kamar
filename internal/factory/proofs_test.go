@@ -78,6 +78,7 @@ func proofsTask(t *testing.T) Task {
 }
 
 func TestAMapThatMissesAPointGoesBackToTheAgentWithoutAReview(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", proofsImplementer)
 	fk.set(t, "says-1", `Fixed it.\n\nEVIDENCE MAP\n1: go-test.txt\n3: go-test.txt\n\nVerified: ran go test.`)
@@ -113,6 +114,7 @@ func TestAMapThatMissesAPointGoesBackToTheAgentWithoutAReview(t *testing.T) {
 }
 
 func TestAMissingOrEmptyFileGoesBackToTheAgent(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, cites, lack string }{
 		{"missing", "page.png", "page.png is not in this round's evidence"},
 		{"empty", "empty.txt", "empty.txt is empty"},

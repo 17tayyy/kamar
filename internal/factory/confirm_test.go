@@ -68,6 +68,7 @@ func TestOnlyWhatTheSecondReadingConfirmsStillBlocks(t *testing.T) {
 }
 
 func TestWithoutAVerdictOfTheSecondReadingEveryFindingStands(t *testing.T) {
+	t.Parallel()
 	for name, verdict := range map[string]string{
 		"nothing said": `{"verdicts":[]}`, "no reason": `{"verdicts":[{"finding":1,"stands":false,"why":" "}]}`,
 		"no answer": `{"verdicts":[{"finding":1,"why":"unsure"}]}`, "not a verdict": `"x"`,
@@ -101,6 +102,7 @@ func TestASecondReadingThatChangesFilesIsUndoneAndNeedsAPerson(t *testing.T) {
 const firstRoundOnly = `[ -f work.txt ] || { echo one > work.txt && git add work.txt && git commit --quiet -m work; }`
 
 func TestARoundThatChangesNothingForTheReviewerGoesToTheUserWithRoundsLeft(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", firstRoundOnly)
 	fk.set(t, "verdict-1", "major")
@@ -139,6 +141,7 @@ func TestARoundThatChangesNothingForTheGatesGoesToTheUserWithRoundsLeft(t *testi
 }
 
 func TestAFindingThatComesBackGoesToTheUserWithRoundsLeft(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ second, where string }{
 		"in the same words":       {"major", "work.txt:1 "},
 		"marked as found already": {`{"summary":"Still.","findings":[{"file":"work.txt","line":7,"severity":"major","problem":"said otherwise","again":1}]}`, "work.txt:7 "},
@@ -163,6 +166,7 @@ func TestAFindingThatComesBackGoesToTheUserWithRoundsLeft(t *testing.T) {
 // The reviewer insists on what the second reading had shown wrong, beside a blocker the agent did fix in the same file:
 // the agent never heard of it, so it gets its round, and only then does the task stop for it.
 func TestAFindingTheAgentWasNeverSentGetsItsRound(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		third  string
 		rounds int
@@ -275,6 +279,7 @@ func stuckOnce(t *testing.T, fk fake) (Factory, Task, Report) {
 }
 
 func TestAFindingThatComesBackAfterAnotherRoundTheUserGaveGoesToTheUserAtOnce(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	for _, n := range []string{"1", "2", "3", "4"} {
 		fk.set(t, "verdict-"+n, "major")
@@ -296,6 +301,7 @@ func TestAFindingThatComesBackAfterAnotherRoundTheUserGaveGoesToTheUserAtOnce(t 
 }
 
 func TestAnotherRoundTheUserGaveThatChangesNothingGoesToTheUser(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", firstRoundOnly)
 	fk.set(t, "verdict-1", "major")
@@ -371,6 +377,7 @@ func TestAFindingSaidAgainIsTheOneOfTheWholeReview(t *testing.T) {
 }
 
 func TestARoundThatChangesNothingAfterTheUserSaidSomethingReachesTheReviewer(t *testing.T) {
+	t.Parallel()
 	const note = "That finding is not real: leave the line as it is."
 	for name, c := range map[string]struct {
 		rounds, option int
@@ -423,6 +430,7 @@ func TestARoundThatChangesNothingAfterTheUserSaidSomethingReachesTheReviewer(t *
 }
 
 func TestWhatTheUserSaysToARoundThatChangesNothingReachesTheReviewer(t *testing.T) {
+	t.Parallel()
 	const say = "The finding is wrong: leave it."
 	fk := newFake(t)
 	fk.set(t, "implementer", `S="`+fk.state+`"
@@ -452,6 +460,7 @@ if [ -f work.txt ]; then touch "$S/second"; while [ ! -f "$S/heard" ]; do sleep 
 }
 
 func TestARoundThatLeavesItsMapsLackingTheSameGoesToTheUser(t *testing.T) {
+	t.Parallel()
 	maps := func(evidence, third string) string {
 		return `Did it.\n\nEVIDENCE MAP\n` + evidence + `\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n` + third + `\n\nREMOVED\n- nothing\n\nVerified: ran it.`
 	}
@@ -493,6 +502,7 @@ func TestARoundThatLeavesItsMapsLackingTheSameGoesToTheUser(t *testing.T) {
 }
 
 func TestAnotherRoundForWhatTheMapsLackStopsAgainOrGoesOn(t *testing.T) {
+	t.Parallel()
 	maps := func(third string) string {
 		return `Did it.\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n` + third + `\n\nREMOVED\n- nothing\n\nVerified: ran it.`
 	}
@@ -535,6 +545,7 @@ func TestAReportWhoseMapLacksTheSameGoesToTheUser(t *testing.T) {
 }
 
 func TestAPullRequestAfterARoundThatChangedNothingSaysWhatTheJudgedRoundDid(t *testing.T) {
+	t.Parallel()
 	const left = `The finding is wrong.\nVerified: not run, nothing changed.`
 	file := []gates.Gate{{Name: "file", Command: "test -f work.txt"}}
 	for name, c := range map[string]struct {
@@ -576,6 +587,7 @@ func TestAPullRequestAfterARoundThatChangedNothingSaysWhatTheJudgedRoundDid(t *t
 }
 
 func TestTheAgentDoesNotHearOfWhatTheSecondReadingDidNotConfirm(t *testing.T) {
+	t.Parallel()
 	const typo, lost = "a typo in the title", "it loses the last line"
 	for name, c := range map[string]struct{ open, asked string }{
 		"beside a minor finding": {"minor", "approved it, with these minor findings:\n- [minor] work.txt: " + typo},
@@ -604,6 +616,7 @@ func TestTheAgentDoesNotHearOfWhatTheSecondReadingDidNotConfirm(t *testing.T) {
 }
 
 func TestAFindingThatComesBackAfterOtherRoundsGoesToTheUser(t *testing.T) {
+	t.Parallel()
 	for name, between := range map[string]string{"another finding": newMajor(2), "the round at the minor ones": "minor"} {
 		t.Run(name, func(t *testing.T) {
 			fk := newFake(t)
@@ -622,6 +635,7 @@ func TestAFindingThatComesBackAfterOtherRoundsGoesToTheUser(t *testing.T) {
 }
 
 func TestARoundThatChangesOnlyItsMaps(t *testing.T) {
+	t.Parallel()
 	maps := func(third, removes string) string {
 		return `Did it.\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n3: ` + third + `\n\nREMOVED\n` + removes + `\n\nVerified: ran it.`
 	}
@@ -672,6 +686,7 @@ func TestARoundThatChangesOnlyItsMaps(t *testing.T) {
 }
 
 func TestARoundThatChangesOnlyItsShortcuts(t *testing.T) {
+	t.Parallel()
 	const first = "work.txt is always one line; did not try it with no network"
 	for name, c := range map[string]struct {
 		before, says   string
@@ -727,6 +742,7 @@ func TestWhatBlocksAReportIsReadAgainToo(t *testing.T) {
 }
 
 func TestTheSecondReadingOfAReportIsGivenAllThatIsJudgedOfIt(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		says, problem string
 		investigates  bool
@@ -758,6 +774,7 @@ func TestTheSecondReadingOfAReportIsGivenAllThatIsJudgedOfIt(t *testing.T) {
 }
 
 func TestTheSecondReadingOfAChangeIsGivenAllThatIsJudgedOfIt(t *testing.T) {
+	t.Parallel()
 	fk := newFake(t)
 	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
 echo one >> work.txt && git add work.txt && git commit --quiet -m work`)

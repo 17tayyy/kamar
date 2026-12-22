@@ -123,6 +123,7 @@ func TestAQuestionWithoutAGoodDecisionStaysInWords(t *testing.T) {
 }
 
 func TestAReviewerThatStillFindsProblemsStopsWithADecision(t *testing.T) {
+	t.Parallel()
 	src := source(t)
 	fk := newFake(t)
 	fk.set(t, "verdict-1", "major")

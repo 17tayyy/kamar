@@ -75,6 +75,7 @@ func TestATaskOfALinearIssueOpensItsPullRequestFromABranchWithTheIssue(t *testin
 }
 
 func TestATaskWithoutALinearIssueKeepsItsBranch(t *testing.T) {
+	t.Parallel()
 	for _, issue := range []string{"", "acme/api#12"} {
 		fk := newFake(t)
 		f := fk.factory(t, false)
@@ -116,6 +117,7 @@ func TestCleanupDeletesTheBranchOfALinearIssuesTaskWhateverItsWorktreeIsOn(t *te
 }
 
 func TestCleanupDeletesTheBranchOfATaskOnAPublicRepository(t *testing.T) {
+	t.Parallel()
 	for _, issue := range []string{"", "ENG-245"} {
 		fk := newFake(t)
 		f := fk.factory(t, false)
