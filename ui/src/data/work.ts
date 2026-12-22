@@ -380,8 +380,8 @@ export interface WorkPoint {
   not_done?: string;
 }
 
-// HarnessRun is what one agent of a round ran with: its model and effort, its tools, the uses denied it and the MCP
-// servers it reached.
+// HarnessRun is what one agent of a round ran with: its model and effort, its tools, the uses denied it, the MCP
+// servers it reached and, in missing_mcp, the user's chosen for it that its computer does not have.
 export interface HarnessRun {
   agent: string;
   model?: string;
@@ -389,6 +389,7 @@ export interface HarnessRun {
   tools?: string[];
   denied?: string[];
   mcp?: string[];
+  missing_mcp?: string[];
 }
 
 export interface Round {

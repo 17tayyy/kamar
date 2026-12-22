@@ -952,6 +952,16 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
 // movedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
 const movedOn = "Kamar: the user moved this task to another computer";
 
+// Missing says which of the user's MCP servers chosen for tasks the computer that ran the agents does not have.
+function Missing({ names }: { names: string[] }) {
+  return (
+    <span className="text-destructive-foreground">
+      {" "}
+      · {t("harness.missing")}: {names.join(", ")}
+    </span>
+  );
+}
+
 // Harness is what each agent of a round ran with: its model, effort, tools, what was denied it and its MCP servers.
 function Harness({ runs }: { runs: HarnessRun[] }) {
   const list = (v?: string[]) => (v?.length ? v.join(", ") : t("harness.none"));
@@ -966,6 +976,7 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
           <div className="font-mono text-muted-foreground text-xs wrap-anywhere">
             {t("harness.tools")}: {list(h.tools?.map((tool) => (tool === "default" ? t("harness.default") : tool)))} · {t("harness.denied")}: {list(h.denied)} · {t("harness.mcp")}:{" "}
             {list(h.mcp)}
+            {!!h.missing_mcp?.length && <Missing names={h.missing_mcp} />}
           </div>
         </li>
       ))}
@@ -1068,6 +1079,7 @@ function Feed({ task }: { task: TaskView }) {
               <Line icon={Wrench} who="kamar" when={r.worked} more={<Harness runs={r.harness} />}>
                 {t("act.harness")}
                 <span className="text-muted-foreground"> · {r.harness.map((h) => [h.agent, h.model, h.effort].filter(Boolean).join(" ")).join(", ")}</span>
+                {r.harness.some((h) => h.missing_mcp?.length) && <Missing names={[...new Set(r.harness.flatMap((h) => h.missing_mcp || []))]} />}
               </Line>
             )}
             {r.agent_asked && (

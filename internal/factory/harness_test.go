@@ -89,6 +89,10 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 	if !slices.Contains(args, "--strict-mcp-config") {
 		t.Errorf("args lack --strict-mcp-config: %q", args)
 	}
+	// The one chosen that the computer does not have is said, not dropped in silence.
+	if got := r.Rounds[0].Agent; !slices.Equal(got.MCP, []string{"docs"}) || !slices.Equal(got.MissingMCP, []string{"missing"}) {
+		t.Errorf("the run says its MCP servers are %v and that it lacks %v", got.MCP, got.MissingMCP)
+	}
 }
 
 func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {

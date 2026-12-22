@@ -1631,8 +1631,20 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 		}
 	}
 	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
-	res.Tools, res.Denied, res.MCP = s.Tools, s.Denied, t.mcpServers(s)
+	res.Tools, res.Denied, res.MCP, res.MissingMCP = s.Tools, s.Denied, t.mcpServers(s), t.missingMCP()
 	return res, path, err
+}
+
+// missingMCP are the user's MCP servers chosen for the task's agents that this computer's Claude Code does not have,
+// such as one whose name was mistyped.
+func (t Task) missingMCP() []string {
+	var out []string
+	for _, name := range t.harness.UserMCP {
+		if _, ok := t.userMCP[name]; !ok && name != kamarMCP {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // mcpServers are the names of the MCP servers a run of the task reaches: those of its --mcp-config, kamar's only when

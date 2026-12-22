@@ -11,12 +11,12 @@ import (
 func TestARoundSaysWhatEachOfItsAgentsRanWith(t *testing.T) {
 	task := agent.Result{Agent: "task", Model: "m", Effort: "high", Tools: []string{"default"}, Denied: []string{"Bash(git push *)"}, MCP: []string{"kamar"}}
 	trial := agent.Result{Agent: "trial", Model: "m", Effort: "high", Tools: []string{"default"}}
-	review := agent.Result{Agent: "reviewer", Model: "m", Effort: "xhigh", Tools: []string{"default"}}
+	review := agent.Result{Agent: "reviewer", Model: "m", Effort: "xhigh", Tools: []string{"default"}, MissingMCP: []string{"dcos"}}
 	got := harnessOf(factory.Round{Agent: task, Trial: &trial, Review: &factory.Review{Agent: review}})
 	want := []harnessView{
 		{Agent: "task", Model: "m", Effort: "high", Tools: []string{"default"}, Denied: []string{"Bash(git push *)"}, MCP: []string{"kamar"}},
 		{Agent: "trial", Model: "m", Effort: "high", Tools: []string{"default"}},
-		{Agent: "reviewer", Model: "m", Effort: "xhigh", Tools: []string{"default"}},
+		{Agent: "reviewer", Model: "m", Effort: "xhigh", Tools: []string{"default"}, MissingMCP: []string{"dcos"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("harness = %+v, want %+v", got, want)

@@ -110,6 +110,8 @@ type Result struct {
 	Tools  []string `json:",omitempty"`
 	Denied []string `json:",omitempty"`
 	MCP    []string `json:",omitempty"`
+	// MissingMCP are the user's MCP servers chosen for it that the computer it ran on does not have.
+	MissingMCP []string `json:",omitempty"`
 	// hitLimit says the result was the 429 of the plan's usage limit, and rejected that a rate limit event of the run
 	// said the plan rejects it.
 	hitLimit, rejected bool

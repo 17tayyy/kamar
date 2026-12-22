@@ -1405,6 +1405,8 @@ type harnessView struct {
 	Tools  []string `json:"tools,omitempty"`
 	Denied []string `json:"denied,omitempty"`
 	MCP    []string `json:"mcp,omitempty"`
+	// MissingMCP are the user's MCP servers chosen for it that its computer does not have.
+	MissingMCP []string `json:"missing_mcp,omitempty"`
 }
 
 // harnessOf is what the agents of a round ran with, of those kamar kept it of.
@@ -1421,7 +1423,7 @@ func harnessOf(rd factory.Round) []harnessView {
 		if r.Agent == "" || r.Model == "" && len(r.Tools) == 0 {
 			continue
 		}
-		out = append(out, harnessView{Agent: r.Agent, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Denied: r.Denied, MCP: r.MCP})
+		out = append(out, harnessView{Agent: r.Agent, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Denied: r.Denied, MCP: r.MCP, MissingMCP: r.MissingMCP})
 	}
 	return out
 }
