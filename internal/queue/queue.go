@@ -17,6 +17,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -126,7 +127,7 @@ func (e Exec) record() Record {
 }
 
 // ErrStopped is how a task ends when someone asks to stop it while it runs; a cause that wraps it says who did.
-var ErrStopped = errors.New("stopped on request")
+var ErrStopped = errors.New(reason.Stopped.Text())
 
 // ErrNotKept is why how a run ended was not recorded: someone did something with its task while kamar's server could not
 // hear of the run, as cancel it or move it to another computer, or the task starts anew.
@@ -318,13 +319,13 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	if t.PRURL != "" {
 		text, err := e.update(ctx, t, r)
 		if err != nil {
-			return e.unpublished(t.ID, r, state, data, failure, "updating its pull request", err)
+			return e.unpublished(t.ID, r, state, data, failure, reason.UpdatingPull, err)
 		}
 		return e.keepPRText(t.ID, r, text)
 	}
 	_, text, err := e.publish(ctx, t, r)
 	if err != nil {
-		return e.unpublished(t.ID, r, state, data, failure, "publishing", err)
+		return e.unpublished(t.ID, r, state, data, failure, reason.Publishing, err)
 	}
 	return e.keepPRText(t.ID, r, text)
 }
@@ -332,8 +333,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 // unpublished records that publishing a finished task, or updating its pull request, which what says, failed with
 // err. The task keeps its state, unless kamar could not push its branch: then its pull request lacks what the branch
 // has, as the work of a round that rebased it, and the task needs a person, with why in its report.
-func (e Exec) unpublished(id string, r factory.Report, state store.State, data json.RawMessage, failure, what string, err error) (factory.Report, error) {
-	why := what + ": " + err.Error()
+func (e Exec) unpublished(id string, r factory.Report, state store.State, data json.RawMessage, failure string, what reason.Code, err error) (factory.Report, error) {
+	why := what.With(err.Error())
 	if errors.As(err, new(factory.PushFailed)) {
 		state = store.NeedsHuman
 		r.MarkUnpushed(why)
@@ -345,7 +346,7 @@ func (e Exec) unpublished(id string, r factory.Report, state store.State, data j
 	if ferr := e.record().Finish(id, state, data, joinWhy(failure, why)); ferr != nil && !errors.Is(ferr, ErrNotKept) {
 		return r, ferr
 	}
-	return r, fmt.Errorf("%s: %w", what, err)
+	return r, fmt.Errorf("%s: %w", what.Text(), err)
 }
 
 // keepPRText keeps in a finished task's report what kamar wrote in its pull request outside its own sections, for the
@@ -581,7 +582,7 @@ type Worker struct {
 	Usage func() (agent.Usage, time.Time, error)
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
-	// Restarted, when set, is why kamar stopped before it started again, as when it updated itself: the tasks it left
+	// Restarted, when set, is the version kamar stopped to update itself to before it started again: the tasks it left
 	// running say so.
 	Restarted string
 	now       func() time.Time
@@ -594,9 +595,9 @@ const DefaultReadEvery = 15 * time.Minute
 // Run works until ctx ends, then lets the running tasks stop and returns. Tasks left running by a kamar that stopped
 // are marked failed first.
 func (w *Worker) Run(ctx context.Context) error {
-	why := "kamar stopped while it ran"
+	why := reason.Restarted.Text()
 	if w.Restarted != "" {
-		why += ": " + w.Restarted
+		why = reason.Updated.Text("version", w.Restarted)
 	}
 	if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
 		return err

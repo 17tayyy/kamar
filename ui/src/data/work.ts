@@ -34,6 +34,8 @@ export interface TaskLine {
   started?: string;
   ended?: string;
   why?: string;
+  // why_code is the code of the reason why gives, when kamar wrote it.
+  why_code?: string;
   // stopped is who stopped it or left it short, when and why; a task stopped before kamar kept it has none.
   stopped?: Stopped;
   // machine is the user's computer it runs on, none for kamar's server, and "any" while any of them may take it; placed

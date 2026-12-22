@@ -145,7 +145,7 @@ const (
 // describe has the task's agent, in its own session, write the title and the description of its pull request, as
 // prompt asks. A run that fails writes neither.
 func (f Factory) describe(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, prompt string) (string, string, *agent.Result) {
-	res, _, err := f.run(ctx, t, id, "describe", learnSpec(t, session, evidence, prompt, inbox), w)
+	res, _, err := f.run(ctx, t, id, RunDescribe, learnSpec(t, session, evidence, prompt, inbox), w)
 	if err != nil || res.IsError {
 		return "", "", &res
 	}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // State is where a task stands.
@@ -345,7 +346,7 @@ func (s *Store) Lapse(after time.Duration) (int, error) {
 			}
 			continue
 		}
-		why := fmt.Sprintf("the computer running it, %s, stopped answering at %s", l.machine, l.lease)
+		why := reason.ComputerGoneSince.Text("name", l.machine, "at", l.lease)
 		if ok, err := s.cut(l.id, nil, why, `lease < ? AND stop_asked = ''`, before); err != nil {
 			return n, err
 		} else if ok {
@@ -435,7 +436,7 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 			return tx.Commit()
 		}
 	}
-	if state == Cancelled && strings.HasPrefix(failure, WorkerStopped) {
+	if state == Cancelled && reason.Is(failure, reason.WorkerStopped) {
 		// kamar worker was stopped while it ran the task, not by a person: the computer goes on with it once it is back.
 		if ok, err := cutRun(tx, id, report, failure, `stop_asked = '' AND moving = 0`); err != nil {
 			return err
@@ -467,7 +468,7 @@ func (s *Store) Finish(id string, state State, report json.RawMessage, failure s
 	if _, err = tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
-	if state == Cancelled && strings.HasPrefix(failure, WorkerStoppedByHand) {
+	if state == Cancelled && reason.Is(failure, reason.WorkerStoppedByHand) {
 		// A person stopped kamar worker and the task with it: it keeps that, not a stop of kamar's own.
 		if _, err := tx.Exec(`UPDATE tasks SET stopped = json_object('by', ?, 'machine', machine, 'at', ?, 'reason', ?)
 			WHERE id = ? AND json_extract(stopped, '$.by') = ?`, StopByCLI, now, failure, id, StopByKamar); err != nil {

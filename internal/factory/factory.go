@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +28,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -790,7 +790,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			r.Machine = t.Machine
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+r.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		prior := t.Prior.Plan
 		if prior == nil {
@@ -815,11 +815,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		r = p
 		if p.Worktree.Dir == "" {
 			r = r.lost("it has no worktree on the computer that ran it", t.Reply)
-			return r, errors.New("the task has no worktree to start again in, so a new task is the way")
+			return r, errors.New(reason.NoWorktree.Text())
 		}
 		if _, serr := os.Stat(p.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+p.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		again = strings.TrimSpace(t.Reply)
 		t.Prior, t.Reply = nil, ""
@@ -854,7 +854,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		o := f.setup(ctx, t, r.ID, r.Worktree)
 		r.Setup = &o
 		if !o.OK {
-			r.NeedsHuman, r.Why = true, "the setup of its worktree failed"
+			r.NeedsHuman, r.Why = true, reason.SetupFailed.Text()
 			return r, nil
 		}
 	}
@@ -1015,7 +1015,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		spec := workSpec(t, session, evidence)
 		spec.Prompt, spec.Inbox = prompt, inbox
 		lastEvidence, lastInbox = evidence, inbox != nil
-		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, fmt.Sprintf("implement-%d", round.Number), spec, r.Worktree)
+		round.Agent, round.Log, err = f.implement(ctx, t, r.ID, runName(RunImplement, round.Number), spec, r.Worktree)
 		round.Worked = time.Now().UTC()
 		inFlight = nil
 		if err != nil {
@@ -1024,7 +1024,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			round.Cut = cutShort(ctx)
 			end(round)
-			return r, fmt.Errorf("the agent did not finish: %w", err)
+			return r, fmt.Errorf("%s: %w", reason.AgentFailed.Text(), err)
 		}
 		if round.Agent.SessionID != "" {
 			session = round.Agent.SessionID
@@ -1129,12 +1129,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if round.Agent.IsError || (len(r.Commits) == 0 && !t.ReportOnly) || (t.ReportOnly && r.Written == "") {
 			end(round)
-			r.Why = "the agent left no changes"
+			r.Why = reason.NoChanges.Text()
 			if t.ReportOnly {
-				r.Why = "the agent wrote no report"
+				r.Why = reason.NoReport.Text()
 			}
 			if round.Agent.IsError {
-				r.Why = fmt.Sprintf("the agent stopped: %s, in round %d", round.Agent.Subtype, round.Number)
+				r.Why = reason.AgentStoppedRound.Text("what", round.Agent.Subtype, "n", round.Number)
 			}
 			break
 		}
@@ -1158,7 +1158,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			if terr != nil {
 				round.Cut = cutShort(ctx)
 				end(round)
-				return r, fmt.Errorf("the agent did not finish trying its change: %w", terr)
+				return r, fmt.Errorf("%s: %w", reason.TrialFailed.Text(), terr)
 			}
 			if trial.SessionID != "" {
 				session = trial.SessionID
@@ -1215,7 +1215,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the gates still fail after %d rounds: %s", spent+n, strings.Join(failedGates(round.Gates), ", "))
+				r.NeedsHuman, r.Why = true, reason.Gates.With(strings.Join(failedGates(round.Gates), ", "), "n", spent+n)
 				r.Decision = GatesStop(spent+n, failedGates(round.Gates), feedback)
 			}
 			continue
@@ -1254,9 +1254,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				continue
 			}
 			if n == limit {
-				r.NeedsHuman, r.Why = true, fmt.Sprintf("the evidence map still lacks proofs after %d rounds", spent+n)+lacking(round.Unproven)
+				r.NeedsHuman, r.Why = true, reason.Proofs.Text("n", spent+n)+lacking(round.Unproven)
 				if len(round.Unproven) == 0 {
-					r.Why = fmt.Sprintf("the work map still lacks points after %d rounds", spent+n) + lacking(round.Undone)
+					r.Why = reason.WorkMap.Text("n", spent+n) + lacking(round.Undone)
 				}
 			}
 			continue
@@ -1293,25 +1293,23 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		round.Cut = rerr != nil && cutShort(ctx)
 		end(round)
 		if rerr != nil {
-			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
+			return r, fmt.Errorf("%s: %w", reason.ReviewerFailed.Text(), rerr)
 		}
 		switch {
 		case review.Tampered && t.ReportOnly:
-			r.NeedsHuman, r.Why = true, "the reviewer changed files"
+			r.NeedsHuman, r.Why = true, reason.ReviewerChangedFiles.Text()
 		case review.Tampered:
-			r.NeedsHuman, r.Why = true, "the reviewer changed files, which kamar undid"
+			r.NeedsHuman, r.Why = true, reason.ReviewerChanged.Text()
 		case review.Invalid != "":
-			r.NeedsHuman, r.Why = true, "the reviewer gave no verdict: "+review.Invalid
+			r.NeedsHuman, r.Why = true, reason.NoVerdict.With(review.Invalid)
 		case !review.Approved() && round.Minors:
 			feedback, reviewedAt = reviewFeedback(review), head
 			extra++
 			n--
 			continue
 		case !review.Approved() && n == limit:
-			r.NeedsHuman, r.Why = true, fmt.Sprintf("the reviewer still finds problems after %d rounds", spent+n)
-			if f, ok := firstBlocker(review.Findings); ok {
-				r.Why += ": " + f
-			}
+			blocker, _ := firstBlocker(review.Findings)
+			r.NeedsHuman, r.Why = true, reason.Reviewer.With(blocker, "n", spent+n)
 			r.Decision = ReviewerStop(spent+n, reviewFeedback(review))
 		case !review.Approved() && t.ReportOnly:
 			feedback, reviewedAt = reportFeedback(review), head
@@ -1521,14 +1519,14 @@ func goOn(prior Report, reply string) (Report, string, error) {
 	}
 	session := prior.Session()
 	if session == "" {
-		return prior, "", errors.New("the task's agent left no session to go on in")
+		return prior, "", errors.New(reason.NoSession.Text())
 	}
 	if prior.Worktree.Dir == "" {
-		return prior, "", errors.New("the task has no worktree to go on in")
+		return prior, "", errors.New(reason.NoWorktree.Text())
 	}
 	if _, err := os.Stat(prior.Worktree.Dir); err != nil {
 		prior = prior.lost("its worktree, "+prior.Worktree.Dir+", is gone from the computer that ran it", reply)
-		return prior, "", fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", err)
+		return prior, "", fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), err)
 	}
 	r := prior
 	r.Rounds = slices.Clone(prior.Rounds)
@@ -1589,7 +1587,7 @@ func (f Factory) implement(ctx context.Context, t Task, id, name string, s agent
 		}
 		s.Prompt, s.Resume = prompt+f.writeIn(summaryIn), res.SessionID
 		prior := res
-		res, log, err = f.run(ctx, t, id, fmt.Sprintf("%s-%d", name, n), s, w)
+		res, log, err = f.run(ctx, t, id, runName(name, n), s, w)
 		res.Turns, res.CostUSD, res.Denials = res.Turns+prior.Turns, sessionCost(res, prior), res.Denials+prior.Denials
 		res.Tokens = res.Tokens.Add(prior.Tokens)
 		res.Duration += prior.Duration
@@ -1619,6 +1617,10 @@ func ranOut(ctx context.Context, res agent.Result, err error) string {
 
 // run runs one agent in the worktree with the factory's settings, its events logged in runs/<id>/<name>.jsonl.
 func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec, w repo.Worktree) (agent.Result, string, error) {
+	phase, kind, round, ok := RunOf(name)
+	if !ok {
+		return agent.Result{}, "", fmt.Errorf("the factory has no run %s: see RunKinds", name)
+	}
 	path := filepath.Join(f.Data, "runs", id, name+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return agent.Result{}, "", err
@@ -1651,8 +1653,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 	if !s.Trusted {
 		s.Settings = untrustedSettings
 	}
-	who, phase, round := runOf(name)
-	ran := f.agentRun(who)
+	ran := f.agentRun(kind.Agent)
 	s.Model, s.Effort = ran.Model, ran.Effort
 	if s.MaxTurns == 0 {
 		s.MaxTurns = f.maxTurns()
@@ -1699,7 +1700,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			res.SessionID = prior.SessionID
 		}
 	}
-	res.Agent, res.Phase, res.Round, res.Model, res.Effort = who, phase, round, s.Model, s.Effort
+	res.Agent, res.Phase, res.Round, res.Model, res.Effort = kind.Agent, phase, round, s.Model, s.Effort
 	return res, path, err
 }
 
@@ -1718,41 +1719,6 @@ func (f Factory) agentRun(name string) config.AgentRun {
 		r.Effort = f.Effort
 	}
 	return r
-}
-
-// runOf is which agent a run of a name is, as kamar.yaml's agents block names it, the phase of the task it is, and
-// the task's round it is in, 0 outside the rounds. A run's name is its log's: implement-2, implement-2-3 when the
-// agent went on in its second round, verify-2, review-2, plan-1, learn and so on.
-func runOf(name string) (who, phase string, round int) {
-	parts := strings.Split(name, "-")
-	phase = parts[0]
-	if len(parts) > 1 {
-		if n, err := strconv.Atoi(parts[1]); err == nil {
-			round = n
-		}
-	}
-	switch phase {
-	case "plan":
-		return config.AgentPlan, phase, 0
-	case "implement":
-		return config.AgentTask, phase, round
-	case "verify":
-		return config.AgentTrial, phase, round
-	case "review":
-		return config.AgentReviewer, phase, round
-	case "learn":
-		if name == "learn-consolidate" {
-			phase = name
-		}
-		return config.AgentLearn, phase, 0
-	case "describe":
-		return config.AgentLearn, phase, 0
-	case "notes":
-		return config.AgentNotes, phase, 0
-	case "brief":
-		return config.AgentBriefs, phase, 0
-	}
-	return config.AgentStrange, phase, 0
 }
 
 // planFreedPrompt is what a run the plan's limit stopped is told when it goes on, once the plan takes runs again.

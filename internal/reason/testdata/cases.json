@@ -1,0 +1,265 @@
+[
+  { "text": "the agent left no changes", "counts": "noChanges", "part": "agent", "reasons": [{ "code": "noChanges" }] },
+  { "text": "the agent wrote no report", "counts": "noReport", "part": "agent", "reasons": [{ "code": "noReport" }] },
+  {
+    "text": "the agent stopped: error_max_turns, in round 2",
+    "counts": "agentStopped",
+    "part": "agent",
+    "reasons": [{ "code": "agentStoppedRound", "args": { "what": "error_max_turns", "n": "2" } }]
+  },
+  {
+    "text": "the agent stopped: error_max_turns",
+    "counts": "agentStopped",
+    "part": "agent",
+    "reasons": [{ "code": "agentStopped", "args": { "what": "error_max_turns" } }]
+  },
+  {
+    "text": "the agent did not finish: exit status 2",
+    "counts": "agentFailed",
+    "part": "agent",
+    "reasons": [{ "code": "agentFailed", "args": { "what": "exit status 2" } }]
+  },
+  {
+    "text": "the agent did not finish trying its change: exit status 2",
+    "counts": "trialFailed",
+    "part": "agent",
+    "reasons": [{ "code": "trialFailed", "args": { "what": "exit status 2" } }]
+  },
+  {
+    "text": "the planner did not finish: exit status 2",
+    "counts": "plannerFailed",
+    "part": "factory",
+    "reasons": [{ "code": "plannerFailed", "args": { "what": "exit status 2" } }]
+  },
+  {
+    "text": "the planner gave no answer kamar can use: it ended without one",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "it ended without one" } }]
+  },
+  {
+    "text": "the planner stopped: error_max_turns",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "error_max_turns" } }]
+  },
+  {
+    "text": "the planner ended without an answer",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner's answer: unexpected end of JSON input",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "unexpected end of JSON input" } }]
+  },
+  {
+    "text": "the planner's task lacks its why, what to do or when it is done",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "a point of when the planner's task is done has no proof",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner says the issue is done without saying where",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner says the issue is not ready without asking anything",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner gave no verdict kamar knows: \"maybe\"",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "\"maybe\"" } }]
+  },
+  {
+    "text": "the task's worktree is gone from this computer, so a new task is the way: stat /w/x: no such file or directory",
+    "counts": "worktreeGone",
+    "part": "factory",
+    "reasons": [{ "code": "worktreeGone", "args": { "what": "stat /w/x: no such file or directory" } }]
+  },
+  {
+    "text": "the task has no worktree to go on in, so a new task is the way",
+    "counts": "noWorktree",
+    "part": "factory",
+    "reasons": [{ "code": "noWorktree" }]
+  },
+  {
+    "text": "the task has no worktree to go on in",
+    "counts": "noWorktree",
+    "part": "factory",
+    "reasons": [{ "code": "noWorktree" }]
+  },
+  {
+    "text": "the task has no worktree to start again in, so a new task is the way",
+    "counts": "noWorktree",
+    "part": "factory",
+    "reasons": [{ "code": "noWorktree" }]
+  },
+  {
+    "text": "the task's agent left no session to go on in",
+    "counts": "noSession",
+    "part": "factory",
+    "reasons": [{ "code": "noSession" }]
+  },
+  { "text": "the setup of its worktree failed", "counts": "setupFailed", "part": "factory", "reasons": [{ "code": "setupFailed" }] },
+  { "text": "the gates still fail after 3 rounds", "counts": "gates", "part": "gates", "reasons": [{ "code": "gates", "args": { "n": "3" } }] },
+  {
+    "text": "the gates still fail after 3 rounds: lint, test",
+    "counts": "gates",
+    "part": "gates",
+    "reasons": [{ "code": "gates", "args": { "n": "3", "what": "lint, test" } }]
+  },
+  {
+    "text": "the evidence map still lacks proofs after 2 rounds: point 1",
+    "counts": "proofs",
+    "part": "reviewer",
+    "reasons": [{ "code": "proofs", "args": { "n": "2", "what": "point 1" } }]
+  },
+  {
+    "text": "the work map still lacks points after 2 rounds: point 1",
+    "counts": "workMap",
+    "part": "reviewer",
+    "reasons": [{ "code": "workMap", "args": { "n": "2", "what": "point 1" } }]
+  },
+  {
+    "text": "the reviewer still finds problems after 2 rounds: a.go:3: nil map; b.go:4",
+    "counts": "reviewer",
+    "part": "reviewer",
+    "reasons": [{ "code": "reviewer", "args": { "n": "2", "what": "a.go:3: nil map; b.go:4" } }]
+  },
+  {
+    "text": "the reviewer changed files, which kamar undid",
+    "counts": "reviewerChanged",
+    "part": "reviewer",
+    "reasons": [{ "code": "reviewerChanged" }]
+  },
+  { "text": "the reviewer changed files", "counts": "reviewerChangedFiles", "part": "reviewer", "reasons": [{ "code": "reviewerChangedFiles" }] },
+  {
+    "text": "the reviewer gave no verdict: no JSON\nmore of it here",
+    "counts": "noVerdict",
+    "part": "reviewer",
+    "reasons": [{ "code": "noVerdict", "args": { "what": "no JSON\nmore of it here" } }]
+  },
+  {
+    "text": "the reviewer did not finish: exit status 2",
+    "counts": "reviewerFailed",
+    "part": "reviewer",
+    "reasons": [{ "code": "reviewerFailed", "args": { "what": "exit status 2" } }]
+  },
+  {
+    "text": "the computer running it, desk, stopped answering at 2026-11-20T10:00:00Z",
+    "counts": "computerGone",
+    "part": "worker",
+    "reasons": [{ "code": "computerGoneSince", "args": { "name": "desk", "at": "2026-11-20T10:00:00Z" } }]
+  },
+  { "text": "the computer running it stopped answering", "counts": "computerGone", "part": "worker", "reasons": [{ "code": "computerGone" }] },
+  {
+    "text": "kamar worker was stopped on desk",
+    "counts": "workerStopped",
+    "part": "worker",
+    "reasons": [{ "code": "workerStopped", "args": { "name": "desk" } }]
+  },
+  {
+    "text": "kamar worker was stopped by hand on desk, and its tasks with it",
+    "counts": "workerStoppedByHand",
+    "part": "worker",
+    "reasons": [{ "code": "workerStoppedByHand", "args": { "name": "desk" } }]
+  },
+  {
+    "text": "kamar stopped while it ran: it updated itself to v2",
+    "counts": "restarted",
+    "part": "restart",
+    "reasons": [{ "code": "updated", "args": { "version": "v2" } }]
+  },
+  { "text": "kamar stopped while it ran", "counts": "restarted", "part": "restart", "reasons": [{ "code": "restarted" }] },
+  { "text": "stopped on request", "counts": "stopped", "part": "factory", "reasons": [{ "code": "stopped" }] },
+  {
+    "text": "its pull request #91 still conflicts with main after kamar had its agent bring it up to date 2 times",
+    "counts": "conflicts",
+    "part": "pull",
+    "reasons": [{ "code": "conflicts", "args": { "n": "91", "base": "main", "times": "2" } }]
+  },
+  {
+    "text": "its pull request #91 still conflicts with main: its agent did not bring it up to date",
+    "counts": "conflictsStill",
+    "part": "pull",
+    "reasons": [{ "code": "conflictsStill", "args": { "n": "91", "base": "main" } }]
+  },
+  {
+    "text": "its pull request #91 still fails its gates merged into main after kamar had its agent bring it up to date with its base 2 times",
+    "counts": "failsMerged",
+    "part": "pull",
+    "reasons": [{ "code": "failsMerged", "args": { "n": "91", "base": "main", "times": "2" } }]
+  },
+  {
+    "text": "its pull request #91 was merged while its agent fixed what main broke in it: main may be broken now",
+    "counts": "baseBroken",
+    "part": "pull",
+    "reasons": [{ "code": "baseBroken", "args": { "n": "91", "base": "main", "what": "main may be broken now" } }]
+  },
+  {
+    "text": "Claude Code is not installed: kamar cannot find claude on its PATH",
+    "counts": "noClaude",
+    "part": "factory",
+    "reasons": [{ "code": "noClaude", "args": { "hint": "kamar cannot find claude on its PATH" } }]
+  },
+  {
+    "text": "Claude Code is not signed in: run claude and sign in",
+    "counts": "signedOut",
+    "part": "factory",
+    "reasons": [{ "code": "signedOut", "args": { "hint": "run claude and sign in" } }]
+  },
+  {
+    "text": "the MCP server docs of this repository needs this secret",
+    "counts": "mcpSecret",
+    "part": "factory",
+    "reasons": [{ "code": "mcpSecret", "args": { "server": "docs" } }]
+  },
+  {
+    "text": "publishing: github: 422 Unprocessable",
+    "counts": "publishing",
+    "part": "publish",
+    "reasons": [{ "code": "publishing", "args": { "what": "github: 422 Unprocessable" } }]
+  },
+  {
+    "text": "updating its pull request: pushing change/ab12: stale info",
+    "counts": "updatingPull",
+    "part": "publish",
+    "reasons": [{ "code": "updatingPull", "args": { "what": "pushing change/ab12: stale info" } }]
+  },
+  {
+    "text": "the reviewer still finds problems after 2 rounds: a.go:3 nil map; publishing: github is down; try again",
+    "counts": "reviewer",
+    "part": "publish",
+    "reasons": [
+      { "code": "reviewer", "args": { "n": "2", "what": "a.go:3 nil map" } },
+      { "code": "publishing", "args": { "what": "github is down; try again" } }
+    ]
+  },
+  {
+    "text": "it broke; updating its pull request: refused",
+    "counts": "",
+    "part": "publish",
+    "reasons": [{ "args": { "what": "it broke" } }, { "code": "updatingPull", "args": { "what": "refused" } }]
+  },
+  {
+    "text": "a check called publishing: it fails",
+    "counts": "",
+    "part": "",
+    "reasons": [{ "args": { "what": "a check called publishing: it fails" } }]
+  }
+]

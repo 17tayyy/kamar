@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,49 +89,18 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 	return short
 }
 
-// waitingCount is how many things wait for the user in the inbox, counted as the inbox counts them: tasks that ask
-// them something or need them, or wait for their OK to start, Strange's proposals, the decisions of pull requests to settle, the setups ready to apply,
-// the conversations that ask them something, the open pull requests and the releases to ship, of the repositories in
-// kamar's configuration, less those the user took off it.
+// waitingCount is how many things wait for the user in the inbox, as inboxReads counts them, less those the user took
+// off it.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
 	}
-	var v struct {
-		Waiting []struct {
-			ID       string `json:"id"`
-			Repo     string `json:"repo"`
-			Question string `json:"question"`
-			Secret   string `json:"secret"`
-		} `json:"waiting_for_user"`
-		Ended []struct {
-			ID    string `json:"id"`
-			Repo  string `json:"repo"`
-			State string `json:"state"`
-			Ended string `json:"ended"`
-		} `json:"ended_last_day"`
-		Proposals []struct {
-			ID string `json:"id"`
-		} `json:"proposals_waiting"`
-		Asking []struct {
-			ID   string `json:"id"`
-			Repo string `json:"repo"`
-		} `json:"asking_ok"`
-		Repos []struct {
-			Repo string `json:"repo"`
-		} `json:"repos"`
-	}
-	var open []struct {
-		Pull      string `json:"pull"`
-		State     string `json:"state"`
-		Additions int    `json:"additions"`
-		Deletions int    `json:"deletions"`
-	}
-	if err := s.callInto(ctx, "status", `{"whole":true}`, &v); err != nil {
+	var in inboxReads
+	if err := s.callInto(ctx, "status", `{"whole":true}`, &in.Status); err != nil {
 		log.Printf("summary: %v", err)
 		return 0
 	}
-	if err := s.callInto(ctx, "list_pulls", `{"state":"open","limit":500}`, &open); err != nil {
+	if err := s.callInto(ctx, "list_pulls", `{"state":"open","limit":500}`, &in.Open); err != nil {
 		log.Printf("summary: %v", err)
 		return 0
 	}
@@ -138,93 +108,44 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if err != nil {
 		log.Printf("summary: %v", err)
 	}
-	gone := map[string]bool{}
-	for _, k := range marks.Gone {
-		gone[k] = true
-	}
-	known := map[string]bool{}
-	for _, r := range v.Repos {
-		known[strings.ToLower(r.Repo)] = true
-	}
-	kept := func(name string) bool { return name == "" || known[strings.ToLower(name)] }
-
-	var keys []string
-	for _, t := range v.Waiting {
-		if kept(t.Repo) {
-			what := t.Question
-			if what == "" {
-				what = t.Secret
-			}
-			keys = append(keys, "ask:"+t.ID+":"+what)
-		}
-	}
-	for _, t := range v.Ended {
-		if t.State == string(store.NeedsHuman) && kept(t.Repo) {
-			keys = append(keys, "task:"+t.ID+":"+t.Ended)
-		}
-	}
-	for _, p := range v.Proposals {
-		keys = append(keys, "proposal:"+p.ID)
-	}
-	for _, t := range v.Asking {
-		if kept(t.Repo) {
-			keys = append(keys, "scheduled:"+t.ID)
-		}
-	}
 	if s.Config != nil {
 		for _, rp := range s.Config.Get().Repos {
-			sg, ok := s.suggestionOf(rp.Source)
-			if !ok || !sg.Waits() || !kept(s.Tools.RepoOf(ctx, rp.Source)) {
-				continue
+			if sg, ok := s.suggestionOf(rp.Source); ok {
+				at, _ := json.Marshal(sg.At)
+				in.Suggestions = append(in.Suggestions, setupRead{Repo: s.Tools.RepoOf(ctx, rp.Source), Source: rp.Source, State: sg.State,
+					Blocked: sg.Blocked, At: strings.Trim(string(at), `"`)})
 			}
-			at, _ := json.Marshal(sg.At)
-			keys = append(keys, "setup:"+rp.Source+":"+strings.Trim(string(at), `"`))
 		}
 	}
-	for _, p := range open {
-		name, _, _ := strings.Cut(p.Pull, "#")
-		if kept(name) {
-			keys = append(keys, fmt.Sprintf("pull:%s:%d:%d:%s", p.Pull, p.Additions, p.Deletions, p.State))
-		}
-	}
-	keys = append(keys, s.chatWaitKeys()...)
+	in.Chats = s.chatsWaiting()
 	if decided, err := s.decisionsWaiting(ctx); err == nil {
-		for _, pq := range decided {
-			if kept(pq.Repo) {
-				keys = append(keys, decisionsKey(pq))
-			}
-		}
-	}
-	for _, r := range v.Repos {
-		if n := s.releaseWaits(r.Repo); n > 0 {
-			keys = append(keys, fmt.Sprintf("release:%s:%d", r.Repo, n))
-		}
+		in.Decisions = decided
 	}
 	n := 0
-	for _, k := range keys {
-		if !gone[k] {
+	for _, k := range in.keys() {
+		if !slices.Contains(marks.Gone, k) {
 			n++
 		}
 	}
 	return n
 }
 
-// chatWaitKeys are the inbox's keys of the conversations that wait for the user, each by the first thing it asks.
-func (s *Server) chatWaitKeys() []string {
+// chatsWaiting are the conversations that ask the user something, each with the first thing it asks.
+func (s *Server) chatsWaiting() []chatRead {
 	cs, err := s.Store.Chats(500)
 	if err != nil {
 		return nil
 	}
-	var keys []string
+	var out []chatRead
 	for _, c := range cs {
 		if c.State != store.ChatWaiting {
 			continue
 		}
 		if pending, err := s.pendingAsks(c.ID); err == nil && len(pending) > 0 {
-			keys = append(keys, "chat:"+c.ID+":"+pending[0].Request)
+			out = append(out, chatRead{ID: c.ID, State: string(c.State), Asks: &askRead{Request: pending[0].Request}})
 		}
 	}
-	return keys
+	return out
 }
 
 // callInto calls one of kamar's tools and reads its answer into out.
@@ -238,32 +159,6 @@ func (s *Server) callInto(ctx context.Context, tool, args string, out any) error
 		return err
 	}
 	return json.Unmarshal(raw, out)
-}
-
-// releaseWaits is how many pull requests a repository's next release waits with: those merged after its latest
-// release that went in none.
-func (s *Server) releaseWaits(name string) int {
-	rels, err := s.Store.Releases(name, 1000)
-	if err != nil || len(rels) == 0 {
-		return 0
-	}
-	shipped := map[int]bool{}
-	for _, r := range rels {
-		for _, n := range r.Pulls {
-			shipped[n] = true
-		}
-	}
-	pulls, err := s.Store.Pulls(name, false, 200)
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, p := range pulls {
-		if p.Pull.Merged != nil && p.Pull.Merged.After(rels[0].At) && !shipped[p.Pull.Number] {
-			n++
-		}
-	}
-	return n
 }
 
 // summaryNotice is the summary as a device shows it, in its language.

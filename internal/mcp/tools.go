@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -505,6 +506,8 @@ type taskLine struct {
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
+	// WhyCode is the code of the reason Why gives, when kamar wrote it: see reason.CodeOf.
+	WhyCode reason.Code `json:"why_code,omitempty"`
 	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
 	BackInQueue bool `json:"back_in_queue,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
@@ -646,6 +649,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			l.Why = r.Why
 		}
 	}
+	l.WhyCode = reason.CodeOf(l.Why)
 	if t.State == store.Waiting {
 		if ok {
 			l.Question, l.Secret = r.Question, r.Secret
@@ -1521,7 +1525,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		if rev := rd.Review; rev != nil {
 			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At), Decisions: rev.Decisions}
 			if rev.Tampered {
-				rv.Review.Problem = "the reviewer changed files, which kamar undid"
+				rv.Review.Problem = reason.ReviewerChanged.Text()
 			}
 		}
 		v.Rounds = append(v.Rounds, rv)
