@@ -66,6 +66,10 @@ type Worker struct {
 	MemoryState func() api.MemoryState
 	reporting   sync.Mutex
 	now         func() time.Time
+	// away says the server could not be reached the last time the worker asked it for work, until the worker stops, and
+	// recordWait is the first wait of its Recorder.
+	away       atomic.Bool
+	recordWait time.Duration
 }
 
 func (w *Worker) readyEvery(c Claimed) time.Duration {
@@ -163,6 +167,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
+		w.away.Store(err != nil)
 		if err != nil {
 			var drain <-chan struct{}
 			if !draining.Load() {
@@ -281,6 +286,12 @@ func (w *Worker) Run(ctx context.Context) error {
 			t := ct.Task
 			tctx, cancel := context.WithCancelCause(tasks)
 			mu.Lock()
+			if _, ok := running[t.ID]; ok {
+				// The server handed it again, as when it did not know its answer got here: one agent works on it.
+				mu.Unlock()
+				cancel(nil)
+				continue
+			}
 			running[t.ID] = cancel
 			mu.Unlock()
 			wg.Add(1)
@@ -315,6 +326,8 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 	}
 	stopReady()
+	// Nobody asks for work any more to find the server back: the tasks that end are tried only for a while.
+	w.away.Store(false)
 	if ids := runningIDs(); len(ids) > 0 && ctx.Err() != nil {
 		stopped := WorkerStopped{Machine: w.Machine, ByHand: errors.Is(context.Cause(ctx), StoppedByHand)}
 		if stopped.ByHand {
@@ -586,7 +599,7 @@ func (w *Worker) publish(ctx context.Context, ct ClaimedTask) {
 func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 	t, token, language := ct.Task, ct.GitHub, ct.Language
 	exec := w.Exec
-	exec.Record = Recorder{Client: w.Client}
+	exec.Record = Recorder{Client: w.Client, Away: w.away.Load, wait: w.recordWait}
 	if language != "" {
 		exec.Factory.Language = func() string { return language }
 	}

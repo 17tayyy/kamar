@@ -162,7 +162,7 @@ func (s *Server) guardRunView(r store.GuardRun) guardRunView {
 		v.Tasked = r.TaskedAt
 	}
 	if r.Task != "" {
-		if t, err := s.Store.Get(r.Task); err == nil {
+		if t, err := s.Store.Glance(r.Task); err == nil {
 			v.State, v.PR, v.PRState = string(t.State), t.PRURL, s.prState(t)
 			if t.State == store.Backlog {
 				v.Start = string(t.Start)
@@ -507,6 +507,10 @@ func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 			}
 		} else if a.Repo != "" && !s.inScope(ctx, "", a.Repo) {
 			continue
+		}
+		if a.Kind == store.AlertNotesReviewer && s.Project != "" {
+			// Its error names notes of any project, and the user's own.
+			a.Why = ""
 		}
 		out = append(out, a)
 	}

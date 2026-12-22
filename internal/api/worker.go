@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,8 +53,8 @@ var stepName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // machineQuiet is how long a computer may go without saying it still runs a task before kamar marks the task failed.
 const machineQuiet = 2 * time.Minute
 
-// Claimed is what a computer gets when it asks for work: the tasks it is to start, with who their commits are by
-// when their project says, and the ones it runs that it is to stop.
+// Claimed is what a computer gets when it asks for work: the task it is to start, if one is ready for it, with who its
+// commits are by when its project says, and the ones it runs that it is to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
@@ -191,6 +192,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	began := time.Now()
 	in.Slots = min(max(in.Slots, 0), 32)
 	capacity := in.Slots
 	if in.Capacity > 0 {
@@ -223,6 +225,15 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	s.forgetReadied(in.Running...)
+	// A computer asks once at a time, so it never got the answer that handed it a task it does not run.
+	if lost, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if len(lost) > 0 {
+		log.Printf("%s never got the answer that handed it %s, queued again", in.Machine, strings.Join(lost, ", "))
+		s.Hub.Publish(Event{Type: "changed"})
 	}
 	stopChecks, err := s.Store.RenewMergeChecks(d.ID, in.Checks)
 	if err != nil {
@@ -266,7 +277,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
-			if t, err := s.Store.Get(id); err == nil {
+			if t, err := s.Store.Glance(id); err == nil {
 				out.Clean = append(out.Clean, Cleanup{ID: id, Source: t.Source})
 			}
 		}
@@ -301,7 +312,14 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		// A free computer held to update does so at once, rather than once its claim stops waiting for work.
 		deadline = time.Now()
 	}
+	wait := answerWait
+	if s.ReadyWait > 0 {
+		wait = s.ReadyWait
+	}
 	for {
+		if r.Context().Err() != nil {
+			return
+		}
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
@@ -327,13 +345,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				free--
 			}
 		}
-		for free > 0 && !s.holdingFor(in.Machine, d.ID) {
-			if s.Stale != nil {
-				if t, ok, err := s.Store.Next(in.Machine); err == nil && ok && s.Stale(r.Context(), t) {
-					continue
-				}
+		// Each answer carries one task, as readying what its agent reads takes a while: the computer has it as soon as it is
+		// ready, and asks for the next at once. What is ready already does not wait for one.
+		for free > 0 && len(out.Tasks)+len(out.Publish)+len(out.Checks) == 0 && !s.holdingFor(in.Machine, d.ID) {
+			if s.nextIsStale(r.Context(), in.Machine, wait-time.Since(began), wait/4) {
+				continue
 			}
-			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID, in.Running...)
+			// The computer may have stopped waiting meanwhile: a task it is handed now would not reach it.
+			if r.Context().Err() != nil {
+				return
+			}
+			t, ok, err := s.Store.HandFor(in.Machine, d.ID, in.Running...)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)
 				return
@@ -341,38 +363,21 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			if s.IssueFor != nil && t.Plan {
-				t.Text = s.IssueFor(r.Context(), t)
+			ct, ok := s.readied(r.Context(), t, wait-time.Since(began))
+			if r.Context().Err() != nil {
+				return
 			}
-			ct := s.claimed(r.Context(), t)
-			if s.Config != nil {
-				c := s.Config.Get()
-				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
-				ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
-				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
-			}
-			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
-			if s.NotesFor != nil {
-				w := s.NotesFor(r.Context(), t)
-				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
-			}
-			if s.BrainFor != nil && (ct.Learn || t.Plan) {
-				ct.Brain = s.BrainFor(r.Context(), t)
-			}
-			if s.PreferencesFor != nil && ct.Learn {
-				ct.Preferences = s.PreferencesFor(r.Context(), t)
-			}
-			if s.DecisionsFor != nil {
-				ct.Decisions = s.DecisionsFor(r.Context(), t)
-			}
-			if s.ShelfNotesFor != nil {
-				ct.ShelfNotes = s.ShelfNotesFor(r.Context(), t)
-			}
-			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil || ct.ShelfNotes != nil) {
-				ct.Shelves = s.ShelvesFor(r.Context(), t)
+			if !ok {
+				// Not handed after all: it waits in the queue as it was, and the next request that takes it finds it further on.
+				log.Printf("task %s is still being readied: %s asks again meanwhile", t.ID, in.Machine)
+				if _, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+					fail(w, http.StatusInternalServerError, err)
+					return
+				}
+				deadline = time.Now()
+				break
 			}
 			out.Tasks = append(out.Tasks, ct)
-			free--
 			if s.OnStart != nil {
 				go func(id string) {
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -544,7 +549,26 @@ func (s *Server) workTask(w http.ResponseWriter, r *http.Request) (store.Task, b
 		fail(w, http.StatusForbidden, fmt.Errorf("task %s runs elsewhere", t.ID))
 		return t, false
 	}
+	if t.Handed && t.State == store.Running {
+		if err := s.Store.Received(t.ID, d.ID); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return t, false
+		}
+		s.forgetReadied(t.ID)
+	}
 	return t, true
+}
+
+// stillRuns is t, a task a computer says something of a run of, as it is now: running there again when kamar had queued
+// it to start anew as that computer stopped answering.
+func (s *Server) stillRuns(t store.Task) (store.Task, error) {
+	if t.State != store.Queued {
+		return t, nil
+	}
+	if ok, err := s.Store.StillRuns(t.ID, t.Worker); err != nil || !ok {
+		return t, err
+	}
+	return s.Store.Get(t.ID)
 }
 
 // appendLog adds to the log of one of a running task's runs what its agent wrote since offset, and shows it live.
@@ -646,10 +670,24 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
 		return
 	}
+	if in.State != store.Cancelled || strings.HasPrefix(in.Failure, store.WorkerStopped) || strings.HasPrefix(in.Failure, store.WorkerStoppedByHand) {
+		// Its run went on while the computer was quiet, and says how it went.
+		var err error
+		if t, err = s.stillRuns(t); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	if t.State != store.Running && !store.HeardLate(t, in.State, in.Failure) {
 		// A run its computer ended after kamar took the task back from it, as when it stopped answering, that says
 		// nothing kamar does not know, or of a task someone did something with since: kamar queued it again to go on in
-		// its session, or a person cancelled it or had it go on. The task stays as it is.
+		// its session or to start anew, or a person cancelled it or had it go on. The task stays as it is, and the
+		// computer is told so, for it not to publish what that run did; not of an end the server has, whose answer
+		// was lost, nor of a run that was stopped, which publishes nothing.
+		if in.State != store.Cancelled && !(t.State == in.State && bytes.Equal(t.Report, in.Report)) {
+			fail(w, http.StatusConflict, fmt.Errorf("task %s is %s now, so how that run ended was not kept", t.ID, strings.ReplaceAll(string(t.State), "_", " ")))
+			return
+		}
 		reply(w, http.StatusOK, map[string]any{})
 		return
 	}
@@ -659,7 +697,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
+	if now, err := s.Store.Glance(t.ID); err == nil && now.State == store.Queued {
 		// It was stopped for the user to move it: it has not ended.
 		reply(w, http.StatusOK, map[string]any{})
 		return
@@ -687,6 +725,11 @@ func (s *Server) workReport(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
 	if err := dec.Decode(&in); err != nil || len(in.Report) == 0 || in.Report[0] != '{' {
 		fail(w, http.StatusBadRequest, errors.New("send the task's report so far as a JSON object in report"))
+		return
+	}
+	t, err := s.stillRuns(t)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if t.State != store.Running {
@@ -735,6 +778,10 @@ func (s *Server) workPlanned(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := read(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
 		fail(w, http.StatusBadRequest, errors.New("send the task the planner made in text"))
+		return
+	}
+	if _, err := s.stillRuns(t); err != nil {
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := s.Store.SetPlanned(t.ID, in.Text); err != nil {

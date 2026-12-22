@@ -87,7 +87,7 @@ func (s *Server) target(ctx context.Context, args json.RawMessage) (store.Follow
 	}
 	switch {
 	case a.Task != "":
-		t, err := s.Store.Get(strings.TrimSpace(a.Task))
+		t, err := s.Store.Glance(strings.TrimSpace(a.Task))
 		if err != nil {
 			return "", "", err
 		}
@@ -149,7 +149,7 @@ func unfollow(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		if t, err := s.Store.Get(target); err == nil && s.takes(ctx, fs, t) {
+		if t, err := s.Store.Glance(target); err == nil && s.takes(ctx, fs, t) {
 			if err := s.Store.Follow(session, store.FollowSkip, target); err != nil {
 				return nil, err
 			}

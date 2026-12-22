@@ -57,7 +57,7 @@ func (s *Store) Unfollow(session string, kind FollowKind, target string) (bool, 
 
 // Follows is everything a Claude Code session follows, the oldest first.
 func (s *Store) Follows(session string) ([]Follow, error) {
-	return many(s.db, `SELECT session, kind, target, created_at FROM follows WHERE session = ? ORDER BY created_at, rowid`, func(row scanner) (Follow, error) {
+	return many(s.read, `SELECT session, kind, target, created_at FROM follows WHERE session = ? ORDER BY created_at, rowid`, func(row scanner) (Follow, error) {
 		var f Follow
 		var at string
 		err := row.Scan(&f.Session, &f.Kind, &f.Target, &at)
@@ -68,7 +68,7 @@ func (s *Store) Follows(session string) ([]Follow, error) {
 
 // Followers are the Claude Code sessions that follow a task by its id.
 func (s *Store) Followers(task string) ([]string, error) {
-	return many(s.db, `SELECT session FROM follows WHERE kind = ? AND target = ? ORDER BY created_at, rowid`, func(row scanner) (string, error) {
+	return many(s.read, `SELECT session FROM follows WHERE kind = ? AND target = ? ORDER BY created_at, rowid`, func(row scanner) (string, error) {
 		var session string
 		return session, row.Scan(&session)
 	}, FollowTask, task)
