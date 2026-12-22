@@ -182,6 +182,14 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 			false, []string{"Which?", "1. A: a", "2. B (recommended)", "I would wait."}},
 		{"cut halfway, in a fence", "```json\n{\"question\": \"Which?\", \"options\": [{\"label\": \"A\", \"effect\": \"a\"}, {\"label\": \"B\", \"effect\": \"It gre\n```",
 			false, []string{"Which?", "1. A: a", "2. B: It gre"}},
+		{"options in plain texts", `{"question": "Which?", "options": ["Keep \"it\"", "Drop it"], "recommended": 2}`,
+			false, []string{"Which?", `1. Keep "it"`, "2. Drop it (recommended)"}},
+		{"options with keys of their own", `{"question": "Which?", "options": [{"name": "Keep it", "what": "Nothing changes."}, {"name": "Drop it", "tags": ["x"]}], "recommended": 1}`,
+			false, []string{"1. Keep it (recommended): Nothing changes.", "2. Drop it: x"}},
+		{"options by their names", `{"question": "Which?", "options": {"Keep it": "Nothing changes.", "Drop it": {"then": "It goes."}}, "context": "Both work.", "recommended": 1}`,
+			false, []string{"Which?\nBoth work.", "1. Keep it (recommended): Nothing changes.", "2. Drop it: It goes."}},
+		{"plain texts cut halfway", `{"question": "Which?", "options": ["Keep it", "Drop i`, false, []string{"1. Keep it", "2. Drop i"}},
+		{"options kamar cannot read", `{"question": "Which?", "options": [1, 2], "recommended": 1}`, false, []string{"Which?", "could not read any options", "in its session"}},
 		{"no words in it", `{"options": []}`, false, []string{"its session has it"}},
 	} {
 		fk := newFake(t)

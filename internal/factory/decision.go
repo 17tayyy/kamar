@@ -186,6 +186,11 @@ var (
 	decisionKey = regexp.MustCompile(`"(question|context|options|label|effect|recommended)"\s*:`)
 	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
 	decisionSaid = regexp.MustCompile(`"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	// decisionOptions is where its options start, and optionPiece what they are made of: a brace, a bracket, or a string,
+	// followed by a colon when it is a key.
+	decisionOptions = regexp.MustCompile(`"options"\s*:\s*[\[{]`)
+	optionPiece     = regexp.MustCompile(`[{}\[\]]|"((?:[^"\\]|\\.)*)"?(\s*:)?`)
+
 	decisionPick = regexp.MustCompile(`"recommended"\s*:\s*\[?\s*(\d)`)
 	jsonStart    = regexp.MustCompile("(?i)(```(json)?\\s*)?[\\[{]\\s*[\\[{]*\\s*\"")
 )
@@ -236,9 +241,7 @@ func inWords(question string) string {
 	}
 	var d Decision
 	for _, m := range decisionSaid.FindAllStringSubmatch(rest, -1) {
-		said := m[2]
-		_ = json.Unmarshal([]byte(`"`+strings.ReplaceAll(said, "\n", `\n`)+`"`), &said)
-		said = strings.TrimSpace(said)
+		said := unquoted(m[2])
 		last := len(d.Options) - 1
 		switch {
 		case said == "":
@@ -251,6 +254,12 @@ func inWords(question string) string {
 		case last >= 0:
 			d.Options[last].Effect = said
 		}
+	}
+	if len(d.Options) == 0 {
+		d.Options = optionsSaid(rest)
+	}
+	if len(d.Options) == 0 && d.Question != "" {
+		after = strings.TrimSpace("kamar could not read any options in it: what the agent wrote, whole, is in its session.\n\n" + after)
 	}
 	if m := decisionPick.FindStringSubmatch(rest); m != nil {
 		d.Recommended, _ = strconv.Atoi(m[1])
@@ -265,6 +274,62 @@ func inWords(question string) string {
 		return "The agent asked something kamar could not read: its session has it."
 	}
 	return strings.Join(out, "\n\n")
+}
+
+// optionsSaid is the options of a decision's JSON that gives them in another form than kamar's: each a string, or an
+// object with keys of its own, whose first string is the label and the rest the effect.
+func optionsSaid(raw string) []Option {
+	at := decisionOptions.FindStringIndex(raw)
+	if at == nil {
+		return nil
+	}
+	var out []Option
+	depth, key := 1, ""
+	for _, m := range optionPiece.FindAllStringSubmatch(raw[at[1]:], -1) {
+		said := unquoted(m[1])
+		switch {
+		case m[0] == "{" || m[0] == "[":
+			if depth++; depth == 2 {
+				out = append(out, Option{Label: key})
+				key = ""
+			}
+		case m[0] == "}" || m[0] == "]":
+			if depth--; depth == 0 {
+				return labelled(out)
+			}
+		case m[2] != "":
+			if depth == 1 {
+				key = said
+			}
+		case said == "":
+		case depth == 1 && key != "":
+			out = append(out, Option{Label: key, Effect: said})
+			key = ""
+		case depth == 1:
+			out = append(out, Option{Label: said})
+		default:
+			switch o := &out[len(out)-1]; {
+			case o.Label == "":
+				o.Label = said
+			case o.Effect == "":
+				o.Effect = said
+			default:
+				o.Effect += "; " + said
+			}
+		}
+	}
+	return labelled(out)
+}
+
+// labelled is the options that say something.
+func labelled(options []Option) []Option {
+	return slices.DeleteFunc(options, func(o Option) bool { return o.Label == "" })
+}
+
+// unquoted is what a JSON string says, given without its quotes, even when it was cut or has line breaks in it.
+func unquoted(said string) string {
+	_ = json.Unmarshal([]byte(`"`+strings.ReplaceAll(said, "\n", `\n`)+`"`), &said)
+	return strings.TrimSpace(said)
 }
 
 // questionUnread is what an agent is told when kamar could not take the decision its question holds, why, to write it
