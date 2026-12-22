@@ -313,7 +313,7 @@ func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, 
 	case waits == "":
 		n.Outcome, n.Reason, n.Proposal, n.Path = store.NoteDropped, inBrainAlready, "", cmp.Or(into, n.Path)
 	default:
-		n.Reason, n.Proposal, n.Path = store.WaitsUnreviewed, waits, into
+		n.Reason, n.Proposal, n.Path = store.WaitsUnreviewed, waits, cmp.Or(into, n.Path)
 		if into != "" {
 			n.Reason = store.WaitsChange
 		}

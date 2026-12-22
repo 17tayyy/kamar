@@ -937,9 +937,10 @@ func (s *Strange) reviewedLearned(task string, done []judged) {
 		if err != nil {
 			continue
 		}
-		shelf, _ := memory.ShelfOf(notePath(was))
+		at := notePath(was)
+		shelf, _ := memory.ShelfOf(at)
 		for i, n := range notes {
-			if n.Outcome != store.NoteWaiting || !(n.Path != "" && n.Path == was.Path || n.Name == stem && n.Shelf == shelf) {
+			if n.Outcome != store.NoteWaiting || !(n.Path != "" && n.Path == at || n.Name == stem && n.Shelf == shelf) {
 				continue
 			}
 			notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Proposal, changed = store.NoteDropped, j.reason, j.why, "", true

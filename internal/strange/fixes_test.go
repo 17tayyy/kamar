@@ -752,6 +752,28 @@ func TestWhatCameOfANoteThatWentIntoOneLikeItReachesItsTask(t *testing.T) {
 			}
 		})
 	}
+	t.Run("turned down once it is gone", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		putNote(t, s.Store, likePath, like)
+		task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+		p, it := pendingOne(t, s)
+		if it.Kind != store.ItemIssue || it.Path != likePath {
+			t.Fatalf("what waits: %+v", it)
+		}
+		if err := (memory.Brain{Store: s.Store}).Remove(likePath, "a computer"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Decide(context.Background(), p.ID, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "log.go does so"}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; !inBrain(s, likePath) || n.Outcome != store.NoteKept || n.Path != likePath {
+			t.Errorf("what came of the note = %+v", n)
+		}
+	})
 	t.Run("a defect", func(t *testing.T) {
 		s, state, _ := withDefects(t, "OPS")
 		task := ends(t, s, learnedReport(sentPlain, ""))
