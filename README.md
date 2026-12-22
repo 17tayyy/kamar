@@ -484,6 +484,9 @@ agents:
     denied: [WebFetch]        # default none: more uses of a tool they may never make
 ```
 
+- `user_settings` brings your permission rules too. What they deny stays denied, and so does what
+  they ask about, as nobody is there to answer: with `Bash(docker *)` in `ask`, no agent of a task
+  runs Docker. The same goes for the rules of the repository.
 - `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads
   text that others wrote. One that is not on the computer a task runs on is told on its page.
 - `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always
