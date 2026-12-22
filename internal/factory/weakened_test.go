@@ -144,7 +144,7 @@ func TestWeakenedTestsFindsWhatAChangeTakesFromItsTests(t *testing.T) {
 			func(w *Weakened) []string { return w.Removed }, "tests/test_app.py: test_parse"},
 		{"an expect removed from a test of a name another has", map[string]string{"web/sum.test.ts": jsTests + "\nit(\"adds\", () => {\n  expect(sum(0, 0)).toBe(0)\n})\n"},
 			map[string]*string{"web/sum.test.ts": text(jsTests + "\nit(\"adds\", () => {\n  sum(0, 0)\n})\n")},
-			func(w *Weakened) []string { return w.Fewer }, "web/sum.test.ts: adds (2 → 1)"},
+			func(w *Weakened) []string { return w.Fewer }, "web/sum.test.ts: adds (1 → 0)"},
 		{"an assertion removed from a test of a name another file has", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(2)},
 			map[string]*string{"web/b.test.ts": text(renders(1))},
 			func(w *Weakened) []string { return w.Fewer }, "web/b.test.ts: renders (2 → 1)"},
@@ -154,7 +154,7 @@ func TestWeakenedTestsFindsWhatAChangeTakesFromItsTests(t *testing.T) {
 		{"a test moved with fewer assertions, beside a larger new test", map[string]string{"web/a.test.ts": renders(3)},
 			map[string]*string{"web/a.test.ts": text("\n"),
 				"web/b.test.ts": text(renders(2) + "\n" + strings.Replace(renders(5), `it("renders"`, `it("draws"`, 1))},
-			func(w *Weakened) []string { return w.Fewer }, "web/b.test.ts: renders (3 → 2)"},
+			func(w *Weakened) []string { return w.Fewer }, "web/b.test.ts: renders, from web/a.test.ts (3 → 2)"},
 		{"a test split in two that lose an assertion", map[string]string{"web/a.test.ts": renders(3)},
 			map[string]*string{"web/a.test.ts": text(strings.Replace(renders(1), `it("renders"`, `it("renders the label"`, 1) + "\n" +
 				strings.Replace(renders(1), `it("renders"`, `it("renders the title"`, 1))},
@@ -296,5 +296,53 @@ func TestTheTestsOfADeletedFileDoNotTakeThePartsOfASplitTest(t *testing.T) {
 		map[string]*string{"web/a.test.ts": text(split), "web/old.test.ts": nil})
 	if w == nil || !slices.Equal(w.Deleted, []string{"web/old.test.ts"}) || len(w.Removed)+len(w.Fewer)+len(w.Skips) > 0 {
 		t.Errorf("it should find only the file deleted, and found %+v", w)
+	}
+}
+
+func TestTestsOfOneNameAreComparedEachInItsFile(t *testing.T) {
+	goNew := func(n int) string {
+		return "package app\n\nfunc TestNew(t *testing.T) {\n" + strings.Repeat("\trequire.NoError(t, check())\n", n) + "}\n"
+	}
+	pyInit := func(n int) string { return "def test_init():\n" + strings.Repeat("    assert check()\n", n) }
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		edits map[string]*string
+		fewer []string
+	}{
+		{"one file loses what another gains", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(3)},
+			map[string]*string{"web/a.test.ts": text(renders(1)), "web/b.test.ts": text(renders(5))},
+			[]string{"web/a.test.ts: renders (3 → 1)"}},
+		{"one Go package loses what another gains", map[string]string{"a/new_test.go": goNew(3), "b/new_test.go": goNew(3)},
+			map[string]*string{"a/new_test.go": text(goNew(1)), "b/new_test.go": text(goNew(5))},
+			[]string{"a/new_test.go: TestNew (3 → 1)"}},
+		{"one Python module loses what another gains", map[string]string{"a/test_new.py": pyInit(3), "b/test_new.py": pyInit(3)},
+			map[string]*string{"a/test_new.py": text(pyInit(5)), "b/test_new.py": text(pyInit(1))},
+			[]string{"b/test_new.py: test_init (3 → 1)"}},
+		{"several files lose", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(2), "web/c.test.ts": renders(4)},
+			map[string]*string{"web/a.test.ts": text(renders(1)), "web/b.test.ts": text(renders(1)), "web/c.test.ts": text(renders(9))},
+			[]string{"web/a.test.ts: renders (3 → 1)", "web/b.test.ts: renders (2 → 1)"}},
+		{"one moved whole, and another that loses in its place", map[string]string{"web/a.test.ts": renders(3), "web/b.test.ts": renders(2), "web/c.test.ts": renders(4)},
+			map[string]*string{"web/a.test.ts": text("\n"), "web/b.test.ts": text(renders(2) + "\n" + renders(3)), "web/c.test.ts": text(renders(1))},
+			[]string{"web/c.test.ts: renders (4 → 1)"}},
+		{"one moved that loses, beside one that gains", map[string]string{"web/a.test.ts": renders(3), "web/c.test.ts": renders(1)},
+			map[string]*string{"web/a.test.ts": text("\n"), "web/b.test.ts": text(renders(1)), "web/c.test.ts": text(renders(6))},
+			[]string{"web/b.test.ts: renders, from web/a.test.ts (3 → 1)"}},
+		{"two of one file, the larger of them moved", map[string]string{"web/a.test.ts": renders(3) + "\n" + renders(2)},
+			map[string]*string{"web/a.test.ts": text(renders(2)), "web/b.test.ts": text(renders(3))}, nil},
+		{"two of one file, the smaller of them moved", map[string]string{"web/a.test.ts": renders(3) + "\n" + renders(2)},
+			map[string]*string{"web/a.test.ts": text(renders(3)), "web/b.test.ts": text(renders(2))}, nil},
+		{"two of one file in the other order", map[string]string{"web/a.test.ts": renders(3) + "\n" + renders(1)},
+			map[string]*string{"web/a.test.ts": text(renders(1) + "\n" + renders(3))}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := weakenedBy(t, c.files, c.edits)
+			if w == nil {
+				w = &Weakened{}
+			}
+			if !slices.Equal(w.Fewer, c.fewer) || len(w.Deleted)+len(w.Removed)+len(w.Skips) > 0 {
+				t.Errorf("it should find %q, and found %+v", c.fewer, w)
+			}
+		})
 	}
 }

@@ -159,38 +159,12 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		addOnce(&w.Skips, s)
 	}
-	byName := func(fs []testFunc) map[string][]testFunc {
-		m := map[string][]testFunc{}
-		for _, f := range fs {
-			m[f.name] = append(m[f.name], f)
-		}
-		return m
-	}
 	sum := func(fs []testFunc) int {
 		n := 0
 		for _, f := range fs {
 			n += f.asserts
 		}
 		return n
-	}
-	in := func(fs []testFunc, file string) []testFunc {
-		return slices.DeleteFunc(slices.Clone(fs), func(f testFunc) bool { return f.file != file })
-	}
-	files := func(fs []testFunc) []string {
-		var out []string
-		for _, f := range fs {
-			if !slices.Contains(out, f.file) {
-				out = append(out, f.file)
-			}
-		}
-		slices.Sort(out)
-		return out
-	}
-	// fewest are the n tests of fs with the fewest assertions.
-	fewest := func(fs []testFunc, n int) []testFunc {
-		fs = slices.Clone(fs)
-		slices.SortStableFunc(fs, func(a, b testFunc) int { return a.asserts - b.asserts })
-		return fs[:min(n, len(fs))]
 	}
 	without := func(fs, taken []testFunc) []testFunc {
 		fs = slices.Clone(fs)
@@ -201,49 +175,11 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		return fs
 	}
-	// spare are the n tests of fs that the other side lacks: of those in the files that have more of them than the
-	// other side has there, the ones of fewest assertions, each with its own.
-	spare := func(fs, other []testFunc, n int) []testFunc {
-		var more []testFunc
-		for _, file := range files(fs) {
-			if d := len(in(fs, file)) - len(in(other, file)); d > 0 {
-				more = append(more, fewest(in(fs, file), d)...)
-			}
-		}
-		return fewest(more, n)
-	}
-	// Tests of one name are taken together in all the files the change touches, so that one moved, to wherever and
-	// beside whatever, loses nothing. Those a side has more of go to the renamed, and the rest of the name loses
-	// assertions only when its total falls.
-	old, now := byName(before), byName(after)
-	var gone, added []testFunc
-	for name, fs := range old {
-		kept := now[name]
-		if n := len(fs) - len(kept); n > 0 {
-			taken := spare(fs, kept, n)
-			gone, fs = append(gone, taken...), without(fs, taken)
-		} else if n < 0 {
-			taken := spare(kept, fs, -n)
-			added, kept = append(added, taken...), without(kept, taken)
-		}
-		if had, has := sum(fs), sum(kept); has < had {
-			addOnce(&w.Fewer, fmt.Sprintf("%s: %s (%d → %d)", lostIn(fs, kept, files(kept), in), name, had, has))
-		}
-	}
-	for name, fs := range now {
-		if _, ok := old[name]; !ok {
-			added = append(added, fs...)
-		}
+	fewer, gone, added := pairNamed(before, after)
+	for _, f := range fewer {
+		addOnce(&w.Fewer, f)
 	}
 	// The tests gone are paired with the new ones the one with fewest assertions first.
-	order := func(a, b testFunc) int {
-		if a.asserts != b.asserts {
-			return a.asserts - b.asserts
-		}
-		return strings.Compare(a.file+"\x00"+a.name, b.file+"\x00"+b.name)
-	}
-	slices.SortFunc(gone, order)
-	slices.SortFunc(added, order)
 	deletedFiles := map[string]bool{}
 	for _, c := range changes {
 		if c.New == "" && testLanguage(c.Old) != "" {
@@ -293,26 +229,60 @@ func weakenedIn(changes []testChange) *Weakened {
 	return &w
 }
 
-// lostIn is the file where the tests of a name, as fs before and kept after, lost the most assertions, when it still
-// has some of them; else the first file that has them now, where they went.
-func lostIn(fs, kept []testFunc, now []string, in func([]testFunc, string) []testFunc) string {
-	file, most := "", 0
-	for _, f := range fs {
-		had, has := 0, 0
-		for _, t := range in(fs, f.file) {
-			had += t.asserts
+// pairNamed pairs the tests a change had before it with those of their name after it, and gives those left with fewer
+// assertions, each with its own count, and those with no pair on either side, the ones of fewest assertions first. A
+// test is looked for in its own file, and in the others only when the change leaves its file with more or fewer tests
+// of its name: what one file loses, another that gains does not make up for.
+func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc) {
+	order := func(a, b testFunc) int {
+		if a.asserts != b.asserts {
+			return a.asserts - b.asserts
 		}
-		for _, t := range in(kept, f.file) {
-			has += t.asserts
-		}
-		if lost := had - has; lost > most || file == "" {
-			file, most = f.file, lost
+		return strings.Compare(a.file+"\x00"+a.name, b.file+"\x00"+b.name)
+	}
+	gone, added = slices.SortedFunc(slices.Values(before), order), slices.SortedFunc(slices.Values(after), order)
+	type place struct{ file, name string }
+	more := map[place]int{}
+	for _, f := range after {
+		more[place{f.file, f.name}]++
+	}
+	for _, f := range before {
+		more[place{f.file, f.name}]--
+	}
+	anywhere := func(b, a testFunc) bool { return a.name == b.name }
+	inFile := func(b, a testFunc) bool { return a.name == b.name && a.file == b.file }
+	inFileOfAsMany := func(b, a testFunc) bool { return inFile(b, a) && more[place{b.file, b.name}] == 0 }
+	for _, pass := range []struct {
+		fits  func(b, a testFunc) bool
+		whole bool // only the pairs that lose no assertion
+	}{{inFile, true}, {inFileOfAsMany, false}, {anywhere, true}, {inFile, false}, {anywhere, false}} {
+		// From the test of most assertions, each takes the one of fewest that has as many, or else the largest.
+		for i := len(gone) - 1; i >= 0; i-- {
+			b, to := gone[i], -1
+			for j, a := range added {
+				if !pass.fits(b, a) || pass.whole && a.asserts < b.asserts {
+					continue
+				}
+				to = j
+				if pass.whole {
+					break
+				}
+			}
+			if to < 0 {
+				continue
+			}
+			if a := added[to]; a.asserts < b.asserts {
+				from := ""
+				if a.file != b.file {
+					from = ", from " + b.file
+				}
+				fewer = append(fewer, fmt.Sprintf("%s: %s%s (%d → %d)", a.file, a.name, from, b.asserts, a.asserts))
+			}
+			gone, added = slices.Delete(gone, i, i+1), slices.Delete(added, to, to+1)
 		}
 	}
-	if len(in(kept, file)) == 0 && len(now) > 0 {
-		return now[0]
-	}
-	return file
+	slices.Sort(fewer)
+	return fewer, gone, added
 }
 
 func addOnce(list *[]string, item string) {
