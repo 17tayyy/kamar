@@ -67,7 +67,10 @@ type Worker struct {
 	MemoryState func() api.MemoryState
 	// Unsure, when set, says kamar is reading whether the Claude account of the tasks here can run any: the worker takes
 	// none meanwhile, for a moment.
-	Unsure    func() bool
+	Unsure func() bool
+	// SettleTasks, when set, has the tasks here run with the Claude account in folder, or the computer's own when nil.
+	SettleTasks func(folder *string)
+
 	reporting sync.Mutex
 	now       func() time.Time
 	// away says the server could not be reached the last time the worker asked it for work, until the worker stops, and
@@ -486,6 +489,9 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 		if err := account.UsePaid(ct.Paid); err != nil {
 			w.say(err.Error())
 		}
+	}
+	if ct.Account != nil && w.SettleTasks != nil {
+		w.SettleTasks(ct.Account.Folder)
 	}
 	exec := w.exec(ctx, ct)
 	exec.Factory.Learn = func() bool { return ct.Learn }

@@ -306,7 +306,7 @@ func newWorkerCmd() *cobra.Command {
 					return id, err == nil
 				},
 				Drain:  drainSignal(),
-				Unsure: accounts.Unsure,
+				Unsure: accounts.Unsure, SettleTasks: accounts.SettleTasks,
 				Memory: wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
 				Running: func(ids []string, draining bool) {

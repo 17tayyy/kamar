@@ -144,6 +144,9 @@ type ClaimedTask struct {
 	// Paid are the Claude accounts paid by use the computer runs with, for a task that comes before it asked for its
 	// conversations.
 	Paid []account.Paid `json:"paid_accounts,omitempty"`
+	// Account is the Claude account the task runs with, as Settings have it now: the computer may not have heard yet that
+	// it is another one.
+	Account *TaskAccount `json:"account,omitempty"`
 	// Verify is how to try a change end to end in the repository.
 	Verify string `json:"verify,omitempty"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
@@ -357,7 +360,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			}
 			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
 			if machine, err := s.machineOf(d.ID); err == nil && machine != "" {
-				ct.Paid = s.paidFor(machine)
+				ct.Paid, ct.Account = s.paidFor(machine), &TaskAccount{Folder: s.tasksFolderFor(machine)}
 			}
 			if s.NotesFor != nil {
 				w := s.NotesFor(r.Context(), t)
@@ -402,6 +405,11 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// TaskAccount has the folder of the account Settings name for the tasks of a computer, nil when they leave them to it.
+type TaskAccount struct {
+	Folder *string `json:"folder"`
 }
 
 // claimedCheck is a check as the computer of the paired device worker gets it, with the GitHub token and the secrets of

@@ -428,3 +428,25 @@ func TestTheAlertOfAComputerGoesWithIt(t *testing.T) {
 		t.Errorf("the alert of a computer kamar no longer knows stays: %+v, %v", alerts, err)
 	}
 }
+
+// TestATaskSaysItsAccount has each task a computer is handed carry the account Settings name for it then, for one chosen
+// a moment before, and none when they leave it to the computer.
+func TestATaskSaysItsAccount(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	desk := k.worker("workstation", 2)
+	desk.pollPaid("")
+	desk.tell("~/.claude", signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)))
+	k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+	if body := desk.claim("workstation", 1, nil); !strings.Contains(body, `"account":{"folder":null}`) {
+		t.Errorf("with nothing named: %s", body)
+	}
+	if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"~/.claude-api"}`); code != http.StatusOK {
+		t.Fatalf("choosing the key: %d %s", code, body)
+	}
+	k.s.Store.Add(store.Task{Source: "/code/api", Text: "b", Machine: "workstation"})
+	if body := desk.claim("workstation", 2, nil); !strings.Contains(body, `"account":{"folder":"~/.claude-api"}`) || !strings.Contains(body, "sk-test-1") {
+		t.Errorf("with the API key chosen: %s", body)
+	}
+}

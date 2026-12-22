@@ -112,9 +112,11 @@ type ClaimedTask struct {
 	Setup       string            `json:"setup"`
 	Secrets     map[string]string `json:"secrets"`
 	// Paid are the Claude accounts paid by use this computer runs with.
-	Paid    []account.Paid `json:"paid_accounts,omitempty"`
-	Verify  string         `json:"verify"`
-	Address string         `json:"address"`
+	Paid []account.Paid `json:"paid_accounts,omitempty"`
+	// Account is the Claude account the task runs with, as kamar's Settings have it now; nil from a server of before.
+	Account *api.TaskAccount `json:"account"`
+	Verify  string           `json:"verify"`
+	Address string           `json:"address"`
 	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
 	MCP []config.MCPServer `json:"mcp_servers"`
 	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
