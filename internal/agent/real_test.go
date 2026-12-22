@@ -36,6 +36,43 @@ func TestRealClaude(t *testing.T) {
 		100*res.Usage.FiveHour.Utilization, 100*res.Usage.SevenDay.Utilization)
 }
 
+// TestRealClaudeCutAnswersInItsSession has the claude on PATH run out of turns before its structured answer and, going
+// on in its session with no tools, give it from what it had read, as the reviewer of the notes does; it spends a little
+// of its plan. It runs only with KAMAR_REAL_CLAUDE=1.
+func TestRealClaudeCutAnswersInItsSession(t *testing.T) {
+	if os.Getenv("KAMAR_REAL_CLAUDE") != "1" {
+		t.Skip("set KAMAR_REAL_CLAUDE=1 to run the real claude")
+	}
+	dir := t.TempDir()
+	for name, word := range map[string]string{"1.txt": "banana", "2.txt": "cherry", "3.txt": "papaya", "4.txt": "quince"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(word+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(s Spec) Result {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		s.Dir, s.Model = dir, "haiku"
+		s.Schema = `{"type":"object","required":["words"],"properties":{"words":{"type":"array","items":{"type":"string"}}}}`
+		res, err := Runner{}.Run(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s after %d turns, answer %s", res.Subtype, res.Turns, res.Structured)
+		return res
+	}
+	res := run(Spec{Prompt: "Read 1.txt, then 2.txt, then 3.txt, then 4.txt, one file in each turn, never two at once. Then give the word of each.",
+		Tools: []string{"Read"}, Allowed: []string{"Read"}, MaxTurns: 2})
+	if res.Subtype != "error_max_turns" || res.SessionID == "" || len(res.Structured) > 0 {
+		t.Fatalf("it did not run out of turns: %+v", res)
+	}
+	res = run(Spec{Prompt: "Your run was cut before you gave your answer. Read nothing more: give the structured answer now, with the word of each file you had read. Leave out the others.",
+		Resume: res.SessionID, MaxTurns: 5})
+	if res.IsError || !strings.Contains(string(res.Structured), "banana") || strings.Contains(string(res.Structured), "quince") {
+		t.Errorf("going on in its session it answered %s: %+v", res.Structured, res)
+	}
+}
+
 // TestRealClaudeWritesSkillsOnly runs the claude on PATH as kamar runs a task's agent, and spends a little of its
 // plan: Edit changes a line of a skill and is denied on Claude Code's settings. It runs only with KAMAR_REAL_CLAUDE=1.
 func TestRealClaudeWritesSkillsOnly(t *testing.T) {

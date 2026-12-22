@@ -43,3 +43,20 @@ func TestAnotherProjectCannotTryAgainTheCheckOfAPullRequestOfThisOne(t *testing.
 		}
 	}
 }
+
+func TestAProjectHearsTheReviewerOfTheNotesStoppedWithoutTheNotesItNames(t *testing.T) {
+	s, _ := world(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main", Project: "Acme"}}})
+	now := time.Now().UTC()
+	if err := s.Store.RaiseAlert(store.Alert{Key: store.AlertNotesReviewer, Kind: store.AlertNotesReviewer, Name: "the reviewer of the notes",
+		Fix: "retry", Why: "the agent gave no verdict, on me/salary.md (proposal 1a2b3c4d)", Times: 4, Since: now, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	for project, names := range map[string]bool{"": true, "Acme": false} {
+		s.Project = project
+		text, failed := call(t, s, "status", `{}`)
+		if failed || !strings.Contains(text, store.AlertNotesReviewer) || strings.Contains(text, "me/salary.md") != names {
+			t.Errorf("status for the project %q names the note: %v, not %v:\n%s", project, !names, names, text)
+		}
+	}
+}
