@@ -480,11 +480,17 @@ and guards go with `automations`, and pages with `pages`.
   - `releases` catches up before `briefs` does. As it comes back it records every tag since the last release it has,
     while `Watcher.releases` (`internal/watch/watch.go`) leaves out today those of more than 14 days ago: what shipped
     with the module off would seem to wait.
-  - A high risk of a pull request that still waits for its release is told, if it was not before: `Server.releaseReason`
-    (`internal/api/releasenews.go`) keeps which ones it told of. Until a pull request has a brief of the last commit it
-    merged with, `get_next_release`, `next_releases` and the notices name it among those nobody looked at, beside what
-    an older brief says, with the module on too: its turn may not have come, its repository may be briefed only when
-    asked, or the brief failed.
+  - A high risk of a pull request that still waits for its release is told, if it was not before, also when the brief
+    from before told of another. `Server.releaseReason` (`internal/api/releasenews.go`) keeps today only the number of
+    each pull request it told of, so a high risk in the commits nobody looked at would never be told. It keeps the
+    commit its brief read too, the `SHA` of `Brief` (`internal/factory/brief.go`), and tells again when another brief
+    gives a high risk: hearing twice of one that is still there is better than not hearing of a new one. The `BriefSHA`
+    of `Pull` (`internal/store/pulls.go`) does not serve, as it moves with a brief that failed too. What it told before
+    kamar kept the commit counts as told of the brief the pull request has then, so an update tells nothing again.
+  - Until a pull request has a brief of the last commit it merged with, `get_next_release`, `next_releases` and the
+    notices name it among those nobody looked at, beside what an older brief says, with the module on too: its turn may
+    not have come, its repository may be briefed only when asked, or the brief failed. In that last case
+    `Server.nextRelease` (`internal/mcp/nextrelease.go`) leaves out today what the older one says, its risks too.
 
 ### Steps
 
@@ -525,6 +531,10 @@ Each is one task, in this order. None depends on the steps of the first plan.
      - `brain`, in `get_task`: the `notes` the task learned (`taskView`, `internal/mcp/tools.go`), the `decisions` of
        the brain each review judged by (`reviewView`, `internal/mcp/tools.go`) and the `note` a finding repeats
        (`Finding`, `internal/factory/review.go`).
+     - `brain`, in `get_pull`, with `briefs` on: the `against` and the `follows` of each decision of the brief
+       (`BriefDecision`, `internal/factory/brief.go`), which `briefView` (`internal/mcp/tools.go`) gives as they were
+       written, and, of each question about one (`pullDecisionView`, `internal/mcp/tools.go`), the `cites_note` and the
+       `proposal` of a note its answer made.
      - `brain`, in `get_metrics`, where `notes_kept: 0` would read as none kept: `notes_kept` and `notes_stale` of each
        week and task (`Summary` and `Task`, `internal/metrics/metrics.go`), `notes_received` of each task, and `brain`
        (`Report`, `internal/metrics/metrics.go`), with the argument that asks for it. Of the agents `learn` and `notes`,
@@ -554,10 +564,11 @@ Each is one task, in this order. None depends on the steps of the first plan.
    no name of its tools or commands in the instructions nor in the descriptions of the tools left, nor in those two
    skills outside what they say of a session that has them. And, with what every module kept from before: with all of
    them off the answers of `status`, `what_happened`, `list_pulls`, `get_pull`, `get_task` and `get_metrics`, asked for
-   all it gives, have none of those fields, and with one off, all but its own; with `brain` off, no answer has the name
-   of a note the tasks were given, learned or repeated; `kamar sync` launches no `claude` and reads no tags; and
-   `kamar prs` and `kamar pr` say nothing of the brief of a pull request that has one, nor send to `kamar sync` for one
-   that has not.
+   all it gives, have none of those fields, and with one off, all but its own; with `brain` off and `briefs` on, no
+   answer has the name of a note the tasks were given, learned or repeated, nor of one that a brief from before says a
+   decision goes against or follows, nor the proposal of a note an answer made; `kamar sync` launches no `claude` and
+   reads no tags; and `kamar prs` and `kamar pr` say nothing of the brief of a pull request that has one, nor send to
+   `kamar sync` for one that has not.
 3. **Turn off `conversations`.** *Done when* with it off no agent starts for a conversation, on the server or on a
    connected computer, one that was open closes with a notice that says why, and it goes on once the module is back.
 4. **Turn off `pages`.** *Done when* with it off the prompt of a task says nothing of pages, its agent gets no MCP
@@ -606,11 +617,13 @@ Each is one task, in this order. None depends on the steps of the first plan.
    gets a brief of the last commit it merged with: one merged more than 14 days before with no brief, and one with a
    brief from before that got a push and merged with `briefs` off, named beside what that brief says. They get it with
    nobody asking in a private repository, and only when the user asks in a public one, and a high risk of it is told
-   then. With nobody asking, no agent starts for one merged more than 14 days before in a repository with no release
-   recorded, nor in any with `releases` off. And a tag that came out with `releases` off, more than 14 days before it
-   came back, is recorded before any brief is written, and what it carries does not wait for the next release. And, with
-   `briefs` off and briefs from before, `list_releases`, the `releases` of `what_happened` and `kamar releases` give the
-   title of each pull request that shipped and nothing of its brief.
+   then, once, also when the brief from before had one that was told already. When the new brief fails, the one from
+   before is still told beside, and no notice goes out again for its risk. Nor does one after an update of kamar for a
+   risk told before it. With nobody asking, no agent starts for one merged more than 14 days before in a repository with
+   no release recorded, nor in any with `releases` off. And a tag that came out with `releases` off, more than 14 days
+   before it came back, is recorded before any brief is written, and what it carries does not wait for the next release.
+   And, with `briefs` off and briefs from before, `list_releases`, the `releases` of `what_happened` and
+   `kamar releases` give the title of each pull request that shipped and nothing of its brief.
 8. **Write the plugin and the skills by the modules, and leave out `desktop_app`.** `writePlugin`
    (`cmd/kamar/plugin.go`) leaves out the mod with `claude_code_mod` off and the skill `maintain-brain` with `brain`
    off. The version it gives the plugin is today the plugin's own and kamar's, and `pluginStale`
