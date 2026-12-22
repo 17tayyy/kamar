@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -216,7 +217,7 @@ func weakenedIn(changes []testChange) *Weakened {
 	for _, whole := range []bool{true, false} {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
 			i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool {
-				return a.file == g.file && (a.asserts >= g.asserts || !whole) && all.like(g, a) >= sameTest
+				return a.file == g.file && (a.asserts >= g.asserts || !whole) && all.like(g, a) >= enough(g, a)
 			})
 			if !g.table || i < 0 {
 				return false
@@ -243,7 +244,7 @@ func weakenedIn(changes []testChange) *Weakened {
 		for _, g := range gone {
 			for _, a := range added {
 				if a.asserts >= g.asserts && fits(g, a) {
-					if like := all.like(g, a); like >= sameTest {
+					if like := all.like(g, a); like >= enough(g, a) {
 						couples = append(couples, couple{g, a, like})
 					}
 				}
@@ -323,12 +324,37 @@ func weakenedIn(changes []testChange) *Weakened {
 
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
 
-// sameTest is how much of what a test said another must say to be it under another name. One of its name in another
-// file may have changed more: half as much will do. sameNames is how much of what it named a table it is joined in must.
+// sameTest is how much of what a test said another must say to be it under another name, and nearName how much when
+// their names say the same, or half of it. sameNames is how much of what it named a table it is joined in must name.
 const (
 	sameTest  = 0.5
+	nearName  = 0.35
 	sameNames = 0.6
 )
+
+var nameWord = regexp.MustCompile(`[A-Z][a-z]*|[a-z]+|[0-9]+`)
+
+// enough is how much of what g said a must say to be the same test, by their names.
+func enough(g, a testFunc) float64 {
+	wordsOf := func(name string) map[string]bool {
+		words := map[string]bool{}
+		for _, w := range nameWord.FindAllString(name, -1) {
+			words[strings.ToLower(w)] = true
+		}
+		delete(words, "test")
+		return words
+	}
+	was, is, both := wordsOf(g.name), wordsOf(a.name), 0
+	for w := range was {
+		if is[w] {
+			both++
+		}
+	}
+	if g.name == a.name || both > 0 && 2*both >= max(len(was), len(is)) {
+		return nearName
+	}
+	return sameTest
+}
 
 // kin tells how much two tests of a change are alike: it is in how many of its tests each line and each word is, as what
 // many say, such as how they start a server, tells little.
@@ -415,7 +441,7 @@ func pairNamed(before, after []testFunc, all kin) (fewer []string, gone, added [
 	for _, f := range before {
 		more[place{f.file, f.name}]--
 	}
-	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.like(b, a) >= sameTest/2 }
+	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.like(b, a) >= enough(b, a) }
 	inFile := func(b, a testFunc) bool { return a.name == b.name && a.file == b.file }
 	inFileOfAsMany := func(b, a testFunc) bool { return inFile(b, a) && more[place{b.file, b.name}] == 0 }
 	for _, pass := range []struct {

@@ -162,10 +162,18 @@ func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 }
 
 // anyTest are the words of any test, which say nothing of what one is about.
-var anyTest = strings.Fields("if else for range in of not is and or with as try except catch switch case return func function def class " +
+var anyTest = setOf("if else for range in of not is and or with as try except catch switch case return func function def class " +
 	"lambda async await const let var new nil null None undefined true false True False err self this t b tt tc page expect assert require " +
 	"it test describe Run Error Errorf Fatal Fatalf Helper NoError Equal True False toBe toEqual toStrictEqual not resolves rejects " +
 	"assertEqual assertTrue assertFalse assertIn assertIsNone assertRaises pytest raises mark parametrize each done string int struct name")
+
+func setOf(words string) map[string]bool {
+	set := map[string]bool{}
+	for w := range strings.FieldsSeq(words) {
+		set[w] = true
+	}
+	return set
+}
 
 // textOf is what the test at s says in text, whose code is code and gives names to values.
 func textOf(text, code string, s testSpan, values []testSpan) *testText {
@@ -189,7 +197,7 @@ func textOf(text, code string, s testSpan, values []testSpan) *testText {
 			}
 			says := false
 			for _, w := range textWord.FindAllString(string(line), -1) {
-				if slices.Contains(anyTest, w) {
+				if anyTest[w] {
 					continue
 				}
 				said.words[strings.Trim(w, "\"'`")], says = true, true
@@ -202,20 +210,20 @@ func textOf(text, code string, s testSpan, values []testSpan) *testText {
 			}
 		}
 	}
+	if s.table {
+		add(s.top, s.body, false)
+		for _, v := range values {
+			if v.end <= s.top && said.names[v.name] {
+				add(v.body, v.end, false)
+			}
+		}
+	}
 	body := s.body
 	if body < len(code) && code[body] == '(' {
 		// The title of a test of JavaScript is its name.
 		body, _ = firstArgument(code, body)
 	}
 	add(body, max(body, s.end), true)
-	if s.table {
-		add(s.top, s.body, false)
-		for _, v := range values {
-			if v.end <= s.top && nameOf(v.name).MatchString(code[s.top:s.body]) {
-				add(v.body, v.end, false)
-			}
-		}
-	}
 	return &said
 }
 
