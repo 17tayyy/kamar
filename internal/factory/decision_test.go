@@ -59,6 +59,7 @@ func TestABadDecisionIsRefusedAndSaysWhy(t *testing.T) {
 		{"cut before any brace closes", `{"question": "A or B?", "options": [`, "no JSON"},
 		{"options in plain texts", `{"question": "Which?", "options": ["A", "B"], "recommended": 1}`, "is a string, not what kamar takes there"},
 		{"JSON that does not read", `{"question": "A or B?", "options": [{"label": "A"},]}`, "does not read"},
+		{"keys of its own", `{"pregunta": "A or B?", "opciones": [{"etiqueta": "A"}, {"etiqueta": "B"}], "recomendada": 1}`, "under those names"},
 	} {
 		d, err := decisionOf(tc.in)
 		if err == nil || !strings.Contains(err.Error(), tc.why) {
@@ -107,15 +108,21 @@ func TestAnAgentAsksWithADecision(t *testing.T) {
 }
 
 func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
-	q := "Should the farewell say adiós or hasta luego? I would pick adiós."
-	fk := newFake(t)
-	fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))
-	r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Say goodbye"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Decision != nil || r.Question != q || len(r.Rounds) != 1 || r.Rounds[0].Asked != q || r.Rounds[0].UnreadWhy != "" {
-		t.Errorf("decision %+v, question %q, rounds %+v", r.Decision, r.Question, r.Rounds)
+	for _, q := range []string{
+		"Should the farewell say adiós or hasta luego? I would pick adiós.",
+		"[1] adiós or [2] hasta luego?",
+		"Should the path hold {id}, or {name}, as in `{\"name\": \"x\"}`?",
+		"Should the answer be this?\n{\"ok\": true}\nOr nothing at all? I would pick nothing.",
+	} {
+		fk := newFake(t)
+		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+q))
+		r, err := fk.factory(t, false).Run(context.Background(), Task{Source: source(t), Text: "Say goodbye"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Decision != nil || r.Question != q || len(r.Rounds) != 1 || r.Rounds[0].Asked != q || r.Rounds[0].UnreadWhy != "" {
+			t.Errorf("decision %+v, question %q, rounds %+v", r.Decision, r.Question, r.Rounds)
+		}
 	}
 }
 
@@ -200,6 +207,22 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		{"plain texts cut halfway", `{"question": "Which?", "options": ["Keep it", "Drop i`, false, []string{"1. Keep it", "2. Drop i"}},
 		{"options kamar cannot read", `{"question": "Which?", "options": [1, 2], "recommended": 1}`, false, []string{"Which?", "could not read any options", "in its session"}},
 		{"no words in it", `{"options": []}`, false, []string{"its session has it"}},
+		{"keys of its own", `{"pregunta": "Which?", "opciones": [{"etiqueta": "A", "efecto": "a"}, {"etiqueta": "B"}], "recomendada": 1}`,
+			false, []string{"its session has it"}},
+		{"keys of its own, in a fence", "```json\n{\"pregunta\": \"Which?\", \"opciones\": [\"A\", \"B\"]}\n```\nI would wait.",
+			false, []string{"in its session", "I would wait."}},
+		{"keys of its own, after some words", "Which farewell?\n\n{\"pregunta\": \"Which?\", \"opciones\": [\"A\", \"B\"]}",
+			false, []string{"Which farewell?", "in its session"}},
+		{"keys of its own, cut halfway", `{"pregunta": "Which?", "opciones": [{"etiqueta": "A"}, {"etiqueta": "B`, false, []string{"its session has it"}},
+		{"a list of them", `[{"opcion": "A"}, {"opcion": "B"}]`, false, []string{"its session has it"}},
+		{"keys without quotes", `{question: "Which?", options: [{label: "A"}, {label: "B"}], recommended: 1}`, false, []string{"its session has it"}},
+		{"keys without quotes, after some words", "Which farewell?\n```\n{question: \"Which?\", options: [{label: \"A\"}, {label: \"B\"}]}\n```",
+			false, []string{"Which farewell?", "in its session"}},
+		{"keys in single quotes", `{'question': 'Which?', 'options': [{'label': 'A'}, {'label': 'B'}]}`, false, []string{"its session has it"}},
+		{"keys in capitals, over a limit", strings.NewReplacer("question", "Question", "label", "LABEL", "effect", "Effect", "options", "OPTIONS").Replace(effect),
+			true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
+		{"keys in capitals, a brace short", `{"Question": "Which?", "Options": [{"Effect": "a", "Label": "A"}, {"Label": "B"}], "Recommended": 2`,
+			false, []string{"Which?", "1. A: a", "2. B (recommended)"}},
 	} {
 		fk := newFake(t)
 		fk.set(t, "says-1", says("Half of it.\nQUESTION FOR THE USER\n"+tc.q))

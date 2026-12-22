@@ -156,6 +156,9 @@ func readDecision(question string) (*Decision, error) {
 		return nil, fmt.Errorf("its JSON does not read: %w", err)
 	}
 	d := Decision{Question: strings.TrimSpace(in.Question), Context: strings.TrimSpace(in.Context)}
+	if d.Question == "" && len(in.Options) == 0 {
+		return nil, errors.New("its JSON has no question and no options, under those names")
+	}
 	var picked []int
 	for i, o := range in.Options {
 		d.Options = append(d.Options, Option{Label: strings.TrimSpace(o.Label), Effect: strings.TrimSpace(o.Effect)})
@@ -187,20 +190,28 @@ func readDecision(question string) (*Decision, error) {
 
 var (
 	// decisionKey is a key of a decision's JSON: a question that has one was meant as a decision.
-	decisionKey = regexp.MustCompile(`"(question|context|options|label|effect|recommended)"\s*:`)
+	decisionKey = regexp.MustCompile(`(?i)"(question|context|options|label|effect|recommended)"\s*:`)
+	// decisionJSON is JSON where a decision's goes, at the start of the question or on lines of its own at its end: a
+	// question that has it was meant as a decision too, whatever its keys and however they are written.
+	decisionJSON = regexp.MustCompile("(?is)^\\s*(```json|(```\\s*)?(\\{|\\[\\s*[{\"]))|" +
+		"\\n\\s*(```(json)?\\s*)?\\{\\s*([\"']|\\w+\\s*:).*\\}[\\s`]*$")
 	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
-	decisionSaid = regexp.MustCompile(`"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	decisionSaid = regexp.MustCompile(`(?i)"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
 	// decisionOptions is where its options start, and optionPiece what they are made of: a brace, a bracket, or a string,
 	// followed by a colon when it is a key.
-	decisionOptions = regexp.MustCompile(`"options"\s*:\s*[\[{]`)
+	decisionOptions = regexp.MustCompile(`(?i)"options"\s*:\s*[\[{]`)
 	optionPiece     = regexp.MustCompile(`[{}\[\]]|"((?:[^"\\]|\\.)*)"?(\s*:)?`)
 
-	decisionPick = regexp.MustCompile(`"recommended"\s*:\s*\[?\s*(\d)`)
+	decisionPick = regexp.MustCompile(`(?i)"recommended"\s*:\s*\[?\s*(\d)`)
 	jsonStart    = regexp.MustCompile("(?i)(```(json)?\\s*)?[\\[{]\\s*[\\[{]*\\s*\"")
+	// jsonLeft is JSON left in what follows a decision's.
+	jsonLeft = regexp.MustCompile(`^[\s\]]*,|[\[{]\s*["{\[]|"\s*:\s*["\[{]`)
 )
 
 // meantDecision says whether an agent wrote its question as a decision in JSON, good or not.
-func meantDecision(question string) bool { return decisionKey.MatchString(question) }
+func meantDecision(question string) bool {
+	return decisionKey.MatchString(question) || decisionJSON.MatchString(question)
+}
 
 // salvaged is what the user gets of a decision its agent wrote wrong twice: the decision cut to its limits when its
 // length is all that is wrong with it, and in any case the question in words, whole and without its JSON.
@@ -228,20 +239,19 @@ func (d Decision) fitted() Decision {
 // it says, with its options numbered.
 func inWords(question string) string {
 	start := len(question)
-	for _, re := range []*regexp.Regexp{jsonStart, decisionKey} {
+	for _, re := range []*regexp.Regexp{jsonStart, decisionKey, decisionJSON} {
 		if at := re.FindStringIndex(question); at != nil {
 			start = min(start, at[0])
 		}
 	}
 	before, rest := strings.TrimSpace(question[:start]), question[start:]
 	after := ""
-	if in, out, ok := strings.Cut(rest, "\n```"); ok && !decisionKey.MatchString(out) {
+	goesOn := func(s string) bool { return decisionKey.MatchString(s) || jsonLeft.MatchString(s) }
+	if in, out, ok := strings.Cut(rest, "\n```"); ok && !goesOn(out) {
 		// The fence closes the JSON, also one cut halfway.
 		rest, after = in, strings.TrimSpace(out)
-	} else if end := strings.LastIndex(rest, "}"); end >= 0 {
-		if after = strings.Trim(rest[end+1:], " \t\r\n`,]"); decisionKey.MatchString(after) {
-			after = ""
-		}
+	} else if end := strings.LastIndex(rest, "}"); end >= 0 && !goesOn(rest[end+1:]) {
+		after = strings.Trim(rest[end+1:], " \t\r\n`,]")
 	}
 	var d Decision
 	for _, m := range decisionSaid.FindAllStringSubmatch(rest, -1) {
@@ -249,11 +259,11 @@ func inWords(question string) string {
 		last := len(d.Options) - 1
 		switch {
 		case said == "":
-		case m[1] == "question":
+		case strings.EqualFold(m[1], "question"):
 			d.Question = said
-		case m[1] == "context":
+		case strings.EqualFold(m[1], "context"):
 			d.Context = said
-		case m[1] == "label":
+		case strings.EqualFold(m[1], "label"):
 			d.Options = append(d.Options, Option{Label: said})
 		case last >= 0:
 			d.Options[last].Effect = said
@@ -263,7 +273,7 @@ func inWords(question string) string {
 	if all := optionsSaid(rest); len(all) >= len(d.Options) {
 		d.Options = all
 	}
-	if len(d.Options) == 0 && d.Question != "" {
+	if len(d.Options) == 0 && before+d.Question+after != "" {
 		after = strings.TrimSpace("kamar could not read any options in it: what the agent wrote, whole, is in its session.\n\n" + after)
 	}
 	if m := decisionPick.FindStringSubmatch(rest); m != nil {
@@ -304,7 +314,7 @@ func optionsSaid(raw string) []Option {
 				return labelled(out)
 			}
 		case m[2] != "":
-			if key = said; depth == 1 && (key == "question" || key == "context" || key == "recommended") {
+			if key = said; depth == 1 && slices.Contains([]string{"question", "context", "recommended"}, strings.ToLower(key)) {
 				// The options were never closed: this is the decision's again.
 				return labelled(out)
 			}
@@ -318,7 +328,7 @@ func optionsSaid(raw string) []Option {
 			switch o := &out[len(out)-1]; {
 			case o.Label == "":
 				o.Label = said
-			case depth == 2 && key == "label":
+			case depth == 2 && strings.EqualFold(key, "label"):
 				o.Label, o.Effect = said, strings.TrimSuffix(o.Label+"; "+o.Effect, "; ")
 			case o.Effect == "":
 				o.Effect = said
