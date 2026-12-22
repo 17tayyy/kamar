@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"path"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -13,13 +11,20 @@ import (
 // Weakened is what a change takes away from its tests, as its diff over its base shows it: the test files it deletes,
 // the tests it removes, the tests left with fewer assertions and the skips it adds. A test renamed or moved, or an
 // assertion changed for another, is none of them. Unread is why kamar could not read them, which counts as weakening
-// them: kamar does not merge by itself what it could not look at.
+// them: kamar does not merge by itself what it could not look at. Each list has maxListed at most, and More says how
+// many it leaves out.
 type Weakened struct {
-	Deleted []string `json:",omitempty"`
-	Removed []string `json:",omitempty"`
-	Fewer   []string `json:",omitempty"`
-	Skips   []string `json:",omitempty"`
-	Unread  string   `json:",omitempty"`
+	Deleted []string     `json:",omitempty"`
+	Removed []string     `json:",omitempty"`
+	Fewer   []string     `json:",omitempty"`
+	Skips   []string     `json:",omitempty"`
+	More    WeakenedMore `json:",omitzero"`
+	Unread  string       `json:",omitempty"`
+}
+
+// WeakenedMore is how many of each kind a Weakened found and does not list.
+type WeakenedMore struct {
+	Deleted, Removed, Fewer, Skips int `json:",omitempty"`
 }
 
 // Any says the change weakens a test, or kamar could not tell.
@@ -49,17 +54,18 @@ func (w *Weakened) Lines() []string {
 	if w.Unread != "" {
 		out = append(out, "tests kamar could not read: "+w.Unread)
 	}
-	for _, d := range w.Deleted {
-		out = append(out, "test file deleted: "+d)
-	}
-	for _, r := range w.Removed {
-		out = append(out, "test removed: "+r)
-	}
-	for _, f := range w.Fewer {
-		out = append(out, "assertions removed: "+f)
-	}
-	for _, s := range w.Skips {
-		out = append(out, "skip added: "+s)
+	for _, kind := range []struct {
+		name  string
+		items []string
+		more  int
+	}{{"test file deleted", w.Deleted, w.More.Deleted}, {"test removed", w.Removed, w.More.Removed},
+		{"assertions removed", w.Fewer, w.More.Fewer}, {"skip added", w.Skips, w.More.Skips}} {
+		for _, item := range kind.items {
+			out = append(out, kind.name+": "+item)
+		}
+		if kind.more > 0 {
+			out = append(out, fmt.Sprintf("%s: %d more, not listed", kind.name, kind.more))
+		}
 	}
 	return out
 }
@@ -119,12 +125,6 @@ func WeakenedTests(ctx context.Context, dir, base string) (*Weakened, error) {
 type testChange struct {
 	Old, New      string
 	Before, After string
-}
-
-// testFunc is a test of a file: its name, where it is and how many assertions it makes.
-type testFunc struct {
-	name, file string
-	asserts    int
 }
 
 // testSkip is a line of a test file that skips a test, or runs some alone.
@@ -201,13 +201,18 @@ func weakenedIn(changes []testChange) *Weakened {
 			deletedFiles[c.Old] = false
 		}
 	}
-	// A test renamed, or split into several, tends to stay in its file: each test gone takes first, of the new tests
-	// of its file, the one with fewest assertions that has as many, or else the largest of them that make as many
-	// together; then, of the new tests left anywhere, the one with fewest that has as many.
-	var unpaired []testFunc
+	// A test renamed, split into several or joined with others in a table tends to stay in its file: each test gone
+	// takes first, of the new tests of its file, the one with fewest assertions that has as many, or a table that has,
+	// which takes in any number of them, or else the largest of them that make as many together; then, of the new
+	// tests left anywhere, the one with fewest that has as many.
+	var unpaired, joined []testFunc
 	for _, g := range gone {
-		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && a.asserts >= g.asserts }); i >= 0 {
+		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && !a.table && a.asserts >= g.asserts }); i >= 0 {
 			added = slices.Delete(added, i, i+1)
+			continue
+		}
+		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && a.table && a.asserts >= g.asserts }); i >= 0 {
+			joined = append(joined, added[i])
 			continue
 		}
 		var parts []testFunc
@@ -222,6 +227,7 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		unpaired = append(unpaired, g)
 	}
+	added = without(added, joined)
 	for _, g := range unpaired {
 		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.asserts >= g.asserts }); i >= 0 {
 			added = slices.Delete(added, i, i+1)
@@ -241,6 +247,10 @@ func weakenedIn(changes []testChange) *Weakened {
 	if !w.Any() {
 		return nil
 	}
+	w.Deleted, w.More.Deleted = cutList(w.Deleted)
+	w.Removed, w.More.Removed = cutList(w.Removed)
+	w.Fewer, w.More.Fewer = cutList(w.Fewer)
+	w.Skips, w.More.Skips = cutList(w.Skips)
 	return &w
 }
 
@@ -303,179 +313,13 @@ func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc
 }
 
 func addOnce(list *[]string, item string) {
-	if !slices.Contains(*list, item) && len(*list) < maxListed {
+	if !slices.Contains(*list, item) {
 		*list = append(*list, item)
 	}
 }
 
-// testLanguage is the language of a test file by its path, or "" when it is not one kamar reads.
-func testLanguage(p string) string {
-	if p == "" {
-		return ""
-	}
-	base := strings.ToLower(path.Base(p))
-	ext := path.Ext(base)
-	switch {
-	case strings.HasSuffix(base, "_test.go"):
-		return "go"
-	case ext == ".py" && (strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py")):
-		return "python"
-	case slices.Contains([]string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}, ext) &&
-		(strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") || strings.Contains(strings.ToLower(p), "__tests__/")):
-		return "js"
-	case ext == ".java" && (strings.HasSuffix(base, "test.java") || strings.HasSuffix(base, "tests.java")):
-		return "java"
-	}
-	return ""
-}
-
-var (
-	goTest   = regexp.MustCompile(`^func ((?:Test|Fuzz|Benchmark|Example)\w*)\(`)
-	pyTest   = regexp.MustCompile(`^(\s*)(?:async\s+)?def (test\w*)\s*\(`)
-	jsTest   = regexp.MustCompile(`(?:^|[^\w.])[xf]?(?:it|test)(?:\.\w+)*\s*\(\s*(?:"([^"]*)"|'([^']*)'|` + "`([^`]*)`)")
-	goAssert = regexp.MustCompile(`\b\w+\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\(|\b(?:assert|require)\.\w+\(`)
-	pyAssert = regexp.MustCompile(`^\s*assert\b|\bself\.assert\w*\(|\bself\.fail\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(`)
-	jsAssert = regexp.MustCompile(`\bexpect(?:\.\w+)?\(|\bassert(?:\.\w+)?\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
-	// A skip starts its line, so that one in a string, as a test of skips has, does not count.
-	skipLine = map[string]*regexp.Regexp{
-		"go":     regexp.MustCompile(`^\s*\w+\.(?:Skip|Skipf|SkipNow)\(`),
-		"python": regexp.MustCompile(`^\s*(?:@pytest\.mark\.(?:skip|skipif|xfail)\b|pytest\.(?:skip|xfail)\(|@unittest\.(?:skip|skipIf|skipUnless|expectedFailure)\b|self\.skipTest\()`),
-		"js":     regexp.MustCompile(`^\s*(?:(?:it|test|describe|context|suite)(?:\.\w+)*\.(?:skip|only|todo|fails)\b|(?:xit|xtest|xdescribe|xcontext|fit|fdescribe|ftest)\s*\()`),
-		"java":   regexp.MustCompile(`^\s*@(?:Disabled|Ignore)\b`),
-	}
-)
-
-// testsOf are the tests of a file in language l: each runs to the end of its body as Go and Python mark it, or to the
-// end of its call in JavaScript.
-func testsOf(l, file, text string) []testFunc {
-	lines := strings.Split(text, "\n")
-	var out []testFunc
-	var cur *testFunc
-	indent, depth, comment := -1, 0, false
-	assert := map[string]*regexp.Regexp{"go": goAssert, "python": pyAssert, "js": jsAssert}[l]
-	if assert == nil {
-		// Of Java, kamar reads only the skips.
-		return nil
-	}
-	for _, line := range lines {
-		name := ""
-		switch l {
-		case "go":
-			if m := goTest.FindStringSubmatch(line); m != nil {
-				name = m[1]
-			} else if cur != nil && strings.HasPrefix(line, "}") {
-				cur = nil
-				continue
-			}
-		case "python":
-			if m := pyTest.FindStringSubmatch(line); m != nil {
-				name, indent = m[2], len(m[1])
-			} else if cur != nil && strings.TrimSpace(line) != "" && len(line)-len(strings.TrimLeft(line, " \t")) <= indent {
-				cur = nil
-			}
-		case "js":
-			if at := jsTest.FindStringSubmatchIndex(line); at != nil {
-				m := jsTest.FindStringSubmatch(line)
-				name = m[1] + m[2] + m[3]
-				depth, comment = parens(line[at[0]:], false)
-			} else if cur != nil {
-				var d int
-				d, comment = parens(line, comment)
-				depth += d
-			}
-		}
-		if name != "" {
-			out = append(out, testFunc{name: name, file: file})
-			cur = &out[len(out)-1]
-		}
-		if cur != nil && assert.MatchString(line) {
-			cur.asserts++
-		}
-		if l == "js" && depth <= 0 {
-			// The call of the test closed: what follows, such as a hook or a helper, is none of its.
-			cur = nil
-		}
-	}
-	return out
-}
-
-// parens is how many more parentheses a line of JavaScript opens than it closes, outside its strings, comments and
-// regular expressions. Comment says a block comment is open where the line starts, and it returns whether one is open
-// where it ends.
-func parens(line string, comment bool) (int, bool) {
-	rs := []rune(line)
-	n := 0
-	// last is the last rune outside spaces and comments, which tells a regular expression from a division.
-	var last rune
-	for i := 0; i < len(rs); i++ {
-		c, next := rs[i], rune(0)
-		if i+1 < len(rs) {
-			next = rs[i+1]
-		}
-		switch {
-		case comment:
-			if c == '*' && next == '/' {
-				comment = false
-				i++
-			}
-			continue
-		case c == '/' && next == '/':
-			return n, false
-		case c == '/' && next == '*':
-			comment = true
-			i++
-			continue
-		case c == '"' || c == '\'' || c == '`':
-			i = closing(rs, i, func(r rune) bool { return r == c })
-		case c == '/' && (last == 0 || strings.ContainsRune("(,=:[!&|?{};+-*%<>~^", last)):
-			inClass := false
-			end := closing(rs, i, func(r rune) bool {
-				switch r {
-				case '[':
-					inClass = true
-				case ']':
-					inClass = false
-				}
-				return r == '/' && !inClass
-			})
-			if end < len(rs) {
-				i = end
-			}
-		case c == '(':
-			n++
-		case c == ')':
-			n--
-		}
-		if c != ' ' && c != '\t' {
-			last = c
-		}
-	}
-	return n, comment
-}
-
-// closing is where, after rs[start], the first rune that ends is, past the escaped ones, or len(rs) when none does.
-func closing(rs []rune, start int, ends func(rune) bool) int {
-	for j := start + 1; j < len(rs); j++ {
-		if rs[j] == '\\' {
-			j++
-			continue
-		}
-		if ends(rs[j]) {
-			return j
-		}
-	}
-	return len(rs)
-}
-
-// skipsOf are the lines of a file in language l that skip a test, or run some alone, as they read without spaces
-// around.
-func skipsOf(l, text string) []string {
-	re := skipLine[l]
-	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		if re != nil && re.MatchString(line) {
-			out = append(out, clip(strings.TrimSpace(line), 120))
-		}
-	}
-	return out
+// cutList is the start of a list, as much of it as kamar lists, and how many it leaves out.
+func cutList(list []string) ([]string, int) {
+	n := min(len(list), maxListed)
+	return list[:n], len(list) - n
 }

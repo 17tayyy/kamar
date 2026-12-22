@@ -438,8 +438,9 @@ type prWords struct {
 	lookAt, ci, dependencies, urls string
 	// shortcuts heads what the agent says it took as shortcuts.
 	shortcuts string
-	// weakened heads the tests the change weakens, and deleted, removed, fewer and skips name each kind.
-	weakened, deleted, removed, fewer, skips, unread string
+	// weakened heads the tests the change weakens, deleted, removed, fewer and skips name each kind, and andMore says
+	// how many of one it leaves out.
+	weakened, deleted, removed, fewer, skips, unread, andMore string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -452,7 +453,7 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
 	"Shortcuts the agent declares",
 	"Tests it weakens", "Test files it deletes", "Tests it removes", "Tests left with fewer assertions",
-	"Skips it adds, or tests it runs alone", "kamar could not read its tests"}
+	"Skips it adds, or tests it runs alone", "kamar could not read its tests", "and %d more"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -464,7 +465,7 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
 	"Atajos que declara el agente",
 	"Tests que debilita", "Ficheros de test que borra", "Tests que quita", "Tests con menos aserciones",
-	"Tests que salta, o que corre solos", "kamar no pudo leer sus tests"}
+	"Tests que salta, o que corre solos", "kamar no pudo leer sus tests", "y %d más"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {
@@ -755,13 +756,18 @@ func weakenedSection(s *Weakened, w prWords) string {
 	for _, kind := range []struct {
 		name  string
 		items []string
-	}{{w.unread, unread}, {w.deleted, s.Deleted}, {w.removed, s.Removed}, {w.fewer, s.Fewer}, {w.skips, s.Skips}} {
+		more  int
+	}{{w.unread, unread, 0}, {w.deleted, s.Deleted, s.More.Deleted}, {w.removed, s.Removed, s.More.Removed},
+		{w.fewer, s.Fewer, s.More.Fewer}, {w.skips, s.Skips, s.More.Skips}} {
 		if len(kind.items) == 0 {
 			continue
 		}
 		b.WriteString("- " + kind.name + ":\n")
 		for _, item := range kind.items {
 			b.WriteString("  - " + codeSpan(item) + "\n")
+		}
+		if kind.more > 0 {
+			b.WriteString("  - " + fmt.Sprintf(w.andMore, kind.more) + "\n")
 		}
 	}
 	return b.String()
