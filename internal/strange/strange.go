@@ -31,6 +31,8 @@ type Strange struct {
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 	// LinearKey, when set, is the key to read Linear with, for checking the notes that cite its issues.
 	LinearKey func() (string, error)
+	// GitHub, when set, reaches the repository a source stands for on GitHub, for creating issues in it.
+	GitHub func(ctx context.Context, source string) (github.Repo, github.Client, error)
 	// Held, when set, says why the plan keeps agents from starting now, or "".
 	Held func() string
 

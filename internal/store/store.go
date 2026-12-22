@@ -768,9 +768,10 @@ func (s *Store) get(id, columns string, scan func(scanner) (Task, error)) (Task,
 	return found[0], nil
 }
 
-// ForIssue returns the latest task of a Linear issue, as a list gives it, and whether it has one.
+// ForIssue returns the latest task of an issue, of Linear or GitHub, whatever case it is written in, as a list gives it,
+// and whether it has one.
 func (s *Store) ForIssue(issue string) (Task, bool, error) {
-	t, err := scanLine(s.read.QueryRow(`SELECT `+lineColumns+` FROM tasks WHERE issue = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
+	t, err := scanLine(s.read.QueryRow(`SELECT `+lineColumns+` FROM tasks WHERE issue = ? COLLATE NOCASE ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, false, nil
 	}

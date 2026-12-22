@@ -23,11 +23,11 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	k := setup(t)
 	k.pair()
-	no := false
+	no, src := false, "https://github.com/acme/api.git"
 	k.s.Config.Update(func(c *config.Config) error {
 		c.Address, c.Strange.Language = "https://kamar.example.com", "español"
 		c.Projects = []config.Project{{Name: "Acme", Author: "Ada <ada@example.com>"}}
-		c.Repos = []config.Repo{{Source: "/code/api", Project: "Acme", Setup: "make setup", Verify: "run it", Fixes: &no, Public: true,
+		c.Repos = []config.Repo{{Source: src, Project: "Acme", Setup: "make setup", Verify: "run it", Fixes: &no, Public: true,
 			MCP: []config.MCPServer{{Name: "docs", Type: config.MCPHTTP, URL: "https://example.com/mcp"}}}}
 		return nil
 	})
@@ -36,7 +36,7 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 	os.WriteFile(token, []byte("ghp_mine\n"), 0o600)
 	k.s.Keys = map[string]Key{"github": {File: github.TokenFile}}
 	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
-	if err := k.s.Vault.Set("/code/api", "API_KEY", "a secret value"); err != nil {
+	if err := k.s.Vault.Set(src, "API_KEY", "a secret value"); err != nil {
 		t.Fatal(err)
 	}
 	notes := func(context.Context, store.Task) map[string]string {
@@ -50,7 +50,7 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 	k.s.ShelfNotesFor = func(context.Context, store.Task) map[string]memory.NoteCopy {
 		return map[string]memory.NoteCopy{"projects/api/note.md": {}}
 	}
-	if _, err := k.s.Store.Add(store.Task{Source: "/code/api", Text: "x", Machine: "desk"}); err != nil {
+	if _, err := k.s.Store.Add(store.Task{Source: src, Text: "x", Machine: "desk", ReportOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)

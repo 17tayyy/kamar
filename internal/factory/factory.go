@@ -51,6 +51,9 @@ type Task struct {
 	// MarkedPublic says kamar.yaml marks the task's repository public: its branch, commits and pull request are for
 	// anyone to read, whatever GitHub says, as WritesPublic decides.
 	MarkedPublic bool
+	// GitHubIssues says the issues its report proposes are created in its repository on GitHub, where anyone reads them
+	// when it is public.
+	GitHubIssues bool
 	// Notes is what the user's brain says for the work, which its agent and its reviewer read before they start, and
 	// NotePaths the notes it names, by path.
 	Notes     string
@@ -954,6 +957,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		}
 		if n+extra == 1 {
 			prompt += movedNote
+		}
+		if t.publicIssues() {
+			prompt += publicIssuesNote
 		}
 		if n+extra == 1 && startsHere {
 			if round.Told = r.NewAgent.told(); round.Told != "" {

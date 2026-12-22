@@ -35,7 +35,8 @@ func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
 		return links
 	}
 	e := queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), SecretsFor: k.secretsFor,
-		GatesFor: func(source string) ([]gates.Gate, bool) { return cfg.Get().GatesOf(source) }}
+		GatesFor:        func(source string) ([]gates.Gate, bool) { return cfg.Get().GatesOf(source) },
+		GitHubIssuesFor: func(source string) bool { return github.IssuesFor(cfg.Get().Repos, source) }}
 	e.Configure(func(source string) config.TaskSettings { return cfg.Get().TaskSettings(source) }, authorIdentity)
 	return e
 }
@@ -80,5 +81,6 @@ func (k *kamar) local(cfg *config.Live) (*api.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	st.GitHub = githubAccess()
 	return k.apps(cfg, k.exec(cfg, factory.Factory{}), st), nil
 }

@@ -405,6 +405,22 @@ test("the tabs of a repository keep what its agents, its checks and its releases
   expect((await keep("deploy", "Sections", "Steps to deploy")).release.sections).toEqual(["Steps to deploy"]);
 });
 
+test("a repository says where its issues come from, and hides its team of Linear when they come from GitHub", async () => {
+  await show(<pages.SettingsPage page="repos" repo="api" />);
+  const from = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Where its issues come from"] [role="radio"]')].find((b) => b.textContent === label)!;
+  const picked = (label: string) => from(label).getAttribute("aria-checked");
+  expect(picked("Automatic")).toBe("true");
+  expect(document.querySelector('[aria-label="Team (ENG)"]')).not.toBeNull();
+  await act(async () => from("GitHub").click());
+  expect(picked("GitHub")).toBe("true");
+  expect(document.querySelector('[aria-label="Team (ENG)"]')).toBeNull();
+  await wait(500);
+  await act(async () => from("Automatic").click());
+  await wait(500);
+  expect(sent.map(([, b]) => b.issues)).toEqual(["github", ""]);
+});
+
 test("a device is called as the desktop app says", async () => {
   history.replaceState(null, "", "/?app=Desktop%20app");
   await show(<pages.PairPage onPaired={() => {}} />);
