@@ -71,9 +71,10 @@ Preconditions:
   is named", as Claude Code titles one, which is the message the header's Commit proposes.
 - **Commit and pull request.** In a conversation with its own worktree and changes, `click='[data-quick=commit]'`
   opens the commit dialog, `click='[data-action=commit]'` commits as kamar's `--author` and the thread says
-  "Committed …"; then `[data-quick=pr]` pushes and opens a draft, which stops at the GitHub boundary (no token).
-  Only the conversation's branch, `kamar/chat-<id>`, goes up: after `git checkout -b other` in its worktree, Create PR
-  says so in a toast and pushes nothing. Merging is past that boundary, so only the tests prove it: Merge on a draft
+  "Committed …"; then `[data-quick=pr]` stops at the GitHub boundary: with no token, a toast says "connect GitHub in kamar's
+  settings" and nothing is pushed. What comes after is past that boundary, so only the tests of `internal/api/chatgit_test.go`
+  and `internal/chat/git_test.go` prove it: only the conversation's branch, `kamar/chat-<id>`, goes up, and with its worktree on
+  another one Create PR says so and pushes nothing, though here it says the same of GitHub as before; Merge on a draft
   only marks it ready for review, and kamar waits a minute and a half for the checks skipped on the draft to run; kamar merges once checks
   ran and passed, every page of them read, and only that branch's pull request; once merged or closed, a new commit
   offers Create PR again, over the base as it is then. A folder's branch goes only to the repository on GitHub kamar
