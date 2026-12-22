@@ -82,6 +82,9 @@ type boardWork struct {
 	Since     *time.Time `json:"since,omitempty"`
 	Additions int        `json:"additions"`
 	Deletions int        `json:"deletions"`
+	// Doing is the last tool its agent used, as the agent events of the stream say those that come after; none while no
+	// agent works, as when its gates run.
+	Doing *part `json:"doing,omitempty"`
 	// Waits is what one in the queue waits for, one of queue's Waits, or nothing when it is about to start; Until is when
 	// the plan lets it go on, for one that runs too.
 	Waits string     `json:"waits,omitempty"`
@@ -369,8 +372,11 @@ func (b boardReads) working(look queue.Look, all []store.Task) ([]boardWork, err
 		}
 		c.Since, c.Until = moment(t.Started), moment(r.PlanWait)
 		if b.Data != "" {
-			phase, round := mcp.Phase(b.Data, t.ID)
+			phase, round, log := mcp.Phase(b.Data, t.ID)
 			c.Phase = phase
+			if phase != factory.StepSetup && phase != factory.StepGates {
+				c.Doing = doingNow(log)
+			}
 			if round > 0 {
 				c.Round = round
 			}
@@ -394,7 +400,7 @@ func inQueueOrder(tasks []store.Task) []store.Task {
 }
 
 // queueWaits is what each task of the queue waits for, as Autostart.Look says it of those of the backlog; nothing for one
-// about to start.
+// about to start. One the queue passes over on its computer, as Store.Claim does, leaves its slot to those behind it.
 func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]string, error) {
 	paused, _, err := b.Store.Paused()
 	if err != nil {
@@ -404,8 +410,9 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 	if err != nil {
 		return nil, err
 	}
-	free, updating := map[string]int{}, map[string]bool{}
+	free, updating, at := map[string]int{}, map[string]bool{}, map[string]store.Place{}
 	for _, p := range places {
+		at[p.Name] = p
 		if p.Name == store.ServerMachine {
 			// It runs one at least, and while it is held it is on, with no room.
 			if p.Slots = max(p.Slots, 1); !p.On {
@@ -425,10 +432,10 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 		if t.State != store.Queued {
 			continue
 		}
-		on := store.MachineKey(t.Machine)
+		on, anew := store.MachineKey(t.Machine), outlineOf(t).NewAgent != nil
 		if on == store.AnyMachine {
 			for _, p := range places {
-				if _, ok := free[p.Name]; !ok || !p.TakesAny(t.Source) {
+				if _, ok := free[p.Name]; !ok || !p.TakesAny(t.Source) || !p.Follows(t.RanOn, anew) {
 					continue
 				}
 				if on = p.Name; free[on] > 0 {
@@ -442,10 +449,12 @@ func (b boardReads) queueWaits(look queue.Look, all []store.Task) (map[string]st
 			out[t.ID] = queue.WaitsPaused
 		case !look.Held.IsZero():
 			out[t.ID] = queue.WaitsPlan
-		case updating[on]:
-			out[t.ID] = queue.WaitsUpdate
-		case !isOn:
+		case !isOn && !updating[on]:
 			out[t.ID] = queue.WaitsMachine
+		case !at[on].Takes(t.Source):
+			out[t.ID] = queue.WaitsRepo
+		case updating[on] || !at[on].Follows(t.RanOn, anew):
+			out[t.ID] = queue.WaitsUpdate
 		case room == 0:
 			out[t.ID] = queue.WaitsSlot
 		default:
@@ -710,7 +719,7 @@ func (s *Server) boardMoves(now time.Time) string {
 	for _, id := range running {
 		phase, round := "", 0
 		if s.Data != "" {
-			phase, round = mcp.Phase(s.Data, id)
+			phase, round, _ = mcp.Phase(s.Data, id)
 		}
 		fmt.Fprint(&out, " ", id, phase, round, live[id])
 	}

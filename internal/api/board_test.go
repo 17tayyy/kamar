@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,11 +142,79 @@ func TestTheBoardSaysWhatEachTaskUnderWayDoesOrWaitsFor(t *testing.T) {
 	if c := v.Working[0]; c.Phase != factory.StepReview || c.Since == nil || !c.Since.Equal(now.Add(-time.Hour+time.Minute)) {
 		t.Errorf("the running one = %+v", c)
 	}
+	if c := v.Working[0]; c.Doing != nil {
+		t.Errorf("before its agent uses a tool it does %+v", c.Doing)
+	}
+	log := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(runs, name+".jsonl"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		later := now.Add(time.Minute)
+		if err := os.Chtimes(filepath.Join(runs, name+".jsonl"), later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use := func(tool, input string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + tool + `","input":` + input + `}]}}` + "\n"
+	}
+	used := use("Bash", `{"command":"go test ./..."}`) + use("Edit", `{"file_path":"a.go"}`) +
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"` + strings.Repeat("x", 200<<10) + `"}]}}` + "\n" +
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"On it."}]}}` + "\n"
+	log("implement-3", used)
+	if c := k.board("").Working[0]; c.Phase != factory.StepWork || c.Doing == nil || c.Doing.Tool != "Edit" || c.Doing.Detail != "a.go" {
+		t.Errorf("while its agent edits it says %q, %+v", c.Phase, c.Doing)
+	}
+	log("implement-3", used+`{"type":"result","subtype":"success"}`+"\n")
+	if c := k.board("").Working[0]; c.Phase != factory.StepGates || c.Doing != nil {
+		t.Errorf("while its gates run it says %q, %+v", c.Phase, c.Doing)
+	}
 	if err := k.s.Store.SetPaused(true); err != nil {
 		t.Fatal(err)
 	}
 	if v := k.board(""); v.Working[2].Waits != "paused" || v.Working[3].Waits != "paused" {
 		t.Errorf("with the queue paused they wait for %+v", v.Working[2:])
+	}
+}
+
+// TestTheBoardSaysWhichQueuedTasksTheirComputerPassesOver has a computer with one slot and tasks it never starts ahead of
+// the one it does.
+func TestTheBoardSaysWhichQueuedTasksTheirComputerPassesOver(t *testing.T) {
+	k := setupLists(t)
+	d, _, err := k.s.Store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	desk := func(id, ranOn string, ago time.Duration) {
+		k.addRaw(id, store.Queued, "", now.Add(-ago), map[string]any{"machine": "desk", "ran_on": ranOn})
+	}
+	desk("00000001", "laptop", 3*time.Hour)
+	desk("00000002", "", 2*time.Hour)
+	desk("00000003", "", time.Hour)
+	want := func(when, want string) {
+		t.Helper()
+		if got := titles(k.board("").Working, func(c boardWork) string { return strings.TrimLeft(c.Task, "0") + ":" + c.Waits }); got != want {
+			t.Errorf("%s they wait for %s, not %s", when, got, want)
+		}
+	}
+	want("on a computer that takes them all", "1:, 2:slot, 3:slot")
+	if err := k.s.Store.SetFlag(store.StaysWorker("desk"), "v0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	want("with a kamar there that cannot go on with another's", "1:machine_updating, 2:, 3:slot")
+	if _, err := k.s.Store.DB().Exec(`UPDATE tasks SET source = '/code/other' WHERE id != '00000003'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.SetMachineRepos("desk", []string{listSource}); err != nil {
+		t.Fatal(err)
+	}
+	want("with the repository of two taken from it", "1:machine_repo, 2:machine_repo, 3:")
+	if got, ok, err := k.s.Store.ClaimFor("desk", d.ID); err != nil || !ok || got.ID != "00000003" {
+		t.Errorf("the queue starts %s, %v, %v", got.ID, ok, err)
 	}
 }
 
@@ -442,6 +512,56 @@ func TestTheBoardDoesNotWaitForTheIssuesToBeRead(t *testing.T) {
 	}
 }
 
+// TestTheBoardSaysWhyTheIssuesCouldNotBeReadAndTriesOnlyOnceAMinute has the first read of both fail: turned down, and
+// with no answer in time.
+func TestTheBoardSaysWhyTheIssuesCouldNotBeReadAndTriesOnlyOnceAMinute(t *testing.T) {
+	for name, answer := range map[string]http.HandlerFunc{
+		"turned down": func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+		},
+		"no answer": func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setupLists(t)
+			var asked atomic.Int32
+			count := func(w http.ResponseWriter, r *http.Request) {
+				asked.Add(1)
+				_, _ = io.Copy(io.Discard, r.Body)
+				answer(w, r)
+			}
+			k.issueSources(count)
+			linear := httptest.NewServer(http.HandlerFunc(count))
+			t.Cleanup(linear.Close)
+			k.s.Sources["linear"] = LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: linear.URL}
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			k.s.ctx = ctx
+
+			if v := k.board(""); v.GitHub.State != "reading" || v.Linear.State != "reading" {
+				t.Fatalf("before either answers: %+v, %+v", v.GitHub, v.Linear)
+			}
+			k.s.Settle()
+			before := asked.Load()
+			events, stop := k.s.Hub.Subscribe()
+			defer stop()
+			for range 5 {
+				if v := k.board(""); v.GitHub.State != "error" || v.GitHub.Problem == "" || v.Linear.State != "error" || v.Linear.Problem == "" {
+					t.Fatalf("once both failed: %+v, %+v", v.GitHub, v.Linear)
+				}
+				k.s.Settle()
+			}
+			if n := asked.Load(); n != before {
+				t.Errorf("five boards within the minute asked %d times more", n-before)
+			}
+			select {
+			case e := <-events:
+				t.Errorf("five boards within the minute told the apps of %+v", e)
+			default:
+			}
+		})
+	}
+}
+
 func TestTheAppsHearOfABoardThatMoves(t *testing.T) {
 	k := setupLists(t)
 	k.addRaw("00000001", store.Running, "", time.Now(), nil)
@@ -515,7 +635,7 @@ func TestTheBoardReadsNoWholeReport(t *testing.T) {
 }
 
 // TestMeasureBoard says how long the board takes over 500 tasks with reports of 200 KB, 40 open pull requests and 360
-// merged ones, 300 open issues and 6 tasks at work with 1 MB of changes each, and that it is under 100 ms. It runs only
+// merged ones, 300 open issues and 6 tasks at work with 1 MB of changes and 2 MB of log each, and that it is under 100 ms. It runs only
 // when asked with KAMAR_MEASURE_LISTS=1.
 func TestMeasureBoard(t *testing.T) {
 	if os.Getenv("KAMAR_MEASURE_LISTS") == "" {
@@ -534,6 +654,8 @@ func TestMeasureBoard(t *testing.T) {
 	}
 	brief, _ := json.Marshal(factory.Brief{SHA: "def456", Summary: strings.Repeat("It does. ", 1000), Risks: []factory.BriefRisk{{Level: "low", What: "x"}}})
 	changes := json.RawMessage(`{"files":[{"path":"a.go","additions":30,"deletions":4,"patch":"` + strings.Repeat("x", 1<<20) + `"}]}`)
+	result := `{"type":"user","message":{"content":[{"type":"tool_result","content":"` + strings.Repeat("x", 500<<10) + `"}]}}` + "\n"
+	agentLog := []byte(strings.Repeat(result, 4) + `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"a.go"}}]}}` + "\n" + result)
 	for i := range 500 {
 		id, state, more := fmt.Sprintf("%08d", i+1), store.Done, map[string]any{"issue": fmt.Sprintf("acme/api#%d", 900+i)}
 		switch {
@@ -556,6 +678,13 @@ func TestMeasureBoard(t *testing.T) {
 			if err := k.s.Store.LiveChanges(id, changes); err != nil {
 				t.Fatal(err)
 			}
+			runs := filepath.Join(k.s.Data, "runs", id)
+			if err := os.MkdirAll(runs, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(runs, "implement-1.jsonl"), agentLog, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if state != store.Done {
 			continue
@@ -573,6 +702,9 @@ func TestMeasureBoard(t *testing.T) {
 		}
 	}
 	v := k.board("")
+	if d := v.Working[0].Doing; d == nil || d.Tool != "Edit" {
+		t.Errorf("a running one does %+v", d)
+	}
 	t.Logf("500 tasks with reports of %d KB: %d issues, %d under way, %d waiting, %d ended, %d yesterday", len(report)>>10, len(v.Issues), len(v.Working),
 		len(v.Waiting), len(v.Ended), v.EndedYesterday)
 	var took []time.Duration

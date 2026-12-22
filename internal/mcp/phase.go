@@ -10,9 +10,8 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 )
 
-// phaseOf says what a running task does now, and on which round, from the newest run in its log folder, as
-// factory.RunKinds places it. An implementing run that already has its result means the gates run.
-func phaseOf(data, id string) (phase string, round int) {
+// newestRun is the log of the newest run in a task's log folder, empty before the first.
+func newestRun(data, id string) string {
 	files, _ := filepath.Glob(filepath.Join(data, "runs", id, "*.jsonl"))
 	var newest string
 	var mod int64
@@ -21,6 +20,14 @@ func phaseOf(data, id string) (phase string, round int) {
 			newest, mod = f, info.ModTime().UnixNano()
 		}
 	}
+	return newest
+}
+
+// phaseOf says what a running task does now, and on which round, from the newest run in its log folder, as
+// factory.RunKinds places it. An implementing run that already has its result means the gates run.
+func phaseOf(data, id string) (phase string, round int) { return phaseIn(newestRun(data, id)) }
+
+func phaseIn(newest string) (phase string, round int) {
 	run, kind, round, ok := factory.RunOf(strings.TrimSuffix(filepath.Base(newest), ".jsonl"))
 	switch {
 	case !ok || kind.Step == "":
@@ -31,8 +38,12 @@ func phaseOf(data, id string) (phase string, round int) {
 	return kind.Step, round
 }
 
-// Phase is phaseOf for the rest of kamar, such as the board of its app.
-func Phase(data, id string) (phase string, round int) { return phaseOf(data, id) }
+// Phase is phaseOf for the rest of kamar, such as the board of its app, with the log of the run it says so from.
+func Phase(data, id string) (phase string, round int, log string) {
+	log = newestRun(data, id)
+	phase, round = phaseIn(log)
+	return phase, round, log
+}
 
 // ended says whether a run's log ends with the agent's result.
 func ended(path string) bool {
