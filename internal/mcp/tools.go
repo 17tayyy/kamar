@@ -160,7 +160,8 @@ var tools = []tool{
 		Title: "List tasks",
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why; and how each starts from the backlog: manual or auto, the tasks " +
-			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
+			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone). " +
+			"One that needs a human and is unsettled may go back to the queue by itself in a moment.",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
 			"state":    enum("Only tasks in this state; active is those not over yet, all of them, with the done ones whose pull request waits for a merge, and ended the rest.", "active", "ended", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
@@ -507,6 +508,9 @@ type taskLine struct {
 	Why     string     `json:"why,omitempty"`
 	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
 	BackInQueue bool `json:"back_in_queue,omitempty"`
+	// Unsettled says it needs a human as Claude Code said that nobody is signed in, but may go back to the queue by
+	// itself: kamar knows once it reads the accounts again, in a minute at most.
+	Unsettled bool `json:"unsettled,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
 	// command line on a computer, or kamar on its own, by its part. A task stopped before kamar kept it has none.
 	Stopped *store.Stop `json:"stopped,omitempty"`
@@ -616,6 +620,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Start = string(store.Manual)
 	}
 	l.StartsAlone = s.startsAlone(t)
+	l.Unsettled = s.Unsettled != nil && s.Unsettled(t)
 	if t.Schedule != "" {
 		l.Scheduled = &scheduledRef{ID: t.Schedule}
 		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {

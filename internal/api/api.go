@@ -216,7 +216,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
 	var lapsed, summed, released time.Time
-	s.lookForNews(ctx)
+	unsettled := s.lookForNews(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -239,10 +239,16 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			released = time.Now()
 			s.releaseNews(ctx, released)
 		}
-		if v, err := s.Store.Version(); err == nil && v != last {
+		v, err := s.Store.Version()
+		moved := err == nil && v != last
+		if moved {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
-			s.lookForNews(ctx)
+		}
+		if was := unsettled; moved || was {
+			if unsettled = s.lookForNews(ctx); was && !unsettled {
+				s.Hub.Publish(Event{Type: "changed"})
+			}
 		}
 	}
 }

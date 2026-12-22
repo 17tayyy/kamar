@@ -97,6 +97,8 @@ func statusLine(t watched, told bool) string {
 		how = "waits for the secret " + t.Secret
 	case st == store.Waiting:
 		how = "waits for the user's answer"
+	case t.Unsettled:
+		how = "stopped as nobody is signed in to Claude Code, and may go on by itself"
 	case told:
 		return ""
 	case st == store.Done && t.WantsPR && t.PR == "":

@@ -240,9 +240,9 @@ func signedOut(t store.Task) bool {
 	return t.State == store.NeedsHuman && t.Error == agent.ErrSignedOut.Error()
 }
 
-// unsettled says a task just ended as Claude Code said that nobody is signed in, and the computer that ran it has not
+// Unsettled says a task just ended as Claude Code said that nobody is signed in, and the computer that ran it has not
 // said of its accounts since: it may go on by itself, as RequeueUnread has it.
-func (s *Server) unsettled(t store.Task) bool {
+func (s *Server) Unsettled(t store.Task) bool {
 	if !signedOut(t) || time.Since(t.Finished) >= doubtFor {
 		return false
 	}
@@ -259,7 +259,7 @@ func (s *Server) OnceEnded(stopping func() bool, hears func(ctx context.Context,
 	return func(ctx context.Context, id string) {
 		t, err := s.Store.Get(id)
 		if err == nil && signedOut(t) {
-			for s.unsettled(t) && ctx.Err() == nil && !stopping() {
+			for s.Unsettled(t) && ctx.Err() == nil && !stopping() {
 				time.Sleep(100 * time.Millisecond)
 			}
 			s.RequeueUnread(t.Machine)

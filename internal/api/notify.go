@@ -242,8 +242,9 @@ type news struct {
 // finished.
 const newsWindow = 3 * time.Minute
 
-// lookForNews tells the user what happened since it last looked, or since kamar started.
-func (s *Server) lookForNews(ctx context.Context) {
+// lookForNews tells the user what happened since it last looked, or since kamar started, and says whether a task it left
+// untold may still go on by itself: nothing in the store changes once kamar knows, so whoever looks has to look again.
+func (s *Server) lookForNews(ctx context.Context) (unsettled bool) {
 	s.news.mu.Lock()
 	if s.news.started.IsZero() {
 		s.news.started = time.Now().Add(-2 * time.Second)
@@ -261,8 +262,8 @@ func (s *Server) lookForNews(ctx context.Context) {
 		log.Printf("notifications: %v", err)
 	}
 	for _, t := range tasks {
-		if s.unsettled(t) {
-			// It may go on by itself: the next look tells it if not.
+		if s.Unsettled(t) {
+			unsettled = true
 			continue
 		}
 		if h, ok := taskNews(t, now); ok {
@@ -340,6 +341,7 @@ func (s *Server) lookForNews(ctx context.Context) {
 	for _, h := range fresh {
 		s.wakeChats(ctx, h)
 	}
+	return unsettled
 }
 
 // taskNews is what to tell about a task that finished, if anything: not a task the user stopped, nor one whose pull

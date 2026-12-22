@@ -305,3 +305,77 @@ func TestNobodyHearsOfATaskThatGoesOnByItself(t *testing.T) {
 		})
 	}
 }
+
+// TestTheUserHearsOfATaskThatStaysWithNothingElseMoving has a task of a computer end as Claude Code said that nobody is
+// signed in, with kamar serve watching the store: the user hears of it as soon as kamar knows it stays, whether the
+// computer says so or never answers, though nothing else in the store changes. Meanwhile, the tools say it is unsettled.
+func TestTheUserHearsOfATaskThatStaysWithNothingElseMoving(t *testing.T) {
+	for name, settle := range map[string]func(desk *worker, clock *testClock){
+		"the computer says nobody is signed in": func(desk *worker, _ *testClock) { desk.tell("~/.claude", account.Known{Folder: "~/.claude"}) },
+		"the computer never answers":            func(_ *worker, clock *testClock) { clock.add(doubtFor) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			clock := &testClock{at: time.Now()}
+			k.s.Now, k.s.Tools.Unsettled = clock.now, k.s.Unsettled
+			desk := k.worker("workstation", 1)
+			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+			desk.claim("workstation", 1, nil)
+			unsettled := func() bool {
+				_, list := k.do("GET", "/api/tasks", "")
+				_, one := k.do("GET", "/api/tasks/"+a.ID, "")
+				inList, inOne := strings.Contains(list, `"unsettled":true`), strings.Contains(one, `"unsettled":true`)
+				if inList != inOne {
+					t.Errorf("list_tasks says unsettled = %v, and get_task %v", inList, inOne)
+				}
+				return inOne
+			}
+			if unsettled() {
+				t.Error("a running task is unsettled")
+			}
+			go k.s.watch(k.s.ctx, 10*time.Millisecond)
+			end, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "report": map[string]any{"NeedsHuman": true}, "failure": agent.ErrSignedOut.Error()})
+			if code, body := desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(end)); code != 200 {
+				t.Fatalf("finishing: %d %s", code, body)
+			}
+			// The watch saw the task end, and the store as it stays.
+			time.Sleep(200 * time.Millisecond)
+			if !unsettled() {
+				t.Error("the task that may go on by itself is not unsettled")
+			}
+			events, stop := k.s.Hub.Subscribe()
+			defer stop()
+			before, _ := k.s.Store.Version()
+			settle(desk, clock)
+			var notified, changed bool
+			for timeout := time.After(10 * time.Second); !notified || !changed; {
+				select {
+				case e := <-events:
+					if n, ok := e.Data.(told); ok && e.Type == "notify" && n.h.Kind == hNeedsHuman && n.h.Task == a.ID {
+						notified = true
+					}
+					// What the apps and kamar watch look at again, once the task is settled.
+					changed = changed || e.Type == "changed" && !k.s.Unsettled(mustTask(t, k, a.ID))
+				case <-timeout:
+					t.Fatalf("the user was notified = %v, and whoever watches was told to look again = %v", notified, changed)
+				}
+			}
+			if after, _ := k.s.Store.Version(); after != before {
+				t.Error("something else in the store changed, which this test is not to need")
+			}
+			if unsettled() {
+				t.Error("the task that waits for the user is still unsettled")
+			}
+		})
+	}
+}
+
+func mustTask(t *testing.T, k *kit, id string) store.Task {
+	t.Helper()
+	got, err := k.s.Store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}

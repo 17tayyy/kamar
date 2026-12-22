@@ -298,7 +298,7 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.Errors = guards
 			apps.Tools.Issues = apps.Issues
 			apps.Tools.Reach, apps.Tools.Detect = apps.ReachRepo, apps.DetectLater
-			apps.Tools.Accounts = apps.ChooseAccounts
+			apps.Tools.Accounts, apps.Tools.Unsettled = apps.ChooseAccounts, apps.Unsettled
 			apps.Tools.PullQuestions, apps.Tools.AnswerPull = apps.PullQuestions, apps.AnswerPull
 			apps.Tools.DecideAllAlone = apps.DecideAllAlone
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher

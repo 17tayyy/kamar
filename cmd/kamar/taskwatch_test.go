@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
@@ -981,5 +982,52 @@ func TestWatchTellsATaskBackInTheQueueAfterItsComputerStoppedAnsweringAndThatItN
 	}
 	if _, _, err := w.check(context.Background()); err != nil || out.String() != "" {
 		t.Errorf("a task a person had go on = %q, %v", out.String(), err)
+	}
+}
+
+// TestWatchWaitsForATaskThatMayGoOnByItself has a task need a person while kamar does not know yet whether it goes back
+// to the queue: the watch says nothing and does not end, and then tells how it stays or, once it ran again, how it ends.
+func TestWatchWaitsForATaskThatMayGoOnByItself(t *testing.T) {
+	for name, c := range map[string]struct {
+		goesOn bool
+		says   string
+	}{
+		"it waits for the user":     {false, "kamar task t1 needs a person (api): "},
+		"it goes back to the queue": {true, "kamar task t1 done (api)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			task := doneTask(false, taskEnded)
+			task["state"], task["unsettled"], task["why"] = "needs_human", true, agent.ErrSignedOut.Error()
+			p := newPRServer(t, task)
+			w, out := p.watch(filepath.Join(t.TempDir(), "w.json"), time.Minute, newWatchClock(taskEnded))
+			look := func(over bool) {
+				t.Helper()
+				if got, _, err := w.check(t.Context()); err != nil || got != over {
+					t.Errorf("the watch ends = %v, not %v; %v", got, over, err)
+				}
+			}
+			look(false)
+			p.set("unsettled", false)
+			if c.goesOn {
+				p.set("state", "queued")
+				look(false)
+				if out.String() != "" {
+					t.Errorf("the watch said %q of a task that goes on by itself", out.String())
+				}
+				p.set("state", "done")
+				p.set("why", "")
+				p.set("ended", taskEnded.Add(time.Minute).Format(time.RFC3339Nano))
+			}
+			if out.String() != "" {
+				t.Errorf("the watch said %q before kamar knew", out.String())
+			}
+			look(true)
+			if got := out.String(); !strings.HasPrefix(got, c.says) || strings.Count(got, "\n") != 1 {
+				t.Errorf("the watch said %q", got)
+			}
+		})
+	}
+	if l := statusLine(watched{ID: "t1", State: "needs_human", Unsettled: true}, false); !strings.Contains(l, "may go on by itself") {
+		t.Errorf("a session that starts is told %q", l)
 	}
 }

@@ -187,6 +187,7 @@ type watched struct {
 	Ended       string `json:"ended"`
 	WantsPR     bool   `json:"wants_pr"`
 	BackInQueue bool   `json:"back_in_queue"`
+	Unsettled   bool   `json:"unsettled"`
 	StartsAlone bool   `json:"starts_alone"`
 	GatesPassed *bool  `json:"gates_passed"`
 	Review      *struct {
@@ -460,6 +461,11 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 			pending = true
 		}
 		ids[t.ID] = true
+		if t.Unsettled {
+			// It may go back to the queue by itself: it is told, if it stays, once kamar knows.
+			pending = true
+			continue
+		}
 		key := t.State + "@" + t.Ended
 		before, had := w.seen[t.ID]
 		if before == key || !(slices.Contains(notable, st) || backToQueue(t)) || (!had && w.fresh && !named[t.ID]) {

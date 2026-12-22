@@ -189,6 +189,9 @@ type Server struct {
 	// empty, run with another of its Claude accounts, each when not nil, and says the accounts of that computer.
 	Accounts func(machine string, tasks, chats *string) (any, error)
 
+	// Unsettled, when set, says whether a task that just ended may still go on by itself, which kamar knows in a moment.
+	Unsettled func(t store.Task) bool
+
 	// Reach, when set, checks that kamar's GitHub access reaches a repository add_repo is to add, saying what to give
 	// kamar when it does not, and says the login of the user's own account on GitHub, for the project it goes to.
 	Reach func(ctx context.Context, r github.Repo) (login string, err error)
