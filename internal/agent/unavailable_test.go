@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/proc"
 )
 
 func TestRunSaysClaudeCodeIsNotInstalled(t *testing.T) {
@@ -34,6 +37,22 @@ func TestRunSaysClaudeCodeIsNotSignedIn(t *testing.T) {
 	bin, _ := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":false,"result":"The page asks you: please run /login","session_id":"s-1","num_turns":4}'`)
 	if _, err := (Runner{Binary: bin}).Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"}); err != nil {
 		t.Errorf("an agent that answered: %v", err)
+	}
+}
+
+// TestARunWhoseKeyIsNotTakenAsksForTheKey has Claude Code answer as 2.1.349 does to a key the API does not know.
+func TestARunWhoseKeyIsNotTakenAsksForTheKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	proc.SetClaudeAccounts(map[string][]string{filepath.Join(home, ".claude-api"): {"ANTHROPIC_API_KEY=sk-test-1"}, filepath.Join(home, ".claude-bare"): nil})
+	OnSignedOut = func(folder string) { t.Errorf("kamar reads whose %s is again", folder) }
+	t.Cleanup(func() { proc.SetClaudeAccounts(nil); OnSignedOut = nil })
+	for folder, text := range map[string]string{".claude-api": "Invalid API key · Fix external API key", ".claude-bare": "Not logged in · Please run /login"} {
+		bin, _ := fakeClaude(t, `echo '{"type":"result","subtype":"success","is_error":true,"result":"`+text+`","session_id":"s-1","num_turns":1}'`)
+		_, err := Runner{Binary: bin, ConfigDir: filepath.Join(home, folder)}.Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"})
+		if why := Unavailable(err); why != ErrKeyRefused || !Said(why.Error()) || strings.Contains(why.Error(), "/login") {
+			t.Errorf("%s: %v", folder, err)
+		}
 	}
 }
 

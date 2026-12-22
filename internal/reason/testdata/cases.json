@@ -224,6 +224,12 @@
     "reasons": [{ "code": "signedOut", "args": { "hint": "run claude and sign in" } }]
   },
   {
+    "text": "Claude Code did not take the key of the account paid by use: give its key again",
+    "counts": "keyRefused",
+    "part": "factory",
+    "reasons": [{ "code": "keyRefused", "args": { "hint": "give its key again" } }]
+  },
+  {
     "text": "the MCP server docs of this repository needs this secret",
     "counts": "mcpSecret",
     "part": "factory",

@@ -181,27 +181,30 @@ func spent(folder, session string, usd float64) {
 	}
 }
 
-// OnSignedOut, when set, hears of each run but those that read the plan's usage that ended with ErrSignedOut, with the folder of the configuration it had, as
-// ~/… in the home folder.
+// OnSignedOut, when set, hears of each run but those that read the plan's usage that ended with ErrSignedOut, with the
+// folder of the configuration it had, as ~/… in the home folder.
 var OnSignedOut func(folder string)
 
 // ErrNoResult marks a run that ended without its result event.
 var ErrNoResult = errors.New("claude ended without a result")
 
-// ErrNotInstalled marks a run that could not start because Claude Code is not on kamar's PATH, and ErrSignedOut one
-// that Claude Code ended at once because it has no account signed in. Neither is the task's fault, nor goes away by
-// running it again: a person fixes it, as their text says.
+// ErrNotInstalled marks a run that could not start because Claude Code is not on kamar's PATH, ErrSignedOut one that
+// Claude Code ended at once because it has no account signed in, and ErrKeyRefused one it ended so with an account paid by
+// use, whose key is missing or not valid. None is the task's fault, nor goes away by running it again: a person fixes it,
+// as their text says.
 var (
 	ErrNotInstalled = errors.New(reason.NoClaude.Text("hint", "kamar cannot find claude on its PATH; install it with "+
 		"curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again"))
 	ErrSignedOut = errors.New(reason.SignedOut.Text("hint", "run claude and sign in with /login, with the account whose "+
 		"plan kamar's agents use, and try again"))
+	ErrKeyRefused = errors.New(reason.KeyRefused.Text("hint", "give its key again in Settings › Computers, or choose "+
+		"another account there, and try again"))
 )
 
-// Unavailable is ErrNotInstalled or ErrSignedOut when err is one of them, and nil otherwise: why Claude Code could not
-// run at all, in words that say how to fix it.
+// Unavailable is ErrNotInstalled, ErrSignedOut or ErrKeyRefused when err is one of them, and nil otherwise: why Claude
+// Code could not run at all, in words that say how to fix it.
 func Unavailable(err error) error {
-	for _, e := range []error{ErrNotInstalled, ErrSignedOut} {
+	for _, e := range []error{ErrNotInstalled, ErrSignedOut, ErrKeyRefused} {
 		if errors.Is(err, e) {
 			return e
 		}
@@ -209,9 +212,9 @@ func Unavailable(err error) error {
 	return nil
 }
 
-// Said says why is what ErrNotInstalled or ErrSignedOut say, or said before, as a task that stopped for one keeps it.
+// Said says why is what one of those errors says, or said before, as a task that stopped for one keeps it.
 func Said(why string) bool {
-	return reason.Is(why, reason.NoClaude) || reason.Is(why, reason.SignedOut)
+	return reason.Is(why, reason.NoClaude) || reason.Is(why, reason.SignedOut) || reason.Is(why, reason.KeyRefused)
 }
 
 // notFound says err is that the program at path, or by its name on the PATH, does not exist; not that the folder the
@@ -331,6 +334,9 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	spent(r.folder, res.SessionID, res.CostUSD)
 	switch {
 	case found && res.IsError && !res.Limited && signedOutText.MatchString(res.Text):
+		if proc.PaidByUse(r.folder) {
+			return res, ErrKeyRefused
+		}
 		if OnSignedOut != nil && !s.readsPlan {
 			OnSignedOut(r.folder)
 		}

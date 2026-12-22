@@ -66,6 +66,7 @@
     { "code": "baseBroken", "part": "pull", "text": "its pull request #{n} was merged while its agent fixed what {base} broke in it", "detail": true },
     { "code": "noClaude", "part": "factory", "text": "Claude Code is not installed: {hint}" },
     { "code": "signedOut", "part": "factory", "text": "Claude Code is not signed in: {hint}" },
+    { "code": "keyRefused", "part": "factory", "text": "Claude Code did not take the key of the account paid by use: {hint}" },
     { "code": "mcpSecret", "part": "factory", "text": "the MCP server {server} of this repository needs this secret" },
     { "code": "publishing", "part": "publish", "text": "publishing", "detail": true, "joins": true },
     { "code": "updatingPull", "part": "publish", "text": "updating its pull request", "detail": true, "joins": true }

@@ -72,6 +72,18 @@ func accountEnv(dir string) []string {
 	return slices.Clone(paidEnvs[filepath.Clean(dir)])
 }
 
+// PaidByUse says whether folder, as ClaudeFolder gives it, is that of an account SetClaudeAccounts was given.
+func PaidByUse(folder string) bool {
+	paidMu.RLock()
+	defer paidMu.RUnlock()
+	for dir := range paidEnvs {
+		if Fold(dir) == folder {
+			return true
+		}
+	}
+	return false
+}
+
 // claudeRuns are how many Claude Code kamar runs with the configuration in each folder, as Fold gives it.
 var claudeRuns = map[string]int{}
 

@@ -470,6 +470,8 @@ export const en = {
     "Claude Code is not installed: kamar cannot find claude on its PATH. Install it with curl -fsSL https://claude.ai/install.sh | bash, make sure claude is on the PATH kamar runs with, and try again",
   "why.signedOut":
     "Claude Code is not signed in: run claude and sign in with /login, with the account whose plan kamar's agents use, or choose one with an API key, Bedrock or Vertex in Settings › Computers, and try again",
+  "why.keyRefused":
+    "Claude Code did not take the key of the account paid by use: give it again in Settings › Computers, or choose another account there, and try again",
   "why.proposal": "in Strange's proposal {id}",
   "stop.byUser": "Stopped by you {when}",
   "stop.byUserFrom": "Stopped by you from {name} {when}",
@@ -1664,6 +1666,8 @@ export const es: Record<keyof typeof en, string> = {
     "Claude Code no está instalado: kamar no encuentra claude en su PATH. Instálalo con curl -fsSL https://claude.ai/install.sh | bash, asegúrate de que claude está en el PATH con que corre kamar y vuelve a intentarlo",
   "why.signedOut":
     "Claude Code no tiene sesión: ejecuta claude e inicia sesión con /login, con la cuenta cuyo plan usan los agentes de kamar, o elige una con API key, Bedrock o Vertex en Ajustes › Ordenadores, y vuelve a intentarlo",
+  "why.keyRefused":
+    "Claude Code no aceptó la clave de la cuenta de pago por uso: vuelve a darla en Ajustes › Ordenadores, o elige allí otra cuenta, y vuelve a intentarlo",
   "why.proposal": "en la propuesta {id} de Strange",
   "stop.byUser": "Parada por ti {when}",
   "stop.byUserFrom": "Parada por ti desde {name} {when}",

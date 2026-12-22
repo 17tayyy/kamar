@@ -52,6 +52,7 @@ const (
 	BaseBroken           Code = "baseBroken"
 	NoClaude             Code = "noClaude"
 	SignedOut            Code = "signedOut"
+	KeyRefused           Code = "keyRefused"
 	MCPSecret            Code = "mcpSecret"
 	Publishing           Code = "publishing"
 	UpdatingPull         Code = "updatingPull"

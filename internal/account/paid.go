@@ -207,13 +207,16 @@ func UsePaid(ps []Paid) error {
 	paidMu.Lock()
 	for _, p := range ps {
 		err := p.Check()
-		if err == nil && p.Missing() != "" {
-			err = errors.New("it has not " + p.Missing())
-		}
 		var dir string
 		if err == nil {
 			dir, _ = Dir(p.Folder)
-			err = p.ready(dir)
+			if lacks := p.Missing(); lacks != "" {
+				// What runs there all the same ends for want of a key, not of a sign-in.
+				envs[dir] = nil
+				err = errors.New("it has not " + lacks + ": give it in Settings › Computers")
+			} else {
+				err = p.ready(dir)
+			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("the Claude account in %s: %w", p.Folder, err))
