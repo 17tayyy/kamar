@@ -53,7 +53,18 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 - What waits and the plan: put proposals in the server's store with `python3 -I`, rows of `proposals` with `state`
   `pending` and an `items` of one `{"kind":"note","shelf":"demo","note":"…","task":"…"}` each, on subjects that differ
   (one whose note says `[drop]` is dropped). With the plan's usage over its limits, sent as the worker does to
-  `/api/worker/usage`, `GET /proposals?all=1` keeps them all `pending`; once it is under, they go 10 a run until none is.
+  `/api/worker/usage`, `GET /proposals?all=1` keeps them all `pending`; once it is under, they go 5 a run until none is.
+  That is while the server has no account of its own signed in, as at launch. With one (`double-account` and
+  `double-used` in `$RUN/server/home/.claude`, as chat-account.md does for the worker), the reviewer goes by that one's
+  plan, whatever the worker's says.
+- A reviewer that runs out of turns: the double does at the first change whose note says `[cut]`. With it third, the
+  run gives the verdicts of the two before it and the next one starts with it; with nothing before it the run fails,
+  `$RUN/logs/server.log` says when it tries again, 10 minutes later and then twice as long each time, and the changes of
+  that run then go one in each. One that gets no verdict goes again before the next, and the third run of its own drops
+  it: its proposal is `superseded` and says so, and the next change goes at once. With two that say `[cut]` and no other,
+  both are dropped so and no alert is left. With three or more and no other, the third dropped leaves an alert
+  `notes_reviewer` in `status`, which Now shows under Notices and "Try again" clears.
+- Performance: `$V browse trust goto=/settings/performance 'expect=.m-cards::Notes kept by kamar' shot=notes-kept`.
 
 ## Gotchas
 
