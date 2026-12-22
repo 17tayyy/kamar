@@ -2,7 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { PullLine, PullQuestions, TaskLine } from "~/data/work";
 import type { Wait } from "~/pages/NowPage";
-import { itemOf, landed, noticeOf, pending, questionsOf, run, StepFailed, stillWaiting, splitOf, stepsOf, tally, type ReviewDecision, type ReviewOption } from "./review";
+import {
+  answersTo,
+  itemOf,
+  landed,
+  noticeOf,
+  pending,
+  questionsOf,
+  run,
+  StepFailed,
+  stillWaiting,
+  splitOf,
+  stepsOf,
+  tally,
+  type ReviewDecision,
+  type ReviewOption,
+} from "./review";
 
 const now = Date.parse("2026-11-26T12:00:00Z");
 
@@ -271,7 +286,7 @@ test("each decision of a pull request that waits is a decision of the review, an
 
 test("what went to kamar as the page closed is taken once the inbox no longer waits for it", () => {
   const d = (items: string[], part?: string): ReviewDecision => ({ title: "", why: "", items, options: [], part }) as unknown as ReviewDecision;
-  const did = (does: ReviewOption["does"], draft?: boolean) => ({ does, label: "", draft, sent: true });
+  const did = (does: ReviewOption["does"], draft?: boolean, sent: string[] = []) => ({ does, label: "", draft, sent });
   const batch = [pull(1), pull(2)];
   const both = d(batch.map((w) => w.key));
   assert.equal(landed(did("merge"), both, batch, [asks()]), true);
@@ -285,9 +300,29 @@ test("what went to kamar as the page closed is taken once the inbox no longer wa
     ({ key: `decisions:acme/web#1:${id}`, type: "questions", kind: "decisions", at: "", decisions: { pull: "acme/web#1", questions: [{ id, answer }] } }) as unknown as Wait;
   const one = d([row("q1").key], "q1");
   assert.equal(landed(did("decide"), one, [row("q1")], [row("q1")]), false);
-  assert.equal(landed(did("decide"), one, [row("q1")], [row("q1", { choice: "talk" })]), true);
+  assert.equal(landed(did("decide"), one, [row("q1")], [row("q1", { choice: "talk", at: "10:00" })]), true);
+  // One that was left to talk over has that answer until kamar takes the new one, also once its proposal is written.
+  const talked = row("q1", { choice: "talk", at: "09:00" });
+  const said = answersTo(one, [talked], [talked]);
+  assert.equal(landed(did("decide", false, said), one, [talked], [talked]), false);
+  assert.equal(landed(did("decide", false, said), one, [talked], [row("q1", { choice: "talk", at: "09:00", proposal: "Split it" })]), false);
+  assert.equal(landed(did("decide", false, said), one, [talked], [row("q1", { choice: "change", draft: "Split it", at: "10:00" })]), true);
+
   // Changes stay on their pull request: as a draft that waits, or with its task's agent, which the inbox does not show.
-  assert.equal(landed(did("changes", true), d([pull(1).key]), [pull(1)], [pull(1)]), false);
-  assert.equal(landed(did("changes", true), d([pull(1).key]), [pull(1)], [pull(1), row("changes-1", { choice: "change", draft: "Shorter", outcome: "draft" })]), true);
-  assert.equal(landed(did("changes"), d([pull(1).key]), [pull(1)], [pull(1)]), true);
+  const draft = (id: string, n = 1): Wait => {
+    const w = row(id, { choice: "change", draft: "Shorter", at: "10:00" }) as Extract<Wait, { kind: "decisions" }>;
+    return { ...w, decisions: { ...w.decisions, pull: "acme/web#" + n } };
+  };
+  const changes = d([pull(1).key]);
+  assert.equal(landed(did("changes", true), changes, [pull(1)], [pull(1)]), false);
+  assert.equal(landed(did("changes", true), changes, [pull(1)], [pull(1), draft("changes-1")]), true);
+  assert.equal(landed(did("changes"), changes, [pull(1)], [pull(1)]), true);
+  // A draft that waited already is not the one that was sent.
+  const drafts = answersTo(changes, [pull(1)], [pull(1), draft("changes-1")]);
+  assert.equal(landed(did("changes", true, drafts), changes, [pull(1)], [pull(1), draft("changes-1")]), false);
+  assert.equal(landed(did("changes", true, drafts), changes, [pull(1)], [pull(1), draft("changes-2")]), true);
+  // In a batch, each that waits needs its own.
+  assert.equal(landed(did("changes", true), both, batch, [...batch, draft("changes-1")]), false);
+  assert.equal(landed(did("changes", true), both, batch, [...batch, draft("changes-1"), draft("changes-2", 2)]), true);
+  assert.equal(landed(did("changes", true), both, batch, [pull(1), draft("changes-1")]), true);
 });

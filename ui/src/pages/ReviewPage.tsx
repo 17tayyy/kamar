@@ -14,6 +14,7 @@ import { link, navigate } from "~/router";
 import { useInbox, type InboxData, type Wait } from "~/pages/NowPage";
 import { ago, shortRepo } from "~/work/format";
 import {
+  answersTo,
   draftOnly,
   itemOf,
   landed,
@@ -149,6 +150,8 @@ const card = "mx-auto flex w-full max-w-175 flex-col gap-3.5";
 // opened is what the review is of, until «Redo».
 export function ReviewPage() {
   const inbox = useInbox();
+  const latest = useRef(inbox.waits);
+  latest.current = inbox.waits;
   const [input, setInput] = useState<Input>();
   const [answer, setAnswer] = useState<Answer>();
   const [error, setError] = useState<string>();
@@ -289,7 +292,7 @@ export function ReviewPage() {
         try {
           // With the page gone no step would follow the first: they go together, each on a wait of its own, and nobody
           // hears of one kamar does not take.
-          if (leaving) decide(d, { ...done, sent: true });
+          if (leaving) decide(d, { ...done, sent: answersTo(d, targets, latest.current) });
           await (leaving ? Promise.all(steps.map((s) => "call" in s && api(s.call, s.body))) : run(steps, api));
           if (leaving) decide(d, done);
           setDraft(draftKey(d, o), "");

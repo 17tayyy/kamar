@@ -231,6 +231,16 @@ test("the review takes a decision with a key, moves on, and gives it back when i
   expect(JSON.parse(localStorage.getItem("kamar:review:k1")!).outcomes).toEqual({});
 });
 
+// reopen opens the review as a page of its own, as the browser does once it was closed.
+const reopen = async () => {
+  await act(async () => root.unmount());
+  vi.resetModules();
+  pages = { ...pages, ...(await import("./ReviewPage")) };
+  root = createRoot(document.getElementById("root")!);
+  await show(<pages.ReviewPage />);
+  await wait(500);
+};
+
 test("a batch sent as the page closes counts as merged only once the inbox shows it", async () => {
   let open = [line(1), line(2), line(3)];
   const batch = { ...decision(1, options), title: "Decide both", items: [1, 2].map((n) => `pull:acme/api#${n}:10:2:open`) };
@@ -242,14 +252,6 @@ test("a batch sent as the page closes counts as merged only once the inbox shows
     return path.startsWith("/pulls?state=open") ? open : inbox(path);
   };
   const title = () => document.querySelector("article h2")!.textContent;
-  const reopen = async () => {
-    await act(async () => root.unmount());
-    vi.resetModules();
-    pages = { ...pages, ...(await import("./ReviewPage")) };
-    root = createRoot(document.getElementById("root")!);
-    await show(<pages.ReviewPage />);
-    await wait(500);
-  };
   await reopen();
   sent = [];
   await key("1");
@@ -271,11 +273,49 @@ test("a batch sent as the page closes counts as merged only once the inbox shows
   gone = false;
   open = [line(3)];
   const kept = JSON.parse(localStorage.getItem("kamar:review:k1")!);
-  for (const o of Object.values<{ sent?: boolean }>(kept.outcomes)) o.sent = true;
+  for (const o of Object.values<{ sent?: string[] }>(kept.outcomes)) o.sent = [];
   localStorage.setItem("kamar:review:k1", JSON.stringify(kept));
   await reopen();
   expect(title()).toBe("Decide 3");
   expect(document.querySelector("aside")!.textContent).toMatch(/Merged/);
+});
+
+test("a decision sent as the page closes is not done by an answer or a draft of before", async () => {
+  const on = (n: number, id: string, a: object) => ({ ...questions(), pull: "acme/api#" + n, number: n, questions: [{ ...question(a), id }] });
+  let decided = [on(8, "q1", { choice: "talk", at: "2026-12-01T09:00:00Z" }), on(1, "changes-1", { choice: "change", draft: "Shorter", at: "2026-12-01T09:00:00Z" })];
+  const talk = { ...decision(8, options), items: ["decisions:acme/api#8:q1"] };
+  answers = (path) => {
+    if (path === "/inbox/review") return { state: "ready", key: "k1", review: { decisions: [talk, decision(1, options)], aside: [], written: now() } };
+    // The page is not there to hear what came of it.
+    if (path.endsWith("/decisions/q1") || path.endsWith("/changes")) return new Promise(() => {});
+    if (path === "/decisions") return decided;
+    return path.startsWith("/pulls?state=open") ? [line(1)] : inbox(path);
+  };
+  const title = () => document.querySelector("article h2")?.textContent;
+  await reopen();
+  expect(title()).toBe("Greets in capitals");
+  sent = [];
+  await key("2");
+  expect(title()).toBe("Decide 1");
+  await press("Ask for changes");
+  await press("Keep the draft");
+  await act(async () => void window.dispatchEvent(new Event("pagehide")));
+  expect(sent).toEqual([
+    ["/pulls/acme/api/8/decisions/q1", { option: 2 }],
+    ["/pulls/acme/api/1/changes", { body: "Shorter" }],
+  ]);
+
+  // Kamar took neither: both wait again.
+  await reopen();
+  expect(says()).toContain("0 of 2 decided");
+
+  // It took both, and the inbox has the new ones.
+  decided = [
+    on(8, "q1", { choice: "change", draft: "Small letters", at: "2026-12-01T10:00:00Z" }),
+    on(1, "changes-2", { choice: "change", draft: "Shorter", at: "2026-12-01T10:00:00Z" }),
+  ];
+  await reopen();
+  expect(says()).toContain("2 of 2 decided");
 });
 
 test("what was written in the review is back in its box when kamar does not take it, also once the user left", async () => {
