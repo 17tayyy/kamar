@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -125,7 +126,11 @@ func TestToldToStopWhileItClosesPutsTheKamarBeforeBackAtOnce(t *testing.T) {
 	next := newSuccession(up)
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	next.stopWhenTold(stop)
+	var heard atomic.Int32
+	next.stopWhenTold(func() {
+		heard.Add(1)
+		stop()
+	})
 	t.Cleanup(func() { signal.Reset(os.Interrupt, syscall.SIGTERM) })
 	if next.told() {
 		t.Fatal("told to stop before anyone said so")
@@ -137,9 +142,10 @@ func TestToldToStopWhileItClosesPutsTheKamarBeforeBackAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(10 * time.Second)
-		for !next.told() || inPlace(t, exe) != "before" {
+		// Each signal has to be heard before run lets go of them: one that came after would end the tests.
+		for int(heard.Load()) <= i || !next.told() || inPlace(t, exe) != "before" {
 			if time.Now().After(deadline) {
-				t.Fatalf("after signal %d, told %v and the program in place is the %q one", i+1, next.told(), inPlace(t, exe))
+				t.Fatalf("after signal %d, %d heard, told %v and the program in place is the %q one", i+1, heard.Load(), next.told(), inPlace(t, exe))
 			}
 			time.Sleep(time.Millisecond)
 		}
@@ -159,20 +165,24 @@ func inPlace(t *testing.T, exe string) string {
 }
 
 // Whatever kamar is doing when it is told to stop, closing to give way to a version just installed, starting its watcher
-// or watching it, the next start must find a kamar that has served.
+// or watching it, the next start must find a kamar that has served, and nothing left of the update.
 func TestStoppedAsItUpdatesItselfKamarLeavesOneThatServedInPlace(t *testing.T) {
 	if runtime.GOOS+"/"+runtime.GOARCH != upgrade.Platform {
 		t.Skip("builds of main are for " + upgrade.Platform)
 	}
 	for name, c := range map[string]struct {
 		group bool
-		after time.Duration
+		when  func(pid int)
 	}{
-		"told alone, as launchd does":                  {false, 0},
-		"told with all its processes, as systemd does": {true, 0},
-		"told a moment later":                          {true, 20 * time.Millisecond},
-		"told as the watcher starts":                   {true, 60 * time.Millisecond},
-		"told as the new one starts":                   {true, 300 * time.Millisecond},
+		"told alone, as launchd does":                  {false, func(int) {}},
+		"told with all its processes, as systemd does": {true, func(int) {}},
+		"told a moment later":                          {true, func(int) { time.Sleep(20 * time.Millisecond) }},
+		// The watcher does not take the signals yet: one ends it with the new version still set aside.
+		"told as the watcher starts": {true, untilItWatches},
+		"told as the new one starts": {true, func(pid int) {
+			untilItWatches(pid)
+			time.Sleep(200 * time.Millisecond)
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			const sha = "bbbbbbb222222222222222222222222222222222"
@@ -225,7 +235,7 @@ func TestStoppedAsItUpdatesItselfKamarLeavesOneThatServedInPlace(t *testing.T) {
 				fmt.Fprintln(&said, lines.Text())
 				if strings.Contains(lines.Text(), "installed kamar bbbbbbb") {
 					go func() {
-						time.Sleep(c.after)
+						c.when(cmd.Process.Pid)
 						for {
 							_ = syscall.Kill(to, syscall.SIGTERM)
 							select {
@@ -246,10 +256,34 @@ func TestStoppedAsItUpdatesItselfKamarLeavesOneThatServedInPlace(t *testing.T) {
 			if now, err := os.Stat(exe); err != nil || !os.SameFile(served, now) {
 				t.Errorf("the next start would run the new version with nobody watching it (%v)", err)
 			}
-			if state, _ := os.ReadFile(filepath.Join(data, "update.json")); strings.Contains(string(state), `"trying"`) || strings.Contains(string(state), `"failed"`) {
-				t.Errorf("update.json: %s", state)
+			// A watcher that ended before it took the signals leaves what was set aside for the next start to clear.
+			next := &upgrade.Updater{Data: data, Exe: exe, Version: "aaaaaaa", Say: func(line string) { t.Log(line) }}
+			if err := next.Started(); err != nil {
+				t.Errorf("the next start: %v", err)
+			}
+			state, err := os.ReadFile(filepath.Join(data, "update.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, left := range []string{`"trying"`, `"failed"`, `"problem"`} {
+				if strings.Contains(string(state), left) {
+					t.Errorf("the next start leaves %s in update.json: %s", left, state)
+				}
+			}
+			if _, err := os.Stat(exe + ".next"); !os.IsNotExist(err) {
+				t.Errorf("the next start leaves the version set aside: %v", err)
 			}
 		})
+	}
+}
+
+// untilItWatches waits for the kamar serve of pid to become the watcher of the version it installed, or to end.
+func untilItWatches(pid int) {
+	for {
+		args, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		if err != nil || len(args) == 0 || bytes.Contains(args, []byte("\x00watch-update\x00")) {
+			return
+		}
 	}
 }
 
