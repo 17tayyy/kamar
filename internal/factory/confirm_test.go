@@ -319,6 +319,45 @@ func TestARoundThatChangesOnlyItsMaps(t *testing.T) {
 	}
 }
 
+func TestARoundThatChangesOnlyItsShortcuts(t *testing.T) {
+	const first = "work.txt is always one line; did not try it with no network"
+	for name, c := range map[string]struct {
+		before, says   string
+		done, reviewed bool
+	}{
+		"the same":                    {before: first, says: first},
+		"the same in other words":     {before: first, says: "work.txt has one line, always; not tried without a network"},
+		"one it undid":                {before: first, says: "work.txt is always one line"},
+		"none, as before":             {before: "none", says: "none"},
+		"one more":                    {before: first, says: first + "; dropped the test of the pager", done: true, reviewed: true},
+		"one when it had said none":   {before: "none", says: "dropped the test of the pager", done: true, reviewed: true},
+		"none, when it said no words": {says: "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "implementer", firstRoundOnly)
+			line := ""
+			if c.before != "" {
+				line = `\nShortcuts: ` + c.before
+			}
+			fk.set(t, "says-1", `Did it.`+line+`\nVerified: ran it.`)
+			fk.set(t, "says-3", `Left it.\nShortcuts: `+c.says+`\nVerified: ran it.`)
+			fk.set(t, "verdict-1", `{"summary":"It hides a shortcut.","findings":[{"file":"work.txt","severity":"major","problem":"it does not declare the test it dropped"}]}`)
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil || len(r.Rounds) != 2 || r.Done() != c.done || (r.Rounds[1].Review != nil) != c.reviewed {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if c.done {
+				return
+			}
+			stuckDecision(t, r, "Its agent said: Left it.", 4)
+			if got := r.Decision.Context; got != "Its agent said: Left it." {
+				t.Errorf("the decision's context = %q", got)
+			}
+		})
+	}
+}
+
 func TestWhatBlocksAReportIsReadAgainToo(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "implementer", "true")

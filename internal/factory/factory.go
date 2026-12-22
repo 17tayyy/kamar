@@ -1111,9 +1111,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			}
 			break
 		}
-		if fixing == owesReview && !changed && !t.ReportOnly && !work.differs(r.Rounds, todo) {
-			// The code is as the reviewer read it, and so are the work map and the list of what it removes: the gates, the
-			// trial and the reviewer would say the same again.
+		if fixing == owesReview && !changed && !t.ReportOnly && !work.differs(r.Rounds, todo) && !moreShortcuts(r.Rounds, round.Shortcuts) {
+			// The code is as the reviewer read it, and so are the work map, the list of what it removes and its shortcuts:
+			// the gates, the trial and the reviewer would say the same again.
 			end(round)
 			r.NeedsHuman, r.Why = true, unchangedWhy(*reviewed)
 			r.Decision = UnchangedStop(withoutShortcuts(withoutVerified(round.Agent.Text)), feedback)

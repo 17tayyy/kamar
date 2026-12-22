@@ -235,6 +235,28 @@ func (w workSaid) differs(rounds []Round, points []string) bool {
 	return w.listed() && !slices.Equal(things(w.Removes), things(read.Removes))
 }
 
+// moreShortcuts says an agent declares more shortcuts in said than the last review of rounds read, which may be all a
+// finding asks for. It words them anew each round, so only how many they are counts.
+func moreShortcuts(rounds []Round, said string) bool {
+	read := ""
+	for _, rd := range rounds {
+		if rd.Review != nil {
+			read = rd.Shortcuts
+		}
+	}
+	return countShortcuts(said) > countShortcuts(read)
+}
+
+func countShortcuts(said string) int {
+	n := 0
+	for _, s := range strings.Split(said, ";") {
+		if !noShortcuts(s) {
+			n++
+		}
+	}
+	return n
+}
+
 // things are what a list of removals names, in order and once each, without why: "- thing: why".
 func things(removes []string) []string {
 	var out []string
