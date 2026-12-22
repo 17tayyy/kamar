@@ -31,6 +31,7 @@ func Spent(r *Report) map[*agent.Result]float64 {
 		add(rd.Trial)
 		if rd.Review != nil {
 			add(&rd.Review.Agent)
+			add(rd.Review.Confirm)
 		}
 	}
 	add(r.Describe)

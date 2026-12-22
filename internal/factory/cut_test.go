@@ -364,6 +364,10 @@ func TestACutLeavesATaskWithTheRoundsItHad(t *testing.T) {
 			run := func(cut int) string {
 				fk := newFake(t)
 				for i, v := range tc.verdicts {
+					if v == "major" {
+						// A finding that comes back would stop the task before its limit.
+						v = newMajor(i + 1)
+					}
 					fk.set(t, fmt.Sprintf("verdict-%d", i+1), v)
 				}
 				for i, s := range tc.says {

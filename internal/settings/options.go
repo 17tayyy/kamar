@@ -30,8 +30,8 @@ const (
 	PageServer    = "server"
 	PageChat      = "chat"
 	PageBrain     = "brain"
-	PageLinear    = "linear"
 	PageGitHub    = "github"
+	PageLinear    = "linear"
 	PageErrors    = "errors"
 	PageNotify    = "notifications"
 	PageLanguage  = "language"
@@ -68,9 +68,9 @@ var Options = []Option{
 			Desc: "Cuando el CI del pull request de una tarea falla, o choca con su base, su agente sigue con lo que falló o mergea la base, dos veces como mucho. Apagado, el pull request se queda como está y te espera."}},
 	{Key: "rounds", Page: PageFactory,
 		En: Text{Label: "Rounds before a task needs you", Unit: "rounds",
-			Desc: "The most rounds of implementing, checking and reviewing a task takes: if after the last one its gates still fail or the reviewer still finds problems, it waits for you. More rounds let it fix more on its own and spend more of the plan. The --rounds of kamar worker or kamar serve goes over it."},
+			Desc: "The most rounds of implementing, checking and reviewing a task takes: if after the last one its gates still fail or the reviewer still finds problems, it waits for you. It also waits, with rounds left, when a round changes nothing of what failed or the reviewer finds the same problem again. More rounds let it fix more on its own and spend more of the plan. The --rounds of kamar worker or kamar serve goes over it."},
 		Es: Text{Label: "Rondas antes de que una tarea te pida", Unit: "rondas",
-			Desc: "Cuántas rondas de implementar, comprobar y revisar hace una tarea como mucho: si tras la última sus gates siguen fallando o el revisor sigue encontrando problemas, te espera. Más rondas le dejan arreglar más sola y gastan más plan. El --rounds de kamar worker o kamar serve manda sobre él."}},
+			Desc: "Cuántas rondas de implementar, comprobar y revisar hace una tarea como mucho: si tras la última sus gates siguen fallando o el revisor sigue encontrando problemas, te espera. También te espera, aunque queden rondas, si una no cambia nada de lo que falló o el revisor vuelve a encontrar el mismo problema. Más rondas le dejan arreglar más sola y gastan más plan. El --rounds de kamar worker o kamar serve manda sobre él."}},
 	{Key: "pull_decisions.mode", Page: PageFactory,
 		En: Text{Label: "Decisions of pull requests",
 			Desc: "What kamar does with each decision a pull request made without anyone asking. «kamar decides with the recommended option» (recommended): kamar answers it alone, the pull request shows it as decided by kamar and you can change it there; nothing waits for you, save a review comment on someone else's pull request. «Ask me» (ask): it comes to the Inbox as a question: leave it, change it or talk it over. «Leave them in the brief» (off): it stays as text in the brief. What is decided is proposed as a note of your brain."},
@@ -247,6 +247,16 @@ var Options = []Option{
 		Es: Text{Label: "Esfuerzo de los agentes del cerebro", Desc: "kamar.yaml aún lo admite, pero ahora no cambia nada: el esfuerzo de cada agente se elige en Fábrica › Avanzado.", Default: "Ninguno"}},
 
 	// Connections.
+	{Key: "github.web", Page: PageGitHub,
+		En: Text{Label: "Address of GitHub",
+			Desc: "Where you open GitHub: the public one unless you change it, or the address of your company's GitHub Enterprise. kamar clones, pushes and opens pull requests only there. While kamar is connected it does not change, so that your token never reaches another GitHub."},
+		Es: Text{Label: "Dirección de GitHub",
+			Desc: "Donde abres GitHub: el público si no la cambias, o la dirección del GitHub Enterprise de tu empresa. kamar solo clona, sube ramas y abre pull requests ahí. Con kamar conectado no se cambia, para que tu token no llegue nunca a otro GitHub."}},
+	{Key: "github.api", Page: PageGitHub, Advanced: true,
+		En: Text{Label: "Address of its API", Desc: "Where GitHub answers programs. Empty, it follows from the address of GitHub; give it only when yours has it somewhere else.",
+			Default: "The one that goes with its address"},
+		Es: Text{Label: "Dirección de su API", Desc: "Donde GitHub contesta a los programas. Vacía, sale de la dirección de GitHub; dala solo si el tuyo la tiene en otro sitio.",
+			Default: "La que va con su dirección"}},
 	{Key: "linear.label", Page: PageLinear,
 		En: Text{Label: "Label", Desc: "An open issue with this label, in the team of one of your repositories, becomes a task."},
 		Es: Text{Label: "Etiqueta", Desc: "Una issue abierta con esta etiqueta, en el equipo de uno de tus repositorios, se convierte en una tarea."}},

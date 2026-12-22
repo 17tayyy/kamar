@@ -191,12 +191,17 @@ const readers = 16
 // each other nor for a write, nor make one wait.
 type Store struct {
 	db, read *sql.DB
+	// folder is the one the database is in.
+	folder string
 	// firing keeps two runs of a scheduled task from making a task each at once.
 	firing sync.Mutex
 }
 
 // DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
 func (s *Store) DB() *sql.DB { return s.db }
+
+// Folder is kamar's data folder, where the database is.
+func (s *Store) Folder() string { return s.folder }
 
 // migrations are the steps that make the database, one file each in migrations/, applied in the order of their names.
 // A new step is a new file named <YYYYMMDDhhmm>-<what>.sql, the time it was written, whatever the last one is. A
@@ -229,7 +234,7 @@ func Open(path string) (*Store, error) {
 	}
 	read.SetMaxOpenConns(readers)
 	read.SetMaxIdleConns(4)
-	return &Store{db: db, read: read}, nil
+	return &Store{db: db, read: read, folder: filepath.Dir(path)}, nil
 }
 
 func (s *Store) Close() error { return errors.Join(s.read.Close(), s.db.Close()) }
@@ -421,6 +426,9 @@ func (s *Store) Start(id string) error {
 // one that ended because kamar worker was stopped while it ran it, as when its computer shut down, goes on there by
 // itself once that computer is back, or waits for a person, as cutRun says.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
+	if err := s.noteLeaks(id, report); err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -508,6 +516,9 @@ const (
 
 // Progress keeps the report so far of a task while it runs, which stays as its report if the run dies.
 func (s *Store) Progress(id string, report json.RawMessage) error {
+	if err := s.noteLeaks(id, report); err != nil {
+		return err
+	}
 	if err := keepPlace(s.db, id, report); err != nil {
 		return err
 	}
@@ -631,6 +642,11 @@ func (s *Store) Leave(id string, from State, report json.RawMessage, why string)
 		NeedsHuman, string(report), why, now, PartPull, now, why, id, from)
 	n, err := rows(res, err)
 	return n > 0, err
+}
+
+// Queued returns the tasks in the queue, oldest first.
+func (s *Store) Queued() ([]Task, error) {
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY created_at, rowid`, scanLine, Queued)
 }
 
 // QueuedWith lists the queued tasks whose reply starts with prefix, oldest first.
@@ -777,6 +793,24 @@ func (s *Store) ForIssue(issue string) (Task, bool, error) {
 		return Task{}, false, nil
 	}
 	return t, err == nil, err
+}
+
+// LatestForIssue is the id of the latest task that comes from an issue, "" when it has none, but for those cancelled
+// with no pull request merged, which the issue does not go on with.
+func (s *Store) LatestForIssue(issue string) (string, error) {
+	var id string
+	err := s.read.QueryRow(`SELECT id FROM tasks WHERE issue = ? AND (state != ? OR EXISTS (SELECT 1 FROM pulls
+			WHERE json_extract(pull, '$.merged') IS NOT NULL AND (task_id = tasks.id OR tasks.pr_url != '' AND json_extract(pull, '$.url') = tasks.pr_url)))
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue, Cancelled).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// TasksWithIssue returns every task that comes from an issue, newest first.
+func (s *Store) TasksWithIssue() ([]Task, error) {
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE issue != '' ORDER BY created_at DESC, rowid DESC`, scanLine)
 }
 
 // List returns the latest tasks, newest first.

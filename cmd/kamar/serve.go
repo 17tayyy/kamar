@@ -34,6 +34,7 @@ import (
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repos"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -124,6 +125,7 @@ func newServeCmd() *cobra.Command {
 			if cfg, err = openConfig(up); err != nil {
 				return err
 			}
+			cfg.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
 			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
 			if _, err := repos.NoteGitHub(cfg); err != nil {
 				say("noting the repositories on GitHub of kamar's folders: " + err.Error())
@@ -221,7 +223,7 @@ func newServeCmd() *cobra.Command {
 			here.chats, apps.Work = chats, here.work
 			defer chats.CloseAll()
 			wt := &watch.Watcher{Store: k.store, Factory: f, Config: cfg, GitHub: githubAccess(), Say: say, Closed: apps.PullClosed, Decisions: st.DecisionNotes,
-				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Work: here.work}
+				Briefed: apps.DecideAlone, Secrets: w.Exec.SecretsFor, Hosted: w.Exec.HostedFor, Work: here.work}
 			w.Stale, apps.Stale = wt.Stale, wt.Stale
 			// A round that brought its pull request up to date while it was merged is done before anything hears it ended.
 			finished := w.Exec.OnFinish
@@ -233,7 +235,7 @@ func newServeCmd() *cobra.Command {
 			apps.Revert = wt.Revert
 			apps.Notes, apps.Review = f.ReleaseNotes, f.ReviewInbox
 			guards := &guard.Runner{Store: k.store, Config: cfg.Get, GitHub: guard.GitHub(wt.GitHub), Pause: w.Pause, Say: say,
-				Secrets: w.Exec.SecretsFor, Linear: commentOnLinear}
+				Secrets: k.secretsFor, Linear: commentOnLinear}
 			apps.Tools.Errors = guards
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
@@ -246,7 +248,8 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
-				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
+				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine },
+				Overlaps: func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsAtStart) }}
 			apps.Autostart = auto
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
@@ -372,6 +375,14 @@ func newServeCmd() *cobra.Command {
 				defer close(scheduled)
 				(&queue.Schedules{Store: k.store, Config: cfg.Get, Say: say}).Run(ctx)
 			}()
+			compared := make(chan struct{})
+			go func() {
+				defer close(compared)
+				compareIssues(ctx, &intake.Drifts{Store: k.store, Config: cfg, GitHub: githubAccess(), Linear: func() (linear.Client, error) {
+					key, err := linearKey()
+					return linear.Client{Key: key}, err
+				}}, say)
+			}()
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
@@ -402,6 +413,7 @@ func newServeCmd() *cobra.Command {
 			<-alone
 			<-scheduled
 			<-guarded
+			<-compared
 			<-accounted
 			if serr := <-served; err == nil {
 				err = serr
@@ -420,6 +432,22 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&accessServices, "access-service", nil, "with --access-email, also let in these Access service tokens, by client id, such as your computers'")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar's repositories and brief them (0: never)")
 	return cmd
+}
+
+// comparedEvery is how often kamar compares its tasks with their issues.
+const comparedEvery = time.Hour
+
+func compareIssues(ctx context.Context, d *intake.Drifts, say func(string)) {
+	for {
+		if err := d.Check(ctx); err != nil && ctx.Err() == nil {
+			say(err.Error())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(comparedEvery):
+		}
+	}
 }
 
 // sources are the kinds of things the apps may attach to a message for Strange beyond what kamar keeps itself: the
@@ -476,6 +504,11 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // keepReady has kamar's server keep a worktree ready for each of its repositories with a setup, as often as its settings
 // say, while no task runs on it and it starts tasks of its own, as the factory's KeepReady does.
 func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *config.Live, st *store.Store, say func(string)) {
+	f.OnReadyCut = func(source string, leaks []secretproxy.Leak) {
+		if err := apps.ReadyCut(source, leaks); err != nil {
+			say("telling of a request cut while making a worktree ready: " + err.Error())
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -514,20 +547,24 @@ func newUpdater(say func(string), settings func() config.Update) (*upgrade.Updat
 	return &upgrade.Updater{Data: data, Exe: exe, Version: release, Settings: settings, Client: updateClient, Say: say}, nil
 }
 
-// updateClient reaches GitHub with the token for the repository the new versions come from, or with none for releases,
-// which anyone reads in a public repository; an address that stands for GitHub's API, as in a test, gets no token.
+// updateClient reaches github.com with the token for the repository the new versions come from, or with none for
+// releases, which anyone reads in a public repository; an address that stands for its API, as in a test, gets no token,
+// and neither does github.com when kamar's tokens are for another GitHub.
 func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Client, error) {
-	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != "https://api.github.com" {
+	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != config.PublicGitHubAPI {
 		return github.Client{API: api}, nil
+	}
+	if !config.GitHubNow().Public() {
+		return github.Client{API: config.PublicGitHubAPI}, nil
 	}
 	token, err := github.TokenFor(r.Owner)
 	if err != nil && s.Channel == config.UpdateReleases {
-		return github.Client{}, nil
+		return github.Client{API: config.PublicGitHubAPI}, nil
 	}
 	if err != nil {
 		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Contents set to read (and Actions, for builds kept as artifacts), to download its builds: %w", r, err)
 	}
-	return github.Client{Token: token}, nil
+	return github.Client{Token: token, API: config.PublicGitHubAPI}, nil
 }
 
 // listenRetrying listens at addr, and while another program still holds it, as a kamar that is stopping does, tries

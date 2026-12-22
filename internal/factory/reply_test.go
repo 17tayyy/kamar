@@ -25,7 +25,7 @@ func TestTheNextReviewerReadsWhyTheAgentLeftAFinding(t *testing.T) {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
 	review := fk.get(t, "prompt-4")
-	if want := "- [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
+	if want := "1. [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
 		"- work.txt:1: left, since the task asks for that line.\n</reply>\n\nThe agent then worked on it."; !strings.Contains(review, want) {
 		t.Errorf("the next reviewer does not read the reason beside the finding:\n%s", review)
 	}
@@ -54,7 +54,7 @@ func TestTheReviewerAfterTheMinorRoundReadsWhyTheAgentLeftAFinding(t *testing.T)
 		t.Fatalf("report = %+v, %v", r, err)
 	}
 	review := fk.get(t, "prompt-4")
-	if want := "- [minor] work.txt:1: the minor problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
+	if want := "1. [minor] work.txt:1: the minor problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
 		"Not fixed: work.txt:1, the minor problem, since the task wants it so.\n</reply>\n"; !strings.Contains(review, want) {
 		t.Errorf("the reviewer after the minor round does not read the reason beside the finding:\n%s", review)
 	}
@@ -98,10 +98,12 @@ func TestWithoutAReplyTheNextReviewerIsAskedAsBefore(t *testing.T) {
 		}
 		at := git(t, r.Worktree.Dir, "rev-parse", "HEAD~1")
 		want := "The task it was given:\nAdd work.txt\n\nYou, or another reviewer, already read this change and found:\n" +
-			"- [major] work.txt:1: the major problem Fix: do it right\n\nThe agent then worked on it. Read what it changed since: git diff " + at +
+			"1. [major] work.txt:1: the major problem Fix: do it right\n\nThe agent then worked on it. Read what it changed since: git diff " + at +
 			"..HEAD, and git log " + at + "..HEAD. Check whether those findings are fixed, and look for problems the fix brings. " +
 			"Do not repeat a finding that is fixed. Before you approve, review the whole change again, git diff origin/main...HEAD, not just the fix: " +
-			"a problem anywhere in it counts.\n\nJudge the change against the task:\n"
+			"a problem anywhere in it counts.\n" +
+			"For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second " +
+			"reading did not confirm unless you can show what that reading missed.\n\nJudge the change against the task:\n"
 		if review := fk.get(t, "prompt-4"); !strings.Contains(review, want) {
 			t.Errorf("%s: the next reviewer was asked as:\n%s", name, review)
 		}
@@ -149,7 +151,7 @@ func TestAfterAnotherRoundTheReviewerReadsWhyTheAgentLeftAFinding(t *testing.T) 
 		t.Errorf("the agent that goes on is not asked to name what it leaves:\n%s", asked)
 	}
 	review := fk.get(t, "prompt-7")
-	if want := "already read this change and found:\n- [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
+	if want := "already read this change and found:\n1. [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nChanged nothing.\n" +
 		"- work.txt:1: left, since the task asks for that line.\n</reply>\n\nThe task then went on, and the agent worked on it again. " +
 		"Read the whole change with git diff origin/main...HEAD"; !strings.Contains(review, want) {
 		t.Errorf("the reviewer does not read the reason beside the finding:\n%s", review)
@@ -297,7 +299,7 @@ func TestAfterGoingOnTheReviewerReadsWhyAMinorFindingIsStillOpen(t *testing.T) {
 		t.Errorf("the agent that goes on was asked as:\n%s", asked)
 	}
 	review := fk.get(t, "prompt-7")
-	if want := "already read this change and found:\n- [minor] work.txt:1: the same, said otherwise\n\nWhat the agent replied:\n<reply>\nAdded a line.\n" +
+	if want := "already read this change and found:\n1. [minor] work.txt:1: the same, said otherwise\n\nWhat the agent replied:\n<reply>\nAdded a line.\n" +
 		"Not fixed: work.txt:1, the minor problem, since the task wants it so.\n</reply>\n\nThe task then went on"; !strings.Contains(review, want) {
 		t.Errorf("the reviewer does not read the reason beside the finding:\n%s", review)
 	}
@@ -373,7 +375,7 @@ func TestTheReviewerReadsWhyANewAgentLeftAFindingTheUserPassedOnBefore(t *testin
 		t.Fatalf("the new agent is not told the finding:\n%s", told)
 	}
 	review := fk.get(t, "prompt-8")
-	if want := "already read this change and found:\n- [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nKept it.\n" +
+	if want := "already read this change and found:\n1. [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nKept it.\n" +
 		"- work.txt:1: left, since the task asks for that line.\n</reply>"; !strings.Contains(review, want) {
 		t.Errorf("the reviewer does not read the reason beside the finding:\n%s", review)
 	}

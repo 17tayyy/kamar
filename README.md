@@ -103,6 +103,21 @@ Linux, `~/Library/Application Support/kamar` on macOS), readable only by you
 write, and Issues too, to read, or to read and write for kamar to create the ones you
 approve. Agents never see it. `kamar run --help` has the rest.
 
+With a GitHub Enterprise, say where it is before connecting it, in Settings, GitHub, or in
+`kamar.yaml`:
+
+```yaml
+github:
+  web: https://github.example.com   # where you open it; github.com unless set
+  # api: https://github.example.com/api/v3   # only when its API is somewhere else
+```
+
+kamar then clones, pushes and opens pull requests only there, and your computers with it. It
+works with one GitHub at a time, and Settings does not change the address while kamar is
+connected or keeps a token, so that none reaches another GitHub: disconnect it and remove its
+tokens first. Connecting again registers an app on the new one. kamar's own builds still come
+from github.com, with no token.
+
 For more than one task, leave `kamar serve` running and pick your repositories in the
 app: the first time, it lists the git checkouts in your home folder and the repositories
 your GitHub token reaches to choose from, so kamar can run on a server with none checked
@@ -204,6 +219,10 @@ notify:
   Code's `/usage`, on the server or on a computer, until you try it again or Claude Code or
   kamar is another version there. A GitHub token of kamar's that is about to expire is told
   seven days before, or `github_token_notice` in `kamar.yaml`, also in Settings, GitHub.
+- A repository's secrets, in Settings, Repositories, or with `kamar secrets set`, reach its
+  tasks as environment variables: the agent, the setup and the gates. Kamar hides their values
+  in what it keeps, but the agent can read them. Give a secret the hosts it goes to and it no
+  longer can: see [Secrets the agent cannot read](#secrets-the-agent-cannot-read).
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -229,8 +248,9 @@ notify:
 - On a public repository, where anyone can read its pull requests, kamar writes nothing
   internal there: a task's branch is `change/<token>`, with a Linear issue in front if it has
   one, and names neither the task nor kamar; its pull request has a neutral description in
-  English its agent writes, its checks and, when its issue is one of that repository on GitHub,
-  the line that closes it, but not the task's text nor a link to kamar; its commits carry no
+  English its agent writes, its checks, the open pull requests on the same files, by number,
+  and, when its issue is one of that repository on GitHub, the line that closes it, but not
+  the task's text, nor other work under way, nor a link to kamar; its commits carry no
   `Task:`; the pull request that undoes a merge says only what it undoes and why; a draft
   comment on a pull request's decision carries nothing of the brain; and the issues a report
   proposes there are written with nothing internal, whose evidence stays in the report, and
@@ -268,6 +288,23 @@ notify:
   task's page and goes to the issue as a comment. An issue that needs a decision of yours,
   contradicts itself or is done already waits for your answer instead, with its questions
   on the issue too. `plan: false` under `linear:` in `kamar.yaml` takes issues as they are.
+- Every hour kamar compares its tasks with their issues, on Linear and GitHub, and `status`
+  lists those that no longer agree: a task still to finish whose issue is closed, and an open
+  issue whose task merged its pull request. It looks for the second in the 30 days after the
+  merge, and keeps one it found until it is settled or its tracker no longer has the issue. It
+  changes neither: you settle them.
+- Starting a task says which other tasks, at work or in the queue, and which open pull requests
+  touch the files its text names or that it changed already; for those tasks count too the
+  files they changed so far and those their texts name. A name with no folder that only two
+  texts say counts when kamar's clone has that file at the root. One that starts on its own
+  says it as it is added, by `kamar add` and `add_task`, and in the server's log. Trying one
+  again from the app counts also those the attempt before changed, with its pull request while
+  it is open. `status`, for those running, and its pull request, by what it changed, say it
+  too, without those in the queue.
+- `get_metrics` also counts, 14 and 30 days after a task's pull request merged, the fixes that
+  changed lines it wrote and its reverts, by the titles of the commits that came after it: each
+  in the week its days ended, whenever the task was created. One whose base is gone counts in
+  none.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks by area of the code and what it
   does beyond what it was asked. When a pull request gets new commits, its next brief says
@@ -429,6 +466,75 @@ notify:
   one goes to the project named after the folder it lives in. Pick a project at the top of the
   sidebar to see only its work.
   Each project can sign its commits with an author of its own.
+
+### Secrets the agent cannot read
+
+A secret may say which hosts it goes to, and in which header. Its tasks then get a marker in its
+variable, different for each task, and never the value. For each such task kamar runs a proxy on
+the task's computer, which the task's environment names, and the proxy puts the value in as the
+request leaves: only in that header, and only to those hosts.
+
+```yaml
+repos:
+  - source: owner/name
+    secrets:
+      - name: PAYMENTS_KEY            # its value stays in kamar's vault, never here
+        hosts: [api.example.com]
+        header: "Authorization: Bearer"   # the default; or x-api-key, api-key, Authorization: Basic…
+```
+
+The same goes in Settings, Repositories, Secrets, or at a terminal:
+`kamar secrets set owner/name PAYMENTS_KEY --host api.example.com`, `kamar secrets hosts` to
+change them, and `--anywhere` to take them away. A host is one whole name, by HTTPS on port 443
+unless it says another, as `api.example.com:8443`; `http://` before it allows plain HTTP. A header
+with a scheme, such as `Bearer`, takes the value only after that scheme.
+
+What it protects:
+
+- The agent, the setup and the gates cannot print, commit or send the value: kamar does not give
+  it to them. In a task, `kamar secrets env` leaves these secrets out. Once a repository has one, no
+  `kamar secrets` command run by a task changes its secrets or their hosts, and the rules of its
+  agent deny it those commands.
+- A request that carries the marker to any other host is cut. The task says so, and so does an
+  alert in the Inbox: something tried to take the secret out. So does one of the setup of a
+  worktree kamar makes ready before any task.
+- A task says which secrets its agent could read, and which it only had a marker of.
+
+What it does not:
+
+- A secret without hosts works as before: the agent can read it.
+- What goes on outside HTTP and HTTPS, such as a database's password or an encryption key, and
+  what runs in Docker containers, need the value itself: leave those secrets without hosts. The
+  same goes for a program that signs with the secret instead of sending it.
+- The agent can still use the secret at its own hosts, for whatever they let it do; and a host
+  that answers with the headers it got shows it the value. Give a key as few rights as it needs.
+- The marker is looked for as it is, in the address, the headers and the body. Compressed or
+  encoded it passes unseen, as in a WebSocket or in what the agent tells its own model; it is
+  worth nothing there, but no alert says so. A program that ignores the proxy sends only the marker too.
+- The agent runs as your user. Kamar keeps its file tools out of kamar's folder, but until its
+  terminal is sandboxed a command could look for the value where kamar has it, in the vault or in
+  its memory, or ask kamar's server for it as you, with this computer's token or by making
+  `kamar secrets` believe it runs outside a task: see [the plan](docs/agent-boundary.md).
+- Your own Claude Code sessions and the app's conversations get every secret as it is.
+- A worktree whose setup wrote the value to a file before the secret had hosts still has it.
+- The hosts are what makes a secret one of these. Remove the repository in the app and kamar
+  forgets its secrets with hosts, so give them again if you add it back; delete the hosts from
+  `kamar.yaml` by hand and its tasks get the value.
+
+An MCP server that names such a secret as `${NAME}` gets the marker too, so the secret's hosts have
+to include the server's.
+
+In a task with such a secret, every HTTPS request but those to Claude itself goes through the
+proxy, with a certificate authority made for that task: curl, Git, Go, Node.js, Python, Deno and
+Cargo trust it through their variables. A program that only trusts its own list of authorities, as
+Java, a browser and Go on macOS do, fails instead. Requests to this computer (`localhost`) go
+straight, unless a secret goes there. A computer connected with an older kamar gets
+none of these secrets until it updates.
+
+Node.js takes the proxy from its environment since 22.21 in version 22, and since 24. An older one
+ignores it, as some programs do: the marker reaches the API as it is, and the API answers that the
+key is wrong, usually with a 401. The value does not leave, but nothing in kamar says why either:
+update Node.js, or have the program use the proxy in `HTTPS_PROXY`.
 
 ## With Codex, OpenCode or Cursor
 
@@ -782,7 +888,10 @@ published step is never edited: what changes goes in a new file.
 - **The factory is code, not a model.** Each task moves through fixed steps: admission,
   plan, reproduce, implement, gates, review, draft pull request, learn. Code decides
   what runs, in what order and within which limits: agents at once, time per step, and
-  two review rounds before a person takes over.
+  two review rounds before a person takes over. A second agent reads the code again for
+  each finding of the reviewer that blocks: one it shows to be wrong becomes minor and
+  costs no round. A round that changes nothing of what failed, or a problem the reviewer
+  finds again after a round to fix it, takes the task to a person with rounds left.
 - **Agents are Claude Code.** Each step is `claude -p` in the task's worktree, with
   stream-json output, a session id and narrow permissions. Lint, types and tests run
   outside the agent, and the agent that implements cannot touch the tests that judge it.

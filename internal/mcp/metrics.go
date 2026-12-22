@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -26,7 +27,10 @@ func init() {
 			"something after it ended, having it go on after it was cut short or failed, and while it worked; how many " +
 			"ended done, needs_human, failed, waiting or cancelled, and why; and the medians of the time queued, at " +
 			"work and from ended to its pull request merged, in seconds; and how many pull requests kamar merged by itself, " +
-			"with no person asking (merged_alone); how many notes the tasks learned kamar kept in the brain on its own, " +
+			"with no person asking (merged_alone); in after_merge, of the pull requests whose 14 and whose 30 days " +
+			"after the merge ended that week, whenever their tasks were created (pulls), how many got in those days fixes that " +
+			"changed lines they wrote (fixed, its part fixed_rate, and fixes in all) and how many were reverted, by what the " +
+			"title of each later commit says; how many notes the tasks learned kamar kept in the brain on its own, " +
 			"once the reviewer of the notes approved them (notes_kept), and how many of those a later check of the brain " +
 			"found out of date (notes_stale); and what the tasks cost: in all, by part, the median by task, the tasks " +
 			"that ended done against those that ended needs_human or failed, and the costliest. Costs are " +
@@ -90,7 +94,12 @@ func getMetrics(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	merges, err := s.merges(ctx, since, a.Repo)
+	if err != nil {
+		return nil, err
+	}
 	rep := metrics.Weekly(ins, now, a.Weeks, time.Local)
+	metrics.AddAfterMerge(&rep, merges, time.Local)
 	if a.Repo == "" && s.Project == "" {
 		reads, err := s.Store.UsageReads(since)
 		if err != nil {
@@ -138,6 +147,10 @@ func (s *Server) measured(ctx context.Context, from time.Time, repo string) ([]m
 	if err != nil {
 		return nil, err
 	}
+	after, err := s.Store.AfterMerges()
+	if err != nil {
+		return nil, err
+	}
 	var ins []metrics.Input
 	err = s.Store.EachSince(from, func(t store.Task) error {
 		name := s.repoOf(ctx, t.Source)
@@ -150,10 +163,41 @@ func (s *Server) measured(ctx context.Context, from time.Time, repo string) ([]m
 		}
 		t.Report = metrics.Lean(t.Report)
 		ins = append(ins, metrics.Input{Task: t, Repo: name, Replies: replies[t.ID], Messages: said[t.ID], Merged: merged,
-			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID]})
+			MergedAlone: alone[t.ID] != "", Learned: learned[t.ID], After: after[t.ID]})
 		return nil
 	})
 	return ins, err
+}
+
+// merges are the pull requests of tasks, whenever those were created, whose days after their merge ended from since on,
+// with what mended each, of repo when it names one.
+func (s *Server) merges(ctx context.Context, since time.Time, repo string) ([]metrics.Merge, error) {
+	after, err := s.Store.AfterMerges()
+	if err != nil {
+		return nil, err
+	}
+	byTask, _, err := s.Store.Merges()
+	if err != nil {
+		return nil, err
+	}
+	var out []metrics.Merge
+	for id, a := range after {
+		merged, ok := byTask[id]
+		if !ok || len(a) == 0 || merged.AddDate(0, 0, a[len(a)-1].Days).Before(since) {
+			continue
+		}
+		t, err := s.Store.Glance(id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if name := s.repoOf(ctx, t.Source); (repo == "" || refers(repo, t.Source, name)) && s.inScope(ctx, t.Source, name) {
+			out = append(out, metrics.Merge{Repo: name, At: merged, After: a})
+		}
+	}
+	return out, nil
 }
 
 // brainUse is how the notes of the brain served the tasks of ins and the user's sessions: of every shelf, or, for a

@@ -26,7 +26,8 @@ func (s *Strange) pullSource(name string) string {
 			return r.Source
 		}
 	}
-	return "https://github.com/" + name + ".git"
+	r, _ := github.Named(name)
+	return r.CloneURL()
 }
 
 // pullShelves are the shelves of the brain of the repository "owner/name", with the one where what is learned on it

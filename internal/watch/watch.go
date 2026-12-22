@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -46,8 +47,10 @@ type Watcher struct {
 	// Secrets, when set, are the secrets of a repository, by its source, which the setup and the gates get when kamar
 	// runs them on a pull request merged into its base.
 	Secrets func(source string) map[string]string
-	now     func() time.Time
-	fetch   func(github.Repo) string
+	// Hosted, when set, are those with hosts, which they get a marker of.
+	Hosted func(source string) []secretproxy.Secret
+	now    func() time.Time
+	fetch  func(github.Repo) string
 	// checkMerge, when set, stands for Factory.CheckMerged, as in tests.
 	checkMerge func(context.Context, factory.MergeCheck) (factory.MergeChecked, error)
 	mu         sync.Mutex
@@ -334,7 +337,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 				continue
 			}
 		}
-		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)
+		gr, _ := github.Named(p.Repo)
 		var before *factory.Brief
 		if old, ok := readBrief(p); ok && old.Good() {
 			before = &old
@@ -619,10 +622,14 @@ func (w *Watcher) context(p store.Pull) string {
 			// The round at the minor findings does not try the change again: the trial of the approved change stands.
 			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
 		}
-		if v := last.Review; v != nil && v.Summary != "" {
+		if v := r.Judged().Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")
 			for _, f := range v.Findings {
-				fmt.Fprintf(&b, "- [%s] %s: %s\n", f.Severity, f.File, f.Problem)
+				fmt.Fprintf(&b, "- [%s] %s: %s", f.Severity, f.File, f.Problem)
+				if !f.Open() {
+					fmt.Fprintf(&b, " (found as %s; a second reading of the code did not confirm it, and nobody has to fix it: %s)", f.Was, f.Unconfirmed)
+				}
+				b.WriteString("\n")
 			}
 		}
 	}

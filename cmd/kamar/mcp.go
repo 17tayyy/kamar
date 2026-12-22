@@ -16,6 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/upgrade"
 )
@@ -73,6 +75,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			if err != nil {
 				return err
 			}
+			cfg.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
 			apps, err := k.local(cfg)
 			if err != nil {
 				return err

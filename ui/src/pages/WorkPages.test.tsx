@@ -148,6 +148,7 @@ test("a task's page says what each agent of a round ran with", async () => {
   const harness = [
     { agent: "task", model: "claude-opus-5-5", effort: "high", tools: ["default"], denied: ["Bash(git push *)"], mcp: ["kamar", "docs"] },
     { agent: "reviewer", model: "claude-opus-5-5", effort: "xhigh", tools: ["default"], denied: ["Bash(git push *)"], missing_mcp: ["dcos"] },
+    { agent: "confirm", model: "claude-opus-5-5", effort: "xhigh", tools: ["Read", "Bash"] },
   ];
   answers = (path) =>
     path === "/tasks/t1"
@@ -156,12 +157,93 @@ test("a task's page says what each agent of a round ran with", async () => {
   history.replaceState(null, "", "/tasks/t1?tab=rounds");
   await show(<pages.TaskPage id="t1" />);
   // The folded line says each agent's model and effort already.
-  expect(document.body.textContent).toContain("ran its agents with · agent claude-opus-5-5 high, reviewer claude-opus-5-5 xhigh · not on that computer: dcos");
+  expect(document.body.textContent).toContain(
+    "ran its agents with · agent claude-opus-5-5 high, reviewer claude-opus-5-5 xhigh, second reading claude-opus-5-5 xhigh · not on that computer: dcos",
+  );
   const says = document.querySelector("[data-harness]")?.textContent || "";
   expect(says).toContain("agent · claude-opus-5-5 · high");
   expect(says).toContain("tools: Claude Code's defaults · denied: Bash(git push *) · MCP servers: kamar, docs");
   expect(says).toContain("reviewer · claude-opus-5-5 · xhigh");
   expect(says).toContain("MCP servers: none · not on that computer: dcos");
+  expect(says).toContain("tools: Read, Bash · denied: none · MCP servers: none");
+  history.replaceState(null, "", "/");
+});
+
+test("the findings of the review that stands take marks when the round after it changed nothing", async () => {
+  const review = (problem: string) => ({ approved: false, findings: [{ severity: "major", file: "a.go", line: 3, problem }] });
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? {
+          ...task("t1", "needs_human", { ended: "2026-01-01T11:00:00Z", can_go_on: true, judged_round: 2 }),
+          asked: "Task t1",
+          rounds: [
+            { number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: review("It loses a line.") },
+            { number: 2, turns: 9, ended: "2026-01-01T10:04:00Z", review: review("It reads twice.") },
+            { number: 3, turns: 2, ended: "2026-01-01T10:06:00Z" },
+          ],
+        }
+      : work(path);
+  history.replaceState(null, "", "/tasks/t1?tab=reviewer");
+  await show(<pages.TaskPage id="t1" />);
+  const marks = [...document.querySelectorAll("button")].filter((b) => b.textContent!.trim() === "Not real");
+  expect(marks).toHaveLength(1);
+  expect(marks[0].closest("section")!.textContent).toContain("It reads twice.");
+  history.replaceState(null, "", "/");
+});
+
+test("a finding a second reading did not confirm is not open, and the reviewer's tab still shows it with why", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  let findings: object[] = [dropped];
+  answers = (path) =>
+    path === "/tasks/t1"
+      ? {
+          ...task("t1", "done", { ended: "2026-01-01T11:00:00Z", can_go_on: true }),
+          asked: "Task t1",
+          rounds: [{ number: 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }],
+        }
+      : work(path);
+  const text = () => document.body.textContent!;
+  const mark = (name: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent!.trim() === name);
+  history.replaceState(null, "", "/tasks/t1?tab=reviewer");
+  await show(<pages.TaskPage id="t1" />);
+  expect(text()).not.toContain("1 open");
+  expect(text()).toContain("approved the change with no open findings · 1 not confirmed");
+  expect(text()).toContain("A nil map.");
+  expect(text()).toContain("did not confirm it: a.go:3 checks it");
+  await act(async () => mark("Fix")[0].click());
+
+  // Beside another that is open, the summary shows only that one, with its own mark.
+  findings = [dropped, minor];
+  history.replaceState(null, "", "/tasks/t1");
+  await show(null);
+  await again();
+  await show(<pages.TaskPage id="t1" />);
+  expect(text()).toContain("1 open");
+  expect(text()).toContain("1 finding unresolved");
+  expect(text()).not.toContain("A nil map.");
+  expect(mark("Fix").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false"]);
+  expect(text()).not.toContain("to the agent");
+  history.replaceState(null, "", "/");
+});
+
+test("the session counts apart the findings a second reading did not confirm, and lists them all", async () => {
+  const dropped = { severity: "minor", was: "blocker", unconfirmed: "a.go:3 checks it", file: "a.go", problem: "A nil map." };
+  const minor = { severity: "minor", file: "b.go", problem: "A typo." };
+  const reviews = [[dropped], [dropped, minor], [minor]];
+  answers = (path) => {
+    if (path.startsWith("/tasks/t1/log")) return { steps: reviews.map((_, i) => ({ name: `review-${i + 1}`, from: 0, size: 1, events: [] })) };
+    if (path !== "/tasks/t1") return work(path);
+    const rounds = reviews.map((findings, i) => ({ number: i + 1, turns: 9, ended: "2026-01-01T10:02:00Z", review: { approved: true, summary: "Fine.", findings } }));
+    return { ...task("t1", "done", { ended: "2026-01-01T11:00:00Z" }), asked: "Task t1", rounds };
+  };
+  history.replaceState(null, "", "/tasks/t1?tab=session");
+  await show(<pages.TaskPage id="t1" />);
+  await vi.waitFor(() => expect(document.querySelectorAll("ul[aria-label]")).toHaveLength(3));
+  const lists = [...document.querySelectorAll("ul[aria-label]")];
+  expect(lists.map((l) => l.getAttribute("aria-label"))).toEqual(["1 not confirmed", "1 finding unresolved · 1 not confirmed", "1 finding unresolved"]);
+  expect(lists.map((l) => l.children.length)).toEqual([1, 2, 1]);
+  expect(lists[0].textContent).toContain("did not confirm it: a.go:3 checks it");
   history.replaceState(null, "", "/");
 });
 

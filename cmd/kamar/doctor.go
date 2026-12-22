@@ -37,7 +37,7 @@ type checked struct {
 }
 
 // doctor checks what kamar needs on this computer. Claude is the claude binary, Listen where kamar serve listens, OS
-// the system it runs on, GitHubAPI GitHub's API, and Data kamar's data folder.
+// the system it runs on, GitHubAPI GitHub's API when it is not where kamar.yaml says, and Data kamar's data folder.
 type doctor struct {
 	Claude    string
 	Listen    string
@@ -216,6 +216,11 @@ func (d doctor) gitHub(ctx context.Context) checked {
 	path, err := github.TokenFile()
 	if err != nil {
 		f.Status, f.Detail = checkWarn, err.Error()
+		return f
+	}
+	if _, err := config.Load(); err != nil && d.GitHubAPI == "" {
+		f.Status, f.Detail = checkWarn, "not asked: kamar.yaml, which says where GitHub is, cannot be read, and the token is for that GitHub alone"
+		f.Fix = "fix kamar.yaml first, as its own check says, and run kamar doctor again"
 		return f
 	}
 	howTo := "connect GitHub in the app's Settings, or save a fine-grained token with Contents and Pull requests\n" +

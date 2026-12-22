@@ -11,6 +11,7 @@ import (
 	"github.com/17tayyy/kamar/internal/everyfield"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -28,7 +29,8 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 		c.Address, c.Strange.Language = "https://kamar.example.com", "español"
 		c.Projects = []config.Project{{Name: "Acme", Author: "Ada <ada@example.com>"}}
 		c.Repos = []config.Repo{{Source: src, Project: "Acme", Setup: "make setup", Verify: "run it", Fixes: &no, Public: true,
-			MCP: []config.MCPServer{{Name: "docs", Type: config.MCPHTTP, URL: "https://example.com/mcp"}}}}
+			MCP:     []config.MCPServer{{Name: "docs", Type: config.MCPHTTP, URL: "https://example.com/mcp"}},
+			Secrets: []secretproxy.Use{{Name: "PAYMENTS_KEY", Hosts: []string{"api.example.com"}}}}}
 		return nil
 	})
 	token, _ := github.TokenFile()
@@ -36,8 +38,10 @@ func TestTheServerHandsAComputerEveryFieldOfATask(t *testing.T) {
 	os.WriteFile(token, []byte("ghp_mine\n"), 0o600)
 	k.s.Keys = map[string]Key{"github": {File: github.TokenFile}}
 	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
-	if err := k.s.Vault.Set(src, "API_KEY", "a secret value"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"API_KEY", "PAYMENTS_KEY"} {
+		if err := k.s.Vault.Set(src, name, "a secret value"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	notes := func(context.Context, store.Task) map[string]string {
 		return map[string]string{"projects/api/note.md": "a note"}

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/network"
 	"github.com/17tayyy/kamar/internal/proc"
 )
@@ -38,7 +39,7 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 	c := Clone{Dir: dir, Source: source}
 	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	auth := []string{}
-	private := token != "" && strings.HasPrefix(source, "https://github.com/")
+	private := token != "" && strings.HasPrefix(source, config.GitHubNow().Web+"/")
 	if private {
 		var given []string
 		auth, given = tokenFor(source, token)
@@ -228,6 +229,12 @@ func (c Clone) Contains(ctx context.Context, rev, commit string) bool {
 // Has reports whether the clone has a commit or ref.
 func (c Clone) Has(ctx context.Context, rev string) bool {
 	_, err := git(ctx, c.Dir, "cat-file", "-e", rev+"^{commit}")
+	return err == nil
+}
+
+// HasFile reports whether the branch the clone's origin points HEAD at has a file, or a folder, at path.
+func (c Clone) HasFile(ctx context.Context, path string) bool {
+	_, err := git(ctx, c.Dir, "cat-file", "-e", "refs/remotes/origin/HEAD:"+path)
 	return err == nil
 }
 

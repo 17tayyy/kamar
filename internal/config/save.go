@@ -122,7 +122,7 @@ func edited(c Config, old []byte) ([]byte, bool) {
 
 // reads says whether data is a kamar.yaml that says c.
 func reads(data []byte, c Config) bool {
-	got := Config{Linear: Linear{Label: DefaultLabel}, GitHub: Linear{Label: DefaultLabel}}
+	got := Config{Linear: Linear{Label: DefaultLabel}, GitHub: OnGitHub{Linear: Linear{Label: DefaultLabel}}}
 	if err := yaml.Unmarshal(data, &got); err != nil {
 		return false
 	}
