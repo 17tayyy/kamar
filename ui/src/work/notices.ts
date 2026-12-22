@@ -69,11 +69,12 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
     };
   }
   if (a.kind === "secret_leak") {
+    const setup = !a.ref;
     return {
-      title: t("alert.leak.title", { task: a.ref || "" }),
-      what: tn("alert.leak.whatN", a.times, { why: a.why }),
-      steps: [t("alert.fix.leak"), t("alert.leak.hosts"), t("alert.leak.then")],
-      to: "/tasks/" + a.ref,
+      title: setup ? t("alert.leak.setupTitle", { repo: a.name || "" }) : t("alert.leak.title", { task: a.ref || "" }),
+      what: tn(setup ? "alert.leak.setupWhatN" : "alert.leak.whatN", a.times, { why: a.why }),
+      steps: [t(setup ? "alert.leak.setupFix" : "alert.fix.leak"), t("alert.leak.hosts"), t(setup ? "alert.leak.setupThen" : "alert.leak.then")],
+      to: setup ? "/settings/repos/" + encodeURIComponent(a.name || "") + "/secrets" : "/tasks/" + a.ref,
     };
   }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");

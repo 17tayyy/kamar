@@ -268,6 +268,11 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	return out, err
 }
 
+// ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
+func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
+	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
+}
+
 // ErrGone is how the client says the server dropped what it asked about.
 var ErrGone = errors.New("the server dropped it")
 

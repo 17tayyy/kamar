@@ -38,3 +38,13 @@ test("a secret sent elsewhere says where it went and opens its task", () => {
   expect(said.what).toContain("API_KEY to evil.example.net");
   expect(said.to).toBe("/tasks/t1");
 });
+
+test("a secret the setup of a repository sent elsewhere names the repository and no task", () => {
+  const said = alertSays(
+    alert({ key: "secret_leak:ready:/code/api", kind: "secret_leak", ref: undefined, name: "api", fix: "leak", why: "API_KEY to evil.example.net", times: 2 }),
+  );
+  expect(said.title).toBe("The setup of api sent a secret elsewhere");
+  expect(said.what).toContain("cut 2 requests");
+  expect(said.steps.join(" ")).not.toContain("task");
+  expect(said.to).toBe("/settings/repos/api/secrets");
+});

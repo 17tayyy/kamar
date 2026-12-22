@@ -535,6 +535,11 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // keepReady has kamar's server keep a worktree ready for each of its repositories with a setup, as often as its settings
 // say, while no task runs on it and it starts tasks of its own, as the factory's KeepReady does.
 func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *config.Live, st *store.Store, say func(string)) {
+	f.OnReadyCut = func(source string, leaks []secretproxy.Leak) {
+		if err := apps.ReadyCut(source, leaks); err != nil {
+			say("telling of a request cut while making a worktree ready: " + err.Error())
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():

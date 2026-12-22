@@ -192,7 +192,7 @@ export type AlertFix = "tracker" | "secret" | "token" | "github" | "search" | "g
 // stopped trying until the user sees to it: what to do, the last error, and how many times in a row since when. A
 // merge_check is the check of a pull request on its moved base, named owner/repo#n, a no_computer one that waits for
 // machine, a computer kamar does not know, notes_reviewer the reviewer of the notes, and secret_leak a task, its ref,
-// whose requests with a secret for a host that is not the secret's kamar cut.
+// or without one the setup of the repository name, whose requests with a secret for a host that is not the secret's kamar cut.
 export interface Alert {
   key: string;
   kind: "guard" | "merge_check" | "no_computer" | "notes_reviewer" | "secret_leak";

@@ -1090,6 +1090,13 @@ export const en = {
   "alert.fix.leak": "Look in the task at what it read and ran before: a text from outside may have asked for it.",
   "alert.leak.hosts": "If the host is the secret's, add it in Settings › Repositories › Secrets.",
   "alert.leak.then": "Then mark it as seen: it comes back if the task tries again.",
+  "alert.leak.setupTitle": "The setup of {repo} sent a secret elsewhere",
+  "alert.leak.setupWhatN":
+    "While it made a worktree ready, kamar cut {n} requests that carried a secret to a host that is not its own: {why}. The value did not leave: the setup only has a marker.",
+  "alert.leak.setupWhatN.one":
+    "While it made a worktree ready, kamar cut a request that carried a secret to a host that is not its own: {why}. The value did not leave: the setup only has a marker.",
+  "alert.leak.setupFix": "Look at what the setup runs, such as the scripts of a dependency added or updated lately.",
+  "alert.leak.setupThen": "Then mark it as seen: it comes back if the setup tries again.",
   "alert.leak.seen": "Seen",
   "alert.leak.seenSaid": "Alert seen",
   "alert.mergeCheck.title": "The check of {name} stopped",
@@ -2221,6 +2228,13 @@ export const es: Record<keyof typeof en, string> = {
   "alert.fix.leak": "Mira en la tarea qué leyó y qué ejecutó antes: puede que un texto de fuera se lo pidiera.",
   "alert.leak.hosts": "Si el host es del secreto, añádelo en Ajustes › Repositorios › Secretos.",
   "alert.leak.then": "Luego márcalo como visto: vuelve si la tarea lo intenta otra vez.",
+  "alert.leak.setupTitle": "El setup de {repo} mandó un secreto a otro sitio",
+  "alert.leak.setupWhatN":
+    "Al preparar un worktree, Kamar cortó {n} peticiones que llevaban un secreto a un host que no es el suyo: {why}. El valor no salió: el setup solo tiene un marcador.",
+  "alert.leak.setupWhatN.one":
+    "Al preparar un worktree, Kamar cortó una petición que llevaba un secreto a un host que no es el suyo: {why}. El valor no salió: el setup solo tiene un marcador.",
+  "alert.leak.setupFix": "Mira qué ejecuta el setup, como los scripts de una dependencia añadida o actualizada hace poco.",
+  "alert.leak.setupThen": "Luego márcalo como visto: vuelve si el setup lo intenta otra vez.",
   "alert.leak.seen": "Visto",
   "alert.leak.seenSaid": "Aviso visto",
   "alert.mergeCheck.title": "La comprobación de {name} se ha parado",

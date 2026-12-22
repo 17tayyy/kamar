@@ -48,6 +48,8 @@ type readyWorktree struct {
 	Dir     string    `json:"dir"`
 	Commit  string    `json:"commit"`
 	At      time.Time `json:"at"`
+	// Leaks are the requests of its setup kamar cut, which the task that takes it tells as its own.
+	Leaks []secretproxy.Leak `json:"leaks,omitempty"`
 }
 
 // readyPrefix starts the folder of a worktree made ready, under worktrees/: a task that takes it works there.
@@ -181,6 +183,7 @@ func (f Factory) takeReady(ctx context.Context, clone repo.Clone, t Task, id, ba
 		return repo.Worktree{}, nil, false
 	}
 	w.Branch, w.Base = branch, "origin/"+base
+	t.proxy.Had(rw.Leaks)
 	if err := os.MkdirAll(filepath.Dir(takenFile(f.Data, w.Dir)), 0o700); err == nil {
 		_ = os.WriteFile(takenFile(f.Data, w.Dir), []byte(id+"\n"), 0o600)
 	}
@@ -277,6 +280,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	}
 	var file, base, target, said string
 	var w repo.Worktree
+	var leaks []secretproxy.Leak
 	var err error
 	repo.Locked(clone.Dir, func() {
 		if clone, err = repo.Sync(ctx, rr.Source, clone.Dir, token); err != nil {
@@ -322,6 +326,7 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 				said = fmt.Sprintf("brought the worktree ready for %s up to %s, with no change to its dependency files", base, short(target))
 				return
 			} else {
+				leaks = rw.Leaks
 				said = fmt.Sprintf("brought the worktree ready for %s up to %s and ran its setup again, since %s changed", base, short(target),
 					strings.Join(touched, ", "))
 				return
@@ -339,7 +344,8 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	if err != nil || file == "" {
 		return said, err
 	}
-	o := f.readySetup(ctx, rr, clone, w)
+	o, cut := f.readySetup(ctx, rr, clone, w)
+	leaks = slices.Concat(leaks, cut)
 	if !o.OK {
 		repo.Locked(clone.Dir, func() { dropReady(ctx, clone, w.Dir) })
 		if ctx.Err() != nil {
@@ -355,33 +361,36 @@ func (f Factory) Prepare(ctx context.Context, rr ReadyRepo) (string, error) {
 	readyFailed.Delete(file)
 	repo.Locked(clone.Dir, func() {
 		err = writeReady(file, readyWorktree{Source: rr.Source, Base: base, Setup: rr.Setup, Secrets: secretsDigest(rr.Secrets, rr.Hosted), Deps: deps, Dir: w.Dir, Commit: target,
-			At: time.Now().UTC()})
+			At: time.Now().UTC(), Leaks: leaks})
 	})
 	return said, err
 }
 
 // readySetup runs the setup in a worktree being made ready, as a task's would but with no task, in this computer's
-// heavy turn.
-func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone, w repo.Worktree) gates.Outcome {
+// heavy turn, and gives the requests of it kamar cut.
+func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone, w repo.Worktree) (gates.Outcome, []secretproxy.Leak) {
 	env := []string{"KAMAR_WORKTREE=" + w.Dir, "KAMAR_CLONE=" + clone.Dir}
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		env = append(env, fmt.Sprintf("KAMAR_PORT=%d", l.Addr().(*net.TCPAddr).Port))
 		l.Close()
 	}
 	if !heavyTurn(ctx) {
-		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1}
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1}, nil
 	}
 	defer func() { <-heavySlot }()
 	t, _, closeProxy, err := f.withProxy(Task{ID: filepath.Base(w.Dir), Secrets: rr.Secrets, Hosted: rr.Hosted})
 	if err != nil {
-		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1, Output: err.Error()}
+		return gates.Outcome{Gate: gates.Gate{Name: "setup", Command: rr.Setup}, ExitCode: -1, Output: err.Error()}, nil
 	}
 	defer closeProxy()
 	o := gates.Setup(ctx, w.Dir, rr.Setup, f.limit(f.Limits.Gate, 15*time.Minute), slices.Concat(f.Env, env, t.secretEnv()))
 	o.Output = vault.Redact(o.Output, t.Hidden())
-	for _, l := range t.proxy.Leaks() {
-		// No task has it to say so: whoever looks after the computer reads it in kamar's log.
+	leaks := t.proxy.Leaks()
+	for _, l := range leaks {
 		log.Printf("making a worktree of %s ready, kamar cut a request that carried the secret %s to %s", repo.Name(rr.Source), l.Name, l.Host)
+	}
+	if len(leaks) > 0 && f.OnReadyCut != nil {
+		f.OnReadyCut(rr.Source, leaks)
 	}
 	if o.OK && ctx.Err() == nil {
 		if err := w.IgnoreUntracked(ctx); err != nil {
@@ -390,7 +399,7 @@ func (f Factory) readySetup(ctx context.Context, rr ReadyRepo, clone repo.Clone,
 	} else if ctx.Err() != nil {
 		o.OK = false
 	}
-	return o
+	return o, leaks
 }
 
 // PruneReady removes the worktrees kept ready on this computer that serve none of repos any more, as when a

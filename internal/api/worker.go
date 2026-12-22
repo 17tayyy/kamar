@@ -25,6 +25,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -623,6 +624,43 @@ func (s *Server) appendLog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{"size": offset + int64(len(data))})
+}
+
+// ReadyCut tells the user of the requests kamar cut while a worktree of one of its repositories was made ready.
+func (s *Server) ReadyCut(source string, leaks []secretproxy.Leak) error {
+	if s.Config == nil || !slices.ContainsFunc(s.Config.Get().Repos, func(r config.Repo) bool { return r.Source == source }) {
+		return errors.New("kamar does not follow that repository")
+	}
+	if err := s.Store.RaiseReadyLeaks(source, repo.Name(source), leaks); err != nil {
+		return err
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	return nil
+}
+
+// workReadyCut takes the requests a computer cut while it made a worktree ready.
+func (s *Server) workReadyCut(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Source string             `json:"source"`
+		Leaks  []secretproxy.Leak `json:"leaks"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if ok, err := s.isMachine(r.Context().Value(deviceKey{}).(store.Device)); err != nil || !ok {
+		fail(w, http.StatusForbidden, errors.New("only a computer of kamar's makes worktrees ready"))
+		return
+	}
+	in.Leaks = in.Leaks[:min(len(in.Leaks), 100)]
+	for i := range in.Leaks {
+		in.Leaks[i].Name, in.Leaks[i].Host = clip(in.Leaks[i].Name, 64), clip(in.Leaks[i].Host, 300)
+	}
+	if err := s.ReadyCut(in.Source, in.Leaks); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{})
 }
 
 func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {

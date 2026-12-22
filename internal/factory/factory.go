@@ -187,6 +187,9 @@ type Factory struct {
 	// WaitPlan, when set, is how a task whose run the plan's limit stopped waits for the plan to free at until, instead
 	// of a timer; it returns early with an error once ctx ends.
 	WaitPlan func(ctx context.Context, until time.Time) error
+	// OnReadyCut, when set, hears of the requests kamar cut while a worktree of a repository was made ready, which no
+	// task may ever tell: each carried a secret to a host that is not the secret's.
+	OnReadyCut func(source string, leaks []secretproxy.Leak)
 	// proxyOptions are what the proxies of the secrets with hosts start with, for the tests.
 	proxyOptions secretproxy.Options
 }

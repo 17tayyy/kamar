@@ -36,8 +36,8 @@ type Alert struct {
 // The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
 // not run again and again; one left to a computer kamar does not know, as one renamed or removed, which waits
 // for it, and its pull request to merge, until a computer of that name asks for work; the reviewer of the notes,
-// whose runs gave no answer again and again; and a task, its Ref, that tried to send a secret to a host that is not
-// the secret's, which kamar cut, until the user has seen it.
+// whose runs gave no answer again and again; and a task, its Ref, or with none the setup of a repository, that
+// tried to send a secret to a host that is not the secret's, which kamar cut, until the user has seen it.
 const (
 	AlertGuard         = "guard"
 	AlertMergeCheck    = "merge_check"
@@ -126,14 +126,27 @@ func (s *Store) RaiseLeaks(id string, leaks []secretproxy.Leak) error {
 	if err != nil {
 		return err
 	}
+	return s.raiseLeaks(Alert{Key: AlertSecretLeak + ":" + id, Ref: id, Name: id, Source: t.Source}, leaks)
+}
+
+// RaiseReadyLeaks tells the user that kamar cut requests of the setup of source, called name, that carried a secret
+// elsewhere while a worktree of it was made ready, with no task yet to tell it.
+func (s *Store) RaiseReadyLeaks(source, name string, leaks []secretproxy.Leak) error {
+	if len(leaks) == 0 {
+		return nil
+	}
+	return s.raiseLeaks(Alert{Key: AlertSecretLeak + ":ready:" + source, Name: name, Source: source}, leaks)
+}
+
+func (s *Store) raiseLeaks(a Alert, leaks []secretproxy.Leak) error {
 	var where []string
 	for _, l := range leaks {
 		if w := l.Name + " to " + l.Host; !slices.Contains(where, w) {
 			where = append(where, w)
 		}
 	}
-	return s.RaiseAlert(Alert{Key: AlertSecretLeak + ":" + id, Kind: AlertSecretLeak, Ref: id, Name: id, Source: t.Source, Fix: "leak",
-		Why: strings.Join(where, ", "), Times: len(leaks), Since: leaks[0].At, At: leaks[len(leaks)-1].At})
+	a.Kind, a.Fix, a.Why, a.Times, a.Since, a.At = AlertSecretLeak, "leak", strings.Join(where, ", "), len(leaks), leaks[0].At, leaks[len(leaks)-1].At
+	return s.RaiseAlert(a)
 }
 
 // Streak counts, in memory, how many times in a row each thing failed and since when, to tell a failure that passes

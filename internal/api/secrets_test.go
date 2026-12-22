@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -82,5 +83,50 @@ func TestTheHostsOfASecretAreKeptAndItsValueGoesApart(t *testing.T) {
 	k.do("POST", "/api/secrets", `{"repo":"api","name":"API_KEY","delete":true}`)
 	if uses := k.s.Config.Get().SecretUses("/code/api"); len(uses) != 0 {
 		t.Errorf("a forgotten secret leaves %+v", uses)
+	}
+}
+
+func TestARepositoryRemovedLeavesNoSecretWithHostsBehind(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
+	k.do("POST", "/api/secrets", `{"repo":"api","name":"PLAIN","value":"plain-1234567"}`)
+	k.do("POST", "/api/secrets", `{"repo":"api","name":"API_KEY","value":"key-1234567","hosts":["api.example.com"]}`)
+	was := k.s.Config.Get().Repos[0]
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Call the API", Machine: "desk"})
+	k.s.Store.Begin(task.ID, "desk")
+	if code, body := k.do("POST", "/api/settings/repos/remove", `{"source":"/code/api"}`); code != http.StatusOK {
+		t.Fatalf("removing it = %d %s", code, body)
+	}
+	if env, err := k.s.Vault.Env("/code/api"); err != nil || len(env) != 1 || env["PLAIN"] == "" {
+		t.Errorf("the vault keeps %d secrets, %v", len(env), err)
+	}
+	if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, task.ID) || strings.Contains(body, "key-1234567") {
+		t.Errorf("its task still alive gets %s", body)
+	}
+	was.Secrets = nil
+	k.s.Config.Update(func(c *config.Config) error { c.Repos = append(c.Repos, was); return nil })
+	if plain, hosted := k.s.runSecrets("/code/api"); plain["API_KEY"] != "" || len(hosted) != 0 {
+		t.Error("the repository added again has the secret as it is")
+	}
+}
+
+func TestARequestCutWhileMakingAWorktreeReadyIsAnAlert(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	cut := `{"source":"/code/api","leaks":[{"name":"API_KEY","host":"evil.example.net","at":"2026-12-22T08:00:00Z"}]}`
+	if code, _ := k.do("POST", "/api/worker/ready-cut", cut); code != http.StatusForbidden {
+		t.Errorf("a device that is not a computer = %d", code)
+	}
+	k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":0}`)
+	if code, body := k.do("POST", "/api/worker/ready-cut", cut); code != http.StatusOK {
+		t.Fatalf("telling it = %d %s", code, body)
+	}
+	a, err := k.s.Store.AlertOf(store.AlertSecretLeak + ":ready:/code/api")
+	if err != nil || a == nil || a.Ref != "" || a.Name != "api" || a.Kind != store.AlertSecretLeak || a.Why != "API_KEY to evil.example.net" {
+		t.Errorf("the alert = %+v, %v", a, err)
+	}
+	if code, _ := k.do("POST", "/api/worker/ready-cut", strings.Replace(cut, "/code/api", "/code/other", 1)); code != http.StatusBadRequest {
+		t.Errorf("a repository kamar does not follow = %d", code)
 	}
 }
