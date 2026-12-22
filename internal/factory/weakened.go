@@ -156,7 +156,7 @@ func weakenedIn(changes []testChange) *Weakened {
 			}
 		}
 	}
-	fewer, gone, added, grown, moved := pairNamed(before, after)
+	fewer, gone, added, moved := pairNamed(before, after)
 	for _, f := range fewer {
 		addOnce(&w.Fewer, f)
 	}
@@ -185,18 +185,16 @@ func weakenedIn(changes []testChange) *Weakened {
 			deletedFiles[c.Old] = false
 		}
 	}
-	// A table stands for the tests it has a case for: a new one for as many as its cases, one that was there, under its
-	// name or another, for those it gains.
-	tables := make([]testFunc, 0, len(grown))
-	fresh := 0
+	// A table stands for the tests it has a case for: a new one for as many as its cases, one renamed for those it gains.
+	// One that keeps its name stands for none: a case more says nothing of a test gone.
+	var tables []testFunc
 	added = slices.DeleteFunc(added, func(a testFunc) bool {
 		if a.table {
 			tables = append(tables, a)
-			fresh++
 		}
 		return a.table
 	})
-	tables = append(tables, grown...)
+	fresh := len(tables)
 	// The first fresh ones are new, and one taken for anything is no longer.
 	use := func(i, cases int) {
 		t := tables[i]
@@ -206,40 +204,51 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		tables = append(slices.Delete(tables, i, i+1), t)
 	}
-	gone = slices.DeleteFunc(gone, func(g testFunc) bool {
-		if !g.table {
-			return false
-		}
-		ofFile := func(a testFunc) bool { return a.file == g.file }
-		if i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool { return ofFile(a) && a.asserts >= g.asserts }); i >= 0 {
-			use(i, gained(g, tables[i]))
-			return true
-		}
-		// One left with fewer assertions is still not one more.
-		if i := slices.IndexFunc(tables[:fresh], ofFile); i >= 0 {
-			use(i, 0)
-		}
-		return false
-	})
+	// Each table gone takes a new one of its file that has as many assertions, those of most first; then, one that is left
+	// with fewer, which is still not one more.
+	slices.SortStableFunc(gone, func(a, b testFunc) int { return byAsserts(b, a) })
+	for _, whole := range []bool{true, false} {
+		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
+			i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool { return a.file == g.file && (a.asserts >= g.asserts || !whole) })
+			if !g.table || i < 0 {
+				return false
+			}
+			cases := 0
+			if whole {
+				cases = gained(g, tables[i])
+			}
+			use(i, cases)
+			return whole
+		})
+	}
+	slices.SortStableFunc(gone, byAsserts)
 	// A test renamed, split into several or joined with others in a table tends to stay in its file: each test gone
 	// takes first, of the new tests of its file, the one with fewest assertions that has as many, or a table that has
-	// and has cases left for it, or else the largest of them that make as many together; then, of the new tests left
-	// anywhere, the one with fewest that has as many.
+	// and has cases left for it, which a table gone looks for before, or else the largest of them that make as many
+	// together; then, of the new tests left anywhere, the one with fewest that has as many.
 	var unpaired []testFunc
 	for _, g := range gone {
-		// A table left without its pair may still be in another, so it does not take a test first.
-		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && a.asserts >= g.asserts }); i >= 0 && !g.table {
-			added = slices.Delete(added, i, i+1)
-			continue
+		inTest := func() bool {
+			i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && a.asserts >= g.asserts })
+			if i >= 0 {
+				added = slices.Delete(added, i, i+1)
+			}
+			return i >= 0
 		}
-		cases := 1
-		if g.table {
-			cases = g.cases
+		inTable := func() bool {
+			cases := 1
+			if g.table {
+				cases = g.cases
+			}
+			i := slices.IndexFunc(tables, func(a testFunc) bool {
+				return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts
+			})
+			if i >= 0 {
+				use(i, tables[i].cases-cases)
+			}
+			return i >= 0
 		}
-		if i := slices.IndexFunc(tables, func(a testFunc) bool {
-			return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts
-		}); i >= 0 {
-			use(i, tables[i].cases-cases)
+		if g.table && inTable() || inTest() || !g.table && inTable() {
 			continue
 		}
 		var parts []testFunc
@@ -289,23 +298,19 @@ func weakenedIn(changes []testChange) *Weakened {
 
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
 
-// gained is how many cases a table has over those of the test it was, or none when a file does not say either.
+// gained is how many cases a table has over those of the one it was, or none when a file does not say either.
 func gained(before, after testFunc) int {
-	had := 1
-	if before.table {
-		had = before.cases
-	}
-	if !after.table || had == uncounted || after.cases == uncounted {
+	if before.cases == uncounted || after.cases == uncounted {
 		return 0
 	}
-	return max(0, after.cases-had)
+	return max(0, after.cases-before.cases)
 }
 
 // pairNamed pairs the tests a change had before it with those of their name after it, and gives those left with fewer
-// assertions, each with its own count, those with no pair on either side, the ones of fewest assertions first, the
-// tables left with more cases, each with only those, and the files a test moved between. A test is looked for in its own file, and in the others only when the change leaves its
+// assertions, each with its own count, those with no pair on either side, the ones of fewest assertions first, and the
+// files a test moved between. A test is looked for in its own file, and in the others only when the change leaves its
 // file with more or fewer tests of its name: what one file loses, another that gains does not make up for.
-func pairNamed(before, after []testFunc) (fewer []string, gone, added, grown []testFunc, moved map[move]bool) {
+func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc, moved map[move]bool) {
 	moved = map[move]bool{}
 	order := func(a, b testFunc) int {
 		if a.asserts != b.asserts {
@@ -352,14 +357,11 @@ func pairNamed(before, after []testFunc) (fewer []string, gone, added, grown []t
 			if a.asserts < b.asserts {
 				fewer = append(fewer, fmt.Sprintf("%s: %s%s (%d → %d)", a.file, a.name, from, b.asserts, a.asserts))
 			}
-			if a.cases = gained(b, a); a.cases > 0 {
-				grown = append(grown, a)
-			}
 			gone, added = slices.Delete(gone, i, i+1), slices.Delete(added, to, to+1)
 		}
 	}
 	slices.Sort(fewer)
-	return fewer, gone, added, grown, moved
+	return fewer, gone, added, moved
 }
 
 func addOnce(list *[]string, item string) {

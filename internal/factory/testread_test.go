@@ -348,7 +348,7 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 	}
 }
 
-func TestATableStandsForTheCasesItGains(t *testing.T) {
+func TestATableRenamedStandsForTheCasesItGains(t *testing.T) {
 	it := func(title string, n int) string {
 		return "it(\"" + title + "\", () => {\n" + strings.Repeat("  expect(a()).toBe(1)\n", n) + "})\n"
 	}
@@ -364,10 +364,15 @@ func TestATableStandsForTheCasesItGains(t *testing.T) {
 		{"two tables joined with fewer cases", each("[1, 2]", "a %i", 1) + each("[3, 4, 5]", "b %i", 1), each("[1, 2, 3, 4]", "%i", 1), []string{"test removed: app.test.ts: b %i"}},
 		{"a test joined in a table renamed", each("[1, 2]", "a %i", 1) + it("three", 1), each("[1, 2, 3]", "%i", 1), nil},
 		{"two tests joined in a table renamed with one more case", each("[1, 2]", "a %i", 1) + it("three", 1) + it("two", 1), each("[1, 2, 3]", "%i", 1), []string{"test removed: app.test.ts: two"}},
-		{"a test joined in a table there was", each("[1, 2]", "%i", 1) + it("three", 1), each("[1, 2, 3]", "%i", 1), nil},
+		{"a case added to a table and a test deleted", each("[1, 2]", "adds %i", 1) + it("logs in", 1), each("[1, 2, 3]", "adds %i", 1), []string{"test removed: app.test.ts: logs in"}},
+		{"a case added to a table and a larger test deleted", each("[1, 2]", "adds %i", 1) + it("logs in", 2), each("[1, 2, 3]", "adds %i", 1), []string{"test removed: app.test.ts: logs in"}},
+		{"a test made a table and another deleted", it("adds", 1) + it("logs in", 1), each("[1, 2]", "adds", 1), []string{"test removed: app.test.ts: logs in"}},
 		{"a test deleted beside a table there was", each("[1, 2]", "%i", 1) + it("three", 1), each("[1, 2]", "%i", 1), []string{"test removed: app.test.ts: three"}},
 		{"a test split in a table and another", it("a", 3), each("[1, 2]", "%i", 1) + it("b", 2), nil},
 		{"a test split in a table and another that lose one", it("a", 4), each("[1, 2]", "%i", 1) + it("b", 2), []string{"test removed: app.test.ts: a"}},
+		{"a table made a test beside a larger one renamed", each("[1]", "t %i", 1) + it("a", 3), it("t one", 1) + it("b", 3), nil},
+		{"two tables, one made a test and one renamed", each("[1]", "t %i", 1) + each("[1, 2]", "a %i", 3), it("t one", 1) + each("[1, 2]", "b %i", 3), nil},
+		{"two tables joined beside a new test", each("[1, 2]", "a %i", 1) + each("[3, 4, 5]", "b %i", 1) + it("c", 1), each("[1, 2, 3, 4, 5]", "%i", 1) + it("d", 1), nil},
 		{"a table renamed that cannot be counted and a test deleted", each("cases()", "a %i", 1) + it("three", 1), each("cases()", "%i", 1), []string{"test removed: app.test.ts: three"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
