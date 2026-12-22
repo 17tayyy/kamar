@@ -277,7 +277,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
-			if t, err := s.Store.Get(id); err == nil {
+			if t, err := s.Store.Glance(id); err == nil {
 				out.Clean = append(out.Clean, Cleanup{ID: id, Source: t.Source})
 			}
 		}
@@ -697,7 +697,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
+	if now, err := s.Store.Glance(t.ID); err == nil && now.State == store.Queued {
 		// It was stopped for the user to move it: it has not ended.
 		reply(w, http.StatusOK, map[string]any{})
 		return

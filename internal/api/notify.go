@@ -347,7 +347,7 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 	case store.Waiting:
 		h.Kind = hWaiting
 		var r factory.Report
-		if json.Unmarshal(t.Report, &r) == nil && r.Question != "" {
+		if json.Unmarshal(t.Outlined(), &r) == nil && r.Question != "" {
 			h.Subject = firstLine(r.Question, 160)
 		}
 		if d := r.Decision; d != nil && d.Recommended >= 1 && d.Recommended <= len(d.Options) {

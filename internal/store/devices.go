@@ -50,7 +50,7 @@ func (s *Store) StartPairing(name string) (Pairing, error) {
 		return Pairing{}, err
 	}
 	var waiting int
-	if err := s.db.QueryRow(`SELECT count(*) FROM pairings WHERE token = ''`).Scan(&waiting); err != nil {
+	if err := s.read.QueryRow(`SELECT count(*) FROM pairings WHERE token = ''`).Scan(&waiting); err != nil {
 		return Pairing{}, err
 	}
 	if waiting >= MaxWaiting {
@@ -89,7 +89,7 @@ func (s *Store) pairing(given string) (Pairing, string, error) {
 	}
 	var p Pairing
 	var created, token string
-	err := s.db.QueryRow(`SELECT id, code, name, created_at, token FROM pairings WHERE code = ?`, c).Scan(&p.ID, &p.Code, &p.Name, &created, &token)
+	err := s.read.QueryRow(`SELECT id, code, name, created_at, token FROM pairings WHERE code = ?`, c).Scan(&p.ID, &p.Code, &p.Name, &created, &token)
 	p.Created = parse(created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, "", fmt.Errorf("no device waits with the code %s", given)
@@ -128,7 +128,7 @@ func (s *Store) ApprovePairing(given string) (Device, error) {
 // ClaimPairing gives a paired device its token, once: ErrPending until the user approves it.
 func (s *Store) ClaimPairing(id string) (string, error) {
 	var created, token string
-	err := s.db.QueryRow(`SELECT created_at, token FROM pairings WHERE id = ?`, id).Scan(&created, &token)
+	err := s.read.QueryRow(`SELECT created_at, token FROM pairings WHERE id = ?`, id).Scan(&created, &token)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return "", errors.New("no such pairing: start again")
@@ -148,7 +148,7 @@ func (s *Store) ClaimPairing(id string) (string, error) {
 func (s *Store) DeviceByToken(token string) (Device, error) {
 	var d Device
 	var created, seen string
-	err := s.db.QueryRow(`SELECT id, name, created_at, seen_at FROM devices WHERE token_hash = ?`, hash(token)).Scan(&d.ID, &d.Name, &created, &seen)
+	err := s.read.QueryRow(`SELECT id, name, created_at, seen_at FROM devices WHERE token_hash = ?`, hash(token)).Scan(&d.ID, &d.Name, &created, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, errors.New("no device holds this token")
 	}
@@ -165,7 +165,7 @@ func (s *Store) DeviceByToken(token string) (Device, error) {
 
 // Devices returns the paired devices, the latest paired first.
 func (s *Store) Devices() ([]Device, error) {
-	return many(s.db, `SELECT id, name, created_at, seen_at FROM devices ORDER BY created_at DESC, rowid DESC`, func(row scanner) (Device, error) {
+	return many(s.read, `SELECT id, name, created_at, seen_at FROM devices ORDER BY created_at DESC, rowid DESC`, func(row scanner) (Device, error) {
 		var d Device
 		var created, seen string
 		err := row.Scan(&d.ID, &d.Name, &created, &seen)
@@ -283,7 +283,7 @@ func (s *Store) Outdated(device, version string, now time.Time) (time.Time, erro
 		return time.Time{}, err
 	}
 	var at string
-	if err := s.db.QueryRow(`SELECT outdated_at FROM devices WHERE id = ?`, device).Scan(&at); err != nil {
+	if err := s.read.QueryRow(`SELECT outdated_at FROM devices WHERE id = ?`, device).Scan(&at); err != nil {
 		return time.Time{}, err
 	}
 	return parse(at), nil
@@ -323,7 +323,7 @@ type MachineSettings struct {
 // MachineSettingsOf returns what Settings say of the computer called name, if they say anything.
 func (s *Store) MachineSettingsOf(name string) (MachineSettings, bool, error) {
 	var ms MachineSettings
-	err := s.db.QueryRow(`SELECT slots, memory FROM machine_settings WHERE name = ?`, name).Scan(&ms.Slots, &ms.Memory)
+	err := s.read.QueryRow(`SELECT slots, memory FROM machine_settings WHERE name = ?`, name).Scan(&ms.Slots, &ms.Memory)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ms, false, nil
 	}
@@ -346,7 +346,7 @@ func (s *Store) ForgetMachineSettings(name string) error {
 
 // Machines returns the user's computers that run tasks, by name.
 func (s *Store) Machines() ([]Machine, error) {
-	return many(s.db, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
+	return many(s.read, `SELECT machine, id, slots, worked_at, version, updating, memory FROM devices WHERE machine != '' ORDER BY machine`, func(row scanner) (Machine, error) {
 		var m Machine
 		var seen string
 		err := row.Scan(&m.Name, &m.Device, &m.Slots, &seen, &m.Version, &m.Updating, &m.Memory)

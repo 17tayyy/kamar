@@ -23,12 +23,12 @@ type ChatAccount struct {
 
 // ChatAccounts are those of kamar's server and the user's computers that ever had one, the server's first.
 func (s *Store) ChatAccounts() ([]ChatAccount, error) {
-	return many(s.db, chatAccountQuery+` WHERE machine = '' OR machine IN (SELECT machine FROM devices) ORDER BY machine`, scanChatAccount)
+	return many(s.read, chatAccountQuery+` WHERE machine = '' OR machine IN (SELECT machine FROM devices) ORDER BY machine`, scanChatAccount)
 }
 
 // ChatAccountOf is the one of the computer called machine, kamar's server when empty.
 func (s *Store) ChatAccountOf(machine string) (ChatAccount, error) {
-	a, err := scanChatAccount(s.db.QueryRow(chatAccountQuery+` WHERE machine = ?`, machine))
+	a, err := scanChatAccount(s.read.QueryRow(chatAccountQuery+` WHERE machine = ?`, machine))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChatAccount{Machine: machine}, nil
 	}
