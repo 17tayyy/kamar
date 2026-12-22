@@ -8,7 +8,6 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -59,7 +58,9 @@ End it, as before, with the issues of Linear you propose, all of them again, aft
 const reportReminder = "\nThis task ends with your report, not with a change: change nothing in the repository, and reply with your report again, " +
 	"whole, ending as before with the issues of Linear you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
 
-var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
+var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run here what proves or denies what the report says, such as a test, a script or a command it cites, and launch subagents to do so. Outside this copy you only read: change nothing in production, in a tracker or in any other service.
+
+Start only what a check needs, never the whole application, and stop everything you started before you finish, containers included. Do not stop or touch anything you did not start.
 
 The task it was given, which asks for a report and no change to the repository:
 {{.Task}}
@@ -72,13 +73,13 @@ Its report:
 The issues of Linear it proposes, which kamar creates only once the user approves each:
 {{.Issues}}{{end}}
 {{if .Left}}
-kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names.
+kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names. What it did not commit is only in its own worktree, {{.Worktree}}, which you may read but not change.
 {{else}}
 kamar found the repository as it was: the agent changed nothing in it.
 {{end}}
 Judge the report against the task:
 - Does it do what the task asks, all of it? A report that leaves out part of what the task asks, or does something else, is at least major.
-- Does what it says hold? Check its main claims against the code, its history or what it cites, as far as reading lets you; a claim that is wrong, or given without evidence where the task needs it, is a finding.
+- Does what it says hold? Check its main claims against the code, its history or what it cites, and run what settles them when reading does not; a claim that is wrong, or given without evidence where the task needs it, is a finding.
 - Do the issues it proposes follow from what it found, and are they written so someone can act on them?
 {{if .Investigates}}
 The report investigates an error of an error tracker, so judge it too as an investigation, with no change to anything:
@@ -191,8 +192,9 @@ func listIssues(drafts []IssueDraft) string {
 }
 
 // reviewReport has a reviewer that knows nothing of the agent's run judge its report: that it does what the task asks
-// and that the agent left the repository as it was. A reviewer that changes the worktree is caught, but what it changed
-// stays: nothing of it is published, and the agent's own changes are there too.
+// and that the agent left the repository as it was. It works as the reviewer of a change does, in a copy of the worktree
+// that goes with it. One that changes the task's own worktree is caught, but what it changed stays: nothing of it is
+// published, and the agent's own changes are there too.
 func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, said []string, round Round) (Review, error) {
 	w := r.Worktree
 	before, err := w.Snapshot(ctx)
@@ -208,7 +210,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		closing = r.Closing.Text()
 	}
 	prompt, err := execute(reportReviewTemplate, map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
-		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", "),
+		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": strings.Join(r.Unpublished, ", "), "Worktree": w.Dir,
 		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped})
 	if err != nil {
 		return Review{}, err
@@ -224,17 +226,17 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 			"too: when a finding says again what one of them already said, put that note's name in the finding's note.\n" + strings.TrimSpace(t.Notes) + "\n"
 	}
 	var dirs []string
+	if len(r.Unpublished) > 0 {
+		dirs = append(dirs, w.Dir)
+	}
 	if len(round.Proofs) > 0 {
 		dir := EvidenceDir(f.Data, id, round.Number)
-		dirs = []string{dir}
+		dirs = append(dirs, dir)
 		prompt += proofsPrompt(round.Proofs, dir)
 	}
 	prompt += f.writeIn("Write the summary and the findings in %s.")
 	var v Review
-	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", round.Number), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
-		Trusted: true,
-	}, w)
+	v.Agent, v.Log, err = f.runReviewer(ctx, t, id, round.Number, w, head, prompt, dirs, false)
 	if after, serr := w.Snapshot(ctx); serr != nil || after != before {
 		v.Tampered = true
 	} else if now, herr := w.Head(ctx); herr != nil || now != head {

@@ -164,6 +164,50 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 	}
 }
 
+// The reviewer of a report works as that of a change, to run what settles the report's claims: with the harness of the
+// task's agent and in a copy that goes with it, but with no turn to try the application.
+func TestTheReviewerOfAReportWorksInACopyWithTheHarnessOfTheTasksAgent(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", "echo left > left.txt")
+	fk.set(t, "says-1", "All is well.")
+	fk.set(t, "verdict-1", "scratch")
+	f := fk.factory(t, true)
+	f.Agents = func() config.Agents { return config.Agents{Harness: config.Harness{Denied: []string{"WebFetch"}}} }
+	trialSlot <- struct{}{}
+	defer func() { <-trialSlot }()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	r, err := f.Run(ctx, Task{Source: source(t), Text: "Review production.", Setup: "echo ready > .git-ready", Verify: "Run the app", ReportOnly: true})
+	if err != nil || len(r.Rounds) != 1 || r.Rounds[0].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if v := r.Rounds[0].Review; v.Tampered || v.Invalid != "" {
+		t.Errorf("review = %+v", v)
+	}
+	task, args := argsOf(t, fk, "1"), argsOf(t, fk, "2")
+	for _, name := range []string{"--tools", "--setting-sources", "--permission-mode"} {
+		if got, want := flag(args, name), flag(task, name); got != want || got == "" {
+			t.Errorf("the reviewer: %s = %q, the task's agent: %q", name, got, want)
+		}
+	}
+	if got, want := flag(args, "--disallowedTools"), "Bash(git push *),WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
+		t.Errorf("the reviewer: --disallowedTools = %q, want %q", got, want)
+	}
+	dir := strings.TrimSpace(fk.get(t, "review-dir"))
+	if dir == r.Worktree.Dir || !strings.Contains(fk.get(t, "review-ls"), ".git-ready") {
+		t.Errorf("the reviewer worked in %s with:\n%s", dir, fk.get(t, "review-ls"))
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the reviewer's copy stays: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(r.Worktree.Dir, "left.txt")); err != nil || string(data) != "left\n" {
+		t.Errorf("what the agent left = %q, %v", data, err)
+	}
+	if told := fk.get(t, "prompt-2"); !strings.Contains(told, "left.txt") || !strings.Contains(told, "only in its own worktree, "+r.Worktree.Dir) {
+		t.Errorf("the reviewer was told:\n%s", told)
+	}
+}
+
 // TestTheReviewerTriesTheChangeInItsTurn has a repository that says how to try a change: its reviewer is told so, with
 // the rules of a trial, and works only once no other task of the computer is trying its own.
 func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {

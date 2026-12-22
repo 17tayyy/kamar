@@ -167,29 +167,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
 	}
-	cp, drop, err := f.reviewCopy(ctx, t, id, n, w, head)
-	if err != nil {
-		return v, fmt.Errorf("copying the worktree for the reviewer: %w", err)
-	}
-	if t.Setup != "" {
-		// The copy is a new worktree: it gets the repository's setup, as the task's did, for the reviewer to run its
-		// tests and its trial.
-		if o := f.setup(ctx, t, id, cp); !o.OK {
-			prompt += "\nThe repository's setup, `" + t.Setup + "`, failed in your copy, so set up what you run yourself. It printed:\n```\n" +
-				lastLines(o.Output, 20) + "\n```\n"
-		}
-	}
-	done := func() {}
-	if t.Verify != "" {
-		// It may try the change end to end, which one task at a time does on this computer.
-		if done, err = trialTurn(ctx); err != nil {
-			drop()
-			return v, err
-		}
-	}
-	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs), cp)
-	drop()
-	done()
+	v.Agent, v.Log, err = f.runReviewer(ctx, t, id, n, w, head, prompt, dirs, t.Verify != "")
 	if after, herr := w.Head(ctx); herr == nil {
 		dirty, derr := w.Dirty(ctx)
 		if after != head || dirty || derr != nil {
@@ -218,6 +196,33 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Summary, v.Findings = verdict.Summary, verdict.Findings
 	}
 	return v, nil
+}
+
+// runReviewer runs round n's reviewer in a copy of the task's worktree at head, which goes once it ends. One that tries
+// may try the change end to end, so it waits for this computer's turn to do it.
+func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w repo.Worktree, head, prompt string, dirs []string, tries bool) (agent.Result, string, error) {
+	cp, drop, err := f.reviewCopy(ctx, t, id, n, w, head)
+	if err != nil {
+		return agent.Result{}, "", fmt.Errorf("copying the worktree for the reviewer: %w", err)
+	}
+	if t.Setup != "" {
+		// The copy is a new worktree: it gets the repository's setup, as the task's did, for the reviewer to run its
+		// tests and its trial.
+		if o := f.setup(ctx, t, id, cp); !o.OK {
+			prompt += "\nThe repository's setup, `" + t.Setup + "`, failed in your copy, so set up what you run yourself. It printed:\n```\n" +
+				lastLines(o.Output, 20) + "\n```\n"
+		}
+	}
+	if tries {
+		done, err := trialTurn(ctx)
+		if err != nil {
+			drop()
+			return agent.Result{}, "", err
+		}
+		defer done()
+	}
+	defer drop()
+	return f.run(ctx, t, id, fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs), cp)
 }
 
 // reviewSpec is the run of a task's reviewer: the tools of the task's agent, Claude Code's defaults but what the harness
