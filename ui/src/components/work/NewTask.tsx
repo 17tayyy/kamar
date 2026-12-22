@@ -63,7 +63,7 @@ function Dialog({ repos, onClose }: { repos: string[]; onClose: () => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      const added = await api<{ id: string; overlaps?: Overlap[] }>("/tasks", {
+      const added = await api<{ id: string; state: string; overlaps?: Overlap[] }>("/tasks", {
         repo,
         task: text,
         pr: wantsPR,

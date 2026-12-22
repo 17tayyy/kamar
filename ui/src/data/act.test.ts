@@ -9,7 +9,7 @@ const { api, live, said } = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
-const { act, deleteTasks, duplicateTask, moved, onTasks, startTask } = await import("./act");
+const { act, deleteTasks, duplicateTask, moved, onTasks, sayOverlaps, startTask } = await import("./act");
 
 const task = (id: string, state: string, more = {}) => ({ id, state, ...more }) as TaskLine;
 let server: TaskLine[];
@@ -86,6 +86,16 @@ test("trying a task again says the other work on its files, and a copy left in t
   api.mockResolvedValueOnce({ id: "d" });
   await duplicateTask({ id: "a", task: "Page" }, false);
   expect(said.filter((s) => s.kind)).toEqual([]);
+});
+
+test("the other work on the files of a task left in the backlog does not say it started", () => {
+  const overlaps = [{ pull: 7, title: "Page once" }];
+  sayOverlaps({ state: "queued", overlaps });
+  sayOverlaps({ state: "backlog", overlaps });
+  expect(said.map((s) => [s.text, s.sub])).toEqual([
+    ["Started, but other work touches the same files", "#7 Page once"],
+    ["Other work touches the same files", "#7 Page once"],
+  ]);
 });
 
 test("what is deleted goes at once, and comes back when the user undoes it", async () => {

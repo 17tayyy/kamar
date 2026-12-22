@@ -139,11 +139,12 @@ export interface Overlap {
   queued?: boolean;
 }
 
-// sayOverlaps says which other work touches the files of a task just started, by what kamar answered to it.
-export function sayOverlaps({ overlaps }: { overlaps?: Overlap[] }) {
+// sayOverlaps says which other work touches the files of a task just started, or left in the backlog to start on its own,
+// by what kamar answered to it.
+export function sayOverlaps({ overlaps, state }: { overlaps?: Overlap[]; state?: string }) {
   if (!overlaps?.length) return;
   const named = overlaps.map((o) => `${o.pull ? "#" + o.pull : o.task} ${o.title}` + (o.queued ? ` (${say("state.queued").toLowerCase()})` : ""));
-  toast(say("task.overlaps"), { kind: "info", ms: 10_000, sub: named.join(", ") });
+  toast(say(state === "backlog" ? "task.overlapsWaiting" : "task.overlaps"), { kind: "info", ms: 10_000, sub: named.join(", ") });
 }
 
 // begin asks kamar to start a task of the backlog, and says which other work touches its files.
