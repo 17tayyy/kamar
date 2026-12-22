@@ -224,7 +224,8 @@ notify:
   in what it keeps, but the agent can read them. Give a secret the hosts it goes to and it no
   longer can: see [Secrets the agent cannot read](#secrets-the-agent-cannot-read).
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
-  command, on the server and on your computers alike; nothing else reaches them. Their headers
+  command, on the server and on your computers alike, and those of your own you name (see
+  [What a task's agents work with](#what-a-tasks-agents-work-with)). Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
   you can read, outside the worktree, for as long as the task runs, and a task whose secret is
   missing waits for it. They go in `kamar.yaml` or in the repository's settings, Agents:
@@ -466,6 +467,29 @@ notify:
   one goes to the project named after the folder it lives in. Pick a project at the top of the
   sidebar to see only its work.
   Each project can sign its commits with an author of its own.
+
+### What a task's agents work with
+
+The agent of a task, the one that tries its change and its reviewer work as a session of Claude
+Code does: with its default tools, subagents, skills and web search included, and with **your own
+Claude Code settings**, so your skills, plugins and hooks run in them. The reviewer does it in a
+copy of the worktree that goes once it ends. `agents.harness` in `kamar.yaml` changes that, also in
+Settings, Working alone, Advanced:
+
+```yaml
+agents:
+  harness:
+    user_settings: false      # default true: load your Claude Code settings besides the repository's
+    user_mcp: [tracker]       # default none: your own MCP servers they get, by name
+    denied: [WebFetch]        # default none: more uses of a tool they may never make
+```
+
+- `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads
+  text that others wrote. One that is not on the computer a task runs on is told on its page.
+- `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always
+  denied, as kamar pushes the branch itself and the work has to stay on it, and `.claude/` is
+  closed to them but for its skills.
+- Each round of a task's page says the model, effort, tools and MCP servers of each agent.
 
 ### Secrets the agent cannot read
 
@@ -893,7 +917,8 @@ published step is never edited: what changes goes in a new file.
   costs no round. A round that changes nothing of what failed, or a problem the reviewer
   finds again after a round to fix it, takes the task to a person with rounds left.
 - **Agents are Claude Code.** Each step is `claude -p` in the task's worktree, with
-  stream-json output, a session id and narrow permissions. Lint, types and tests run
+  stream-json output, a session id and the permissions its step needs: a task's agents have
+  Claude Code's own tools, but never the push. Lint, types and tests run
   outside the agent, and the agent that implements cannot touch the tests that judge it.
   Agents commit locally; kamar pushes the branch and opens the pull request, so agents
   never hold a token that writes to GitHub in their environment.

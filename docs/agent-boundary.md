@@ -266,8 +266,8 @@ Bash  echo x > elsewhere/b.txt        -> read-only file system
 ```
 
 `Read(…)` deny rules stop the Read tool, and stop Write too on those paths. But Write wrote in a folder no setting
-allows, because `Edit` and `Write` are allowed with no path, as kamar allows them (`implementTools`,
-`internal/factory/factory.go`). The sandbox's `allowWrite` only binds the terminal.
+allows, because `Edit` and `Write` were allowed with no path, as kamar allowed them when this was tried. Today
+`agent.Spec` ties the file tools of `workAllowed` (`internal/factory/factory.go`) to the run's folders. The sandbox's `allowWrite` only binds the terminal.
 
 ### 3. `allowUnsandboxedCommands: false`
 
@@ -480,8 +480,10 @@ allowUnsandboxedCommands: true, the same
 ```
 
 The same as in `dontAsk`, with one thing more: in `default` mode a host outside `allowedDomains` becomes a permission
-request, `SandboxNetworkAccess`, and kamar denies it because `Spec.mayWrite` only allows Edit and Write. Whatever
-answers that request decides the network; the allowlist has to stay in the settings, not in an answer.
+request, `SandboxNetworkAccess`, and kamar denies it: `Spec.mayWrite` only allows Edit and Write, and
+`Spec.allowsRest`, which allows the tools in no list to the agents of a task, names it among what it keeps closed
+(`unanswered`, `internal/agent/permission.go`). Whatever answers that request decides the network; the allowlist has to
+stay in the settings, the repository's or the user's, not in an answer.
 
 ### 10. The worktree's hooks in the reviewer, and `.claude/settings.json` from the task's terminal
 
@@ -489,13 +491,17 @@ The same temporary test, on a worktree whose `.claude/settings.json` has a `Sess
 (second round: `03-reviewer-runs-worktree-hooks.txt`):
 
 ```text
-reviewer as Factory.review builds it today (reviewTools, reviewAllowed, readDenied; no Untrusted; agentSettings)
+reviewer as Factory.review built it then (reviewTools, reviewAllowed, readDenied; no Untrusted; agentSettings)
 arguments: --setting-sources project  settings: {"autoMemoryEnabled":false,"attribution":{…}}
 HOOK RAN: …/hook-ran.txt written
 the same reviewer with Untrusted: true (untrustedSettings)
 arguments: --setting-sources user  settings: {"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{…}}
 hook did not run: no …/hook-ran.txt
 ```
+
+Today the reviewer of a change or a report is `reviewSpec` (`internal/factory/review.go`): the default tools, in a copy
+of the worktree, with the repository's settings and the user's, so hooks run in it as in the task's agent. Only the
+second reading of its findings (`Factory.confirm`) still has the arguments of the first run above.
 
 And the task's agent, as `workSpec` builds it today with no sandbox, writing that file
 (second round: `04-task-terminal-writes-claude-settings.txt`):
@@ -617,7 +623,7 @@ How they would run, keeping the two legs the work needs (outside text and changi
 Each step is the size of one of kamar's tasks, in the order to do them. Each leaves kamar working; the earlier ones
 close the most for the least.
 
-1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` of `implementTools` with rules on the
+1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` the task's agent had with rules on the
    worktree, the evidence folder and `Spec.Dirs`, or have `Spec.answer` decide every write, and deny `Read` of the
    home folder and of kamar's data folder, allowing back the worktree, the evidence folder and `Spec.Dirs`, for
    every agent with Read.
