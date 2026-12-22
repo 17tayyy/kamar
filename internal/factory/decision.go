@@ -188,15 +188,18 @@ func readDecision(question string) (*Decision, error) {
 	return &d, nil
 }
 
+// jsonQuote is a quote as an agent may write it in JSON: straight or curly, and escaped or not.
+const jsonQuote = "\\\\*[\"“”]"
+
 var (
 	// decisionKey is a key of a decision's JSON: a question that has one was meant as a decision.
-	decisionKey = regexp.MustCompile(`(?i)"(question|context|options|label|effect|recommended)"\s*:`)
-	// jsonOpens is how JSON starts, in a fence or not: an object with its first key, in quotes or not, or a list of
-	// objects or texts. A brace alone is not enough: words may have {id} in them.
-	jsonOpens = "(```(json)?\\s*)?(\\{\\s*([\"']|[\\p{L}\\p{N}_]+\\s*:)|\\[\\s*[{\"'])"
-	// decisionJSON is JSON where a decision's goes, at the start of the question or on lines of its own at its end: a
-	// question that has it was meant as a decision too, whatever its keys and however they are written.
-	decisionJSON = regexp.MustCompile("(?is)^\\s*" + jsonOpens + "|\\n\\s*" + jsonOpens + ".*[}\\]][\\s`]*$")
+	decisionKey = regexp.MustCompile("(?i)" + jsonQuote + "(question|context|options|label|effect|recommended)" + jsonQuote + "\\s*:")
+	// jsonOpens is how JSON may start on a line, in a fence or in quotes or not: a json fence, a brace, or a list of
+	// objects, texts or comments.
+	jsonOpens = regexp.MustCompile("(?im)^\\s*(```json|(```\\w*\\s*|json\\s*\\n\\s*)?[\"“]?(\\{|\\[[\\s\\[]*(\\\\*[\"“”'‘’«]|\\{|/[/*])))")
+	// placeholder is a brace of words, not of JSON, such as {id}.
+	placeholder = regexp.MustCompile("^\\{[^{}\\[\\]\"“”'‘’«:]+\\}")
+	jsonCloses  = regexp.MustCompile("[}\\]][\\s`\"”]*$")
 	// decisionSaid is what a decision's JSON says in words, even when it does not read or was cut halfway.
 	decisionSaid = regexp.MustCompile(`(?i)"(question|context|label|effect)"\s*:\s*"((?:[^"\\]|\\.)*)`)
 	// decisionOptions is where its options start, and optionPiece what they are made of: a brace, a bracket, or a string,
@@ -205,14 +208,28 @@ var (
 	optionPiece     = regexp.MustCompile(`[{}\[\]]|"((?:[^"\\]|\\.)*)"?(\s*:)?`)
 
 	decisionPick = regexp.MustCompile(`(?i)"recommended"\s*:\s*\[?\s*(\d)`)
-	jsonStart    = regexp.MustCompile("(?i)(```(json)?\\s*)?[\\[{]\\s*[\\[{]*\\s*\"")
+	jsonStart    = regexp.MustCompile("(?i)(```(json)?\\s*)?[\\[{]\\s*[\\[{]*\\s*" + jsonQuote)
 	// jsonLeft is JSON left in what follows a decision's.
 	jsonLeft = regexp.MustCompile(`^[\s\]]*,|[\[{]\s*["{\[]|"\s*:\s*["\[{]`)
 )
 
 // meantDecision says whether an agent wrote its question as a decision in JSON, good or not.
 func meantDecision(question string) bool {
-	return decisionKey.MatchString(question) || decisionJSON.MatchString(question)
+	return decisionKey.MatchString(question) || jsonAt(question) >= 0
+}
+
+// jsonAt is where a question has JSON as a decision's goes, whatever its keys and however they are written: at its
+// start, or from a line on to its end, also cut halfway. It is -1 when it has none: JSON with words after it may be an
+// example in a question in words.
+func jsonAt(question string) int {
+	for _, at := range jsonOpens.FindAllStringIndex(question, -1) {
+		rest := question[at[0]:]
+		cut := strings.Count(rest, "{")+strings.Count(rest, "[") > strings.Count(rest, "}")+strings.Count(rest, "]")
+		if !placeholder.MatchString(question[at[1]-1:]) && (at[0] == 0 || cut || jsonCloses.MatchString(rest)) {
+			return at[0]
+		}
+	}
+	return -1
 }
 
 // salvaged is what the user gets of a decision its agent wrote wrong twice: the decision cut to its limits when its
@@ -241,19 +258,24 @@ func (d Decision) fitted() Decision {
 // it says, with its options numbered.
 func inWords(question string) string {
 	start := len(question)
-	for _, re := range []*regexp.Regexp{jsonStart, decisionKey, decisionJSON} {
+	if at := jsonAt(question); at >= 0 {
+		start = at
+	}
+	for _, re := range []*regexp.Regexp{jsonStart, decisionKey} {
 		if at := re.FindStringIndex(question); at != nil {
 			start = min(start, at[0])
 		}
 	}
 	before, rest := strings.TrimSpace(question[:start]), question[start:]
 	after := ""
-	goesOn := func(s string) bool { return decisionKey.MatchString(s) || jsonLeft.MatchString(s) }
+	goesOn := func(s string) bool { return meantDecision(s) || jsonLeft.MatchString(s) }
 	if in, out, ok := strings.Cut(rest, "\n```"); ok && !goesOn(out) {
 		// The fence closes the JSON, also one cut halfway.
 		rest, after = in, strings.TrimSpace(out)
 	} else if end := strings.LastIndex(rest, "}"); end >= 0 && !goesOn(rest[end+1:]) {
-		after = strings.Trim(rest[end+1:], " \t\r\n`,]")
+		if after = strings.Trim(rest[end+1:], " \t\r\n`,]"); strings.Trim(after, "\"”") == "" {
+			after = ""
+		}
 	}
 	var d Decision
 	for _, m := range decisionSaid.FindAllStringSubmatch(rest, -1) {

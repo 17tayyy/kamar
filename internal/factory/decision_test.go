@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -113,6 +114,9 @@ func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
 		"[1] adiós or [2] hasta luego?",
 		"{id} or {name}: which should the path hold?",
 		"Which should the path hold?\n{id} or {name}, as in [id]",
+		"{id, name} or {id}: which should the path hold?",
+		"[[greeting-in-lowercase]] says one thing and the code another: do I follow the code?",
+		"Should the function be this?\n```go\nfunc id() int\n{\n\treturn 1\n}\n```",
 		"Should the path hold {id}, or {name}, as in `{\"name\": \"x\"}`?",
 		"Should the answer be this?\n{\"ok\": true}\nOr nothing at all? I would pick nothing.",
 	} {
@@ -222,6 +226,18 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		{"keys without quotes", `{question: "Which?", options: [{label: "A"}, {label: "B"}], recommended: 1}`, false, []string{"its session has it"}},
 		{"keys without quotes, after some words", "Which farewell?\n```\n{question: \"Which?\", options: [{label: \"A\"}, {label: \"B\"}]}\n```",
 			false, []string{"Which farewell?", "in its session"}},
+		{"quotes escaped", strings.ReplaceAll(goodDecision, `"`, `\"`), false, []string{"its session has it"}},
+		{"quotes escaped, as a JSON text", `"` + strings.ReplaceAll(goodDecision, `"`, `\"`) + `"`, false, []string{"its session has it"}},
+		{"curly quotes", `{“question”: “Which?”, “options”: [{“label”: “A”}, {“label”: “B”}], “recommended”: 1}`, false, []string{"its session has it"}},
+		{"curly quotes, after some words in its line", `Which farewell? {“question”: “Which?”, “options”: [{“label”: “A”}, {“label”: “B”}]}`,
+			false, []string{"Which farewell?", "in its session"}},
+		{"a fence that starts with a comment", "```json\n// The two that fit.\n{pregunta: \"Which?\", opciones: [\"A\", \"B\"]}\n```", false, []string{"its session has it"}},
+		{"a fence with a list of lists", "```json\n[[\"A\", \"a\"], [\"B\", \"b\"]]\n```", false, []string{"its session has it"}},
+		{"keys of its own, cut halfway after some words", "Which farewell?\n{\"pregunta\": \"Which?\", \"opciones\": [{\"etiqueta\": \"A\"}, {\"etiqueta\": \"B",
+			false, []string{"Which farewell?", "in its session"}},
+		{"a list with words after it", `["A", "B"], by {name} or not`, false, []string{"in its session"}},
+		{"a fence with no keys", "```json\n{A, B}\n```", false, []string{"its session has it"}},
+		{"an empty object", "{}", false, []string{"its session has it"}},
 		{"keys in single quotes", `{'question': 'Which?', 'options': [{'label': 'A'}, {'label': 'B'}]}`, false, []string{"its session has it"}},
 		{"keys in capitals, over a limit", strings.NewReplacer("question", "Question", "label", "LABEL", "effect", "Effect", "options", "OPTIONS").Replace(effect),
 			true, []string{"Which one goes first?", "1. The list (recommended): It changes", "2. The page: It waits."}},
@@ -250,6 +266,32 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		if d := r.Decision; d != nil {
 			if err := d.Valid(); err != nil || len(d.Options) != 2 {
 				t.Errorf("%s: the decision given, %+v, is not good: %v", tc.name, d, err)
+			}
+		}
+	}
+}
+
+func TestNoJSONOfAQuestionReachesTheUserHoweverItIsWritten(t *testing.T) {
+	own := `{"pregunta": "Which?", "opciones": [{"etiqueta": "A", "efecto": "a"}, {"etiqueta": "B", "efecto": "b"}], "recomendada": 1}`
+	key := regexp.MustCompile(`"(\w+)":`)
+	for _, js := range []string{goodDecision, own, "[" + own + "]", `[{"opcion": "A"}, {"opcion": "B"}]`, `["A", "B"]`, `[["A", "a"], ["B", "b"]]`} {
+		for quotes, written := range map[string]string{
+			"straight": js,
+			"escaped":  strings.ReplaceAll(js, `"`, `\"`),
+			"a text":   `"` + strings.ReplaceAll(js, `"`, `\"`) + `"`,
+			"curly":    regexp.MustCompile(`"([^"]*)"`).ReplaceAllString(js, "“$1”"),
+			"single":   strings.ReplaceAll(js, `"`, `'`),
+			"no":       key.ReplaceAllString(js, "$1:"),
+		} {
+			for _, q := range []string{
+				written, "```json\n" + written + "\n```", "```\n" + written + "\n```", "```json5\n// The two that fit.\n" + written + "\n```",
+				"json\n" + written + "\n```", "Which farewell?\n" + written, "Which farewell?\n\n```json\n" + written + "\n```\n",
+				written + "\nI would wait.", written[:len(written)*2/3], "Which farewell?\n" + written[:len(written)*2/3],
+			} {
+				if !meantDecision(q) {
+					t.Errorf("with %s quotes, taken as words:\n%s", quotes, q)
+				}
+				noJSON(t, "with "+quotes+" quotes, "+q, inWords(q))
 			}
 		}
 	}
