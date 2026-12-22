@@ -106,7 +106,8 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		m.(*sync.Mutex).Lock()
 		defer m.(*sync.Mutex).Unlock()
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	// What the user asked is done though the page that asked is gone by the time its turn comes.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
 	text := strings.TrimSpace(in.Body)
