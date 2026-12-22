@@ -240,7 +240,9 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	// What it started ends with the copy, and only then may another task try its change.
 	defer done()
 	defer stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
-	s.Prompt, s.Resume, s.Schema = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID, reviewSchema
+	// All but the prompt stays the same, the schema too: Claude Code only reuses the session's prompt cache when its
+	// tools do not change. That it asks for the turn again makes no difference: it has it.
+	s.Prompt, s.Resume = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID
 	prior := res
 	res, log, err = f.runLogged(ctx, t, id, name, s, cp, os.O_APPEND)
 	return goneOn(res, prior), log, err

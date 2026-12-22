@@ -257,7 +257,7 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 func reviewTurnPrompt(verify string) string {
 	return "It is your turn to try the change end to end, in the same copy as before. This repository says how: " + sentence(verify) +
 		" Other tasks wait for the turn: be quick, start only what the change needs, and stop everything you started before you " +
-		"finish, containers included. The same rules as before hold. Then give your verdict, whole: it takes the place of your " +
+		"finish, containers included. The same rules as before hold. Then give your verdict, whole and with try left out: it takes the place of your " +
 		"last answer, so give again every finding of it that stands, and say in the summary what you tried and saw.\n"
 }
 

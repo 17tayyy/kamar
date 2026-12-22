@@ -253,8 +253,9 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 	<-trialSlot
 
 	fk.set(t, "verdict-4", asks)
+	fk.set(t, "verdict-5", `{"summary":"Tried it.","findings":[],"try":true}`)
 	v, err := review(t.Context(), 4, "Run the app")
-	if err != nil || !v.Approved() || v.Summary != "Looks right." {
+	if err != nil || !v.Approved() || v.Summary != "Tried it." {
 		t.Errorf("in its turn, the review = %+v, %v", v, err)
 	}
 	if !slices.Equal(turns, []int{0, 1}) {
@@ -282,19 +283,15 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 			}
 		}
 	}
-	for n, want := range map[string]struct {
-		resume string
-		try    bool
-	}{"3": {"", false}, "4": {"", true}, "6": {"", true}, "7": {"rev-6", false}} {
-		args := argsOf(t, fk, n)
-		if got := flag(args, "--resume"); got != want.resume {
-			t.Errorf("run %s: --resume = %q, want %q", n, got, want.resume)
-		}
-		if schema := flag(args, "--json-schema"); !json.Valid([]byte(schema)) || strings.Contains(schema, `"try"`) != want.try {
+	for n, try := range map[string]bool{"3": false, "4": true, "6": true, "7": true} {
+		if schema := flag(argsOf(t, fk, n), "--json-schema"); !json.Valid([]byte(schema)) || strings.Contains(schema, `"try"`) != try {
 			t.Errorf("run %s: --json-schema = %s", n, schema)
 		}
 	}
-	if a, b := argsOf(t, fk, "6"), argsOf(t, fk, "7"); flag(a, "--allowedTools") != flag(b, "--allowedTools") {
-		t.Errorf("it went on in another copy: %s\n%s", flag(a, "--allowedTools"), flag(b, "--allowedTools"))
+	// Going on, all but the session is as before, the copy it works in too, for Claude Code to reuse its prompt cache.
+	asked, went := argsOf(t, fk, "6"), argsOf(t, fk, "7")
+	i := slices.Index(went, "--resume")
+	if i < 0 || went[i+1] != "rev-6" || !slices.Equal(slices.Delete(slices.Clone(went), i, i+2), asked) {
+		t.Errorf("it went on with:\n%q\nafter:\n%q", went, asked)
 	}
 }
