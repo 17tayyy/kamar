@@ -89,3 +89,35 @@ func TestAClientAsksTheConfiguredAPI(t *testing.T) {
 		t.Errorf("User = %q, %v", who, err)
 	}
 }
+
+func TestTheAppIsOnlyThatOfTheConfiguredGitHub(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	using(t, config.GitHub{})
+	// An app kept before kamar worked with any other GitHub says where it is only in its page.
+	if err := writeJSON(appFile, App{Slug: "kamar-x", ClientID: "Iv1.x", ClientSecret: "s", HTMLURL: "https://github.com/apps/kamar-x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveUser(UserToken{Access: "ghu_public", Expires: time.Now().Add(8 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := AppToken(t.Context()); token != "ghu_public" || err != nil || !Connected() {
+		t.Errorf("on github.com, its token is %q, %v", token, err)
+	}
+	// As when kamar.yaml is changed by hand while connected.
+	Use(config.GitHub{Web: "https://github.example.com"})
+	if app, ok := ReadApp(); ok {
+		t.Errorf("another GitHub has the app %+v", app)
+	}
+	if token, err := AppToken(t.Context()); err != ErrNotConnected || Connected() {
+		t.Errorf("another GitHub would get %q, %v", token, err)
+	}
+	if err := SaveApp(App{Slug: "kamar-y", ClientID: "Iv1.y", ClientSecret: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if app, ok := ReadApp(); !ok || app.Slug != "kamar-y" {
+		t.Errorf("once registered there, the app is %+v, %v", app, ok)
+	}
+	if u, ok := ReadUser(); ok {
+		t.Errorf("the new app took the token of the one before: %+v", u)
+	}
+}

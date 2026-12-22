@@ -37,6 +37,20 @@ type App struct {
 	PEM          string `json:"pem"`
 	HTMLURL      string `json:"html_url"`
 	Owner        string `json:"owner"`
+	// GitHub is the web address of the GitHub it is registered on, which is the only one that knows it.
+	GitHub string `json:"github,omitempty"`
+}
+
+// here says whether the app is on the GitHub kamar works with now. One kept before kamar worked with any other says
+// where it is only in its page.
+func (a App) here() bool {
+	at := a.GitHub
+	if at == "" {
+		if u, err := url.Parse(a.HTMLURL); err == nil && u.Host != "" {
+			at = u.Scheme + "://" + u.Host
+		}
+	}
+	return config.GitHub{Web: at}.Filled().Web == config.GitHubNow().Web
 }
 
 // InstallURL is where the user installs the app on their account or an organization, or changes which repositories
@@ -95,20 +109,33 @@ func configFile(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-// ReadApp is the app kamar registered for the user, if it did.
+// ReadApp is the app kamar registered for the user on the GitHub it works with, if it did.
 func ReadApp() (App, bool) {
 	var a App
-	return a, readJSON(appFile, &a) == nil && a.ClientID != "" && a.Slug != ""
+	if readJSON(appFile, &a) != nil || a.ClientID == "" || a.Slug == "" || !a.here() {
+		return App{}, false
+	}
+	return a, true
 }
 
-// ReadUser is how kamar acts as the user, if they connected GitHub.
+// ReadUser is how kamar acts as the user through its app, if they connected GitHub.
 func ReadUser() (UserToken, bool) {
 	var u UserToken
-	return u, readJSON(userFile, &u) == nil && u.Access != ""
+	if _, ok := ReadApp(); !ok || readJSON(userFile, &u) != nil || u.Access == "" {
+		return UserToken{}, false
+	}
+	return u, true
 }
 
-// SaveApp keeps the app kamar registered, readable only by the user.
-func SaveApp(a App) error { return writeJSON(appFile, a) }
+// SaveApp keeps the app kamar registered on the GitHub it works with, readable only by the user, in place of the one
+// it had, whose token goes with it.
+func SaveApp(a App) error {
+	if err := Disconnect(); err != nil {
+		return err
+	}
+	a.GitHub = config.GitHubNow().Web
+	return writeJSON(appFile, a)
+}
 
 // SaveUser keeps how kamar acts as the user, readable only by them.
 func SaveUser(u UserToken) error { return writeJSON(userFile, u) }

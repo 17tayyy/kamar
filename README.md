@@ -111,9 +111,10 @@ github:
 ```
 
 kamar then clones, pushes and opens pull requests only there, and your computers with it. It
-works with one GitHub at a time, and Settings does not change the address while kamar has a
-token or its app, so that they never reach another GitHub. kamar's own builds still come from
-github.com, with no token.
+works with one GitHub at a time, and Settings does not change the address while kamar is
+connected or keeps a token, so that none reaches another GitHub: disconnect it and remove its
+tokens first. Connecting again registers an app on the new one. kamar's own builds still come
+from github.com, with no token.
 
 For more than one task, leave `kamar serve` running and pick your repositories in the
 app: the first time, it lists the git checkouts in your home folder and the repositories
