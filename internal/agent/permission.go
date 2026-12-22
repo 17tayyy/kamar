@@ -53,12 +53,16 @@ var ruled = []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash", "PowerShel
 // pathFields are the inputs in which Claude Code's tools name a file.
 var pathFields = []string{"file_path", "notebook_path", "filePath", "path"}
 
+// unanswered are what Claude Code asks for as a tool and nobody is there to settle: a question to the user, and the way
+// out to a host that the sandbox's settings, the repository's or the user's, do not allow.
+var unanswered = []string{"AskUserQuestion", "SandboxNetworkAccess"}
+
 // allowsRest says AllowRest opens the use of a tool that is in no list. The ruled tools stay closed, and so do the
-// denied ones, those of MCP servers, which only Allowed opens, and AskUserQuestion, as nobody is there to answer. A
-// use that names a file is allowed only for one of Dir, once its links are followed, out of its hidden folders.
+// denied ones, those of MCP servers, which only Allowed opens, and the unanswered. A use that names a file is allowed
+// only for one of Dir, once its links are followed, out of its hidden folders.
 func (s Spec) allowsRest(tool string, input json.RawMessage) bool {
-	if !s.AllowRest || tool == "" || tool == "AskUserQuestion" || strings.HasPrefix(tool, "mcp__") ||
-		slices.Contains(ruled, tool) || slices.Contains(s.Denied, tool) {
+	if !s.AllowRest || tool == "" || strings.HasPrefix(tool, "mcp__") ||
+		slices.Contains(unanswered, tool) || slices.Contains(ruled, tool) || slices.Contains(s.Denied, tool) {
 		return false
 	}
 	var in map[string]json.RawMessage

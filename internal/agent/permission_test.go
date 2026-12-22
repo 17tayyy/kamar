@@ -155,6 +155,7 @@ func TestAllowRestOpensTheToolsInNoList(t *testing.T) {
 		{"Write of a skill", "Write", map[string]any{"file_path": in(".claude/skills/new/SKILL.md"), "content": "y"}, "allow"},
 		{"a denied tool", "PushNotification", map[string]any{"message": "x"}, "deny"},
 		{"a question to the user", "AskUserQuestion", map[string]any{"questions": []any{}}, "deny"},
+		{"a host the sandbox does not allow", "SandboxNetworkAccess", map[string]any{"host": "example.com"}, "deny"},
 		{"an MCP server not given", "mcp__inbox__send", map[string]any{}, "deny"},
 		{"a notebook out of the worktree", "NotebookEdit", map[string]any{"notebook_path": filepath.Join(outside, "x.ipynb")}, "deny"},
 		{"a notebook in .claude", "NotebookEdit", map[string]any{"notebook_path": in(".claude/x.ipynb")}, "deny"},
