@@ -776,11 +776,19 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 		w.say("%s done in %s", t.ID, plural(len(r.Rounds), "round"))
 	case r.Question != "":
 		w.say("%s asks the user: %s", t.ID, firstLine(r.Question))
+	case r.NeedsHuman && w.queuedAgain(t.ID):
+		w.say("%s waits in the queue again: %s", t.ID, r.Why)
 	case r.NeedsHuman:
 		w.say("%s needs a human: %s", t.ID, r.Why)
 	default:
 		w.say("%s not done: %s", t.ID, r.Why)
 	}
+}
+
+// queuedAgain says whether a task that just ended waits in the queue already, as one that found the subscription unread.
+func (w *Worker) queuedAgain(id string) bool {
+	t, err := w.Exec.Store.Glance(id)
+	return err == nil && t.State == store.Queued
 }
 
 func (w *Worker) unsure() bool { return w.Unsure != nil && w.Unsure() }

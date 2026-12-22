@@ -2,6 +2,8 @@ package queue
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -66,5 +68,38 @@ func TestNoTaskStartsWhileKamarReadsTheAccount(t *testing.T) {
 	run()
 	if got, _ := s.Get(task.ID); got.State == store.Queued {
 		t.Error("the task still waits once kamar read the account")
+	}
+}
+
+// TestTheLogOfATaskBackInTheQueueDoesNotAskForAHuman has a task end as nobody is signed in to Claude Code, with kamar
+// putting it back in the queue as it ends, and with nobody doing so.
+func TestTheLogOfATaskBackInTheQueueDoesNotAskForAHuman(t *testing.T) {
+	for name, again := range map[string]bool{"back in the queue": true, "left to the user": false} {
+		t.Run(name, func(t *testing.T) {
+			s, f := setup(t, "echo hi > done.txt")
+			f.Runner.Binary = filepath.Join(t.TempDir(), "claude")
+			signedOut := "#!/bin/sh\nIFS= read -r line\n" + `echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in","num_turns":1}'` + "\n"
+			if err := os.WriteFile(f.Runner.Binary, []byte(signedOut), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			s.Add(store.Task{Source: source(t), Text: "x"})
+			task, ok, err := s.Claim()
+			if err != nil || !ok {
+				t.Fatalf("no task to run: %v", err)
+			}
+			var said []string
+			w := &Worker{Say: func(line string) { said = append(said, line) }, Exec: Exec{Store: s, Factory: f, OnFinish: func(_ context.Context, id string) {
+				if again {
+					if err := s.GoOnFrom(id, store.SubscriptionBack, nil); err != nil {
+						t.Error(err)
+					}
+				}
+			}}}
+			w.run(context.Background(), task)
+			last := said[len(said)-1]
+			if strings.Contains(last, "needs a human") == again || strings.Contains(last, "waits in the queue again") != again {
+				t.Errorf("the worker said %q", said)
+			}
+		})
 	}
 }
