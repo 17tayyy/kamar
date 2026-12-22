@@ -15,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/vault"
@@ -44,7 +45,15 @@ func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
 		}
 		return k.overlaps(id, watch.OverlapsOf)
 	}
-	e := queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), SecretsFor: k.secretsFor,
+	e := queue.Exec{Store: k.store, Factory: f, Publisher: publishers(),
+		SecretsFor: func(source string) map[string]string {
+			plain, _ := secretproxy.Split(k.secretsFor(source), cfg.Get().SecretUses(source))
+			return plain
+		},
+		HostedFor: func(source string) []secretproxy.Secret {
+			_, hosted := secretproxy.Split(k.secretsFor(source), cfg.Get().SecretUses(source))
+			return hosted
+		},
 		GatesFor:        func(source string) ([]gates.Gate, bool) { return cfg.Get().GatesOf(source) },
 		GitHubIssuesFor: func(source string) bool { return github.IssuesFor(cfg.Get().Repos, source) }}
 	e.Configure(func(source string) config.TaskSettings { return cfg.Get().TaskSettings(source) }, authorIdentity)
@@ -70,7 +79,7 @@ func (k *kamar) vault() *vault.Vault {
 	return &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
 }
 
-// secretsFor is the secrets of the repository at source, which its tasks get in their environment.
+// secretsFor is all the secrets of the repository at source, those with hosts too, which no task gets as they are.
 func (k *kamar) secretsFor(source string) map[string]string {
 	env, err := k.vault().Env(source)
 	if err != nil && k.say != nil {

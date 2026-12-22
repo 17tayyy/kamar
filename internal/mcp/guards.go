@@ -500,6 +500,9 @@ func (s *Server) alertInScope(ctx context.Context, a store.Alert) bool {
 	if a.Repo != "" {
 		return s.inScope(ctx, "", a.Repo)
 	}
+	if a.Kind == store.AlertSecretLeak {
+		return s.inScope(ctx, a.Source, "")
+	}
 	if a.Kind != store.AlertGitHubToken || a.Name == "" || s.Project == "" {
 		return true
 	}

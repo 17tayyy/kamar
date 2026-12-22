@@ -422,6 +422,10 @@ function Facts({ task, proved, open, pull, activity, activityError }: { task: Ta
           : { key: "ci", text: t("task.fact.ci", { n: ok, of: states.length }), tone: "text-success-foreground" },
     );
   } else if (pull && (activityError || activity?.checks_forbidden)) out.push({ key: "ci", text: t("task.fact.ciUnread") });
+  for (const where of new Set((task.secret_leaks || []).map((l) => t("task.fact.leak", { name: l.name, host: l.host }))))
+    out.push({ key: where, text: where, tone: "text-destructive-foreground" });
+  if (task.secrets_read?.length) out.push({ key: "secrets", text: t("task.fact.secretsRead", { names: task.secrets_read.join(", ") }) });
+  if (task.secrets_hosted?.length) out.push({ key: "hosted", text: t("task.fact.secretsHosted", { names: task.secrets_hosted.join(", ") }) });
   if (!out.length) return null;
   return (
     <div className="flex flex-wrap gap-y-1 gap-x-4 mr-0 ml-6 mt-2 mb-0 text-muted-foreground text-xs tabular-nums">

@@ -426,6 +426,9 @@ func (s *Store) Start(id string) error {
 // one that ended because kamar worker was stopped while it ran it, as when its computer shut down, goes on there by
 // itself once that computer is back, or waits for a person, as cutRun says.
 func (s *Store) Finish(id string, state State, report json.RawMessage, failure string) error {
+	if err := s.noteLeaks(id, report); err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -513,6 +516,9 @@ const (
 
 // Progress keeps the report so far of a task while it runs, which stays as its report if the run dies.
 func (s *Store) Progress(id string, report json.RawMessage) error {
+	if err := s.noteLeaks(id, report); err != nil {
+		return err
+	}
 	if err := keepPlace(s.db, id, report); err != nil {
 		return err
 	}

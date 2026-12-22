@@ -29,6 +29,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/upgrade"
@@ -1375,6 +1376,11 @@ type taskView struct {
 	// and ClosedFailed what of it failed.
 	Closed       string `json:"closed,omitempty"`
 	ClosedFailed string `json:"closed_failed,omitempty"`
+	// SecretsRead are the names of the secrets whose value its agent could read, SecretsHosted those it only had a marker
+	// of, and SecretLeaks the requests that carried such a marker to a host that is not the secret's, which kamar cut.
+	SecretsRead   []string           `json:"secrets_read,omitempty"`
+	SecretsHosted []string           `json:"secrets_hosted,omitempty"`
+	SecretLeaks   []secretproxy.Leak `json:"secret_leaks,omitempty"`
 	// Unpushed says the task needs a person because kamar could not push its branch: publish_task pushes it again.
 	Unpushed bool `json:"unpushed,omitempty"`
 }
@@ -1567,6 +1573,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	v.Commits, v.Changes, v.Worktree, v.Branch = r.Commits, r.DiffStat, r.Worktree.Dir, r.Worktree.Branch
 	v.Report, v.Issues, v.Unpublished = r.Written, r.Issues, r.Unpublished
 	v.Closed, v.ClosedFailed = r.Closed, r.ClosedFailed
+	v.SecretsRead, v.SecretsHosted, v.SecretLeaks = r.ReadSecrets, r.HostedSecrets, r.Leaks
 	// A task cancelled after its push failed has no branch to push again.
 	v.Unpushed = r.Unpushed != nil && t.State == store.NeedsHuman
 	if replies, err := s.Store.RepliesOf(t.ID); err == nil {

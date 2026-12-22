@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -67,6 +68,8 @@ type Exec struct {
 	GatesFor func(source string) ([]gates.Gate, bool)
 	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
 	SecretsFor func(source string) map[string]string
+	// HostedFor, when set, is the secrets with hosts of a task's repository, which its run gets a marker of.
+	HostedFor func(source string) []secretproxy.Secret
 	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
 	// proposes are created.
 	GitHubIssuesFor func(source string) bool
@@ -198,6 +201,9 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	if e.SecretsFor != nil {
 		ft.Secrets = e.SecretsFor(t.Source)
 	}
+	if e.HostedFor != nil {
+		ft.Hosted = e.HostedFor(t.Source)
+	}
 	if e.NotesFor != nil {
 		w := e.NotesFor(ctx, t)
 		ft.Notes, ft.NotePaths, ft.RepoName = w.Text, w.Paths, w.Repo
@@ -274,7 +280,7 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 	// The queue hears at once that the plan is full, for nothing else to start meanwhile.
 	ft.OnLimit = func(u agent.Usage) { _ = e.record().SetUsage(u) }
 	p := startProgress(e.record(), t.ID)
-	l := startLive(ctx, e.record(), t.ID, j.liveEvery, j.liveLimit, ft.Secrets)
+	l := startLive(ctx, e.record(), t.ID, j.liveEvery, j.liveLimit, ft.Hidden())
 	ft.Progress = func(r factory.Report) {
 		l.at(r.Worktree)
 		p.send(r)

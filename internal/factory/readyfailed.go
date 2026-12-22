@@ -41,7 +41,7 @@ func failedFile(data string, rr ReadyRepo) string {
 func (f Factory) setupFailedOf(rr ReadyRepo) setupFailed {
 	var sf setupFailed
 	data, err := os.ReadFile(failedFile(f.Data, rr))
-	if err != nil || json.Unmarshal(data, &sf) != nil || sf.Setup != rr.Setup || sf.Secrets != secretsDigest(rr.Secrets) {
+	if err != nil || json.Unmarshal(data, &sf) != nil || sf.Setup != rr.Setup || sf.Secrets != secretsDigest(rr.Secrets, rr.Hosted) {
 		return setupFailed{}
 	}
 	return sf

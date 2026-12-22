@@ -27,6 +27,8 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -138,6 +140,8 @@ type ClaimedTask struct {
 	NotesRepo string `json:"notes_repo,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// Hosted are those with hosts, apart so that a computer whose kamar knows of no hosts gives the agent none of them.
+	Hosted []secretproxy.Secret `json:"hosted_secrets,omitempty"`
 	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
 	GitHubIssues bool `json:"github_issues,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
@@ -407,7 +411,8 @@ func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeC
 			mc.Gates = gs
 		}
 	}
-	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
+	mc.Token = s.tokenFor(ctx, mc.Source)
+	mc.Secrets, mc.Hosted = s.runSecrets(mc.Source)
 	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
 }
 
@@ -465,7 +470,8 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
-		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles()}
+		rr.Secrets, rr.Hosted = s.runSecrets(rp.Source)
 		if _, rr.Stopped = stopped[rp.Source]; rr.Stopped {
 			delete(stopped, rp.Source)
 		}
@@ -630,6 +636,43 @@ func (s *Server) appendLog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{"size": offset + int64(len(data))})
+}
+
+// ReadyCut tells the user of the requests kamar cut while a worktree of one of its repositories was made ready.
+func (s *Server) ReadyCut(source string, leaks []secretproxy.Leak) error {
+	if s.Config == nil || !slices.ContainsFunc(s.Config.Get().Repos, func(r config.Repo) bool { return r.Source == source }) {
+		return errors.New("kamar does not follow that repository")
+	}
+	if err := s.Store.RaiseReadyLeaks(source, repo.Name(source), leaks); err != nil {
+		return err
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	return nil
+}
+
+// workReadyCut takes the requests a computer cut while it made a worktree ready.
+func (s *Server) workReadyCut(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Source string             `json:"source"`
+		Leaks  []secretproxy.Leak `json:"leaks"`
+	}
+	if err := read(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if ok, err := s.isMachine(r.Context().Value(deviceKey{}).(store.Device)); err != nil || !ok {
+		fail(w, http.StatusForbidden, errors.New("only a computer of kamar's makes worktrees ready"))
+		return
+	}
+	in.Leaks = in.Leaks[:min(len(in.Leaks), 100)]
+	for i := range in.Leaks {
+		in.Leaks[i].Name, in.Leaks[i].Host = clip(in.Leaks[i].Name, 64), clip(in.Leaks[i].Host, 300)
+	}
+	if err := s.ReadyCut(in.Source, in.Leaks); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{})
 }
 
 func (s *Server) workUsage(w http.ResponseWriter, r *http.Request) {

@@ -18,6 +18,8 @@ bubblewrap directly where the model would not run the command.
   the toolchains allowed back, `go test`, `uv run pytest` and `npm test` pass and no credential is readable. It needs
   bubblewrap and socat on the computer, per-task caches for the toolchains, and Write and Edit permission rules with
   paths, because the sandbox only covers the Bash tool.
+- A secret that names its hosts in `kamar.yaml` no longer reaches the task: it gets a marker, and a proxy of kamar's
+  puts the value in. The others still arrive in the environment (the README, "Secrets the agent cannot read").
 - The sandbox does not cover the gates and the setup, which kamar runs itself on code the agent wrote, with the
   task's secrets and full network.
 - Docker does not fit in the sandbox. Opening the Docker socket to it gives the agent the whole computer: a folder
@@ -544,6 +546,29 @@ The list is only as tight as the hosts in it: a registry or a code host that ser
 data out by the names it is asked for. Each violation the sandbox reports in a tool result (`<sandbox_violations>`)
 goes into the round's report, so a gate that failed because a host was missing says which, and the user adds it to
 `network`.
+
+### With the proxy of the secrets
+
+A secret with hosts (`secrets` of a repository in `kamar.yaml`) already has each task run a proxy of kamar's,
+`internal/secretproxy`, which puts the secret's value in on requests to its hosts and cuts those that carry its marker
+elsewhere. `Factory.withProxy` (`internal/factory/hosted.go`) starts it, and the run finds it in `HTTP_PROXY` and
+`HTTPS_PROXY`. The two are to be chained, the sandbox's first:
+
+```text
+command in the sandbox -> the sandbox's proxy (allowedDomains) -> kamar's proxy (marker for value) -> the host
+```
+
+- Claude Code gets kamar's proxy in its environment, and its sandbox takes the proxy there as the parent of its own
+  (`parentProxy`, in the text of Claude Code 2.1.354). A command sees only the sandbox's, which refuses a host outside the list, and tunnels the others
+  through kamar's. This was read in the program, not run: step 4 has to try it.
+- The other way, `sandbox.network.httpProxyPort`, has the sandbox use kamar's proxy instead of its own. The list then
+  no longer applies, as Claude Code says itself, and kamar's proxy would have to keep it.
+- The hosts of a repository's secrets have to go in its `allowedDomains`.
+- The sandbox has to let commands read `proxy/ca-*` in kamar's data folder, where the certificates are, and leave the
+  variables that name them (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and the rest) as they come.
+- The gates and the setup have no sandbox of Claude Code's: they reach kamar's proxy directly, and step 3's box needs
+  the port of this computer open, or a socket to it.
+- Kamar's proxy goes out through the proxy kamar itself has in its environment, if any.
 
 ## The rule of two
 

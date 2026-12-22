@@ -625,6 +625,7 @@ func describeRemote(out io.Writer, t remote.TaskDetail) {
 	} else {
 		fmt.Fprintln(out, "commits: none")
 	}
+	secretsLines(out, t.SecretsRead, t.SecretsHosted, t.SecretLeaks)
 	if t.Question != "" {
 		fmt.Fprintln(out, "asks the user: "+t.Question)
 	}
