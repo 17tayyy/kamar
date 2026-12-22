@@ -214,6 +214,41 @@ func TestTheModelsHostIsLeftAlone(t *testing.T) {
 	}
 }
 
+// A model's tunnel goes out through the proxy this computer has, as every other request does.
+func TestATunnelGoesOutThroughTheComputersProxy(t *testing.T) {
+	model := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "the model") }))
+	defer model.Close()
+	var asked string
+	parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.Method + " " + r.Host
+		up, err := net.Dial("tcp", model.Listener.Addr().String())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		c, buf, _ := http.NewResponseController(w).Hijack()
+		io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+		splice(c, buf, up)
+	}))
+	defer parent.Close()
+	via, _ := url.Parse(parent.URL)
+	p, err := Start(t.TempDir(), "task", []Secret{secret("API_KEY", "", "api.example.com")}, Options{Transport: &http.Transport{Proxy: http.ProxyURL(via)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	at, _ := url.Parse(env(p, "HTTPS_PROXY"))
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(at), TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	res, err := client.Get("https://api.anthropic.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if body, _ := io.ReadAll(res.Body); string(body) != "the model" || asked != "CONNECT api.anthropic.com:443" {
+		t.Errorf("the client got %q after the parent proxy was asked %q", body, asked)
+	}
+}
+
 func TestBasicAndPlainHTTPWhenAsked(t *testing.T) {
 	w := start(t, Options{}, secret("API_KEY", "Authorization: Basic", "http://api.example.com"))
 	w.ask(t, "GET", "http://api.example.com/", "", "Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(env(w.Proxy, "API_KEY")+":")))
