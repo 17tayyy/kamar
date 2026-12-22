@@ -94,7 +94,7 @@ func TestTheListsOfTasksDoNotReadTheReports(t *testing.T) {
 		}
 	}
 	for name, list := range map[string]func() ([]Task, error){
-		"Running": s.Running, "Backlog": s.Backlog, "Asking": s.Asking, "QueuedForAny": s.QueuedForAny, "NeedingPersonWithPull": s.NeedingPersonWithPull,
+		"Running": s.Running, "Backlog": s.Backlog, "Asking": s.Asking, "WaitingForUser": s.WaitingForUser, "QueuedForAny": s.QueuedForAny, "NeedingPersonWithPull": s.NeedingPersonWithPull,
 		"DemotedSince": func() ([]Task, error) { return s.DemotedSince(time.Time{}) },
 		"QueuedWith":   func() ([]Task, error) { return s.QueuedWith("x") },
 	} {

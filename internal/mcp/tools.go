@@ -3390,6 +3390,9 @@ func briefStatus(p store.Pull) string {
 	return "fresh"
 }
 
+// PullState is where a pull request stands, as kamar's tools say it.
+func PullState(p github.Pull) string { return pullState(p) }
+
 func pullState(p github.Pull) string {
 	switch {
 	case p.Merged != nil:

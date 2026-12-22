@@ -108,15 +108,7 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if err != nil {
 		log.Printf("summary: %v", err)
 	}
-	if s.Config != nil {
-		for _, rp := range s.Config.Get().Repos {
-			if sg, ok := s.suggestionOf(rp.Source); ok {
-				at, _ := json.Marshal(sg.At)
-				in.Suggestions = append(in.Suggestions, setupRead{Repo: s.Tools.RepoOf(ctx, rp.Source), Source: rp.Source, State: sg.State,
-					Blocked: sg.Blocked, At: strings.Trim(string(at), `"`)})
-			}
-		}
-	}
+	in.Suggestions = s.setupsRead(ctx)
 	in.Chats = s.chatsWaiting()
 	if decided, err := s.decisionsWaiting(ctx); err == nil {
 		in.Decisions = decided
@@ -128,6 +120,22 @@ func (s *Server) waitingCount(ctx context.Context) int {
 		}
 	}
 	return n
+}
+
+// setupsRead are the setups proposed for the repositories.
+func (s *Server) setupsRead(ctx context.Context) []setupRead {
+	if s.Config == nil {
+		return nil
+	}
+	var out []setupRead
+	for _, rp := range s.Config.Get().Repos {
+		if sg, ok := s.suggestionOf(rp.Source); ok {
+			at, _ := json.Marshal(sg.At)
+			out = append(out, setupRead{Repo: s.repoName(ctx, rp.Source), Source: rp.Source, State: sg.State,
+				Blocked: sg.Blocked, At: strings.Trim(string(at), `"`)})
+		}
+	}
+	return out
 }
 
 // chatsWaiting are the conversations that ask the user something, each with the first thing it asks.

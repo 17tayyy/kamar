@@ -20,18 +20,24 @@ type inboxReads struct {
 }
 
 type statusRead struct {
-	Waiting   []taskRead `json:"waiting_for_user"`
-	Ended     []taskRead `json:"ended_last_day"`
-	Asking    []taskRead `json:"asking_ok"`
-	Proposals []struct {
-		ID    string `json:"id"`
-		Items []struct {
-			Kind string `json:"kind"`
-		} `json:"items"`
-	} `json:"proposals_waiting"`
-	Repos []struct {
-		Repo string `json:"repo"`
-	} `json:"repos"`
+	Waiting   []taskRead     `json:"waiting_for_user"`
+	Ended     []taskRead     `json:"ended_last_day"`
+	Asking    []taskRead     `json:"asking_ok"`
+	Proposals []proposalRead `json:"proposals_waiting"`
+	Repos     []repoRead     `json:"repos"`
+}
+
+type repoRead struct {
+	Repo string `json:"repo"`
+}
+
+type proposalRead struct {
+	ID    string     `json:"id"`
+	Items []itemRead `json:"items"`
+}
+
+type itemRead struct {
+	Kind string `json:"kind"`
 }
 
 type taskRead struct {
