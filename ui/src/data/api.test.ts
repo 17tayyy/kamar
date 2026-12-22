@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, startLive } from "./api";
+import { api, outlive, startLive } from "./api";
 
 // Streams are the event streams the page opened, which the test closes and speaks through.
 class Stream {
@@ -45,6 +45,14 @@ test("a page left keeps no stream open, and has one again when Back brings it", 
   await vi.advanceTimersByTimeAsync(60_000);
   expect(open()).toBe(0);
   expect(Stream.opened).toHaveLength(2);
+});
+
+test("what is asked as the page goes away outlives it", async () => {
+  const asked = vi.fn(async (_path: string, _init?: RequestInit) => Response.json({}));
+  vi.stubGlobal("fetch", asked);
+  await outlive(() => Promise.all([api("/tasks/a/delete", {}), api("/tasks/b/delete", {})]));
+  await api("/tasks/c/delete", {});
+  expect(asked.mock.calls.map((c) => c[1]?.keepalive)).toEqual([true, true, undefined]);
 });
 
 test("an answer that fails says its status", async () => {

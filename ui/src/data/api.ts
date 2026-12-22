@@ -13,6 +13,18 @@ export class ApiError extends Error {
   }
 }
 
+let outliving = false;
+
+// outlive has what run asks kamar at once reach it even when the page goes away before the answer.
+export function outlive<T>(run: () => T): T {
+  outliving = true;
+  try {
+    return run();
+  } finally {
+    outliving = false;
+  }
+}
+
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 
 // api asks kamar for a path, or sends it a body when there is one.
@@ -25,6 +37,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     redirect: "manual",
+    ...(outliving && { keepalive: true }),
   });
   // kamar never redirects its API: a redirect is of the login in front of it, which a reload takes the user to.
   if (res.type === "opaqueredirect") {

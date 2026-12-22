@@ -3,9 +3,9 @@ import { Live } from "./live";
 import type { TaskLine } from "./work";
 
 const { api, live, said } = vi.hoisted(() => ({ api: vi.fn(), live: { now: undefined as unknown as import("./live").Live }, said: [] as { text: string; kind?: string }[] }));
-vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
+vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true), outlive: (run: () => unknown) => run() }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
-const { act, deleteTasks, moved, onTasks } = await import("./act");
+const { act, deleteTasks, moved, onTasks, undoable } = await import("./act");
 
 const task = (id: string, state: string, more = {}) => ({ id, state, ...more }) as TaskLine;
 let server: TaskLine[];
@@ -71,6 +71,28 @@ test("what is deleted goes at once, and comes back when the user undoes it", asy
   await vi.advanceTimersByTimeAsync(8_000);
   expect(api).toHaveBeenCalledWith("/tasks/a/delete", {});
   expect(states()).toEqual(["b:running"]);
+});
+
+test("what can be undone is done as the page goes away, and only once", async () => {
+  api.mockReset().mockResolvedValue({});
+  deleteTasks(["a", "b"], "Deleting both");
+  window.dispatchEvent(new Event("pagehide"));
+  expect(api.mock.calls.map((c) => c[0])).toEqual(["/tasks/a/delete", "/tasks/b/delete"]);
+  await vi.advanceTimersByTimeAsync(6_000);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(api).toHaveBeenCalledTimes(2);
+
+  const run = vi.fn(async (_: boolean) => {});
+  undoable("Undone", run);
+  (said.at(-1) as unknown as { undo: () => void }).undo();
+  window.dispatchEvent(new Event("pagehide"));
+  expect(run).not.toHaveBeenCalled();
+  undoable("Left", run);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(run.mock.calls).toEqual([[true]]);
+  undoable("Waited", run);
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(run.mock.calls).toEqual([[true], [false]]);
 });
 
 test("a task of the backlog moves to where the user leaves it", () => {

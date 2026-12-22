@@ -1,7 +1,7 @@
 import { dismiss, toast } from "~/components/Toast";
 import { t as say } from "~/i18n";
 import { navigate } from "~/router";
-import { api, apply, changed } from "./api";
+import { api, apply, changed, outlive } from "./api";
 import type { Change } from "./live";
 import type { AutostartLook, Status, TaskLine } from "./work";
 
@@ -32,29 +32,41 @@ export async function act(run: () => Promise<unknown>, { change, says, sub }: Sa
 }
 
 // undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
-// it or kamar does not take it. undone runs in both cases.
-export function undoable(says: string, run: () => Promise<unknown>, { change, sub, undone, ms = 5000 }: Said & { undone?: () => void; ms?: number } = {}) {
+// it or kamar does not take it. undone runs in both cases. When the page goes away first, it does it then: run gets
+// true, and only what it asks kamar at once is sent.
+export function undoable(says: string, run: (leaving: boolean) => Promise<unknown>, { change, sub, undone, ms = 5000 }: Said & { undone?: () => void; ms?: number } = {}) {
   const pending = change && apply(change);
   const back = () => {
     pending?.undo();
     undone?.();
   };
-  const timer = window.setTimeout(async () => {
+  const go = async (leaving: boolean) => {
+    stop();
     try {
-      await run();
+      await (leaving ? outlive(() => run(true)) : run(false));
       if (pending) pending.done();
       else changed();
     } catch (e) {
       back();
       toast((e as Error).message, { kind: "error", sub });
     }
-  }, ms);
+  };
+  const leave = () => {
+    dismiss(id);
+    void go(true);
+  };
+  const timer = window.setTimeout(() => void go(false), ms);
+  window.addEventListener("pagehide", leave);
+  const stop = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("pagehide", leave);
+  };
   const id = toast(says, {
     sub,
     kind: "info",
     ms,
     undo: () => {
-      window.clearTimeout(timer);
+      stop();
       dismiss(id);
       back();
     },

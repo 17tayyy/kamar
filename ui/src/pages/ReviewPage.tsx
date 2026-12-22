@@ -275,9 +275,10 @@ export function ReviewPage() {
     let failed = false;
     undoable(
       label(o),
-      async () => {
+      async (leaving) => {
         try {
-          await run(steps, api);
+          // With the page gone no step would follow the first: they go together, each on a wait of its own.
+          await (leaving ? Promise.all(steps.map((s) => "call" in s && api(s.call, s.body))) : run(steps, api));
           setDraft(draftKey(d, o), "");
         } catch (e) {
           failed = true;
