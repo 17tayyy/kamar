@@ -1,13 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
@@ -146,5 +149,33 @@ func TestARequestCutWhileMakingAWorktreeReadyIsAnAlert(t *testing.T) {
 	}
 	if code, _ := k.do("POST", "/api/worker/ready-cut", strings.Replace(cut, "/code/api", "/code/other", 1)); code != http.StatusBadRequest {
 		t.Errorf("a repository kamar does not follow = %d", code)
+	}
+}
+
+func TestASecretGivenHostsWhileItsTaskIsReadiedNeverGoesWithItsValueToTheAgent(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.s.Vault = &vault.Vault{DB: k.s.Store.DB(), KeyFile: filepath.Join(t.TempDir(), "vault.key")}
+	k.do("POST", "/api/secrets", `{"repo":"api","name":"API_KEY","value":"key-1234567"}`)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Call the API", Machine: "desk"})
+	k.s.Store.Begin(task.ID, "desk")
+	k.s.ReadyWait = 50 * time.Millisecond
+	reading, read := make(chan struct{}), make(chan struct{})
+	k.s.NotesFor = func(context.Context, store.Task) memory.Work {
+		close(reading)
+		<-read
+		return memory.Work{}
+	}
+	claim := `{"machine":"desk","slots":1}`
+	if _, body := k.do("POST", "/api/worker/claim", claim); strings.Contains(body, task.ID) {
+		t.Fatalf("a task still being readied was handed: %s", body)
+	}
+	<-reading
+	k.do("POST", "/api/secrets", `{"repo":"api","name":"API_KEY","hosts":["api.example.com"]}`)
+	close(read)
+	k.s.ReadyWait = 0
+	_, body := k.do("POST", "/api/worker/claim", claim)
+	if !strings.Contains(body, task.ID) || strings.Contains(body, `"secrets":{"API_KEY"`) || !strings.Contains(body, `"hosted_secrets":[{"name":"API_KEY","hosts":["api.example.com"]`) {
+		t.Errorf("the computer gets %s", body)
 	}
 }
