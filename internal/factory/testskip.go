@@ -403,7 +403,7 @@ func newSkips(before, after []testSkip, had, has map[testScope]bool, moved map[m
 			}
 			if a.of.kind == scopeFunc {
 				// Whether the test calls it under a condition is not known.
-				return b.does == a.does && encloses(around(a.of.path), b.of.path)
+				return b.of.kind != scopeFunc && b.does == a.does && encloses(around(a.of.path), b.of.path)
 			}
 			return b.of.kind == scopeFunc && covers(b, a) && encloses(around(b.of.path), a.of.path)
 		})},

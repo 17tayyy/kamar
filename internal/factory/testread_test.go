@@ -302,6 +302,8 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 		{"from the setup of a class to that of another", "test_app.py", class("A", "", "    def setUp(self):\n        self.skipTest(\"a\")\n\n") + class("B", "", "    def setUp(self):\n        pass\n\n"),
 			class("A", "", "    def setUp(self):\n        pass\n\n") + class("B", "", "    def setUp(self):\n        self.skipTest(\"a\")\n\n"), []string{`skip added: test_app.py: self.skipTest("a")`}},
 		{"from a helper to a test, another", "app_test.go", goFile("", "\tt.Skip(\"no git\")\n"), goFile("\tt.Skip(\"flaky\")\n", ""), []string{`skip added: app_test.go: t.Skip("flaky")`}},
+		{"from a helper to another", "app_test.go", goFile("", "\tt.Skip(\"no git\")\n") + "\nfunc open(t *testing.T) {\n\tuse(t)\n}\n", goFile("", "") + "\nfunc open(t *testing.T) {\n\tt.Skip(\"no git\")\n\tuse(t)\n}\n",
+			[]string{`skip added: app_test.go: t.Skip("no git")`}},
 		{"from a subtest to another", "app_test.go", runs("\t\tt.Skip(\"flaky\")\n", ""), runs("", "\t\tt.Skip(\"flaky\")\n"), []string{`skip added: app_test.go: t.Skip("flaky")`}},
 		{"from a method of Java to another", "AppTest.java", java("  @Disabled\n", ""), java("", "  @Disabled\n"), []string{"skip added: AppTest.java: @Disabled"}},
 
@@ -317,6 +319,7 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 
 		// With a condition or with none.
 		{"a condition taken out in Go", "app_test.go", goFile("\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n", ""), goFile("\tt.Skip(\"broken\")\n", ""), []string{`skip added: app_test.go: t.Skip("broken")`}},
+		{"a condition taken out in a helper", "app_test.go", goFile("", "\tif !git {\n\t\tt.Skip(\"no git\")\n\t}\n"), goFile("", "\tt.Skip(\"no git\")\n"), []string{`skip added: app_test.go: t.Skip("no git")`}},
 		{"a condition taken out in a subtest", "app_test.go", runs("\t\tif testing.Short() {\n\t\t\tt.Skip(\"slow\")\n\t\t}\n", ""), runs("\t\tt.Skip(\"slow\")\n", ""), []string{`skip added: app_test.go: t.Skip("slow")`}},
 		{"a condition taken out in Python", "test_app.py", py("    if slow:\n        pytest.skip(\"slow\")\n"), py("    pytest.skip(\"slow\")\n"), []string{`skip added: test_app.py: pytest.skip("slow")`}},
 		{"a condition in the same line taken out in Python", "test_app.py", py("    if slow: pytest.skip(\"slow\")\n"), py("    pytest.skip(\"slow\")\n"), []string{`skip added: test_app.py: pytest.skip("slow")`}},
@@ -326,6 +329,9 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 			[]string{`skip added: app.spec.ts: test.skip(true, "small")`}},
 		{"a condition taken out in Mocha", "app.test.js", "it(\"x\", function () {\n  if (ci) this.skip()\n  expect(a()).toBe(1)\n})\n", "it(\"x\", function () {\n  this.skip()\n  expect(a()).toBe(1)\n})\n",
 			[]string{"skip added: app.test.js: this.skip()"}},
+		{"a condition made true in Vitest", "app.test.ts", it("it.skipIf(ci)", "x"), it("it.skipIf(true)", "x"), []string{`skip added: app.test.ts: it.skipIf(true)("x", () => {`}},
+		{"a condition taken out of an xfail", "test_app.py", "@pytest.mark.xfail(windows, reason=\"a\")\n" + py(""), "@pytest.mark.xfail(reason=\"a\")\n" + py(""), []string{`skip added: test_app.py: @pytest.mark.xfail(reason="a")`}},
+		{"from a case to the whole test", "test_app.py", "@pytest.mark.parametrize(\"n\", [1, pytest.param(2, marks=pytest.mark.skip)])\n" + py(""), "@pytest.mark.skip\n@pytest.mark.parametrize(\"n\", [1, 2])\n" + py(""), []string{"skip added: test_app.py: @pytest.mark.skip"}},
 		{"a skip of Playwright taken out", "app.spec.ts", "test(\"x\", async ({ page }) => {\n  test.skip(isMobile, \"small\")\n  expect(a()).toBe(1)\n})\n", "test(\"x\", async ({ page }) => {\n  expect(a()).toBe(1)\n})\n", nil},
 		{"a condition put in Go", "app_test.go", goFile("\tt.Skip(\"slow\")\n", ""), goFile("\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n", ""), nil},
 		{"an it.skip made an it.skipIf", "app.test.ts", it("it.skip", "x"), it("it.skipIf(ci)", "x"), nil},
