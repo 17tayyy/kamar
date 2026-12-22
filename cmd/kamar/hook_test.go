@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/remote"
@@ -55,6 +56,22 @@ func TestTheHooksSyncTheBrainWithKamar(t *testing.T) {
 	}
 
 	input := `{"session_id": "s1", "cwd": "` + repo + `"}`
+	// In an agent of a kamar task, which loads the user's plugins, the hooks neither sync the brain nor say anything.
+	t.Setenv(agent.InFactory, "1")
+	os.WriteFile(filepath.Join(brain, "projects", "acme", "f.md"), []byte(note("f")), 0o644)
+	for _, kind := range []string{"session-start", "user-prompt-submit", "pre-tool-use", "post-tool-use", "session-end"} {
+		if out, err := runWithInput(t, input, "hook", kind); err != nil || out != "" {
+			t.Errorf("%s in a task's agent: %v\n%s", kind, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(brain, "projects", "acme", "c.md")); err == nil {
+		t.Error("the session start of a task's agent brought down what kamar has")
+	}
+	if _, err := st.BrainFile("projects/acme/f.md"); err == nil {
+		t.Error("the session end of a task's agent sent up what changed here")
+	}
+	os.Remove(filepath.Join(brain, "projects", "acme", "f.md"))
+	t.Setenv(agent.InFactory, "")
 	out, err := runWithInput(t, input, "hook", "session-start")
 	if err != nil || !strings.Contains(out, `kamar: this session's memory is the brain's project "acme" (~/.wong/projects/acme).`) ||
 		!strings.Contains(out, "1 finding says notes of this project's memory contradict their sources") ||

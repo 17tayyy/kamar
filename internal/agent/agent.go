@@ -82,6 +82,10 @@ type Spec struct {
 // DefaultTools, as the whole of a Spec's Tools, gives the agent every tool Claude Code gives a session by default.
 const DefaultTools = "default"
 
+// InFactory is set in the environment of the agents of kamar's tasks: the hooks of kamar's plugin, which come with the
+// user's settings, are for the user's sessions and do nothing there.
+const InFactory = "KAMAR_FACTORY"
+
 // Result is how a run ended, as its last event says. CostUSD is its total_cost_usd, what the run's whole session cost
 // up to its end, which counts the runs before it in the session too.
 type Result struct {

@@ -49,6 +49,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("HOME", home)
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
+	// The agent of a kamar task that works on kamar has it set, and it quiets the hooks the tests run.
+	os.Unsetenv(agent.InFactory)
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

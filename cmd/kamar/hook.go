@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/wong/memory/search"
 	"github.com/spf13/cobra"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
@@ -30,6 +31,9 @@ func brainFlag(cmd *cobra.Command, dir *string) {
 	def, _ := brainDir()
 	cmd.PersistentFlags().StringVar(dir, "brain", def, "the brain folder (or WONG_BRAIN)")
 }
+
+// inFactory says the command runs for an agent of one of kamar's tasks, not for a session of the user's.
+func inFactory() bool { return os.Getenv(agent.InFactory) != "" }
 
 // agentSkill names the maintain-brain skill as the agent knows it: Codex takes it from kamar setup, by its plain name,
 // not from kamar's plugin.
@@ -66,6 +70,7 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			"task-notes     is pre-tool-use for the agent of a kamar task, with the notes of its --shelf\n" +
 			"               shelves in the task's --brain for the files of its worktree, --repo, whose\n" +
 			"               files the notes cite by --repo-name.\n\n" +
+			"In the runs of kamar's own tasks every other hook does nothing.\n\n" +
 			"kamar's plugin for Claude Code (plugin/ in kamar's repository) installs them.",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: kinds,
@@ -81,6 +86,9 @@ func newHookCmd(home string, brain *string) *cobra.Command {
 			raw, err := io.ReadAll(cmd.InOrStdin())
 			if err != nil {
 				fmt.Fprintln(warn, "kamar hook: reading the hook input:", err)
+				return nil
+			}
+			if args[0] != "task-notes" && inFactory() {
 				return nil
 			}
 			if args[0] == "session-end" && hook.Agent(agent) != hook.Claude && !detached {

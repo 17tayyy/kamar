@@ -1581,7 +1581,7 @@ func (f Factory) run(ctx context.Context, t Task, id, name string, s agent.Spec,
 			}
 		}
 	}
-	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env)
+	s.Dir, s.Log, s.Env = w.Dir, out, slices.Concat(f.Env, f.Identity.Env(), secretEnv(t.Secrets), s.Env, []string{agent.InFactory + "=1"})
 	if s.Settings == "" {
 		s.Settings = agentSettings
 	}
