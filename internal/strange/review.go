@@ -290,12 +290,16 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stor
 				continue
 			}
 			c := batch[k]
-			if folded := changes[i][0].Path == "" && c[0].Path != ""; folded && written[c[0].Path] {
+			folded := changes[i][0].Path == "" && c[0].Path != ""
+			if folded && written[c[0].Path] {
 				continue
 			}
 			if v.Reason == memory.Defect {
 				if from != nil {
 					if issue := s.reviewedDefect(ctx, from[i], c, v); issue != nil {
+						if folded {
+							*issue = s.once(*issue, []byte(changes[i][0].Note))
+						}
 						out[i] = judged{items: slices.Clone(c), judged: true, reason: v.Reason, why: v.Why, issue: issue}
 						continue
 					}

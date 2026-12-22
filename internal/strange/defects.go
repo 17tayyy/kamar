@@ -223,13 +223,23 @@ func (s *Strange) onLatest(it store.Item) store.Item {
 		}
 	}
 	if f, err := s.Store.BrainFile(notePath(it)); err == nil {
-		if folded, err := redone(nil, f.Content, []byte(it.Note)); err == nil {
-			it.Path, it.Sha, it.Note = f.Path, f.Sha, string(folded)
-		}
-		return it
+		content := []byte(it.Note)
+		it.Path, it.Sha = f.Path, f.Sha
+		return s.once(it, content)
 	}
 	c, _ := s.ontoSimilar([]store.Item{it})
-	return c[0]
+	return s.once(c[0], []byte(it.Note))
+}
+
+// once is an item whose note, content, goes into the one of the brain at its path, with each paragraph and each item of a
+// list both have there once: the note of an issue is written with no reviewer to see that it says something twice.
+func (s *Strange) once(it store.Item, content []byte) store.Item {
+	if f, err := s.Store.BrainFile(it.Path); err == nil && f.Sha == it.Sha {
+		if both, err := redone(nil, f.Content, content); err == nil {
+			it.Note = string(both)
+		}
+	}
+	return it
 }
 
 // version is the content the note of the brain at p had in the version sha, or nil.

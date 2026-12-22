@@ -314,12 +314,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				folder, _ := wongmemory.Folder(shelf)
 				at := folder + "/" + stem + ".md"
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
-				if f, err := s.Store.BrainFile(at); withIssue && err == nil {
-					if folded, err := memory.Fold(f.Content, content); err == nil {
-						content = folded
-					}
+				if s.rewrite(&it, &ln, at, content); withIssue {
+					it = s.once(it, content)
 				}
-				s.rewrite(&it, &ln, at, content)
 				wait()
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
 				f, ferr := s.Store.BrainFile(similar[0])
@@ -329,7 +326,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 					break
 				}
 				ln.Reason, ln.Why = store.WaitsChange, "on the subject of "+similar[0]+", so it is proposed as what it adds to that note"
-				s.rewrite(&it, &ln, similar[0], folded)
+				if s.rewrite(&it, &ln, similar[0], folded); withIssue {
+					it = s.once(it, content)
+				}
 				change = true
 			case errors.Is(err, memory.ErrState):
 				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, err.Error()

@@ -864,6 +864,56 @@ func TestTwoDefectsWithTitlesAlikeInTwoNotesAreTwoIssues(t *testing.T) {
 	})
 }
 
+func TestANoteWithAnIssueThatGoesIntoAnotherRepeatsNoneOfItsList(t *testing.T) {
+	const (
+		list   = "Before a release:\n- The log rotates daily.\n- The queue keeps a day."
+		queued = "- Sent means queued."
+	)
+	lesson := func(name, description string, defect *memory.Fix) string {
+		data, _ := json.Marshal(memory.Lesson{Name: name, Description: description, Kind: "pitfall", Body: list + "\n" + queued, Sources: []string{"file:api/log.go"}, Defect: defect})
+		return string(data)
+	}
+	fix := &memory.Fix{Title: logTitle, Body: "log.go writes sent when it queues it."}
+	in := strings.Replace(logNote, "The log rotates daily.", list, 1)
+	approve := func(t *testing.T, s *Strange) {
+		t.Helper()
+		p, it := pendingOne(t, s)
+		if it.Kind != store.ItemIssue || it.Path != "" && strings.Count(it.Note, "keeps a day") != 1 {
+			t.Errorf("the issue proposed: %+v", it)
+		}
+		if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+		if n := parsed(t, s.Store, logPath); !strings.HasPrefix(strings.TrimSpace(n.Body), list+"\n"+queued+"\n\nOnce OPS-1") || strings.Count(n.Body, "keeps a day") != 1 {
+			t.Errorf("the note:\n%s", n.Body)
+		}
+	}
+	for name, l := range map[string]string{"of its name": lesson("log-notes", "What the log of the messages says", fix), "like it": lesson("notes-of-the-log", "What the log of the messages says", fix)} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := withDefects(t, "OPS")
+			putNote(t, s.Store, logPath, in)
+			ends(t, s, learnedReport(l, ""))
+			approve(t, s)
+		})
+		t.Run(name+", written while it waited", func(t *testing.T) {
+			s, _, _ := withDefects(t, "OPS")
+			ends(t, s, learnedReport(l, ""))
+			putNote(t, s.Store, logPath, in)
+			approve(t, s)
+		})
+	}
+	t.Run("whose defect the reviewer found", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		ends(t, s, learnedReport(lesson("notes-of-the-log", "What the log of the messages says", nil), ""))
+		putNote(t, s.Store, logPath, in)
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "defecto", "why": "log.go does so", "issue": map[string]string{"title": reviewTitle, "body": "x"}}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		approve(t, s)
+	})
+}
+
 func TestTwoIssuesThatAddToOneListLeaveItOnce(t *testing.T) {
 	const list = "Before a release:\n- The log rotates daily.\n- The queue keeps a day."
 	content := strings.Replace(logNote, "The log rotates daily.", list, 1)
