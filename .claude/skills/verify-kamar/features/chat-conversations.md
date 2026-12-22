@@ -86,10 +86,10 @@ Preconditions:
 - **Cards.** In the thread, a permission is `[data-ask=permission]` with Allow, Always allow when Claude Code offers it
   and Don't allow, and a box, «Say what to do instead», whose words deny it. A question is `[data-ask=question]` with a
   button per option, the recommended one marked «Recommended», a box for the user's own words, Answer and Don't answer:
-  `$V api POST /chats/C/messages '{"text":"QUESTION"}'`, then `$V browse chat-question goto=/chat/C "expect=[data-ask=question]::Recommended" sleep=400 shot=question "click=[data-ask=question] button:has-text(\"README.md\")" sleep=400 shot=picked`,
-  and Answer if the pick alone does not send it.
+  `$V api POST /chats/C/messages '{"text":"QUESTION"}'`, then `$V browse chat-question goto=/chat/C "expect=[data-ask=question]::Recommended" sleep=400 shot=question "click=[data-ask=question] button:has-text(\"README.md\")" "gone=[data-ask=question]" "expect=[data-slot=thread]::README.md" sleep=400 shot=picked`:
+  with one question of one answer, the pick alone sends it.
 - **In the Inbox.** While one waits, `GET /chats?state=waiting` lists it with `asks`, and the Inbox under questions. With
-  a new `ASK` waiting: `$V browse chat-inbox goto=/ "click=[data-ib^=\"chat:C:\"]" "expect=aside[aria-label=\"Quick view\"]::Allow in this conversation" sleep=400 shot=ask "click=aside[aria-label=\"Quick view\"] >> role=button[name=/^Allow( ↵)?$/]" "gone=[data-ib^=\"chat:C:\"]" sleep=400 shot=allowed`.
+  a new `ASK` waiting: `$V browse chat-inbox goto=/ "click=[data-ib^=\"chat:C:\"]" "expect=aside[aria-label=\"Quick view\"]::Allow in this conversation" sleep=400 shot=ask "click=aside[aria-label=\"Quick view\"] >> role=button[name=/^Allow\s*↵?$/]" "gone=[data-ib^=\"chat:C:\"]" sleep=400 shot=allowed`.
   There Enter allows, Esc denies and 1 to 4 pick an option. A device with notifications gets one (`chats` in Settings,
   Notifications).
 - **Interrupt.** `$V api POST /chats/C/messages '{"text":"SLOW"}'`, then `$V api POST /chats/C/interrupt '{}'`: the

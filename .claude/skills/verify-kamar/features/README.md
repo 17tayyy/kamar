@@ -22,7 +22,8 @@ then use the matching feature file as the recipe. Keep it true as kamar changes 
   The classes of the app at `/`, built from `ui/`, are Tailwind's: they say nothing and change with the look.
 - `expect`, `click` and `fill` take the first element the selector finds: start with the part of the page it is in
   (`main`, `aside[aria-label="Quick view"]`, `section[aria-label="Next"]`, `[role=tabpanel]`) and chain with `>>`.
-- A name with a count or a key in it, such as a tab's, goes as a pattern: `role=tab[name=/^Reviewer/]`.
+- A name with a count after it, such as a tab's, goes as a pattern: `role=tab[name=/^Reviewer/]`. The option of a
+  question has its key before its label («2 hasta luego»): find it by text, `button:has-text("hasta luego")`.
 - After a mutation, read the result from a second view: the terminal, the MCP tools or `$V api GET`.
 - Note each check with `$V log "…"`.
 

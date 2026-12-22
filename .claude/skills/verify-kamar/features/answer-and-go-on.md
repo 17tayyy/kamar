@@ -34,7 +34,7 @@ Preconditions:
   the question, the recommended one marked «Recommended», and «Another answer» for the box (see [the inbox](./inbox.md)).
 - **The question on the page.** `$V browse answer "goto=/tasks/$A?tab=rounds" "expect=[role=tabpanel]::asks you: answer in Next" goto=/tasks/$A "expect=$NEXT::adiós" sleep=400 shot=asks`.
   The question shows once, in the band on top; the activity, in the Rounds tab, only says the agent asks.
-- **Pick an option.** Continue the same journey with `"click=[role=group][aria-label^=\"Should the farewell\"] >> role=button[name=/^hasta luego/]"` (or `press=2`), `"wait=text=You chose"` and
+- **Pick an option.** Continue the same journey with `"click=[role=group][aria-label^=\"Should the farewell\"] button:has-text(\"hasta luego\")"` (or `press=2`), `"wait=text=You chose"` and
   `sleep=6000`: a pick waits 5 s behind a toast with «Undo» before it is sent; then `"expect=main::verify-worker" shot=answered`.
   In the inbox the row leaves «Waiting for you» at once and comes back if the toast is undone.
 - **Answer in words.** `"click=$NEXT >> role=button[name=/^Another answer/]" "fill=$NEXT textarea::adiós" "click=$NEXT >> role=button[name=\"Answer\"]" "wait=text=Answer sent"`
