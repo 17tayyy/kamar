@@ -43,6 +43,9 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := k.runPaid(w.Config, cmd.ErrOrStderr()); err != nil {
+				return err
+			}
 			if err := w.Sync(cmd.Context()); err != nil {
 				return err
 			}

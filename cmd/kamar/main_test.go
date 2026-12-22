@@ -159,6 +159,60 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Added done
 	}
 }
 
+// TestSyncAndInitGoWithTheAccountPaidByUse has the agents of kamar sync and kamar init --agent run with the account
+// claude_config names, and count what they cost, as those of kamar run.
+func TestSyncAndInitGoWithTheAccountPaidByUse(t *testing.T) {
+	for _, args := range [][]string{{"init", "--yes", "--agent"}, {"sync"}} {
+		t.Run(args[0], func(t *testing.T) {
+			src, home, data := source(t), t.TempDir(), t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("KAMAR_DATA", data)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			t.Setenv("CLAUDE_CONFIG_DIR", "")
+			t.Setenv("AWS_PROFILE", "")
+			t.Cleanup(func() { account.UsePaid(nil); agent.OnSpent = nil })
+			conf := filepath.Join(home, ".config", "kamar", "kamar.yaml")
+			if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(conf, []byte("claude_config: ~/.claude-bedrock\nclaude_accounts:\n  - folder: ~/.claude-bedrock\n"+
+				"    kind: bedrock\n    region: us-east-1\n    profile: claude\nrepos:\n  - source: "+src+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(home, "claude")
+			if err := os.WriteFile(bin, []byte(`#!/bin/sh
+cat > /dev/null
+echo "$AWS_PROFILE $CLAUDE_CODE_USE_BEDROCK $CLAUDE_CONFIG_DIR" > "$HOME/ran-with"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"s-1","total_cost_usd":0.12,"structured_output":{"setup":"","gates":[{"name":"test","command":"true"}],"notes":""}}'
+`), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			args := append(args, "--claude", bin)
+			if args[0] == "init" {
+				args = append(args, src)
+			} else {
+				args = append(args, "--author", "Ada <ada@example.com>")
+			}
+			// With no GitHub here, kamar sync stops once it has its account, as it reads the pull requests.
+			if out, err := execute(t, args...); err != nil && (args[0] != "sync" || !strings.Contains(err.Error(), "connect GitHub")) {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if account.Tasks() != filepath.Join(home, ".claude-bedrock") || agent.OnSpent == nil {
+				t.Errorf("its agents run with %s", account.Tasks())
+			}
+			if args[0] != "init" {
+				return
+			}
+			if ran, _ := os.ReadFile(filepath.Join(home, "ran-with")); string(ran) != "claude 1 "+filepath.Join(home, ".claude-bedrock")+"\n" {
+				t.Errorf("its agent ran with %q", ran)
+			}
+			if raw, _ := os.ReadFile(filepath.Join(data, "claude-spent.json")); !strings.Contains(string(raw), "0.12") {
+				t.Errorf("counted %s", raw)
+			}
+		})
+	}
+}
+
 func TestRunWithPRChecksTheTokenBeforeTheAgent(t *testing.T) {
 	src := source(t)
 	t.Setenv("KAMAR_DATA", t.TempDir())

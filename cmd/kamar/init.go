@@ -47,12 +47,20 @@ func newInitCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			var setup factory.RepoSetup
 			if withAgent {
-				data, err := dataDir()
+				k, err := open()
 				if err != nil {
 					return err
 				}
+				defer k.Close()
+				cfg, err := config.Open("")
+				if err != nil {
+					return err
+				}
+				if err := k.runPaid(cfg, cmd.ErrOrStderr()); err != nil {
+					return err
+				}
 				fmt.Fprintln(out, "An agent reads "+root+"; it takes a few minutes.")
-				f := factory.Factory{Data: data, Runner: agent.Runner{Binary: claude}}
+				f := factory.Factory{Data: k.data, Runner: agent.Runner{Binary: claude}}
 				if setup, err = f.DetectSetup(cmd.Context(), root, ""); err != nil {
 					return fmt.Errorf("the agent could not propose its gates: %w", err)
 				}

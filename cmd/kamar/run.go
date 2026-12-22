@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -57,11 +58,9 @@ func newRunCmd() *cobra.Command {
 			}
 			f.Agents = func() config.Agents { return cfg.Get().AgentRuns() }
 			f.Rounds = func() int { return cfg.Get().ReviewRounds() }
-			accounts := &api.Server{Store: k.store, Config: cfg, Vault: &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}}
-			if err := accounts.RunPaid(); err != nil {
+			if err := k.runPaid(cfg, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
-			account.CountSpent(k.data, func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), "kamar: "+line) })
 			e := k.exec(f)
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -94,6 +93,17 @@ func newRunCmd() *cobra.Command {
 	tf.bind(cmd)
 	af.bind(cmd)
 	return cmd
+}
+
+// runPaid has the agents this command starts go with the account paid by use claude_config names, if it names one, and
+// what they cost be counted with that of kamar serve's.
+func (k *kamar) runPaid(cfg *config.Live, warn io.Writer) error {
+	accounts := &api.Server{Store: k.store, Config: cfg, Vault: &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}}
+	if err := accounts.RunPaid(); err != nil {
+		return err
+	}
+	account.CountSpent(k.data, func(line string) { fmt.Fprintln(warn, "kamar: "+line) })
+	return nil
 }
 
 func newAddCmd() *cobra.Command {
