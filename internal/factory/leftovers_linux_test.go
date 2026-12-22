@@ -134,8 +134,6 @@ func TestWhatTheUsersClaudeRunsGoesOnWhenACutRoundStops(t *testing.T) {
 	}
 }
 
-// execed waits until each command runs its own program: until then its process is a copy of the test's, which
-// stopProcessesIn does not take for what the command is.
 // TestACutReviewLeavesNoCopyNorReviewer has kamar die during a review: its reviewer and the copy it worked in are left,
 // and both go when the task goes on, when it is cleaned up and when kamar starts again, but not those of another task.
 func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
@@ -219,6 +217,8 @@ func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
 	}
 }
 
+// execed waits until each command runs its own program: until then its process is a copy of the test's, which
+// stopProcessesIn does not take for what the command is.
 func execed(t *testing.T, cmds ...*exec.Cmd) {
 	t.Helper()
 	for _, cmd := range cmds {
