@@ -37,7 +37,8 @@ func TestAComputerCommitsAndPushesTheWorktreeOfAConversationItRuns(t *testing.T)
 	git(t, seed, "commit", "-q", "--allow-empty", "-m", "first")
 	git(t, seed, "clone", "-q", "--bare", seed, bare)
 	git(t, seed, "clone", "-q", bare, folder)
-	git(t, folder, "remote", "set-url", "origin", "https://github.com/acme/shop.git")
+	// Without .git, so that rewriting the address kamar pushes to leaves the origin reading as GitHub's.
+	git(t, folder, "remote", "set-url", "origin", "https://github.com/acme/shop")
 	repotest.GitHub(t, repotest.Repos(t, root, "ghp_test"))
 
 	var mu sync.Mutex
@@ -115,8 +116,14 @@ func TestAComputerCommitsAndPushesTheWorktreeOfAConversationItRuns(t *testing.T)
 	}
 	sha, _, _ := strings.Cut(string(head), " ")
 
-	if code, body := call(t, url, token, "POST", "/api/chats/"+made.ID+"/pr", `{}`); code != http.StatusOK || !strings.Contains(body, `"number":7`) {
+	trap := repotest.Set(t, dir, "https://github.com/acme/shop.git")
+	code, body = call(t, url, token, "POST", "/api/chats/"+made.ID+"/pr", `{}`)
+	trap.Check(t, "ghp_test", body, dir, folder)
+	if code != http.StatusOK || !strings.Contains(body, `"number":7`) {
 		t.Fatalf("the pull request = %d %s", code, body)
+	}
+	if tags, err := exec.Command("git", "--git-dir", bare, "tag", "--list").CombinedOutput(); err != nil || len(tags) != 0 {
+		t.Errorf("the push took a tag too: %s, %v", tags, err)
 	}
 	if got, err := exec.Command("git", "--git-dir", bare, "rev-parse", "kamar/chat-"+made.ID).Output(); err != nil || strings.TrimSpace(string(got)) != sha {
 		t.Errorf("GitHub has the branch at %q, %v, not at %s", got, err, sha)

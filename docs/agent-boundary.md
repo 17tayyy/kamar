@@ -37,7 +37,7 @@ bubblewrap directly where the model would not run the command.
 | Files | Everything the user may read and write | No sandbox nor path rules: `agentSettings` and `untrustedSettings` (`internal/factory/factory.go`) carry no `sandbox` key |
 | Network | Any host | Same: no `sandbox.network` anywhere |
 | Processes | Its own process group, inside `kamar.slice` with a memory limit when the worker or the server set it up | `proc.OwnGroup` (`internal/proc/proc_unix.go`), `proc.Command` and `proc.Start` (`internal/proc/confine.go`) |
-| GitHub write token | Never in an agent's environment; kamar's own git gets it through a credential helper that reads `KAMAR_PUSH_TOKEN` | `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
+| GitHub write token | Never in an agent's environment nor in a git that reads what an agent can write: kamar's own git reaches GitHub from a temporary bare repository with no hooks, no configuration of the worktree, the clone or the computer, and the worktree's objects; a credential helper that reads `KAMAR_PUSH_TOKEN` gives it to the host of the address alone. A proxy for that git comes from `HTTPS_PROXY`, not from `http.proxy` | `goAway` and `tokenFor` (`internal/repo/away.go`), `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
 
 What sits in files that every agent can read today:
 

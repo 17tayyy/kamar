@@ -479,6 +479,39 @@ func TestABranchGoesUpOnlyOnceKamarReachesGitHub(t *testing.T) {
 	}
 }
 
+func TestAConversationsBranchGoesUpOutOfReachOfItsWorktreesHooksAndConfiguration(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, bare := k.gitHubShop()
+	c := k.newChat(`{"where":"server","repo":"shop","worktree":true,"text":"Write the plan down"}`)
+	k.waitChat(c.ID, "its turn", turns(1))
+	dir := filepath.Join(k.s.Data, "chats", c.ID)
+	os.WriteFile(filepath.Join(dir, "plan.txt"), []byte("one\n"), 0o644)
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/commit", `{"message":"Write the plan down"}`); code != http.StatusOK {
+		t.Fatalf("the commit = %d %s", code, body)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	trap := repotest.Set(t, dir, "https://github.com/acme/shop.git")
+	code, body := k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`)
+	if code != http.StatusOK {
+		t.Errorf("the pull request = %d %s", code, body)
+	}
+	if got, want := git(bare, "for-each-ref", "--format=%(objectname)", "refs/heads/kamar"), git(dir, "rev-parse", "HEAD"); got != want {
+		t.Errorf("GitHub has the branch at %q, not at %s", got, want)
+	}
+	if got := git(bare, "tag", "--list"); got != "" {
+		t.Errorf("the push took a tag too: %s", got)
+	}
+	trap.Check(t, "ghp_test", body, dir, git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+}
+
 func TestAWorktreeIsNotCommittedWhileItsAgentWorks(t *testing.T) {
 	k := setup(t)
 	k.pair()
