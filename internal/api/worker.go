@@ -302,6 +302,10 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		deadline = time.Now()
 	}
 	for {
+		// Work handed to a computer that is gone would wait for its lease to end before it is handed again.
+		if r.Context().Err() != nil {
+			return
+		}
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
