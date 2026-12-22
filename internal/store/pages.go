@@ -129,7 +129,7 @@ func scanPage(row interface{ Scan(...any) error }) (Page, error) {
 
 // GetPage is the page id names.
 func (s *Store) GetPage(id string) (Page, error) {
-	p, err := scanPage(s.db.QueryRow(`SELECT `+pageColumns+` FROM pages WHERE id = ?`, id))
+	p, err := scanPage(s.read.QueryRow(`SELECT `+pageColumns+` FROM pages WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Page{}, fmt.Errorf("%w %s", ErrNoPage, id)
 	}
@@ -140,7 +140,7 @@ func (s *Store) GetPage(id string) (Page, error) {
 // task when chat or task names one.
 func (s *Store) Pages(chat, task string) ([]Page, error) {
 	query := `SELECT ` + pageColumns + ` FROM pages WHERE (? = '' OR chat = ?) AND (? = '' OR task = ?) ORDER BY updated_at DESC`
-	rows, err := s.db.Query(query, chat, chat, task, task)
+	rows, err := s.read.Query(query, chat, chat, task, task)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func (s *Store) Pages(chat, task string) ([]Page, error) {
 // PageFile is a file of a version of a page, or ErrNoPage when it has none by that path.
 func (s *Store) PageFile(id string, version int, name string) ([]byte, error) {
 	var b []byte
-	err := s.db.QueryRow(`SELECT data FROM page_files WHERE page = ? AND version = ? AND path = ?`, id, version, name).Scan(&b)
+	err := s.read.QueryRow(`SELECT data FROM page_files WHERE page = ? AND version = ? AND path = ?`, id, version, name).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w file %s in version %d of %s", ErrNoPage, name, version, id)
 	}
@@ -168,7 +168,7 @@ func (s *Store) PageFile(id string, version int, name string) ([]byte, error) {
 
 // PageFiles are the paths of the files of a version of a page.
 func (s *Store) PageFiles(id string, version int) ([]string, error) {
-	rows, err := s.db.Query(`SELECT path FROM page_files WHERE page = ? AND version = ? ORDER BY path`, id, version)
+	rows, err := s.read.Query(`SELECT path FROM page_files WHERE page = ? AND version = ? ORDER BY path`, id, version)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +209,7 @@ func (s *Store) CommentPage(id string, version int, spot, text string) (PageComm
 
 // PageComments are what the user said of a page, the oldest first.
 func (s *Store) PageComments(id string) ([]PageComment, error) {
-	rows, err := s.db.Query(`SELECT id, page, version, spot, text, created_at FROM page_comments WHERE page = ? ORDER BY id`, id)
+	rows, err := s.read.Query(`SELECT id, page, version, spot, text, created_at FROM page_comments WHERE page = ? ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}

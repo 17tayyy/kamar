@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -183,8 +184,8 @@ func (h *hub) set(f func(h *hub)) {
 }
 
 // gitHubOf gives the kit's server a home of its own, the GitHub token ghp_test and hub as GitHub's API, and has git
-// push to github.com in the folder it returns, where acme/shop is the bare repository acme/shop.git, cloned from a
-// repository with main and next. git reaches nothing over the network.
+// reach github.com, with that token alone, in the folder it returns, where acme/shop is the bare repository
+// acme/shop.git, cloned from a repository with main and next. git reaches nothing over the network.
 func (k *kit) gitHubOf() (gh *hub, root string) {
 	k.t.Helper()
 	home := k.t.TempDir()
@@ -199,14 +200,7 @@ func (k *kit) gitHubOf() (gh *hub, root string) {
 	if out, err := exec.Command("git", "clone", "-q", "--bare", gitRepo(k.t), bare).CombinedOutput(); err != nil {
 		k.t.Fatalf("git clone: %v: %s", err, out)
 	}
-	k.t.Setenv("GIT_CONFIG_COUNT", "2")
-	k.t.Setenv("GIT_CONFIG_KEY_0", "url."+root+"/.pushInsteadOf")
-	k.t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-	// Fetching too goes to it, by the address kamar pushes to alone, so that an origin of github.com/acme/shop still
-	// reads as GitHub's.
-	k.t.Setenv("GIT_CONFIG_KEY_1", "url."+bare+".insteadOf")
-	k.t.Setenv("GIT_CONFIG_VALUE_1", "https://github.com/acme/shop.git")
-	k.t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	repotest.GitHub(k.t, repotest.Repos(k.t, root, "ghp_test"))
 	tokenFile := filepath.Join(home, "github-token")
 	os.WriteFile(tokenFile, []byte("ghp_test\n"), 0o600)
 	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return tokenFile, nil }}}
@@ -483,6 +477,39 @@ func TestABranchGoesUpOnlyOnceKamarReachesGitHub(t *testing.T) {
 	if got := k.gitEvents(c.ID); len(got) != 1 || !strings.HasPrefix(got[0], chat.GitCommitted) {
 		t.Errorf("its thread says %v, not only the commit", got)
 	}
+}
+
+func TestAConversationsBranchGoesUpOutOfReachOfItsWorktreesHooksAndConfiguration(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	_, bare := k.gitHubShop()
+	c := k.newChat(`{"where":"server","repo":"shop","worktree":true,"text":"Write the plan down"}`)
+	k.waitChat(c.ID, "its turn", turns(1))
+	dir := filepath.Join(k.s.Data, "chats", c.ID)
+	os.WriteFile(filepath.Join(dir, "plan.txt"), []byte("one\n"), 0o644)
+	if code, body := k.do("POST", "/api/chats/"+c.ID+"/commit", `{"message":"Write the plan down"}`); code != http.StatusOK {
+		t.Fatalf("the commit = %d %s", code, body)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	trap := repotest.Set(t, dir, "https://github.com/acme/shop.git")
+	code, body := k.do("POST", "/api/chats/"+c.ID+"/pr", `{}`)
+	if code != http.StatusOK {
+		t.Errorf("the pull request = %d %s", code, body)
+	}
+	if got, want := git(bare, "for-each-ref", "--format=%(objectname)", "refs/heads/kamar"), git(dir, "rev-parse", "HEAD"); got != want {
+		t.Errorf("GitHub has the branch at %q, not at %s", got, want)
+	}
+	if got := git(bare, "tag", "--list"); got != "" {
+		t.Errorf("the push took a tag too: %s", got)
+	}
+	trap.Check(t, "ghp_test", body, dir, git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 }
 
 func TestAWorktreeIsNotCommittedWhileItsAgentWorks(t *testing.T) {

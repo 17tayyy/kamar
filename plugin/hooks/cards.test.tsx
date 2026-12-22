@@ -53,12 +53,35 @@ function call(name: string, input: object, answer: unknown, tool = `mcp__plugin_
   } as const
 }
 
+// group is a run of calls of kamar's tools as the transcript folds it into one line, each ended as call has it.
+function group(calls: ReturnType<typeof call>[], over: { isExpanded?: boolean; isRunning?: boolean; isErrored?: boolean } = {}) {
+  const { isExpanded = false, ...ended } = over
+  return {
+    plugin: 'kamar',
+    component: 'ToolGroup',
+    requestId: 'group-1',
+    props: {
+      calls: calls.map((c, i) => ({ ...c.props, ...ended, tool_use_id: `call-${i}` })),
+      isActive: false,
+      isExpanded,
+    },
+  } as const
+}
+
+// engineRow stands for the row the engine draws itself, which the mod's hook has to keep above the card.
+function engineRow(on: On) {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine row</Text>
+  })
+}
+
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
 test('a task queued to the backlog has its card, and its button starts it and follows it', async ($, on) => {
   let state = 'backlog'
   const { seen, clock } = world(on, {
-    get_task: () => ({ id: 't1', state, repo: 'api', task: 'Fix the pager', position: 2, starts_alone: true, phase: 'work', round: 1 }),
+    get_task: () => ({ id: 't1', state, repo: 'api', task: 'Fix the pager', position: 435, starts_alone: true, phase: 'work', round: 1 }),
     start_task: () => {
       state = 'queued'
       return { id: 't1', state: 'queued', machine: '' }
@@ -71,7 +94,9 @@ test('a task queued to the backlog has its card, and its button starts it and fo
     const ui = await $.ui.mount({ ...added, surface })
     await clock.settle()
     expect((await ui.find({ type: 'Text', text: 'Fix the pager' }))?.text).toBe('Fix the pager')
-    expect((await ui.find({ type: 'Text', text: /api · 2\.ª del backlog · arranca sola/ }))?.text).toBeDefined()
+    // Its position only orders the backlog, so the card does not say it as its place there.
+    expect(await ui.find({ type: 'Text', text: 'api · arranca sola' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /435/ })).toBeUndefined()
     expect(await ui.find({ key: 'start' })).toBeDefined()
     await ui.unmount()
   }
@@ -218,14 +243,102 @@ test('on mobile the row and its card share one border, which the app draws as a 
   }
 })
 
+test('under the line of a folded group goes the card or the line of each of its calls, on every surface', async ($, on) => {
+  engineRow(on)
+  const tasks: Record<string, object> = {
+    t1: { id: 't1', state: 'done', task: 'Fix the pager', repo: 'api' },
+    t2: { id: 't2', state: 'done', task: 'Fix the docs', repo: 'web' },
+  }
+  const { clock } = world(on, { get_task: args => tasks[String(args.id)] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const folded = group([
+    call('get_task', { id: 't1' }, tasks.t1),
+    call('status', {}, { waiting_for_user: [{ id: 'a' }], running: [] }),
+    call('Read', { file_path: '/w/a.go' }, 'package a', 'Read'),
+    call('get_task', { id: 't2' }, tasks.t2),
+  ])
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...folded, surface })
+    await clock.settle()
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const said = texts.filter(t => ['engine row', 'Fix the pager', '1 te espera', 'Fix the docs'].includes(t))
+    expect(said).toEqual(['engine row', 'Fix the pager', '1 te espera', 'Fix the docs'])
+    // On mobile the line and its cards share one border; elsewhere each card has its own.
+    const borders = (await ui.findAll({ type: 'Box' })).filter(b => b.props.borderStyle === 'round').length
+    expect(borders).toBe(surface === 'mobile' ? 1 : 2)
+    await ui.unmount()
+  }
+})
+
+test('unfolded, a group leaves the cards to the rows of its calls', async ($, on) => {
+  engineRow(on)
+  const { seen, clock } = world(on, { get_task: () => ({ id: 't1', state: 'done', task: 'Fix the pager', repo: 'api' }) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const read = call('get_task', { id: 't1' }, { id: 't1', state: 'done', task: 'Fix the pager', repo: 'api' })
+  const ui = await $.ui.mount({ ...group([read], { isExpanded: true }), surface: 'terminal' })
+  await clock.settle()
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['engine row'])
+  expect(seen.calls).toEqual([])
+  await ui.unmount()
+})
+
+test('a call that runs or failed adds nothing under the line of its group', async ($, on) => {
+  engineRow(on)
+  const { seen, clock } = world(on, {})
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const read = call('get_task', { id: 't1' }, { id: 't1', state: 'running', task: 'Fix the pager', repo: 'api' })
+  for (const over of [{ isRunning: true }, { isErrored: true }]) {
+    const ui = await $.ui.mount({ ...group([read], over), surface: 'terminal' })
+    await clock.settle()
+    expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['engine row'])
+    await ui.unmount()
+  }
+  expect(seen.calls).toEqual([])
+})
+
+test('two tasks of the backlog in a group each start with their own button', async ($, on) => {
+  const { seen, clock } = world(on, {
+    get_task: args => ({ id: args.id, state: 'backlog', task: `Task ${args.id}`, repo: 'api' }),
+    start_task: args => ({ id: args.id, state: 'queued' }),
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const read = (id: string) => call('get_task', { id }, { id, state: 'backlog', task: `Task ${id}`, repo: 'api' })
+  const ui = await $.ui.mount({ ...group([read('t1'), read('t2')]), surface: 'desktop' })
+  await clock.settle()
+  await ui.press({ key: 'start-call-1' })
+  await clock.settle()
+  expect(seen.calls.filter(c => c.tool === 'start_task').map(c => c.args.id)).toEqual(['t2'])
+  await ui.unmount()
+})
+
+test('a call folded into a compact row of its own, with no group, has its card once', async ($, on) => {
+  engineRow(on)
+  const { clock } = world(on, { get_task: () => ({ id: 't1', state: 'done', task: 'Fix the pager', repo: 'api' }) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const read = call('get_task', { id: 't1' }, { id: 't1', state: 'done', task: 'Fix the pager', repo: 'api' })
+  for (const isExpanded of [false, true]) {
+    const ui = await $.ui.mount({ ...read, props: { ...read.props, isExpanded }, surface: 'desktop' })
+    await clock.settle()
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    expect(texts.filter(t => t === 'engine row' || t === 'Fix the pager')).toEqual(['engine row', 'Fix the pager'])
+    await ui.unmount()
+  }
+})
+
 test('with cards off a kamar tool has no card', { options: { cards: false } }, async ($, on) => {
   const { seen, clock } = world(on, { get_task: () => ({ id: 't1', state: 'running', task: 'Fix the pager' }) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...call('get_task', { id: 't1' }, { id: 't1', state: 'running', task: 'Fix the pager' }), surface: 'desktop' })
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: 'Fix the pager' })).toBeUndefined()
-  expect(seen.calls).toEqual([])
   await ui.unmount()
+
+  const read = call('get_task', { id: 't1' }, { id: 't1', state: 'running', task: 'Fix the pager' })
+  const folded = await $.ui.mount({ ...group([read]), surface: 'desktop' })
+  await clock.settle()
+  expect(await folded.find({ type: 'Text', text: 'Fix the pager' })).toBeUndefined()
+  expect(seen.calls).toEqual([])
+  await folded.unmount()
 })
 
 test('what a kamar tool answered is read from the result as the transcript keeps it', () => {

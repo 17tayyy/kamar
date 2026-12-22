@@ -188,7 +188,7 @@ func scanConversation(row scanner) (Conversation, error) {
 
 // GetConversation returns a conversation by its id, or by the start of it when only one conversation's id starts so.
 func (s *Store) GetConversation(id string) (Conversation, error) {
-	found, err := many(s.db, `SELECT `+conversationColumns+` FROM conversations WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanConversation, likePrefix(id))
+	found, err := many(s.read, `SELECT `+conversationColumns+` FROM conversations WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanConversation, likePrefix(id))
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -203,7 +203,7 @@ func (s *Store) GetConversation(id string) (Conversation, error) {
 
 // Conversations returns the latest conversations, the most recently active first.
 func (s *Store) Conversations(limit int) ([]Conversation, error) {
-	return many(s.db, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
+	return many(s.read, `SELECT `+conversationColumns+` FROM conversations ORDER BY updated_at DESC, rowid DESC LIMIT ?`, scanConversation, limit)
 }
 
 // ConversationQuery picks a page of conversations: those of a project, holding words in their title or messages,
@@ -253,7 +253,7 @@ func (s *Store) ConversationPage(q ConversationQuery) ([]Conversation, error) {
 		limit = 50
 	}
 	args = append(args, limit)
-	return many(s.db, `SELECT `+conversationColumns+` FROM conversations WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, id DESC LIMIT ?`, scanConversation, args...)
+	return many(s.read, `SELECT `+conversationColumns+` FROM conversations WHERE `+strings.Join(where, " AND ")+` ORDER BY updated_at DESC, id DESC LIMIT ?`, scanConversation, args...)
 }
 
 // SetPinned keeps a conversation at the top of the list, or lets it go back among the others.
@@ -314,7 +314,7 @@ func (s *Store) SetTitle(id, title string) error {
 // LastDigest is when the latest digest of a name was made, or of any name when name is empty; zero before any.
 func (s *Store) LastDigest(name string) (time.Time, error) {
 	var at sql.NullString
-	err := s.db.QueryRow(`SELECT MAX(created_at) FROM conversations WHERE kind = ? AND (? = '' OR digest = ?)`, Digest, name, name).Scan(&at)
+	err := s.read.QueryRow(`SELECT MAX(created_at) FROM conversations WHERE kind = ? AND (? = '' OR digest = ?)`, Digest, name, name).Scan(&at)
 	return parse(at.String), err
 }
 
@@ -346,7 +346,7 @@ func (s *Store) AddMessage(conversation string, m Message) (Message, error) {
 
 // Messages returns the last messages of a conversation, in order.
 func (s *Store) Messages(conversation string, limit int) ([]Message, error) {
-	msgs, err := many(s.db, `SELECT seq, role, text, at, context, tools, model FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
+	msgs, err := many(s.read, `SELECT seq, role, text, at, context, tools, model FROM messages WHERE conversation = ? ORDER BY seq DESC LIMIT ?`,
 		func(row scanner) (Message, error) {
 			var m Message
 			var at, context, tools string
@@ -389,7 +389,7 @@ var ErrStale = errors.New("changed meanwhile")
 
 // PendingOf returns the proposals of a task that wait for the user, the oldest first.
 func (s *Store) PendingOf(task string) ([]Proposal, error) {
-	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? AND state = ? ORDER BY created_at, rowid`,
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE task = ? AND state = ? ORDER BY created_at, rowid`,
 		scanProposal, task, Pending)
 }
 
@@ -605,7 +605,7 @@ func scanProposal(row scanner) (Proposal, error) {
 
 // GetProposal returns a proposal by its id, or by the start of it when only one proposal's id starts so.
 func (s *Store) GetProposal(id string) (Proposal, error) {
-	found, err := many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanProposal, likePrefix(id))
+	found, err := many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanProposal, likePrefix(id))
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -621,7 +621,7 @@ func (s *Store) GetProposal(id string) (Proposal, error) {
 // Proposals returns the latest proposals, newest first: of one conversation, or of all when conversation is empty,
 // and only the pending ones when asked.
 func (s *Store) Proposals(conversation string, pendingOnly bool, limit int) ([]Proposal, error) {
-	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE (? = '' OR conversation = ?) AND (? = 0 OR state = ?)
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE (? = '' OR conversation = ?) AND (? = 0 OR state = ?)
 		ORDER BY created_at DESC, rowid DESC LIMIT ?`, scanProposal, conversation, conversation, pendingOnly, Pending, limit)
 }
 
@@ -662,7 +662,7 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 // releases, the plan's usage, the scheduled tasks, the guards and who had a task go on, whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
-	err := s.db.QueryRow(`SELECT
+	err := s.read.QueryRow(`SELECT
 		(SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), '') || ':' || COALESCE(MAX(started_at), '') || ':' ||
 			COALESCE(MAX(finished_at), '') || ':' || COALESCE(MAX(stop_asked), '') || ':' || COALESCE(SUM(pr_number), 0) || ':' ||
 			COALESCE(MAX(edited), '') || ':' || COALESCE(MAX(moved_at), '') FROM tasks) || '|' ||
@@ -752,7 +752,7 @@ func (s *Store) ClaimSessionTurn(machine, device string) (SessionTurn, bool, err
 func (s *Store) SessionTurnByID(seq int64) (SessionTurn, error) {
 	var t SessionTurn
 	var created, stop string
-	err := s.db.QueryRow(`SELECT seq, session, message, text, machine, state, device, created_at, stop_asked, action FROM session_turns WHERE seq = ?`, seq).
+	err := s.read.QueryRow(`SELECT seq, session, message, text, machine, state, device, created_at, stop_asked, action FROM session_turns WHERE seq = ?`, seq).
 		Scan(&t.Seq, &t.Session, &t.Message, &t.Text, &t.Machine, &t.State, &t.Device, &created, &stop, &t.Action)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, fmt.Errorf("%w: turn %d", ErrNotFound, seq)
@@ -783,7 +783,7 @@ func (s *Store) StopSessionTurn(session string) (bool, error) {
 // OpenSessionTurn is the turn of a session that waits or runs on a computer, if one does.
 func (s *Store) OpenSessionTurn(session string) (SessionTurn, bool) {
 	var seq int64
-	if s.db.QueryRow(`SELECT seq FROM session_turns WHERE session = ? AND state IN ('queued', 'running') ORDER BY seq DESC LIMIT 1`, session).Scan(&seq) != nil {
+	if s.read.QueryRow(`SELECT seq FROM session_turns WHERE session = ? AND state IN ('queued', 'running') ORDER BY seq DESC LIMIT 1`, session).Scan(&seq) != nil {
 		return SessionTurn{}, false
 	}
 	t, err := s.SessionTurnByID(seq)

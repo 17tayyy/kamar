@@ -241,13 +241,38 @@ func newWorkerCmd() *cobra.Command {
 			"included. Connect the computer first with kamar worker connect. Ctrl-C stops it and cancels the tasks it\n" +
 			"runs; SIGTERM, as a shutdown, a restart or its service manager sends, stops it and leaves them cut, to go\n" +
 			"on here once it is back; SIGUSR1, as kamar worker drain sends, has it take no new tasks and stop once\n" +
-			"those it runs end.",
+			"those it runs end. What it says it also keeps in worker.log, in kamar's state folder; kamar doctor says\n" +
+			"where.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			wc, err := loadWorker()
 			if err != nil {
 				return err
 			}
+			out := &lockedWriter{w: cmd.OutOrStdout()}
+			log, lerr := openWorkerLog()
+			if lerr != nil {
+				log = nil
+			}
+			defer log.Close()
+			say := func(line string) {
+				fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line)
+				log.Say(line)
+			}
+			if lerr != nil {
+				say("it keeps no log of its own: " + lerr.Error())
+			}
+			log.Say(fmt.Sprintf("kamar worker %s starts, pid %d", release, os.Getpid()))
+			if said := endedBadly(); said != "" {
+				say(said)
+			}
+			why := ""
+			defer func() {
+				if err != nil {
+					why = ": " + err.Error()
+				}
+				log.Say(fmt.Sprintf("kamar worker stops, pid %d%s", os.Getpid(), why))
+			}()
 			var claudeConfig string
 			if wc.ClaudeConfig != "" {
 				if claudeConfig, err = useClaudeConfig(wc.ClaudeConfig); err != nil {
@@ -267,8 +292,6 @@ func newWorkerCmd() *cobra.Command {
 				slots = max(wc.Slots, 1)
 			}
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
-			out := &lockedWriter{w: cmd.OutOrStdout()}
-			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}
@@ -342,6 +365,12 @@ func newWorkerCmd() *cobra.Command {
 				rc.run(ctx)
 			}()
 			err = w.Run(ctx)
+			switch {
+			case errors.Is(context.Cause(ctx), remote.StoppedByHand):
+				why = ", by hand"
+			case ctx.Err() != nil:
+				why = ", as the computer or its service manager asked"
+			}
 			stop()
 			<-controlled
 			<-talked
@@ -505,7 +534,7 @@ func newWorkerUpdateCmd() *cobra.Command {
 				return nil
 			}
 			defer unlock()
-			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			ctx, cancel := context.WithTimeout(cmd.Context(), updateLimit)
 			defer cancel()
 			exe, err := replaceSelf(ctx, wc.client(), args[0])
 			if err != nil {
@@ -519,7 +548,7 @@ func newWorkerUpdateCmd() *cobra.Command {
 // updateLock keeps two updates of kamar on this computer from running at once, as when two sessions start together.
 func updateLock() (func(), bool) {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("kamar-update-%d.lock", os.Getuid()))
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 15*time.Minute {
+	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > lockStale {
 		_ = os.Remove(path)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

@@ -145,7 +145,7 @@ func (e Exec) movedOn(id string, err error) bool {
 	if e.Store == nil || !errors.Is(err, ErrStopped) {
 		return false
 	}
-	t, gerr := e.Store.Get(id)
+	t, gerr := e.Store.Glance(id)
 	return gerr == nil && t.State == store.Queued
 }
 
@@ -543,6 +543,8 @@ type Worker struct {
 	// over sooner than kamar knew lets the queue go on.
 	ReadUsage func(ctx context.Context) (agent.Usage, agent.Result, error)
 	ReadEvery time.Duration
+	// Blind, when set, says that kamar can no longer read the plan's usage, and so does not try to until the user says.
+	Blind func() bool
 	// Usage, when set, is the plan's usage the queue holds by, and when it was read: that of the account its tasks go
 	// to. The store's usage of the tasks otherwise.
 	Usage func() (agent.Usage, time.Time, error)
@@ -627,7 +629,9 @@ func (w *Worker) Run(ctx context.Context) error {
 				paused = until
 			}
 			wait := min(until.Sub(w.clock()), w.holdEvery())
-			if w.ReadUsage != nil {
+			if w.ReadUsage == nil || w.Blind != nil && w.Blind() {
+				forget()
+			} else {
 				if at := later(read, tried).Add(w.readEvery()); !at.Equal(next) {
 					next = at
 					_ = w.Exec.Store.SetFlag(plan.NextRead, next.UTC().Format(time.RFC3339))

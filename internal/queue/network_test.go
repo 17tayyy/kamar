@@ -18,6 +18,8 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/network"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -46,7 +48,7 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, github.Publisher) {
 	git(t, root, "init", "--quiet", "--bare", g.bare)
 	git(t, g.bare, "config", "http.receivepack", "true")
 	backend := &cgi.Handler{Path: bin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	answer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		switch {
@@ -75,18 +77,15 @@ func newFakeGitHub(t *testing.T) (*fakeGitHub, github.Publisher) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
+	})
+	srv := httptest.NewServer(answer)
 	t.Cleanup(srv.Close)
-	global := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(global, []byte("[url \""+srv.URL+"/\"]\n\tinsteadOf = https://github.com/\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	repotest.GitHub(t, answer)
 	return g, github.Publisher{Repo: github.Repo{Owner: "acme", Name: "api"}, Client: github.Client{Token: "tok", API: srv.URL}}
 }
 
 // publishing runs a task that adds a file and publishes with p, and returns it once it ended.
-func publishing(t *testing.T, p github.Publisher) (store.Task, factory.Report, error) {
+func publishing(t *testing.T, p factory.Publisher) (store.Task, factory.Report, error) {
 	t.Helper()
 	s, f := setup(t, "echo hi > done.txt")
 	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil }}
@@ -139,4 +138,34 @@ func TestATaskWhosePushIsRejectedIsNotPushedAgain(t *testing.T) {
 		!strings.Contains(got.Error, "[remote rejected]") || strings.Contains(got.Error, "tried") {
 		t.Errorf("Run = %v; the task = %s, %q, after %d pushes", err, got.State, got.Error, g.pushes)
 	}
+}
+
+// trapPublisher is GitHub's publisher, with every trap an agent can leave for the push laid in the worktree before it.
+type trapPublisher struct {
+	github.Publisher
+	t    *testing.T
+	trap *repotest.Trap
+}
+
+func (p *trapPublisher) Push(ctx context.Context, w repo.Worktree) error {
+	p.trap = repotest.Set(p.t, w.Dir, p.Repo.CloneURL())
+	return p.Publisher.Push(ctx, w)
+}
+
+func TestATaskIsPublishedOutOfReachOfItsWorktreesHooksAndConfiguration(t *testing.T) {
+	g, p := newFakeGitHub(t)
+	// Git gets in with the token alone.
+	p.Client.Token = "s3cret-of-the-push"
+	repotest.GitHub(t, repotest.Repos(t, filepath.Dir(filepath.Dir(g.bare)), p.Client.Token))
+	tp := &trapPublisher{Publisher: p, t: t}
+	got, r, err := publishing(t, tp)
+	if err != nil || got.State != store.Done || got.PRNumber != 9 {
+		t.Errorf("Run = %v; the task = %s, PR %d, %q", err, got.State, got.PRNumber, got.Error)
+	}
+	head := git(t, r.Worktree.Dir, "rev-parse", "HEAD")
+	if refs := git(t, g.bare, "for-each-ref", "--format=%(objectname) %(refname)"); refs != head+" refs/heads/"+r.Worktree.Branch {
+		t.Errorf("GitHub has %q, not the task's branch alone, at %s", refs, head)
+	}
+	clone := git(t, r.Worktree.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	tp.trap.Check(t, p.Client.Token, got.Error+string(got.Report), r.Worktree.Dir, clone)
 }
