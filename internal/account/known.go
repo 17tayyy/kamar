@@ -24,6 +24,9 @@ type Known struct {
 	Kind string `json:"kind,omitempty"`
 	// Unread says claude -p no longer reads this subscription there, so that no task can run with it.
 	Unread bool `json:"unread,omitempty"`
+	// Last is what Claude Code said last of whose it is, which kamar's server keeps while it does not say, with Problem;
+	// nil when it never did.
+	Last *Identity `json:"last,omitempty"`
 }
 
 // MostRoom is what kamar's Settings name for the tasks of a computer when they run with whichever of its accounts has

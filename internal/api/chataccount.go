@@ -50,13 +50,27 @@ func (s *Server) chatAccountOf(machine, device string) *chatAccountView {
 	return v
 }
 
-// stillUnread is what a computer says now of its accounts, with a subscription claude -p did not read still so while
-// Claude Code does not say whose it is: that says nothing new of it.
-func stillUnread(now, was account.Accounts) account.Accounts {
+// asLastSaid is what a computer says now of its accounts, was being what it said before. That Claude Code does not say
+// whose one is says nothing new of it: it keeps what it said last, and is one claude -p does not read if it was.
+func asLastSaid(now account.Accounts, was store.MachineAccounts) account.Accounts {
 	now.Known = slices.Clone(now.Known)
-	for i, k := range now.Known {
-		now.Known[i].Unread = k.Unread || !k.SignedIn && k.Problem != "" &&
-			slices.ContainsFunc(was.Known, func(w account.Known) bool { return w.Folder == k.Folder && w.Unread })
+	for i := range now.Known {
+		k := &now.Known[i]
+		k.Last = nil
+		if k.SignedIn || k.Problem == "" || was.Told.IsZero() {
+			continue
+		}
+		j := slices.IndexFunc(was.Accounts.Known, func(w account.Known) bool { return w.Folder == k.Folder && w.Kind == "" })
+		if j < 0 {
+			// A computer leaves out those nobody is signed in to, but for the ones it uses.
+			k.Last = &account.Identity{}
+			continue
+		}
+		w := was.Accounts.Known[j]
+		k.Unread = k.Unread || w.Unread
+		if k.Last = w.Last; w.SignedIn || w.Problem == "" {
+			k.Last = &w.Identity
+		}
 	}
 	return now
 }
@@ -74,7 +88,7 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if err != nil {
 			return err
 		}
-		if err := s.Store.SetMachineAccounts(machine, stillUnread(*r.Accounts, was.Accounts), now); err != nil {
+		if err := s.Store.SetMachineAccounts(machine, asLastSaid(*r.Accounts, was), now); err != nil {
 			return err
 		}
 		if machine == "" {

@@ -228,6 +228,7 @@ func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 	unread := signedIn("~/.claude", "me@example.com", nil)
 	unread.Unread = true
 	silent := account.Known{Folder: "~/.claude", Problem: "claude did not answer"}
+	silentToo := account.Known{Folder: "~/.claude-console", Problem: "claude did not answer"}
 	for name, had := range map[string]*agent.Usage{"the subscription with a reading, of the same email": used(0.10, 48*time.Hour), "the subscription not read yet": nil} {
 		t.Run(name, func(t *testing.T) {
 			k := setup(t)
@@ -249,6 +250,8 @@ func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 			for _, on := range []string{"~/.claude", "~/.claude-console"} {
 				desk.tell(on, byUse, silent)
 				goes("with Claude Code not saying whose the subscription is")
+				desk.tell(on, silentToo, silent)
+				goes("with Claude Code not saying whose either is")
 			}
 			desk.tell("~/.claude", byUse, signedIn("~/.claude", "me@example.com", had))
 			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
@@ -290,21 +293,35 @@ func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 }
 
 // TestWithNoSubscriptionTheTasksGoToAnAccountPaidByUseThatWorks has the tasks of a computer with no subscription go, with
-// auto, to an account paid by use, and never stay with one nobody is signed in to.
+// auto, to an account paid by use, and never stay with one nobody is signed in to. They stay there while Claude Code does
+// not say whose a folder is that was no subscription when it last said.
 func TestWithNoSubscriptionTheTasksGoToAnAccountPaidByUseThatWorks(t *testing.T) {
 	byUse := func(folder string) account.Known {
 		return account.Known{Folder: folder, Identity: account.Identity{SignedIn: true, Email: "me@example.com"}}
+	}
+	silent := func(folder string) account.Known {
+		return account.Known{Folder: folder, Problem: "claude did not answer"}
 	}
 	out := account.Known{Folder: "~/.claude"}
 	for name, c := range map[string]struct {
 		on    string
 		known []account.Known
-		want  string
+		// then is what it says next, twice, when it is not the same.
+		then []account.Known
+		want string
 	}{
-		"its own signed out, and a sign-in with no plan":          {"~/.claude", []account.Known{out, byUse("~/.claude-console")}, "~/.claude-console"},
-		"the sign-in with no plan in use":                         {"~/.claude-other", []account.Known{out, byUse("~/.claude-console"), byUse("~/.claude-other")}, "~/.claude-other"},
-		"nobody signed in anywhere":                               {"~/.claude", []account.Known{out}, "~/.claude-api"},
-		"its own signed out, and a subscription not read yet too": {"~/.claude", []account.Known{out, byUse("~/.claude-console"), signedIn("~/.claude-work", "work@example.com", nil)}, "~/.claude-work"},
+		"its own signed out, and a sign-in with no plan":          {"~/.claude", []account.Known{out, byUse("~/.claude-console")}, nil, "~/.claude-console"},
+		"the sign-in with no plan in use":                         {"~/.claude-other", []account.Known{out, byUse("~/.claude-console"), byUse("~/.claude-other")}, nil, "~/.claude-other"},
+		"nobody signed in anywhere":                               {"~/.claude", []account.Known{out}, nil, "~/.claude-api"},
+		"its own signed out, and a subscription not read yet too": {"~/.claude", []account.Known{out, byUse("~/.claude-console"), signedIn("~/.claude-work", "work@example.com", nil)}, nil, "~/.claude-work"},
+		"the one signed out does not say": {"~/.claude", []account.Known{out, byUse("~/.claude-console")},
+			[]account.Known{silent("~/.claude"), byUse("~/.claude-console")}, "~/.claude-console"},
+		"the one signed out, which it left out, does not say": {"~/.claude-console", []account.Known{byUse("~/.claude-console")},
+			[]account.Known{silent("~/.claude"), byUse("~/.claude-console")}, "~/.claude-console"},
+		"none says": {"~/.claude-console", []account.Known{byUse("~/.claude-console")},
+			[]account.Known{silent("~/.claude"), silent("~/.claude-console")}, "~/.claude-console"},
+		"nobody signed in anywhere, and none says": {"~/.claude-api", []account.Known{out}, []account.Known{silent("~/.claude")}, "~/.claude-api"},
+		"one never said": {"~/.claude-console", []account.Known{silent("~/.claude"), byUse("~/.claude-console")}, nil, "~/.claude"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			k := setup(t)
@@ -313,6 +330,10 @@ func TestWithNoSubscriptionTheTasksGoToAnAccountPaidByUseThatWorks(t *testing.T)
 			desk := k.worker("workstation", 1)
 			desk.pollPaid("")
 			desk.tell(c.on, c.known...)
+			if c.then != nil {
+				desk.tell(c.on, c.then...)
+				desk.tell(c.on, c.then...)
+			}
 			if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
 				t.Fatalf("choosing auto: %d %s", code, body)
 			}

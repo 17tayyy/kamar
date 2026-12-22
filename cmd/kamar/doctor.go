@@ -221,8 +221,9 @@ func (d doctor) tasksAccount() (named, where string, paid []account.Paid) {
 }
 
 // everySubscription checks each subscription this computer is signed in to, for tasks that go to the one with the most
-// room: one claude -p does not read leaves them to the others. With none, it checks those that may be one, and only then
-// the account paid by use the tasks go with: a sign-in with no plan, or one of kamar.yaml when paid says it has any.
+// room: one claude -p does not read leaves them to the others. With none, it checks those that may be one, as Claude Code
+// does not say, and the account paid by use the tasks go with if they are not: a sign-in with no plan, or one of kamar.yaml
+// when paid says it has any.
 func (d doctor) everySubscription(ctx context.Context, claude string, byUse func(folder string) bool, paid bool) []checked {
 	var fs, unsure, noPlan []checked
 	read, own := false, account.Tasks()
@@ -245,10 +246,8 @@ func (d doctor) everySubscription(ctx context.Context, claude string, byUse func
 	}
 	switch {
 	case len(fs) > 0:
-	case len(unsure) > 0:
-		return unsure
-	case len(noPlan) > 0:
-		return noPlan
+	case len(unsure)+len(noPlan) > 0:
+		return append(unsure, noPlan...)
 	case paid:
 		return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "no subscription is signed in here: the tasks run with an account paid by use of kamar.yaml"}}
 	default:

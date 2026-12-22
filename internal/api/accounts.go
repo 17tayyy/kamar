@@ -195,9 +195,9 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 // tasksFolderFor is the folder the tasks of machine, kamar's server when empty, go to from their next step, as Settings
 // name it: with account.MostRoom, the subscription of the computer's with the most room left in its plan, by kamar's
 // latest reading of each. One claude -p no longer reads counts only while it reads none, for them to wait, and one
-// Claude Code did not say whose it is only while there is no other. An account paid by use takes them only when there is
-// none of those: a sign-in with no plan, the one in use first, or the first account Settings have. Nil leaves them to the
-// computer, as when Settings name none or nobody is signed in there.
+// Claude Code does not say whose it is only while there is no other, unless it was none when it last said. An account
+// paid by use takes them only when there is none of those: a sign-in with no plan, the one in use first, or the first
+// account Settings have. Nil leaves them to the computer, as when Settings name none or nobody is signed in there.
 func (s *Server) tasksFolderFor(machine string) *string {
 	a, err := s.Store.MachineAccountsOf(machine)
 	if err != nil {
@@ -211,6 +211,11 @@ func (s *Server) tasksFolderFor(machine string) *string {
 		return nil
 	}
 	known := slices.DeleteFunc(slices.Clone(a.Accounts.Known), func(k account.Known) bool { return k.Kind != "" })
+	for i, k := range known {
+		if k.Last != nil && k.Last.Plan == "" {
+			known[i].Identity = *k.Last
+		}
+	}
 	if slices.ContainsFunc(known, mayHavePlan) {
 		// Money is spent only when there is no subscription for sure.
 		known = slices.DeleteFunc(known, func(k account.Known) bool { return !mayHavePlan(k) })
@@ -249,7 +254,8 @@ func (s *Server) tasksFolderFor(machine string) *string {
 		return &folders[i]
 	}
 	// Left to the computer, they could go with one just left out, or that nobody is signed in to.
-	for _, can := range []func(account.Known) bool{readable, func(k account.Known) bool { return k.Unread }, func(k account.Known) bool { return k.SignedIn || k.Problem != "" }} {
+	for _, can := range []func(account.Known) bool{readable, func(k account.Known) bool { return k.Unread },
+		func(k account.Known) bool { return k.SignedIn }, func(k account.Known) bool { return k.Problem != "" }} {
 		if i := slices.IndexFunc(known, can); i >= 0 {
 			return &known[i].Folder
 		}
@@ -257,9 +263,10 @@ func (s *Server) tasksFolderFor(machine string) *string {
 	return nil
 }
 
-// mayHavePlan says that k is a subscription, or may be one, as Claude Code did not say whose it is.
+// mayHavePlan says that k is a subscription, or may be one, as Claude Code does not say whose it is and never said that
+// it was none.
 func mayHavePlan(k account.Known) bool {
-	return k.Plan != "" || k.Unread || !k.SignedIn && k.Problem != ""
+	return k.Plan != "" || k.Unread || !k.SignedIn && k.Problem != "" && (k.Last == nil || k.Last.Plan != "")
 }
 
 // readable says that k is a subscription tasks can run with, as far as its computer knows.
