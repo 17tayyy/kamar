@@ -1,8 +1,11 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -50,7 +53,6 @@ var MarkRules = map[string]MarkRule{
 	"decisions": {Keep: KeptMarks},
 	"setup":     {Keep: KeptMarks},
 	"pull":      {Keep: KeptMarks},
-	"release":   {Keep: KeptMarks},
 }
 
 // ErrMark is a mark of a kind MarkRules does not have.
@@ -80,7 +82,7 @@ func (s *Store) Marks() (Marks, error) {
 	return m, rows.Err()
 }
 
-// Mark keeps a change to the inbox's marks, and forgets those of each kind its rule says.
+// Mark keeps a change to the inbox's marks, and forgets those of each kind its rule says and all of a kind with none.
 func (s *Store) Mark(c MarkChange, now time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -111,6 +113,13 @@ func (s *Store) Mark(c MarkChange, now time.Time) error {
 		if err := set(step.keys, step.column, step.value); err != nil {
 			return err
 		}
+	}
+	kinds, err := json.Marshal(slices.Collect(maps.Keys(MarkRules)))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM inbox_marks WHERE substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT value FROM json_each(?))`, string(kinds)); err != nil {
+		return err
 	}
 	for kind, rule := range MarkRules {
 		start := kind + ":"

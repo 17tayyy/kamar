@@ -121,13 +121,25 @@ func TestAMarkOfAnUnknownKindIsNotKept(t *testing.T) {
 	}
 }
 
+func TestTheMarksOfAKindNothingMakesAnyLongerGo(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.db.Exec(`INSERT INTO inbox_marks (key, gone, at) VALUES ('older:acme/api:3', 1, ?)`, stamp(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mark(MarkChange{Gone: []string{"task:t1:x"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.Marks(); err != nil || !slices.Equal(m.Gone, []string{"task:t1:x"}) {
+		t.Errorf("the marks are %v, %v", m.Gone, err)
+	}
+}
+
 // The kinds the app and the summary make keys of are those that say what stays of their marks.
 func TestEveryKindOfMarkSaysWhatStaysOfIt(t *testing.T) {
 	made := map[string]bool{}
 	for path, key := range map[string]string{
 		"../../ui/src/pages/NowPage.tsx": "(?:key: |return )[`\"](\\w+):",
 		"../../ui/src/data/waits.ts":     "key: `(\\w+):",
-		"../api/summary.go":              `Sprintf\("(\w+):`,
 		"../api/waits.go":                `(?:keys, |Sprintf\()"(\w+):`,
 		"../api/pulldecisions.go":        `return "(\w+):"`,
 	} {

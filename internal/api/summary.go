@@ -89,8 +89,8 @@ func (s *Server) mergedLine(f store.FlagAt) string {
 	return short
 }
 
-// waitingCount is how many things wait for the user in the inbox, as inboxReads counts them, and the releases to ship,
-// of the repositories in kamar's configuration, less those the user took off it.
+// waitingCount is how many things wait for the user in the inbox, as inboxReads counts them, less those the user took
+// off it.
 func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
@@ -121,14 +121,8 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if decided, err := s.decisionsWaiting(ctx); err == nil {
 		in.Decisions = decided
 	}
-	keys := in.keys()
-	for _, r := range in.Status.Repos {
-		if n := s.releaseWaits(r.Repo); n > 0 {
-			keys = append(keys, fmt.Sprintf("release:%s:%d", r.Repo, n))
-		}
-	}
 	n := 0
-	for _, k := range keys {
+	for _, k := range in.keys() {
 		if !slices.Contains(marks.Gone, k) {
 			n++
 		}
@@ -165,32 +159,6 @@ func (s *Server) callInto(ctx context.Context, tool, args string, out any) error
 		return err
 	}
 	return json.Unmarshal(raw, out)
-}
-
-// releaseWaits is how many pull requests a repository's next release waits with: those merged after its latest
-// release that went in none.
-func (s *Server) releaseWaits(name string) int {
-	rels, err := s.Store.Releases(name, 1000)
-	if err != nil || len(rels) == 0 {
-		return 0
-	}
-	shipped := map[int]bool{}
-	for _, r := range rels {
-		for _, n := range r.Pulls {
-			shipped[n] = true
-		}
-	}
-	pulls, err := s.Store.Pulls(name, false, 200)
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, p := range pulls {
-		if p.Pull.Merged != nil && p.Pull.Merged.After(rels[0].At) && !shipped[p.Pull.Number] {
-			n++
-		}
-	}
-	return n
 }
 
 // summaryNotice is the summary as a device shows it, in its language.
