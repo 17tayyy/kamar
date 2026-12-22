@@ -731,14 +731,14 @@ func (s *Server) boardMoves(now time.Time) string {
 }
 
 // hearBoard tells the apps that listen of a board that moved without a change of the store's version, last being what
-// boardMoves said before. It is an event of its own: on a changed one the apps read again every list, and the lines of a
-// task move every few seconds.
+// boardMoves said before, empty the first time an app listens: it may have moved since that app read it, so it is told too.
+// It is an event of its own: on a changed one the apps read again every list, and the lines of a task move every few seconds.
 func (s *Server) hearBoard(last string) string {
 	if !s.Hub.heard() {
 		return last
 	}
 	moved := s.boardMoves(s.now())
-	if last != "" && moved != last {
+	if moved != last {
 		s.Hub.Publish(Event{Type: "board"})
 	}
 	return moved

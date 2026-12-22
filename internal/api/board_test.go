@@ -572,6 +572,8 @@ func TestTheAppsHearOfABoardThatMoves(t *testing.T) {
 	go func() { defer close(done); k.s.watch(ctx, 10*time.Millisecond) }()
 	is := func(kind string) func(Event) bool { return func(e Event) bool { return e.Type == kind } }
 
+	// The board may have moved between the app's first read of it and the first look at what moves.
+	next(is("board"))
 	k.add(store.Task{Text: "another"})
 	next(is("changed"))
 	if err := k.s.Store.LiveChanges("00000001", json.RawMessage(`{"files":[{"path":"a.go","additions":3}]}`)); err != nil {
