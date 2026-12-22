@@ -452,6 +452,55 @@ func TestATaskSaysItsAccount(t *testing.T) {
 	}
 }
 
+// TestTheTaskThatFindsTheSubscriptionUnreadWaitsWithTheOthers has the first task end as Claude Code said that nobody is
+// signed in, before and after the computer read its account: once kamar knows it is the subscription, the task waits in
+// the queue, and goes on when claude -p reads it again. One of an account nobody is signed in to waits for the user.
+func TestTheTaskThatFindsTheSubscriptionUnreadWaitsWithTheOthers(t *testing.T) {
+	for _, readFirst := range []bool{false, true} {
+		k := setup(t)
+		k.pair()
+		desk := k.worker("workstation", 1)
+		sub, unread := signedIn("~/.claude", "me@example.com", used(0.10, 20*time.Hour)), signedIn("~/.claude", "me@example.com", nil)
+		unread.Unread = true
+		desk.tell("~/.claude", sub)
+		a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+		end := func() {
+			t.Helper()
+			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
+				t.Fatalf("the task did not start: %s", body)
+			}
+			if readFirst {
+				desk.tell("~/.claude", unread)
+			}
+			body, _ := json.Marshal(map[string]any{"state": store.NeedsHuman, "failure": agent.ErrSignedOut.Error(),
+				"report": map[string]any{"ID": a.ID, "NeedsHuman": true, "Why": agent.ErrSignedOut.Error()}})
+			if code, body := desk.do("POST", "/api/worker/tasks/"+a.ID+"/finish", string(body)); code != http.StatusOK {
+				t.Fatalf("finishing: %d %s", code, body)
+			}
+		}
+		end()
+		if !readFirst {
+			if got, _ := k.s.Store.Get(a.ID); got.State != store.NeedsHuman {
+				t.Errorf("before the account is read the task is %s", got.State)
+			}
+			desk.tell("~/.claude", unread)
+		}
+		if got, _ := k.s.Store.Get(a.ID); got.State != store.Queued || got.Error != "" {
+			t.Errorf("read first %v: the task is %s, %q", readFirst, got.State, got.Error)
+		}
+		if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+			t.Errorf("it started with a subscription claude -p does not read: %s", body)
+		}
+		desk.tell("~/.claude", sub)
+		readFirst = false
+		end()
+		desk.tell("~/.claude", account.Known{Folder: "~/.claude"})
+		if got, _ := k.s.Store.Get(a.ID); got.State != store.NeedsHuman {
+			t.Errorf("with nobody signed in the task is %s, and only the user can sign in", got.State)
+		}
+	}
+}
+
 // TestKamarMCPLeavesTheKeysToKamarServe has another process than kamar serve choose an account for the server: it runs
 // nothing with it, so it writes no key and removes none.
 func TestKamarMCPLeavesTheKeysToKamarServe(t *testing.T) {

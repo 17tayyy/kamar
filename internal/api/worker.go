@@ -701,10 +701,12 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Failure == agent.ErrSignedOut.Error() {
 		s.doubt(t.Machine)
+		// The computer may have read its account before it said how the task ended.
+		s.RequeueUnread(t.Machine)
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
-		// It was stopped for the user to move it: it has not ended.
+		// It was stopped for the user to move it, or waits for the subscription: it has not ended.
 		reply(w, http.StatusOK, map[string]any{})
 		return
 	}

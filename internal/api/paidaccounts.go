@@ -204,6 +204,35 @@ func (s *Server) undoubt(machine string) {
 	delete(s.doubts, machine)
 }
 
+// goOnReply is what the agent of a task that found out that claude -p does not read the subscription is told as it
+// goes on.
+const goOnReply = "Claude Code could not run as claude -p did not read the subscription. It can now: go on with the task."
+
+// RequeueUnread has the tasks of machine, kamar's server when empty, that just ended as Claude Code said that nobody is
+// signed in wait in the queue with the others, when what it meant is that claude -p no longer reads the subscription:
+// the user has nothing to do in each of them.
+func (s *Server) RequeueUnread(machine string) {
+	s.requeuing.Lock()
+	defer s.requeuing.Unlock()
+	if s.PlanUnread(machine) == "" {
+		return
+	}
+	// One that ended before the reading before this one has its own story.
+	ended, err := s.Store.FinishedSince(time.Now().Add(-account.ReadEvery))
+	if err != nil {
+		log.Printf("reading the tasks that wait for the Claude subscription: %v", err)
+		return
+	}
+	for _, t := range ended {
+		if t.State != store.NeedsHuman || t.Error != agent.ErrSignedOut.Error() || store.MachineKey(t.Machine) != store.MachineKey(machine) {
+			continue
+		}
+		if err := s.Store.GoOnForKamar(t.ID, goOnReply); err != nil {
+			log.Printf("leaving task %s to wait for the Claude subscription: %v", t.ID, err)
+		}
+	}
+}
+
 // tellPlanUnread raises the alert that claude -p no longer reads the subscription of machine's tasks, or clears it.
 func (s *Server) tellPlanUnread(machine string) error {
 	key := store.AlertPlanUnread + ":" + machine

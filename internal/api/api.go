@@ -147,6 +147,8 @@ type Server struct {
 	logins map[string]account.Login
 	// doubts is when each computer last said Claude Code is not signed in there, until it says of its accounts again.
 	doubts map[string]time.Time
+	// requeuing has one RequeueUnread go at a time.
+	requeuing sync.Mutex
 	// addLogins are how the last signing in of each computer to another account of its own went.
 	addLogins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
