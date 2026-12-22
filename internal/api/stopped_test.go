@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -102,5 +103,79 @@ func TestAnAccountKamarCouldNotIdentifyForOnceKeepsItsAlert(t *testing.T) {
 		if tell(known...); up() {
 			t.Errorf("its account is %s, and its alert is still up", name)
 		}
+	}
+}
+
+// Connecting a computer again replaces its paired device, by the app or by the command to join: it is the same computer,
+// and what kamar stopped on it would fail there again.
+func TestAComputerConnectedAgainKeepsWhatKamarStoppedOnIt(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	app := k.token
+	post := func(path, body string) string {
+		t.Helper()
+		code, said := k.do("POST", path, body)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", path, code, said)
+		}
+		return said
+	}
+	up := func() string {
+		t.Helper()
+		all, err := k.s.Store.Alerts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []string
+		for _, a := range all {
+			kinds = append(kinds, a.Kind)
+		}
+		slices.Sort(kinds)
+		return strings.Join(kinds, " ")
+	}
+	device := func() string {
+		t.Helper()
+		ms, err := k.s.Store.Machines()
+		if err != nil || len(ms) != 1 || ms[0].Name != "desk" {
+			t.Fatalf("the computers: %+v, %v", ms, err)
+		}
+		return ms[0].Device
+	}
+	var got struct{ Token string }
+	json.Unmarshal([]byte(post("/api/machines/connect", `{"name":"desk"}`)), &got)
+	k.token = got.Token
+	post("/api/worker/claim", `{"machine":"desk","slots":2}`)
+	k.token = app
+	for _, a := range []store.Alert{
+		{Key: setupAlert("desk", "/code/api"), Kind: store.AlertSetup, Machine: "desk"},
+		{Key: usageAlert("desk", "~/.claude"), Kind: store.AlertPlanUsage, Machine: "desk"},
+	} {
+		if err := k.s.Store.RaiseAlert(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const both = store.AlertPlanUsage + " " + store.AlertSetup
+
+	first := device()
+	json.Unmarshal([]byte(post("/api/machines/connect", `{"name":"desk"}`)), &got)
+	if up() != both {
+		t.Errorf("connected again from the app, its alerts are %q", up())
+	}
+	k.token = got.Token
+	post("/api/worker/claim", `{"machine":"desk","slots":2}`)
+	k.token = app
+	second := device()
+	if second == first || up() != both {
+		t.Errorf("once it asks for work again: the same device %v, its alerts %q", second == first, up())
+	}
+
+	_, code, _ := strings.Cut(post("/api/machines/join", `{"name":"desk"}`), "/api/join/")
+	post("/api/join/"+code[:32]+"/config", "")
+	third := device()
+	if third == second || up() != both {
+		t.Errorf("connected again with the command: the same device %v, its alerts %q", third == second, up())
+	}
+	if post("/api/devices/"+third+"/remove", "{}"); up() != "" {
+		t.Errorf("once removed, its alerts are %q", up())
 	}
 }
