@@ -176,6 +176,28 @@ func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
 	}
 }
 
+func TestAPushFromAHistoryOfItsOwnSaysItIsNotTheConversationsBranch(t *testing.T) {
+	h, _, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	dir, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := func(want string) {
+		t.Helper()
+		if a := h.Git("a", GitOrder{Op: GitPush, Repo: folder, URL: gitMust(t, folder, "remote", "get-url", "origin")}); a.Code != want {
+			t.Errorf("the push = %s %q, want %s", a.Code, a.Error, want)
+		}
+	}
+	gitMust(t, dir, "checkout", "-q", "--orphan", "apart")
+	gitMust(t, dir, "commit", "-q", "--allow-empty", "-m", "Nothing in common")
+	push(GitOtherBranch)
+	gitMust(t, dir, "checkout", "-q", "--detach")
+	push(GitDetached)
+	gitMust(t, dir, "checkout", "-q", "-B", "kamar/chat-a")
+	push(GitUnread)
+}
+
 func TestAfterAMergeOnlyWhatCameSinceGoesUpOverTheBase(t *testing.T) {
 	for _, v := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
 		t.Setenv(v+"_NAME", "Ada")
