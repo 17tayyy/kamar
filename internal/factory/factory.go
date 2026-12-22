@@ -541,7 +541,7 @@ func (r Report) Done() bool {
 var (
 	implementTools = []string{"Read", "Edit", "Write", "Bash"}
 	noPush         = []string{"Bash(git push *)"}
-	// noSecrets keeps the task's agent from asking kamar for the secrets as a session of the user's does.
+	// noSecrets keeps the agent of a task with secrets with hosts from asking kamar for them as a session of the user's does.
 	noSecrets = []string{"Bash(kamar secrets *)", "Bash(*/kamar secrets *)"}
 	// skillsDir is the only folder of .claude/ the task's agent may write in.
 	skillsDir = filepath.Join(".claude", "skills")
@@ -551,8 +551,11 @@ var (
 // and the hook that tells it the notes on the files it touches. Claude Code only reuses the session's prompt cache
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
-	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: slices.Concat(noPush, noSecrets), Writable: []string{skillsDir}, Resume: session,
+	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Writable: []string{skillsDir}, Resume: session,
 		Trusted: true, Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+	if len(t.Hosted) > 0 {
+		s.Denied = slices.Concat(noPush, noSecrets)
+	}
 	if t.hook.settings != "" {
 		s.Settings, s.HookEvents, s.Dirs = t.hook.settings, true, append(s.Dirs, t.hook.dir)
 	}

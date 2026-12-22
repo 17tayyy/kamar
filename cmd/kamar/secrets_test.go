@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/remote"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -265,18 +266,47 @@ func TestATaskGetsNoValueOfASecretWithHosts(t *testing.T) {
 		}
 	}
 	inTask("the worktree of a task", tasks)
-	t.Setenv("KAMAR_EVIDENCE", t.TempDir())
-	inTask("the environment of a task", mine)
-	for _, args := range [][]string{{"secrets", "hosts", shop, "API_TOKEN", "evil.example.net"}, {"secrets", "hosts", shop, "API_TOKEN", "--anywhere"},
-		{"secrets", "set", shop, "API_TOKEN"}, {"secrets", "remove", shop, "API_TOKEN"}} {
-		if out, err := executeIn(t, "another", args...); err == nil {
-			t.Errorf("a task could run %v: %s", args, out)
+	// The user, in that worktree, still changes them.
+	t.Chdir(tasks)
+	for _, args := range [][]string{{"secrets", "set", shop, "OTHER"}, {"secrets", "remove", shop, "OTHER"}} {
+		if out, err := executeIn(t, "another", args...); err != nil {
+			t.Errorf("the user could not run %v in a task's worktree: %s, %v", args, out, err)
 		}
+	}
+	t.Chdir(mine)
+	for _, env := range [][2]string{{"KAMAR_EVIDENCE", t.TempDir()}, {"KAMAR_TASK", "ab12"}, {"API_TOKEN", secretproxy.MarkerPrefix + "0a1b"}} {
+		t.Setenv(env[0], env[1])
+		inTask("with a task's "+env[0], mine)
+		for _, args := range [][]string{{"secrets", "hosts", shop, "API_TOKEN", "evil.example.net"}, {"secrets", "hosts", shop, "API_TOKEN", "--anywhere"},
+			{"secrets", "set", shop, "API_TOKEN"}, {"secrets", "remove", shop, "API_TOKEN"}} {
+			if out, err := executeIn(t, "another", args...); err == nil || !strings.Contains(err.Error(), "a task does not change the secrets of "+shop) {
+				t.Errorf("with a task's %s, %v = %v: %s", env[0], args, err, out)
+			}
+		}
+		t.Setenv(env[0], "")
 	}
 	if env, _ := v.Env(shop); env["API_TOKEN"] != hosted {
 		t.Error("a task changed the secret")
 	}
 	if out, err := executeIn(t, "", "secrets", "list", shop); err != nil || !strings.Contains(out, "API_TOKEN (only to api.example.com, in ") {
 		t.Errorf("secrets list = %q, %v", out, err)
+	}
+}
+
+// Until a secret of its repository has hosts, a task uses kamar secrets as ever.
+func TestATaskOfARepositoryWithoutHostsUsesItsSecretsAsEver(t *testing.T) {
+	_, v, _ := connectedWithAVault(t)
+	const shop = "https://github.com/acme/shop.git"
+	if out, err := executeIn(t, plantedValue, "secrets", "set", "/code/api", "API_TOKEN", "--host", "api.example.com"); err != nil {
+		t.Fatalf("secrets set = %v\n%s", err, out)
+	}
+	t.Setenv("KAMAR_EVIDENCE", t.TempDir())
+	for _, args := range [][]string{{"secrets", "set", shop, "PLAIN"}, {"secrets", "set", shop, "OTHER"}, {"secrets", "remove", shop, "OTHER"}} {
+		if out, err := executeIn(t, plantedValue, args...); err != nil {
+			t.Errorf("%v = %v\n%s", args, err, out)
+		}
+	}
+	if env, _ := v.Env(shop); len(env) != 1 || env["PLAIN"] != plantedValue {
+		t.Errorf("the repository's secrets = %d, want PLAIN alone", len(env))
 	}
 }

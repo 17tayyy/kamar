@@ -26,6 +26,9 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
+// MarkerPrefix is what every marker starts with.
+const MarkerPrefix = "kamar_secret_"
+
 // Also has the proxy take the markers of another run, such as the one whose setup made this run's worktree ready, as
 // its own. The markers of a run are always the same on a computer: what a setup wrote of them still works when the
 // task goes on.
@@ -42,7 +45,7 @@ func (p *Proxy) Also(id string) error {
 	for _, s := range p.secrets {
 		mac := hmac.New(sha256.New, key)
 		mac.Write([]byte(id + "\x00" + s.Name))
-		m := "kamar_secret_" + hex.EncodeToString(mac.Sum(nil))[:40]
+		m := MarkerPrefix + hex.EncodeToString(mac.Sum(nil))[:40]
 		if !slices.Contains(s.markers, m) {
 			s.markers = append(s.markers, m)
 		}

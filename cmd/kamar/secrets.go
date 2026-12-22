@@ -141,6 +141,9 @@ func newSecretSetCmd() *cobra.Command {
 			defer done()
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()
+			if err := mayChange(ctx, k, args[0]); err != nil {
+				return err
+			}
 			if len(hosts) > 0 {
 				err = k.SetSecretHosts(ctx, args[0], args[1], value, hosts, header)
 			} else {
@@ -179,6 +182,9 @@ func newSecretHostsCmd() *cobra.Command {
 			defer done()
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()
+			if err := mayChange(ctx, k, args[0]); err != nil {
+				return err
+			}
 			if err := k.SetSecretHosts(ctx, args[0], args[1], "", hosts, header); err != nil {
 				return err
 			}
@@ -251,6 +257,9 @@ func newSecretRemoveCmd() *cobra.Command {
 			defer done()
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()
+			if err := mayChange(ctx, k, args[0]); err != nil {
+				return err
+			}
 			if err := k.SetSecret(ctx, args[0], args[1], "", true); err != nil {
 				return err
 			}

@@ -425,8 +425,9 @@ with a scheme, such as `Bearer`, takes the value only after that scheme.
 What it protects:
 
 - The agent, the setup and the gates cannot print, commit or send the value: kamar does not give
-  it to them. In a task, `kamar secrets env` leaves these secrets out, no `kamar secrets` command
-  changes a secret or its hosts, and the agent's rules deny it those commands.
+  it to them. In a task, `kamar secrets env` leaves these secrets out. Once a repository has one, no
+  `kamar secrets` command run by a task changes its secrets or their hosts, and the rules of its
+  agent deny it those commands.
 - A request that carries the marker to any other host is cut. The task says so, and so does an
   alert in the Inbox: something tried to take the secret out. So does one of the setup of a
   worktree kamar makes ready before any task.
@@ -446,7 +447,7 @@ What it does not:
 - The agent runs as your user. Kamar keeps its file tools out of kamar's folder, but until its
   terminal is sandboxed a command could look for the value where kamar has it, in the vault or in
   its memory, or ask kamar's server for it as you, with this computer's token or by making
-  `kamar secrets env` believe it runs outside a task: see [the plan](docs/agent-boundary.md).
+  `kamar secrets` believe it runs outside a task: see [the plan](docs/agent-boundary.md).
 - Your own Claude Code sessions and the app's conversations get every secret as it is.
 - A worktree whose setup wrote the value to a file before the secret had hosts still has it.
 - The hosts are what makes a secret one of these. Remove the repository in the app and kamar
