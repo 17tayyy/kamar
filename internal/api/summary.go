@@ -203,19 +203,6 @@ func (s *Server) chatsWaiting() []chatRead {
 	return out
 }
 
-// callInto calls one of kamar's tools and reads its answer into out.
-func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
-	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
-	if err != nil {
-		return err
-	}
-	raw, err := json.Marshal(got)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, out)
-}
-
 // summaryNotice is the summary as a device shows it, in its language.
 func (h happening) summaryNotice(t map[string]string) (title, body string) {
 	merged := fmt.Sprintf(t[hSummary+"merged"], h.Count)

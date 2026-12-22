@@ -1025,3 +1025,16 @@ func TestClientOfTrustsOnlyAProxyOnThisMachine(t *testing.T) {
 		t.Errorf("another /64 counts as the same origin, %s", c)
 	}
 }
+
+// callInto calls one of kamar's tools and reads its answer into out.
+func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
+	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
