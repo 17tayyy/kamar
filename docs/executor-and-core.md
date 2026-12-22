@@ -16,8 +16,8 @@ and again on 2026-12-22, on Linux with OpenCode 1.19.6 and its free models, with
   one place to put an interface. What it takes, `agent.Spec`, is written in Claude Code's own words: its tool names,
   its permission rules, its settings and its hooks.
 - OpenCode did a small task from end to end over ACP: it fixed the code, ran the tests, committed and said how it
-  verified it, in 34 seconds. Two of its free models gave a review's verdict in the JSON asked for; on the same fault,
-  both found it the first day and neither did the second.
+  verified it, in about 35 seconds. Two of its free models gave a review's verdict in the JSON asked for; on the same
+  fault, both found it the first time and neither did the other two.
 - It only did so past a bug of kamar's: `acp.Client.Initialize` (`internal/acp/client.go`) sends `clientInfo` without
   its `version`, and OpenCode 1.19.6 refuses it. The app's conversations open with that same call, so they cannot
   talk with this version of OpenCode today.
