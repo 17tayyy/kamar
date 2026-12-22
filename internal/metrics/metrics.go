@@ -43,9 +43,8 @@ const (
 // Prefixes of what kamar itself says to a task's agent to have it go on, by which tasks of before replies were
 // recorded tell who had them go on.
 const (
-	ciFix        = "Kamar: the CI of your pull request"
-	baseFix      = "Kamar: the base of your pull request"
-	secretStored = "Kamar: the user stored the secret"
+	ciFix   = "Kamar: the CI of your pull request"
+	baseFix = "Kamar: the base of your pull request"
 )
 
 // Input is a task as the store has it, with the repository it is on, every time it went on, how many times the user
@@ -276,7 +275,7 @@ func Measure(in Input, loc *time.Location) Task {
 			case strings.HasPrefix(rd.Told, ciFix), strings.HasPrefix(rd.Told, baseFix):
 				m.Interventions.Kamar++
 				byKamar[i] = true
-			case before.Asked != "" || strings.HasPrefix(rd.Told, secretStored):
+			case before.Asked != "" || strings.HasPrefix(rd.Told, store.SecretStored):
 				m.Interventions.Answered++
 			case before.Cut:
 				m.Interventions.Resumed++

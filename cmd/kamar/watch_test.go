@@ -11,7 +11,6 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
-	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -66,7 +65,7 @@ func TestEachPassOfTheWatchAnswersTheDecisionsThatWait(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchEvery(ctx, w, time.Hour, plan.Limits{}, st, func(string) {}, wake, nil, func(context.Context) { passes <- struct{}{} })
+		watchEvery(ctx, w, time.Hour, func() string { return "" }, st, func(string) {}, wake, nil, func(context.Context) { passes <- struct{}{} })
 	}()
 	pass := func(which string) {
 		select {

@@ -83,11 +83,16 @@ func TestTheDecisionOfACutTaskIsOneTheFactoryReads(t *testing.T) {
 		}
 		got, _ := s.Get(task.ID)
 		var r Report
+		if got.State == store.Queued && len(got.Report) == 0 {
+			// It starts anew.
+			return r
+		}
 		if err := json.Unmarshal(got.Report, &r); err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
+	made, _ := json.Marshal(Report{Plan: &Plan{Verdict: PlanReady, Text: "Do it"}})
 	for _, tc := range []struct {
 		name, report string
 		times        int
@@ -95,7 +100,8 @@ func TestTheDecisionOfACutTaskIsOneTheFactoryReads(t *testing.T) {
 	}{
 		{"cut twice in a round", `{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`, 2,
 			[]string{DoGoOn, DoLook, DoCancel}},
-		{"cut before its agent started", `{"Worktree":{"Dir":"/w/y"}}`, 1, []string{DoLook, DoCancel}},
+		{"cut before its agent started", `{"Worktree":{"Dir":"/w/y"}}`, 2, []string{DoLook, DoCancel}},
+		{"cut once its planner made its task", string(made), 1, []string{DoLook, DoCancel}},
 		{"cut with its worktree gone", `{"Worktree":{"Dir":"/w/z"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}],` +
 			`"Lost":"its worktree, /w/z, is gone from the computer that ran it"}`, 2, []string{DoLook, DoCancel}},
 	} {
