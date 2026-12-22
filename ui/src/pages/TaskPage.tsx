@@ -962,6 +962,8 @@ function Missing({ names }: { names: string[] }) {
   );
 }
 
+const ranAs = (agent: string) => (agent === "task" || agent === "trial" || agent === "reviewer" ? t(`harness.${agent}`) : agent);
+
 // Harness is what each agent of a round ran with: its model, effort, tools, what was denied it and its MCP servers.
 function Harness({ runs }: { runs: HarnessRun[] }) {
   const list = (v?: string[]) => (v?.length ? v.join(", ") : t("harness.none"));
@@ -970,7 +972,7 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
       {runs.map((h, i) => (
         <li key={h.agent + i}>
           <div>
-            <span className="font-medium">{h.agent}</span>
+            <span className="font-medium">{ranAs(h.agent)}</span>
             <span className="text-muted-foreground"> · {[h.model, h.effort].filter(Boolean).join(" · ")}</span>
           </div>
           <div className="font-mono text-muted-foreground text-xs wrap-anywhere">
@@ -1078,7 +1080,7 @@ function Feed({ task }: { task: TaskView }) {
             {!!r.harness?.length && (
               <Line icon={Wrench} who="kamar" when={r.worked} more={<Harness runs={r.harness} />}>
                 {t("act.harness")}
-                <span className="text-muted-foreground"> · {r.harness.map((h) => [h.agent, h.model, h.effort].filter(Boolean).join(" ")).join(", ")}</span>
+                <span className="text-muted-foreground"> · {r.harness.map((h) => [ranAs(h.agent), h.model, h.effort].filter(Boolean).join(" ")).join(", ")}</span>
                 {r.harness.some((h) => h.missing_mcp?.length) && <Missing names={[...new Set(r.harness.flatMap((h) => h.missing_mcp || []))]} />}
               </Line>
             )}
