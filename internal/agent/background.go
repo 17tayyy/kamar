@@ -5,11 +5,23 @@ import (
 	"time"
 )
 
+// stage is where a task the agent launched is.
+type stage int
+
+const (
+	// attached is one whose call the agent waits for.
+	attached stage = iota
+	// apart goes on without the call that launched it.
+	apart
+	// untold went apart and ended, but the agent was not told yet: a turn may still come of it.
+	untold
+)
+
 // background follows the subagents and workflows a run leaves going on their own. When one ends after the turn that
 // launched it did, Claude Code opens another turn with what it found, so the run's result is that of its last turn.
 type background struct {
-	// tasks has those that have not ended, by task, and whether they go on without the call that launched them.
-	tasks map[string]bool
+	// tasks has, by task, where each one is until the agent is told that it ended.
+	tasks map[string]stage
 	// inTurn is whether the agent itself is at work, and not only what it left.
 	inTurn bool
 }
@@ -43,35 +55,53 @@ func (b *background) saw(line []byte) {
 		b.inTurn = true
 	case e.Type != "system":
 	case e.Subtype == "task_started" && e.TaskType == "local_workflow":
-		b.set(id, true)
+		b.set(id, apart)
 	case e.Subtype == "task_started" && e.TaskType == "local_agent":
 		// A command left in the background is not waited for: it may be a server, which never ends.
-		b.set(id, e.Backgrounded)
+		b.set(id, attached)
+		if e.Backgrounded {
+			b.set(id, apart)
+		}
 	case e.Subtype == "task_updated" && e.Patch.Status == "killed", e.Subtype == "task_notification":
 		delete(b.tasks, id)
-	case e.Subtype == "task_updated" && e.Patch.Backgrounded:
-		if _, ok := b.tasks[id]; ok {
-			b.tasks[id] = true
+	case e.Subtype == "task_updated":
+		at, ok := b.tasks[id]
+		switch ended := e.Patch.Status == "completed" || e.Patch.Status == "failed"; {
+		case !ok:
+		case ended && at == attached:
+			delete(b.tasks, id)
+		case ended:
+			b.tasks[id] = untold
+		case e.Patch.Backgrounded:
+			b.tasks[id] = apart
 		}
 	}
 }
 
-func (b *background) set(id string, apart bool) {
+func (b *background) set(id string, at stage) {
 	if b.tasks == nil {
-		b.tasks = map[string]bool{}
+		b.tasks = map[string]stage{}
 	}
-	b.tasks[id] = apart
+	b.tasks[id] = at
 }
 
-// left says whether something goes on without the agent.
-func (b *background) left() bool {
-	for _, apart := range b.tasks {
-		if apart {
+// has says whether some task is at that stage.
+func (b *background) has(at stage) bool {
+	for _, t := range b.tasks {
+		if t == at {
 			return true
 		}
 	}
 	return false
 }
+
+// Lines of kamar's own in a run's log: it waits, after a result, for what the agent left in the background, and what
+// was left ended with no turn after it, so the result before stands. A log whose last line is a result, or Over, is that
+// of a run that ended.
+const (
+	Waits = `{"type":"kamar_waits"}`
+	Over  = `{"type":"kamar_over"}`
+)
 
 // ending tells when a run is over: at a result that leaves nothing in the background, at an error, or when what was left
 // ended and no other turn came of it for wait.
@@ -79,25 +109,34 @@ type ending struct {
 	background background
 	wait       time.Duration
 	over       func()
-	resulted   bool
-	timer      *time.Timer
+	// log takes the lines of kamar's own.
+	log      func(line string)
+	resulted bool
+	timer    *time.Timer
 }
 
 // saw takes the run's next event, with whether it is a result and whether that one is an error.
 func (e *ending) saw(line []byte, result, failed bool) {
 	e.background.saw(line)
-	left := e.background.left()
-	switch {
-	case result && (failed || !left):
-		e.stop()
-		e.over()
-	case result:
+	left := e.background.has(apart)
+	if result {
+		if failed || !left && !e.background.has(untold) {
+			e.stop()
+			e.over()
+			return
+		}
 		e.resulted = true
+		e.log(Waits)
+	}
+	switch {
 	case !e.resulted:
 	case left || e.background.inTurn:
 		e.stop()
 	case e.timer == nil:
-		e.timer = time.AfterFunc(e.wait, e.over)
+		e.timer = time.AfterFunc(e.wait, func() {
+			e.log(Over)
+			e.over()
+		})
 	}
 }
 

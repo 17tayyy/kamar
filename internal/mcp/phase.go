@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/17tayyy/kamar/internal/agent"
 )
 
 // phases are what a running task's round goes through, in order: getting ready (its worktree and, when it has one,
@@ -46,7 +48,8 @@ func phaseOf(data, id string) (phase string, round int) {
 	return "setup", 0
 }
 
-// ended says whether a run's log ends with the agent's result.
+// ended says whether a run's log ends with the agent's result, or with kamar's line that no more comes of it: one that
+// waits for a subagent has a line after its result that says so.
 func ended(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -60,5 +63,5 @@ func ended(path string) bool {
 	b, _ := io.ReadAll(f)
 	b = bytes.TrimSpace(b)
 	last := b[bytes.LastIndexByte(b, '\n')+1:]
-	return bytes.Contains(last, []byte(`"type":"result"`))
+	return bytes.Contains(last, []byte(`"type":"result"`)) || string(last) == agent.Over
 }

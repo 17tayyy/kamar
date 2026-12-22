@@ -880,7 +880,11 @@ func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer fu
 	if resulted == nil {
 		resulted = func() {}
 	}
-	end := ending{wait: r.linger(), over: sync.OnceFunc(resulted)}
+	end := ending{wait: r.linger(), over: sync.OnceFunc(resulted), log: func(line string) {
+		if log != nil {
+			io.WriteString(log, line+"\n")
+		}
+	}}
 	defer end.stop()
 	br := bufio.NewReaderSize(stdout, 1<<16)
 	for {

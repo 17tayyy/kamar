@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/store"
@@ -43,6 +44,15 @@ func TestPhaseOf(t *testing.T) {
 	check("gates", 1)
 	write("implement-1", `{"type":"result","subtype":"success","is_error":true}`+"\n"+`{"type":"kamar_plan","until":"2026-11-30T14:00:00Z"}`+"\n")
 	check("work", 1)
+	result := `{"type":"result","subtype":"success"}` + "\n"
+	write("implement-1", result+agent.Waits+"\n")
+	check("work", 1)
+	write("implement-1", result+agent.Waits+"\n"+`{"type":"assistant","parent_tool_use_id":"u1"}`+"\n")
+	check("work", 1)
+	write("implement-1", result+agent.Waits+"\n"+`{"type":"assistant"}`+"\n"+result)
+	check("gates", 1)
+	write("implement-1", result+agent.Waits+"\n"+`{"type":"system","subtype":"task_notification"}`+"\n"+agent.Over+"\n")
+	check("gates", 1)
 	write("verify-1", `{"type":"assistant"}`+"\n")
 	check("try", 1)
 	write("review-1", "")
