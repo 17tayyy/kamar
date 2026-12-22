@@ -24,7 +24,10 @@ import (
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
 // digests it writes on its own.
 type Config struct {
-	Linear  Linear   `yaml:"linear,omitempty" json:"linear"`
+	Linear Linear `yaml:"linear,omitempty" json:"linear"`
+	// GitHub is how kamar takes the issues of the repositories whose issues are on GitHub, as Linear is for those of its
+	// teams.
+	GitHub  Linear   `yaml:"github,omitempty" json:"github"`
 	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
 	Digests []Digest `yaml:"digests,omitempty" json:"digests"`
@@ -318,13 +321,15 @@ func (n NoteUse) Ignored() int {
 
 // Autostart is whether the factory works alone: when On, each automatic task of the backlog starts on its own, in the
 // backlog's order, once the tasks it goes after are in, its computer has a free slot and the plan allows it; and the
-// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic. Fallback is where an
-// automatic task runs while the computer it is for is off: "server" for kamar's server, the name of another computer,
+// manual ones too when Manual. Linear has the issues kamar takes from Linear come in automatic, and GitHub those it
+// takes from GitHub. Fallback is where an automatic task runs while the computer it is for is off: "server" for kamar's
+// server, the name of another computer,
 // or, left empty, nowhere: it waits for its computer.
 type Autostart struct {
 	On       bool   `yaml:"on,omitempty" json:"on"`
 	Manual   bool   `yaml:"manual,omitempty" json:"manual"`
 	Linear   bool   `yaml:"linear,omitempty" json:"linear"`
+	GitHub   bool   `yaml:"github,omitempty" json:"github"`
 	Fallback string `yaml:"fallback,omitempty" json:"fallback"`
 }
 
@@ -1083,7 +1088,11 @@ type Digest struct {
 // Weekdays are the names Days takes.
 var Weekdays = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
-// Linear is how kamar takes issues: the label that hands an issue to kamar, and how often it looks.
+// DefaultLabel is the label that hands an issue to kamar unless kamar.yaml says another.
+const DefaultLabel = "kamar"
+
+// Linear is how kamar takes issues, from Linear or from GitHub: the label that hands an issue to kamar, and how often it
+// looks.
 type Linear struct {
 	Label string `yaml:"label,omitempty" json:"label"`
 	Every string `yaml:"every,omitempty" json:"every"`
@@ -1095,6 +1104,58 @@ type Linear struct {
 // Plans says whether a planner makes the task of each issue kamar takes before its first round, as it does unless
 // told not to.
 func (l Linear) Plans() bool { return l.Plan == nil || *l.Plan }
+
+// DefaultIssuesEvery is how often kamar looks for labeled issues unless kamar.yaml says.
+const DefaultIssuesEvery = 2 * time.Minute
+
+// Interval is how often kamar looks for labeled issues.
+func (l Linear) Interval() time.Duration {
+	if d, err := time.ParseDuration(l.Every); err == nil {
+		return d
+	}
+	return DefaultIssuesEvery
+}
+
+func (l Linear) check(name string) error {
+	if l.Every == "" {
+		return nil
+	}
+	if d, err := time.ParseDuration(l.Every); err != nil || d < 30*time.Second {
+		return fmt.Errorf("%s.every %q: give a duration of at least 30s, such as 2m", name, l.Every)
+	}
+	return nil
+}
+
+// Where the issues of a repository come from, as Repo.Issues says.
+const (
+	IssuesGitHub = "github"
+	IssuesLinear = "linear"
+)
+
+// IssuesFrom is where the issues of the repository come from: what Issues says or, left out, Linear when it names a team
+// there and GitHub when it does not.
+func (r Repo) IssuesFrom() string {
+	switch {
+	case r.Issues != "":
+		return r.Issues
+	case r.Linear.Team != "":
+		return IssuesLinear
+	}
+	return IssuesGitHub
+}
+
+// AnyFromLinear says whether issues of Linear may be of one of the repositories: they may unless each says GitHub.
+func AnyFromLinear(repos []Repo) bool {
+	return len(repos) == 0 || slices.ContainsFunc(repos, func(r Repo) bool { return r.Issues != IssuesGitHub })
+}
+
+// LinearTeam is the team of Linear whose issues are the repository's, or empty when they come from GitHub.
+func (r Repo) LinearTeam() string {
+	if r.IssuesFrom() != IssuesLinear {
+		return ""
+	}
+	return r.Linear.Team
+}
 
 // Repo is a repository kamar works on: where it is, as a path that may start with ~/ or a URL git can clone, the
 // gates that judge its tasks, and the Linear issues that are its tasks. Each gate is NAME=COMMAND, a bare COMMAND, or
@@ -1120,7 +1181,9 @@ type Repo struct {
 	Deps  []string `yaml:"deps,omitempty" json:"deps"`
 	// Verify says how to try a change end to end in this repository, as a person would, beyond its tests: what to
 	// start and what to look at. The agent does it before it finishes, and says what it saw.
-	Verify  string     `yaml:"verify,omitempty" json:"verify"`
+	Verify string `yaml:"verify,omitempty" json:"verify"`
+	// Issues is where the repository's issues come from: IssuesGitHub or IssuesLinear or, left out, what IssuesFrom says.
+	Issues  string     `yaml:"issues,omitempty" json:"issues"`
 	Linear  LinearRepo `yaml:"linear,omitempty" json:"linear"`
 	Release Release    `yaml:"release,omitempty" json:"release"`
 	// Briefs says when kamar briefs the repository's pull requests: on its own (BriefsAuto), only when the user asks
@@ -1426,7 +1489,7 @@ func Load() (Config, error) {
 
 // LoadFile reads a config file; a missing file is an empty config.
 func LoadFile(path string) (Config, error) {
-	c := Config{Linear: Linear{Label: "kamar"}}
+	c := Config{Linear: Linear{Label: DefaultLabel}, GitHub: Linear{Label: DefaultLabel}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
@@ -1462,8 +1525,10 @@ func (c *Config) normalize() error {
 			c.Repos[i].Source = filepath.Join(home, rest)
 		}
 	}
-	if strings.TrimSpace(c.Linear.Label) == "" {
-		c.Linear.Label = "kamar"
+	for _, l := range []*Linear{&c.Linear, &c.GitHub} {
+		if strings.TrimSpace(l.Label) == "" {
+			l.Label = DefaultLabel
+		}
 	}
 	return nil
 }
@@ -1504,6 +1569,9 @@ func (c *Config) check() error {
 		if r.AutoMerge != "" && r.AutoMerge != AutoMergeOff && r.AutoMerge != AutoMergeSafe {
 			return fmt.Errorf("%s: automerge %q: say off or safe", r.Source, r.AutoMerge)
 		}
+		if r.Issues != "" && r.Issues != IssuesGitHub && r.Issues != IssuesLinear {
+			return fmt.Errorf("%s: issues %q: say github, linear, or leave it out", r.Source, r.Issues)
+		}
 		if r.AutoMergeLines < 0 {
 			return fmt.Errorf("%s: automerge_lines %d: give how many lines at most, or leave it out", r.Source, r.AutoMergeLines)
 		}
@@ -1539,10 +1607,11 @@ func (c *Config) check() error {
 		}
 		projects[p.Name] = true
 	}
-	if c.Linear.Every != "" {
-		if d, err := time.ParseDuration(c.Linear.Every); err != nil || d < 30*time.Second {
-			return fmt.Errorf("linear.every %q: give a duration of at least 30s, such as 2m", c.Linear.Every)
-		}
+	if err := c.Linear.check("linear"); err != nil {
+		return err
+	}
+	if err := c.GitHub.check("github"); err != nil {
+		return err
 	}
 	if a := c.Address; a != "" {
 		if u, err := url.Parse(a); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.Trim(u.Path, "/") != "" {

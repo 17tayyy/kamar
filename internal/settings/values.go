@@ -14,6 +14,7 @@ import (
 type Values struct {
 	Strange config.Strange `json:"strange"`
 	Linear  LinearView     `json:"linear"`
+	GitHub  LinearView     `json:"github"`
 	Notify  NotifyView     `json:"notify"`
 	// Machine is where new tasks run: "" for kamar's server, or one of the user's computers.
 	Machine string `json:"machine"`
@@ -70,7 +71,7 @@ type Values struct {
 	Agents config.Agents `json:"agents"`
 }
 
-// LinearView is the label of the issues kamar takes from Linear, how often it looks and whether a planner makes their
+// LinearView is the label of the issues kamar takes from Linear, or from GitHub, how often it looks and whether a planner makes their
 // tasks.
 type LinearView struct {
 	Label string `json:"label"`
@@ -189,6 +190,7 @@ func Of(c config.Config) Values {
 		GitHubTokenNotice: int(c.TokenNotice() / (24 * time.Hour)),
 		Brain:             BrainView{On: !c.Brain.Off, IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:            LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
+		GitHub:            LinearView{Label: c.GitHub.Label, Every: c.GitHub.Every, Plan: c.GitHub.Plans()},
 		ReadyEvery:        int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},

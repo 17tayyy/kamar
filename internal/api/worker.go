@@ -133,6 +133,8 @@ type ClaimedTask struct {
 	NotesRepo string `json:"notes_repo,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
+	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
+	GitHubIssues bool `json:"github_issues,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
 	Address string `json:"address,omitempty"`
 }
@@ -479,7 +481,9 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
 	if s.Config != nil {
-		ct.TaskSettings = s.Config.Get().TaskSettings(t.Source)
+		c := s.Config.Get()
+		ct.TaskSettings = c.TaskSettings(t.Source)
+		ct.GitHubIssues = t.ReportOnly && github.IssuesFor(c.Repos, t.Source)
 	}
 	return ct
 }

@@ -81,7 +81,7 @@ export function Repos({ s }: { s: Settings }) {
                 )}
                 {r.suggestion?.state === "ready" && <Chip tone="blue">{t("suggest.tag")}</Chip>}
                 {r.automerge === "safe" && <Chip tone="green">{t("repo.automerge")}</Chip>}
-                {r.linear.team && <Chip tone="purple">Linear {r.linear.team}</Chip>}
+                {r.issues !== "github" && r.linear.team && <Chip tone="purple">Linear {r.linear.team}</Chip>}
                 <Chip>{r.gates.length ? tn("settings.gatesN", r.gates.length) : t("settings.noGates")}</Chip>
               </span>
             </span>

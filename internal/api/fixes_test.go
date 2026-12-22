@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -58,6 +59,29 @@ func TestMarkingARepositoryPublicIsASettingOfEachRepository(t *testing.T) {
 	k.do("POST", "/api/settings/repos/update", `{"source":"`+source+`","public":false}`)
 	if r := k.s.Config.Get().Repos[0]; r.Public {
 		t.Error("unmarking it did not")
+	}
+}
+
+func TestAComputerIsToldWhenTheIssuesOfAReportGoToGitHub(t *testing.T) {
+	k := setup(t)
+	const source = "https://github.com/acme/api.git"
+	for name, c := range map[string]struct {
+		repo   config.Repo
+		report bool
+		want   bool
+	}{
+		"no Linear":               {config.Repo{}, true, true},
+		"a team in Linear":        {config.Repo{Linear: config.LinearRepo{Team: "ENG"}}, true, false},
+		"a team, but GitHub":      {config.Repo{Issues: config.IssuesGitHub, Linear: config.LinearRepo{Team: "ENG"}}, true, true},
+		"a task that is a change": {config.Repo{}, false, false},
+	} {
+		c.repo.Source = source
+		if err := k.s.Config.Update(func(cfg *config.Config) error { cfg.Repos = []config.Repo{c.repo}; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if ct := k.s.claimed(context.Background(), store.Task{Source: source, ReportOnly: c.report}); ct.GitHubIssues != c.want {
+			t.Errorf("%s: the computer is told %v", name, ct.GitHubIssues)
+		}
 	}
 }
 

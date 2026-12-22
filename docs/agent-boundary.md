@@ -559,7 +559,7 @@ without secrets:
 | Guard on idle pull requests | `Runner.stale` (`internal/guard/pulls.go`) | Makes no task; it shows the PR's brief | — |
 | Following a PR | `Watcher.fixCI` (`internal/watch/follow.go`) | The PR's failing checks, back to the task's agent | As above |
 | Briefs | `Factory.Brief` (`internal/factory/brief.go`) | Anyone's pull request | Anyone, on a public repository; already without secrets |
-| GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`) | The issue's title and body | Anyone, on a public repository |
+| GitHub issues | `Server.takeGitHubIssue` (`internal/api/issues.go`), when the user picks one; `GitHub.take`, `GitHub.withComments`, `GitHub.IssueText` (`internal/intake/github.go`), when one has the label | The issue's title and body, and with the label its comments too when a planner makes the task; read again when the task starts only on a private repository | Anyone, on a public repository, until kamar takes it; the label, only who may triage there |
 | Linear issues | `Linear.TakeOn`, `Linear.withComments`, `Linear.IssueText` (`internal/intake/intake.go`) | The issue and its comments | Anyone in the workspace |
 | Scheduled tasks | `queue.Fire` (`internal/queue/schedules.go`) | The user's own text, which runs unattended | The user, or Strange from a conversation (`internal/mcp/schedules.go`) |
 | Strange | `chat.Host.Start` (`internal/chat/host.go`) | Issues, briefs and reports through kamar's MCP tools | As above |

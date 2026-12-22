@@ -66,7 +66,7 @@ func (l *Live) Path() string { return l.path }
 // Err says what is wrong.
 func (l *Live) Get() Config {
 	if l == nil {
-		return Config{Linear: Linear{Label: "kamar"}}
+		return Config{Linear: Linear{Label: DefaultLabel}, GitHub: Linear{Label: DefaultLabel}}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

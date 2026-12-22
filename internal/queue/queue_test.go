@@ -1350,6 +1350,23 @@ func TestATaskOfReportEndsDoneWithItsReportAndPublishesNothing(t *testing.T) {
 	}
 }
 
+func TestATaskOfReportIsToldWhenItsIssuesGoToAPublicGitHub(t *testing.T) {
+	for _, onGitHub := range []bool{true, false} {
+		saw := filepath.Join(t.TempDir(), "prompt")
+		s, f := setup(t, `printf '%s' "$prompt" > `+saw)
+		e := Exec{Store: s, Factory: f, Settings: func(string) config.TaskSettings { return config.TaskSettings{Public: true} },
+			GitHubIssuesFor: func(string) bool { return onGitHub }}
+		task, _ := s.Add(store.Task{Source: source(t), Text: "Review what reached production", ReportOnly: true})
+		s.Start(task.ID)
+		if _, err := e.Run(context.Background(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(saw); len(b) == 0 || strings.Contains(string(b), "GitHub, which is public") != onGitHub {
+			t.Errorf("with its issues on GitHub %v its agent was told:\n%s", onGitHub, b)
+		}
+	}
+}
+
 func TestEachRoundPassesTheGatesItsRepositoryHasAsItStarts(t *testing.T) {
 	marks := t.TempDir()
 	// The agent changes something each round, for each to leave commits.

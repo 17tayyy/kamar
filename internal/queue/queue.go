@@ -66,6 +66,9 @@ type Exec struct {
 	GatesFor func(source string) ([]gates.Gate, bool)
 	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
 	SecretsFor func(source string) map[string]string
+	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
+	// proposes are created.
+	GitHubIssuesFor func(source string) bool
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -185,6 +188,9 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 		t.Text = e.IssueFor(ctx, t)
 	}
 	ft := TaskOf(t, e.settings(t.Source))
+	if e.GitHubIssuesFor != nil {
+		ft.GitHubIssues = e.GitHubIssuesFor(t.Source)
+	}
 	if e.GatesFor != nil {
 		ft.GatesNow = func() []gates.Gate { return t.GatesNow(e.GatesFor) }
 	}

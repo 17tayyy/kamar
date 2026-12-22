@@ -298,3 +298,37 @@ func TestAnInvestigationDoesNotKeepTheDecisionOfAnEarlierRound(t *testing.T) {
 		t.Errorf("the decision after the second round = %+v", r.Decision)
 	}
 }
+
+func TestTheIssuesOfAReportAreWrittenForAnyoneOnlyWhenAnyoneReadsThem(t *testing.T) {
+	const told, held = "Name nothing internal in them", "Anything internal in the title or the body of one is a blocker"
+	for name, c := range map[string]struct {
+		public, marked, onGitHub bool
+		want                     bool
+	}{
+		"public on GitHub":            {public: true, onGitHub: true, want: true},
+		"marked public":               {marked: true, onGitHub: true, want: true},
+		"private":                     {onGitHub: true},
+		"public, its issues Linear's": {public: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "implementer", "true")
+			fk.set(t, "says-1", reportSays)
+			fk.set(t, "says-3", reportSays)
+			fk.set(t, "verdict-1", `{"summary":"Vague.","findings":[{"file":"report","severity":"major","problem":"vague"}]}`)
+			f := fk.factory(t, true)
+			f.Visibility = func(context.Context, string) (bool, error) { return c.public, nil }
+			r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Review production and propose issues.", ReportOnly: true,
+				MarkedPublic: c.marked, GitHubIssues: c.onGitHub})
+			if err != nil || !r.Done() || len(r.Rounds) != 2 {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			// The agent hears it in each round, and the reviewer holds the issues to it.
+			for n, says := range map[string]string{"prompt-1": told, "prompt-2": held, "prompt-3": told} {
+				if p := fk.get(t, n); strings.Contains(p, says) != c.want {
+					t.Errorf("%s says it: %v\n%s", n, !c.want, p)
+				}
+			}
+		})
+	}
+}
