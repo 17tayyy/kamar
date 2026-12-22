@@ -8,6 +8,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
@@ -556,5 +557,25 @@ func TestTaskForAnyComputerStartsWhenOneThatTakesItHasRoom(t *testing.T) {
 	pass(t, a, now)
 	if got := stateOf(t, s, second.ID); got.State != store.Queued || got.Machine != "" {
 		t.Errorf("put on the server by hand, it is %s on %q", got.State, got.Machine)
+	}
+}
+
+func TestATaskThatStartsOnItsOwnSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	s, a := autostart(t, &config.Autostart{On: true})
+	var said []string
+	a.Say = func(line string) { said = append(said, line) }
+	a.Overlaps = func(id string) []factory.Overlap {
+		if stateOf(t, s, id).Text == "Tidy apart.go" {
+			return nil
+		}
+		return []factory.Overlap{{Pull: 7, Title: "Pager", Files: []string{"pager.go"}}}
+	}
+	a.Agents = 2
+	warned, quiet := backlogTask(t, s, "Rework pager.go", store.Auto), backlogTask(t, s, "Tidy apart.go", store.Auto)
+	pass(t, a, fakeNow)
+	want := []string{warned.ID + " starts on its own on kamar's server: Rework pager.go; other work touches the files it names or changed already: #7 Pager: pager.go",
+		quiet.ID + " starts on its own on kamar's server: Tidy apart.go"}
+	if !slices.Equal(said, want) {
+		t.Errorf("it said %q, want %q", said, want)
 	}
 }

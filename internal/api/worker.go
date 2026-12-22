@@ -28,6 +28,7 @@ import (
 	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // The user's computers run the tasks meant for them: each asks kamar for work, sends the logs of its agents as they
@@ -871,6 +872,25 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
+}
+
+// workOverlaps is the other work on the files a computer's task touches, for the pull request it writes there: with
+// public=1, for one anyone can read, the open pull requests alone.
+func (s *Server) workOverlaps(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	of := watch.OverlapsOf
+	if r.URL.Query().Get("public") == "1" {
+		of = watch.OverlapsOpen
+	}
+	overlaps, err := of(s.Store, repoName(r.Context(), t.Source), t)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"overlaps": overlaps})
 }
 
 // workGates is the gates a computer's running task passes now, which it asks for as each round starts.

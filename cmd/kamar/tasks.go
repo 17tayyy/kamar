@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func newTasksCmd() *cobra.Command {
@@ -349,6 +350,17 @@ computer's own kamar's.`,
 	return cmd
 }
 
+// warnOverlaps says which other work touches the files of a task that was just started.
+func warnOverlaps(out io.Writer, overlaps []factory.Overlap) {
+	if len(overlaps) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "other work touches the files it names or changed already:")
+	for _, o := range overlaps {
+		fmt.Fprintf(out, "  %s\n", o)
+	}
+}
+
 func newStartCmd() *cobra.Command {
 	var on string
 	cmd := &cobra.Command{
@@ -375,6 +387,7 @@ func newStartCmd() *cobra.Command {
 				where = on
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "started %s: queued to run on %s\n", t.ID, where)
+			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsAtStart))
 			return nil
 		},
 	}

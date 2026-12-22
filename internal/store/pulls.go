@@ -127,6 +127,11 @@ func (s *Store) Pulls(repo string, openOnly bool, limit int) ([]Pull, error) {
 	return out, rows.Err()
 }
 
+// OpenPulls returns the open pull requests of a repository, by number.
+func (s *Store) OpenPulls(repo string) ([]Pull, error) {
+	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE repo = ? AND json_extract(pull, '$.state') = 'open' ORDER BY number`, scanPull, repo)
+}
+
 // PullsSince returns the pull requests that are open, or were opened, merged or updated from since on, the most
 // recently updated first. It may also return a few of a moment before since: who reads them compares the times.
 func (s *Store) PullsSince(since time.Time, limit int) ([]Pull, error) {

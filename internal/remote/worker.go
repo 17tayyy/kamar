@@ -599,6 +599,13 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 		}
 		return links
 	}
+	exec.Factory.Overlaps = func(id string, public bool) []factory.Overlap {
+		octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		// Without them, as from a server older than this, the pull request goes all the same.
+		overlaps, _ := w.Client.TaskOverlaps(octx, id, public)
+		return overlaps
+	}
 	exec.GitHubIssuesFor = func(string) bool { return ct.GitHubIssues }
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.
