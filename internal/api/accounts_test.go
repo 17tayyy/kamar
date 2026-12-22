@@ -220,12 +220,14 @@ func TestASubscriptionClaudeDoesNotReadTakesNoTaskWhileAnotherCan(t *testing.T) 
 
 // TestASignInWithNoPlanTakesNoTaskFromASubscription has a computer signed in to a subscription and, in another folder, to
 // an account with no plan, which is paid by use as one of the Anthropic Console is. With auto the tasks wait for the
-// subscription claude -p stops reading, the one that found it out too, whatever account the computer was set up with.
+// subscription claude -p stops reading, the one that found it out too, whatever account the computer was set up with, and
+// go with it, never with the other, while Claude Code does not say whose it is.
 func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 	byUse := signedIn("~/.claude-console", "me@example.com", nil)
 	byUse.Plan = ""
 	unread := signedIn("~/.claude", "me@example.com", nil)
 	unread.Unread = true
+	silent := account.Known{Folder: "~/.claude", Problem: "claude did not answer"}
 	for name, had := range map[string]*agent.Usage{"the subscription with a reading, of the same email": used(0.10, 48*time.Hour), "the subscription not read yet": nil} {
 		t.Run(name, func(t *testing.T) {
 			k := setup(t)
@@ -244,6 +246,11 @@ func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 				}
 			}
 			goes("with the subscription read")
+			for _, on := range []string{"~/.claude", "~/.claude-console"} {
+				desk.tell(on, byUse, silent)
+				goes("with Claude Code not saying whose the subscription is")
+			}
+			desk.tell("~/.claude", byUse, signedIn("~/.claude", "me@example.com", had))
 			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
 			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) {
 				t.Fatalf("the task did not start: %s", body)
@@ -255,17 +262,20 @@ func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 
 			// Also with the tasks still on the account with no plan, as before the computer heard of auto.
 			for _, on := range []string{"~/.claude", "~/.claude-console"} {
-				desk.tell(on, byUse, unread)
-				goes("with the subscription not read")
-				if got := mustTask(t, k, a.ID); got.State != store.Queued {
-					t.Errorf("the task that found it out is %s, %q", got.State, got.Error)
+				// What Claude Code does not say of it twice changes nothing.
+				for _, sub := range []account.Known{unread, silent, silent} {
+					desk.tell(on, byUse, sub)
+					goes("with the subscription not read")
+					if got := mustTask(t, k, a.ID); got.State != store.Queued {
+						t.Errorf("the task that found it out is %s, %q", got.State, got.Error)
+					}
+					if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
+						t.Errorf("a task started, which spends money nobody chose to: %s", body)
+					}
+					if al, err := k.s.Store.AlertOf(store.AlertPlanUnread + ":workstation"); err != nil || al == nil {
+						t.Errorf("the user is told nothing: %v", err)
+					}
 				}
-				if body := desk.claim("workstation", 1, nil); strings.Contains(body, a.ID) {
-					t.Errorf("a task started, which spends money nobody chose to: %s", body)
-				}
-			}
-			if al, err := k.s.Store.AlertOf(store.AlertPlanUnread + ":workstation"); err != nil || al == nil {
-				t.Errorf("the user is told nothing: %v", err)
 			}
 
 			// Once the user chooses it, they go with it.
@@ -274,6 +284,44 @@ func TestASignInWithNoPlanTakesNoTaskFromASubscription(t *testing.T) {
 			}
 			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) || !strings.Contains(body, `"account":{"folder":"~/.claude-console"}`) {
 				t.Errorf("the task does not start with the account the user chose: %s", body)
+			}
+		})
+	}
+}
+
+// TestWithNoSubscriptionTheTasksGoToAnAccountPaidByUseThatWorks has the tasks of a computer with no subscription go, with
+// auto, to an account paid by use, and never stay with one nobody is signed in to.
+func TestWithNoSubscriptionTheTasksGoToAnAccountPaidByUseThatWorks(t *testing.T) {
+	byUse := func(folder string) account.Known {
+		return account.Known{Folder: folder, Identity: account.Identity{SignedIn: true, Email: "me@example.com"}}
+	}
+	out := account.Known{Folder: "~/.claude"}
+	for name, c := range map[string]struct {
+		on    string
+		known []account.Known
+		want  string
+	}{
+		"its own signed out, and a sign-in with no plan":          {"~/.claude", []account.Known{out, byUse("~/.claude-console")}, "~/.claude-console"},
+		"the sign-in with no plan in use":                         {"~/.claude-other", []account.Known{out, byUse("~/.claude-console"), byUse("~/.claude-other")}, "~/.claude-other"},
+		"nobody signed in anywhere":                               {"~/.claude", []account.Known{out}, "~/.claude-api"},
+		"its own signed out, and a subscription not read yet too": {"~/.claude", []account.Known{out, byUse("~/.claude-console"), signedIn("~/.claude-work", "work@example.com", nil)}, "~/.claude-work"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			k.withPaid()
+			desk := k.worker("workstation", 1)
+			desk.pollPaid("")
+			desk.tell(c.on, c.known...)
+			if code, body := k.do("POST", "/api/machines/accounts", `{"name":"workstation","tasks":"auto"}`); code != http.StatusOK {
+				t.Fatalf("choosing auto: %d %s", code, body)
+			}
+			if tasks, _, _ := desk.pollPaid(""); tasks != c.want {
+				t.Errorf("the tasks went to %q; want %s", tasks, c.want)
+			}
+			a, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "a", Machine: "workstation"})
+			if body := desk.claim("workstation", 1, nil); !strings.Contains(body, a.ID) || !strings.Contains(body, `"account":{"folder":"`+c.want+`"}`) {
+				t.Errorf("the task does not start with it: %s", body)
 			}
 		})
 	}

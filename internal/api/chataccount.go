@@ -50,6 +50,17 @@ func (s *Server) chatAccountOf(machine, device string) *chatAccountView {
 	return v
 }
 
+// stillUnread is what a computer says now of its accounts, with a subscription claude -p did not read still so while
+// Claude Code does not say whose it is: that says nothing new of it.
+func stillUnread(now, was account.Accounts) account.Accounts {
+	now.Known = slices.Clone(now.Known)
+	for i, k := range now.Known {
+		now.Known[i].Unread = k.Unread || !k.SignedIn && k.Problem != "" &&
+			slices.ContainsFunc(was.Known, func(w account.Known) bool { return w.Folder == k.Folder && w.Unread })
+	}
+	return now
+}
+
 // KeepAccount keeps what the computer called machine, kamar's server when empty, says of its accounts.
 func (s *Server) KeepAccount(machine string, r account.Report) error {
 	now := time.Now()
@@ -59,14 +70,18 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		}
 	}
 	if r.Accounts != nil {
-		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
+		was, err := s.Store.MachineAccountsOf(machine)
+		if err != nil {
+			return err
+		}
+		if err := s.Store.SetMachineAccounts(machine, stillUnread(*r.Accounts, was.Accounts), now); err != nil {
 			return err
 		}
 		if machine == "" {
 			// A task that goes back to the queue, or the next one there, is not to start with an account just left out.
 			s.moveTasks()
 		}
-		err := errors.Join(s.planReadings(machine, r), s.tellPlanUnread(machine))
+		err = errors.Join(s.planReadings(machine, r), s.tellPlanUnread(machine))
 		s.RequeueUnread(machine)
 		s.undoubt(machine)
 		if err != nil {

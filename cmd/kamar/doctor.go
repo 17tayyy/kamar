@@ -221,29 +221,37 @@ func (d doctor) tasksAccount() (named, where string, paid []account.Paid) {
 }
 
 // everySubscription checks each subscription this computer is signed in to, for tasks that go to the one with the most
-// room: one claude -p does not read leaves them to the others. A sign-in with no plan is none, and takes none of them
-// while there is one.
+// room: one claude -p does not read leaves them to the others. With none, it checks those that may be one, and only then
+// the account paid by use the tasks go with: a sign-in with no plan, or one of kamar.yaml when paid says it has any.
 func (d doctor) everySubscription(ctx context.Context, claude string, byUse func(folder string) bool, paid bool) []checked {
-	var fs []checked
-	read, noPlan := false, false
-	for _, dir := range account.Discover(account.Tasks()) {
+	var fs, unsure, noPlan []checked
+	read, own := false, account.Tasks()
+	for _, dir := range account.Discover(own) {
 		if byUse(dir) {
 			continue
 		}
-		one, planned := d.claudeAccount(ctx, claude, dir)
-		switch {
-		case len(one) < 2:
-		case !planned:
-			noPlan = true
-		default:
+		one, is := d.claudeAccount(ctx, claude, dir)
+		switch is {
+		case hasPlan:
 			fs = append(fs, one...)
 			read = read || one[1].Status == checkOK
+		case hasNoPlan:
+			if noPlan == nil || dir == own {
+				noPlan = one
+			}
+		case notSaid:
+			unsure = append(unsure, one...)
 		}
 	}
-	if len(fs) == 0 {
-		if paid && !noPlan {
-			return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "no subscription is signed in here: the tasks run with an account paid by use of kamar.yaml"}}
-		}
+	switch {
+	case len(fs) > 0:
+	case len(unsure) > 0:
+		return unsure
+	case len(noPlan) > 0:
+		return noPlan
+	case paid:
+		return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "no subscription is signed in here: the tasks run with an account paid by use of kamar.yaml"}}
+	default:
 		return d.ownAccount(ctx, claude)
 	}
 	for i := range fs {
@@ -261,16 +269,29 @@ func (d doctor) ownAccount(ctx context.Context, claude string) []checked {
 	return fs
 }
 
+// signIn is what kamar doctor found of the account in a folder.
+type signIn int
+
+const (
+	signedOut signIn = iota
+	// notSaid is one Claude Code did not say of whether it is signed in.
+	notSaid
+	hasNoPlan
+	hasPlan
+)
+
 // claudeAccount checks the account in dir: that Claude Code is signed in there and, only then, that claude -p reads its
-// plan. planned is false for one that has none.
-func (d doctor) claudeAccount(ctx context.Context, claude, dir string) (fs []checked, planned bool) {
-	fs = []checked{d.claudeSession(ctx, claude, dir)}
-	if fs[0].Status == checkOK {
-		var plan checked
-		plan, planned = d.claudePlan(ctx, claude, dir)
-		fs = append(fs, plan)
+// plan.
+func (d doctor) claudeAccount(ctx context.Context, claude, dir string) ([]checked, signIn) {
+	session, is := d.claudeSession(ctx, claude, dir)
+	if session.Status != checkOK {
+		return []checked{session}, is
 	}
-	return fs, planned
+	plan, planned := d.claudePlan(ctx, claude, dir)
+	if planned {
+		is = hasPlan
+	}
+	return []checked{session, plan}, is
 }
 
 const claudeSignIn = "Claude Code's sign-in"
@@ -283,7 +304,8 @@ func runClaude(dir string) string {
 	return "run CLAUDE_CONFIG_DIR=" + account.Fold(dir) + " claude"
 }
 
-func (d doctor) claudeSession(ctx context.Context, claude, dir string) checked {
+// claudeSession checks that Claude Code is signed in in dir, and says so apart: hasNoPlan until its plan is known.
+func (d doctor) claudeSession(ctx context.Context, claude, dir string) (checked, signIn) {
 	f, at := checked{Name: claudeSignIn}, " at "+account.Fold(dir)
 	out, err := outputIn(ctx, proc.ClaudeEnvIn(dir), claude, "auth", "status", "--json")
 	var status struct {
@@ -293,28 +315,28 @@ func (d doctor) claudeSession(ctx context.Context, claude, dir string) checked {
 	if jerr := json.Unmarshal([]byte(out), &status); jerr != nil || status.LoggedIn == nil {
 		f.Status, f.Detail = checkWarn, "kamar could not tell whether it is signed in"+at+": "+errText(errors.Join(err, jerr))
 		f.Fix = "update it with claude update, and " + runClaude(dir) + " to sign in if it asks"
-		return f
+		return f, notSaid
 	}
 	if !*status.LoggedIn {
 		if c, err := config.Load(); err == nil && len(c.ClaudeAccounts) > 0 {
 			f.Status, f.Detail = checkWarn, "not signed in"+at+": its agents run only with the accounts paid by use of kamar.yaml"
 			f.Fix = "choose one of them in Settings › Computers; or, to use a subscription, " + runClaude(dir) + " and sign in with /login"
-			return f
+			return f, signedOut
 		}
 		if _, err := loadWorker(); err == nil {
 			f.Status, f.Detail = checkWarn, "not signed in"+at+": the tasks of kamar's server run here only with an account paid by use"
 			f.Fix = "choose one for this computer in Settings › Computers; or, to use a subscription, " + runClaude(dir) + " and sign in with /login"
-			return f
+			return f, signedOut
 		}
 		f.Status, f.Detail = checkFail, "not signed in"+at+": its agents cannot run"
 		f.Fix = runClaude(dir) + " and sign in with /login, with the account whose plan kamar's agents use"
-		return f
+		return f, signedOut
 	}
 	f.Status, f.Detail = checkOK, "signed in"+at
 	if status.AuthMethod != "" {
 		f.Detail += " (" + status.AuthMethod + ")"
 	}
-	return f
+	return f, hasNoPlan
 }
 
 // claudePlan checks that claude -p, which runs kamar's agents, reads the subscription Claude Code is signed in to in
