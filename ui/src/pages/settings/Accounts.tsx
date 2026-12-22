@@ -82,6 +82,7 @@ function Account({
       () => {},
     );
   const u = k.usage;
+  const byUse = !!k.kind || !!k.spent;
   return (
     <div
       className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5"
@@ -113,7 +114,7 @@ function Account({
       <div className="min-w-0 flex-1 basis-48">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className={cn("min-w-0 truncate font-medium", !k.signed_in && "text-muted-foreground")}>{k.kind ? who : k.email || t("accounts.signedOut")}</span>
-          {k.kind && <span className="text-muted-foreground text-xs">{t("accounts.byUse")}</span>}
+          {byUse && <span className="text-muted-foreground text-xs">{t("accounts.byUse")}</span>}
           {k.plan && <span className="text-muted-foreground text-xs capitalize">{k.plan}</span>}
           {tasks && <Chip tone="green">{t("accounts.tasks")}</Chip>}
           {chats && (
@@ -123,7 +124,7 @@ function Account({
           )}
         </div>
         <div className="truncate font-mono text-muted-foreground text-xs">{[k.folder, k.region, k.project, k.profile].filter(Boolean).join(" · ")}</div>
-        {k.kind && (
+        {byUse && (
           <div className="mt-1 text-muted-foreground text-xs tabular-nums">{t("accounts.spent", { month: usd(k.spent?.month_usd || 0), total: usd(k.spent?.total_usd || 0) })}</div>
         )}
         {u ? (
@@ -132,7 +133,7 @@ function Account({
             <Window label={t("plan.week")} over={u.week_started_over} pause={u.week_pause_percent} percent={u.week_used_percent} resets={u.week_resets} />
           </div>
         ) : (
-          k.signed_in && !k.kind && !k.unread && <div className="mt-1 text-muted-foreground text-xs">{t("accounts.noUsage")}</div>
+          k.signed_in && !byUse && !k.unread && <div className="mt-1 text-muted-foreground text-xs">{t("accounts.noUsage")}</div>
         )}
         {k.unread && <p className="mt-1 text-destructive-foreground text-xs">{t("accounts.unread")}</p>}
         {tasks && u?.held_until && <p className="mt-1 text-warning-foreground text-xs">{t("accounts.held", { when: at(u.held_until) })}</p>}

@@ -341,8 +341,8 @@ export interface KnownAccount {
   plan?: string;
   problem?: string;
   usage?: Plan;
-  // kind is that of an account paid by use, none for a subscription; region, project and profile are how it was set, and
-  // spent what kamar's runs cost on it on this computer, in dollars.
+  // kind is that of an account paid by use, none for a sign-in; region, project and profile are how it was set. spent is
+  // what kamar's runs cost on an account paid by use on this computer, in dollars: a sign-in with no plan has it too.
   kind?: PaidKind;
   region?: string;
   project?: string;

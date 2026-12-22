@@ -635,8 +635,12 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
   first account of `kamar.yaml` when there is none.
 - `kamar run`, `kamar sync` and `kamar init --agent` go with the account `claude_config` names when it
   is paid by use, and otherwise with the one Claude Code is signed in to.
-- No plan holds its tasks. Settings, Computers says what kamar's runs cost on it on each computer, in
-  dollars, this month and in all, as Claude Code estimates it; the bill is its provider's.
+- No plan holds its tasks. Settings, Computers says what kamar's runs cost on it on each computer, a
+  sign-in with no plan too, in dollars, this month and in all, as Claude Code estimates it; the bill is
+  its provider's.
+- One in `kamar.yaml` whose key the server does not have runs nothing: `kamar serve`, `kamar doctor` and
+  Settings say what it lacks, and the limits of the plan hold the tasks still. A key Claude Code does not
+  take stops each task, which says to give it again.
 - On Bedrock and Vertex, set in Settings, Agents models the provider has, by an alias such as `opus`
   or by its own name for them.
 - Remote Control needs a subscription.

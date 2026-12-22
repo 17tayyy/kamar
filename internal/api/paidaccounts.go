@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/vault"
 )
 
 // takesPaid is what a computer's kamar worker says it takes when it can run with an account paid by use.
@@ -33,12 +34,17 @@ func (s *Server) paidAccounts() []account.Paid {
 	if s.Config == nil {
 		return nil
 	}
-	ps := slices.Clone(s.Config.Get().ClaudeAccounts)
+	return OpenPaid(s.Config.Get().ClaudeAccounts, s.Vault)
+}
+
+// OpenPaid are ps with the secrets v keeps of each; without any when v is nil.
+func OpenPaid(ps []account.Paid, v *vault.Vault) []account.Paid {
+	ps = slices.Clone(ps)
 	for i := range ps {
-		if s.Vault == nil {
+		if v == nil {
 			continue
 		}
-		env, err := s.Vault.Env(paidScope(ps[i].Folder))
+		env, err := v.Env(paidScope(ps[i].Folder))
 		if err != nil {
 			log.Printf("opening the secrets of the Claude account in %s: %v", ps[i].Folder, err)
 			continue
@@ -59,7 +65,9 @@ func (s *Server) paidNamed(folder string) *account.Paid {
 
 // paidFor are the accounts paid by use the computer called machine runs its tasks or its conversations with, the only
 // ones whose secrets it gets.
-func (s *Server) paidFor(machine string) []account.Paid { return s.paidIn(s.foldersOf(machine)) }
+func (s *Server) paidFor(machine string) []account.Paid {
+	return signIns(s.paidIn(s.foldersOf(machine)))
+}
 
 // foldersOf are the folders Settings have the tasks and the conversations of machine, kamar's server when empty, run with.
 func (s *Server) foldersOf(machine string) []string {
@@ -77,7 +85,7 @@ func (s *Server) foldersOf(machine string) []string {
 	return folders
 }
 
-// paidIn are the accounts paid by use in folders that can run.
+// paidIn are the accounts paid by use in folders.
 func (s *Server) paidIn(folders []string) []account.Paid {
 	folders = slices.DeleteFunc(folders, func(f string) bool { return f == "" })
 	out := []account.Paid{}
@@ -85,11 +93,16 @@ func (s *Server) paidIn(folders []string) []account.Paid {
 		return out
 	}
 	for _, p := range s.paidAccounts() {
-		if p.Missing() == "" && slices.ContainsFunc(folders, func(f string) bool { return account.SameDir(f, p.Folder) }) {
+		if slices.ContainsFunc(folders, func(f string) bool { return account.SameDir(f, p.Folder) }) {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// signIns are those of ps with all they sign in with.
+func signIns(ps []account.Paid) []account.Paid {
+	return slices.DeleteFunc(ps, func(p account.Paid) bool { return p.Missing() != "" })
 }
 
 // paidSum is which accounts paid by use a computer was given, for it to say so and get them again once they change.
@@ -104,10 +117,11 @@ func paidSum(ps []account.Paid) string {
 
 // SettlePaid has the Claude Code of kamar's server know the accounts paid by use its tasks and its conversations run
 // with, as Settings and the vault have them, and the one its tasks have not left yet; no other, whose key would lie in
-// a file here for nothing.
-func (s *Server) SettlePaid() error {
-	return account.UsePaid(s.paidIn(append(s.foldersOf(""), account.Tasks())))
-}
+// a file here for nothing. The error says too which of them has not all it signs in with.
+func (s *Server) SettlePaid() error { return account.UsePaid(s.paidHere()) }
+
+// paidHere are the accounts paid by use kamar's server runs with, or is about to leave.
+func (s *Server) paidHere() []account.Paid { return s.paidIn(append(s.foldersOf(""), account.Tasks())) }
 
 // RunPaid has the agents of a process other than kamar serve, as those of kamar run, go with the account claude_config
 // names in kamar.yaml when it is paid by use; with any other they go as Claude Code is signed in here.
@@ -120,7 +134,7 @@ func (s *Server) RunPaid() error {
 		return fmt.Errorf("the Claude account in %s: it has not %s", p.Folder, lacks)
 	}
 	account.LeaveKeys()
-	if err := s.SettlePaid(); err != nil {
+	if err := account.UsePaid(signIns(s.paidHere())); err != nil {
 		return err
 	}
 	dir, err := account.Dir(p.Folder)
@@ -151,9 +165,16 @@ func (s *Server) tasksOn(machine string) string {
 	return a.Accounts.Tasks
 }
 
-func (s *Server) paysByUse(machine string) bool {
-	folder := s.tasksOn(machine)
-	return folder != "" && s.paidNamed(folder) != nil
+func (s *Server) paysByUse(machine string) bool { return s.byUse(s.tasksOn(machine)) }
+
+// byUse says that what runs with the account in folder is paid by use: one without its key runs nothing, and its tasks may
+// go on with the subscription they had.
+func (s *Server) byUse(folder string) bool {
+	if folder == "" {
+		return false
+	}
+	p := s.paidNamed(folder)
+	return p != nil && p.Missing() == ""
 }
 
 // PlanUnread says why no task can run on machine, kamar's server when empty, when claude -p no longer reads the
@@ -164,7 +185,7 @@ func (s *Server) PlanUnread(machine string) string {
 		return ""
 	}
 	folder := s.tasksOn(machine)
-	if slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && k.Unread }) {
+	if slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return account.SameDir(k.Folder, folder) && k.Unread }) {
 		return account.PlanUnread
 	}
 	return ""
@@ -178,7 +199,9 @@ func (s *Server) leftUnread(machine string) bool {
 		return false
 	}
 	folder := s.tasksOn(machine)
-	return s.paysByUse(machine) || slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool { return k.Folder == folder && k.SignedIn && !k.Unread })
+	return s.paysByUse(machine) || slices.ContainsFunc(a.Accounts.Known, func(k account.Known) bool {
+		return account.SameDir(k.Folder, folder) && k.SignedIn && !k.Unread
+	})
 }
 
 // doubtFor is how long kamar waits at most for a computer to read its accounts again.
@@ -486,7 +509,7 @@ func (s *Server) forgetPaid(folder string) error {
 
 // runsWith is a computer whose tasks or conversations Settings have run with the account in folder, empty for none.
 func (s *Server) runsWith(folder string) (string, error) {
-	if f := s.tasksFolderFor(""); f != nil && account.SameDir(*f, folder) || s.Config.Get().Chat.ClaudeConfig == folder {
+	if f := s.tasksFolderFor(""); f != nil && account.SameDir(*f, folder) || account.SameDir(s.Config.Get().Chat.ClaudeConfig, folder) {
 		return "kamar's server", nil
 	}
 	ms, err := s.Store.Machines()

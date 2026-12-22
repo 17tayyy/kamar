@@ -20,9 +20,11 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // What a check of kamar doctor found.
@@ -175,11 +177,18 @@ func (d doctor) claudeAccounts(ctx context.Context, claude string) []checked {
 	}
 	switch {
 	case named == account.MostRoom && where == "kamar.yaml":
-		return d.everySubscription(ctx, claude, byUse, len(paid) > 0)
+		return d.everySubscription(ctx, claude, byUse, paid)
 	case named == "":
 		return d.ownAccount(ctx, claude)
 	case byUse(named):
-		return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "the tasks run with the account paid by use in " + named}}
+		i := slices.IndexFunc(paid, func(p account.Paid) bool { return account.SameDir(p.Folder, named) })
+		// A computer of a kamar server gets the key from there, so it has none to look for.
+		if where == "kamar.yaml" {
+			if lacks := d.lacking(paid[i : i+1])[0]; lacks != "" {
+				return []checked{noKey("the tasks are to run with the account paid by use in " + paid[i].Folder + ", which has not " + lacks)}
+			}
+		}
+		return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "the tasks run with the account paid by use in " + paid[i].Folder}}
 	}
 	dir, err := account.Dir(named)
 	if err == nil {
@@ -199,6 +208,29 @@ func (d doctor) claudeAccounts(ctx context.Context, claude string) []checked {
 	}
 	fs, _ := d.claudeAccount(ctx, claude, dir)
 	return fs
+}
+
+// noKey is the check of an account paid by use that cannot sign in.
+func noKey(detail string) checked {
+	return checked{Name: claudeSignIn, Status: checkFail, Detail: detail,
+		Fix: "give it in Settings › Computers of the app, or choose another account there"}
+}
+
+// lacking is what each of ps, the accounts paid by use of kamar.yaml, has not to sign in with, by kamar's vault here: all
+// it takes when there is no vault yet, or none that opens.
+func (d doctor) lacking(ps []account.Paid) []string {
+	out := make([]string, len(ps))
+	db := filepath.Join(d.Data, "kamar.db")
+	if _, err := os.Stat(db); err == nil {
+		if st, err := store.Open(db); err == nil {
+			defer st.Close()
+			ps = api.OpenPaid(ps, (&kamar{store: st, data: d.Data}).vault())
+		}
+	}
+	for i, p := range ps {
+		out[i] = p.Missing()
+	}
+	return out
 }
 
 // tasksAccount is the folder of the account the tasks run with on this computer, account.MostRoom, or empty when nothing
@@ -223,8 +255,8 @@ func (d doctor) tasksAccount() (named, where string, paid []account.Paid) {
 // everySubscription checks each subscription this computer is signed in to, for tasks that go to the one with the most
 // room: one claude -p does not read leaves them to the others. With none, it checks those that may be one, as Claude Code
 // does not say, and the account paid by use the tasks go with if they are not: a sign-in with no plan, or one of kamar.yaml
-// when paid says it has any.
-func (d doctor) everySubscription(ctx context.Context, claude string, byUse func(folder string) bool, paid bool) []checked {
+// when it has any.
+func (d doctor) everySubscription(ctx context.Context, claude string, byUse func(folder string) bool, paid []account.Paid) []checked {
 	var fs, unsure, noPlan []checked
 	read, own := false, account.Tasks()
 	for _, dir := range account.Discover(own) {
@@ -248,7 +280,11 @@ func (d doctor) everySubscription(ctx context.Context, claude string, byUse func
 	case len(fs) > 0:
 	case len(unsure)+len(noPlan) > 0:
 		return append(unsure, noPlan...)
-	case paid:
+	case len(paid) > 0:
+		lacks := d.lacking(paid)
+		if !slices.Contains(lacks, "") {
+			return []checked{noKey("no subscription is signed in here, and the account paid by use in " + paid[0].Folder + " of kamar.yaml has not " + lacks[0])}
+		}
 		return []checked{{Name: claudeSignIn, Status: checkOK, Detail: "no subscription is signed in here: the tasks run with an account paid by use of kamar.yaml"}}
 	default:
 		return d.ownAccount(ctx, claude)

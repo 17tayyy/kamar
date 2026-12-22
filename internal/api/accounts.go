@@ -44,8 +44,8 @@ type knownView struct {
 	Plan     string       `json:"plan,omitempty"`
 	Problem  string       `json:"problem,omitempty"`
 	Usage    *accountPlan `json:"usage,omitempty"`
-	// Kind is that of an account paid by use, api_key, bedrock or vertex, empty for a subscription; Region, Project and
-	// Profile are how it was set, and Spent what it spent on the computer, which has no plan to tell.
+	// Kind is that of an account paid by use, api_key, bedrock or vertex, empty for a sign-in; Region, Project and Profile
+	// are how it was set. Spent is what an account paid by use, a sign-in with no plan too, spent on the computer.
 	Kind    string         `json:"kind,omitempty"`
 	Region  string         `json:"region,omitempty"`
 	Project string         `json:"project,omitempty"`
@@ -114,7 +114,7 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 		v.Told = &a.Told
 	}
 	if machine == "" && s.Config != nil {
-		v.Chats = s.Config.Get().Chat.ClaudeConfig
+		v.Chats = asTold(s.Config.Get().Chat.ClaudeConfig)
 	} else if c, err := s.Store.ChatAccountOf(machine); machine != "" && err == nil {
 		v.Chats = c.State.Folder
 		if c.Folder != nil {
@@ -132,7 +132,9 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 			continue
 		}
 		kv := knownView{Folder: k.Folder, SignedIn: k.SignedIn, Email: k.Email, Plan: k.Plan, Problem: k.Problem, Unread: k.Unread}
-		if k.Email != "" {
+		if k.SignedIn && k.Plan == "" && !k.Unread {
+			kv.Spent = spentIn(a.Accounts.Spent, k.Folder)
+		} else if k.Email != "" {
 			if u, read, err := s.Store.AccountUsage(k.Email); err == nil && !read.IsZero() {
 				kv.Usage = s.planOf(u, read, now)
 			}
@@ -140,14 +142,10 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 		v.Known = append(v.Known, kv)
 	}
 	for _, p := range paid {
-		kv := knownView{Folder: p.Folder, Kind: p.Kind, Region: p.Region, Project: p.Project, Profile: p.Profile, SignedIn: p.Missing() == ""}
+		kv := knownView{Folder: asTold(p.Folder), Kind: p.Kind, Region: p.Region, Project: p.Project, Profile: p.Profile, SignedIn: p.Missing() == "",
+			Spent: spentIn(a.Accounts.Spent, p.Folder)}
 		if lacks := p.Missing(); lacks != "" {
 			kv.Problem = "it has not " + lacks
-		}
-		for folder, spent := range a.Accounts.Spent {
-			if account.SameDir(folder, p.Folder) {
-				kv.Spent = &spent
-			}
 		}
 		v.Known = append(v.Known, kv)
 	}
@@ -157,6 +155,26 @@ func (s *Server) accountsOf(machine, device string) *accountsView {
 		v.Login = &l
 	}
 	return v
+}
+
+// spentIn is what the account in folder spent, by what its computer says each one did.
+func spentIn(all map[string]account.Spent, folder string) *account.Spent {
+	for f, spent := range all {
+		if account.SameDir(f, folder) {
+			return &spent
+		}
+	}
+	return &account.Spent{}
+}
+
+// asTold is folder, as kamar.yaml has it, in the words the computer it is on says it in: with ~ for the home folder and no
+// slash at the end.
+func asTold(folder string) string {
+	dir, err := account.Dir(folder)
+	if err != nil {
+		return folder
+	}
+	return account.Fold(dir)
 }
 
 // movesTasks says whether the computer called machine, kamar's server when empty, can be told to move its tasks to
@@ -187,6 +205,7 @@ func (s *Server) namedTasks(machine string, a store.MachineAccounts) *string {
 		return nil
 	}
 	if f := s.Config.Get().ClaudeConfig; f != "" {
+		f = asTold(f)
 		return &f
 	}
 	return nil
@@ -365,12 +384,12 @@ func (s *Server) tasksUsage(machine, device string) (agent.Usage, time.Time, boo
 	if next := s.tasksFolderFor(machine); next != nil && (machine == "" || s.deviceTakes(device, takesTasks)) {
 		folder = *next
 	}
-	if folder != "" && s.paidNamed(folder) != nil {
+	if s.byUse(folder) {
 		return agent.Usage{}, s.now(), true
 	}
 	whose := ""
 	for _, k := range a.Accounts.Known {
-		if k.Folder == folder && k.SignedIn {
+		if account.SameDir(k.Folder, folder) && k.SignedIn {
 			whose = k.Email
 		}
 	}
@@ -443,7 +462,7 @@ func (s *Server) SetAccounts(machine string, tasks, chats *string) (*accountsVie
 		s.wakeWorker(m.Device)
 	case s.Accounts != nil:
 		// kamar mcp has none: it runs nothing with the accounts, and kamar serve goes by what it chose within seconds.
-		if err := s.SettlePaid(); err != nil {
+		if err := account.UsePaid(signIns(s.paidHere())); err != nil {
 			return nil, err
 		}
 		s.Accounts.SettleTasks(s.tasksFolderFor(""))

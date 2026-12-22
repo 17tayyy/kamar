@@ -329,6 +329,7 @@ test("an API key, Bedrock or Vertex is added as one more account, counted in dol
     known: [
       { folder: "~/.claude", signed_in: true, email: "me@example.com", plan: "max", unread: true },
       { folder: "~/.claude-api", signed_in: true, kind: "api_key", spent: { month: "2030-03", month_usd: 12.5, total_usd: 40 } },
+      { folder: "~/.claude-console", signed_in: true, email: "dev@example.com", spent: { month: "2030-03", month_usd: 1.5, total_usd: 4 } },
     ],
   };
   await show(<pages.SettingsPage page="computers" />);
@@ -341,6 +342,11 @@ test("an API key, Bedrock or Vertex is added as one more account, counted in dol
   expect(row("~/.claude-api").textContent).toContain("API key");
   expect(row("~/.claude-api").textContent).toContain("$12.50 this month · $40.00 in all");
   expect(row("~/.claude-api").querySelector('[role="meter"]')).toBeNull();
+  // A sign-in with no plan is paid by use too, and stays when the keys go.
+  expect(row("~/.claude-console").textContent).toContain("dev@example.comPaid by use");
+  expect(row("~/.claude-console").textContent).toContain("$1.50 this month · $4.00 in all");
+  expect(row("~/.claude-console").textContent).not.toContain("has not read its plan");
+  expect(row("~/.claude").textContent).not.toContain("Paid by use");
   expect(row("~/.claude").textContent).toContain("no longer reads this subscription");
   expect(row("~/.claude").textContent).toContain("/login");
 

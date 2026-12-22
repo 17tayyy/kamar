@@ -665,3 +665,129 @@ func TestATaskOfTheServerRunsWithTheKeyChosenAsItsSubscriptionWasNotRead(t *test
 		})
 	}
 }
+
+// TestAFolderOfKamarYAMLIsItsAccountHoweverItIsWritten has kamar.yaml name the accounts in full and with a slash at the
+// end, where the server tells of them with ~.
+func TestAFolderOfKamarYAMLIsItsAccountHoweverItIsWritten(t *testing.T) {
+	for name, written := range map[string]func(folder string) string{
+		"in full":                 func(folder string) string { return filepath.Join(os.Getenv("HOME"), folder) },
+		"with a slash at the end": func(folder string) string { return "~/" + folder + "/" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setup(t)
+			k.pair()
+			k.withPaid()
+			k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+			if err := k.s.Config.Update(func(c *config.Config) error {
+				c.ClaudeConfig, c.Chat.ClaudeConfig = written(".claude-work"), written(".claude-api")
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			work := signedIn("~/.claude-work", "work@example.com", used(0.95, 48*time.Hour))
+			k.serverTells("~/.claude", work)
+			if why := k.s.OwnHeld(); !strings.Contains(why, "95% of the week") {
+				t.Errorf("over the limit of its plan, held as %q", why)
+			}
+			if v := k.s.accountsOf("", ""); *v.Tasks != "~/.claude-work" || v.Next != "~/.claude-work" || v.Chats != "~/.claude-api" {
+				t.Errorf("Settings know no account in %q, %q and %q", *v.Tasks, v.Next, v.Chats)
+			}
+
+			work.Usage, work.Unread = nil, true
+			k.serverTells("~/.claude-work", work)
+			if why := k.s.PlanUnread(""); why != account.PlanUnread {
+				t.Errorf("with a subscription claude -p does not read, the tasks wait for %q", why)
+			}
+			if alerts, err := k.s.Store.Alerts(); err != nil || len(alerts) != 1 || alerts[0].Kind != store.AlertPlanUnread {
+				t.Errorf("alerts = %+v, %v", alerts, err)
+			}
+			unread := signedIn("~/.claude", "me@example.com", nil)
+			unread.Unread, work.Unread = true, false
+			k.serverTells("~/.claude-work", work, unread)
+			if !k.s.leftUnread("") {
+				t.Error("the tasks that left the subscription not read do not go on with this one")
+			}
+
+			if code, body := k.do("POST", "/api/machines/accounts/paid", `{"folder":"~/.claude-api","delete":true}`); code == http.StatusOK || !strings.Contains(body, "runs with it") {
+				t.Errorf("the key of the conversations' account was removed: %d %s", code, body)
+			}
+		})
+	}
+}
+
+// TestAnAccountPaidByUseWithNoKeyLiftsNoLimit has kamar.yaml name an account whose key is not in the vault: its tasks
+// may go on with the subscription, so its plan holds them, and kamar serve hears what the account lacks.
+func TestAnAccountPaidByUseWithNoKeyLiftsNoLimit(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	k.s.Tools.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
+	name := func(folder string) {
+		t.Helper()
+		if err := k.s.Config.Update(func(c *config.Config) error {
+			c.ClaudeAccounts = []account.Paid{{Folder: "~/.claude-api", Kind: account.APIKey}, {Folder: "~/.claude-bare", Kind: account.APIKey}}
+			c.ClaudeConfig = folder
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full := used(0.95, 48*time.Hour)
+	k.serverTells("~/.claude", signedIn("~/.claude", "me@example.com", full))
+	if err := k.s.Store.SetUsage(*full); err != nil {
+		t.Fatal(err)
+	}
+	name("~/.claude-api")
+	if err := k.s.SettlePaid(); err != nil {
+		t.Fatal(err)
+	}
+	if u, _, err := k.s.TasksUsage(); err != nil || u.SevenDay.Utilization != 0 {
+		t.Errorf("with its key the tasks wait for a plan: %+v, %v", u, err)
+	}
+
+	name("~/.claude-bare")
+	if err := k.s.SettlePaid(); err == nil || !strings.Contains(err.Error(), "~/.claude-bare: it has not its API key") {
+		t.Errorf("kamar serve hears %v", err)
+	}
+	for what, usage := range map[string]func() (agent.Usage, time.Time, error){
+		"the queue": k.s.TasksUsage, "what makes tasks": func() (agent.Usage, time.Time, error) { return k.s.PlanUsage("") },
+	} {
+		if u, _, err := usage(); err != nil || u.SevenDay.Utilization != 0.95 {
+			t.Errorf("without its key %s goes by %+v, %v; want the plan of the subscription", what, u, err)
+		}
+	}
+	if err := k.s.RunPaid(); err == nil || !strings.Contains(err.Error(), "it has not its API key") {
+		t.Errorf("kamar run goes on: %v", err)
+	}
+}
+
+// TestASignInWithNoPlanSaysWhatItSpent has a computer tell what each of its accounts spent: those paid by use say it, the
+// one kamar.yaml does not have too, and a subscription does not.
+func TestASignInWithNoPlanSaysWhatItSpent(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	k.withPaid()
+	k.serverTells("~/.claude", signedIn("~/.claude", "me@example.com", used(0.2, 48*time.Hour)))
+	spent := map[string]account.Spent{
+		"~/.claude": {Month: "2026-12", MonthUSD: 40, TotalUSD: 90}, "~/.claude-console": {Month: "2026-12", MonthUSD: 1.5, TotalUSD: 4},
+	}
+	console := account.Known{Folder: "~/.claude-console", Identity: account.Identity{SignedIn: true, Email: "me@example.com"}}
+	idle := account.Known{Folder: "~/.claude-idle", Identity: account.Identity{SignedIn: true, Email: "idle@example.com"}}
+	if err := k.s.KeepAccount("", account.Report{Accounts: &account.Accounts{Tasks: "~/.claude", Spent: spent,
+		Known: []account.Known{signedIn("~/.claude", "me@example.com", nil), console, idle, {Folder: "~/.claude-out"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]*account.Spent{}
+	for _, v := range k.s.accountsOf("", "").Known {
+		said[v.Folder] = v.Spent
+		if plan := v.Folder == "~/.claude"; plan != (v.Usage != nil) {
+			t.Errorf("%s says of a plan: %+v", v.Folder, v.Usage)
+		}
+	}
+	for folder, want := range map[string]*account.Spent{"~/.claude": nil, "~/.claude-out": nil, "~/.claude-idle": {}, "~/.claude-api": {},
+		"~/.claude-console": {Month: "2026-12", MonthUSD: 1.5, TotalUSD: 4}} {
+		if got := said[folder]; (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("%s spent %+v; want %+v", folder, got, want)
+		}
+	}
+}

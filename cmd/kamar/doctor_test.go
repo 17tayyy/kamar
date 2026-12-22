@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/api"
 )
 
@@ -242,6 +243,8 @@ func TestDoctorChecksTheAccountsTheTasksRunWith(t *testing.T) {
 		// over are the folders whose session is over, out those nobody is signed in to, and noPlan those signed in to an
 		// account with no plan, and broken those Claude Code says nothing of.
 		over, out, noPlan, broken []string
+		// noKey leaves kamar's vault without the key of the account paid by use.
+		noKey bool
 		// want is what the checks of the accounts say, in order: how each went, and the folder it names.
 		want []string
 	}{
@@ -252,6 +255,9 @@ func TestDoctorChecksTheAccountsTheTasksRunWith(t *testing.T) {
 		"kamar.yaml's, signed out":                              {kamar: "claude_config: ~/.claude-kamar\n", out: []string{".claude-kamar"}, want: []string{"FAIL ~/.claude-kamar"}},
 		"kamar.yaml's, which is not there":                      {kamar: "claude_config: ~/.claude-gone\n", want: []string{"warn ~/.claude-gone", "ok ~/.claude", "ok ~/.claude"}},
 		"kamar.yaml's, paid by use":                             {kamar: paid + "claude_config: ~/.claude-api\n", over: []string{".claude"}, want: []string{"ok ~/.claude-api"}},
+		"kamar.yaml's, paid by use, written in full":            {kamar: paid + "claude_config: $HOME/.claude-api/\n", want: []string{"ok ~/.claude-api"}},
+		"kamar.yaml's, paid by use, with no key":                {kamar: paid + "claude_config: ~/.claude-api\n", noKey: true, want: []string{"FAIL ~/.claude-api"}},
+		"auto, with no subscription and no key":                 {kamar: paid + "claude_config: auto\n", out: []string{".claude", ".claude-kamar"}, noKey: true, want: []string{"FAIL ~/.claude-api"}},
 		"worker.yaml's, its session over":                       {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude-kamar"}, want: []string{"ok ~/.claude-kamar", "FAIL ~/.claude-kamar"}},
 		"worker.yaml's, another's session over":                 {worker: worker + "claude_config: ~/.claude-kamar\n", over: []string{".claude"}, want: []string{"ok ~/.claude-kamar", "ok ~/.claude-kamar"}},
 		"worker.yaml's, which is not there":                     {worker: worker + "claude_config: ~/.claude-gone\n", want: []string{"FAIL ~/.claude-gone"}},
@@ -308,8 +314,18 @@ esac`)
 			for _, folder := range c.broken {
 				write(filepath.Join(home, folder, "broken"), "x")
 			}
-			write(filepath.Join(w.config, "kamar", "kamar.yaml"), c.kamar)
+			write(filepath.Join(w.config, "kamar", "kamar.yaml"), strings.ReplaceAll(c.kamar, "$HOME", home))
 			write(filepath.Join(w.config, "kamar", "worker.yaml"), c.worker)
+			if strings.Contains(c.kamar, paid) && !c.noKey {
+				k, err := open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := k.vault().Set("claude-account:~/.claude-api", account.AnthropicKey, "sk-test-1"); err != nil {
+					t.Fatal(err)
+				}
+				k.Close()
+			}
 			write(filepath.Join(w.data, "chat-folder.json"), c.settings)
 
 			var got []checked

@@ -202,8 +202,9 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Accounts = accounts
 			account.CountSpent(k.data, say)
-			if err := apps.SettlePaid(); err != nil {
-				say(err.Error())
+			lacking := apps.SettlePaid()
+			if lacking != nil {
+				say(lacking.Error())
 			}
 			accounts.SettleTasks(apps.TasksFolder())
 			w.Usage, w.Blocked, w.Unsure = apps.TasksUsage, apps.TasksHeld, accounts.Unsure
@@ -386,7 +387,7 @@ func newServeCmd() *cobra.Command {
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
-				problem := ""
+				problem := fmt.Sprint(lacking)
 				go keepTasksAccount(ctx, accounts, func() *string {
 					// kamar.yaml may have changed by hand.
 					err := apps.SettlePaid()
