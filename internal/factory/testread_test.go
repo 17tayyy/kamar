@@ -340,3 +340,34 @@ func TestASkipIsOfWhatItSkips(t *testing.T) {
 		})
 	}
 }
+
+func TestATableStandsForTheCasesItGains(t *testing.T) {
+	it := func(title string, n int) string {
+		return "it(\"" + title + "\", () => {\n" + strings.Repeat("  expect(a()).toBe(1)\n", n) + "})\n"
+	}
+	each := func(table, title string, n int) string {
+		return strings.Replace(it(title, n), "it(", "it.each("+table+")(", 1)
+	}
+	for _, c := range []struct {
+		name          string
+		before, after string
+		want          []string
+	}{
+		{"two tables joined with all their cases", each("[1, 2]", "a %i", 1) + each("[3, 4, 5]", "b %i", 1), each("[1, 2, 3, 4, 5]", "%i", 1), nil},
+		{"two tables joined with fewer cases", each("[1, 2]", "a %i", 1) + each("[3, 4, 5]", "b %i", 1), each("[1, 2, 3, 4]", "%i", 1), []string{"test removed: app.test.ts: b %i"}},
+		{"a test joined in a table renamed", each("[1, 2]", "a %i", 1) + it("three", 1), each("[1, 2, 3]", "%i", 1), nil},
+		{"two tests joined in a table renamed with one more case", each("[1, 2]", "a %i", 1) + it("three", 1) + it("two", 1), each("[1, 2, 3]", "%i", 1), []string{"test removed: app.test.ts: two"}},
+		{"a test joined in a table there was", each("[1, 2]", "%i", 1) + it("three", 1), each("[1, 2, 3]", "%i", 1), nil},
+		{"a test deleted beside a table there was", each("[1, 2]", "%i", 1) + it("three", 1), each("[1, 2]", "%i", 1), []string{"test removed: app.test.ts: three"}},
+		{"a test split in a table and another", it("a", 3), each("[1, 2]", "%i", 1) + it("b", 2), nil},
+		{"a test split in a table and another that lose one", it("a", 4), each("[1, 2]", "%i", 1) + it("b", 2), []string{"test removed: app.test.ts: a"}},
+		{"a table renamed that cannot be counted and a test deleted", each("cases()", "a %i", 1) + it("three", 1), each("cases()", "%i", 1), []string{"test removed: app.test.ts: three"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := weakenedBy(t, map[string]string{"app.test.ts": c.before}, map[string]*string{"app.test.ts": text(c.after)}).Lines()
+			if !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
