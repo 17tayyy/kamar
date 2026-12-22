@@ -19,8 +19,7 @@ export type KamarTask = {
   started: number
   // machine is the computer it runs on: empty for kamar's server, "any" while any may take it.
   machine: string
-  // position is its place in the backlog, startsAlone whether it starts on its own, and after the tasks it goes after.
-  position: number
+  // startsAlone is whether it starts from the backlog on its own, and after the tasks it goes after.
   startsAlone: boolean
   after: string[]
   // ahead is how many tasks are queued before it, when kamar said.

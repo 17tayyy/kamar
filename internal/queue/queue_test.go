@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -308,11 +309,14 @@ func TestATaskWhoseComputerWentOffBeforeItsFirstReportGoesOnOnTheServer(t *testi
 		t.Fatal(err)
 	}
 	task, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", Machine: "attic"})
-	if _, ok, err := s.ClaimFor("attic", d.ID); !ok || err != nil {
-		t.Fatalf("the attic took nothing: %v", err)
-	}
-	if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
-		t.Fatalf("Lapse = %d, %v", n, err)
+	// Its computer goes off twice before its agent starts: kamar has it start anew there only once.
+	for range 2 {
+		if _, ok, err := s.ClaimFor("attic", d.ID); !ok || err != nil {
+			t.Fatalf("the attic took nothing: %v", err)
+		}
+		if n, err := s.Lapse(-time.Minute); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
 	}
 	if _, err := s.ChangeMachine(task.ID, ""); err != nil {
 		t.Fatal(err)
@@ -868,7 +872,7 @@ func TestARepositoryWithoutFixesOpensItsPullRequestWithoutIt(t *testing.T) {
 		s, f := setup(t, `echo done > done.txt`)
 		p := &fakePublisher{}
 		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
-			FixesFor: func(string) bool { return links }}
+			Settings: func(string) config.TaskSettings { return config.TaskSettings{NoFixes: !links} }}
 		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt", WantsPR: true})
 		s.Start(task.ID)
 		if _, err := e.Run(context.Background(), task, nil); err != nil {
@@ -888,7 +892,7 @@ func TestATaskOfAPrivateRepositoryMarkedPublicIsPublishedForAnyoneToRead(t *test
 		f.Visibility = func(context.Context, string) (bool, error) { return false, nil }
 		p := &fakePublisher{}
 		e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
-			PublicFor: func(string) bool { return marked }}
+			Settings: func(string) config.TaskSettings { return config.TaskSettings{Public: marked} }}
 		task, _ := s.Add(store.Task{Source: source(t), Issue: "ENG-5", Text: "Add done.txt for Acme", WantsPR: true})
 		s.Start(task.ID)
 		if _, err := e.Run(context.Background(), task, nil); err != nil {
@@ -1225,6 +1229,25 @@ func TestThePlanIsReadAgainAQuarterOfAnHourAfterTheUsageKamarHas(t *testing.T) {
 	}
 }
 
+func TestThePlanIsNotReadWhileKamarCannotReadIt(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(12))
+	w.Every, w.ReadEvery, w.Blind = 2*time.Second, 0, func() bool { return true }
+	had := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
+	if err := s.SetUsageAt(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: had.Add(72 * time.Hour)}}, had); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &fakeClock{at: had, end: had.Add(time.Hour), stop: cancel}
+	clock.drive(w)
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if next, _, _ := s.Flag(plan.NextRead); readsIn(reads) != 0 || next != "" {
+		t.Errorf("it was read %d times, and the next reading said to be at %q", readsIn(reads), next)
+	}
+}
+
 func TestTheNextReadingIsNotSaidOnceNoWorkerWillMakeIt(t *testing.T) {
 	s, w, reads := setupReading(t, usageAnswer(12))
 	w.ReadEvery = 0
@@ -1270,8 +1293,8 @@ echo hi > done.txt`)
 	secrets := map[string]string{}
 	e := Exec{Store: s, Factory: f, Publisher: func(context.Context, string) (factory.Publisher, error) { return p, nil },
 		SecretsFor: func(string) map[string]string { return secrets },
-		MCPFor: func(string) []config.MCPServer {
-			return []config.MCPServer{{Name: "errors", Type: config.MCPHTTP, URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer ${ERRORS_TOKEN}"}}}
+		Settings: func(string) config.TaskSettings {
+			return config.TaskSettings{MCP: []config.MCPServer{{Name: "errors", Type: config.MCPHTTP, URL: "http://127.0.0.1:1/mcp", Headers: map[string]string{"Authorization": "Bearer ${ERRORS_TOKEN}"}}}}
 		}}
 	task, _ := s.Add(store.Task{Source: source(t), Text: "Fix the error", WantsPR: true})
 	s.Start(task.ID)
@@ -1324,5 +1347,80 @@ func TestATaskOfReportEndsDoneWithItsReportAndPublishesNothing(t *testing.T) {
 	}
 	if !r.ReportOnly || r.Written == "" || !slices.Equal(r.Unpublished, []string{"done.txt"}) || len(r.Commits) != 0 || len(r.Rounds[0].Gates) != 0 {
 		t.Errorf("report = %+v", r)
+	}
+}
+
+func TestATaskOfReportIsToldWhenItsIssuesGoToAPublicGitHub(t *testing.T) {
+	for _, onGitHub := range []bool{true, false} {
+		saw := filepath.Join(t.TempDir(), "prompt")
+		s, f := setup(t, `printf '%s' "$prompt" > `+saw)
+		e := Exec{Store: s, Factory: f, Settings: func(string) config.TaskSettings { return config.TaskSettings{Public: true} },
+			GitHubIssuesFor: func(string) bool { return onGitHub }}
+		task, _ := s.Add(store.Task{Source: source(t), Text: "Review what reached production", ReportOnly: true})
+		s.Start(task.ID)
+		if _, err := e.Run(context.Background(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(saw); len(b) == 0 || strings.Contains(string(b), "GitHub, which is public") != onGitHub {
+			t.Errorf("with its issues on GitHub %v its agent was told:\n%s", onGitHub, b)
+		}
+	}
+}
+
+func TestEachRoundPassesTheGatesItsRepositoryHasAsItStarts(t *testing.T) {
+	marks := t.TempDir()
+	// The agent changes something each round, for each to leave commits.
+	s, f := setup(t, "echo more >> done.txt")
+	src := source(t)
+	cfg := config.Config{Repos: []config.Repo{{Source: src, Gates: []string{"web= false"}}}}
+	e := Exec{Store: s, Factory: f, GatesFor: func(source string) ([]gates.Gate, bool) { return cfg.GatesOf(source) }}
+	e.Factory.Limits.Rounds = 2
+	made, _ := cfg.GatesOf(src)
+	task, _ := s.Add(store.Task{Source: src, Text: "Add done.txt", Gates: made})
+	own, _ := s.Add(store.Task{Source: src, Text: "Add done.txt", Gates: gates.Parse([]string{"mine= grep -q more done.txt"}), OwnGates: true})
+	unknown, _ := s.Add(store.Task{Source: source(t), Text: "Add done.txt", Gates: gates.Parse([]string{"kept= true"})})
+
+	// Once the task is made, its repository gets other gates; the first round's gate changes them again, as someone
+	// does in Settings while the task works, and fails: the second round passes the newest.
+	changed := filepath.Join(marks, "changed")
+	cfg.Repos[0].Gates = []string{"ui= touch '" + changed + "'; false"}
+	e.GatesFor = func(source string) ([]gates.Gate, bool) {
+		if _, err := os.Stat(changed); err == nil {
+			cfg.Repos[0].Gates = []string{"ui= true", "plugin= true"}
+		}
+		return cfg.GatesOf(source)
+	}
+	for _, c := range []struct {
+		task store.Task
+		want [][]string
+	}{
+		{task, [][]string{{"ui"}, {"ui", "plugin"}}},
+		{own, [][]string{{"mine"}}},
+		{unknown, [][]string{{"kept"}}},
+	} {
+		if err := s.Start(c.task.ID); err != nil {
+			t.Fatal(err)
+		}
+		kept, _ := s.Get(c.task.ID)
+		if _, err := e.Run(context.Background(), kept, nil); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := s.Get(c.task.ID)
+		var r factory.Report
+		if err := json.Unmarshal(got.Report, &r); err != nil || got.State != store.Done {
+			t.Fatalf("the task ended %s, %v", got.State, err)
+		}
+		var ran [][]string
+		for _, rd := range r.Rounds {
+			var names []string
+			for _, g := range rd.Gates {
+				names = append(names, g.Gate.Name)
+			}
+			ran = append(ran, names)
+		}
+		t.Logf("made with %v, own %v: its rounds ran %v", c.task.Gates, c.task.OwnGates, ran)
+		if !reflect.DeepEqual(ran, c.want) {
+			t.Errorf("the rounds ran %v, not %v", ran, c.want)
+		}
 	}
 }

@@ -11,10 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
-	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/github"
@@ -56,17 +54,15 @@ func (s *Strange) NotesFor(ctx context.Context, t store.Task) memory.Work {
 	if s.Config != nil {
 		use := s.Config.Get().NoteUse
 		b.Use = &use
-		cache := check.OpenCache(s.statePath(changedState))
-		defer cache.Save()
 		dirs := map[string]string{}
 		for _, ds := range s.brainRepos(ctx) {
 			for _, d := range ds {
 				dirs[filepath.Base(d)] = d
 			}
 		}
-		b.Doubts = func(n *note.Note, written time.Time) string {
-			return check.Mark(cache.Changes(n.Sources, dirs, "origin/HEAD", check.Since(n, written)))
-		}
+		mark, done := s.marks.at(ctx, dirs, s.statePath(changedState))
+		defer done()
+		b.Doubts = mark
 	}
 	w := b.ForTask(s.shelvesOf(ctx, t.Source), name, t.Text)
 	w.Repo = name
@@ -586,7 +582,7 @@ func (s *Strange) JoinPending() (int, error) {
 		if m == nil {
 			continue
 		}
-		if t, err := s.Store.Get(m[1]); err == nil && t.ID == m[1] {
+		if t, err := s.Store.Glance(m[1]); err == nil && t.ID == m[1] {
 			if err := s.Store.SetProposalTask(p.ID, t.ID); err != nil {
 				return 0, err
 			}

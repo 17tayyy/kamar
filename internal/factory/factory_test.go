@@ -385,7 +385,7 @@ func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
 }
 
 func TestTheReviewerJudgesAgainstTheTask(t *testing.T) {
-	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", "", nil, "")
+	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", "", nil, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

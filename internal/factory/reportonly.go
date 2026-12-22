@@ -11,8 +11,9 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-// IssueDraft is an issue of Linear a report proposes, which kamar creates only once the user approves it: its title,
-// its text in Markdown, the key of its team, empty for the repository's, and the names of its labels.
+// IssueDraft is an issue a report proposes, in Linear or on GitHub, which kamar creates only once the user approves it:
+// its title, its text in Markdown, the key of its team in Linear, empty for where the repository's issues are, and the
+// names of its labels.
 type IssueDraft struct {
 	Title  string   `json:"title"`
 	Body   string   `json:"body,omitempty"`
@@ -20,7 +21,8 @@ type IssueDraft struct {
 	Labels []string `json:"labels,omitempty"`
 }
 
-// issuesMarker is the line after which an agent gives, as a JSON array, the issues of Linear its report proposes.
+// issuesMarker is the line after which an agent gives, as a JSON array, the issues its report proposes, also when they
+// go to GitHub.
 const issuesMarker = "ISSUES FOR LINEAR"
 
 // reportIn has an agent write its report in the user's language.
@@ -43,7 +45,7 @@ How to work:
 
 When you finish, reply with your report, in Markdown, which the user reads on the task's page: what you found, with the evidence for each point, such as the file and line or the command and what it printed, and what you recommend. No introduction and no closing remarks.
 
-When the task asks you to propose issues of Linear, or what you found calls for one, end your reply with a line that says only ` + issuesMarker + `, in these words whatever language you write in, followed by a JSON array of the issues, each of this form: {"title": "...", "body": "...", "team": "...", "labels": ["..."]}. The title says what to do in a line; the body, in Markdown, why and what is done when, with the evidence; team is the key of the Linear team the task names, or empty for the repository's own; labels are the names of labels the task names, or none. They are drafts: kamar creates each only once the user approves it. Leave the line out when you propose none.
+When the task asks you to propose issues, of Linear or of GitHub, or what you found calls for one, end your reply with a line that says only ` + issuesMarker + `, in these words wherever the issues go and whatever language you write in, followed by a JSON array of the issues, each of this form: {"title": "...", "body": "...", "team": "...", "labels": ["..."]}. The title says what to do in a line; the body, in Markdown, why and what is done when, with the evidence; team is the key of the Linear team the task names, or empty for where the repository's own issues are, in Linear or on GitHub; labels are the names of labels the task names, or none. They are drafts: kamar creates each only once the user approves it. Leave the line out when you propose none.
 `))
 
 var reportFixTemplate = template.Must(template.New("report-fix").Parse(`Your report on {{.Branch}} needs another round.
@@ -51,12 +53,12 @@ var reportFixTemplate = template.Must(template.New("report-fix").Parse(`Your rep
 {{.Feedback}}
 Go on with the task, and reply with your report again, whole, as before: it takes the place of the last one. The same rules as before hold: only read, change nothing in the repository, do not commit nor push, and ask the user as before only if you must. If you changed files of the repository, put them back as they were with git, and say so. If you think a point is wrong, leave it and say why in the report.
 
-End it, as before, with the issues of Linear you propose, all of them again, after a line that says only ` + issuesMarker + `, or without that line when you propose none.
+End it, as before, with the issues you propose, all of them again, after a line that says only ` + issuesMarker + `, or without that line when you propose none.
 `))
 
 // reportReminder goes after what the user says to go on with a task that ends with its report.
 const reportReminder = "\nThis task ends with your report, not with a change: change nothing in the repository, and reply with your report again, " +
-	"whole, ending as before with the issues of Linear you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
+	"whole, ending as before with the issues you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
 
 var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run here what proves or denies what the report says, such as a test, a script or a command it cites, and launch subagents to do so. Outside this copy you only read: change nothing in production, in a tracker or in any other service.
 
@@ -70,7 +72,7 @@ Its report:
 {{.Report}}
 </report>
 {{if .Issues}}
-The issues of Linear it proposes, which kamar creates only once the user approves each:
+The issues it proposes, which kamar creates only once the user approves each:
 {{.Issues}}{{end}}
 {{if .Left}}
 kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names. What it did not commit is only in its own worktree, {{.Worktree}}, which you may read but not change.
@@ -97,6 +99,21 @@ Report only real problems; for a problem with the report itself, put "report" as
 How to write it: the summary in one or two sentences on the report as a whole. At most six findings, the ones that matter most first; each problem in one or two sentences, and each fix in one sentence. Plain words, no introductions. Give your verdict as the structured answer.
 `))
 
+// publicIssuesNote goes after each prompt of a task that ends with its report when the issues it proposes are created on
+// GitHub for anyone to read.
+const publicIssuesNote = "\nThe issues you propose go to this repository on GitHub, which is public: once the user approves one, anyone can read it. " +
+	"Write the title and the body of each for someone who knows nothing of this task, in plain and neutral terms, with no evidence but what the repository itself shows, such as the file and line. " +
+	"Name nothing internal in them: no people, machines, paths outside the repository, domains, customers or tasks, nothing of what production, its logs or its data show, and no secret. " +
+	"Keep that evidence in your report, which only the user reads.\n"
+
+// publicIssuesReview has the reviewer of a report hold its issues to publicIssuesNote.
+const publicIssuesReview = "\nThe issues go to this repository on GitHub, which is public, so anyone can read them once the user approves them. " +
+	"Anything internal in the title or the body of one is a blocker: people, machines, paths outside the repository, domains, customers, tasks, what production, its logs or its data show, or a secret. " +
+	"That evidence belongs in the report alone, so its absence from an issue is not a finding.\n"
+
+// publicIssues says whether anyone can read the issues the task's report proposes, once the user approves them.
+func (t Task) publicIssues() bool { return t.ReportOnly && t.GitHubIssues && t.public }
+
 func reportPrompt(w repo.Worktree, task, notes string, secrets []string) (string, error) {
 	p, err := execute(reportTemplate, map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task),
 		"Secrets": strings.Join(secrets, ", ")})
@@ -110,7 +127,7 @@ func reportFixPrompt(w repo.Worktree, feedback string) (string, error) {
 	return execute(reportFixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
 }
 
-// issuesOf splits an agent's reply at the line that proposes issues of Linear: what it says besides, and the issues,
+// issuesOf splits an agent's reply at the line that proposes issues: what it says besides, and the issues,
 // none when it proposes none or they are not a JSON array kamar can read.
 func issuesOf(reply string) (string, []IssueDraft) {
 	lines := strings.Split(reply, "\n")
@@ -214,6 +231,9 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped})
 	if err != nil {
 		return Review{}, err
+	}
+	if t.publicIssues() && len(r.Issues) > 0 {
+		prompt += publicIssuesReview
 	}
 	if len(said) > 0 {
 		prompt += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"

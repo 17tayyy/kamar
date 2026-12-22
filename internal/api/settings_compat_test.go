@@ -163,7 +163,7 @@ note_use:
 
 // oldValues are what each setting of oldYAML is, as get_settings and Settings give it.
 var oldValues = map[string]any{
-	"autostart.on": true, "autostart.manual": true, "autostart.linear": true, "autostart.fallback": "desk",
+	"autostart.on": true, "autostart.manual": true, "autostart.linear": true, "autostart.github": false, "autostart.fallback": "desk",
 	"ci_fix": false, "pull_decisions.on": true, "pull_decisions.kinds": []any{"technical"}, "pull_decisions.mode": "recommended",
 	"machine": "desk", "ready_every": 15.0, "oom_score_adj": 700.0,
 	"update.max_hold": "20m", "update.machine_hold": "2h",
@@ -197,8 +197,12 @@ var oldValues = map[string]any{
 	"rounds": 2,
 	// Nor the quiet time and the daily cap of the briefs of someone else's pull requests.
 	"brief_wait": 30, "briefs_per_day": 3,
+	// Nor how long before a GitHub token expires it says so.
+	"github_token_notice": 7,
 	// Nor a memory limit for the server's tasks: they run with none, as they did.
 	"memory": "",
+	// Nor how it takes issues from GitHub: as by default.
+	"github.label": "kamar", "github.every": "", "github.plan": true,
 	// Nor an account of the server's tasks: they run with the one kamar serve started with.
 	"claude_config": "",
 	// Nor an account of the server's conversations: they run with that of its tasks.
@@ -257,7 +261,7 @@ func TestAKamarYAMLOfBeforeReadsAndSavesTheSame(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
 		t.Fatal(err)
 	}
-	for _, block := range []string{"strange", "linear", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
+	for _, block := range []string{"strange", "linear", "github", "notify", "machine", "learn", "learn_notes", "review_notes", "ci_fix", "brain", "chat",
 		"oom_score_adj", "memory", "claude_config", "fold_lines", "generated", "live_changes", "prompt_notes", "note_use", "librarian", "ready_every", "pull_decisions",
 		"inbox_review", "autostart", "error_trackers", "agents"} {
 		if view[block] == nil {

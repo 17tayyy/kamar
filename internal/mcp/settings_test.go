@@ -124,12 +124,16 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 	if got.Before != float64(config.DefaultBriefsPerDay) || got.After != float64(5) || live.Get().BriefsADay() != 5 {
 		t.Errorf("briefs_per_day = %+v", got)
 	}
+	callOK(t, s, "set_setting", `{"key":"github_token_notice","value":14}`, &got)
+	if got.Before != float64(config.DefaultTokenNotice) || got.After != float64(14) || live.Get().TokenNotice() != 14*24*time.Hour {
+		t.Errorf("github_token_notice = %+v", got)
+	}
 	callOK(t, s, "set_setting", `{"key":"update.max_hold","value":"20m"}`, &got)
 	if got.Before != "15m" || got.After != "20m" {
 		t.Errorf("update.max_hold = %+v", got)
 	}
 	yaml, _ := os.ReadFile(path)
-	for _, want := range []string{"learn: false", "prompt_notes:\n  max: 7", "notify:\n  release:\n    day: fri", "update:\n  max_hold: 20m", "rounds: 4", "brief_wait: 45", "briefs_per_day: 5"} {
+	for _, want := range []string{"learn: false", "prompt_notes:\n  max: 7", "notify:\n  release:\n    day: fri", "update:\n  max_hold: 20m", "rounds: 4", "brief_wait: 45", "briefs_per_day: 5", "github_token_notice: 14"} {
 		if !strings.Contains(string(yaml), want) {
 			t.Errorf("kamar.yaml has no %q:\n%s", want, yaml)
 		}
@@ -151,6 +155,7 @@ func TestSetSettingChangesOneAsSettingsDoes(t *testing.T) {
 		`{"key":"rounds","value":0}`:                   "rounds goes from 1 to",
 		`{"key":"brief_wait","value":0}`:               "brief_wait goes from 1 to",
 		`{"key":"briefs_per_day","value":51}`:          "briefs_per_day goes from 1 to",
+		`{"key":"github_token_notice","value":0}`:      "github_token_notice goes from 1 to",
 		`{"key":"no_such","value":1}`:                  "no setting",
 		`{"key":"repos","value":[]}`:                   "no setting",
 		`{"key":"learn"}`:                              "new value",

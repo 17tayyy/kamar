@@ -94,7 +94,7 @@ func (s *Server) DetectMissing(ctx context.Context) {
 		if ok && sg.State != "detecting" && !(sg.State == "failed" && sg.Blocked) || !ok && (rp.Setup != "" || len(rp.Gates) > 0) {
 			continue
 		}
-		for s.Holding != nil && s.Holding() {
+		for s.OwnHeld() != "" {
 			select {
 			case <-ctx.Done():
 				return

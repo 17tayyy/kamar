@@ -62,6 +62,9 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
 			return err
 		}
+		if err := s.planReadings(machine, r); err != nil {
+			return err
+		}
 	}
 	// While the plan holds the queue, its own readings say when it goes on, unless the tasks moved to another account.
 	if r.TasksUsage != nil && (!s.holding() || s.tasksMoved(machine)) {
@@ -356,7 +359,12 @@ func (s *Server) workAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{})
+	stopped, err := s.UsageStopped(machine)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"usage_stopped": stopped})
 }
 
 func sameFolder(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

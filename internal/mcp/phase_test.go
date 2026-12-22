@@ -61,6 +61,10 @@ func TestPhaseOf(t *testing.T) {
 	check("work", 2)
 	write("learn", "")
 	check("review", 0)
+	write("describe", "")
+	check("review", 0)
+	write("a-run-kamar-does-not-know", "")
+	check("setup", 0)
 }
 
 func TestARunningTaskSaysUntilWhenItWaitsForThePlan(t *testing.T) {

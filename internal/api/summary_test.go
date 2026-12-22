@@ -147,21 +147,6 @@ func TestSummaryNotice(t *testing.T) {
 	}
 }
 
-func TestReleaseWaits(t *testing.T) {
-	k := setup(t)
-	st := k.s.Store
-	shipped, merged := inMadrid(20, 10, 0), inMadrid(21, 10, 0)
-	st.SaveRelease(store.Release{Repo: "o/api", Name: "v1.0.0", At: inMadrid(20, 12, 0), Pulls: []int{5}})
-	st.SavePull(store.Pull{Repo: "o/api", Pull: github.Pull{Number: 5, State: "closed", Merged: &shipped}})
-	if k.s.releaseWaits("o/api") != 0 {
-		t.Fatal("a release waits with nothing merged after the latest one")
-	}
-	st.SavePull(store.Pull{Repo: "o/api", Pull: github.Pull{Number: 6, State: "closed", Merged: &merged}})
-	if k.s.releaseWaits("o/api") != 1 || k.s.releaseWaits("o/web") != 0 {
-		t.Fatal("the next release of o/api does not wait, or one of a repository without releases does")
-	}
-}
-
 func TestSummaryCountsAsTheInbox(t *testing.T) {
 	k, ps := summaryKit(t)
 	ctx := context.Background()
@@ -177,6 +162,10 @@ func TestSummaryCountsAsTheInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What a release would ship is not in the inbox.
+	merged := inMadrid(21, 10, 0)
+	st.SaveRelease(store.Release{Repo: "api", Name: "v1.0.0", At: inMadrid(20, 12, 0)})
+	st.SavePull(store.Pull{Repo: "api", Pull: github.Pull{Number: 6, State: "closed", Merged: &merged}})
 	if n := k.s.waitingCount(ctx); n != 4 {
 		t.Fatalf("%d wait, not the task that needs the user, the proposal, the setup and the task that waits for the OK", n)
 	}

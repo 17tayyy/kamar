@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-// execSelf runs the kamar at exe in this one's stead, with the same arguments and environment.
-func execSelf(exe string) error {
-	return syscall.Exec(exe, os.Args, os.Environ())
+// execArgs runs the kamar at exe in this one's stead, with args, the first of which is its name, and this one's
+// environment.
+func execArgs(exe string, args []string) error {
+	return syscall.Exec(exe, args, os.Environ())
 }

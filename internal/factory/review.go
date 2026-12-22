@@ -77,6 +77,8 @@ type Review struct {
 	Decisions []string `json:",omitempty"`
 	// At is when the reviewer gave its verdict.
 	At time.Time `json:",omitzero"`
+	// Head is the commit it read the change at; empty in the reports of before kamar kept it.
+	Head string `json:",omitempty"`
 }
 
 // Approved reports whether the change may merge as the reviewer sees it: a verdict, no files changed, nothing that
@@ -108,16 +110,17 @@ var (
 )
 
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
-// first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
-// changes in the worktree is undone. The round at the minor findings of an approved change is not tried again: approved
-// is how the agent tried the change the reviewer approved, which stands for it.
-func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt string, said []string, round Round, approved string) (Review, error) {
+// first review, the next one reads the fix, from the commit the last one read up to now, with reply, what the agent
+// said of the last one's findings; when the task went on since, with no commit to read from, it reads the whole change
+// again. Whatever the reviewer changes in the worktree is undone. The round at the minor findings of an approved change
+// is not tried again: approved is how the agent tried the change the reviewer approved, which stands for it.
+func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
 	if err != nil {
 		return Review{}, err
 	}
-	prompt, err := reviewPrompt(w, t.Text, t.Verify, last, lastAt)
+	prompt, err := reviewPrompt(w, t.Text, t.Verify, last, lastAt, reply)
 	if err != nil {
 		return Review{}, err
 	}
@@ -156,6 +159,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		prompt += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
+	prompt += shortcutsPrompt(round.Shortcuts)
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
@@ -219,7 +223,7 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 		}
 	}
 	defer drop()
-	name, s := fmt.Sprintf("review-%d", n), reviewSpec(t, prompt, dirs)
+	name, s := runName(RunReview, n), reviewSpec(t, prompt, dirs)
 	if !tries {
 		return f.run(ctx, t, id, name, s, cp)
 	}
@@ -323,4 +327,19 @@ func evidencePrompt(dir string, files []EvidenceFile, dropped, flattened []strin
 		b.WriteString("kamar removed what could not be kept: " + strings.Join(dropped, "; ") + ".\n")
 	}
 	return b.String()
+}
+
+// shortcutsPrompt tells a reviewer the shortcuts the agent says it took in the round it reads, for it to judge each.
+func shortcutsPrompt(said string) string {
+	switch {
+	case said == "":
+		return ""
+	case noShortcuts(said):
+		return "\nThe agent says it took no shortcuts: no special cases for one particular case, no tests changed or removed, " +
+			"nothing left untried. When you find one it did not declare, say so as a finding.\n"
+	}
+	return "\nThe agent declares these shortcuts, of special cases it added for one particular case, tests it changed or " +
+		"removed and why, and what it did not try: " + said + "\nJudge each against the task and what it says it tried: " +
+		"when one hides a problem, breaks what the task asks or leaves untried something the change could break, say so as " +
+		"a finding; one that is fine needs none.\n"
 }

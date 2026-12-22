@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +14,6 @@ import (
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
-	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -42,9 +40,11 @@ func openKeeper(local bool) (k keeper, done func(), err error) {
 		here.Close()
 		return nil, nil, err
 	}
-	s := &api.Server{Store: here.store, Data: here.data, Config: cfg, Keys: keys(),
-		Tools: &mcp.Server{Store: here.store, Config: cfg, Data: here.data},
-		Vault: &vault.Vault{DB: here.store.DB(), KeyFile: filepath.Join(here.data, "vault.key")}}
+	s, err := here.local(cfg)
+	if err != nil {
+		here.Close()
+		return nil, nil, err
+	}
 	return localKeeper{s}, func() { here.Close() }, nil
 }
 

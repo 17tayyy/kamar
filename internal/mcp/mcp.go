@@ -58,7 +58,9 @@ const instructionsHead = `kamar is the user's software factory, and these tools 
 Look before you answer: status for what is going on and what waits for the user, what_happened for a period, ` +
 	`get_task and get_pull for the detail, list_issues for the open issues to choose from, get_metrics for how far kamar's work goes without the user, week by week. Queue work with add_task only when the user asks or agrees, and only work ` +
 	`ready for an agent: what to change, why, when it is done and what to leave alone; show the user the task before ` +
-	`you add it. Work that repeats, such as a review each week, goes in a scheduled task with add_schedule, also only when the user asks; ` +
+	`you add it. Before you propose a task, weigh it against a separate session of the user's coding agent, say in a line why it goes to one or the other and let the user choose; never do it in this session without asking. ` +
+	`kamar is the default; a session suits what its agents cannot reach, such as kamar's own server or workers, production or the user's accounts, a design to choose, an investigation that decides what comes next, or a rush the plan of kamar's tasks has no room for while the session's has. If the work goes to a session, set the task kamar has for it in the backlog to manual with set_start. ` +
+	`Work that repeats, such as a review each week, goes in a scheduled task with add_schedule, also only when the user asks; ` +
 	`list_schedules shows them. What kamar does on its own when something happens, the CI of main going red, a new error in an error tracker or someone else's pull request sitting idle, goes in a guard with add_guard, also only when the user asks; list_guards shows them. get_settings lists kamar's own settings, what each changes, its value and its default; change one with set_setting only once you showed the user the change and they agreed. list_repos lists kamar's repositories with their setup, gates and the proposal for them waiting for the user; add one with add_repo, or change its gates, setup, base branch, project or whether it is marked public with edit_repo, also only once you showed the user the repository and the change and they agreed. When a task waits with a question, tell the user the question as its agent put it and never answer ` +
 	`it yourself; pass their answer with answer_task. When it waits on a decision, show its question and options as ` +
 	`they are, the recommended one first and marked so, and pass the option the user picks with answer_task; never pick for them. What the user wants to tell a task while it runs also goes with answer_task, which does not stop it. The decisions of a pull request's brief that get_pull lists wait for the user the same way while they are open: show them as they are and pass what the user picks with answer_pull_decision. Those with by_kamar kamar answered alone with the recommended option, as the pull_decisions setting says: tell the user kamar decided them, and pass on any change they want with answer_pull_decision. Each session hears of the tasks it queued or follows: follow and ` +
@@ -173,8 +175,9 @@ type Server struct {
 	// wait for the user, as kamar does when the setting starts to say so.
 	DecideAllAlone func(ctx context.Context)
 
-	// Pause is the share of each window of the Claude plan at which kamar starts no new task, for the status to say.
-	Pause plan.Limits
+	// Pause, when set, is the share of each window of the Claude plan at which kamar starts no new task, for the status
+	// to say.
+	Pause func() plan.Limits
 
 	// Update, when set, says what version of kamar its update of itself installed, and Started is when this kamar
 	// started; they say what runs of the repository kamar updates itself from.
@@ -491,8 +494,19 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
-	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Issues: s.Issues, Project: project, Session: s.Session, now: s.now,
-		PublishWait: s.PublishWait, Decide: s.Decide, Update: s.Update, Started: s.Started}
+	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, Issues: s.Issues,
+		Session: s.Session, InChat: s.InChat, Task: s.Task, Watching: s.Watching, GitHub: s.GitHub, Data: s.Data, Address: s.Address,
+		Decide: s.Decide, PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone, Pause: s.Pause,
+		Update: s.Update, Started: s.Started, Accounts: s.Accounts, Reach: s.Reach, Detect: s.Detect, Errors: s.Errors,
+		PublishWait: s.PublishWait, now: s.now}
+}
+
+// Limits is the share of each window of the Claude plan at which kamar starts no new task; none when nobody says.
+func (s *Server) Limits() plan.Limits {
+	if s.Pause == nil {
+		return plan.Limits{}
+	}
+	return s.Pause()
 }
 
 // call runs a tool and turns what it returns, or why it refused, into a tool result.

@@ -83,7 +83,7 @@ func (s *Store) DropDraft(repo string, number int, id string) error {
 // PullAnswers are the answers to the decisions of a pull request, or of every pull request when number is 0, by the
 // pull request as "owner/name#n" and the decision's id.
 func (s *Store) PullAnswers(repo string, number int) (map[string]map[string]PullAnswer, error) {
-	rows, err := s.db.Query(`SELECT repo, number, id, what, instead, kind, choice, note, proposal, task, draft, posted, dropped, by_kamar, cites, at FROM pull_answers
+	rows, err := s.read.Query(`SELECT repo, number, id, what, instead, kind, choice, note, proposal, task, draft, posted, dropped, by_kamar, cites, at FROM pull_answers
 		WHERE (? = '' OR repo = ?) AND (? = 0 OR number = ?)`, repo, repo, number, number)
 	if err != nil {
 		return nil, err

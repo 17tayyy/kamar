@@ -78,7 +78,7 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	started, _ := w.Head(ctx)
 	spec := workSpec(t, session, evidence)
 	spec.Prompt = prompt
-	res, log, err := f.run(ctx, t, id, fmt.Sprintf("verify-%d", n), spec, w)
+	res, log, err := f.run(ctx, t, id, runName(RunVerify, n), spec, w)
 	if err != nil {
 		return res, log, false, err
 	}

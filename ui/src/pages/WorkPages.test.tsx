@@ -405,6 +405,20 @@ test("a notice kamar did not mark comes back alone, without those marked after i
   history.replaceState(null, "", "/");
 });
 
+test("a done task kamar could not publish is told by the code of its reason, with what failed", async () => {
+  const done = (id: string, more: object) => task(id, "done", { ended: new Date().toISOString(), wants_pr: true, ...more });
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    const ended = [done("p1", { why: "publishing: github is down", why_code: "publishing" }), done("p2", { why: "publishing: github is down" })];
+    return path.startsWith("/happened") ? { tasks_ended: ended, releases: [] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect(document.querySelector('[data-ib="notice:unpublished:p1"]')?.textContent).toContain("github is down");
+  expect(document.querySelector('[data-ib="notice:unpublished:p2"]')).toBeNull();
+  history.replaceState(null, "", "/");
+});
+
 test("the notice of a guard that made no task opens the guard, in this app", async () => {
   const told = { seq: 4, guard: "g1", name: "Red main", kind: "ci", repo: "acme/api", outcome: "flaky", subject: "test", at: new Date().toISOString() };
   answers = (path) => {
@@ -429,6 +443,24 @@ test("the alert of a guard without its secret opens the secrets of its repositor
   await show(<pages.NowPage />);
   expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toContain("Try again");
   expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/settings/secrets?repo=%2Fsrc%2Fshop");
+  history.replaceState(null, "", "/");
+});
+
+test("the alert of a GitHub token says what to do, not the file and the date kamar keeps of it", async () => {
+  const at = new Date().toISOString();
+  const ref = "2030-01-02T00:00:00Z";
+  const alert = { key: "github_token:github-user.json", kind: "github_token", ref, fix: "renew", why: "github-user.json: " + ref, times: 1, since: at, at };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), alerts: [alert] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  const says = document.body.textContent!;
+  expect(says).toContain("kamar's GitHub token expires on");
+  expect(says).toContain("Renew it in Settings › GitHub.");
+  expect(says).not.toContain("github-user.json");
+  expect(says).not.toContain(ref);
   history.replaceState(null, "", "/");
 });
 

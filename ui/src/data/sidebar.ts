@@ -1,4 +1,5 @@
 import type { Chat, Machine, Marks, Pull, PullQuestions, Repo, Status, Suggestion, Task } from "./types";
+import { waitsOf } from "./waits";
 
 export type ChatState = "running" | "waits" | "quiet";
 
@@ -84,32 +85,14 @@ function hasRepo(repos: Repo[]): (name: string) => boolean {
   return (name) => names.has(name.toLowerCase());
 }
 
-// asksUser says whether a proposal waits for the user: one that only has notes for the brain is kamar's to decide.
-export function asksUser(p: { items: { kind: string }[] }): boolean {
-  return p.items.some((i) => i.kind !== "note");
-}
-
 // waitingFor counts what waits for the user, but for the pull requests, which have a section of their own. The keys
 // are those the Inbox marks what the user took off with.
 export function waitingFor(from: { status: Status; chats?: Chat[]; decisions?: PullQuestions[]; suggestions?: Suggestion[]; marks?: Marks }): number {
-  const { status } = from;
-  const has = hasRepo(status.repos);
-  const kept = (x: { repo?: string }) => !x.repo || has(x.repo);
-  const keys = [
-    ...status.waiting_for_user.filter((t) => t.state === "waiting" && kept(t)).map((t) => `ask:${t.id}:${t.question || t.secret || ""}`),
-    ...status.ended_last_day.filter((t) => t.state === "needs_human" && kept(t)).map((t) => `task:${t.id}:${t.ended || ""}`),
-    ...(status.asking_ok || []).filter(kept).map((t) => `scheduled:${t.id}`),
-    ...(status.proposals_waiting || []).filter(asksUser).map((p) => `proposal:${p.id}`),
-    ...(from.chats || []).filter((c) => stateOf(c) === "waits").map((c) => `chat:${c.id}:${c.asks?.request}`),
-    ...(from.decisions || []).filter(kept).map((d) => `decisions:${d.pull}:${d.questions.map((q) => q.id).join(",")}`),
-    ...(from.suggestions || []).filter((s) => (s.state === "ready" || (s.state === "failed" && s.blocked)) && kept(s)).map((s) => `setup:${s.source}:${s.at}`),
-  ];
   const gone = new Set(from.marks?.gone || []);
-  return keys.filter((k) => !gone.has(k)).length;
+  return waitsOf(from).filter((w) => !gone.has(w.key)).length;
 }
 
 // mergesWaiting counts the open pull requests of these repositories that wait for a merge, which a draft does not.
-// kamar still lists those of a repository it no longer has.
 export function mergesWaiting(pulls: Pull[], repos: Repo[]): number {
   const has = hasRepo(repos);
   return pulls.filter((p) => p.state === "open" && has(p.pull.split("#")[0])).length;

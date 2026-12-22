@@ -7,7 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/repo"
 )
 
 func TestAnAgentCanAskTheUser(t *testing.T) {
@@ -137,11 +140,40 @@ func TestATaskWhoseWorktreeIsGoneCannotGoOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := f.Run(context.Background(), Task{Source: src, Text: "Add work.txt", Prior: &r, Reply: "A"})
-	if err == nil || !strings.Contains(err.Error(), "worktree is gone") || !strings.Contains(err.Error(), "a new task is the way") {
+	if err == nil || reason.CodeOf(err.Error()) != reason.WorktreeGone {
 		t.Errorf("Run = %v", err)
 	}
 	if !strings.Contains(again.Lost, "is gone from the computer that ran it") {
 		t.Errorf("the report does not say why it cannot go on: %q", again.Lost)
+	}
+}
+
+// Wherever a task finds it has nothing to go on from, it ends with a reason that has a code.
+func TestATaskWithNothingToGoOnFromSaysWhyWithACode(t *testing.T) {
+	src := source(t)
+	here, gone := repo.Worktree{Dir: t.TempDir()}, repo.Worktree{Dir: filepath.Join(t.TempDir(), "gone")}
+	waits := &Plan{Issue: "Add work.txt", Verdict: PlanDecision, Waited: true, Questions: []string{"A or B?"}}
+	worked := []Round{{Number: 1, Agent: agent.Result{SessionID: "s1"}}}
+	signedOut := agent.ErrSignedOut.Error()
+	for _, c := range []struct {
+		name  string
+		prior Report
+		plan  bool
+		want  reason.Code
+	}{
+		{"its planner waited and its worktree is gone", Report{Worktree: gone, Plan: waits, Question: "A or B?"}, true, reason.WorktreeGone},
+		{"signed out before it had a worktree", Report{NeedsHuman: true, Why: signedOut}, false, reason.NoWorktree},
+		{"signed out and its worktree is gone", Report{Worktree: gone, NeedsHuman: true, Why: signedOut}, false, reason.WorktreeGone},
+		{"its agent left no session", Report{Worktree: here, Question: "A or B?", Rounds: []Round{{Number: 1}}}, false, reason.NoSession},
+		{"its agent left a session and no worktree", Report{Question: "A or B?", Rounds: worked}, false, reason.NoWorktree},
+		{"its agent left a session and its worktree is gone", Report{Worktree: gone, Question: "A or B?", Rounds: worked}, false, reason.WorktreeGone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := newFake(t).factory(t, false).Run(context.Background(), Task{Source: src, Text: "Add work.txt", Plan: c.plan, Prior: &c.prior, Reply: "A"})
+			if err == nil || reason.CodeOf(err.Error()) != c.want {
+				t.Errorf("Run = %v, want the reason %s", err, c.want)
+			}
+		})
 	}
 }
 
