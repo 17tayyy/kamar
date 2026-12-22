@@ -11,31 +11,55 @@ import (
 	"github.com/17tayyy/kamar/internal/memory"
 )
 
-// block is a paragraph of a note's body, or a list or a table with what heads it: the line before it or the paragraph
+// section is what a note says under a title, "" for what comes before the first one, with the sections inside it. What it
+// says holds under its titles alone, so what two notes say is only ever made one within the same section.
+type section struct {
+	title string
+	// tight says that no blank line goes after the title.
+	tight  bool
+	blocks []block
+	subs   []section
+}
+
+// block is a paragraph of a note's body, or a list or a table with what heads it: the lines before it or the paragraph
 // before it. An item says what it does under its heading alone, so the two are never told apart.
 type block struct {
 	text  string
 	parts []string
+	// above are the paragraphs right before it that lead to it: all those before a list or a table, and those that end
+	// in a colon before a paragraph.
+	above []string
 	// apart says that a blank line goes between the heading and the first item, and loose that one goes between items.
 	apart, loose bool
 }
 
-// itemRE is the start of an item of a list or a row of a table, which say something on their own.
-var itemRE = regexp.MustCompile(`^\s*(?:[-*+]\s|\d+[.)]\s|\|)`)
+var (
+	// itemRE is the start of an item of a list or a row of a table, which say something on their own.
+	itemRE = regexp.MustCompile(`^\s*(?:[-*+]\s|\d+[.)]\s|\|)`)
+	// titleRE is the title of a section, and fenceRE the line that starts or ends a piece of code, which is kept whole.
+	titleRE = regexp.MustCompile(`^(#{1,6})\s`)
+	fenceRE = regexp.MustCompile("^\\s*(?:```|~~~)")
+)
 
 func isRow(part string) bool { return strings.HasPrefix(strings.TrimLeft(part, " \t"), "|") }
 
-func indented(line string) bool { return strings.TrimLeft(line, " \t") != line }
+// depth is how far in a part starts, which is more for what is inside an item than for the item.
+func depth(part string) int {
+	return len(strings.ReplaceAll(part[:len(part)-len(strings.TrimLeft(part, " \t"))], "\t", "    "))
+}
 
-// partsOf are the lines of a paragraph, an item of a list with those that go on with it.
+// partsOf are the lines of a paragraph, an item of a list with all that is inside it and a piece of code whole.
 func partsOf(paragraph string) []string {
 	var out []string
+	code := false
 	for line := range strings.SplitSeq(paragraph, "\n") {
-		if last := len(out) - 1; last >= 0 && itemRE.MatchString(out[last]) && !itemRE.MatchString(line) && indented(line) {
+		fence := fenceRE.MatchString(line)
+		if last := len(out) - 1; code || last >= 0 && itemRE.MatchString(out[last]) && !isRow(out[last]) && depth(line) > depth(out[last]) {
 			out[last] += "\n" + line
-			continue
+		} else {
+			out = append(out, line)
 		}
-		out = append(out, line)
+		code = code != fence
 	}
 	return out
 }
@@ -45,39 +69,140 @@ func headed(paragraph string) []string {
 	var out []string
 	from, parts := 0, partsOf(paragraph)
 	for i := 1; i+1 < len(parts); i++ {
-		if itemRE.MatchString(parts[i-1]) && itemRE.MatchString(parts[i+1]) && (strings.HasSuffix(strings.TrimSpace(parts[i]), ":") || strings.HasPrefix(parts[i], "#")) {
+		if itemRE.MatchString(parts[i-1]) && itemRE.MatchString(parts[i+1]) && strings.HasSuffix(strings.TrimSpace(parts[i]), ":") {
 			out, from = append(out, strings.Join(parts[from:i], "\n")), i
 		}
 	}
 	return append(out, strings.Join(parts[from:], "\n"))
 }
 
-// blocks are those of a note's body.
-func blocks(body string) []block {
-	var out []block
-	for p := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
-		if p = strings.Trim(p, "\n"); strings.TrimSpace(p) == "" {
+// sectionOf is a note's body by its titles.
+func sectionOf(body string) section {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	levels, code := make([]int, len(lines)), false
+	for i, l := range lines {
+		if m := titleRE.FindStringSubmatch(l); m != nil && !code {
+			levels[i] = len(m[1])
+		}
+		code = code != fenceRE.MatchString(l)
+	}
+	return under("", lines, levels)
+}
+
+// under is the section of a title with the lines below it, given the level of the title each of them is, or 0.
+func under(title string, lines []string, levels []int) section {
+	// next is the index from i on of the first title of a level up to most.
+	next := func(i, most int) int {
+		for ; i < len(lines) && (levels[i] == 0 || levels[i] > most); i++ {
+		}
+		return i
+	}
+	i := next(0, 6)
+	out := section{title: strings.TrimSpace(title), tight: i > 0 && strings.TrimSpace(lines[0]) != "", blocks: blocks(lines[:i])}
+	for i < len(lines) {
+		end := next(i+1, levels[i])
+		out.subs = append(out.subs, under(lines[i], lines[i+1:end], levels[i+1:end]))
+		i = end
+	}
+	return out
+}
+
+// text is a section as a note says it.
+func (s section) text() string {
+	var out []string
+	if len(s.blocks) > 0 {
+		out = append(out, joined(s.blocks))
+	}
+	for _, sub := range s.subs {
+		out = append(out, sub.text())
+	}
+	said := strings.Join(out, "\n\n")
+	switch {
+	case s.title == "":
+		return said
+	case said == "":
+		return s.title
+	case s.tight && len(s.blocks) > 0:
+		return s.title + "\n" + said
+	}
+	return s.title + "\n\n" + said
+}
+
+// sub is the section inside s that at is in in, the one with its title and as many of that title before it.
+func (s section) sub(in []section, at int) (section, bool) {
+	n := 0
+	for _, o := range in[:at] {
+		if o.title == in[at].title {
+			n++
+		}
+	}
+	for _, o := range s.subs {
+		if o.title == in[at].title {
+			if n == 0 {
+				return o, true
+			}
+			n--
+		}
+	}
+	return section{title: in[at].title, tight: in[at].tight}, false
+}
+
+// paragraphs are those of some lines, a piece of code being in one with the blank lines it has.
+func paragraphs(lines []string) []string {
+	var out []string
+	from, code := 0, false
+	for i := 0; i <= len(lines); i++ {
+		if i < len(lines) && (code || strings.TrimSpace(lines[i]) != "") {
+			code = code != fenceRE.MatchString(lines[i])
 			continue
 		}
+		if i > from {
+			out = append(out, strings.TrimRight(strings.Join(lines[from:i], "\n"), "\n"))
+		}
+		from = i + 1
+	}
+	return out
+}
+
+// blocks are those some lines of a note's body make, with no title among them.
+func blocks(lines []string) []block {
+	var out []block
+	for _, p := range paragraphs(lines) {
 		for i, piece := range headed(p) {
 			parts := partsOf(piece)
 			if len(out) > 0 && i == 0 {
 				last := &out[len(out)-1]
 				end := &last.parts[len(last.parts)-1]
-				item, list := itemRE.MatchString(piece), itemRE.MatchString(*end) && !isRow(*end)
-				switch {
-				case list && item && !isRow(piece):
-					last.parts, last.loose, last.text = append(last.parts, parts...), true, last.text+"\n\n"+piece
-					continue
-				case list && !item && indented(piece):
-					*end, last.text = *end+"\n\n"+piece, last.text+"\n\n"+piece
-					continue
-				case item && last.first() < 0 && !memory.SaysIssue(last.text):
+				item, inside := itemRE.MatchString(piece), 0
+				if itemRE.MatchString(*end) && !isRow(*end) {
+					for ; inside < len(parts) && depth(parts[inside]) > depth(*end); inside++ {
+						*end += map[bool]string{true: "\n\n", false: "\n"}[inside == 0] + parts[inside]
+					}
+					if inside > 0 || item && !isRow(piece) {
+						last.parts, last.loose, last.text = append(last.parts, parts[inside:]...), last.loose || inside == 0, last.text+"\n\n"+piece
+						continue
+					}
+				}
+				if item && last.first() < 0 && !memory.SaysIssue(last.text) {
 					last.parts, last.apart, last.text = append(last.parts, parts...), true, last.text+"\n\n"+piece
 					continue
 				}
 			}
 			out = append(out, block{text: piece, parts: parts})
+		}
+	}
+	var above []string
+	for i := range out {
+		switch b := &out[i]; {
+		case memory.SaysIssue(b.text):
+		case b.first() >= 0:
+			b.above, above = above, nil
+		default:
+			from := len(above)
+			for from > 0 && strings.HasSuffix(above[from-1], ":") {
+				from--
+			}
+			b.above, above = above[from:], append(slices.Clone(above), b.text)
 		}
 	}
 	return out
@@ -111,23 +236,25 @@ func joined(bs []block) string {
 // first is the index of its first item, or -1 when it has none.
 func (b block) first() int { return slices.IndexFunc(b.parts, itemRE.MatchString) }
 
-// heading is the line that heads its items, with the names of the columns of a table; "" when none does.
+// heading is all that heads its items: the paragraphs above it, the lines before them and the names of the columns of a
+// table.
 func (b block) heading() string {
 	i := b.first()
 	if i < 0 {
 		return ""
 	}
-	h := ""
-	if i > 0 {
-		h = strings.TrimSpace(b.parts[i-1])
-	}
 	if isRow(b.parts[i]) {
-		h += "\n" + strings.TrimSpace(b.parts[i])
+		i++
 	}
-	return h
+	return strings.TrimSpace(strings.Join(slices.Concat(b.above, b.parts[:i]), "\n"))
 }
 
-func has(bs []block, b block) bool {
+// is says whether two blocks say the same, under the same.
+func (b block) is(o block) bool { return b.text == o.text && slices.Equal(b.above, o.above) }
+
+func has(bs []block, b block) bool { return slices.ContainsFunc(bs, b.is) }
+
+func hasText(bs []block, b block) bool {
 	return slices.ContainsFunc(bs, func(o block) bool { return o.text == b.text })
 }
 
@@ -162,7 +289,9 @@ func redone(base, now, change []byte) ([]byte, error) {
 		}
 		return out
 	}
-	n.Body = "\n" + joined(redoneBody(blocks(was.Body), blocks(n.Body), blocks(to.Body), to.Description)) + "\n"
+	// Two notes of their own on two subjects are each headed by what it is about.
+	apart := base == nil && !alike(n.Description, "", to.Description, "", false)
+	n.Body = "\n" + redoneSection(sectionOf(was.Body), sectionOf(n.Body), sectionOf(to.Body), to.Description, apart).text() + "\n"
 	n.Sources, n.Tags = apply(was.Sources, n.Sources, to.Sources), apply(was.Tags, n.Tags, to.Tags)
 	n.AppliesTo, n.Supersedes = apply(was.AppliesTo, n.AppliesTo, to.AppliesTo), apply(was.Supersedes, n.Supersedes, to.Supersedes)
 	if base != nil && n.Description == was.Description {
@@ -171,79 +300,209 @@ func redone(base, now, change []byte) ([]byte, error) {
 	return n.Marshal()
 }
 
-// redoneBody is redone for the blocks of a body. One that change wrote again is done again part by part on what now has in
-// its place. When both wrote the same prose again it comes after the rest, without the items now has or took out under the
-// same heading. A list that nothing heads is headed by about when it comes after the rest, not to go on with what is there.
-func redoneBody(was, now, to []block, about string) []block {
-	// from is the block of the base that each of change was, those under the same heading first.
-	from, taken := map[int]int{}, slices.Clone(to)
-	for _, renamed := range []bool{false, true} {
-		for i, x := range to {
-			if _, ok := from[i]; ok || has(was, x) {
-				continue
-			}
-			if j := closest(was, x, taken, renamed); j >= 0 {
-				from[i], taken = j, append(taken, was[j])
+// redoneSection is redone for a section, and for each of those inside it with that of its title. A section that only
+// change has comes whole after the rest.
+func redoneSection(was, now, to section, about string, apart bool) section {
+	out := section{title: now.title, tight: now.tight, blocks: redoneBody(was.blocks, now.blocks, to.blocks, about, apart)}
+	for i, n := range now.subs {
+		w, had := was.sub(now.subs, i)
+		t, stays := to.sub(now.subs, i)
+		if had || stays {
+			n = redoneSection(w, n, t, about, false)
+		}
+		if !had || stays || len(n.blocks)+len(n.subs) > 0 {
+			out.subs = append(out.subs, n)
+		}
+	}
+	for i, t := range to.subs {
+		if n, there := now.sub(to.subs, i); !there {
+			w, had := was.sub(to.subs, i)
+			if t = redoneSection(w, n, t, about, false); !had || len(t.blocks)+len(t.subs) > 0 {
+				out.subs = append(out.subs, t)
 			}
 		}
 	}
-	out := slices.Clone(now)
+	return out
+}
+
+// redoneBody is redone for the blocks of a section, between each two that all three have.
+func redoneBody(was, now, to []block, about string, apart bool) []block {
+	texts := func(bs []block) []string {
+		out := make([]string, len(bs))
+		for i, b := range bs {
+			out[i] = b.text
+		}
+		return out
+	}
+	var out []block
+	inNow, inTo := matches(texts(was), texts(now)), matches(texts(was), texts(to))
+	for w, n, t := 0, 0, 0; ; {
+		i := w
+		for i < len(was) && (inNow[i] < 0 || inTo[i] < 0) {
+			i++
+		}
+		endNow, endTo := len(now), len(to)
+		if i < len(was) {
+			endNow, endTo = inNow[i], inTo[i]
+		}
+		old, there := was[w:i], now[n:endNow]
+		// What both added, each in a place of its own, stays once.
+		wants := slices.DeleteFunc(slices.Clone(to[t:endTo]), func(b block) bool { return has(now, b) && !has(there, b) && !hasText(was, b) })
+		if slices.Equal(texts(old), texts(there)) {
+			out = append(out, wants...)
+		} else {
+			out = append(out, redoneBlocks(old, there, wants, about, apart, len(out) > 0)...)
+		}
+		if i == len(was) {
+			return out
+		}
+		out = append(out, now[endNow])
+		w, n, t = i+1, endNow+1, endTo+1
+	}
+}
+
+// redoneBlocks is redone for blocks both may have changed. One that change wrote again is done again part by part on what
+// now has in its place. When both wrote the same prose again it comes after the rest, without the items now has or took out
+// under the same heading. What change added comes after the rest too, a list with what heads it: what is above it when now
+// has that elsewhere, or about when nothing is, not to go on with what is there.
+func redoneBlocks(was, now, to []block, about string, apart, after bool) []block {
+	if about = strings.TrimSpace(about); about != "" {
+		about = strings.TrimRight(about, ".:") + ":"
+	}
+	lists := slices.ContainsFunc(to, func(b block) bool { return b.first() >= 0 })
+	if apart = apart && lists && len(now) > 0 && about != ""; apart {
+		to = slices.Clone(to)
+		for i := range to {
+			if to[i].first() >= 0 {
+				to[i].above = append([]string{about}, to[i].above...)
+			}
+		}
+	}
+	// from is the block of the base that each of change was, those under the same heading first, and at that of now.
+	from, at, taken := make([]int, len(to)), make([]int, len(to)), slices.Clone(to)
+	for i, x := range to {
+		from[i] = slices.IndexFunc(was, x.is)
+	}
+	for _, renamed := range []bool{false, true} {
+		for i, x := range to {
+			if from[i] < 0 {
+				if from[i] = closest(was, x, taken, renamed); from[i] >= 0 {
+					taken = append(taken, was[from[i]])
+				}
+			}
+		}
+	}
+	for i, x := range to {
+		if at[i] = slices.IndexFunc(now, x.is); at[i] >= 0 {
+			continue
+		}
+		if from[i] < 0 {
+			at[i] = closest(now, x, was, false)
+			continue
+		}
+		w := was[from[i]]
+		if at[i] = slices.IndexFunc(now, w.is); at[i] < 0 {
+			at[i] = slices.IndexFunc(now, func(o block) bool { return o.text == w.text })
+		}
+		for _, renamed := range []bool{false, true} {
+			if at[i] < 0 {
+				at[i] = closest(now, w, was, renamed)
+			}
+		}
+	}
+	out, again := slices.Clone(now), make([]bool, len(now))
+	// before and next are what goes right before and after each of now.
+	before, next := make([][]block, len(now)), make([][]block, len(now))
 	var added []block
 	for i, x := range to {
 		if has(was, x) || has(now, x) {
 			continue
 		}
 		var base []string
-		at := -1
-		if j, ok := from[i]; ok {
-			base = was[j].parts
-			at = slices.IndexFunc(out, func(o block) bool { return o.text == was[j].text })
-			for _, renamed := range []bool{false, true} {
-				if at < 0 {
-					at = closest(out, was[j], was, renamed)
-				}
-			}
-		} else {
-			at = closest(out, x, was, false)
+		if from[i] >= 0 {
+			base = was[from[i]].parts
 		}
-		if at >= 0 {
-			o := out[at]
+		if k := at[i]; k >= 0 {
+			o := out[k]
 			if both, ok := redoneParts(base, o.parts, x.parts); ok {
-				apart, loose := o.apart, o.loose
+				spaced, loose := o.apart, o.loose
 				if o.first() <= 0 {
-					apart = x.apart
+					spaced = x.apart
 				}
 				if o.first() < 0 {
 					loose = x.loose
 				}
-				out[at] = blockOf(both, apart, loose)
+				out[k], again[k] = blockOf(both, spaced, loose), true
 				continue
 			}
 			if o.heading() == x.heading() {
 				x = x.without(base, o.parts)
 			}
 		}
+		if x.first() < 0 {
+			// Prose that leads to a list now has goes right before it.
+			k := i + 1
+			for k < len(to) && to[k].first() < 0 {
+				k++
+			}
+			if k < len(to) && at[k] >= 0 && slices.Contains(to[k].above, x.text) {
+				before[at[k]] = append(before[at[k]], x)
+				continue
+			}
+		} else if k := slices.IndexFunc(now, func(o block) bool { return o.first() >= 0 && slices.Equal(o.above, x.above) }); k >= 0 && len(x.above) > 0 {
+			next[k] = append(next[k], x)
+			continue
+		}
 		added = append(added, x)
 	}
-	out = slices.DeleteFunc(out, func(b block) bool { return b.text == "" || has(was, b) && !has(to, b) })
-	for _, x := range added {
-		if about = strings.TrimSpace(about); len(out) > 0 && about != "" && x.first() == 0 && !isRow(x.parts[0]) {
-			x = blockOf(append([]string{strings.TrimRight(about, ".:") + ":"}, x.parts...), false, x.loose)
+	var all []block
+	for i, b := range out {
+		all = append(all, before[i]...)
+		if again[i] || !(has(was, b) && !has(to, b)) && !(hasText(was, b) && !hasText(to, b)) {
+			all = append(all, b)
 		}
-		out = append(out, x)
+		all = append(all, next[i]...)
 	}
-	return out
+	if apart && len(added) > 0 {
+		added = append([]block{{text: about, parts: []string{about}}}, added...)
+	}
+	start := len(all)
+	for _, x := range added {
+		if len(x.above) == 0 && x.first() == 0 && !isRow(x.parts[0]) && about != "" && (after || len(all) > 0) {
+			x = blockOf(append([]string{about}, x.parts...), false, x.loose)
+		}
+		all = append(all[:start:start], led(all[start:], x)...)
+	}
+	return all
+}
+
+// led is some blocks with one more, after what is above it unless they end in that already.
+func led(bs []block, b block) []block {
+	said := min(len(b.above), len(bs))
+	for ; said > 0; said-- {
+		if slices.EqualFunc(bs[len(bs)-said:], b.above[:said], func(o block, p string) bool { return o.text == p }) {
+			break
+		}
+	}
+	out := slices.Clone(bs)
+	for _, p := range b.above[said:] {
+		out = append(out, block{text: p, parts: partsOf(p)})
+	}
+	return append(out, b)
 }
 
 // without is a block without the items that others have.
 func (b block) without(others ...[]string) block {
-	return blockOf(slices.DeleteFunc(slices.Clone(b.parts), func(p string) bool {
+	out := blockOf(slices.DeleteFunc(slices.Clone(b.parts), func(p string) bool {
 		return itemRE.MatchString(p) && slices.ContainsFunc(others, func(o []string) bool { return slices.Contains(o, p) })
 	}), b.apart, b.loose)
+	out.above = b.above
+	return out
 }
 
-// closest is the index of the block with the most parts in common with b, but for those in except, or -1. Two lists are
-// close only under the same heading or, when renamed, with most of their items in common and none under b's.
+// closest is the index of the block with the most parts in common with b, but for those in except, or -1. Two blocks are
+// close only under the same heading or, when renamed, two paragraphs under any and two lists with most of their items in
+// common and none under b's.
 func closest(bs []block, b block, except []block, renamed bool) int {
 	best, most := -1, 0
 	for i, o := range bs {
@@ -258,9 +517,15 @@ func closest(bs []block, b block, except []block, renamed bool) int {
 				}
 			}
 		}
-		if b.first() >= 0 && o.first() >= 0 && o.heading() != b.heading() {
-			under := slices.ContainsFunc(bs, func(o block) bool { return o.first() >= 0 && o.heading() == b.heading() })
-			if !renamed || under || 2*items <= max(len(o.parts)-o.first(), len(b.parts)-b.first()) {
+		switch {
+		case b.first() < 0 && o.first() < 0 && !renamed && !slices.Equal(o.above, b.above):
+			continue
+		case b.first() < 0 || o.first() < 0:
+		case o.heading() == b.heading():
+			n++
+		default:
+			there := slices.ContainsFunc(bs, func(o block) bool { return o.first() >= 0 && o.heading() == b.heading() })
+			if !renamed || there || 2*items <= max(len(o.parts)-o.first(), len(b.parts)-b.first()) {
 				continue
 			}
 		}
@@ -293,8 +558,9 @@ func redoneParts(was, now, to []string) ([]string, bool) {
 		case slices.Equal(old, has):
 			out = append(out, wants...)
 		default:
-			kept := slices.DeleteFunc(slices.Clone(has), func(x string) bool { return slices.Contains(old, x) && !slices.Contains(wants, x) })
 			added := slices.DeleteFunc(slices.Clone(wants), func(x string) bool { return slices.Contains(old, x) || slices.Contains(has, x) })
+			kept, added := redoneInside(old, slices.Clone(has), added)
+			kept = slices.DeleteFunc(kept, func(x string) bool { return slices.Contains(old, x) && !slices.Contains(wants, x) })
 			// Lines both added after the same one hold, one after the other, as do an item of each.
 			bothAdd := len(was) > 0 && len(old) == 0
 			if len(kept) > 0 && !bothAdd && slices.ContainsFunc(added, func(x string) bool { return !itemRE.MatchString(x) }) {
@@ -320,11 +586,44 @@ func redoneParts(was, now, to []string) ([]string, bool) {
 	}
 	var once []string
 	for _, x := range out {
-		if !itemRE.MatchString(x) || count(once, x) < max(count(now, x), count(to, x)) {
+		if !itemRE.MatchString(x) || count(once, x) < max(count(now, x), count(to, x), 1) {
 			once = append(once, x)
 		}
 	}
 	return once, true
+}
+
+// redoneInside is what now has and change added, with each item both have but for what is inside it made one in its place.
+func redoneInside(was, now, added []string) ([]string, []string) {
+	split := func(part string) (string, []string) {
+		line, inside, ok := strings.Cut(part, "\n")
+		if !ok {
+			return line, nil
+		}
+		return line, partsOf(inside)
+	}
+	var rest []string
+	for _, x := range added {
+		line, to := split(x)
+		same := func(p string) bool { l, _ := split(p); return l == line && !strings.Contains(p, "\n\n") }
+		k := slices.IndexFunc(now, same)
+		if k < 0 || !itemRE.MatchString(line) || isRow(line) || !same(x) {
+			rest = append(rest, x)
+			continue
+		}
+		var base []string
+		if w := slices.IndexFunc(was, same); w >= 0 {
+			_, base = split(was[w])
+		}
+		_, has := split(now[k])
+		both, ok := redoneParts(base, has, to)
+		if !ok {
+			rest = append(rest, x)
+			continue
+		}
+		now[k] = strings.Join(append([]string{line}, both...), "\n")
+	}
+	return now, rest
 }
 
 // matches pairs the parts of a with those of b along the longest run, in order, that both have: the index in b of each
@@ -365,27 +664,39 @@ func addedTo(base []byte, changed string) string {
 	if err != nil {
 		return changed
 	}
-	had := blocks(was.Body)
-	var added []block
-	for _, x := range blocks(n.Body) {
-		if has(had, x) {
-			continue
-		}
-		if i := closest(had, x, nil, false); i >= 0 {
-			if !slices.ContainsFunc(x.parts, func(p string) bool { return !slices.Contains(had[i].parts, p) }) {
-				continue
-			}
-			x = x.without(had[i].parts)
-		}
-		added = append(added, x)
-	}
-	if len(added) == 0 {
+	added := addedIn(sectionOf(was.Body), sectionOf(n.Body))
+	if len(added.blocks)+len(added.subs) == 0 {
 		return ""
 	}
-	n.Body = "\n" + joined(added) + "\n"
+	n.Body = "\n" + added.text() + "\n"
 	content, err := n.Marshal()
 	if err != nil {
 		return changed
 	}
 	return string(content)
+}
+
+// addedIn is a section with only what it adds to what it was.
+func addedIn(was, now section) section {
+	out := section{title: now.title, tight: now.tight}
+	for _, x := range now.blocks {
+		if has(was.blocks, x) {
+			continue
+		}
+		if i := closest(was.blocks, x, nil, false); i >= 0 {
+			had := was.blocks[i].parts
+			if !slices.ContainsFunc(x.parts, func(p string) bool { return !slices.Contains(had, p) }) {
+				continue
+			}
+			x = x.without(had)
+		}
+		out.blocks = led(out.blocks, x)
+	}
+	for i, x := range now.subs {
+		w, had := was.sub(now.subs, i)
+		if x = addedIn(w, x); !had || len(x.blocks)+len(x.subs) > 0 {
+			out.subs = append(out.subs, x)
+		}
+	}
+	return out
 }
