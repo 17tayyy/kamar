@@ -133,3 +133,29 @@ func TestATaskSomebodyStopsBeforeItsComputerGotItIsNotHandedAgain(t *testing.T) 
 		t.Errorf("it is %s", got.State)
 	}
 }
+
+// Reading every task with its report takes long: the lists are read apart from what hands the tasks out, and all else.
+func TestTheListsOfTasksAreReadApartFromAllElse(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.Add(Task{Source: "/src/acme", Text: "Make it", Machine: "desk"}); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	listed := make(chan int, 1)
+	go func() {
+		tasks, _ := s.List(10)
+		listed <- len(tasks)
+	}()
+	select {
+	case n := <-listed:
+		if n != 1 {
+			t.Errorf("%d tasks are listed, want the one just added", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the list of tasks waits for the connection all else uses")
+	}
+}

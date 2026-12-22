@@ -151,6 +151,8 @@ var ErrNotFound = errors.New("no such task")
 // Store is the database.
 type Store struct {
 	db *sql.DB
+	// lists reads the lists of tasks on a connection of its own: they read every report, and all else would wait for them.
+	lists *sql.DB
 	// firing keeps two runs of a scheduled task from making a task each at once.
 	firing sync.Mutex
 }
@@ -182,10 +184,16 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &Store{db: db}, nil
+	lists, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	lists.SetMaxOpenConns(1)
+	return &Store{db: db, lists: lists}, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.lists.Close(), s.db.Close()) }
 
 // Add queues a task and returns it with its new id.
 func (s *Store) Add(t Task) (Task, error) {
@@ -752,7 +760,7 @@ func (s *Store) TasksOfChat(chat string) ([]Task, error) {
 }
 
 func (s *Store) tasks(query string, args ...any) ([]Task, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.lists.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
