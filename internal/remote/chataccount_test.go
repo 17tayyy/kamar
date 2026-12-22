@@ -74,7 +74,11 @@ func TestTheConversationsOfAComputerRunWithTheAccountConnectedInSettings(t *test
 	}
 
 	client := Client{Server: url, Token: token}
-	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Tell: client.TellAccount, Look: 10 * time.Millisecond, Say: func(l string) { t.Log(l) }}
+	tell := func(ctx context.Context, r account.Report) error {
+		_, err := client.TellAccount(ctx, r)
+		return err
+	}
+	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Tell: tell, Look: 10 * time.Millisecond, Say: func(l string) { t.Log(l) }}
 	c := &Chats{Client: client, Host: &chat.Host{Binary: bin, Data: t.TempDir(), Account: k.Dir}, Account: k, Wait: time.Second, Every: 10 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	ran, kept := make(chan struct{}), make(chan struct{})

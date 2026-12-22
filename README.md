@@ -16,7 +16,8 @@ before it spends any of your Claude plan, and it needs neither Claude Code nor G
 
 `kamar doctor` checks Claude Code and its sign-in, git and who commits, GitHub and its
 token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and the port
-`kamar serve` listens on, and says how to fix each thing that fails.
+`kamar serve` listens on, and says how to fix each thing that fails; and it says where
+`kamar worker` keeps its log.
 
 `kamar init` reads a repository's `go.mod`, `package.json`, `pyproject.toml`,
 `Cargo.toml` or `Makefile`, at its root and in the folders right under it, shows the
@@ -193,6 +194,12 @@ notify:
   A guard that fails three times in a row over an hour, such as one whose tracker does not take
   its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
   you try it again there, edit it, or turn it off and on.
+  So does other work kamar does on its own: the setup of the worktree a computer keeps ready,
+  after three failures in a row whatever its base brings, until you try it again or change the
+  setup or its secrets; and reading the plan's usage, once kamar cannot make sense of Claude
+  Code's `/usage`, on the server or on a computer, until you try it again or Claude Code or
+  kamar is another version there. A GitHub token of kamar's that is about to expire is told
+  seven days before, or `github_token_notice` in `kamar.yaml`, also in Settings, GitHub.
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -498,6 +505,9 @@ the account in that folder and its tasks with the other, so that each spends its
 `~/.claude` is Claude Code's own. Settings, Computers sets that folder for each computer, over its
 `worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its button signs in to
 the account there: it opens Claude's page and takes the code the page gives, with no terminal.
+What `kamar worker` says it also keeps in `~/.local/state/kamar/worker.log`, or under `XDG_STATE_HOME`,
+on Linux, WSL and macOS: when it started and stopped and why, and each task; at 5 MB it starts another
+and keeps the last four beside it.
 When a computer stops its `kamar worker`, as when it shuts down or restarts or a spot instance is
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
 is back. A new one whose agent had not started yet starts anew, once; it waits for you instead when

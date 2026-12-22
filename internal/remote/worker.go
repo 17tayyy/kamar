@@ -204,7 +204,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				go func(repos []factory.ReadyRepo) {
 					defer wg.Done()
 					defer preparing.Store(false)
-					w.Exec.Factory.KeepReady(readyCtx, repos, w.say)
+					w.Exec.Factory.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
 				}(c.Ready)
 			}
 		}
