@@ -2,6 +2,7 @@ package strange
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -141,69 +143,91 @@ func TestTheNotesOfTheNextTaskAskGitNothingOfTheirFiles(t *testing.T) {
 	read(false, retry, budget)
 }
 
-// While git hangs in a clone, a task waits for its marks once and no other does, and once it answers they come back.
+// While git hangs in a clone, whatever it was asked, a task waits for its marks once and no other does, and once it
+// answers they come back.
 func TestNotesGoWithoutMarksWhileGitHangs(t *testing.T) {
-	s, _ := setup(t)
-	s.marks.wait = 500 * time.Millisecond
-	origin := filepath.Join(t.TempDir(), "origin")
-	gitIn(t, t.TempDir(), "init", "-q", "-b", "main", origin)
-	os.WriteFile(filepath.Join(origin, "retry.go"), []byte("package api\n"), 0o644)
-	gitIn(t, origin, "add", ".")
-	gitIn(t, origin, "commit", "-q", "-m", "retry")
-	gitIn(t, t.TempDir(), "clone", "-q", origin, repo.CloneDir(s.Data, apiSource))
-	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}})
-	s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
-	for _, name := range []string{"retries", "budgets"} {
-		s.Store.PutBrain("projects/api/"+name+".md", []byte("---\nname: "+name+"\ndescription: On "+name+"\nkind: decision\n"+
-			"scope: project:api\nsources:\n  - file:api/retry.go\n  - note:"+name+"\nverified: 2026-10-01\n---\n\nOne of "+name+".\n"), "", "pc", "push")
-	}
-	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
+	for _, tc := range []struct {
+		hangs string
+		// marked says a task was given the marks before git hung.
+		marked bool
+	}{{"log", false}, {"rev-parse", false}, {"rev-parse", true}} {
+		t.Run(fmt.Sprintf("%s, marked before %t", tc.hangs, tc.marked), func(t *testing.T) {
+			s, _ := setup(t)
+			s.marks.wait = 500 * time.Millisecond
+			origin := filepath.Join(t.TempDir(), "origin")
+			gitIn(t, t.TempDir(), "init", "-q", "-b", "main", origin)
+			os.WriteFile(filepath.Join(origin, "retry.go"), []byte("package api\n"), 0o644)
+			gitIn(t, origin, "add", ".")
+			gitIn(t, origin, "commit", "-q", "-m", "retry")
+			gitIn(t, t.TempDir(), "clone", "-q", origin, repo.CloneDir(s.Data, apiSource))
+			s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource}}})
+			s.Store.PutBrain("remotes.yaml", []byte("acme/api:\n  project: api\n"), "", "pc", "push")
+			for _, name := range []string{"retries", "budgets"} {
+				s.Store.PutBrain("projects/api/"+name+".md", []byte("---\nname: "+name+"\ndescription: On "+name+"\nkind: decision\n"+
+					"scope: project:api\nsources:\n  - file:api/retry.go\n  - note:"+name+"\nverified: 2026-10-01\n---\n\nOne of "+name+".\n"), "", "pc", "push")
+			}
+			task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Next"})
+			marked := func(w memory.Work) bool { return strings.Count(w.Text, "to review: api/retry.go changed") == 2 }
 
-	real, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin, hangs := t.TempDir(), filepath.Join(t.TempDir(), "hangs")
-	os.WriteFile(hangs, nil, 0o644)
-	t.Cleanup(func() { os.Remove(hangs) })
-	os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *' log '*) echo asked >> '"+hangs+".asked'; while [ -e '"+hangs+
-		"' ]; do sleep 0.05; done;; esac\nexec '"+real+"' \"$@\"\n"), 0o755)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			real, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin, hangs := t.TempDir(), filepath.Join(t.TempDir(), "hangs")
+			t.Cleanup(func() { os.Remove(hangs) })
+			os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho \" $* \" >> '"+hangs+".asked'\ncase \" $* \" in *' "+tc.hangs+
+				" '*) while [ -e '"+hangs+"' ]; do sleep 0.05; done;; esac\nexec '"+real+"' \"$@\"\n"), 0o755)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			asked := func(what string) int {
+				said, _ := os.ReadFile(hangs + ".asked")
+				return strings.Count(string(said), " "+what+" ")
+			}
+			if tc.marked {
+				s.marks.wait = time.Minute
+				if w := s.NotesFor(context.Background(), task); !marked(w) {
+					t.Fatalf("before git hangs, the notes say:\n%s", w.Text)
+				}
+				s.marks.wait = 500 * time.Millisecond
+			}
+			logs, before := asked("log"), asked(tc.hangs)
+			os.WriteFile(hangs, nil, 0o644)
 
-	var tasks sync.WaitGroup
-	for range 3 {
-		tasks.Go(func() {
-			w := s.NotesFor(context.Background(), task)
-			if !strings.Contains(w.Text, "One of retries.") || !strings.Contains(w.Text, "One of budgets.") || strings.Contains(w.Text, "to review") {
-				t.Errorf("while git hangs, the notes say:\n%s", w.Text)
+			var tasks sync.WaitGroup
+			for range 3 {
+				tasks.Go(func() {
+					w := s.NotesFor(context.Background(), task)
+					if !strings.Contains(w.Text, "One of retries.") || !strings.Contains(w.Text, "One of budgets.") || strings.Contains(w.Text, "to review") {
+						t.Errorf("while git hangs, the notes say:\n%s", w.Text)
+					}
+				})
+			}
+			notes := make(chan struct{})
+			go func() { tasks.Wait(); close(notes) }()
+			select {
+			case <-notes:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the tasks wait for the git that hangs")
+			}
+			hung := asked(tc.hangs)
+			s.NotesFor(context.Background(), task)
+			if after := asked(tc.hangs); hung == before || after != hung {
+				t.Errorf("git was asked %d times by the tasks at once, and %d more by the next while it hung", hung-before, after-hung)
+			}
+
+			os.Remove(hangs)
+			s.marks.wait = time.Minute
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				w := s.NotesFor(context.Background(), task)
+				if marked(w) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("once git answers, the notes still say:\n%s", w.Text)
+				}
+			}
+			if n := asked("log") - logs; tc.marked && n != 0 {
+				t.Errorf("the marks of before git hung were lost: it was asked %d times again when the files changed", n)
 			}
 		})
-	}
-	notes := make(chan struct{})
-	go func() { tasks.Wait(); close(notes) }()
-	select {
-	case <-notes:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the tasks wait for the git that hangs")
-	}
-	asked := func() int {
-		said, _ := os.ReadFile(hangs + ".asked")
-		return strings.Count(string(said), "asked")
-	}
-	before := asked()
-	s.NotesFor(context.Background(), task)
-	if after := asked(); before == 0 || after != before {
-		t.Errorf("git was asked %d times by the tasks at once, and %d more by the next while it hung", before, after-before)
-	}
-
-	os.Remove(hangs)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		w := s.NotesFor(context.Background(), task)
-		if strings.Count(w.Text, "to review: api/retry.go changed") == 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("once git answers, the notes still say:\n%s", w.Text)
-		}
 	}
 }
