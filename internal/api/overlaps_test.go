@@ -43,3 +43,24 @@ func TestAComputerReadsTheOtherWorkOnTheFilesOfItsTask(t *testing.T) {
 		t.Errorf("the overlaps = %s", body)
 	}
 }
+
+func TestTryingATaskAgainSaysTheOtherWorkOnItsFiles(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	task, err := k.s.Store.Add(store.Task{Source: "https://github.com/acme/api.git", Text: "Wait between the tries of internal/retry.go", State: store.Backlog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The pull request of the attempt before.
+	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: task.ID, Pull: github.Pull{Number: 7, Title: "Wait", State: "open"},
+		Files: []github.File{{Path: "internal/retry.go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/duplicate", `{"start":true}`); code != 201 ||
+		!strings.Contains(body, `"overlaps":[{"pull":7,"title":"Wait","files":["internal/retry.go"]}]`) {
+		t.Errorf("trying it again = %d %s", code, body)
+	}
+	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/duplicate", `{}`); code != 201 || strings.Contains(body, "overlaps") {
+		t.Errorf("a copy left in the backlog = %d %s", code, body)
+	}
+}

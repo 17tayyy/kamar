@@ -21,7 +21,7 @@ const overlapFiles = 10
 // repositories and the files each task touches.
 type AtWork struct {
 	store   *store.Store
-	running []store.Task
+	tasks   []store.Task
 	open    map[string][]store.Pull
 	touched map[string][]string
 }
@@ -29,7 +29,7 @@ type AtWork struct {
 // ReadAtWork reads the tasks that run now.
 func ReadAtWork(s *store.Store) (*AtWork, error) {
 	running, err := s.Running()
-	return &AtWork{store: s, running: running, open: map[string][]store.Pull{}, touched: map[string][]string{}}, err
+	return &AtWork{store: s, tasks: running, open: map[string][]store.Pull{}, touched: map[string][]string{}}, err
 }
 
 // OverlapsOf is Overlaps with the work going on now.
@@ -38,6 +38,21 @@ func OverlapsOf(s *store.Store, name string, t store.Task) ([]factory.Overlap, e
 	if err != nil {
 		return nil, err
 	}
+	return w.Overlaps(name, t)
+}
+
+// OverlapsAtStart is OverlapsOf for a task that starts now, with the tasks started before it that still wait in the
+// queue.
+func OverlapsAtStart(s *store.Store, name string, t store.Task) ([]factory.Overlap, error) {
+	w, err := ReadAtWork(s)
+	if err != nil {
+		return nil, err
+	}
+	queued, err := s.Queued()
+	if err != nil {
+		return nil, err
+	}
+	w.tasks = append(w.tasks, queued...)
 	return w.Overlaps(name, t)
 }
 
@@ -92,12 +107,12 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 		}
 	}
 	working := map[int]bool{}
-	for _, r := range w.running {
+	for _, r := range w.tasks {
 		if r.ID == t.ID || r.Source != t.Source || r.ReportOnly {
 			continue
 		}
 		title, _, _ := strings.Cut(strings.TrimSpace(r.Text), "\n")
-		o := factory.Overlap{Task: r.ID, Title: clip(title, 120)}
+		o := factory.Overlap{Task: r.ID, Title: clip(title, 120), Queued: r.State == store.Queued}
 		if i := pullOf(r); i >= 0 {
 			o.Pull = open[i].Pull.Number
 			working[o.Pull] = true
@@ -117,8 +132,8 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 	return out, nil
 }
 
-// Overlapping is OverlapsOf for the task called id, as it is now.
-func Overlapping(ctx context.Context, s *store.Store, id string) ([]factory.Overlap, error) {
+// Overlapping is what of, OverlapsOf or OverlapsAtStart, gives for the task called id, as it is now.
+func Overlapping(ctx context.Context, s *store.Store, id string, of func(*store.Store, string, store.Task) ([]factory.Overlap, error)) ([]factory.Overlap, error) {
 	t, err := s.Get(id)
 	if err != nil {
 		return nil, err
@@ -127,7 +142,7 @@ func Overlapping(ctx context.Context, s *store.Store, id string) ([]factory.Over
 	if r, err := github.Upstream(ctx, t.Source); err == nil {
 		name = r.String()
 	}
-	return OverlapsOf(s, name, t)
+	return of(s, name, t)
 }
 
 // touchedBy are the files a task changed so far, with those of its pull request, or those its text names while it

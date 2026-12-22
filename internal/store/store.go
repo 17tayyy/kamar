@@ -578,6 +578,11 @@ func (s *Store) Leave(id string, from State, report json.RawMessage, why string)
 	return n > 0, err
 }
 
+// Queued returns the tasks in the queue, oldest first.
+func (s *Store) Queued() ([]Task, error) {
+	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? ORDER BY created_at, rowid`, scan, Queued)
+}
+
 // QueuedWith returns the queued tasks whose reply starts with prefix, oldest first.
 func (s *Store) QueuedWith(prefix string) ([]Task, error) {
 	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND substr(reply, 1, ?) = ? ORDER BY created_at, rowid`, scan,

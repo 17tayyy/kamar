@@ -136,16 +136,16 @@ func open() (*kamar, error) {
 func (k *kamar) Close() error { return k.store.Close() }
 
 func (k *kamar) exec(f factory.Factory) queue.Exec {
-	f.Overlaps = k.overlaps
+	f.Overlaps = func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsOf) }
 	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor, PublicFor: publicFor}
 }
 
-// overlaps is the other work on the files the task called id touches. The task and its pull request go on all the same
-// when it cannot be read.
-func (k *kamar) overlaps(id string) []factory.Overlap {
+// overlaps is the other work on the files the task called id touches, as of gives it. The task and its pull request go
+// on all the same when it cannot be read.
+func (k *kamar) overlaps(id string, of func(*store.Store, string, store.Task) ([]factory.Overlap, error)) []factory.Overlap {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	overlaps, _ := watch.Overlapping(ctx, k.store, id)
+	overlaps, _ := watch.Overlapping(ctx, k.store, id, of)
 	return overlaps
 }
 

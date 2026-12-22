@@ -35,6 +35,12 @@ func TestStartingATaskWarnsOfTheOtherWorkOnItsFiles(t *testing.T) {
 		t.Errorf("start_task = %+v", mine)
 	}
 	t.Logf("start_task warns %q of %+v", mine.Warning, mine.Overlaps)
+	// One started before that still waits for an agent counts too.
+	var after answer
+	callOK(t, s, "add_task", `{"repo":"api","task":"Tidy internal/retry.go","start":true}`, &after)
+	if len(after.Overlaps) != 2 || after.Overlaps[0].Task != mine.ID || !after.Overlaps[0].Queued || after.Overlaps[1].Pull != 9 {
+		t.Errorf("add_task after one in the queue = %+v", after)
+	}
 	callOK(t, s, "add_task", `{"repo":"api","task":"Change internal/apart.go","start":true}`, &apart)
 	if len(apart.Overlaps) != 0 || apart.Warning != "" {
 		t.Errorf("a task apart = %+v", apart)

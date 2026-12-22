@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func newTasksCmd() *cobra.Command {
@@ -351,18 +352,7 @@ func warnOverlaps(out io.Writer, overlaps []factory.Overlap) {
 	}
 	fmt.Fprintln(out, "other work touches the files it names or changed already:")
 	for _, o := range overlaps {
-		who := fmt.Sprintf("#%d", o.Pull)
-		if o.Task != "" {
-			who = "task " + o.Task
-			if o.Pull != 0 {
-				who += fmt.Sprintf(" (#%d)", o.Pull)
-			}
-		}
-		files := strings.Join(o.Files, ", ")
-		if o.More > 0 {
-			files += fmt.Sprintf(", %d more", o.More)
-		}
-		fmt.Fprintf(out, "  %s %s: %s\n", who, o.Title, files)
+		fmt.Fprintf(out, "  %s\n", o)
 	}
 }
 
@@ -392,7 +382,7 @@ func newStartCmd() *cobra.Command {
 				where = on
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "started %s: queued to run on %s\n", t.ID, where)
-			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID))
+			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsAtStart))
 			return nil
 		},
 	}

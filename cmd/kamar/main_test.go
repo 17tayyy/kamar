@@ -324,7 +324,8 @@ func TestStartingATaskSaysTheOtherWorkOnItsFiles(t *testing.T) {
 	if out, err := execute(t, "start", quiet.ID); err != nil || strings.Contains(out, "other work") {
 		t.Errorf("start of one on its own files = %v\n%s", err, out)
 	}
-	if out, err := execute(t, "add", "--repo", src, "--task", "Split internal/pager.go"); err != nil || !strings.HasSuffix(out, "\n"+want) {
+	if out, err := execute(t, "add", "--repo", src, "--task", "Split internal/pager.go"); err != nil ||
+		!strings.HasSuffix(out, "\n"+strings.Replace(want, "  #7", "  task "+warned.ID+" (queued) Rework internal/pager.go: internal/pager.go\n  #7", 1)) {
 		t.Errorf("add = %v\n%s", err, out)
 	}
 }

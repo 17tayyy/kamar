@@ -266,7 +266,7 @@ var tools = []tool{
 		Name:  "start_task",
 		Title: "Start a task of the backlog",
 		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. " +
-			"When another task at work or an open pull request touches the files it names or changed already, overlaps says which: " +
+			"When another task at work, or queued, or an open pull request touches the files it names or changed already, overlaps says which: " +
 			"tell the user. Only when the user asked to start it.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":      str(taskArg),
@@ -1544,7 +1544,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
 	if t.State == store.Running {
-		if v.Overlaps, err = s.overlaps(ctx, t); err != nil {
+		if v.Overlaps, err = watch.OverlapsOf(s.Store, s.repoOf(ctx, t.Source), t); err != nil {
 			return nil, err
 		}
 	}
@@ -1682,13 +1682,9 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
 }
 
-func (s *Server) overlaps(ctx context.Context, t store.Task) ([]factory.Overlap, error) {
-	return watch.OverlapsOf(s.Store, s.repoOf(ctx, t.Source), t)
-}
-
 // started is what starting a task answers, with the other work on the files it is to touch, if any, for the user.
 func (s *Server) started(ctx context.Context, t store.Task, out map[string]any) map[string]any {
-	overlaps, err := s.overlaps(ctx, t)
+	overlaps, err := watch.OverlapsAtStart(s.Store, s.repoOf(ctx, t.Source), t)
 	if err != nil || len(overlaps) == 0 {
 		return out
 	}

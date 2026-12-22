@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func newRunCmd() *cobra.Command {
@@ -131,7 +132,7 @@ func newAddCmd() *cobra.Command {
 				return nil
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "queued %s\n", t.ID)
-			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID))
+			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsAtStart))
 			return nil
 		},
 	}

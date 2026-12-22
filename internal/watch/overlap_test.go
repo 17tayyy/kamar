@@ -82,7 +82,7 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 	running(withPull)
 	pull(5, "open", withPull.ID, "internal/pager.go", "internal/retry.go")
 	running(add("/web", "Another repository's internal/retry.go"))
-	add("/api", "Waits in the queue for internal/retry.go")
+	queued := add("/api", "Waits in the queue for internal/retry.go")
 	pull(8, "open", "", "internal/retry.go")
 	pull(9, "open", "", "internal/other.go")
 	pull(10, "closed", "", "internal/retry.go")
@@ -100,6 +100,11 @@ func TestOverlapsAreTheOtherWorkOnTheSameFiles(t *testing.T) {
 		if o.Task != want[i].Task || o.Pull != want[i].Pull || !slices.Equal(o.Files, []string{"internal/retry.go"}) || o.Title == "" {
 			t.Errorf("overlap %d = %+v, want %+v", i, o, want[i])
 		}
+	}
+
+	// Those that start after another do not find it running yet.
+	if got, err = OverlapsAtStart(st, "acme/api", mine); err != nil || len(got) != 5 || got[3].Task != queued.ID || !got[3].Queued || got[0].Queued || got[4].Pull != 8 {
+		t.Errorf("as it starts = %+v, %v", got, err)
 	}
 
 	// Once it changed something, that counts and not what its text names, and its own pull request never does.

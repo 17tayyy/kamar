@@ -299,12 +299,17 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 	s.Hub.Publish(Event{Type: "changed"})
 	out := map[string]any{"id": t.ID, "state": t.State}
 	if in.Start {
-		// It starts all the same when the other work on its files cannot be read.
-		if overlaps, err := watch.OverlapsOf(s.Store, repoName(ctx, t.Source), t); err == nil && len(overlaps) > 0 {
-			out["overlaps"] = overlaps
-		}
+		s.sayOverlaps(ctx, t, out)
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// sayOverlaps adds to the answer to starting a task the other work on the files it is to touch, if any. It starts all
+// the same when that cannot be read.
+func (s *Server) sayOverlaps(ctx context.Context, t store.Task, out map[string]any) {
+	if overlaps, err := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t); err == nil && len(overlaps) > 0 {
+		out["overlaps"] = overlaps
+	}
 }
 
 // configuredRepo is the repository of kamar's the apps call name, or the one at source when name is empty.

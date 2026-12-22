@@ -119,10 +119,11 @@ export async function duplicateTask(task: Pick<TaskLine, "id" | "task">, start: 
   const says = start ? say("task.retried") : say("task.duplicated");
   const said = toast(says, { sub: task.task });
   try {
-    const { id } = await api<{ id: string }>(`/tasks/${task.id}/duplicate`, { start });
+    const added = await api<{ id: string; overlaps?: Overlap[] }>(`/tasks/${task.id}/duplicate`, { start });
     changed();
     dismiss(said, true);
-    toast(says, { sub: task.task, open: () => navigate("/tasks/" + id), ms: 4_000 });
+    toast(says, { sub: task.task, open: () => navigate("/tasks/" + added.id), ms: 4_000 });
+    sayOverlaps(added);
   } catch (e) {
     dismiss(said);
     toast((e as Error).message, { kind: "error", sub: task.task });
@@ -134,12 +135,15 @@ export interface Overlap {
   task?: string;
   pull?: number;
   title: string;
+  // queued says the task waits in the queue.
+  queued?: boolean;
 }
 
 // sayOverlaps says which other work touches the files of a task just started, by what kamar answered to it.
 export function sayOverlaps({ overlaps }: { overlaps?: Overlap[] }) {
   if (!overlaps?.length) return;
-  toast(say("task.overlaps"), { kind: "info", ms: 10_000, sub: overlaps.map((o) => `${o.pull ? "#" + o.pull : o.task} ${o.title}`).join(", ") });
+  const named = overlaps.map((o) => `${o.pull ? "#" + o.pull : o.task} ${o.title}` + (o.queued ? ` (${say("state.queued").toLowerCase()})` : ""));
+  toast(say("task.overlaps"), { kind: "info", ms: 10_000, sub: named.join(", ") });
 }
 
 // begin asks kamar to start a task of the backlog, and says which other work touches its files.

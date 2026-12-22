@@ -164,6 +164,9 @@ func pushed(ctx context.Context, r Report, p Publisher) bool {
 	return err == nil && done
 }
 
+// NeedsHuman starts the title of the pull request of a task that needs a person.
+const NeedsHuman = "[needs human] "
+
 // PullRequest is the draft pull request of a task's branch as its report stands. On a public repository it says only
 // what the agent wrote for anyone to read and how the checks went: neither the task, nor its issue, nor kamar.
 func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
@@ -178,7 +181,7 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 	}
 	title := prTitle(r, t)
 	if r.NeedsHuman {
-		title = "[needs human] " + title
+		title = NeedsHuman + title
 	}
 	return github.PR{
 		Title: title,
@@ -426,13 +429,38 @@ func publicBody(r Report, overlaps []Overlap) string {
 }
 
 // Overlap is other work that touches files a task touches too: an open pull request, by its number, a task at work, by
-// its id, or both for a task that goes on with its pull request. More is how many files Files leaves out.
+// its id, or both for a task that goes on with its pull request. Queued says that task was started but still waits in
+// the queue, and More is how many files Files leaves out.
 type Overlap struct {
-	Pull  int      `json:"pull,omitempty"`
-	Task  string   `json:"task,omitempty"`
-	Title string   `json:"title"`
-	Files []string `json:"files"`
-	More  int      `json:"more_files,omitempty"`
+	Pull   int      `json:"pull,omitempty"`
+	Task   string   `json:"task,omitempty"`
+	Title  string   `json:"title"`
+	Queued bool     `json:"queued,omitempty"`
+	Files  []string `json:"files"`
+	More   int      `json:"more_files,omitempty"`
+}
+
+// String is the overlap in a line, for whoever starts the task.
+func (o Overlap) String() string {
+	who := fmt.Sprintf("#%d", o.Pull)
+	if o.Task != "" {
+		who = "task " + o.Task
+		var is []string
+		if o.Pull != 0 {
+			is = append(is, fmt.Sprintf("#%d", o.Pull))
+		}
+		if o.Queued {
+			is = append(is, "queued")
+		}
+		if len(is) > 0 {
+			who += " (" + strings.Join(is, ", ") + ")"
+		}
+	}
+	files := strings.Join(o.Files, ", ")
+	if o.More > 0 {
+		files += fmt.Sprintf(", %d more", o.More)
+	}
+	return who + " " + o.Title + ": " + files
 }
 
 func (f *Factory) overlaps(id string) []Overlap {

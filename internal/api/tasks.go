@@ -132,7 +132,11 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusCreated, map[string]any{"id": added.ID})
+	out := map[string]any{"id": added.ID}
+	if in.Start {
+		s.sayOverlaps(r.Context(), added, out)
+	}
+	reply(w, http.StatusCreated, out)
 }
 
 // editTask rewrites what a task of the backlog asks.
