@@ -502,15 +502,15 @@ func TestTheBoardReadsNoWholeReport(t *testing.T) {
 }
 
 // TestMeasureBoard says how long the board takes over 500 tasks with reports of 200 KB, 40 open pull requests and 360
-// merged ones, 300 open issues and 6 tasks at work with 1 MB of changes each. It runs only when asked with
-// KAMAR_MEASURE_LISTS=1.
+// merged ones, 300 open issues and 6 tasks at work with 1 MB of changes each, and that it is under 100 ms. It runs only
+// when asked with KAMAR_MEASURE_LISTS=1.
 func TestMeasureBoard(t *testing.T) {
 	if os.Getenv("KAMAR_MEASURE_LISTS") == "" {
 		t.Skip("KAMAR_MEASURE_LISTS=1 measures the board")
 	}
 	k := setupLists(t)
 	k.issueSources(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `[]`) })
-	report, now := reportJSON(t, longReport(3, 9_500)), time.Now()
+	report, now := reportJSON(t, longReport(3, 10_500)), time.Now()
 	var issues []github.Issue
 	for i := range 300 {
 		issues = append(issues, github.Issue{Number: 1300 + i, Title: fmt.Sprintf("Issue %d", i), Body: strings.Repeat("In detail. ", 200), State: "open", Updated: now})
@@ -570,4 +570,7 @@ func TestMeasureBoard(t *testing.T) {
 	}
 	slices.Sort(took)
 	t.Logf("GET /api/board, 30 times: median %.1f ms, slowest %.1f ms", took[15].Seconds()*1000, took[29].Seconds()*1000)
+	if took[15] > 100*time.Millisecond {
+		t.Errorf("the board takes %s, over 100 ms", took[15])
+	}
 }
