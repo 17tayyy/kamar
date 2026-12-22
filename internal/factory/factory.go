@@ -263,8 +263,10 @@ func (f Factory) token(source string) string {
 }
 
 // agentSettings are the Claude Code settings every agent runs with: no auto memory, since what an agent learns goes
-// through kamar, and no attribution in commits and pull requests.
-const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
+// through kamar, no attribution in commits and pull requests, and no worktree of its own: the hook fails, and Claude
+// Code makes none, also for a subagent whose definition, not the call, asks for it, which config.DefaultDenied misses.
+const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false},` +
+	`"hooks":{"WorktreeCreate":[{"hooks":[{"type":"command","command":"echo 'kamar: work in the task worktree, without one of your own' >&2; exit 1"}]}]}}`
 
 // untrustedSettings are agentSettings for a run on code nobody vouched for: no hooks at all, not even the user's.
 const untrustedSettings = `{"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{"commit":"","pr":"","sessionUrl":false}}`

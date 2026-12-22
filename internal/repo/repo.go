@@ -61,16 +61,9 @@ func Sync(ctx context.Context, source, dir, token string) (Clone, error) {
 	} else if err := reach(ctx, dir, env, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		return c, err
 	}
-	if err := exclude(ctx, dir, agentWorktrees); err != nil {
-		return c, err
-	}
 	_, err := git(ctx, dir, "remote", "set-url", "--push", "origin", noPush)
 	return c, err
 }
-
-// agentWorktrees is where Claude Code makes the worktrees of the subagents that ask for one of their own. Each is on a
-// branch that is not the task's, and committed with the rest it would be a repository inside the repository.
-const agentWorktrees = "/.claude/worktrees/"
 
 // CloneDir is where kamar keeps the clone of a repository under its data folder.
 func CloneDir(data, source string) string { return filepath.Join(data, "repos", Name(source)) }
@@ -1148,18 +1141,7 @@ func (w Worktree) IgnoreUntracked(ctx context.Context) error {
 	if err != nil || out == "" {
 		return err
 	}
-	var lines []string
-	for _, p := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
-		if p != "" {
-			lines = append(lines, "/"+p)
-		}
-	}
-	return exclude(ctx, w.Dir, lines...)
-}
-
-// exclude has git ignore what lines say, as a .gitignore writes it, in every worktree of the clone dir is of.
-func exclude(ctx context.Context, dir string, lines ...string) error {
-	file, err := git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	file, err := git(ctx, w.Dir, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
 	if err != nil {
 		return err
 	}
@@ -1169,8 +1151,8 @@ func exclude(ctx context.Context, dir string, lines ...string) error {
 		known[strings.TrimSpace(l)] = true
 	}
 	var add strings.Builder
-	for _, line := range lines {
-		if !known[line] {
+	for _, p := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+		if line := "/" + p; p != "" && !known[line] {
 			add.WriteString(line + "\n")
 			known[line] = true
 		}

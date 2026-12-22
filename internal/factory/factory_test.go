@@ -512,46 +512,6 @@ func TestWhatTheAgentLeftIsCommitted(t *testing.T) {
 	}
 }
 
-// A subagent may work in a worktree of its own, which Claude Code makes inside the task's: what it leaves there is on
-// another branch, so kamar neither commits it as a repository inside the repository nor takes it for a change.
-func TestTheWorktreeOfASubagentIsNotCommitted(t *testing.T) {
-	const subagent = "git worktree add --quiet -b subagent .claude/worktrees/subagent && echo x > .claude/worktrees/subagent/x.txt"
-	for _, tc := range []struct {
-		name, implementer string
-		done              bool
-	}{
-		{"beside a change", subagent + "; echo hi > left.txt", true},
-		{"with nothing else", subagent, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fk := newFake(t)
-			fk.set(t, "implementer", tc.implementer)
-			f, src := fk.factory(t, false), source(t)
-			r, err := f.Run(context.Background(), Task{Source: src, Text: "Add left.txt"})
-			if err != nil || r.Done() != tc.done || strings.Contains(r.DiffStat, "2 files") {
-				t.Fatalf("report = %+v, %v", r, err)
-			}
-			if _, err := os.Stat(filepath.Join(r.Worktree.Dir, ".claude", "worktrees", "subagent", "x.txt")); err != nil {
-				t.Errorf("the subagent's worktree was not there: %v", err)
-			}
-			if !tc.done && r.Why != "the agent left no changes" {
-				t.Errorf("why = %q", r.Why)
-			}
-			// It goes with the task's own.
-			if err := f.Cleanup(context.Background(), src, r.ID); err != nil {
-				t.Error(err)
-			}
-			if _, err := os.Stat(r.Worktree.Dir); !os.IsNotExist(err) {
-				t.Errorf("the task's worktree is still there: %v", err)
-			}
-			clone := repo.Clone{Dir: repo.CloneDir(f.Data, src)}
-			if left, err := clone.Worktrees(context.Background()); err != nil || slices.ContainsFunc(left, func(w repo.Worktree) bool { return w.Branch == "subagent" }) {
-				t.Errorf("the clone's worktrees are %+v, %v", left, err)
-			}
-		})
-	}
-}
-
 func TestTasksOfOneRepositoryRunAtOnce(t *testing.T) {
 	src := source(t)
 	f := newFake(t).factory(t, false)

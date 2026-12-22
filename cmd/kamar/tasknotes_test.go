@@ -76,7 +76,7 @@ esac
 settings=""; prev=""
 for a in "$@"; do if [ "$prev" = "--settings" ]; then settings=$a; fi; prev=$a; done
 if [ -f "$settings" ]; then settings=$(cat "$settings"); fi
-hook=$(printf '%s' "$settings" | sed -n 's/.*"command":"\([^"]*\)".*/\1/p')
+hook=$(printf '%s' "$settings" | sed -n 's/.*"PreToolUse":[^]]*"command":"\([^"]*\)".*/\1/p')
 for k in 1 2; do
 	if [ -n "$hook" ]; then
 		printf '{"session_id":"s-%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"%s/internal/pay/charge.go"}}' "$n" "$PWD" "$PWD" |

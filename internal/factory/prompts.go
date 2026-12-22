@@ -17,7 +17,7 @@ Task:
 {{.Task}}
 
 How to work:
-- Work only inside this directory, and leave your work on this branch: kamar keeps nothing of what a subagent does in a worktree of its own unless you bring it here.
+- Work only inside this directory, your subagents too: none may have a worktree of its own.
 - Make the change the task asks for, following the repository's own conventions, and its CLAUDE.md if it has one.
 - Run the lint, the type checks and the tests of what you changed, not the whole test suite: kamar runs every check after you, one task at a time on this computer. Fix what your change breaks.
 {{if .Verify}}- Do not start the whole application now: once your change passes its checks, kamar gives you a turn to try it end to end, as it does one task at a time on this computer.{{else}}- Beyond the tests, try what your change touches when that is quick and needs no services, such as a command or a script; do not start the whole application, since other tasks run on this computer too. If the repository has a verify skill, use it. Say what you could not try.{{end}}
