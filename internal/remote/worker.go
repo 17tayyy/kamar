@@ -65,8 +65,11 @@ type Worker struct {
 	Memory      string
 	Limit       func(memory string)
 	MemoryState func() api.MemoryState
-	reporting   sync.Mutex
-	now         func() time.Time
+	// Unsure, when set, says kamar is reading whether the Claude account of the tasks here can run any: the worker takes
+	// none meanwhile, for a moment.
+	Unsure    func() bool
+	reporting sync.Mutex
+	now       func() time.Time
 	// away says the server could not be reached the last time the worker asked it for work, until the worker stops, and
 	// recordWait is the first wait of its Recorder.
 	away       atomic.Bool
@@ -151,7 +154,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			break
 		}
 		slots, claimWait := w.Slots, w.wait()
-		if draining.Load() {
+		unsure := w.Unsure != nil && w.Unsure()
+		if draining.Load() || unsure {
 			slots, claimWait = 0, 0
 		}
 		// A drain does not cut short a claim that waits for work: the server may have given it a task already, which
@@ -317,6 +321,12 @@ func (w *Worker) Run(ctx context.Context) error {
 			case <-ctx.Done():
 			case <-ended:
 			case <-time.After(w.drainEvery()):
+			}
+		} else if unsure {
+			select {
+			case <-ctx.Done():
+			case <-w.Drain:
+			case <-time.After(min(w.drainEvery(), time.Second)):
 			}
 		}
 	}

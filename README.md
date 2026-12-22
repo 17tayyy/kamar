@@ -499,8 +499,8 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
 **If `claude -p` stops reading the subscription.** Its `--bare` mode takes only an API key, and
 Claude Code has no option yet to ask for the other mode, should bare become the default. kamar looks
 for it with `/usage`: `kamar doctor` says so, and so do `kamar serve` and `kamar worker` when they
-start and every 15 minutes, with an alert in the app. The tasks of that computer wait, instead of
-failing one by one, until you go back to a Claude Code that reads the subscription
+start, before they take any task, every 15 minutes, and at once when a run says that nobody is signed
+in, with an alert in the app. The tasks of that computer wait, instead of failing one by one, until you go back to a Claude Code that reads the subscription
 (`claude install <version>`), update kamar, or choose an account paid by use.
 
 ## The app

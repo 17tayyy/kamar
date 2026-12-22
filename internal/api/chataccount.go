@@ -62,6 +62,7 @@ func (s *Server) KeepAccount(machine string, r account.Report) error {
 		if err := s.Store.SetMachineAccounts(machine, *r.Accounts, now); err != nil {
 			return err
 		}
+		s.undoubt(machine)
 		if err := s.tellPlanUnread(machine); err != nil {
 			return err
 		}

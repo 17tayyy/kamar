@@ -40,3 +40,31 @@ func TestNoTaskStartsWhileTheAccountCannotRunAny(t *testing.T) {
 		t.Error("the task still waits once its account can run it")
 	}
 }
+
+// TestNoTaskStartsWhileKamarReadsTheAccount has the tasks wait, with no word, until kamar knows whether they can run.
+func TestNoTaskStartsWhileKamarReadsTheAccount(t *testing.T) {
+	s, f := setup(t, "echo hi > done.txt")
+	task, _ := s.Add(store.Task{Source: source(t), Text: "x"})
+	var said []string
+	unsure := true
+	w := &Worker{Exec: Exec{Store: s, Factory: f}, Agents: 1, Every: 20 * time.Millisecond, Unsure: func() bool { return unsure },
+		Say: func(line string) { said = append(said, line) }}
+	run := func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		now := time.Now()
+		(&fakeClock{at: now, end: now.Add(300 * time.Millisecond), stop: cancel}).drive(w)
+		if err := w.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	if got, _ := s.Get(task.ID); got.State != store.Queued || len(said) != 0 {
+		t.Errorf("the task is %s, and the worker said %q", got.State, said)
+	}
+	unsure = false
+	run()
+	if got, _ := s.Get(task.ID); got.State == store.Queued {
+		t.Error("the task still waits once kamar read the account")
+	}
+}

@@ -175,6 +175,10 @@ func spent(folder, session string, usd float64) {
 	}
 }
 
+// OnSignedOut, when set, hears of each run that ended with ErrSignedOut, with the folder of the configuration it had, as
+// ~/… in the home folder.
+var OnSignedOut func(folder string)
+
 // ErrNoResult marks a run that ended without its result event.
 var ErrNoResult = errors.New("claude ended without a result")
 
@@ -321,6 +325,9 @@ func (r Runner) Run(ctx context.Context, s Spec) (Result, error) {
 	spent(r.folder, res.SessionID, res.CostUSD)
 	switch {
 	case found && res.IsError && !res.Limited && signedOutText.MatchString(res.Text):
+		if OnSignedOut != nil {
+			OnSignedOut(r.folder)
+		}
 		return res, ErrSignedOut
 	case found && early.Load():
 		return res, nil

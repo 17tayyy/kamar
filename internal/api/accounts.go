@@ -250,7 +250,7 @@ func (s *Server) holdingFor(machine, device string) bool {
 	if p, _, err := s.Store.Paused(); err == nil && p {
 		return true
 	}
-	if s.PlanUnread(machine) != "" {
+	if s.PlanUnread(machine) != "" || s.doubted(machine) {
 		return true
 	}
 	if u, _, ok := s.tasksUsage(machine, device); ok {

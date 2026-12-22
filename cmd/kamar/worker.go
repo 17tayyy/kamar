@@ -18,6 +18,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/17tayyy/kamar/internal/account"
+	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -277,6 +278,7 @@ func newWorkerCmd() *cobra.Command {
 			accounts.Kept = filepath.Join(data, "chat-folder.json")
 			accounts.Extra = func() []string { return []string{wc.ClaudeConfig, wc.ChatClaudeConfig} }
 			account.CountSpent(data, say)
+			agent.OnSignedOut = accounts.Doubt
 			// The tasks go by the account kamar's Settings named for them the last time, until they say it again.
 			accounts.UseTasks()
 			if folder := accounts.Folder(); folder != "" {
@@ -304,6 +306,7 @@ func newWorkerCmd() *cobra.Command {
 					return id, err == nil
 				},
 				Drain:  drainSignal(),
+				Unsure: accounts.Unsure,
 				Memory: wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
 				Running: func(ids []string, draining bool) {

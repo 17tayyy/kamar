@@ -128,11 +128,15 @@ func TestReadUsageWithoutAnyUsageFails(t *testing.T) {
 	}
 }
 
-// TestABareClaudeDoesNotReadThePlan has claude -p answer /usage as it does in its bare mode: that is told apart from a
+// TestABareClaudeDoesNotReadThePlan has claude -p answer /usage as Claude Code 2.1.354 did with --bare: that is told apart from a
 // text kamar cannot read, and no run that spends is made to find out more.
 func TestABareClaudeDoesNotReadThePlan(t *testing.T) {
+	real, err := filepath.Abs(filepath.Join("testdata", "usage-bare.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	bin, dir := fakeClaude(t, `echo run >> "$(dirname "$0")/runs"
-printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nTotal duration (API):  0s"}'`)
+cat "`+real+`"`)
 	if _, _, err := (Runner{Binary: bin}).ReadUsage(context.Background(), filepath.Join(dir, "usage")); !errors.Is(err, ErrNotThePlan) {
 		t.Errorf("err = %v, want ErrNotThePlan", err)
 	}

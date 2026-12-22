@@ -271,7 +271,8 @@ func newServeCmd() *cobra.Command {
 				say(err.Error())
 			}
 			accounts.SettleTasks(apps.TasksFolder())
-			w.Usage, w.Blocked = apps.TasksUsage, func() string { return apps.PlanUnread("") }
+			w.Usage, w.Blocked, w.Unsure = apps.TasksUsage, func() string { return apps.PlanUnread("") }, accounts.Unsure
+			agent.OnSignedOut = accounts.Doubt
 			// What makes tasks goes by the account of the computer new ones run on.
 			planUsage := func() (agent.Usage, time.Time, error) { return apps.PlanUsage(cfg.Get().Machine) }
 			apps.Tools.Usage = planUsage

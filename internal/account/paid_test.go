@@ -381,7 +381,7 @@ func TestEveryKamarHereCountsInOneFile(t *testing.T) {
 func TestTheKeeperNoticesClaudeNoLongerReadsTheSubscription(t *testing.T) {
 	home, bin := setup(t)
 	write(t, bin, strings.Replace(fakeClaude, `read -r prompt`,
-		`printf '%s\n' '{"type":"result","subtype":"success","result":"Estimated cost:        $0.0000\nUsage:                 0 input, 0 output"}'; exit 0`, 1))
+		`cat "`+bareUsage(t)+`"; exit 0`, 1))
 	var r reports
 	said := make(chan string, 10)
 	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Say: func(line string) { said <- line }}
@@ -395,6 +395,66 @@ func TestTheKeeperNoticesClaudeNoLongerReadsTheSubscription(t *testing.T) {
 	if line := <-said; !strings.Contains(line, account.PlanUnread) {
 		t.Errorf("said %q", line)
 	}
+}
+
+// bareUsage is the file with what the real claude -p --bare answers to /usage.
+func bareUsage(t *testing.T) string {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("..", "agent", "testdata", "usage-bare.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestARunSignedOutHasThePlanReadAtOnce has Claude Code change right after a reading that counts for 15 minutes: the
+// first run that says nobody is signed in has the plan read again then, and no task starts until that is told.
+func TestARunSignedOutHasThePlanReadAtOnce(t *testing.T) {
+	home, bin := setup(t)
+	write(t, bin, strings.Replace(fakeClaude, `read -r prompt`,
+		`[ ! -f "$HOME/bare" ] || { [ ! -f "$HOME/slow" ] || sleep 0.3; cat "`+bareUsage(t)+`"; exit 0; }
+	read -r prompt`, 1))
+	var r reports
+	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Look: 5 * time.Millisecond}
+	if !k.Unsure() {
+		t.Error("a task may start before the first reading")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	known := func(unread bool) func(account.Report) bool {
+		return func(r account.Report) bool {
+			return r.Accounts != nil && len(r.Accounts.Known) == 1 && r.Accounts.Known[0].Unread == unread
+		}
+	}
+	sure := func() {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); k.Unsure(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no task may start although the accounts were told")
+			}
+		}
+	}
+	if got := r.wait(t, "the plan", known(false)); got.Accounts.Known[0].Usage == nil {
+		t.Errorf("known = %+v", got.Accounts.Known)
+	}
+	sure()
+
+	write(t, filepath.Join(home, "slow"), "")
+	write(t, filepath.Join(home, "bare"), "")
+	k.Doubt("~/.claude-tasks")
+	if !k.Unsure() {
+		t.Error("a task may start before the plan is read again")
+	}
+	r.wait(t, "a plan claude -p no longer reads", known(true))
+	sure()
+
+	if err := os.Remove(filepath.Join(home, "bare")); err != nil {
+		t.Fatal(err)
+	}
+	k.Wake()
+	r.wait(t, "the plan once claude -p reads it", known(false))
 }
 
 // TestTheKeysOfTheAccountsAreHidden has every key given here hidden, those of accounts already gone too, and the lines

@@ -177,6 +177,33 @@ func (s *Server) tellPlanUnread(machine string) error {
 	return s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertPlanUnread, Name: machine, Machine: machine, Fix: "account", Why: why,
 		Times: 1, Since: now, At: now})
 }
+// doubtFor is how long kamar waits at most for a computer to read its accounts again.
+const doubtFor = time.Minute
+
+// doubt has machine get no new task until it says of its accounts again, as one that just said Claude Code is not signed
+// in there reads them at once.
+func (s *Server) doubt(machine string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.doubts == nil {
+		s.doubts = map[string]time.Time{}
+	}
+	s.doubts[machine] = s.now()
+}
+
+func (s *Server) doubted(machine string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.doubts[machine]
+	return ok && s.now().Sub(at) < doubtFor
+}
+
+func (s *Server) undoubt(machine string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.doubts, machine)
+}
+
 
 // setPaidAccount keeps an account paid by use, an API key, Bedrock or Vertex, with its secrets in the vault, or forgets
 // it. Nothing runs with it until the user chooses it for a computer, or it has no subscription and goes with

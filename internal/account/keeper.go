@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,6 +64,52 @@ type Keeper struct {
 	silent map[string]bool
 	// readings are the plan's usage last read of each account, by its folder and whose it is; only Run uses them.
 	readings map[string]reading
+	// doubts counts what put a reading in doubt, the first one being that there was none yet; settled, how many of them
+	// what kamar's server was last told answers; and doubted has the folders whose reading no longer counts.
+	doubts, settled int
+	doubted         map[string]bool
+}
+
+// Doubt has the accounts be read again now, and the plan of the one in folder whatever its last reading said, as when
+// Claude Code just ended a run there saying that nobody is signed in.
+func (k *Keeper) Doubt(folder string) {
+	dir, err := Dir(folder)
+	if err != nil {
+		return
+	}
+	k.mu.Lock()
+	if k.doubted == nil {
+		k.doubted = map[string]bool{}
+	}
+	k.doubted[dir] = true
+	k.doubts++
+	k.mu.Unlock()
+	k.Wake()
+}
+
+// Unsure says whether no task should start here for now, as kamar's server was not told of the accounts yet since kamar
+// started here or since the last Doubt.
+func (k *Keeper) Unsure() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.settled <= k.doubts
+}
+
+// doubting forgets the readings in doubt, and is what to give settle once kamar's server is told of the next ones.
+func (k *Keeper) doubting() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for dir := range k.doubted {
+		maps.DeleteFunc(k.readings, func(key string, _ reading) bool { return strings.HasPrefix(key, dir+"\n") })
+	}
+	k.doubted = nil
+	return k.doubts + 1
+}
+
+func (k *Keeper) settle(doubts int) {
+	k.mu.Lock()
+	k.settled = max(k.settled, doubts)
+	k.mu.Unlock()
 }
 
 // Heard closes once kamar's Settings said which account the conversations here use, or that they name none.
@@ -273,6 +320,7 @@ func (k *Keeper) Run(ctx context.Context) {
 	for failed := 0; ctx.Err() == nil; {
 		folder, tasks := k.Folder(), tasksDir()
 		k.moved("")
+		doubts := k.doubting()
 		r := k.read(ctx, folder, every)
 		read, retry, told := time.Now(), look, false
 		var next time.Time
@@ -281,9 +329,14 @@ func (k *Keeper) Run(ctx context.Context) {
 				err := k.Tell(ctx, r)
 				if told = err == nil; told {
 					failed = 0
+					k.settle(doubts)
 				} else {
 					if failed++; failed == 2 && ctx.Err() == nil {
 						k.say("telling kamar's server of the account of the conversations: " + err.Error())
+					}
+					// A server that takes no word of the accounts does not keep the tasks from it for ever.
+					if failed >= 2 {
+						k.settle(doubts)
 					}
 					retry = min(2*retry, time.Minute)
 					next = time.Now().Add(retry)

@@ -36,3 +36,28 @@ func TestRunSaysClaudeCodeIsNotSignedIn(t *testing.T) {
 		t.Errorf("an agent that answered: %v", err)
 	}
 }
+
+// TestARunThatIsSignedOutIsHeardOf has claude -p answer as Claude Code 2.1.354 did with --bare and no key.
+func TestARunThatIsSignedOutIsHeardOf(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Cleanup(func() { OnSignedOut = nil })
+	var heard []string
+	OnSignedOut = func(folder string) { heard = append(heard, folder) }
+	real, err := filepath.Abs(filepath.Join("testdata", "signed-out.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, _ := fakeClaude(t, `cat "`+real+`"; exit 1`)
+	r := Runner{Binary: bin, ConfigDir: filepath.Join(home, ".claude-work")}
+	if _, err := r.Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"}); !errors.Is(err, ErrSignedOut) {
+		t.Errorf("err = %v", err)
+	}
+	bin, _ = fakeClaude(t, `echo '{"type":"result","subtype":"success","result":"Done.","session_id":"s-1"}'`)
+	if _, err := (Runner{Binary: bin}).Run(context.Background(), Spec{Dir: t.TempDir(), Prompt: "hi"}); err != nil {
+		t.Error(err)
+	}
+	if len(heard) != 1 || heard[0] != "~/.claude-work" {
+		t.Errorf("heard of %q", heard)
+	}
+}

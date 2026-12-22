@@ -691,6 +691,9 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	if in.Failure == agent.ErrSignedOut.Error() {
+		s.doubt(t.Machine)
+	}
 	s.Hub.Publish(Event{Type: "changed"})
 	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
 		// It was stopped for the user to move it: it has not ended.

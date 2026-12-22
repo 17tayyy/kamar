@@ -552,6 +552,8 @@ type Worker struct {
 	// Blocked, when set, says why no task can run with the Claude account of kamar's server until the user sees to it,
 	// empty while one can.
 	Blocked func() string
+	// Unsure, when set, says kamar is reading whether that account can run any: no task starts meanwhile, for a moment.
+	Unsure func() bool
 	// Stale, when set, says whether the next queued task no longer has to run, after giving it back.
 	Stale func(ctx context.Context, t store.Task) bool
 	// Restarted, when set, is why kamar stopped before it started again, as when it updated itself: the tasks it left
@@ -627,6 +629,10 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("kamar's server starts its tasks again")
 			kept = false
 		}
+		if w.unsure() {
+			w.sleep(ctx, w.holdEvery())
+			continue
+		}
 		if why := w.blocked(); why != "" {
 			forget()
 			if !blocked {
@@ -680,7 +686,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			<-slots
 			continue
 		}
-		if until, _, _ := w.hold(); !until.IsZero() || w.blocked() != "" {
+		if until, _, _ := w.hold(); !until.IsZero() || w.unsure() || w.blocked() != "" {
 			<-slots
 			continue
 		}
@@ -736,6 +742,8 @@ func (w *Worker) run(ctx context.Context, t store.Task) {
 		w.say("%s not done: %s", t.ID, r.Why)
 	}
 }
+
+func (w *Worker) unsure() bool { return w.Unsure != nil && w.Unsure() }
 
 func (w *Worker) blocked() string {
 	if w.Blocked == nil {
