@@ -177,6 +177,9 @@ type Factory struct {
 	OnEvidence func(id string, round int, dir string) []string
 	// Pages, when set, are the pages a task's agent published in kamar, for its pull request to link them.
 	Pages func(id string) []PageLink
+	// Overlaps, when set, is the other work on the files a task touches, for its pull request to say; for a public one,
+	// only what is on GitHub already: the open pull requests, with the files they have there.
+	Overlaps func(id string, public bool) []Overlap
 	// Kamar, when set, is the kamar binary the hook of a task's agent runs to tell it the notes of the task's brain on
 	// the files it reads or changes.
 	Kamar string

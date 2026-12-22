@@ -1,5 +1,6 @@
 import { Box, ExternalLink, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { type Overlap, sayOverlaps } from "~/data/act";
 import { api, useData } from "~/data/api";
 import type { Machine, TaskState } from "~/data/work";
 import { ago, short, shortRepo } from "~/work/format";
@@ -187,8 +188,9 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
     setBusy(true);
     setError(undefined);
     try {
-      const got = await api<{ id: string }>("/issues/take", { ref: issue.ref, repo, start: true, machine: machine || "server" });
+      const got = await api<{ id: string; overlaps?: Overlap[] }>("/issues/take", { ref: issue.ref, repo, start: true, machine: machine || "server" });
       toast(t("toast.taskQueued"), { sub: issue.title });
+      sayOverlaps(got);
       onClose();
       navigate("/tasks/" + got.id);
     } catch (e) {

@@ -229,8 +229,9 @@ notify:
 - On a public repository, where anyone can read its pull requests, kamar writes nothing
   internal there: a task's branch is `change/<token>`, with a Linear issue in front if it has
   one, and names neither the task nor kamar; its pull request has a neutral description in
-  English its agent writes, its checks and, when its issue is one of that repository on GitHub,
-  the line that closes it, but not the task's text nor a link to kamar; its commits carry no
+  English its agent writes, its checks, the open pull requests on the same files, by number,
+  and, when its issue is one of that repository on GitHub, the line that closes it, but not
+  the task's text, nor other work under way, nor a link to kamar; its commits carry no
   `Task:`; the pull request that undoes a merge says only what it undoes and why; a draft
   comment on a pull request's decision carries nothing of the brain; and the issues a report
   proposes there are written with nothing internal, whose evidence stays in the report, and
@@ -268,6 +269,23 @@ notify:
   task's page and goes to the issue as a comment. An issue that needs a decision of yours,
   contradicts itself or is done already waits for your answer instead, with its questions
   on the issue too. `plan: false` under `linear:` in `kamar.yaml` takes issues as they are.
+- Every hour kamar compares its tasks with their issues, on Linear and GitHub, and `status`
+  lists those that no longer agree: a task still to finish whose issue is closed, and an open
+  issue whose task merged its pull request. It looks for the second in the 30 days after the
+  merge, and keeps one it found until it is settled or its tracker no longer has the issue. It
+  changes neither: you settle them.
+- Starting a task says which other tasks, at work or in the queue, and which open pull requests
+  touch the files its text names or that it changed already; for those tasks count too the
+  files they changed so far and those their texts name. A name with no folder that only two
+  texts say counts when kamar's clone has that file at the root. One that starts on its own
+  says it as it is added, by `kamar add` and `add_task`, and in the server's log. Trying one
+  again from the app counts also those the attempt before changed, with its pull request while
+  it is open. `status`, for those running, and its pull request, by what it changed, say it
+  too, without those in the queue.
+- `get_metrics` also counts, 14 and 30 days after a task's pull request merged, the fixes that
+  changed lines it wrote and its reverts, by the titles of the commits that came after it: each
+  in the week its days ended, whenever the task was created. One whose base is gone counts in
+  none.
 - `kamar prs` lists the pull requests waiting for a merge, yours, your teammates' and
   kamar's, each with a brief: what it does, why, its risks by area of the code and what it
   does beyond what it was asked. When a pull request gets new commits, its next brief says

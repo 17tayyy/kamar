@@ -238,7 +238,8 @@ func newServeCmd() *cobra.Command {
 			}
 			apps.Memory = mem.state
 			auto := &queue.Autostart{Store: k.store, Settings: func() config.Autostart { return cfg.Get().Autostart }, Pause: w.Pause,
-				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine }}
+				Agents: max(agents, 1), Say: say, Machine: func() string { return cfg.Get().Machine },
+				Overlaps: func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsAtStart) }}
 			apps.Autostart = auto
 			apps.Holding = func() bool {
 				u, _, err := k.store.Usage()
@@ -364,6 +365,14 @@ func newServeCmd() *cobra.Command {
 				defer close(scheduled)
 				(&queue.Schedules{Store: k.store, Config: cfg.Get, Say: say}).Run(ctx)
 			}()
+			compared := make(chan struct{})
+			go func() {
+				defer close(compared)
+				compareIssues(ctx, &intake.Drifts{Store: k.store, Config: cfg, GitHub: githubAccess(), Linear: func() (linear.Client, error) {
+					key, err := linearKey()
+					return linear.Client{Key: key}, err
+				}}, say)
+			}()
 			accounted := make(chan struct{})
 			go func() {
 				defer close(accounted)
@@ -394,6 +403,7 @@ func newServeCmd() *cobra.Command {
 			<-alone
 			<-scheduled
 			<-guarded
+			<-compared
 			<-accounted
 			if serr := <-served; err == nil {
 				err = serr
@@ -412,6 +422,22 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&accessServices, "access-service", nil, "with --access-email, also let in these Access service tokens, by client id, such as your computers'")
 	cmd.Flags().DurationVar(&watchTime, "watch", 5*time.Minute, "how often to read the pull requests and releases of kamar's repositories and brief them (0: never)")
 	return cmd
+}
+
+// comparedEvery is how often kamar compares its tasks with their issues.
+const comparedEvery = time.Hour
+
+func compareIssues(ctx context.Context, d *intake.Drifts, say func(string)) {
+	for {
+		if err := d.Check(ctx); err != nil && ctx.Err() == nil {
+			say(err.Error())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(comparedEvery):
+		}
+	}
 }
 
 // sources are the kinds of things the apps may attach to a message for Strange beyond what kamar keeps itself: the

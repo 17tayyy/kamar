@@ -353,6 +353,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/prtext", s.workPRText)
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
+	paired("GET /api/worker/tasks/{id}/overlaps", s.workOverlaps)
 	paired("POST /api/worker/checks/{id}", s.workChecked)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
 	paired("GET /api/worker/tasks/{id}/gates", s.workGates)

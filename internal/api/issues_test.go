@@ -52,7 +52,7 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 		mu.Lock()
 		linearCalls = append(linearCalls, c.Query)
 		mu.Unlock()
-		eng := `{"id":"u1","identifier":"ENG-1","title":"Retry the webhook","description":"It gives up.","url":"https://linear.app/acme/issue/ENG-1",
+		eng := `{"id":"u1","identifier":"ENG-1","title":"Retry the webhook","description":"It gives up in hooks/retry.go.","url":"https://linear.app/acme/issue/ENG-1",
 			"updatedAt":"2026-11-16T10:00:00Z","priority":2,"priorityLabel":"High","team":{"key":"ENG"},"project":null,"state":{"name":"Todo","type":"unstarted"},
 			"assignee":{"name":"Me"},"labels":{"nodes":[]}}`
 		ops := `{"id":"u2","identifier":"OPS-2","title":"Rotate the keys","url":"u","updatedAt":"2026-11-14T10:00:00Z","team":{"key":"OPS"},
@@ -124,8 +124,17 @@ func TestTheIssuesPageListsAndTakesIssues(t *testing.T) {
 		!strings.HasSuffix(task.Text, "Page 2 never shows.") || strings.Contains(task.Text, "Fixes") || len(task.Gates) != 1 {
 		t.Fatalf("taking a GitHub issue: %d %s %+v", code, body, task)
 	}
+	if strings.Contains(body, "overlaps") {
+		t.Errorf("an issue left in the backlog says other work on its files: %s", body)
+	}
+	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Retry less", State: "open"},
+		Files: []github.File{{Path: "hooks/retry.go"}}}); err != nil {
+		t.Fatal(err)
+	}
 	if code, body := k.do("POST", "/api/issues/take", `{"ref":"ENG-1","start":true}`); code != 200 || !strings.Contains(body, `"state":"queued"`) {
 		t.Errorf("taking a Linear issue its team's repository takes: %d %s", code, body)
+	} else if !strings.Contains(body, `"overlaps":[{"pull":7,"title":"Retry less","files":["hooks/retry.go"]}]`) {
+		t.Errorf("starting an issue does not say the other work on its files: %s", body)
 	}
 	if c, ok, err := k.s.Store.Cached(linearKey(k.s.Config.Get())); err != nil || !ok || !c.At.IsZero() {
 		t.Errorf("the Linear issues kamar keeps are not to be read again once one is taken: %v %v %v", ok, err, c.At)

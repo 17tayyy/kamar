@@ -11,6 +11,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func newRunCmd() *cobra.Command {
@@ -73,6 +74,7 @@ func newRunCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(out, "kamar: task %s; the agent is working, committing as %s <%s>; Ctrl-C stops it\n", t.ID, f.Identity.Name, f.Identity.Email)
+			warnOverlaps(out, k.overlaps(t.ID, watch.OverlapsAtStart))
 			r, err := e.Run(ctx, t, nil)
 			report(out, r)
 			if t, gerr := k.store.Get(t.ID); gerr == nil && t.PRURL != "" {
@@ -135,9 +137,14 @@ func newAddCmd() *cobra.Command {
 			}
 			if t.State == store.Backlog {
 				fmt.Fprintf(cmd.OutOrStdout(), "added %s to the backlog, %s\n", t.ID, startsText(t.Start, t.After))
+				if t.Start == store.Auto {
+					// Nobody is there to read it when it starts.
+					warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsInTurn))
+				}
 				return nil
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "queued %s\n", t.ID)
+			warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsAtStart))
 			return nil
 		},
 	}
