@@ -392,12 +392,10 @@ func redoneBlocks(was, now, to []block, about string, apart, after bool) []block
 			}
 		}
 	}
+	// One of now is done again with a single one that was in the base, as it takes out what that one left out.
+	done := map[int]bool{}
 	for i, x := range to {
-		if at[i] = slices.IndexFunc(now, x.is); at[i] >= 0 {
-			continue
-		}
-		if from[i] < 0 {
-			at[i] = closest(now, x, was, false)
+		if at[i] = slices.IndexFunc(now, x.is); at[i] >= 0 || from[i] < 0 {
 			continue
 		}
 		w := was[from[i]]
@@ -407,6 +405,17 @@ func redoneBlocks(was, now, to []block, about string, apart, after bool) []block
 		for _, renamed := range []bool{false, true} {
 			if at[i] < 0 {
 				at[i] = closest(now, w, was, renamed)
+			}
+		}
+		if at[i] >= 0 && done[at[i]] {
+			at[i] = -1
+		}
+		done[at[i]] = true
+	}
+	for i, x := range to {
+		if at[i] < 0 && from[i] < 0 {
+			if at[i] = closest(now, x, was, false); at[i] >= 0 && done[at[i]] {
+				at[i] = -1
 			}
 		}
 	}
@@ -502,7 +511,7 @@ func (b block) without(others ...[]string) block {
 
 // closest is the index of the block with the most parts in common with b, but for those in except, or -1. Two blocks are
 // close only under the same heading or, when renamed, two paragraphs under any and two lists with most of their items in
-// common and none under b's.
+// common and none under b's. A paragraph above a list is that list's, so it takes the items of no other.
 func closest(bs []block, b block, except []block, renamed bool) int {
 	best, most := -1, 0
 	for i, o := range bs {
@@ -519,6 +528,8 @@ func closest(bs []block, b block, except []block, renamed bool) int {
 		}
 		switch {
 		case b.first() < 0 && o.first() < 0 && !renamed && !slices.Equal(o.above, b.above):
+			continue
+		case b.first() >= 0 && o.first() < 0 && slices.ContainsFunc(bs, func(l block) bool { return l.first() >= 0 && slices.Contains(l.above, o.text) }):
 			continue
 		case b.first() < 0 || o.first() < 0:
 		case o.heading() == b.heading():
@@ -559,7 +570,7 @@ func redoneParts(was, now, to []string) ([]string, bool) {
 			out = append(out, wants...)
 		default:
 			added := slices.DeleteFunc(slices.Clone(wants), func(x string) bool { return slices.Contains(old, x) || slices.Contains(has, x) })
-			kept, added := redoneInside(old, slices.Clone(has), added)
+			kept, added := redoneInside(old, slices.Clone(has), wants, added)
 			kept = slices.DeleteFunc(kept, func(x string) bool { return slices.Contains(old, x) && !slices.Contains(wants, x) })
 			// Lines both added after the same one hold, one after the other, as do an item of each.
 			bothAdd := len(was) > 0 && len(old) == 0
@@ -593,8 +604,9 @@ func redoneParts(was, now, to []string) ([]string, bool) {
 	return once, true
 }
 
-// redoneInside is what now has and change added, with each item both have but for what is inside it made one in its place.
-func redoneInside(was, now, added []string) ([]string, []string) {
+// redoneInside is what now has and what change, to, added, with each item both have once, but for what is inside it, made one
+// in its place.
+func redoneInside(was, now, to, added []string) ([]string, []string) {
 	split := func(part string) (string, []string) {
 		line, inside, ok := strings.Cut(part, "\n")
 		if !ok {
@@ -604,19 +616,23 @@ func redoneInside(was, now, added []string) ([]string, []string) {
 	}
 	var rest []string
 	for _, x := range added {
-		line, to := split(x)
-		same := func(p string) bool { l, _ := split(p); return l == line && !strings.Contains(p, "\n\n") }
-		k := slices.IndexFunc(now, same)
-		if k < 0 || !itemRE.MatchString(line) || isRow(line) || !same(x) {
+		line, in := split(x)
+		same := func(p string) bool { l, _ := split(p); return l == line }
+		once := func(ps []string) bool {
+			i := slices.IndexFunc(ps, same)
+			return i >= 0 && !slices.ContainsFunc(ps[i+1:], same) && !strings.Contains(ps[i], "\n\n")
+		}
+		if !itemRE.MatchString(line) || isRow(line) || !once(now) || !once(to) {
 			rest = append(rest, x)
 			continue
 		}
+		k := slices.IndexFunc(now, same)
 		var base []string
 		if w := slices.IndexFunc(was, same); w >= 0 {
 			_, base = split(was[w])
 		}
 		_, has := split(now[k])
-		both, ok := redoneParts(base, has, to)
+		both, ok := redoneParts(base, has, in)
 		if !ok {
 			rest = append(rest, x)
 			continue

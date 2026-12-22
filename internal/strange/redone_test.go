@@ -50,6 +50,9 @@ func TestAChangeIsDoneAgainPartByPart(t *testing.T) {
 		{"an item each inside the same one", "- a\n  - x", "- a\n  - x\n  - y\n- b", "- a\n  - z", "- a\n  - y\n  - z\n- b"},
 		{"what leads to a list, written again", "Before a release.\n\nSteps:\n- a\n\nMore.", "Before a release.\n\nSteps:\n- a\n- b\n\nMore.", "Before any release.\n\nSteps:\n- a\n\nMore.", "Before any release.\n\nSteps:\n- a\n- b\n\nMore."},
 		{"a paragraph written again in its place", "one\n\ntwo\n\nthree", "one\n\ntwo\n\nthree\n\nfour", "one\n\nTWO\n\nthree", "one\n\nTWO\n\nthree\n\nfour"},
+		{"a list under what leads to another", "", "Before a release:\n\nSteps:\n- a", "Before a release:\n\n- b", "Before a release:\n\nSteps:\n- a\n\nBefore a release:\n\n- b"},
+		{"a list the change makes two of", "One.\n\nSteps:\n\n- b\n- c", "One.\n\nSteps:\n\n- b\n- c\n- d", "One.\n\nSteps:\n- e\n\nThen.\n\n- b\n- c", "One.\n\nSteps:\n\n- d\n- e\n\nThen.\n\n- b\n- c"},
+		{"two items that start alike", "- a:\n  - x\n  - y", "- a:\n  - x\n  - y\n  - n", "- a:\n  - x\n  - y\n- a:\n  - z", "- a:\n  - x\n  - y\n  - n\n- a:\n  - z"},
 		{"a piece of code", "", "Run:\n\n```\n# first\n\n- a\n```", "Run:\n\n```\n# first\n\n- b\n```", "Run:\n\n```\n# first\n\n- a\n```\n\nRun:\n\n```\n# first\n\n- b\n```"},
 		{"a list the change splits", "- a\n- b\n- c", "- a\n- b\n- c\n- d", "- a\n- b\n\nThen:\n- c", "- a\n- b\n- d\n\nThen:\n- c"},
 	} {

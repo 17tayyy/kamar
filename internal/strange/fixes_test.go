@@ -1044,6 +1044,41 @@ func TestADefectOnANoteThatCitesMoreFilesIsProposedOnce(t *testing.T) {
 	}
 }
 
+func TestADefectTheReviewerFindsIsInTheFilesOfTheNoteItGoesInto(t *testing.T) {
+	lesson := func(name, action, file string, defect *memory.Fix) string {
+		l := memory.Lesson{Name: name, Description: "What the log of the messages says", Kind: "pitfall", Body: "The log rotates daily.\n\nLook at the provider.", Sources: []string{"file:api/" + file}, Action: action, Defect: defect}
+		if action != "" {
+			l.Target = logPath
+		}
+		data, _ := json.Marshal(l)
+		return string(data)
+	}
+	for _, approve := range []bool{true, false} {
+		t.Run(map[bool]string{true: "approved", false: "waits"}[approve], func(t *testing.T) {
+			s, state, _ := withDefects(t, "OPS")
+			ends(t, s, learnedReport(lesson("log-says", "", "log.go", nil), ""))
+			putNote(t, s.Store, logPath, strings.Replace(logNote, "file:api/log.go", "file:api/queue.go", 1))
+			say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": false, "reason": "defecto", "why": "log.go does so", "issue": map[string]string{"title": reviewTitle, "body": "It is marked too soon."}}}})
+			if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+				t.Fatal(err)
+			}
+			p, it := pendingOne(t, s)
+			if it.Kind != store.ItemIssue || it.Path != logPath {
+				t.Fatalf("the issue proposed: %+v", it)
+			}
+			if approve {
+				if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ends(t, s, learnedReport(lesson("log-notes", memory.Update, "queue.go", &memory.Fix{Title: reviewTitle, Body: "Whoever reads it thinks it went out."}), ""))
+			if ps := waitingIssues(t, s); slices.ContainsFunc(ps, func(o store.Proposal) bool { return o.ID != p.ID }) {
+				t.Errorf("the same defect was proposed again: %+v", ps)
+			}
+		})
+	}
+}
+
 func TestTwoDefectsAreOneOrTwo(t *testing.T) {
 	const title = "The worker stops without closing the queue"
 	exits, sends := "It calls os.Exit where it should return.", "Whoever runs it loses what queue.Push had not written, or mail.send."
