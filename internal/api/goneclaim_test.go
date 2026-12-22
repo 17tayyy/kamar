@@ -28,8 +28,12 @@ func TestAClaimWhoseComputerIsGoneTakesNoWork(t *testing.T) {
 	k.pair()
 	publish, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "to publish", Machine: "desk"})
 	merged, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "merged", Machine: "desk"})
-	if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":2}`); !strings.Contains(body, publish.ID) || !strings.Contains(body, merged.ID) {
-		t.Fatalf("the desk was not handed the tasks: %s", body)
+	// Each answer hands one task.
+	if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":2}`); !strings.Contains(body, publish.ID) {
+		t.Fatalf("the desk was not handed the first task: %s", body)
+	}
+	if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":2,"running":["`+publish.ID+`"]}`); !strings.Contains(body, merged.ID) {
+		t.Fatalf("the desk was not handed the second task: %s", body)
 	}
 	for _, task := range []store.Task{publish, merged} {
 		if err := k.s.Store.Finish(task.ID, store.Done, json.RawMessage(`{}`), ""); err != nil {
@@ -57,11 +61,19 @@ func TestAClaimWhoseComputerIsGoneTakesNoWork(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &next); err != nil {
 		t.Fatal(err)
 	}
-	if len(next.Publish) != 1 || next.Publish[0].Task.ID != publish.ID || len(next.Tasks) != 1 || next.Tasks[0].Task.ID != queued.ID {
-		t.Errorf("the next claim was not handed the publishing and the task: %s", body)
+	if len(next.Publish) != 1 || next.Publish[0].Task.ID != publish.ID {
+		t.Errorf("the next claim was not handed the publishing: %s", body)
 	}
 	if len(next.Clean) != 1 || next.Clean[0].ID != merged.ID {
 		t.Errorf("the next claim was not told to clean up: %s", body)
+	}
+	_, body = k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`)
+	var after Claimed
+	if err := json.Unmarshal([]byte(body), &after); err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Tasks) != 1 || after.Tasks[0].Task.ID != queued.ID {
+		t.Errorf("the claim after it was not handed the task: %s", body)
 	}
 }
 

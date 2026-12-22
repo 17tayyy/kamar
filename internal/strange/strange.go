@@ -43,6 +43,7 @@ type Strange struct {
 	rest     rest
 	soonOnce sync.Once
 	soonC    chan struct{}
+	marks    noteMarks
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.

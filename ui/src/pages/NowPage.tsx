@@ -351,7 +351,7 @@ function noticesOf(
       tone: "red",
       icon: ShieldAlert,
       title: said.title,
-      detail: a.why,
+      detail: said.detail || a.why,
       place: a.kind === "notes_reviewer" ? undefined : a.name,
       at: a.at,
       to: said.to,
