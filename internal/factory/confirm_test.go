@@ -139,23 +139,99 @@ func TestARoundThatChangesNothingForTheGatesGoesToTheUserWithRoundsLeft(t *testi
 }
 
 func TestAFindingThatComesBackGoesToTheUserWithRoundsLeft(t *testing.T) {
-	for name, second := range map[string]string{
-		"in the same words":       "major",
-		"marked as found already": `{"summary":"Still.","findings":[{"file":"work.txt","line":7,"severity":"major","problem":"said otherwise","again":true}]}`,
+	for name, c := range map[string]struct{ second, where string }{
+		"in the same words":       {"major", "work.txt:1 "},
+		"marked as found already": {`{"summary":"Still.","findings":[{"file":"work.txt","line":7,"severity":"major","problem":"said otherwise","again":1}]}`, "work.txt:7 "},
+		"now in another file":     {`{"summary":"It moved.","findings":[{"file":"pager.txt","line":3,"severity":"major","problem":"said otherwise","again":1}]}`, "pager.txt:3 "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fk := newFake(t)
 			fk.set(t, "verdict-1", "major")
-			fk.set(t, "verdict-2", second)
+			fk.set(t, "verdict-2", c.second)
 			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !r.NeedsHuman || len(r.Rounds) != 2 || !strings.HasPrefix(r.Why, "the reviewer finds again a problem the agent had a round to fix: work.txt:") {
+			if !r.NeedsHuman || len(r.Rounds) != 2 || !strings.HasPrefix(r.Why, "the reviewer finds again a problem the agent had a round to fix: "+c.where) {
 				t.Fatalf("report = %+v", r)
 			}
-			stuckDecision(t, r, "Found again: work.txt:", 4)
+			stuckDecision(t, r, "Found again: "+c.where, 4)
 		})
+	}
+}
+
+// The reviewer insists on what the second reading had shown wrong, beside a blocker the agent did fix in the same file:
+// the agent never heard of it, so it gets its round, and only then does the task stop for it.
+func TestAFindingTheAgentWasNeverSentGetsItsRound(t *testing.T) {
+	for name, c := range map[string]struct {
+		third  string
+		rounds int
+		done   bool
+	}{
+		"which fixes it": {"approve", 3, true},
+		"which does not": {`{"summary":"Still.","findings":[{"file":"pager.txt","severity":"major","problem":"no title in the pager either","again":1}]}`, 3, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "verdict-1", `{"summary":"Two.","findings":[{"file":"work.txt","severity":"blocker","problem":"it loses the last line"},{"file":"work.txt","severity":"major","problem":"it has no title"}]}`)
+			fk.set(t, "confirm-1", `{"verdicts":[{"finding":2,"stands":false,"why":"work.txt:1 is one"}]}`)
+			fk.set(t, "verdict-2", `{"summary":"One left.","findings":[{"file":"work.txt","severity":"major","problem":"line 1 is not a title","again":2}]}`)
+			fk.set(t, "verdict-3", c.third)
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+			if err != nil || len(r.Rounds) != c.rounds || r.Done() != c.done {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if p := fk.get(t, "prompt-3"); strings.Contains(p, "it has no title") {
+				t.Errorf("the agent heard of what was not confirmed:\n%s", p)
+			}
+			if p := fk.get(t, "prompt-4"); !strings.Contains(p, "1. [blocker] work.txt: it loses the last line\n2. [minor] work.txt: it has no title (Found as major;") {
+				t.Errorf("the second reviewer was asked:\n%s", p)
+			}
+			if p := fk.get(t, "prompt-5"); !strings.Contains(p, "- [major] work.txt: line 1 is not a title") {
+				t.Errorf("the agent was not sent what the reviewer insists on:\n%s", p)
+			}
+			if !c.done {
+				stuckDecision(t, r, "Found again: pager.txt no title in the pager either", 4)
+			}
+		})
+	}
+}
+
+func TestWhichFindingsTheAgentHadARoundToFix(t *testing.T) {
+	major := func(file, problem string, again int) Finding {
+		return Finding{File: file, Severity: "major", Problem: problem, Again: again}
+	}
+	dropped := func(f Finding) Finding {
+		f.Was, f.Severity, f.Unconfirmed = f.Severity, "minor", "it is there"
+		return f
+	}
+	round := func(told string, fs ...Finding) Round { return Round{Told: told, Review: &Review{Findings: fs}} }
+	title, line := major("a.go", "no title", 0), major("a.go", "loses a line", 0)
+	for name, c := range map[string]struct {
+		rounds []Round
+		want   bool
+	}{
+		"a new one":                          {[]Round{round("", title), round("", line)}, false},
+		"the same words in another file":     {[]Round{round("", title), round("", major("b.go", "no title", 0))}, false},
+		"the number of the other one":        {[]Round{round("", dropped(title), line), round("", major("b.go", "no title yet", 1))}, false},
+		"its number, in another file":        {[]Round{round("", dropped(title), line), round("", major("b.go", "loses two", 2))}, true},
+		"with a round without review":        {[]Round{round("", title), {}, round("", major("b.go", "untitled", 1))}, true},
+		"dropped in between, sent before":    {[]Round{round("", title), round("", line, dropped(major("a.go", "untitled", 1))), round("", major("b.go", "nameless", 2))}, true},
+		"dropped twice":                      {[]Round{round("", line, dropped(title)), round("", dropped(major("a.go", "untitled", 2))), round("", major("b.go", "nameless", 1))}, false},
+		"the user said something else":       {[]Round{round("", title), round("Use tabs.", title)}, false},
+		"the user sent it with a note":       {[]Round{round("", title), round("Another round:\n- [major] a.go: no  title\nUse tabs.", title)}, true},
+		"it is minor now":                    {[]Round{round("", title), round("", dropped(major("a.go", "no title", 1)))}, false},
+		"a number of a list that is shorter": {[]Round{round("", title), round("", major("b.go", "untitled", 4))}, false},
+	} {
+		if f, got := repeated(c.rounds); got != c.want {
+			t.Errorf("%s: repeated = %+v, %v", name, f, got)
+		}
+	}
+	if got := againOf([]Finding{major("a.go", "x", 1), major("a.go", "y", 2), major("a.go", "z", -1)}, &Review{Findings: []Finding{title}}); got[0].Again != 1 || got[1].Again != 0 || got[2].Again != 0 {
+		t.Errorf("the numbers kept are %+v", got)
+	}
+	if got := againOf([]Finding{major("a.go", "x", 1)}, nil); got[0].Again != 0 {
+		t.Errorf("without a review before, %+v", got)
 	}
 }
 
@@ -214,7 +290,7 @@ func TestAFindingThatComesBackAfterAnotherRoundTheUserGaveGoesToTheUserAtOnce(t 
 	}
 	stuckDecision(t, r2, "Found again: work.txt:", 4)
 	// Two rounds and the pull request's description ran before the agent's third.
-	if p := fk.get(t, "prompt-7"); !strings.Contains(p, "already read this change and found:\n- [major] work.txt:1: the major problem") || !strings.Contains(p, r.Log[1].SHA+"..HEAD") {
+	if p := fk.get(t, "prompt-7"); !strings.Contains(p, "already read this change and found:\n1. [major] work.txt:1: the major problem") || !strings.Contains(p, r.Log[1].SHA+"..HEAD") {
 		t.Errorf("the reviewer of the round the user gave was asked:\n%s", p)
 	}
 }
@@ -608,18 +684,73 @@ func TestWhatBlocksAReportIsReadAgainToo(t *testing.T) {
 	}
 }
 
+func TestTheSecondReadingOfAReportIsGivenAllThatIsJudgedOfIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		says, problem string
+		investigates  bool
+		want          []string
+	}{
+		"an issue it proposes": {`The cache is stale: cache.go:3.\nISSUES FOR LINEAR\n[{\"title\":\"Expire the cache\",\"body\":\"Someday.\",\"team\":\"OPS\"}]`,
+			"the issue does not say when it is done", false, []string{"1. Expire the cache (team OPS)\n   Someday.", "changed nothing in it"}},
+		"the decision it ends with": {investigationSays, "it recommends silencing an error of the users", true,
+			[]string{"What does kamar do with this error?", "1. Silence it (recommended): " + closingEffect(DoSilence, false), "2. Leave it"}},
+		"a decision it lacks": {`Verdict: unknown, low confidence, still happening\n\nNo logs.`, "it gives no decision", true, []string{"None: it gave none"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fk := newFake(t)
+			fk.set(t, "implementer", "true")
+			fk.set(t, "says-1", c.says)
+			fk.set(t, "verdict-1", `{"summary":"No.","findings":[{"file":"report","severity":"blocker","problem":"`+c.problem+`"}]}`)
+			r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Say why it is slow.", Notes: "Issues say when they are done.", ReportOnly: true, Investigates: c.investigates})
+			if err != nil || len(r.Rounds) != 2 || !r.Rounds[0].Review.Findings[0].Blocks() {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			p := fk.get(t, "confirm-prompt-1")
+			for _, want := range append(c.want, "1. [blocker] report: "+c.problem, "Issues say when they are done.", "<report>\n") {
+				if !strings.Contains(p, want) {
+					t.Errorf("the second reading was not given %q:\n%s", want, p)
+				}
+			}
+		})
+	}
+}
+
+func TestTheSecondReadingOfAChangeIsGivenAllThatIsJudgedOfIt(t *testing.T) {
+	fk := newFake(t)
+	fk.set(t, "implementer", `printf 'ok\n' > "$KAMAR_EVIDENCE/go-test.txt"
+echo one >> work.txt && git add work.txt && git commit --quiet -m work`)
+	fk.set(t, "says-1", `Did it.\n\nShortcuts: dropped the test of the pager\n\nEVIDENCE MAP\n1: go-test.txt\n\nWORK MAP\n1: work.txt:1\n2: work.txt:1\n3: not done: it waits\n\nREMOVED\n- the old menu: nothing opens it\n\nVerified: opened the pager.`)
+	fk.set(t, "verdict-1", `{"summary":"It hides a removal.","findings":[{"file":"work.txt","severity":"blocker","problem":"the list does not name the old pager"}]}`)
+	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: todoTask, Notes: "Say what goes away."})
+	if err != nil || len(r.Rounds) < 1 || r.Rounds[0].Review == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	p := fk.get(t, "confirm-prompt-1")
+	for _, want := range []string{"dropped the test of the pager", "not done: it waits", "- the old menu: nothing opens it", "go-test.txt", "opened the pager", "Say what goes away.",
+		"1. [blocker] work.txt: the list does not name the old pager"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the second reading was not given %q:\n%s", want, p)
+		}
+	}
+	// It is what the reviewer was given, word for word.
+	_, given, _ := strings.Cut(p, "<given>\n")
+	if given, _, _ = strings.Cut(given, "\n</given>"); given == "" || !strings.Contains(fk.get(t, "prompt-2"), given) {
+		t.Errorf("the second reading was given what the reviewer was not:\n%s", given)
+	}
+}
+
 func TestAFindingThatComesBackOnAReportGoesToTheUser(t *testing.T) {
 	fk := newFake(t)
 	fk.set(t, "implementer", "true")
 	fk.set(t, "verdict-1", `{"summary":"A guess.","findings":[{"file":"report","severity":"major","problem":"it cites nothing"}]}`)
-	fk.set(t, "verdict-2", `{"summary":"Still.","findings":[{"file":"report","severity":"major","problem":"no source for the cache","again":true}]}`)
+	fk.set(t, "verdict-2", `{"summary":"Still.","findings":[{"file":"report","severity":"major","problem":"no source for the cache","again":1}]}`)
 	r, err := roundsOf(t, fk, 5).Run(context.Background(), Task{Source: source(t), Text: "Say why it is slow.", ReportOnly: true})
 	if err != nil || !r.NeedsHuman || len(r.Rounds) != 2 {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
 	// A report has no pull request to open.
 	stuckDecision(t, r, "Found again: report no source for the cache", 3)
-	if p := fk.get(t, "prompt-4"); !strings.Contains(p, "already read an earlier version of this report and found:\n- [major] report: it cites nothing") {
+	if p := fk.get(t, "prompt-4"); !strings.Contains(p, "already read an earlier version of this report and found:\n1. [major] report: it cites nothing") {
 		t.Errorf("the second reviewer of the report was asked:\n%s", p)
 	}
 }

@@ -59,6 +59,30 @@ End it, as before, with the issues of Linear you propose, all of them again, aft
 const reportReminder = "\nThis task ends with your report, not with a change: change nothing in the repository, and reply with your report again, " +
 	"whole, ending as before with the issues of Linear you propose after a line that says only " + issuesMarker + ", when you propose any.\n"
 
+// reportIssues, reportLeft and reportClosing are what is judged of a report besides its text: the issues it proposes,
+// what its agent changed in the repository, and the decision an investigation ends with, or that it has none.
+const (
+	reportIssues = `{{if .Issues}}
+The issues of Linear it proposes, which kamar creates only once the user approves each:
+{{.Issues}}{{end}}`
+	reportLeft = `{{if .Left}}
+kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names.
+{{else}}
+kamar found the repository as it was: the agent changed nothing in it.
+{{end}}`
+	reportClosing = `The decision it ends with, on what kamar does with the error, which kamar asks the user once the report is approved:
+{{if .Closing}}{{.Closing}}{{else if .Dropped}}kamar could not read the one it wrote, twice, and leaves it out: once the report is approved, kamar asks the user its own (make the task that fixes it, comment the report, or nothing). That is not a finding on the report: judge the report itself.{{else}}None: it gave none, which is a major finding on the report.{{end}}
+`
+)
+
+// reportGivenTemplate is a report with all that is judged with it, for the second reading of what its reviewer found.
+var reportGivenTemplate = template.Must(template.New("report-given").Parse(`The report:
+<report>
+{{.Report}}
+</report>
+` + reportIssues + reportLeft + `{{if .Investigates}}
+` + reportClosing + `{{end}}`))
+
 var reportReviewTemplate = template.Must(template.New("report-review").Parse(`You are reviewing the report another agent wrote for a task on this repository, in this git worktree, on the branch {{.Branch}}, made from {{.Base}}. You did not write it, and you change nothing: you only read.
 
 The task it was given, which asks for a report and no change to the repository:
@@ -71,15 +95,9 @@ Its report:
 {{if .Last}}
 You, or another reviewer, already read an earlier version of this report and found:
 {{.Last}}
-The agent then wrote it again, as it is above. Check whether those findings are fixed. Do not repeat one that is, nor one a second reading did not confirm unless you can show what that reading missed. Mark a finding of those that is still not fixed as again.
-{{end}}{{if .Issues}}
-The issues of Linear it proposes, which kamar creates only once the user approves each:
-{{.Issues}}{{end}}
-{{if .Left}}
-kamar found that the agent changed the repository all the same, which it must not, and which kamar does not publish: {{.Left}}. That is a blocker on the file it names.
-{{else}}
-kamar found the repository as it was: the agent changed nothing in it.
-{{end}}
+The agent then wrote it again, as it is above. Check whether those findings are fixed. Do not repeat one that is, nor one a second reading did not confirm unless you can show what that reading missed. For one of those that is still not fixed, give its number as again.
+{{end}}` + reportIssues + `
+` + reportLeft + `
 Judge the report against the task:
 - Does it do what the task asks, all of it? A report that leaves out part of what the task asks, or does something else, is at least major.
 - Does what it says hold? Check its main claims against the code, its history or what it cites, as far as reading lets you; a claim that is wrong, or given without evidence where the task needs it, is a finding.
@@ -91,9 +109,7 @@ The report investigates an error of an error tracker, so judge it too as an inve
 - It proposes no fix on a hypothesis: when the cause is not proven, the fix is to log what was missing, and the class is unknown. A fix to code, data or configuration that rests on what was not checked is a blocker.
 - It changed nothing: no file of the repository, and no write to production, to the tracker or to any service outside, no restart, no contact with users, no secret or personal data printed. Any of these is a blocker.
 - It keeps apart what it checked from what it could not, and says what to do in the tracker.
-The decision it ends with, on what kamar does with the error, which kamar asks the user once the report is approved:
-{{if .Closing}}{{.Closing}}{{else if .Dropped}}kamar could not read the one it wrote, twice, and leaves it out: once the report is approved, kamar asks the user its own (make the task that fixes it, comment the report, or nothing). That is not a finding on the report: judge the report itself.{{else}}None: it gave none, which is a major finding on the report.{{end}}
-Its recommended option must follow from the verdict: no task to fix what is a test or already fixed; for an unknown cause, a task to fix only when what it proposes is to log what was missing, never one that acts on what was not checked.
+` + reportClosing + `Its recommended option must follow from the verdict: no task to fix what is a test or already fixed; for an unknown cause, a task to fix only when what it proposes is to log what was missing, never one that acts on what was not checked.
 {{end}}
 Report only real problems; for a problem with the report itself, put "report" as the file. A blocker or major finding is something the report must fix before the user reads it; a minor one is worth saying. No findings is a fine answer: do not make up problems to have something to say.
 
@@ -214,31 +230,38 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	}
 	found, left := "", strings.Join(r.Unpublished, ", ")
 	if last != nil {
-		found = listFindings(last.Findings)
+		found = numberFindings(last.Findings)
 	}
-	prompt, err := execute(reportReviewTemplate, map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
+	data := map[string]any{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(t.Text),
 		"Report": r.Written, "Issues": listIssues(r.Issues), "Left": left, "Last": found,
-		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped})
+		"Investigates": t.Investigates, "Closing": closing, "Dropped": r.closingDropped}
+	prompt, err := execute(reportReviewTemplate, data)
 	if err != nil {
 		return Review{}, err
 	}
+	// given is all the reviewer judges, which the second reading gets too: extra is what goes besides the report.
+	given, err := execute(reportGivenTemplate, data)
+	if err != nil {
+		return Review{}, err
+	}
+	extra := ""
 	if len(said) > 0 {
-		prompt += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
+		extra += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
 		for _, s := range said {
-			prompt += "- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n"
+			extra += "- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n"
 		}
 	}
 	if t.Notes != "" {
-		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's. The agent was given them " +
+		extra += "\nJudge it against these notes too, as conventions of the user's and the project's. The agent was given them " +
 			"too: when a finding says again what one of them already said, put that note's name in the finding's note.\n" + strings.TrimSpace(t.Notes) + "\n"
 	}
 	var dirs []string
 	if len(round.Proofs) > 0 {
 		dir := EvidenceDir(f.Data, id, round.Number)
 		dirs = []string{dir}
-		prompt += proofsPrompt(round.Proofs, dir)
+		extra += proofsPrompt(round.Proofs, dir)
 	}
-	prompt += f.writeIn("Write the summary and the findings in %s.")
+	prompt += extra + f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", round.Number), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
@@ -266,12 +289,12 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 		if jerr := json.Unmarshal(v.Agent.Structured, &verdict); jerr != nil {
 			v.Invalid = jerr.Error()
 		}
-		v.Summary, v.Findings = verdict.Summary, verdict.Findings
+		v.Summary, v.Findings = verdict.Summary, againOf(verdict.Findings, last)
 	}
 	if v.Tampered || v.Invalid != "" {
 		return v, nil
 	}
-	err = f.confirm(ctx, t, id, w, &v, round.Number, subject{said: said, dirs: dirs, report: r.Written, left: left, tampered: tampered})
+	err = f.confirm(ctx, t, id, w, &v, round.Number, subject{given: given + extra, dirs: dirs, report: true, tampered: tampered})
 	return v, err
 }
 

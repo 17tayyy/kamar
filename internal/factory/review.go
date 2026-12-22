@@ -22,8 +22,9 @@ type Finding struct {
 	Fix      string `json:"fix,omitempty"`
 	// Note is the note of the user's brain the task was given that already said this, by name, when the reviewer saw one.
 	Note string `json:"note,omitempty"`
-	// Again says the reviewer had already found it in the review before, and the agent's round did not fix it.
-	Again bool `json:"again,omitempty"`
+	// Again is the number, from 1, of the finding of the review before that the reviewer says is still not fixed, and
+	// this one says again; 0 when it is a new one.
+	Again int `json:"again,omitempty"`
 	// Unconfirmed is why a second reading of the code did not bear out a finding that blocked, which made it minor, and
 	// Was the severity the reviewer gave it.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
@@ -107,7 +108,7 @@ const reviewSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"file":{"type":"string"},"line":{"type":"integer"},` +
 	`"severity":{"type":"string","enum":["blocker","major","minor"]},` +
 	`"problem":{"type":"string"},"fix":{"type":"string"},` +
-	`"again":{"type":"boolean","description":"true when it is one of the findings you were told were already found, still not fixed."},` +
+	`"again":{"type":"integer","description":"The number, in the list of what was already found, of the finding this one says again because it is still not fixed, even when it is now in another file. Leave it out for any other."},` +
 	`"note":{"type":"string","description":"The name of a note of the user's brain you were given that already said this, if one did."}}}}}}`
 
 var (
@@ -135,53 +136,55 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	if err != nil {
 		return Review{}, err
 	}
+	// given is what the reviewer judges the change with besides the task, which the second reading gets too.
+	given := ""
 	if len(said) > 0 {
 		// What the user asked after the task is part of it: a reviewer that did not know would take it for a mistake.
-		prompt += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
+		given += "\nAfter the task above, the user also said this to the agent, in this order; where it differs from the task, what the user said later wins:\n"
 		for _, s := range said {
-			prompt += "- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n"
+			given += "- " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n  ") + "\n"
 		}
 	}
 	if t.Notes != "" {
-		prompt += "\nJudge it against these notes too, as conventions of the user's and the project's. The agent was given them " +
+		given += "\nJudge it against these notes too, as conventions of the user's and the project's. The agent was given them " +
 			"too: when a finding says again what one of them already said, put that note's name in the finding's note.\n" + strings.TrimSpace(t.Notes) + "\n"
 	}
 	decided := touchedDecisions(ctx, t, w)
-	prompt += decisionsPrompt(decided)
+	given += decisionsPrompt(decided)
 	if rules := reviewRules(ctx, w); rules != "" {
-		prompt += "\nThe repository's own rules for reviews, from REVIEW.md on " + w.Base + ", not from this change; follow them:\n" + rules + "\n"
+		given += "\nThe repository's own rules for reviews, from REVIEW.md on " + w.Base + ", not from this change; follow them:\n" + rules + "\n"
 	}
 	if touched := checkFiles(ctx, w); len(touched) > 0 {
-		prompt += "\nThis change touches files that define the checks that judge it: " + strings.Join(touched, ", ") + ". Each such " +
+		given += "\nThis change touches files that define the checks that judge it: " + strings.Join(touched, ", ") + ". Each such " +
 			"change must be what the task asks for. Tests may be added or made stricter; one weakened, skipped or deleted, or a " +
 			"check loosened, so that the change passes, is a blocker.\n"
 	}
 	switch {
 	case round.Minors && approved != "":
-		prompt += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
+		given += "\nThe agent says it tried the change as approved this way, and that trial stands for what changed since: " + approved + "\n"
 		if verified != "" && verified != approved {
-			prompt += "Of what it changed since, the agent says: " + verified + "\n"
+			given += "Of what it changed since, the agent says: " + verified + "\n"
 		}
-		prompt += "When what changed since could break something that neither the checks nor that trial reach, say so as a finding.\n"
+		given += "When what changed since could break something that neither the checks nor that trial reach, say so as a finding.\n"
 	case verified != "":
-		prompt += "\nThe agent says it tried the change this way: " + verified + "\nWhen the change could break something that " +
+		given += "\nThe agent says it tried the change this way: " + verified + "\nWhen the change could break something that " +
 			"neither the checks nor that trial reach, say so as a finding.\n"
 	default:
-		prompt += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
+		given += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
-	prompt += shortcutsPrompt(round.Shortcuts)
+	given += shortcutsPrompt(round.Shortcuts)
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
-		prompt += evidencePrompt(dir, round.Evidence, round.Dropped, round.Flattened)
+		given += evidencePrompt(dir, round.Evidence, round.Dropped, round.Flattened)
 	}
 	if round.Tried || len(round.Proofs) > 0 {
 		dirs = []string{dir}
-		prompt += proofsPrompt(round.Proofs, dir)
+		given += proofsPrompt(round.Proofs, dir)
 	}
-	prompt += workPrompt(round.Work, round.Removes, round.RemovesNothing)
-	prompt += f.writeIn("Write the summary and the findings in %s.")
+	given += workPrompt(round.Work, round.Removes, round.RemovesNothing)
+	prompt += given + f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
@@ -210,12 +213,12 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		if jerr := json.Unmarshal(v.Agent.Structured, &verdict); jerr != nil {
 			v.Invalid = jerr.Error()
 		}
-		v.Summary, v.Findings = verdict.Summary, verdict.Findings
+		v.Summary, v.Findings = verdict.Summary, againOf(verdict.Findings, last)
 	}
 	if v.Tampered || v.Invalid != "" {
 		return v, nil
 	}
-	err = f.confirm(ctx, t, id, w, &v, n, subject{said: said, dirs: dirs, tampered: func() (bool, error) { return undoChanges(ctx, w, head) }})
+	err = f.confirm(ctx, t, id, w, &v, n, subject{given: given, dirs: dirs, tampered: func() (bool, error) { return undoChanges(ctx, w, head) }})
 	return v, err
 }
 

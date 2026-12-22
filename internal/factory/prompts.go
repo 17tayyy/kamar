@@ -271,7 +271,7 @@ The task it was given:
 {{if .Last}}
 You, or another reviewer, already read this change and found:
 {{.Last}}
-The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, nor one a second reading did not confirm unless you can show what that reading missed, and do not raise new points about code the fix did not touch. Mark a finding of those above that is still not fixed as again.
+The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, nor one a second reading did not confirm unless you can show what that reading missed, and do not raise new points about code the fix did not touch. For one of those above that is still not fixed, wherever it is now, give its number as again.
 {{else}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
@@ -308,7 +308,7 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt string) (string, error) {
 	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
 	if last != nil {
-		data["Last"], data["LastAt"] = listFindings(last.Findings), lastAt
+		data["Last"], data["LastAt"] = numberFindings(last.Findings), lastAt
 	}
 	return execute(reviewTemplate, data)
 }
@@ -342,6 +342,18 @@ func reviewFeedback(v Review) string {
 
 func listFindings(fs []Finding) string {
 	return findingLines(fs, "Found as %s; a second reading of the code did not confirm it: %s")
+}
+
+// numberFindings lists findings as listFindings does, each with its number, for an answer to name it by.
+func numberFindings(fs []Finding) string {
+	var b strings.Builder
+	for i := range fs {
+		fmt.Fprintf(&b, "%d. %s", i+1, strings.TrimPrefix(listFindings(fs[i:i+1]), "- "))
+	}
+	if len(fs) == 0 {
+		return listFindings(nil)
+	}
+	return b.String()
 }
 
 // findingLines are findings, one a line, and unconfirmed is how it says the severity one had and why a second reading

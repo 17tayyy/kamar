@@ -1312,7 +1312,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, fmt.Errorf("the reviewer did not finish: %w", rerr)
 		}
 		heeded = len(told)
-		again, back := repeated(r.Rounds[:len(r.Rounds)-1], review.Findings)
+		again, back := repeated(r.Rounds)
 		// The reviewer read again the code it had asked to change, for what the agent said of it, such as its work map.
 		same := !t.ReportOnly && reviewed != nil && asksForCode(reviewed.Findings) && head == reviewedAt
 		if asksForCode(review.Findings) {
