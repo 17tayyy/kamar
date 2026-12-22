@@ -177,7 +177,7 @@ func TestATaskNobodySaysIsStaleInTimeIsHanded(t *testing.T) {
 	hung := make(chan struct{})
 	t.Cleanup(func() { close(hung) })
 	var asked atomic.Int32
-	s.Stale = func(context.Context, store.Task) bool { asked.Add(1); <-hung; return true }
+	s.Stale = func(context.Context, store.Task) bool { asked.Add(1); <-hung; return false }
 	d := newDesk(t, url, token, 2, 1200*time.Millisecond)
 	first, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
 	second, _ := st.Add(store.Task{Source: d.src, Text: "Make another", Machine: "desk"})
