@@ -345,6 +345,10 @@ func TestStartingATaskSaysTheOtherWorkOnItsFiles(t *testing.T) {
 		!strings.Contains(out, "other work") || !strings.Contains(out, "task "+quiet.ID+" (queued)") {
 		t.Errorf("add --start auto = %v\n%s", err, out)
 	}
+	if out, err := execute(t, "add", "--repo", src, "--start", "auto", "--after", quiet.ID, "--task", "Tidy internal/log.go"); err != nil ||
+		!strings.Contains(out, "after "+quiet.ID) || strings.Contains(out, "other work") {
+		t.Errorf("add --start auto --after = %v\n%s", err, out)
+	}
 	if out, err := execute(t, "add", "--repo", src, "--backlog", "--task", "Tidy internal/log.go"); err != nil || strings.Contains(out, "other work") {
 		t.Errorf("add --backlog = %v\n%s", err, out)
 	}

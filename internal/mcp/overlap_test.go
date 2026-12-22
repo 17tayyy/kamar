@@ -52,6 +52,16 @@ func TestStartingATaskWarnsOfTheOtherWorkOnItsFiles(t *testing.T) {
 	if len(alone.Overlaps) == 0 || alone.Warning == "" {
 		t.Errorf("add_task of one that starts on its own = %+v", alone)
 	}
+	// It goes after the others because they touch the same file: only the pull request it does not wait for is left.
+	var chained, clear answer
+	callOK(t, s, "add_task", fmt.Sprintf(`{"repo":"api","task":"Split internal/retry.go","start_mode":"auto","after":[%q,%q]}`, mine.ID, after.ID), &chained)
+	if len(chained.Overlaps) != 1 || chained.Overlaps[0].Pull != 9 {
+		t.Errorf("add_task of one that goes after the others = %+v", chained)
+	}
+	callOK(t, s, "add_task", fmt.Sprintf(`{"repo":"api","task":"Split internal/log.go","start_mode":"auto","after":[%q,%q]}`, mine.ID, other.ID), &clear)
+	if len(clear.Overlaps) != 0 || clear.Warning != "" {
+		t.Errorf("add_task of one with nothing else on its files = %+v", clear)
+	}
 	if err := s.Store.Start(mine.ID); err != nil {
 		t.Fatal(err)
 	}

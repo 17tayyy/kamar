@@ -1668,7 +1668,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	if !a.Start && t.Start == store.Auto {
 		// Nobody is there to read the overlaps when it starts.
-		return s.started(ctx, t, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
+		return s.warned(ctx, t, watch.OverlapsInTurn, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
 			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}), nil
 	}
 	if !a.Start {
@@ -1679,13 +1679,14 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if t.Machine == store.AnyMachine {
 		runs = "the first computer that can take it runs it"
 	}
-	return s.started(ctx, t, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
+	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
 		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
 }
 
-// started is what starting a task, or adding one that starts on its own, answers, with the other work on the files it is to touch, if any, for the user.
-func (s *Server) started(ctx context.Context, t store.Task, out map[string]any) map[string]any {
-	overlaps, err := watch.OverlapsAtStart(s.Store, s.repoOf(ctx, t.Source), t)
+// warned is out, the answer to starting a task or to adding one that starts on its own, with the other work on the files
+// it is to touch, as of gives it, if any, for the user.
+func (s *Server) warned(ctx context.Context, t store.Task, of func(*store.Store, string, store.Task) ([]factory.Overlap, error), out map[string]any) map[string]any {
+	overlaps, err := of(s.Store, s.repoOf(ctx, t.Source), t)
 	if err != nil || len(overlaps) == 0 {
 		return out
 	}
@@ -1724,7 +1725,7 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
 	}
-	return s.started(ctx, t, map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}), nil
+	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}), nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

@@ -132,7 +132,7 @@ func newAddCmd() *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "added %s to the backlog, %s\n", t.ID, startsText(t.Start, t.After))
 				if t.Start == store.Auto {
 					// Nobody is there to read it when it starts.
-					warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsAtStart))
+					warnOverlaps(cmd.OutOrStdout(), k.overlaps(t.ID, watch.OverlapsInTurn))
 				}
 				return nil
 			}

@@ -3,6 +3,7 @@ package watch
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -240,4 +241,87 @@ func TestOnlyTheOpenPullRequestsAreForAnyoneToRead(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Pull != 7 || got[0].Task != "" || !slices.Equal(got[0].Files, []string{"internal/pager.go"}) {
 		t.Errorf("the open pull requests = %+v, %v", got, err)
 	}
+}
+
+func TestOneThatGoesAfterOthersDoesNotOverlapThem(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	add := func(source string, state store.State, after ...string) store.Task {
+		t.Helper()
+		task, err := st.Add(store.Task{Source: source, Text: "Rework internal/pager.go", WantsPR: true, State: state, After: after})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	start := func(task store.Task) {
+		t.Helper()
+		if err := st.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pull := func(number int, task string) {
+		t.Helper()
+		if err := st.SavePull(store.Pull{Repo: "acme/api", TaskID: task, Pull: github.Pull{Number: number, Title: "A pull", State: "open"},
+			Files: []github.File{{Path: "internal/pager.go"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := add("/api", store.Queued)
+	start(first)
+	pull(5, first.ID)
+	second := add("/api", store.Backlog, first.ID)
+	other := add("/api", store.Queued)
+	start(other)
+	pull(8, "")
+	// Another repository's pull request 8 is not this one's.
+	web := add("/web", store.Queued)
+	if err := st.SetPR(web.ID, 8, "https://github.com/acme/web/pull/8"); err != nil {
+		t.Fatal(err)
+	}
+	done := add("/api", store.Queued)
+	start(done)
+	if err := st.SetPR(done.ID, 6, "https://github.com/acme/api/pull/6"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Finish(done.ID, store.Done, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	pull(6, "")
+
+	overlaps := func(after ...string) []string {
+		t.Helper()
+		got, err := OverlapsInTurn(st, "acme/api", store.Task{ID: "mine", Source: "/api", Text: "Split internal/pager.go", State: store.Backlog, Start: store.Auto, After: after})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, o := range got {
+			out = append(out, fmt.Sprintf("%s#%d", o.Task, o.Pull))
+		}
+		slices.Sort(out)
+		return out
+	}
+	check := func(what string, got []string, want ...string) {
+		t.Helper()
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the overlaps are %q, want %q", what, got, want)
+		}
+	}
+	check("after none", overlaps(), first.ID+"#5", other.ID+"#0", "#6", "#8")
+	check("after the one that runs", overlaps(first.ID), other.ID+"#0", "#6", "#8")
+	check("after one that waits for it", overlaps(second.ID), other.ID+"#0", "#6", "#8")
+	check("after one whose pull request is open", overlaps(done.ID), first.ID+"#5", other.ID+"#0", "#8")
+	check("after another repository's", overlaps(web.ID), first.ID+"#5", other.ID+"#0", "#6", "#8")
+	check("after all", overlaps(second.ID, other.ID, done.ID), "#8")
+
+	// One the user starts before its turn waits for none, and may be in with the first still at work.
+	if err := st.Begin(second.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("after one started before its turn", overlaps(second.ID), first.ID+"#5", other.ID+"#0", "#6", "#8")
 }

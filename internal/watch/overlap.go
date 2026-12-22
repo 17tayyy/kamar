@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
@@ -71,6 +72,57 @@ func OverlapsAtStart(s *store.Store, name string, t store.Task) ([]factory.Overl
 	return w.Overlaps(name, t)
 }
 
+// OverlapsInTurn is OverlapsAtStart for a task of the backlog that will start on its own, without the tasks that are in
+// by then nor their pull requests.
+func OverlapsInTurn(s *store.Store, name string, t store.Task) ([]factory.Overlap, error) {
+	w, err := readStarted(s)
+	if err != nil {
+		return nil, err
+	}
+	open, err := w.pulls(name)
+	if err != nil {
+		return nil, err
+	}
+	before, err := inBefore(s, t)
+	if err != nil {
+		return nil, err
+	}
+	w.tasks = slices.DeleteFunc(w.tasks, func(r store.Task) bool {
+		return slices.ContainsFunc(before, func(b store.Task) bool { return b.ID == r.ID })
+	})
+	w.open[name] = slices.DeleteFunc(slices.Clone(open), func(p store.Pull) bool {
+		return slices.ContainsFunc(before, func(b store.Task) bool { return b.Source == t.Source && pullIsOf(p, b) })
+	})
+	return w.Overlaps(name, t)
+}
+
+// inBefore are the tasks that are in before t starts on its own: those it goes after and, while one of them is still in
+// the backlog, those that one goes after in turn. One that started already waits for none.
+func inBefore(s *store.Store, t store.Task) ([]store.Task, error) {
+	var out []store.Task
+	seen := map[string]bool{t.ID: true}
+	for next := slices.Clone(t.After); len(next) > 0; {
+		id := next[0]
+		next = next[1:]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		b, err := s.Get(id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+		if b.State == store.Backlog {
+			next = append(next, b.After...)
+		}
+	}
+	return out, nil
+}
+
 // OverlapsAgain is OverlapsAtStart for a task that tries before again, which likely touches the files that one did. Its
 // pull request counts as any other while it is open.
 func OverlapsAgain(s *store.Store, name string, t, before store.Task) ([]factory.Overlap, error) {
@@ -119,7 +171,12 @@ func (w *AtWork) pulls(name string) ([]store.Pull, error) {
 
 // pullOf is the place of a task's pull request among the open ones, or -1.
 func pullOf(open []store.Pull, t store.Task) int {
-	return slices.IndexFunc(open, func(p store.Pull) bool { return p.TaskID == t.ID || t.PRNumber != 0 && p.Pull.Number == t.PRNumber })
+	return slices.IndexFunc(open, func(p store.Pull) bool { return pullIsOf(p, t) })
+}
+
+// pullIsOf says whether p, a pull request of a task's repository, is the task's.
+func pullIsOf(p store.Pull, t store.Task) bool {
+	return p.TaskID == t.ID || t.PRNumber != 0 && p.Pull.Number == t.PRNumber
 }
 
 // files are those a task touches, as touchedBy has them, with the open pull requests of its repository.
