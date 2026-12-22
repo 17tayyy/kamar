@@ -169,6 +169,9 @@ func weakenedIn(changes []testChange) *Weakened {
 	}
 	all := kinOf(slices.Concat(before, after))
 	fewer, gone, added, moved := pairNamed(before, after, all)
+	for _, g := range gone {
+		maps.Copy(all.gone, g.says.words)
+	}
 	for _, f := range fewer {
 		addOnce(&w.Fewer, f)
 	}
@@ -244,32 +247,37 @@ func removedOf(gone, added []testFunc, all kin, made []testFunc) []testFunc {
 		}
 		tables = append(slices.Delete(tables, i, i+1), t)
 	}
-	// Each table gone takes the likest of the new ones of its file that are like it and have as many assertions, those of
-	// most first; then, one that is left with fewer, which is still not one more.
-	slices.SortStableFunc(gone, func(a, b testFunc) int { return byAsserts(b, a) })
+	// Each table gone takes a new one of its file that is like it and has as many assertions, those of most first and, of
+	// those of as many, the two nearest; then, one that is left with fewer, which is still not one more.
 	for _, whole := range []bool{true, false} {
-		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
-			if !g.table || slices.Contains(made, g) {
-				return false
-			}
-			i, most := -1, 0.0
-			for j, a := range tables[:fresh] {
-				if like := all.tableLike(g, a); a.file == g.file && (a.asserts >= g.asserts) == whole && like >= sameTest && like > most {
-					i, most = j, like
+		type couple struct {
+			gone, added testFunc
+			near        []float64
+		}
+		var couples []couple
+		for _, g := range gone {
+			for _, a := range tables[:fresh] {
+				if g.table && !slices.Contains(made, g) && a.file == g.file && (a.asserts >= g.asserts) == whole && all.tableLike(g, a) >= sameTest {
+					couples = append(couples, couple{g, a, append(all.near(g, a), all.like(g, a))})
 				}
 			}
-			if i < 0 {
-				return false
+		}
+		slices.SortStableFunc(couples, func(a, b couple) int { return cmp.Or(byAsserts(b.gone, a.gone), slices.Compare(b.near, a.near)) })
+		alone := slices.Clone(gone)
+		for _, c := range couples {
+			i := slices.Index(tables[:fresh], c.added)
+			if i < 0 || !slices.Contains(alone, c.gone) {
+				continue
 			}
-			cases := 0
+			alone = without(alone, []testFunc{c.gone})
 			if whole {
-				cases = gained(g, tables[i])
+				gone = without(gone, []testFunc{c.gone})
+				use(i, gained(c.gone, c.added))
 			} else {
-				won = without(won, []testFunc{tables[i]})
+				won = without(won, []testFunc{c.added})
+				use(i, 0)
 			}
-			use(i, cases)
-			return whole
-		})
+		}
 	}
 	slices.SortStableFunc(gone, byAsserts)
 	// A test renamed, split into several or joined with others in a table tends to stay in its file, and to say there what
@@ -285,8 +293,9 @@ func removedOf(gone, added []testFunc, all kin, made []testFunc) []testFunc {
 		for _, g := range gone {
 			for _, a := range added {
 				like := all.like(g, a)
-				if slices.Contains(made, g) {
-					like = all.tableLike(g, a)
+				if slices.Contains(made, g) && all.named(g, a) >= sameNames {
+					near := all.near(g, a)
+					like = sameTest + (near[0]+near[1])/2*(1-sameTest)
 				}
 				if a.asserts >= g.asserts && like >= sameTest && fits(g, a) {
 					couples = append(couples, couple{g, a, like})
@@ -393,21 +402,27 @@ const (
 )
 
 // kin tells how much two tests of a change are alike: it is in how many of its tests each line and each word is, as what
-// many say, such as how they start a server, tells little. plain are the words of those that are no table.
+// many say, such as how they start a server, tells little. known are the words but for the names that only tables have and
+// do not call, which may be only what holds each case, and gone those of the tests gone.
 type kin struct {
 	lines, words map[string]int
-	plain        map[string]bool
+	known, gone  map[string]bool
 }
 
 func kinOf(tests []testFunc) kin {
-	k := kin{map[string]int{}, map[string]int{}, map[string]bool{}}
+	k := kin{map[string]int{}, map[string]int{}, map[string]bool{}, map[string]bool{}}
 	for _, t := range tests {
 		for line := range t.says.lines {
 			k.lines[line]++
 		}
 		for word := range t.says.words {
 			k.words[word]++
-			k.plain[word] = k.plain[word] || !t.table
+			k.known[word] = k.known[word] || !t.table || !t.says.names[word]
+		}
+		for line := range t.says.lines {
+			for _, name := range called.FindAllStringSubmatch(line, -1) {
+				k.known[name[1]] = true
+			}
 		}
 	}
 	return k
@@ -458,15 +473,21 @@ func said(tests map[string]int, what map[string]bool, in ...map[string]bool) flo
 	return some / all
 }
 
-// named is how much of what the table g names is in a, but for what only tables name, such as what holds each case. It is
-// none when g names nothing else.
+// named is how much of what the table g names is in a, but for what may be only what holds each case. It is none when g
+// names nothing else.
 func (k kin) named(g, a testFunc) float64 {
-	names := maps.Clone(g.says.names)
-	maps.DeleteFunc(names, func(name string, _ bool) bool { return !k.plain[name] })
+	names := only(g.says.names, k.known)
 	if len(names) == 0 {
 		return 0
 	}
 	return said(k.words, names, a.says.words)
+}
+
+// only are the words that are also in in.
+func only(words, in map[string]bool) map[string]bool {
+	words = maps.Clone(words)
+	maps.DeleteFunc(words, func(word string, _ bool) bool { return !in[word] })
+	return words
 }
 
 // tableLike is how much the table g is like a, also when they only name the same.
@@ -474,18 +495,33 @@ func (k kin) tableLike(g, a testFunc) float64 {
 	return max(k.like(g, a), k.named(g, a)*sameTest/sameNames)
 }
 
-// madeTests are the tables gone that are now a test: a new one of their file has most of what they name, and more than any
-// new table there, as one that is only renamed is still a table and has no cases for the tests gone beside it.
+// near tells which of several tests a table gone is now, the nearest being the one of most, first by what they name and then
+// by all they say, the cases among it: how much of what g says is in a, and how much of what a says is in g. Of a, only
+// what some test gone said counts, as what g did not say is of another that a took in, and the rest is only new.
+func (k kin) near(g, a testFunc) []float64 {
+	both := func(of, in map[string]bool) (float64, float64) {
+		return said(k.words, only(of, k.known), a.says.words), said(k.words, only(only(in, k.known), k.gone), g.says.words)
+	}
+	named, back := both(g.says.names, a.says.names)
+	says, from := both(g.says.words, a.says.words)
+	return []float64{min(named, back), (says + from) / 2}
+}
+
+// madeTests are the tables gone that are now a test: a new one of their file has most of what they name and is nearer than
+// any new table there, as one that is only renamed is still a table and has no cases for the tests gone beside it.
 func (k kin) madeTests(gone, added []testFunc) []testFunc {
 	var made []testFunc
 	for _, g := range gone {
-		most := map[bool]float64{}
+		nearest := map[bool][]float64{}
 		for _, a := range added {
-			if g.table && a.file == g.file && (a.table || a.asserts >= g.asserts && k.named(g, a) >= sameNames) {
-				most[a.table] = max(most[a.table], k.named(g, a))
+			if !g.table || a.file != g.file || !a.table && (a.asserts < g.asserts || k.named(g, a) < sameNames) {
+				continue
+			}
+			if near := k.near(g, a); slices.Compare(near, nearest[a.table]) > 0 {
+				nearest[a.table] = near
 			}
 		}
-		if most[false] > most[true] {
+		if slices.Compare(nearest[false], nearest[true]) > 0 {
 			made = append(made, g)
 		}
 	}

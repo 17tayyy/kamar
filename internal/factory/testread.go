@@ -82,6 +82,7 @@ var (
 	jsAssert = regexp.MustCompile(`\bexpect(?:TypeOf|\.(?:soft|poll|element|fail|unreachable|assertions|hasAssertions))?\s*(?:<[^()]*>)?\(|` +
 		`\bassert(?:\.\w+)*\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
 	word     = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
+	called   = regexp.MustCompile(`([A-Za-z_$][\w$]*)\(`)
 	loopWord = regexp.MustCompile(`^\s(?:async\s+)?for\s`)
 	jsWord   = regexp.MustCompile(`^\.\s*(\w+)`)
 	jsRegexp = regexp.MustCompile(`(?:^|[(,=:\[!&|?{;+\-*%>~^]|\b(?:return|typeof|case|in|of|do|else|void|delete|await|yield))\s*$`)

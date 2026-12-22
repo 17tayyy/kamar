@@ -519,6 +519,53 @@ func TestATableOnlyRenamedStandsForNoTestDeletedBesideIt(t *testing.T) {
 	}
 }
 
+func TestATableGoneIsTheNearestOfThoseThatTestTheSame(t *testing.T) {
+	const parses = "it.each([1, 2])(\"parses %i\", (n) => {\n  expect(parse(n)).toBe(n)\n})\n"
+	const reads = "it.each([1, 2])(\"reads %i\", (n) => {\n  expect(parse(n)).toEqual(n)\n})\n"
+	const one = "it(\"parses one\", () => {\n  expect(parse(1)).toBe(1)\n})\n"
+	const fails = "it.each([\"a\", \"b\"])(\"fails on %s\", (text) => {\n  expect(parse(text).error).toBe(\"bad\")\n})\n"
+	fail := func(text string) string {
+		return "it(\"fails on " + text + "\", () => {\n  expect(parse(\"" + text + "\").error).toBe(\"bad\")\n})\n"
+	}
+	two := fail("a") + fail("b")
+	const pyParses = "@pytest.mark.parametrize(\"n\", [1, 2])\ndef test_parses(n):\n    assert parse(n) == n\n\n\n"
+	const pyTwo = "def test_fails_on_a():\n    assert parse(\"a\").error == \"bad\"\n\n\ndef test_fails_on_b():\n    assert parse(\"b\").error == \"bad\"\n"
+	const pyFails = "@pytest.mark.parametrize(\"n\", [\"a\", \"b\"])\ndef test_fails(n):\n    assert parse(n).error == \"bad\"\n\n\n"
+	goTable := func(name, rows, does, want string) string {
+		return "\nfunc " + name + "(t *testing.T) {\n\tfor _, c := range []struct{ in, want string }{" + rows + "} {\n\t\tt.Run(c.in, func(t *testing.T) {\n\t\t\tif got := " + does + "; got != " + want + " {\n\t\t\t\tt.Fatal(got)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+	}
+	goTest := func(name, does, want string) string {
+		return "\nfunc " + name + "(t *testing.T) {\n\tif got := " + does + "; got != " + want + " {\n\t\tt.Fatal(got)\n\t}\n}\n"
+	}
+	goParses := "package app\n" + goTable("TestParses", "{\"1\", \"1\"}, {\"2\", \"2\"}", "parse(c.in)", "c.want")
+	goTwo := goTest("TestFailsOnA", "parse(\"a\").err", "errBad") + goTest("TestFailsOnB", "parse(\"b\").err", "errBad")
+	goFails := goTable("TestFails", "{\"a\", \"\"}, {\"b\", \"\"}", "parse(c.in).err", "errBad")
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"renamed with its assertion changed, beside two joined", "app.test.ts", parses + two, reads + fails, nil},
+		{"renamed with its assertion changed, after two joined", "app.test.ts", parses + two, fails + reads, nil},
+		{"renamed with its variable, beside two joined that name theirs as it did", "app.test.ts", parses + two, strings.ReplaceAll(strings.ReplaceAll(fails, "(text)", "(n)"), "(text", "(n") + strings.ReplaceAll(reads, "(n)", "(value)"), nil},
+		{"renamed and joined with another, beside two joined", "app.test.ts", parses + "it(\"parses three\", () => {\n  expect(parse(3)).toBe(3)\n})\n" + two, fails + strings.Replace(reads, "[1, 2]", "[1, 2, 3]", 1), nil},
+		{"renamed beside one joined and one deleted", "app.test.ts", parses + two, strings.Replace(fails, ", \"b\"", "", 1) + reads, []string{"test removed: app.test.ts: fails on b"}},
+		{"made a test, beside two joined", "app.test.ts", parses + two, one + fails, nil},
+		{"made a test with its assertion changed, beside two joined", "app.test.ts", parses + two, fails + strings.Replace(one, "toBe(1)", "toEqual(1)", 1), nil},
+		{"renamed beside two deleted, with another added that tests the same", "app.test.ts", parses + two, reads + one, []string{"test removed: app.test.ts: fails on a"}},
+		{"renamed in Python, beside two joined", "test_app.py", pyParses + pyTwo, pyFails + strings.Replace(pyParses, "test_parses", "test_reads", 1), nil},
+		{"made a test in Python, beside two joined", "test_app.py", pyParses + pyTwo, pyFails + "def test_parses_one():\n    assert parse(1) == 1\n", nil},
+		{"renamed in Go, beside two joined", "app_test.go", goParses + goTwo, "package app\n" + goFails + strings.Replace(goParses, "package app\n\nfunc TestParses", "\nfunc TestReads", 1), nil},
+		{"made a test in Go, beside two joined", "app_test.go", goParses + goTwo, "package app\n" + goFails + goTest("TestParsesOne", "parse(\"1\")", "\"1\""), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines(); !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 	const goHead = "package app\n\nimport \"testing\"\n"
 	login := func(name, does, says string) string {
