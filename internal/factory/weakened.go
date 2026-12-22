@@ -352,18 +352,33 @@ func removedOf(gone, added []testFunc, all kin, joinTables bool) []testFunc {
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
 
 // unmatched are the fewest of the tests gone that can be left with no new one that makes as many assertions, each new one
-// standing for one: from the tests of most, each takes the new one of most.
+// standing for one. A test takes one of its file when that leaves no other without: it is likelier to be itself.
 func unmatched(gone, added []testFunc) []testFunc {
 	gone, added = slices.SortedStableFunc(slices.Values(gone), byAsserts), slices.SortedStableFunc(slices.Values(added), byAsserts)
-	var left []testFunc
-	for _, g := range slices.Backward(gone) {
-		if n := len(added); n > 0 && added[n-1].asserts >= g.asserts {
-			added = added[:n-1]
-		} else {
-			left = append(left, g)
+	// From the tests of most assertions, each takes the new one of most.
+	left := func(gone, added []testFunc) []testFunc {
+		var out []testFunc
+		for _, g := range slices.Backward(gone) {
+			if n := len(added); n > 0 && added[n-1].asserts >= g.asserts {
+				added = added[:n-1]
+			} else {
+				out = append(out, g)
+			}
+		}
+		return out
+	}
+	fewest := len(left(gone, added))
+	for i := len(gone) - 1; i >= 0; i-- {
+		j := slices.IndexFunc(added, func(a testFunc) bool { return a.file == gone[i].file && a.asserts >= gone[i].asserts })
+		if j < 0 {
+			continue
+		}
+		others, rest := slices.Delete(slices.Clone(gone), i, i+1), slices.Delete(slices.Clone(added), j, j+1)
+		if len(left(others, rest)) == fewest {
+			gone, added = others, rest
 		}
 	}
-	return left
+	return left(gone, added)
 }
 
 // sameTest is how much of what a test said must be in others of its name, or in those it is split into, and sameNames how
