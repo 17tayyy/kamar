@@ -20,7 +20,7 @@ import (
 )
 
 // boardView is the board of kamar's app whole, by its columns, for one request to paint it. Each thing is in one column
-// alone, but for a task that did not make it and its open pull request, which waits apart.
+// alone, but for a task that goes on, or did not make it, with its pull request open, which waits apart.
 type boardView struct {
 	Issues  []boardIssue `json:"issues"`
 	Working []boardWork  `json:"working"`
