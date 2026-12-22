@@ -164,6 +164,10 @@ func TestSyncFetchesWhatTheSourceGotSince(t *testing.T) {
 	if got := run(t, dir, "git", "remote", "get-url", "--push", "origin"); got != noPush {
 		t.Errorf("a second sync left the clone pushing to %q", got)
 	}
+	// The worktrees Claude Code makes for subagents are ignored, said once however many syncs.
+	if data, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude")); err != nil || strings.Count(string(data), agentWorktrees+"\n") != 1 {
+		t.Errorf("the clone ignores %q, %v", data, err)
+	}
 }
 
 func TestName(t *testing.T) {

@@ -23,7 +23,7 @@ func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
 	}
 	args := argsOf(t, fk, "1")
 	for flagName, want := range map[string]string{
-		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": "Bash(git push *)",
+		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": "Bash(git push *),EnterWorktree",
 		"--permission-mode": "default", "--permission-prompt-tool": "stdio",
 	} {
 		if got := flag(args, flagName); got != want {
@@ -73,7 +73,7 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 	if got := flag(args, "--setting-sources"); got != "project" {
 		t.Errorf("--setting-sources = %q with the user's settings off", got)
 	}
-	if got := flag(args, "--disallowedTools"); got != "Bash(git push *),WebFetch" {
+	if got := flag(args, "--disallowedTools"); got != "Bash(git push *),EnterWorktree,WebFetch" {
 		t.Errorf("--disallowedTools = %q", got)
 	}
 	if got := flag(args, "--allowedTools"); !strings.HasSuffix(got, workRules+",mcp__docs") {
@@ -98,11 +98,11 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 }
 
 func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {
-	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)"}) {
+	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree"}) {
 		t.Errorf("the default denials = %v", got)
 	}
 	// A list without the push adds to it: the push stays denied whatever the list says.
-	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "WebFetch"}) {
+	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree", "WebFetch"}) {
 		t.Errorf("the denials of a list without the push = %v", got)
 	}
 	if !(config.Harness{}).LoadsUserSettings() {
@@ -140,9 +140,9 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 	}
 	evidence := "Edit(/" + EvidenceDir(f.Data, r.ID, 1) + "/**)"
 	for name, want := range map[string]struct{ denied, mode string }{
-		"task":     {"Bash(git push *),WebFetch", "default"},
-		"trial":    {"Bash(git push *),WebFetch", "default"},
-		"reviewer": {"Bash(git push *),WebFetch," + evidence, "default"},
+		"task":     {"Bash(git push *),EnterWorktree,WebFetch", "default"},
+		"trial":    {"Bash(git push *),EnterWorktree,WebFetch", "default"},
+		"reviewer": {"Bash(git push *),EnterWorktree,WebFetch," + evidence, "default"},
 	} {
 		args := runs[name]
 		if args == nil {
@@ -191,7 +191,7 @@ func TestTheReviewerOfAReportWorksInACopyWithTheHarnessOfTheTasksAgent(t *testin
 			t.Errorf("the reviewer: %s = %q, the task's agent: %q", name, got, want)
 		}
 	}
-	if got, want := flag(args, "--disallowedTools"), "Bash(git push *),WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
+	if got, want := flag(args, "--disallowedTools"), "Bash(git push *),EnterWorktree,WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
 		t.Errorf("the reviewer: --disallowedTools = %q, want %q", got, want)
 	}
 	dir := strings.TrimSpace(fk.get(t, "review-dir"))
