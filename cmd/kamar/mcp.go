@@ -77,6 +77,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			if err != nil {
 				return err
 			}
+			defer apps.Settle()
 			s := apps.Tools
 			s.Session, s.InChat, s.Task = os.Getenv("CLAUDE_CODE_SESSION_ID"), inChat, task
 			s.Watching = func(session string) bool { return watchRunning(session, time.Now()) }

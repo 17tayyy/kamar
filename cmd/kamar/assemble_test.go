@@ -3,13 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
@@ -41,7 +44,7 @@ func here(t *testing.T, yaml string) *kamar {
 }
 
 func TestTheLocalMCPListsTheIssues(t *testing.T) {
-	here(t, "repos:\n  - source: /code/api\n    linear:\n      team: ENG\n")
+	k := here(t, "repos:\n  - source: /code/api\n    linear:\n      team: ENG\n")
 	key, err := linear.KeyFile()
 	if err != nil {
 		t.Fatal(err)
@@ -49,14 +52,34 @@ func TestTheLocalMCPListsTheIssues(t *testing.T) {
 	if err := os.WriteFile(key, []byte("lin_api_x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var title atomic.Value
+	title.Store("Retry the webhook")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":{"issues":{"nodes":[{"id":"u1","identifier":"ENG-1","title":"Retry the webhook","description":"It gives up.","url":"u",
-			"updatedAt":"2026-11-16T10:00:00Z","team":{"key":"ENG"},"state":{"name":"Todo","type":"unstarted"},"labels":{"nodes":[]}}]}}}`))
+		// Slower than the session that asked takes to end.
+		time.Sleep(200 * time.Millisecond)
+		fmt.Fprintf(w, `{"data":{"issues":{"nodes":[{"id":"u1","identifier":"ENG-1","title":%q,"description":"It gives up.","url":"u",
+			"updatedAt":"2026-11-16T10:00:00Z","team":{"key":"ENG"},"state":{"name":"Todo","type":"unstarted"},"labels":{"nodes":[]}}]}}}`, title.Load())
 	}))
 	defer srv.Close()
 	t.Setenv(linear.EndpointEnv, srv.URL)
 	if got := tool(t, "", "list_issues", `{}`); !strings.Contains(got, `"ENG-1"`) || !strings.Contains(got, "Retry the webhook") {
 		t.Errorf("list_issues = %s", got)
+	}
+
+	// Once what it read is old it answers it still and reads it again, which the session that ends at once keeps.
+	const kept = "issues:linear:ENG"
+	c, ok, err := k.store.Cached(kept)
+	if err != nil || !ok {
+		t.Fatalf("the issues were not kept: %v", err)
+	}
+	c.At = time.Now().Add(-time.Hour)
+	if err := k.store.SetCached(kept, c); err != nil {
+		t.Fatal(err)
+	}
+	title.Store("Retry the webhook twice")
+	tool(t, "", "list_issues", `{}`)
+	if got := tool(t, "", "list_issues", `{}`); !strings.Contains(got, "Retry the webhook twice") {
+		t.Errorf("the next session still reads the old issues: %s", got)
 	}
 }
 
