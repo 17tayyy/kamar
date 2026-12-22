@@ -43,6 +43,17 @@ func TestAComputerReadsTheOtherWorkOnTheFilesOfItsTask(t *testing.T) {
 	if len(got.Overlaps) != 1 || got.Overlaps[0].Pull != 8 || len(got.Overlaps[0].Files) != 1 || got.Overlaps[0].Files[0] != "b.go" {
 		t.Errorf("the overlaps = %s", body)
 	}
+	// One that runs is on no pull request yet: a public one does not say it.
+	other, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Tidy src/b.go and b.go", WantsPR: true})
+	if err := k.s.Store.Start(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := k.do("GET", path, ""); !strings.Contains(body, other.ID) {
+		t.Errorf("with a task at work = %s", body)
+	}
+	if code, body := k.do("GET", path+"?public=1", ""); code != http.StatusOK || strings.Contains(body, other.ID) || !strings.Contains(body, `"pull":8`) {
+		t.Errorf("for a public pull request = %d %s", code, body)
+	}
 }
 
 func TestTryingATaskAgainSaysTheOtherWorkOnItsFiles(t *testing.T) {

@@ -136,7 +136,12 @@ func open() (*kamar, error) {
 func (k *kamar) Close() error { return k.store.Close() }
 
 func (k *kamar) exec(f factory.Factory) queue.Exec {
-	f.Overlaps = func(id string) []factory.Overlap { return k.overlaps(id, watch.OverlapsOf) }
+	f.Overlaps = func(id string, public bool) []factory.Overlap {
+		if public {
+			return k.overlaps(id, watch.OverlapsOpen)
+		}
+		return k.overlaps(id, watch.OverlapsOf)
+	}
 	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor, PublicFor: publicFor}
 }
 

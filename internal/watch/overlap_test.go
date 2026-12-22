@@ -163,3 +163,81 @@ func TestTwoChangedFilesAreOneOnlyByTheirWholePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestAWordTwoTextsSayIsNoFileUnlessItIsAtTheRoot(t *testing.T) {
+	data, src := t.TempDir(), t.TempDir()
+	st, err := store.Open(filepath.Join(data, "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	git(t, src, "init", "--quiet", "-b", "main")
+	commit(t, src, "greet.sh")
+	add := func(text string) store.Task {
+		t.Helper()
+		task, err := st.Add(store.Task{Source: src, Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	first := add("Call store.Get from Node.js, in greet.sh")
+	second := add("Say what store.Get gives to Node.js, and greet.sh prints")
+	overlaps := func() []factory.Overlap {
+		t.Helper()
+		got, err := OverlapsAtStart(st, "acme/api", second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := overlaps(); len(got) != 0 {
+		t.Errorf("with no clone to tell what is a file = %+v", got)
+	}
+	if _, err := repo.Sync(t.Context(), src, repo.CloneDir(data, src), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := overlaps(); len(got) != 1 || got[0].Task != first.ID || !slices.Equal(got[0].Files, []string{"greet.sh"}) {
+		t.Errorf("two texts with the same words = %+v", got)
+	}
+	// One that a pull request changes is a file, also when it is not there yet.
+	if err := st.SavePull(store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 7, Title: "Add it", State: "open"}, Files: []github.File{{Path: "Node.js"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := overlaps(); len(got) != 2 || got[1].Pull != 7 || !slices.Equal(got[1].Files, []string{"Node.js"}) {
+		t.Errorf("with a pull request that changes one = %+v", got)
+	}
+}
+
+func TestOnlyTheOpenPullRequestsAreForAnyoneToRead(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	with, err := st.Add(store.Task{Source: "/api", Text: "Go on, now in internal/secret.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apart, err := st.Add(store.Task{Source: "/api", Text: "Close the hole of internal/secret.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{with.ID, apart.ID} {
+		if err := st.Start(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SavePull(store.Pull{Repo: "acme/api", TaskID: with.ID, Pull: github.Pull{Number: 7, Title: "Page", State: "open"}, Files: []github.File{{Path: "internal/pager.go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	report, _ := json.Marshal(factory.Report{Changes: []repo.Change{{Path: "internal/pager.go"}, {Path: "internal/secret.go"}}})
+	mine := store.Task{ID: "a", Source: "/api", State: store.Done, Report: report}
+	if got, err := OverlapsOf(st, "acme/api", mine); err != nil || len(got) != 2 || len(got[0].Files) != 2 {
+		t.Errorf("for those who use kamar = %+v, %v", got, err)
+	}
+	got, err := OverlapsOpen(st, "acme/api", mine)
+	if err != nil || len(got) != 1 || got[0].Pull != 7 || got[0].Task != "" || !slices.Equal(got[0].Files, []string{"internal/pager.go"}) {
+		t.Errorf("the open pull requests = %+v, %v", got, err)
+	}
+}

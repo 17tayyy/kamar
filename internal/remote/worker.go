@@ -613,11 +613,11 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 		}
 		return links
 	}
-	exec.Factory.Overlaps = func(id string) []factory.Overlap {
+	exec.Factory.Overlaps = func(id string, public bool) []factory.Overlap {
 		octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		// Without them, as from a server older than this, the pull request goes all the same.
-		overlaps, _ := w.Client.TaskOverlaps(octx, id)
+		overlaps, _ := w.Client.TaskOverlaps(octx, id, public)
 		return overlaps
 	}
 	exec.FixesFor = func(string) bool { return !ct.NoFixes }

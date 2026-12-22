@@ -867,13 +867,18 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
 }
 
-// workOverlaps is the other work on the files a computer's task touches, for the pull request it writes there.
+// workOverlaps is the other work on the files a computer's task touches, for the pull request it writes there: with
+// public=1, for one anyone can read, the open pull requests alone.
 func (s *Server) workOverlaps(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.workTask(w, r)
 	if !ok {
 		return
 	}
-	overlaps, err := watch.OverlapsOf(s.Store, repoName(r.Context(), t.Source), t)
+	of := watch.OverlapsOf
+	if r.URL.Query().Get("public") == "1" {
+		of = watch.OverlapsOpen
+	}
+	overlaps, err := of(s.Store, repoName(r.Context(), t.Source), t)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

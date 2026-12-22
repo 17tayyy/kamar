@@ -168,14 +168,15 @@ func pushed(ctx context.Context, r Report, p Publisher) bool {
 const NeedsHuman = "[needs human] "
 
 // PullRequest is the draft pull request of a task's branch as its report stands. On a public repository it says only
-// what the agent wrote for anyone to read and how the checks went: neither the task, nor its issue, nor kamar.
+// what the agent wrote for anyone to read, how the checks went and which open pull requests touch the same files, as
+// anyone can see there: neither the task, nor its issue, nor other work kamar has not published, nor kamar.
 func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 	if public {
 		return github.PR{
 			Title: publicTitle(r),
 			Head:  r.Worktree.Branch,
 			Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-			Body:  publicBody(r, f.overlaps(r.ID)),
+			Body:  publicBody(r, f.overlaps(r.ID, true)),
 			Draft: true,
 		}
 	}
@@ -187,7 +188,7 @@ func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 		Title: title,
 		Head:  r.Worktree.Branch,
 		Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-		Body:  prBody(r, t, f.language(), f.address(), f.pages(r.ID), f.overlaps(r.ID)...),
+		Body:  prBody(r, t, f.language(), f.address(), f.pages(r.ID), f.overlaps(r.ID, false)...),
 		Draft: true,
 	}
 }
@@ -380,7 +381,8 @@ func publicTitle(r Report) string {
 }
 
 // publicBody is the text of a task's pull request on a public repository: the description its agent wrote for anyone
-// to read and, below it, the shortcuts its agent declares and each check by its name and whether it passed.
+// to read and, below it, the open pull requests on the same files, the shortcuts its agent declares and each check by its
+// name and whether it passed.
 func publicBody(r Report, overlaps []Overlap) string {
 	var b strings.Builder
 	d := strings.TrimSpace(r.Description)
@@ -463,15 +465,20 @@ func (o Overlap) String() string {
 	return who + " " + o.Title + ": " + files
 }
 
-func (f *Factory) overlaps(id string) []Overlap {
+// overlaps is what Overlaps gives. A public pull request leaves out the work with no pull request whatever that gives.
+func (f *Factory) overlaps(id string, public bool) []Overlap {
 	if f.Overlaps == nil {
 		return nil
 	}
-	return f.Overlaps(id)
+	all := f.Overlaps(id, public)
+	if public {
+		all = slices.DeleteFunc(slices.Clone(all), func(o Overlap) bool { return o.Pull == 0 })
+	}
+	return all
 }
 
 // overlapsSection is the section of a pull request that names the other work on the same files, for whoever merges
-// them to know. On a public repository it names no task of kamar's. It is empty when there is none, and starts with a
+// them to know. On a public repository it names the pull requests alone, by their number. It is empty when there is none, and starts with a
 // blank line otherwise.
 func overlapsSection(overlaps []Overlap, w prWords, public bool) string {
 	if len(overlaps) == 0 {
@@ -482,8 +489,6 @@ func overlapsSection(overlaps []Overlap, w prWords, public bool) string {
 	for _, o := range overlaps {
 		what := fmt.Sprintf("#%d", o.Pull)
 		switch {
-		case public && o.Pull == 0:
-			what = w.inProgress
 		case public || o.Task == "":
 		case o.Pull == 0:
 			what = fmt.Sprintf(w.atWork, o.Task, codeSpan(o.Title))
@@ -525,9 +530,8 @@ type prWords struct {
 	// shortcuts heads what the agent says it took as shortcuts.
 	shortcuts string
 	// overlaps heads the other work that touches the same files: atWork is a task that runs, by its id and title,
-	// atWorkOn the one that goes on with a pull request, inProgress a task a public repository does not name, and more
-	// how many files it leaves out.
-	overlaps, atWork, atWorkOn, inProgress, more string
+	// atWorkOn the one that goes on with a pull request, and more how many files it leaves out.
+	overlaps, atWork, atWorkOn, more string
 }
 
 var english = prWords{"Needs a human", "What the agent says", "Review", "No findings.", "Checks", "passed", "failed",
@@ -539,7 +543,7 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"Still open after %s at the minor findings: the reviewer approved the change with these.",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
 	"Shortcuts the agent declares",
-	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "another change in progress", "%d more"}
+	"Other work on the same files", "kamar task %s, at work (%s)", "#%d, which kamar task %s goes on with", "%d more"}
 
 var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisión", "Sin hallazgos.", "Comprobaciones", "pasa", "falla",
 	"1 ronda", "%d rondas", "Trabajo de kamar %s, rama %s desde %s, en %s.", "inestable: falló una vez y pasó al repetirla",
@@ -550,7 +554,7 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
 	"Atajos que declara el agente",
-	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "otro cambio en marcha", "%d más"}
+	"Otro trabajo en los mismos ficheros", "la tarea de kamar %s, en marcha (%s)", "#%d, con el que sigue la tarea de kamar %s", "%d más"}
 
 // wordsFor are the words of a pull request in the user's language, when kamar has them, or else in English.
 func wordsFor(language string) prWords {

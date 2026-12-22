@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
@@ -24,6 +25,8 @@ type AtWork struct {
 	tasks   []store.Task
 	open    map[string][]store.Pull
 	touched map[string][]touched
+	// root says, by repository and name, whether a file a text names with no folder is at the repository's root.
+	root map[[2]string]bool
 }
 
 // touched is a file a task or a pull request touches: named says that only the task's text says so, where its path may
@@ -36,7 +39,11 @@ type touched struct {
 // ReadAtWork reads the tasks that run now.
 func ReadAtWork(s *store.Store) (*AtWork, error) {
 	running, err := s.Running()
-	return &AtWork{store: s, tasks: running, open: map[string][]store.Pull{}, touched: map[string][]touched{}}, err
+	return atWork(s, running), err
+}
+
+func atWork(s *store.Store, tasks []store.Task) *AtWork {
+	return &AtWork{store: s, tasks: tasks, open: map[string][]store.Pull{}, touched: map[string][]touched{}, root: map[[2]string]bool{}}
 }
 
 // OverlapsOf is Overlaps with the work going on now.
@@ -46,6 +53,12 @@ func OverlapsOf(s *store.Store, name string, t store.Task) ([]factory.Overlap, e
 		return nil, err
 	}
 	return w.Overlaps(name, t)
+}
+
+// OverlapsOpen is OverlapsOf with the open pull requests alone, each with the files it has on GitHub: what anyone who
+// reads the repository there can see.
+func OverlapsOpen(s *store.Store, name string, t store.Task) ([]factory.Overlap, error) {
+	return atWork(s, nil).Overlaps(name, t)
 }
 
 // OverlapsAtStart is OverlapsOf for a task that starts now, with the tasks started before it that still wait in the
@@ -143,7 +156,7 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 	var out []factory.Overlap
 	add := func(o factory.Overlap, theirs []touched) {
 		for _, f := range mine {
-			if slices.ContainsFunc(theirs, f.is) {
+			if slices.ContainsFunc(theirs, func(g touched) bool { return f.is(g) && (!f.bare() || !g.bare() || w.atRoot(t.Source, f.path)) }) {
 				o.Files = append(o.Files, f.path)
 			}
 		}
@@ -180,7 +193,21 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 	return out, nil
 }
 
-// Overlapping is what of, OverlapsOf or OverlapsAtStart, gives for the task called id, as it is now.
+// atRoot says whether the repository at source has a file called name at its root, as kamar's clone of it has it: none
+// when kamar has no clone here. Two texts may well say the same Node.js or store.Get, which are no files.
+func (w *AtWork) atRoot(source, name string) bool {
+	key := [2]string{source, name}
+	is, ok := w.root[key]
+	if !ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		is = repo.Clone{Dir: repo.CloneDir(w.store.Folder(), source)}.HasFile(ctx, name)
+		w.root[key] = is
+	}
+	return is
+}
+
+// Overlapping is what of, such as OverlapsOf or OverlapsAtStart, gives for the task called id, as it is now.
 func Overlapping(ctx context.Context, s *store.Store, id string, of func(*store.Store, string, store.Task) ([]factory.Overlap, error)) ([]factory.Overlap, error) {
 	t, err := s.Get(id)
 	if err != nil {
@@ -271,6 +298,9 @@ func namedFiles(text string) []string {
 func (f touched) is(g touched) bool {
 	return f.path == g.path || (f.named || g.named) && sameFile(f.path, g.path)
 }
+
+// bare says whether a text names the file with no folder, as it also may a word that is no file.
+func (f touched) bare() bool { return f.named && !strings.Contains(f.path, "/") }
 
 // sameFile says whether two paths are of one file, when either may leave out the first folders of several.
 func sameFile(a, b string) bool {

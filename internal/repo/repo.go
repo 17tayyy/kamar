@@ -224,6 +224,12 @@ func (c Clone) Has(ctx context.Context, rev string) bool {
 	return err == nil
 }
 
+// HasFile reports whether the branch the clone's origin points HEAD at has a file, or a folder, at path.
+func (c Clone) HasFile(ctx context.Context, path string) bool {
+	_, err := git(ctx, c.Dir, "cat-file", "-e", "refs/remotes/origin/HEAD:"+path)
+	return err == nil
+}
+
 // Resolve is the commit rev names in the clone.
 func (c Clone) Resolve(ctx context.Context, rev string) (string, error) {
 	return git(ctx, c.Dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}")

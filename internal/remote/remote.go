@@ -397,12 +397,17 @@ func (c Client) TaskPages(ctx context.Context, task string) ([]store.Page, error
 	return out.Pages, err
 }
 
-// TaskOverlaps is the other work on the files a task this computer ran touches, as the server knows it.
-func (c Client) TaskOverlaps(ctx context.Context, task string) ([]factory.Overlap, error) {
+// TaskOverlaps is the other work on the files a task this computer ran touches, as the server knows it; with public, the
+// open pull requests alone.
+func (c Client) TaskOverlaps(ctx context.Context, task string, public bool) ([]factory.Overlap, error) {
 	var out struct {
 		Overlaps []factory.Overlap `json:"overlaps"`
 	}
-	_, err := c.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(task)+"/overlaps", "", nil, &out)
+	path := "/api/worker/tasks/" + url.PathEscape(task) + "/overlaps"
+	if public {
+		path += "?public=1"
+	}
+	_, err := c.do(ctx, http.MethodGet, path, "", nil, &out)
 	return out.Overlaps, err
 }
 
