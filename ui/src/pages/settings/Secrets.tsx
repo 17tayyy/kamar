@@ -136,10 +136,12 @@ export function RepoSecrets({ source }: { source: string }) {
         <div key={x.name}>
           <div className="flex min-h-11 items-center gap-2.5 px-4 text-sm">
             <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
-            <code className="min-w-0 truncate font-mono text-xs">{x.name}</code>
-            <span className="min-w-0 truncate text-muted-foreground text-xs">
-              {x.hosts?.length ? t("secrets.goesTo", { hosts: x.hosts.join(", "), header: x.header || defaultHeader }) : !hiddenFromAgent(x.name) && t("secrets.anywhere")}
-            </span>
+            <div className="flex min-w-0 gap-x-2.5 max-sm:flex-col max-sm:py-1.5 sm:items-center">
+              <code className="min-w-0 truncate font-mono text-xs">{x.name}</code>
+              <span className="min-w-0 text-muted-foreground text-xs sm:truncate">
+                {x.hosts?.length ? t("secrets.goesTo", { hosts: x.hosts.join(", "), header: x.header || defaultHeader }) : !hiddenFromAgent(x.name) && t("secrets.anywhere")}
+              </span>
+            </div>
             {hiddenFromAgent(x.name) && (
               <Chip title={t("secrets.hidden", { name: x.name })} tone="orange">
                 {t("secrets.checksOnly")}
