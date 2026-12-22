@@ -1,7 +1,10 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -85,5 +88,66 @@ func TestInboxMarksOfWhatMergedAloneDoNotMakeRoomForWhatWaits(t *testing.T) {
 	}
 	if m, _ := s.Marks(); len(m.Read) != KeptAlone || slices.Contains(m.Read, "alone:o/r#1") || len(m.Gone) != KeptMarks {
 		t.Fatalf("Marks kept %d seen (first %q) and %d gone; want the newest %d seen", len(m.Read), m.Read[0], len(m.Gone), KeptAlone)
+	}
+}
+
+func TestTheMarksOfOneKindDoNotPushOutThoseOfAnother(t *testing.T) {
+	s, _ := open(t)
+	now := time.Now()
+	if err := s.Mark(MarkChange{Gone: []string{"ask:t1:Which?"}}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var pulls []string
+	for i := range KeptMarks + 3 {
+		pulls = append(pulls, fmt.Sprintf("pull:%04d", i))
+	}
+	if err := s.Mark(MarkChange{Gone: pulls}, now); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.Marks(); err != nil || len(m.Gone) != KeptMarks+1 || !slices.Contains(m.Gone, "ask:t1:Which?") {
+		t.Errorf("%d marks stay, %v; want the question's beside the newest %d pull requests", len(m.Gone), err, KeptMarks)
+	}
+}
+
+func TestAMarkOfAnUnknownKindIsNotKept(t *testing.T) {
+	s, _ := open(t)
+	for _, key := range []string{"brandnew:1", "noprefix"} {
+		if err := s.Mark(MarkChange{Read: []string{"notice:end:a", key}}, time.Now()); !errors.Is(err, ErrMark) {
+			t.Errorf("marking %s: %v", key, err)
+		}
+	}
+	if m, _ := s.Marks(); len(m.Read) != 0 {
+		t.Errorf("it kept %v", m.Read)
+	}
+}
+
+// The kinds the app and the summary make keys of are those that say what stays of their marks.
+func TestEveryKindOfMarkSaysWhatStaysOfIt(t *testing.T) {
+	made := map[string]bool{}
+	for path, key := range map[string]string{
+		"../../ui/src/pages/NowPage.tsx": "(?:key: |return )[`\"](\\w+):",
+		"../../ui/src/data/sidebar.ts":   "=> `(\\w+):",
+		"../api/summary.go":              `(?:keys, |Sprintf\()"(\w+):`,
+		"../api/pulldecisions.go":        `return "(\w+):"`,
+	} {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := regexp.MustCompile(key).FindAllSubmatch(src, -1)
+		if len(found) == 0 {
+			t.Errorf("no key found in %s: the test reads it wrong", path)
+		}
+		for _, m := range found {
+			made[string(m[1])] = true
+			if MarkRules[string(m[1])] == (MarkRule{}) {
+				t.Errorf("%s makes marks of the kind %s, which MarkRules does not have", path, m[1])
+			}
+		}
+	}
+	for kind := range MarkRules {
+		if !made[kind] {
+			t.Errorf("nothing makes marks of the kind %s", kind)
+		}
 	}
 }
