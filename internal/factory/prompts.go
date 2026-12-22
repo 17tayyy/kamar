@@ -197,7 +197,7 @@ func ranOutPrompt(w repo.Worktree, what string) (string, error) {
 	return execute(ranOutTemplate, map[string]string{"Branch": w.Branch, "What": what})
 }
 
-var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, start the repository's trial, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. What you change here reaches nobody, so put what must change in your findings.
+var reviewTemplate = template.Must(template.New("review").Parse(`You are reviewing a change another agent made on the branch {{.Branch}}, made from {{.Base}}. You did not write it. This git worktree is a copy of the agent's at its last commit, made for you and thrown away when you end: run its tests, start the repository's trial, write a test or a script that reproduces what you suspect and launch subagents to do so, as a reviewer in a session would. Work and start what you need, such as a database, from inside this folder and not from another: what runs from it is stopped with it, and what you start elsewhere stays. What you change here reaches nobody, so put what must change in your findings.
 
 The task it was given:
 {{.Task}}

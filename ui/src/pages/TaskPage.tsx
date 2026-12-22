@@ -964,7 +964,8 @@ function Harness({ runs }: { runs: HarnessRun[] }) {
             <span className="text-muted-foreground"> · {[h.model, h.effort].filter(Boolean).join(" · ")}</span>
           </div>
           <div className="font-mono text-muted-foreground text-xs wrap-anywhere">
-            {t("harness.tools")}: {list(h.tools)} · {t("harness.denied")}: {list(h.denied)} · {t("harness.mcp")}: {list(h.mcp)}
+            {t("harness.tools")}: {list(h.tools?.map((tool) => (tool === "default" ? t("harness.default") : tool)))} · {t("harness.denied")}: {list(h.denied)} · {t("harness.mcp")}:{" "}
+            {list(h.mcp)}
           </div>
         </li>
       ))}
@@ -1066,7 +1067,7 @@ function Feed({ task }: { task: TaskView }) {
             {!!r.harness?.length && (
               <Line icon={Wrench} who="kamar" when={r.worked} more={<Harness runs={r.harness} />}>
                 {t("act.harness")}
-                <span className="text-muted-foreground"> · {r.harness.map((h) => h.agent).join(", ")}</span>
+                <span className="text-muted-foreground"> · {r.harness.map((h) => [h.agent, h.model, h.effort].filter(Boolean).join(" ")).join(", ")}</span>
               </Line>
             )}
             {r.agent_asked && (

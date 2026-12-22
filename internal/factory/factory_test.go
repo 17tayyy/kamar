@@ -183,7 +183,7 @@ func TestADoneTaskWasCheckedAndReviewed(t *testing.T) {
 		t.Errorf("the implementer was told:\n%s", impl)
 	}
 	if !strings.Contains(rev, "thrown away when you end") || !strings.Contains(rev, "git diff origin/main...HEAD") || !strings.Contains(rev, "Add work.txt") ||
-		!strings.Contains(rev, "would you merge it?") {
+		!strings.Contains(rev, "would you merge it?") || !strings.Contains(rev, "from inside this folder") {
 		t.Errorf("the reviewer was told:\n%s", rev)
 	}
 	args := fk.get(t, "args-2")

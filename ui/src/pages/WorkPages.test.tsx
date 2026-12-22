@@ -155,9 +155,11 @@ test("a task's page says what each agent of a round ran with", async () => {
       : work(path);
   history.replaceState(null, "", "/tasks/t1?tab=rounds");
   await show(<pages.TaskPage id="t1" />);
+  // The folded line says each agent's model and effort already.
+  expect(document.body.textContent).toContain("ran its agents with · task claude-opus-5-5 high, reviewer claude-opus-5-5 xhigh");
   const says = document.querySelector("[data-harness]")?.textContent || "";
   expect(says).toContain("task · claude-opus-5-5 · high");
-  expect(says).toContain("tools: default · denied: Bash(git push *) · MCP servers: kamar, docs");
+  expect(says).toContain("tools: Claude Code's defaults · denied: Bash(git push *) · MCP servers: kamar, docs");
   expect(says).toContain("reviewer · claude-opus-5-5 · xhigh");
   expect(says).toContain("MCP servers: none");
   history.replaceState(null, "", "/");
