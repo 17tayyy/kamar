@@ -550,6 +550,9 @@ fi
 case " $* " in
 *" --json-schema "*)
 	case "$*" in
+	*'"beyond"'*)
+		# As the briefer of a pull request it finds nothing risky.
+		result "briefed" ',"structured_output":{"summary":"double.txt gains a line.","why":"The demo needs something to show.","changes":[{"area":"demo","what":"A line more in double.txt.","files":["double.txt"]}],"decisions":[],"risks":[],"check":[],"beyond":"","mixed":"","since":"","gone":[]}' ;;
 	*'"findings"'*)
 		# Told [repeat-note], its first review of a worktree finds what a note it was given already said: the one whose
 		# name says useful, or else the first.

@@ -72,6 +72,7 @@ import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { pullIn } from "~/work/pull";
 
 // The inbox has three views: what only the user can decide (waits), what kamar tells them in the last week (notices)
 // and the pull requests kamar merged by itself (alone), each unseen until the user marks it seen. The view and its
@@ -518,8 +519,8 @@ function firstLine(text: string): string {
 
 // pullURL is where the app shows a pull request GitHub's address names.
 function pullURL(url: string): string {
-  const m = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/);
-  return m ? pullPath(m[1] + "#" + m[2]) : url;
+  const p = pullIn(url);
+  return p ? pullPath(p.repo + "#" + p.number) : url;
 }
 
 // Where the inbox is: its view and its filter, as the address says.

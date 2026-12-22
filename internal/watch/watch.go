@@ -334,7 +334,7 @@ func (w *Watcher) BriefNext(ctx context.Context, n int) (int, error) {
 				continue
 			}
 		}
-		gr, _ := github.ParseRemote("https://github.com/" + p.Repo)
+		gr, _ := github.Named(p.Repo)
 		var before *factory.Brief
 		if old, ok := readBrief(p); ok && old.Good() {
 			before = &old

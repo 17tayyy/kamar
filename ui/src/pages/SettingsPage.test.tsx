@@ -44,6 +44,7 @@ const settings = () => ({
   oom_score_adj: 300,
   automerge: { protected: ["**/migrations/**"], lines: 400 },
   deps: [],
+  github: { web: "https://github.example.com", api: "", label: "kamar", every: "2m", plan: true },
   keys: { github: { state: "saved" } },
   github_token_notice: notice,
 });
@@ -403,6 +404,16 @@ test("the tabs of a repository keep what its agents, its checks and its releases
   expect((await keep("agents", "Worktree setup", "cp .env.example .env")).setup).toBe("cp .env.example .env");
   expect((await keep("quality", "Command", "go test ./internal/...")).gates).toEqual(["test=go test ./internal/..."]);
   expect((await keep("deploy", "Sections", "Steps to deploy")).release.sections).toEqual(["Steps to deploy"]);
+});
+
+test("the GitHub page works with the address kamar has", async () => {
+  await show(<pages.SettingsPage page="github" />);
+  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  await act(async () => button("Change").click());
+  const link = document.querySelector<HTMLAnchorElement>('form a[target="_blank"]')!;
+  expect(link.href).toBe("https://github.example.com/settings/personal-access-tokens/new");
+  const web = document.querySelector<HTMLInputElement>('input[value="https://github.example.com"]')!;
+  expect(web).not.toBeNull();
 });
 
 test("a repository says where its issues come from, and hides its team of Linear when they come from GitHub", async () => {

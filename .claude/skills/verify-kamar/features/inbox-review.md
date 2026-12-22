@@ -83,8 +83,9 @@ Preconditions:
 
 ## Gotchas
 
-- Merging needs GitHub, which the isolated kamar has not: the merge reaches `/act` and GitHub's refusal comes back
-  in a toast, which takes the decision back. To see the review go on past a merge, answer `/act` in the browser with
+- Merging needs GitHub, which has none of the seeded pull requests, with `launch --github` or without: the merge reaches `/act` and GitHub's refusal comes back
+  in a toast, which takes the decision back. With `launch --github`, one that kamar opened there does merge
+  ([github.md](./github.md)). To see the review go on past the merge of a seeded one, answer `/act` in the browser with
   a script of your own on the run's Chromium (see the note on a Playwright of one's own), and say so in log.md.
 - What the user decided is kept on the device by the review's key (`kamar:review:<key>` in localStorage): a new browse
   starts from none. Drafts wait on the server: `$V api GET /pulls/verify-kamar-seed/demo/8/decisions`.

@@ -53,9 +53,14 @@ Preconditions:
 - **The groups and a pull request's quick view.** `$V browse inbox goto=/ "expect=[role=tab][aria-selected=true]::Waiting for you" "click=[data-ib^=\"pull:verify-kamar-seed/demo#17:\"]" "expect=$QUICK::To merge by itself" "expect=$QUICK::9 of 9" sleep=400 shot=pull`.
   The quick view says what #17 meets; #7's says what it lacks.
 - **Merge from the quick view.** Continue with `"click=$QUICK >> role=button[name=/^Merge/]" "expect=$QUICK::Sure? Press again" "click=$QUICK >> role=button[name=/^Sure/]" sleep=1500 shot=merged`.
-  The isolated kamar has no GitHub: the request reaches the server, which asks GitHub to merge #17 and shows GitHub's
-  refusal in a toast. That the server merges through GitHub, at the commit the quick view read, is
-  `TestMergingAPullRequestFromTheApp` in `internal/api`.
+  #17 is the seed's and on no GitHub, so what shows is a refusal in a toast.
+- **Merge one for real.** `launch --github`, open a pull request as [github.md](./github.md) says and leave a check
+  pending, so that kamar does not merge it first. It is a draft, whose quick view has only Open and which the local GitHub
+  does not merge: mark it ready with `$V api POST /pulls/verify-kamar-seed/demo/<n>/act '{"action":"ready"}'`. Then, either
+  way, `$V github pulls` says `merged (squash)`:
+  - In the web, once its row is of an open one: `$V browse inbox-merge goto=/ "click=[data-ib^=\"pull:verify-kamar-seed/demo#<n>:\"][data-ib$=\":open\"]" "click=$QUICK >> role=button[name=/^Merge/]" "click=$QUICK >> role=button[name=/^Sure/]" sleep=1500 shot=merged`.
+  - Through the API, with `H` its `head_sha`: `$V api POST /pulls/verify-kamar-seed/demo/<n>/act '{"action":"merge","method":"squash","sha":"'$H'"}'`.
+    A draft, or another `sha`, is refused with 405 or 409 in `$V github requests`.
 - **Answer a question.** `$V browse inbox-answer goto=/ "click=[data-ib^=\"ask:$A:\"]" "click=$QUICK >> role=button[name=/^Another answer/]" "fill=$QUICK textarea::adiós" "click=$QUICK >> role=button[name=\"Answer\"]" "wait=text=Answer sent" sleep=400 shot=answered`;
   read it back with `$V cli after-answer -- kamar task $A`, which says `queued` (then `failed` with `the task's worktree
   is gone`, see answer-and-go-on.md).
@@ -70,7 +75,7 @@ Preconditions:
 
 ## Gotchas
 
-- Rows have `data-ib` set to their key (`pull:<owner/name#n>:…`, `ask:<id>:…`, `task:<id>:…`, `decisions:<pull>:…`,
+- Rows have `data-ib` set to their key (`pull:<owner/name#n>:…:<open|draft>`, `ask:<id>:…`, `task:<id>:…`, `decisions:<pull>:…`,
   `chat:<id>:<request>`, `alone:<pull>`, `notice:…`, `bundle:<day>:<sort>` with `data-n` notices), and the current one
   `aria-current`. They are not links: the shell's J and K leave them to the page.
 - The number beside Now in the sidebar leaves pull requests out, as they have a section of their own: it does not match
@@ -80,7 +85,8 @@ Preconditions:
 - A notice is read once the user picks it, not the first one shown; the marks of notices go after 8 days.
 - Over five full reloads in one page of the run's Chromium, every request waits (also on Work and PRs): navigate in
   the app or open a new browse for each journey.
-- Merging needs GitHub, which the isolated kamar has not: the journey stops at GitHub's answer.
+- Merging needs GitHub, which has none of the seeded pull requests: the journey stops at its answer. Merge one of the local
+  GitHub instead ([github.md](./github.md)).
 - Merge stays disabled until kamar knows the pull request's head (`head_sha`): it merges only the commit the user saw.
 - The line «It only lacks your OK: …» needs a pull request that misses exactly one condition; the seed has none.
 - A toast that says all went well goes in 2 s: `wait=text=…` right after the action, before any `sleep`.

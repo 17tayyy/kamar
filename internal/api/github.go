@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 )
 
@@ -139,7 +140,7 @@ func (s *Server) startGitHub(w http.ResponseWriter, r *http.Request) {
 	b := make([]byte, 3)
 	_, _ = rand.Read(b)
 	manifest, _ := json.Marshal(github.Manifest(fl.origin, "Kamar "+hex.EncodeToString(b)))
-	action := strings.TrimSuffix(github.Endpoints.Web, "/") + "/settings/apps/new?state=" + url.QueryEscape(state)
+	action := config.GitHubNow().Web + "/settings/apps/new?state=" + url.QueryEscape(state)
 	githubPage(w, r, http.StatusOK, said(r, "GitHub asks you to confirm the app kamar works through, which is yours alone.",
 		"GitHub te pedirá confirmar la app con la que trabaja Kamar, que es solo tuya."), action, string(manifest))
 }
@@ -262,7 +263,7 @@ func githubPage(w http.ResponseWriter, r *http.Request, status int, message, act
 	nonce := hex.EncodeToString(b)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action https://github.com "+github.Endpoints.Web)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action "+config.GitHubNow().Web)
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	_ = githubPageTemplate.Execute(w, map[string]string{"Message": message, "Action": action, "Manifest": manifest, "Nonce": nonce,

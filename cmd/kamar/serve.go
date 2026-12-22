@@ -117,6 +117,7 @@ func newServeCmd() *cobra.Command {
 			if cfg, err = openConfig(up); err != nil {
 				return err
 			}
+			cfg.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
 			// The branches of conversations in a folder go only to the repository on GitHub kamar noted of it.
 			if _, err := repos.NoteGitHub(cfg); err != nil {
 				say("noting the repositories on GitHub of kamar's folders: " + err.Error())
@@ -532,20 +533,24 @@ func newUpdater(say func(string), settings func() config.Update) (*upgrade.Updat
 	return &upgrade.Updater{Data: data, Exe: exe, Version: release, Settings: settings, Client: updateClient, Say: say}, nil
 }
 
-// updateClient reaches GitHub with the token for the repository the new versions come from, or with none for releases,
-// which anyone reads in a public repository; an address that stands for GitHub's API, as in a test, gets no token.
+// updateClient reaches github.com with the token for the repository the new versions come from, or with none for
+// releases, which anyone reads in a public repository; an address that stands for its API, as in a test, gets no token,
+// and neither does github.com when kamar's tokens are for another GitHub.
 func updateClient(_ context.Context, s config.Update, r github.Repo) (github.Client, error) {
-	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != "https://api.github.com" {
+	if api := strings.TrimSuffix(s.API, "/"); api != "" && api != config.PublicGitHubAPI {
 		return github.Client{API: api}, nil
+	}
+	if !config.GitHubNow().Public() {
+		return github.Client{API: config.PublicGitHubAPI}, nil
 	}
 	token, err := github.TokenFor(r.Owner)
 	if err != nil && s.Channel == config.UpdateReleases {
-		return github.Client{}, nil
+		return github.Client{API: config.PublicGitHubAPI}, nil
 	}
 	if err != nil {
 		return github.Client{}, fmt.Errorf("kamar needs a GitHub token that reaches %s, with Contents set to read (and Actions, for builds kept as artifacts), to download its builds: %w", r, err)
 	}
-	return github.Client{Token: token}, nil
+	return github.Client{Token: token, API: config.PublicGitHubAPI}, nil
 }
 
 // listenRetrying listens at addr, and while another program still holds it, as a kamar that is stopping does, tries

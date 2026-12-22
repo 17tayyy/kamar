@@ -2124,7 +2124,8 @@ func (s *Server) pollChats(w http.ResponseWriter, r *http.Request) {
 			moved = moved || !sameFolder(tasks, in.TasksFolder)
 		}
 		if len(cmds) > 0 || len(orders) > 0 || moved || !time.Now().Before(deadline) {
-			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks})
+			reply(w, http.StatusOK, map[string]any{"commands": cmds, "account_folder": folder, "account_orders": orders, "tasks_folder": tasks,
+				"github_at": config.GitHubNow()})
 			return
 		}
 		select {
