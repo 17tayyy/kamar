@@ -473,8 +473,8 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
   in JSON, which kamar writes in the account's folder, readable only by you, or the computer's own
   sign-in with gcloud. A computer deletes that file as soon as it no longer uses the account and what
   ran with it ends; kamar's server has it for as long as the account is in Settings with that key.
-- Adding the account again in the same folder changes it. Bedrock with a profile leaves the key it had,
-  and so does Vertex with its key empty.
+- Adding the account again in the same folder changes it. Saving Bedrock with a profile, or Vertex with
+  its key empty, deletes the key it had: to change only the project of Vertex, give its key again.
 - kamar hides the key, as the repository's secrets, in what it keeps of a task: its logs, its report
   and its evidence.
 - Claude Code has the key in its environment, so the commands an agent runs can read it, as they can
