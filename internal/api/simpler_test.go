@@ -160,9 +160,9 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 		}
 	}))
 	t.Cleanup(gh.Close)
-	was := github.Endpoints
-	github.Endpoints.API, github.Endpoints.Web = gh.URL, gh.URL
-	t.Cleanup(func() { github.Endpoints = was; github.Forget() })
+	was := config.GitHubNow()
+	github.Use(config.GitHub{API: gh.URL, Web: gh.URL})
+	t.Cleanup(func() { github.Use(was); github.Forget() })
 	github.Forget()
 	return gh
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -542,6 +543,9 @@ func TestAFailingCIStillHasTheTaskGoOn(t *testing.T) {
 	task, _ := w.store.Get(w.taskID)
 	if task.State != store.Queued || !strings.Contains(task.Reply, "test (failure) https://ci/41") || !strings.Contains(task.Reply, "retry.go:12 [failure] want 3 tries, got 1") {
 		t.Errorf("the task does not go on with its failing CI: %s %q", task.State, task.Reply)
+	}
+	if !reason.Tells(task.Reply, reason.CIFailed) {
+		t.Errorf("what it is told is not read as its CI's: %q", task.Reply)
 	}
 	if tries, _, _ := w.store.Flag("cifix:" + w.taskID); tries != "1 "+w.head7 {
 		t.Errorf("the try is not counted: %q", tries)

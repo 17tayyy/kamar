@@ -16,6 +16,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/push"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -347,14 +348,14 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 	case store.Waiting:
 		h.Kind = hWaiting
 		var r factory.Report
-		if json.Unmarshal(t.Report, &r) == nil && r.Question != "" {
+		if json.Unmarshal(t.Outlined(), &r) == nil && r.Question != "" {
 			h.Subject = firstLine(r.Question, 160)
 		}
 		if d := r.Decision; d != nil && d.Recommended >= 1 && d.Recommended <= len(d.Options) {
 			h.Subject, h.Recommended = firstLine(d.Question, 160), d.Options[d.Recommended-1].Label
 		}
 	case store.Done, store.NeedsHuman:
-		if t.WantsPR && t.PRURL == "" && !strings.Contains(t.Error, "publishing:") && now.Sub(t.Finished) < 2*time.Minute {
+		if t.WantsPR && t.PRURL == "" && !reason.Is(t.Error, reason.Publishing) && now.Sub(t.Finished) < 2*time.Minute {
 			return h, false
 		}
 		h.Kind = hDone
@@ -377,7 +378,7 @@ func taskNews(t store.Task, now time.Time) (happening, bool) {
 // pullPath is where the app shows a pull request on GitHub, empty when url is not one.
 func pullPath(u string) string {
 	p, err := url.Parse(u)
-	if err != nil || p.Host != "github.com" {
+	if err != nil || p.Host != config.GitHubNow().Host() {
 		return ""
 	}
 	parts := strings.Split(strings.Trim(p.Path, "/"), "/")

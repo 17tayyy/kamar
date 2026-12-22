@@ -36,13 +36,19 @@ type Alert struct {
 // The sorts of alert: a guard that failed again and again; the check of a pull request on its moved base that could
 // not run again and again; one left to a computer kamar does not know, as one renamed or removed, which waits
 // for it, and its pull request to merge, until a computer of that name asks for work; the reviewer of the notes,
-// whose runs gave no answer again and again; and a task, its Ref, or with none the setup of a repository, that
-// tried to send a secret to a host that is not the secret's, which kamar cut, until the user has seen it.
+// whose runs gave no answer again and again; the setup of the worktree a computer keeps ready for a repository; the
+// /usage of Claude Code, which kamar can no longer read for the account in the folder Name on a computer; a token of
+// GitHub's, the owner Name's when it says one, about to expire at Ref, in RFC 3339; and a task, its Ref, or with none the
+// setup of a repository, that tried to send a secret to a host that is not the secret's, which kamar cut, until the
+// user has seen it.
 const (
 	AlertGuard         = "guard"
 	AlertMergeCheck    = "merge_check"
 	AlertNoComputer    = "no_computer"
 	AlertNotesReviewer = "notes_reviewer"
+	AlertSetup         = "setup"
+	AlertPlanUsage     = "plan_usage"
+	AlertGitHubToken   = "github_token"
 	AlertSecretLeak    = "secret_leak"
 )
 
@@ -122,7 +128,7 @@ func (s *Store) RaiseLeaks(id string, leaks []secretproxy.Leak) error {
 	if len(leaks) == 0 {
 		return nil
 	}
-	t, err := s.Get(id)
+	t, err := s.Glance(id)
 	if err != nil {
 		return err
 	}
@@ -147,6 +153,30 @@ func (s *Store) raiseLeaks(a Alert, leaks []secretproxy.Leak) error {
 	}
 	a.Kind, a.Fix, a.Why, a.Times, a.Since, a.At = AlertSecretLeak, "leak", strings.Join(where, ", "), len(leaks), leaks[0].At, leaks[len(leaks)-1].At
 	return s.RaiseAlert(a)
+}
+
+// dropAlertsOn clears what kamar stopped on the computer called machine once no paired device goes by that name: only
+// that computer tries it again, and so only it clears its alert.
+func (s *Store) dropAlertsOn(machine string) error {
+	if machine == "" {
+		return nil
+	}
+	ms, err := s.Machines()
+	if err != nil || slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == machine }) {
+		return err
+	}
+	all, err := s.Alerts()
+	if err != nil {
+		return err
+	}
+	for _, a := range all {
+		if a.Machine == machine && (a.Kind == AlertSetup || a.Kind == AlertPlanUsage) {
+			if _, err := s.ClearAlert(a.Key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Streak counts, in memory, how many times in a row each thing failed and since when, to tell a failure that passes

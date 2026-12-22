@@ -91,3 +91,13 @@ func TestWhatEachAgentCostAddsUpToTheWeek(t *testing.T) {
 		t.Errorf("reviewer of the notes = %+v", a)
 	}
 }
+
+func TestAFindingASecondReadingDidNotConfirmIsNoMinor(t *testing.T) {
+	dropped := factory.Finding{File: "a.go", Severity: "minor", Problem: "a nil map", Was: "blocker", Unconfirmed: "a.go:3 checks it"}
+	typo := factory.Finding{File: "a.go", Severity: "minor", Problem: "a typo"}
+	for want, findings := range map[string][]factory.Finding{"approved": {dropped}, "minors": {dropped, typo}} {
+		if got, _ := reviewVerdict(&factory.Review{Summary: "Fine.", Findings: findings}); got != want {
+			t.Errorf("verdict = %q, not %q, with %+v", got, want, findings)
+		}
+	}
+}

@@ -533,7 +533,7 @@ func (s *Server) gitHubOfRepo(source string) (github.Repo, bool) {
 	}
 	for _, rp := range s.Config.Get().Repos {
 		if rp.Source == source && rp.GitHub != "" {
-			return github.ParseRemote("https://github.com/" + rp.GitHub)
+			return github.Named(rp.GitHub)
 		}
 	}
 	return github.Repo{}, false

@@ -136,6 +136,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"x","sessio
 		{"plan-1", config.AgentPlan, "plan", 0}, {"plan-2-paths", config.AgentPlan, "plan", 0},
 		{"implement-1", config.AgentTask, "implement", 1}, {"implement-2-3", config.AgentTask, "implement", 2},
 		{"verify-2", config.AgentTrial, "verify", 2}, {"review-3", config.AgentReviewer, "review", 3},
+		{"review-3-confirm", config.AgentReviewer, "review", 3},
 		{"learn", config.AgentLearn, "learn", 0}, {"learn-consolidate", config.AgentLearn, "learn-consolidate", 0},
 		{"describe", config.AgentLearn, "describe", 0}, {"notes", config.AgentNotes, "notes", 0},
 		{"brief", config.AgentBriefs, "brief", 0}, {"detect", config.AgentStrange, "detect", 0},

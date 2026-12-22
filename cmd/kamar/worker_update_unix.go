@@ -58,9 +58,6 @@ func replaceFile(ctx context.Context, c remote.Client, exe, version string) erro
 	return err
 }
 
-// lockWait is how long the worker waits for another update of kamar on this computer before trying again later.
-const lockWait = 11 * time.Minute
-
 // selfUpdate brings kamar on this computer to the server's version: it puts the server's program in place of this
 // one and runs it in this one's stead, so that whoever runs kamar worker, such as the desktop app, sees no change.
 // It calls pause just before running the new program, and resume if that fails.

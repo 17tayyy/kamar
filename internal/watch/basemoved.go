@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -28,7 +29,7 @@ import (
 // BaseBroke starts what kamar tells a task's agent to bring its pull request up to date with a base that breaks it
 // without conflicting. It must not start as BaseFix does: Stale gives those back when nothing conflicts, and these only
 // when their pull request was merged or closed.
-const BaseBroke = "Kamar: what came into the base of your pull request breaks it"
+var BaseBroke = reason.BaseBroke.Text()
 
 // BaseMoved is the flag that keeps, by repository, when the newest merge kamar has seen was merged: where an open pull
 // request kamar has not looked at yet starts from.
@@ -137,6 +138,11 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 				}
 			}
 		}
+		if p.TaskID != "" && p.Pull.Open() {
+			if err := w.unstale(name, p); err != nil {
+				return nil, err
+			}
+		}
 		if p.TaskID == "" || !p.Pull.Open() || !(fixes || w.automerging(r, name, p)) {
 			continue
 		}
@@ -187,6 +193,26 @@ func (w *Watcher) baseMoved(r config.Repo, client github.Client, gr github.Repo,
 		}
 	}
 	return checks, nil
+}
+
+// unstale takes the mark of stale checks off the pull request of a task with no gates to pass any more, as when its
+// repository's were removed after they failed: no check would, and the pull request would wait to merge until its head
+// changes.
+func (w *Watcher) unstale(name string, p store.Pull) error {
+	stale := StaleChecks(name, p.Pull.Number)
+	if was, _, _ := w.Store.Flag(stale); was == "" {
+		return nil
+	}
+	t, err := w.Store.Get(p.TaskID)
+	if err != nil || len(t.GatesNow(w.Config.Get().GatesOf)) > 0 {
+		// Of a task kamar no longer has, nothing says that its gates went.
+		return nil
+	}
+	if err := w.Store.SetFlag(stale, ""); err != nil {
+		return err
+	}
+	w.say("%s#%d's checks are no longer stale: it has no gates to pass now", name, p.Pull.Number)
+	return nil
 }
 
 // checkBases runs the checks one after the other, on its own, so that following the pull requests does not wait for
@@ -291,19 +317,20 @@ func overlap(a, b []github.File) bool {
 	return false
 }
 
-// checkMerged runs the gates of a task's pull request on its head merged into its base as it is now, after the pull
-// requests touched merged into it. When they fail, its checks are stale and, with fixes and the task done, its agent goes
-// on to bring it up to date, once for each head and base, within the BaseFixes tries fixBase counts too, after which the
-// task waits for the user. A check whose setup or gates the kernel killed for memory did not fit, and leaves the pull
-// request unchecked, with no stale checks nor round. The check runs where the task ran, as checkElsewhere has it for
-// a task of another computer. A task that ended otherwise, as one that waits for the user, is checked with no round. It
-// says whether the check ended, and up to which merge into the base, upTo unless the check ran on another computer
-// for an older one: not while the task is queued or runs, nor when the task ran or the pull request moved on while the
-// gates ran, since what they found is of a head that may no longer be its.
+// checkMerged runs the gates a task's pull request has to pass now, as Task.GatesNow has them, on its head merged into
+// its base as it is now, after the pull requests touched merged into it. When they fail, its checks are stale and, with
+// fixes and the task done, its agent goes on to bring it up to date, once for each head and base, within the BaseFixes
+// tries fixBase counts too, after which the task waits for the user. A check whose setup or gates the kernel killed for
+// memory did not fit, and leaves the pull request unchecked, with no stale checks nor round. The check runs where the
+// task ran, as checkElsewhere has it for a task of another computer. A task that ended otherwise, as one that waits for
+// the user, is checked with no round. It says whether the check ended, and up to which merge into the base, upTo unless
+// the check ran on another computer for an older one: not while the task is queued or runs, nor when the task ran or
+// the pull request moved on while the gates ran, since what they found is of a head that may no longer be its.
 func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.Client, gr github.Repo, p store.Pull, touched []store.Pull,
 	upTo time.Time, fixes bool) (time.Time, bool, error) {
 	t, err := w.Store.Get(p.TaskID)
-	if err != nil || len(t.Gates) == 0 {
+	gs := t.GatesNow(w.Config.Get().GatesOf)
+	if err != nil || len(gs) == 0 {
 		// A check left to a computer for a task kamar no longer has, or with no gates, says nothing.
 		return upTo, true, w.Store.DropMergeCheckOf(p.TaskID)
 	}
@@ -324,7 +351,7 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		hosted = w.Hosted(r.Source)
 	}
 	ask := factory.MergeCheck{Source: r.Source, FetchURL: w.fetchURL(gr), Token: client.Token,
-		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: t.Gates, Setup: r.Setup, Secrets: secrets, Hosted: hosted}
+		Number: p.Pull.Number, Base: p.Pull.Base, Head: p.Pull.HeadSHA, Gates: gs, Setup: r.Setup, Secrets: secrets, Hosted: hosted}
 	var res factory.MergeChecked
 	if t.Machine != "" {
 		var ended bool
@@ -394,7 +421,7 @@ func (w *Watcher) checkMerged(ctx context.Context, r config.Repo, client github.
 		return upTo, true, nil
 	}
 	if n >= BaseFixes {
-		why := fmt.Sprintf("its pull request #%d still fails its gates merged into %s after kamar had its agent bring it up to date with its base %d times", p.Pull.Number, p.Pull.Base, n)
+		why := reason.FailsMerged.Text("n", p.Pull.Number, "base", p.Pull.Base, "times", n)
 		if err := w.Store.Hold(t.ID, why); err != nil {
 			return upTo, false, err
 		}

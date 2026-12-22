@@ -187,6 +187,9 @@ func TestATaskCutOnAComputerGoesOnOnlyWithWhatItHad(t *testing.T) {
 		if _, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1}`); !strings.Contains(body, id) {
 			t.Fatalf("the computer got %s", body)
 		}
+		if code, body := k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":1,"running":["`+id+`"]}`); code != http.StatusOK {
+			t.Fatalf("the computer saying it runs it = %d %s", code, body)
+		}
 		if report != "" {
 			if code, body := k.do("POST", "/api/worker/tasks/"+id+"/report", `{"report":`+report+`}`); code != http.StatusOK {
 				t.Fatalf("sending the report so far = %d %s", code, body)

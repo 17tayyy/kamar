@@ -25,9 +25,10 @@ Preconditions:
 - **Terminal.** `$V cli releases -- kamar releases` prints `verify-kamar-seed/demo v0.2.0` with `#6 Add the test
   script (teammate)` and its why.
 - **MCP.** `$V mcp releases list_releases '{"repo":"demo"}'` returns v0.2.0 with pull request 6.
-- **Gone from the app.** `$V browse releases-gone goto=/releases url=/pulls "expect=.topbar::Pull requests" shot=redirect`.
+- **Gone from the app.** `$V browse releases-gone goto=/releases url=/pulls "wait=section[aria-label=\"Waiting for your merge\"]" "goto=/releases/verify-kamar-seed/demo/v0.2.0" url=/pulls sleep=400 shot=redirect`.
 
 ## Gotchas
 
 - Writing a release's notes runs an agent: the double gives an empty answer. The seed's notes are already written.
-- A release only gets new pull requests from `kamar sync`, which reads GitHub: not available here.
+- A new release comes from a tag on GitHub: with `launch --github`, tag main as [next-release.md](./next-release.md) says,
+  and it has the pull requests merged there. Without it there is none but the seed's.

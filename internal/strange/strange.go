@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // Strange settles what kamar proposes to the user, the notes each task learned and the fixes to the brain among them,
@@ -31,6 +32,8 @@ type Strange struct {
 	Publish func(ctx context.Context, t store.Task) (github.Opened, error)
 	// LinearKey, when set, is the key to read Linear with, for checking the notes that cite its issues.
 	LinearKey func() (string, error)
+	// GitHub, when set, reaches the repository a source stands for on GitHub, for creating issues in it.
+	GitHub func(ctx context.Context, source string) (github.Repo, github.Client, error)
 	// Held, when set, says why the plan keeps agents from starting now, or "".
 	Held func() string
 
@@ -43,6 +46,7 @@ type Strange struct {
 	rest     rest
 	soonOnce sync.Once
 	soonC    chan struct{}
+	marks    noteMarks
 }
 
 // settings are Claude Code's for Strange's agents: no memory of the user's own.
@@ -154,7 +158,15 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 			return "not made: " + err.Error(), ""
 		}
 		if start {
-			return "queued as task " + t.ID, t.ID
+			said := "queued as task " + t.ID
+			if overlaps, err := watch.Overlapping(ctx, s.Store, t.ID, watch.OverlapsAtStart); err == nil && len(overlaps) > 0 {
+				lines := make([]string, len(overlaps))
+				for i, o := range overlaps {
+					lines[i] = o.String()
+				}
+				said += "; other work touches the files it names: " + strings.Join(lines, "; ")
+			}
+			return said, t.ID
 		}
 		return "put in the backlog as task " + t.ID + ", which the user starts when they want", t.ID
 	case store.ItemStop:

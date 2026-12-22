@@ -28,6 +28,7 @@ export type RepoBody = Pick<RepoSetting, "source" | "project" | "base" | "gates"
   fixes: boolean;
   public: boolean;
   deps: string[];
+  issues: "" | "github" | "linear";
   mcp_servers: McpServer[];
 };
 
@@ -43,6 +44,7 @@ export function bodyOf(r: RepoSetting): RepoBody {
     public: r.public === true,
     deps: r.deps || [],
     verify: r.verify || "",
+    issues: r.issues || "",
     linear: r.linear,
     release: { ...r.release, sections: r.release.sections || [], files: r.release.files || [] },
     briefs: r.briefs || "",

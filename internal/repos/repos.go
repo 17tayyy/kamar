@@ -150,7 +150,8 @@ func NoteGitHub(live *config.Live) ([]string, error) {
 }
 
 // Reach checks that token reaches a repository on GitHub and may push to it, as kamar's tasks need to, saying what
-// to give kamar when it does not. api is GitHub's address, when not api.github.com.
+// to give kamar when it does not. api is where GitHub's API is, when not where
+// kamar.yaml says.
 func Reach(ctx context.Context, r github.Repo, token, api string) error {
 	if token == "" {
 		return fmt.Errorf("kamar is not connected to GitHub, so it cannot reach %s: connect GitHub in Settings of kamar's app first", r)

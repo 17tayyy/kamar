@@ -40,8 +40,8 @@ export function guardNoticeText(n: GuardRun & { kind: GuardKind; days?: number }
 }
 
 // alertSays is what an alert of something kamar stopped tells: its title, what happened, what to do step by step, and
-// where in the app to do it.
-export function alertSays(a: Alert): { title: string; what: string; steps: string[]; to: string } {
+// where in the app to do it. Its detail, when there is one, goes beside the title in place of the last error.
+export function alertSays(a: Alert): { title: string; detail?: string; what: string; steps: string[]; to: string } {
   const [repo, number] = (a.name || "").split("#");
   const pull = repo && number ? `/pulls/${repo}/${number}` : "/pulls";
   if (a.kind === "merge_check") {
@@ -77,6 +77,34 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
       to: setup ? "/settings/repos/" + encodeURIComponent(a.name || "") + "/secrets" : "/tasks/" + a.ref,
     };
   }
+  const where = a.machine || t("alert.server");
+  if (a.kind === "setup") {
+    return {
+      title: t("alert.setup.title", { name: shortRepo(a.name || ""), where }),
+      what: tn("alert.setup.what", a.times, { where, since: clockAt(a.since), why: a.why }),
+      steps: [t("alert.fix.setup", { where }), t("alert.setup.then", { where })],
+      to: a.source ? "/settings/repos/" + encodeURIComponent(a.source) : "/settings/repos",
+    };
+  }
+  if (a.kind === "plan_usage") {
+    return {
+      title: t("alert.planUsage.title", { where }),
+      what: t(a.machine ? "alert.planUsage.what" : "alert.planUsage.whatServer", { where, folder: a.name || "", n: a.times, since: clockAt(a.since), why: a.why }),
+      steps: [t("alert.fix.claude", { where }), t("alert.planUsage.then")],
+      to: "/settings/computers",
+    };
+  }
+  if (a.kind === "github_token") {
+    const over = !!a.ref && new Date(a.ref).getTime() <= Date.now();
+    const when = { name: a.name || "", when: a.ref ? clockAt(a.ref) : "" };
+    return {
+      title: a.name ? t(over ? "alert.githubToken.titleOverOf" : "alert.githubToken.titleOf", when) : t(over ? "alert.githubToken.titleOver" : "alert.githubToken.title", when),
+      detail: t("alert.githubToken.detail"),
+      what: t(over ? "alert.githubToken.whatOver" : "alert.githubToken.what", when),
+      steps: [t("alert.fix.renew"), t("alert.githubToken.then")],
+      to: "/settings/github",
+    };
+  }
   const guard = "/guards" + (a.ref ? "?open=" + a.ref : "");
   // Without its repository the list of them is the page, as the secrets of another would take the token.
   const secrets = a.source ? "/settings/secrets?repo=" + encodeURIComponent(a.source) : "/settings/repos";
@@ -92,6 +120,7 @@ export function alertSays(a: Alert): { title: string; what: string; steps: strin
 // tryAgain has kamar try again what it stopped, and says so.
 export function tryAgain(a: Alert) {
   if (a.kind === "secret_leak") return act(() => retryAlert(a.key), { says: t("alert.leak.seenSaid") });
+  if (a.kind === "setup" || a.kind === "plan_usage" || a.kind === "github_token") return act(() => retryAlert(a.key), { says: t("alert.retriedLater") });
   const name = a.kind === "notes_reviewer" ? t("alert.notesReviewer.name") : a.name || "";
   return act(() => retryAlert(a.key), { says: t("alert.retried", { name }) });
 }

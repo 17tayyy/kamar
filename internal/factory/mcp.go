@@ -11,12 +11,9 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/secretproxy"
 )
-
-// mcpAskPrefix starts the question of a task that waits for a secret one of its repository's MCP servers names; the
-// apps say it in their language.
-const mcpAskPrefix = "the MCP server "
 
 // mcpMissing is the first secret the task's MCP servers name that its repository lacks, and the question that asks
 // for it, or nothing when it has them all.
@@ -25,7 +22,7 @@ func mcpMissing(t Task) (name, question string) {
 		if _, err := m.Resolved(t.given()); err != nil {
 			var miss *config.MissingSecret
 			if errors.As(err, &miss) {
-				return miss.Name, mcpAskPrefix + miss.Server + " of this repository needs this secret"
+				return miss.Name, reason.MCPSecret.Text("server", miss.Server)
 			}
 			return "", ""
 		}
