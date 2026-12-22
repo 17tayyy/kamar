@@ -481,12 +481,56 @@ func TestATableRenamedStandsForTheCasesItGains(t *testing.T) {
 	}
 }
 
+func TestATableOnlyRenamedStandsForNoTestDeletedBesideIt(t *testing.T) {
+	adds := func(title, args string) string {
+		return "it(\"" + title + "\", () => {\n  expect(sum(" + args + ")).toBe(4)\n})\n"
+	}
+	each := func(cases, title string) string {
+		return "it.each(" + cases + ")(\"" + title + "\", (n) => {\n  expect(sum(n, 1)).toBeGreaterThan(n)\n})\n"
+	}
+	const draws = "it(\"draws\", () => {\n  const view = render(chart([5, 6]))\n  expect(view.bars()).toHaveLength(2)\n})\n"
+	goTest := func(name, does string) string {
+		return "\nfunc " + name + "(t *testing.T) {\n\tif " + does + " {\n\t\tt.Fatal(\"no\")\n\t}\n}\n"
+	}
+	goTable := func(name string) string {
+		return "package app\n\nfunc " + name + "(t *testing.T) {\n\tfor _, c := range []struct{ in string }{{\"1\"}, {\"2\"}} {\n\t\tt.Run(c.in, func(t *testing.T) {\n\t\t\tif parse(c.in) == 0 {\n\t\t\t\tt.Fatal(c.in)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+	}
+	two := adds("adds three", "3, 1") + adds("adds four", "2, 2")
+	goTwo := goTest("TestParseThree", "parse(\"3\") != 3") + goTest("TestParseFour", "parse(\"4\") != 4")
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"alone", "app.test.ts", each("[1, 2]", "adds %i") + two, each("[1, 2]", "sums %i"), []string{"test removed: app.test.ts: adds three", "test removed: app.test.ts: adds four"}},
+		{"with another test added", "app.test.ts", each("[1, 2]", "adds %i") + two, each("[1, 2]", "sums %i") + draws, []string{"test removed: app.test.ts: adds four"}},
+		{"with another added that is like it", "app.test.ts", each("[1, 2]", "adds %i") + two, each("[1, 2]", "sums %i") + adds("sums zero", "4, 0"), []string{"test removed: app.test.ts: adds four"}},
+		{"with its variable, and with another added", "app.test.ts", each("[1, 2]", "adds %i") + two, strings.ReplaceAll(strings.ReplaceAll(each("[1, 2]", "sums %i"), "(n", "(value"), "n)", "value)") + draws, []string{"test removed: app.test.ts: adds four"}},
+		{"with cases that cannot be counted", "app.test.ts", each("load()", "adds %i") + two, each("load()", "sums %i") + draws, []string{"test removed: app.test.ts: adds four"}},
+		{"with a case more", "app.test.ts", each("[1, 2]", "adds %i") + two, each("[1, 2, 3]", "sums %i"), []string{"test removed: app.test.ts: adds three"}},
+		{"in Go", "app_test.go", goTable("TestParse") + goTwo, goTable("TestParses"), []string{"test removed: app_test.go: TestParseThree", "test removed: app_test.go: TestParseFour"}},
+		{"in Go, with another test added", "app_test.go", goTable("TestParse") + goTwo, goTable("TestParses") + goTest("TestDraws", "len(bars()) != 2"), []string{"test removed: app_test.go: TestParseFour"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines(); !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 	const goHead = "package app\n\nimport \"testing\"\n"
 	login := func(name, does, says string) string {
 		return "\nfunc " + name + "(t *testing.T) {\n\tsrv := newServer(t)\n\tuser := srv.AddUser(\"ana\")\n\tif err := srv." + does + "(user); err != nil {\n\t\tt.Fatal(" + says + ")\n\t}\n}\n"
 	}
 	it := func(title, body string) string { return "it(\"" + title + "\", () => {\n" + body + "})\n" }
+	goSays := func(name, does, n string) string {
+		return "\nfunc " + name + "(t *testing.T) {\n\tif got := " + does + "(\"" + n + "\"); got != " + n + " {\n\t\tt.Errorf(\"got %d\", got)\n\t}\n}\n"
+	}
+	goTable := func(name, does string) string {
+		return "\nfunc " + name + "(t *testing.T) {\n\tfor _, c := range []struct {\n\t\tin   string\n\t\twant int\n\t}{{\"1\", 1}, {\"2\", 2}} {\n\t\tt.Run(c.in, func(t *testing.T) {\n\t\t\tif got := " + does + "(c.in); got != c.want {\n\t\t\t\tt.Errorf(\"got %d\", got)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+	}
 	const draws, saves = "  const view = render(chart([1, 2]))\n  expect(view.bars()).toHaveLength(2)\n", "  const file = store.save(\"a.txt\", \"hello\")\n  expect(file.size).toBe(5)\n  expect(file.name).toBe(\"a.txt\")\n"
 	const pyParse, pyClock = "def test_parse():\n    assert parse(\"1\") == 1\n", "def test_clock():\n    clock = Clock()\n    assert clock.now() > 0\n"
 	const adds = "  expect(sum(1, 2)).toBe(3)\n"
@@ -532,6 +576,10 @@ func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 			map[string]*string{"app.test.ts": text(it("parses", "  expect(parse(1)).toBe(1)\n") + strings.Replace(it("adds %i", "  expect(sum(n, 2)).toBe(3)\n"), "it(", "it.each([1, 2])(", 1))}, nil},
 		{"a table made a test beside two joined in a table that names what it gives", map[string]string{"app.test.ts": "it.each([1, 2])(\"parses %i\", (n) => {\n  expect(parse(n)).toBe(n)\n})\n" + it("adds one", adds) + it("adds two", adds)},
 			map[string]*string{"app.test.ts": text(it("parses", "  expect(parse(1)).toBe(1)\n") + "it.each([1, 2])(\"adds %i\", (n) => {\n  expect(sum(n, 2)).toBe(3)\n})\n")}, nil},
+		{"a table made a test beside two tables and a test joined in one", map[string]string{"app.test.ts": "it.each([1, 2, 3])(\"parses %i\", (n) => {\n  expect(parse(n)).toBe(n)\n})\n" + strings.Replace(it("sums %i", adds), "it(", "it.each([1])(", 1) + strings.Replace(it("sums more %i", adds), "it(", "it.each([2])(", 1) + it("sums three", adds)},
+			map[string]*string{"app.test.ts": text(it("parses", "  expect(parse(1)).toBe(1)\n") + "it.each([1, 2, 3])(\"totals %i\", (n) => {\n  expect(sum(n, 2)).toBe(3)\n})\n")}, nil},
+		{"a table of Go made a test beside two joined in a table", map[string]string{"app_test.go": goHead + goTable("TestParses", "parse") + goSays("TestAddsOne", "add", "1") + goSays("TestAddsTwo", "add", "2")},
+			map[string]*string{"app_test.go": text(goHead + goSays("TestParsesOne", "parse", "1") + goTable("TestAdds", "add"))}, nil},
 		{"one written anew in its file, beside a file deleted", map[string]string{"a.test.ts": it("adds", adds), "b.test.ts": it("saves", saves)},
 			map[string]*string{"a.test.ts": text(it("draws", "  expect(view.bars()).toHaveLength(2)\n  expect(view.title()).toBe(\"Sales\")\n")), "b.test.ts": nil}, []string{"test file deleted: b.test.ts"}},
 		{"two of them beside others, the larger like the one of fewer", map[string]string{"app.test.ts": it("adds", "  expect(sum(1, 2)).toBe(3)\n") + it("saves", saves)},
