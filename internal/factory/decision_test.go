@@ -57,6 +57,7 @@ func TestABadDecisionIsRefusedAndSaysWhy(t *testing.T) {
 		{"no JSON", "A or B? I would pick B.", "no JSON"},
 		{"broken JSON", `{"question": "A or B?", "options": [{"label": "A"},`, "does not read"},
 		{"cut before any brace closes", `{"question": "A or B?", "options": [`, "no JSON"},
+		{"options in plain texts", `{"question": "Which?", "options": ["A", "B"], "recommended": 1}`, "is a string, not what kamar takes there"},
 		{"JSON that does not read", `{"question": "A or B?", "options": [{"label": "A"},]}`, "does not read"},
 	} {
 		d, err := decisionOf(tc.in)

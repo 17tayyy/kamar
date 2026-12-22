@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -148,7 +149,10 @@ func readDecision(question string) (*Decision, error) {
 		} `json:"options"`
 		Recommended json.RawMessage `json:"recommended"`
 	}
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &in); err != nil {
+	var wrong *json.UnmarshalTypeError
+	if err := json.Unmarshal([]byte(raw[start:end+1]), &in); errors.As(err, &wrong) {
+		return nil, fmt.Errorf("its JSON does not read: %s is a %s, not what kamar takes there", cmp.Or(strings.Trim(wrong.Field, "."), "it"), wrong.Value)
+	} else if err != nil {
 		return nil, fmt.Errorf("its JSON does not read: %w", err)
 	}
 	d := Decision{Question: strings.TrimSpace(in.Question), Context: strings.TrimSpace(in.Context)}
