@@ -490,6 +490,13 @@ func TestATestGoneIsRenamedOnlyWhenAnotherSaysWhatItSaid(t *testing.T) {
 	const draws, saves = "  const view = render(chart([1, 2]))\n  expect(view.bars()).toHaveLength(2)\n", "  const file = store.save(\"a.txt\", \"hello\")\n  expect(file.size).toBe(5)\n  expect(file.name).toBe(\"a.txt\")\n"
 	const pyParse, pyClock = "def test_parse():\n    assert parse(\"1\") == 1\n", "def test_clock():\n    clock = Clock()\n    assert clock.now() > 0\n"
 	const table = "it.each(load())(\"%s\", (n) => {\n  expect(total(n)).toBe(n)\n  expect(total(n)).not.toBe(0)\n})\n"
+	const pyCreate = "def test_create_user(client):\n    client.create_user(\"ana\")\n    assert client.has(\"ana\")\n"
+	const pyDelete = "def test_delete_user(client):\n    client.create_user(\"ana\")\n    client.delete_user(\"ana\")\n    assert not client.has(\"ana\")\n"
+	const pyIn = "def test_login_works(client):\n    page = client.get(\"/login\")\n    assert page.status == 200\n    assert page.user == \"ana\"\n"
+	const setUp, waits = "\tdir := makeDir(\"kamar\")\n\tdb := openStore(dir)\n\tq := newQueue(db)\n\tsrv := serve(q)\n\tq.Add(\"one\")\n\tq.Add(\"two\")\n\tclock := srv.Clock()\n\tclock.Set(noon)\n",
+		"\tclock.Sleep(patience)\n\tsrv.Tick()\n\tlog := srv.Log()\n"
+	long := func(name, body string) string { return "\nfunc " + name + "(t *testing.T) {\n" + setUp + body + "}\n" }
+	pauses, starts := long("TestPausesTheQueue", waits+"\tif !q.Paused() {\n\t\tt.Fatal(log)\n\t}\n\tq.Resume()\n"), long("TestStarts", waits+"\tif srv.Started() != 2 {\n\t\tt.Fatal(q)\n\t}\n")
 	for _, c := range []struct {
 		name  string
 		files map[string]string
@@ -516,10 +523,20 @@ func TestATestGoneIsRenamedOnlyWhenAnotherSaysWhatItSaid(t *testing.T) {
 
 		{"several others in Go that start as it did", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLeave", "Leave", "err"))},
 			[]string{"test removed: app_test.go: TestLogin"}},
+		{"another whose name shares a word", map[string]string{"app_test.go": goHead + login("TestUserLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestUserLogout", "Logout", "err"))},
+			[]string{"test removed: app_test.go: TestUserLogin"}},
+		{"another that does what it did first", map[string]string{"test_app.py": pyCreate}, map[string]*string{"test_app.py": text(pyDelete)}, []string{"test removed: test_app.py: test_create_user"}},
+		{"another of a page that only a text names", map[string]string{"test_app.py": pyIn}, map[string]*string{"test_app.py": text(strings.ReplaceAll(pyIn, "login", "logout"))},
+			[]string{"test removed: test_app.py: test_login_works"}},
+		{"a long one, beside another that starts as it did", map[string]string{"app_test.go": goHead + pauses + starts}, map[string]*string{"app_test.go": text(goHead + starts + long("TestStops", "\tsrv.Stop()\n\tsrv.Wait()\n\tif srv.Running() {\n\t\tt.Fatal(q)\n\t}\n"))},
+			[]string{"test removed: app_test.go: TestPausesTheQueue"}},
 
 		{"it renamed, beside another added", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLogsIn", "Login", "err"))}, nil},
 		{"it renamed, with another text", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogsIn", "Login", "\"no login: \", err"))}, nil},
 		{"it renamed to much the same, with an assertion changed", map[string]string{"app.test.ts": it("saves a file", saves)}, map[string]*string{"app.test.ts": text(it("saves a text file", strings.Replace(saves, "toBe(5)", "toBe(6)", 1)))}, nil},
+		{"it renamed to another thing, with an assertion changed", map[string]string{"app.test.ts": it("saves", saves)}, map[string]*string{"app.test.ts": text(it("keeps what it is given", strings.Replace(saves, "toBe(5)", "toBe(6)", 1)))}, nil},
+		{"it renamed for what it says more", map[string]string{"app.test.ts": it("draws", draws)}, map[string]*string{"app.test.ts": text(it("draws the legend", draws+"  expect(view.legend()).toBe(\"1\")\n"))}, nil},
+		{"a long one renamed, with a few lines changed", map[string]string{"app_test.go": goHead + pauses + starts}, map[string]*string{"app_test.go": text(goHead + starts + long("TestHoldsTheServer", waits+"\tif !srv.Held() {\n\t\tt.Fatal(log)\n\t}\n\tsrv.LetGo()\n"))}, nil},
 		{"it renamed and moved", map[string]string{"app.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"app.test.ts": text(it("saves", saves)), "chart.test.ts": text(it("draws a chart", draws))}, nil},
 		{"its file rewritten in another with new names", map[string]string{"web/old.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text("describe(\"new\", () => {\n" + it("saves a file", saves) + it("draws a chart", draws) + "})\n")}, nil},
 		{"it joined in a table that names its cases elsewhere", map[string]string{"test_app.py": pyParse + "\n\ndef test_parse_two():\n    assert parse(\"2\") == 2\n"}, map[string]*string{"test_app.py": text("CASES = [(\"1\", 1), (\"2\", 2)]\n\n\n@pytest.mark.parametrize(\"said, want\", CASES)\ndef test_parses(said, want):\n    assert parse(said) == want\n")}, nil},

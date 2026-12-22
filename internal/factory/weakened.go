@@ -217,7 +217,7 @@ func weakenedIn(changes []testChange) *Weakened {
 	for _, whole := range []bool{true, false} {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
 			i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool {
-				return a.file == g.file && (a.asserts >= g.asserts || !whole) && all.like(g, a) >= enough(g, a)
+				return a.file == g.file && (a.asserts >= g.asserts || !whole) && all.same(g, a)
 			})
 			if !g.table || i < 0 {
 				return false
@@ -243,10 +243,8 @@ func weakenedIn(changes []testChange) *Weakened {
 		var couples []couple
 		for _, g := range gone {
 			for _, a := range added {
-				if a.asserts >= g.asserts && fits(g, a) {
-					if like := all.like(g, a); like >= enough(g, a) {
-						couples = append(couples, couple{g, a, like})
-					}
+				if a.asserts >= g.asserts && fits(g, a) && all.same(g, a) {
+					couples = append(couples, couple{g, a, all.like(g, a)})
 				}
 			}
 		}
@@ -263,7 +261,7 @@ func weakenedIn(changes []testChange) *Weakened {
 			cases = g.cases
 		}
 		i := slices.IndexFunc(tables, func(a testFunc) bool {
-			return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts && all.joined(g, a) >= sameNames
+			return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts && all.joined(g, a) >= sameNames && !aboutOther(g, a)
 		})
 		if i >= 0 {
 			use(i, tables[i].cases-cases)
@@ -286,7 +284,7 @@ func weakenedIn(changes []testChange) *Weakened {
 				parts = append(parts, a)
 			}
 		}
-		if len(parts) < 2 || sum(parts) < g.asserts || all.like(g, parts...) < sameTest {
+		if len(parts) < 2 || sum(parts) < g.asserts || !all.same(g, parts...) {
 			return false
 		}
 		added = without(added, parts)
@@ -324,37 +322,15 @@ func weakenedIn(changes []testChange) *Weakened {
 
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
 
-// sameTest is how much of what a test said another must say to be it under another name, and nearName how much when
-// their names say the same, or half of it. sameNames is how much of what it named a table it is joined in must name.
+// sameTest is how much of what a test said another must say to be it under another name. One that keeps manyLines of
+// its lines as they were is it too when they are sameLines of them. sameNames is how much of what it named a table it is
+// joined in must name.
 const (
 	sameTest  = 0.5
-	nearName  = 0.35
+	sameLines = 0.75
+	manyLines = 10
 	sameNames = 0.6
 )
-
-var nameWord = regexp.MustCompile(`[A-Z][a-z]*|[a-z]+|[0-9]+`)
-
-// enough is how much of what g said a must say to be the same test, by their names.
-func enough(g, a testFunc) float64 {
-	wordsOf := func(name string) map[string]bool {
-		words := map[string]bool{}
-		for _, w := range nameWord.FindAllString(name, -1) {
-			words[strings.ToLower(w)] = true
-		}
-		delete(words, "test")
-		return words
-	}
-	was, is, both := wordsOf(g.name), wordsOf(a.name), 0
-	for w := range was {
-		if is[w] {
-			both++
-		}
-	}
-	if g.name == a.name || both > 0 && 2*both >= max(len(was), len(is)) {
-		return nearName
-	}
-	return sameTest
-}
 
 // kin tells how much two tests of a change are alike: it is in how many of its tests each line and each word is, as what
 // many say, such as how they start a server, tells little.
@@ -371,6 +347,22 @@ func kinOf(tests []testFunc) kin {
 		}
 	}
 	return k
+}
+
+// same says whether the tests in, together, are g under other names. A test is written like the one beside it, so one
+// that changes in its body the word it changes in its name, as TestLogin and TestLogout do, is another, unless it keeps
+// all the lines of g or many of them.
+func (k kin) same(g testFunc, in ...testFunc) bool {
+	kept, all := 0, len(g.says.lines)
+	for line := range g.says.lines {
+		if slices.ContainsFunc(in, func(a testFunc) bool { return a.says.lines[line] }) {
+			kept++
+		}
+	}
+	if kept >= manyLines && float64(kept) >= sameLines*float64(all) {
+		return true
+	}
+	return k.like(g, in...) >= sameTest && (kept >= min(manyLines, all) || !aboutOther(g, in...))
 }
 
 // like is how much of what g says is in the tests in, together, from 0 to 1.
@@ -395,13 +387,20 @@ func (k kin) joined(g testFunc, in ...testFunc) float64 {
 	return said(k.words, g.says.names, words...)
 }
 
-// said is how much of what is in any of in, the less each counts the more tests it is in, or 1 when what is empty.
+// said is how much of what a test says is in any of in, or 1 when it says nothing. Each thing counts less the more
+// tests say it, as tests has them, beside that one and those in.
 func said(tests map[string]int, what map[string]bool, in ...map[string]bool) float64 {
 	some, all := 0.0, 0.0
 	for _, one := range slices.Sorted(maps.Keys(what)) {
-		n := 1 / float64(tests[one]*tests[one])
+		others, is := tests[one], false
+		for _, m := range in {
+			if m[one] {
+				others, is = others-1, true
+			}
+		}
+		n := 1 / float64(others*others)
 		all += n
-		if slices.ContainsFunc(in, func(m map[string]bool) bool { return m[one] }) {
+		if is {
 			some += n
 		}
 	}
@@ -409,6 +408,56 @@ func said(tests map[string]int, what map[string]bool, in ...map[string]bool) flo
 		return 1
 	}
 	return some / all
+}
+
+var nameWord = regexp.MustCompile(`\p{Lu}+\p{Ll}*|\p{Ll}+`)
+
+// aboutOther says whether a word that changes from the name of g to those of in changes in what they say too.
+func aboutOther(g testFunc, in ...testFunc) bool {
+	names := func(tests []testFunc) (named, said map[string]bool) {
+		named, said = map[string]bool{}, map[string]bool{}
+		for _, t := range tests {
+			maps.Copy(named, wordsIn(t.name))
+			for word := range t.says.words {
+				// What a table says has its name too.
+				if word != t.name {
+					maps.Copy(said, wordsIn(word))
+				}
+			}
+		}
+		return named, said
+	}
+	was, said := names([]testFunc{g})
+	is, says := names(in)
+	changes := func(named, other, said, otherSaid map[string]bool) bool {
+		for word := range named {
+			if !hasWord(other, word) && hasWord(said, word) && !hasWord(otherSaid, word) {
+				return true
+			}
+		}
+		return false
+	}
+	return changes(was, is, said, says) || changes(is, was, says, said)
+}
+
+// wordsIn are the words of a name or a text, as in AddUser and add_user, but for the test of a test's.
+func wordsIn(text string) map[string]bool {
+	words := map[string]bool{}
+	for _, w := range nameWord.FindAllString(text, -1) {
+		words[strings.ToLower(w)] = true
+	}
+	delete(words, "test")
+	return words
+}
+
+// hasWord says whether words have w, or one that only ends otherwise, as saves does save.
+func hasWord(words map[string]bool, w string) bool {
+	for one := range words {
+		if one == w || min(len(one), len(w)) > 2 && (strings.HasPrefix(one, w) || strings.HasPrefix(w, one)) {
+			return true
+		}
+	}
+	return false
 }
 
 // gained is how many cases a table has over those of the one it was, or none when a file does not say either.
@@ -441,7 +490,7 @@ func pairNamed(before, after []testFunc, all kin) (fewer []string, gone, added [
 	for _, f := range before {
 		more[place{f.file, f.name}]--
 	}
-	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.like(b, a) >= enough(b, a) }
+	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.same(b, a) }
 	inFile := func(b, a testFunc) bool { return a.name == b.name && a.file == b.file }
 	inFileOfAsMany := func(b, a testFunc) bool { return inFile(b, a) && more[place{b.file, b.name}] == 0 }
 	for _, pass := range []struct {
