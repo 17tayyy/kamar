@@ -30,7 +30,7 @@ func TestTheFilesThatDefineAChangesChecks(t *testing.T) {
 	for path, want := range map[string]bool{
 		"backend/tests/unit/test_labels.py": true, "app/user_test.go": true, "web/src/a.test.tsx": true,
 		".github/workflows/ci.yml": true, "pyproject.toml": true, "frontend/eslint.config.js": true, "REVIEW.md": true,
-		".claude/settings.json": true, "backend/app/labels.py": false, "README.md": false, "web/src/latest.ts": false,
+		".claude/settings.json": true, "backend/app/labels.py": false, "README.md": false, "web/src/latest.ts": false, "shop/tests.py": true,
 	} {
 		if got := isCheckFile(path); got != want {
 			t.Errorf("isCheckFile(%q) = %v", path, got)

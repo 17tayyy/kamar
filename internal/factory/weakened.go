@@ -1,8 +1,10 @@
 package factory
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -135,28 +137,38 @@ func weakenedIn(changes []testChange) *Weakened {
 	var before, after []testFunc
 	var skipsBefore, skipsAfter []testSkip
 	had, has := map[testScope]bool{}, map[testScope]bool{}
+	// deleted are the files of tests that go, and whether one of their tests is lost with them.
+	deleted := map[string]bool{}
 	for _, c := range changes {
-		if l := testLanguage(c.Old); l != "" {
+		old, now := testLanguage(c.Old), testLanguage(c.New)
+		if !namedAsTest(c.Old) && !namedAsTest(c.New) && !hasTests(old, c.Before) && !hasTests(now, c.After) {
+			continue
+		}
+		if old != "" {
 			// A test of a file renamed is where the file is now.
 			file := c.Old
 			if c.New != "" {
 				file = c.New
 			}
-			tests, skips, scopes := readTests(l, file, c.Before)
+			tests, skips, scopes := readTests(old, file, c.Before)
 			before, skipsBefore = append(before, tests...), append(skipsBefore, skips...)
 			for _, s := range scopes {
 				had[s] = true
 			}
+			if c.New == "" {
+				deleted[c.Old] = len(tests) == 0
+			}
 		}
-		if l := testLanguage(c.New); l != "" {
-			tests, skips, scopes := readTests(l, c.New, c.After)
+		if now != "" {
+			tests, skips, scopes := readTests(now, c.New, c.After)
 			after, skipsAfter = append(after, tests...), append(skipsAfter, skips...)
 			for _, s := range scopes {
 				has[s] = true
 			}
 		}
 	}
-	fewer, gone, added, moved := pairNamed(before, after)
+	all := kinOf(slices.Concat(before, after))
+	fewer, gone, added, moved := pairNamed(before, after, all)
 	for _, f := range fewer {
 		addOnce(&w.Fewer, f)
 	}
@@ -179,12 +191,6 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		return fs
 	}
-	deletedFiles := map[string]bool{}
-	for _, c := range changes {
-		if c.New == "" && testLanguage(c.Old) != "" {
-			deletedFiles[c.Old] = false
-		}
-	}
 	// A table stands for the tests it has a case for: a new one for as many as its cases, one renamed for those it gains.
 	// One that keeps its name stands for none: a case more says nothing of a test gone.
 	var tables []testFunc
@@ -204,12 +210,14 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		tables = append(slices.Delete(tables, i, i+1), t)
 	}
-	// Each table gone takes a new one of its file that has as many assertions, those of most first; then, one that is left
-	// with fewer, which is still not one more.
+	// Each table gone takes a new one of its file that is like it and has as many assertions, those of most first; then,
+	// one that is left with fewer, which is still not one more.
 	slices.SortStableFunc(gone, func(a, b testFunc) int { return byAsserts(b, a) })
 	for _, whole := range []bool{true, false} {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
-			i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool { return a.file == g.file && (a.asserts >= g.asserts || !whole) })
+			i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool {
+				return a.file == g.file && (a.asserts >= g.asserts || !whole) && all.like(g, a) >= sameTest
+			})
 			if !g.table || i < 0 {
 				return false
 			}
@@ -222,67 +230,84 @@ func weakenedIn(changes []testChange) *Weakened {
 		})
 	}
 	slices.SortStableFunc(gone, byAsserts)
-	// A test renamed, split into several or joined with others in a table tends to stay in its file: each test gone
-	// takes first, of the new tests of its file, the one with fewest assertions that has as many, or a table that has
-	// and has cases left for it, which a table gone looks for before, or else the largest of them that make as many
-	// together; then, of the new tests left anywhere, the one with fewest that has as many.
-	var unpaired []testFunc
-	for _, g := range gone {
-		inTest := func() bool {
-			i := slices.IndexFunc(added, func(a testFunc) bool { return a.file == g.file && a.asserts >= g.asserts })
-			if i >= 0 {
-				added = slices.Delete(added, i, i+1)
-			}
-			return i >= 0
+	// A test renamed, split into several or joined with others in a table tends to stay in its file, and says there what
+	// it said. A table gone looks first for another that has cases left for it, and any other for a new test; then each
+	// looks for the other thing, for the new tests that say most of it and make as many assertions together, and for one
+	// in another file. pair takes the likest first and, of those as like, the ones of fewest assertions.
+	pair := func(fits func(g, a testFunc) bool) {
+		type couple struct {
+			gone, added testFunc
+			like        float64
 		}
-		inTable := func() bool {
-			cases := 1
-			if g.table {
-				cases = g.cases
+		var couples []couple
+		for _, g := range gone {
+			for _, a := range added {
+				if a.asserts >= g.asserts && fits(g, a) {
+					if like := all.like(g, a); like >= sameTest {
+						couples = append(couples, couple{g, a, like})
+					}
+				}
 			}
-			i := slices.IndexFunc(tables, func(a testFunc) bool {
-				return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts
-			})
-			if i >= 0 {
-				use(i, tables[i].cases-cases)
+		}
+		slices.SortStableFunc(couples, func(a, b couple) int { return cmp.Compare(b.like, a.like) })
+		for _, c := range couples {
+			if slices.Contains(gone, c.gone) && slices.Contains(added, c.added) {
+				gone, added = without(gone, []testFunc{c.gone}), without(added, []testFunc{c.added})
 			}
-			return i >= 0
 		}
-		if g.table && inTable() || inTest() || !g.table && inTable() {
-			continue
+	}
+	join := func(g testFunc) bool {
+		cases := 1
+		if g.table {
+			cases = g.cases
 		}
-		var parts []testFunc
+		i := slices.IndexFunc(tables, func(a testFunc) bool {
+			return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts && all.joined(g, a) >= sameNames
+		})
+		if i >= 0 {
+			use(i, tables[i].cases-cases)
+		}
+		return i >= 0
+	}
+	gone = slices.DeleteFunc(gone, func(g testFunc) bool { return g.table && join(g) })
+	pair(func(g, a testFunc) bool { return a.file == g.file })
+	gone = slices.DeleteFunc(gone, func(g testFunc) bool { return !g.table && join(g) })
+	gone = slices.DeleteFunc(gone, func(g testFunc) bool {
+		var near, parts []testFunc
 		for _, a := range slices.Backward(slices.SortedStableFunc(slices.Values(slices.Concat(tables[:fresh], added)), byAsserts)) {
-			if a.file == g.file && sum(parts) < g.asserts {
+			if a.file == g.file && all.like(g, a) > 0 {
+				near = append(near, a)
+			}
+		}
+		slices.SortStableFunc(near, func(a, b testFunc) int { return cmp.Compare(all.like(g, b), all.like(g, a)) })
+		for _, a := range near {
+			if sum(parts) < g.asserts {
 				parts = append(parts, a)
 			}
 		}
-		if len(parts) > 0 && sum(parts) >= g.asserts {
-			added = without(added, parts)
-			for _, p := range parts {
-				if i := slices.Index(tables[:fresh], p); i >= 0 {
-					use(i, 0)
-				}
-			}
-			continue
+		if len(parts) < 2 || sum(parts) < g.asserts || all.like(g, parts...) < sameTest {
+			return false
 		}
-		unpaired = append(unpaired, g)
-	}
+		added = without(added, parts)
+		for _, p := range parts {
+			if i := slices.Index(tables[:fresh], p); i >= 0 {
+				use(i, 0)
+			}
+		}
+		return true
+	})
 	added = append(added, tables[:fresh]...)
 	slices.SortStableFunc(added, byAsserts)
-	for _, g := range unpaired {
-		if i := slices.IndexFunc(added, func(a testFunc) bool { return a.asserts >= g.asserts }); i >= 0 {
-			added = slices.Delete(added, i, i+1)
-			continue
-		}
-		if _, ok := deletedFiles[g.file]; ok {
-			deletedFiles[g.file] = true
+	pair(func(g, a testFunc) bool { return true })
+	for _, g := range gone {
+		if _, ok := deleted[g.file]; ok {
+			deleted[g.file] = true
 			continue
 		}
 		addOnce(&w.Removed, g.file+": "+g.name)
 	}
 	for _, c := range changes {
-		if lost, ok := deletedFiles[c.Old]; ok && (lost || !slices.ContainsFunc(before, func(f testFunc) bool { return f.file == c.Old })) {
+		if deleted[c.Old] {
 			addOnce(&w.Deleted, c.Old)
 		}
 	}
@@ -298,6 +323,68 @@ func weakenedIn(changes []testChange) *Weakened {
 
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
 
+// sameTest is how much of what a test said another must say to be it under another name. One of its name in another
+// file may have changed more: half as much will do. sameNames is how much of what it named a table it is joined in must.
+const (
+	sameTest  = 0.5
+	sameNames = 0.6
+)
+
+// kin tells how much two tests of a change are alike: it is in how many of its tests each line and each word is, as what
+// many say, such as how they start a server, tells little.
+type kin struct{ lines, words map[string]int }
+
+func kinOf(tests []testFunc) kin {
+	k := kin{map[string]int{}, map[string]int{}}
+	for _, t := range tests {
+		for line := range t.says.lines {
+			k.lines[line]++
+		}
+		for word := range t.says.words {
+			k.words[word]++
+		}
+	}
+	return k
+}
+
+// like is how much of what g says is in the tests in, together, from 0 to 1.
+func (k kin) like(g testFunc, in ...testFunc) float64 {
+	if slices.ContainsFunc(in, func(a testFunc) bool { return a.table != g.table }) {
+		return k.joined(g, in...) * sameTest / sameNames
+	}
+	var lines, words []map[string]bool
+	for _, a := range in {
+		lines, words = append(lines, a.says.lines), append(words, a.says.words)
+	}
+	return (said(k.lines, g.says.lines, lines...) + said(k.words, g.says.words, words...)) / 2
+}
+
+// joined is how much of what g names is in the tests in, together, some of them tables: a test joined in one does not
+// keep its lines, and its texts and numbers may be cases that are elsewhere.
+func (k kin) joined(g testFunc, in ...testFunc) float64 {
+	var words []map[string]bool
+	for _, a := range in {
+		words = append(words, a.says.words)
+	}
+	return said(k.words, g.says.names, words...)
+}
+
+// said is how much of what is in any of in, the less each counts the more tests it is in, or 1 when what is empty.
+func said(tests map[string]int, what map[string]bool, in ...map[string]bool) float64 {
+	some, all := 0.0, 0.0
+	for _, one := range slices.Sorted(maps.Keys(what)) {
+		n := 1 / float64(tests[one]*tests[one])
+		all += n
+		if slices.ContainsFunc(in, func(m map[string]bool) bool { return m[one] }) {
+			some += n
+		}
+	}
+	if all == 0 {
+		return 1
+	}
+	return some / all
+}
+
 // gained is how many cases a table has over those of the one it was, or none when a file does not say either.
 func gained(before, after testFunc) int {
 	if before.cases == uncounted || after.cases == uncounted {
@@ -309,8 +396,9 @@ func gained(before, after testFunc) int {
 // pairNamed pairs the tests a change had before it with those of their name after it, and gives those left with fewer
 // assertions, each with its own count, those with no pair on either side, the ones of fewest assertions first, and the
 // files a test moved between. A test is looked for in its own file, and in the others only when the change leaves its
-// file with more or fewer tests of its name: what one file loses, another that gains does not make up for.
-func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc, moved map[move]bool) {
+// file with more or fewer tests of its name: what one file loses, another that gains does not make up for. Nor does a
+// test of that name that says nothing of what it said.
+func pairNamed(before, after []testFunc, all kin) (fewer []string, gone, added []testFunc, moved map[move]bool) {
 	moved = map[move]bool{}
 	order := func(a, b testFunc) int {
 		if a.asserts != b.asserts {
@@ -327,7 +415,7 @@ func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc
 	for _, f := range before {
 		more[place{f.file, f.name}]--
 	}
-	anywhere := func(b, a testFunc) bool { return a.name == b.name }
+	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.like(b, a) >= sameTest/2 }
 	inFile := func(b, a testFunc) bool { return a.name == b.name && a.file == b.file }
 	inFileOfAsMany := func(b, a testFunc) bool { return inFile(b, a) && more[place{b.file, b.name}] == 0 }
 	for _, pass := range []struct {

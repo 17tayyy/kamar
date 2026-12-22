@@ -480,3 +480,83 @@ func TestATableRenamedStandsForTheCasesItGains(t *testing.T) {
 		})
 	}
 }
+
+func TestATestGoneIsRenamedOnlyWhenAnotherSaysWhatItSaid(t *testing.T) {
+	const goHead = "package app\n\nimport \"testing\"\n"
+	login := func(name, does, says string) string {
+		return "\nfunc " + name + "(t *testing.T) {\n\tsrv := newServer(t)\n\tuser := srv.AddUser(\"ana\")\n\tif err := srv." + does + "(user); err != nil {\n\t\tt.Fatal(" + says + ")\n\t}\n}\n"
+	}
+	it := func(title, body string) string { return "it(\"" + title + "\", () => {\n" + body + "})\n" }
+	const draws, saves = "  const view = render(chart([1, 2]))\n  expect(view.bars()).toHaveLength(2)\n", "  const file = store.save(\"a.txt\", \"hello\")\n  expect(file.size).toBe(5)\n  expect(file.name).toBe(\"a.txt\")\n"
+	const pyParse, pyClock = "def test_parse():\n    assert parse(\"1\") == 1\n", "def test_clock():\n    clock = Clock()\n    assert clock.now() > 0\n"
+	const table = "it.each(load())(\"%s\", (n) => {\n  expect(total(n)).toBe(n)\n  expect(total(n)).not.toBe(0)\n})\n"
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		edits map[string]*string
+		want  []string
+	}{
+		{"another added in its file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err"))},
+			[]string{"test removed: app_test.go: TestLogin"}},
+		{"another added in another file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err") + login("TestJoin", "Join", "err")},
+			map[string]*string{"app_test.go": text(goHead + login("TestJoin", "Join", "err")), "out_test.go": text(goHead + login("TestLogout", "Logout", "err"))}, []string{"test removed: app_test.go: TestLogin"}},
+		{"another in Python", map[string]string{"test_app.py": pyParse}, map[string]*string{"test_app.py": text(pyClock)}, []string{"test removed: test_app.py: test_parse"}},
+		{"a file deleted and another added", map[string]string{"web/old.test.ts": it("draws", draws)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("saves", saves))},
+			[]string{"test file deleted: web/old.test.ts"}},
+		{"a file deleted and another added with a test of its name", map[string]string{"web/old.test.ts": it("works", draws)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("works", saves))},
+			[]string{"test file deleted: web/old.test.ts"}},
+		{"another table that cannot be counted", map[string]string{"app.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"app.test.ts": text(it("saves", saves) + table)},
+			[]string{"test removed: app.test.ts: draws"}},
+		{"several others that make as many assertions", map[string]string{"app.test.ts": it("saves", saves)}, map[string]*string{"app.test.ts": text(it("draws", draws) + it("adds", "  expect(sum(1, 2)).toBe(3)\n"))},
+			[]string{"test removed: app.test.ts: saves"}},
+		{"another table in place of one", map[string]string{"app.test.ts": it("draws", draws) + strings.Replace(it("%i", "  expect(parse(n)).toBe(1)\n"), "it(", "it.each([1, 2])(", 1)}, map[string]*string{"app.test.ts": text(it("draws", draws) + table)},
+			[]string{"test removed: app.test.ts: %i"}},
+		{"one renamed beside one deleted", map[string]string{"app.test.ts": it("draws", draws) + it("adds", "  expect(sum(1, 2)).toBe(3)\n")}, map[string]*string{"app.test.ts": text(it("draws the chart", draws))},
+			[]string{"test removed: app.test.ts: adds"}},
+
+		{"several others in Go that start as it did", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLeave", "Leave", "err"))},
+			[]string{"test removed: app_test.go: TestLogin"}},
+
+		{"it renamed, beside another added", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLogsIn", "Login", "err"))}, nil},
+		{"it renamed, with another text", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogsIn", "Login", "\"no login: \", err"))}, nil},
+		{"it renamed and moved", map[string]string{"app.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"app.test.ts": text(it("saves", saves)), "chart.test.ts": text(it("draws a chart", draws))}, nil},
+		{"its file rewritten in another with new names", map[string]string{"web/old.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text("describe(\"new\", () => {\n" + it("saves a file", saves) + it("draws a chart", draws) + "})\n")}, nil},
+		{"it joined in a table that names its cases elsewhere", map[string]string{"test_app.py": pyParse + "\n\ndef test_parse_two():\n    assert parse(\"2\") == 2\n"}, map[string]*string{"test_app.py": text("CASES = [(\"1\", 1), (\"2\", 2)]\n\n\n@pytest.mark.parametrize(\"said, want\", CASES)\ndef test_parses(said, want):\n    assert parse(said) == want\n")}, nil},
+		{"it split in two", map[string]string{"app.test.ts": it("saves", saves)}, map[string]*string{"app.test.ts": text(it("draws", draws+draws) + it("saves the size", "  const file = store.save(\"a.txt\", \"hello\")\n  expect(file.size).toBe(5)\n") + it("saves the name", "  const file = store.save(\"a.txt\", \"hello\")\n  expect(file.name).toBe(\"a.txt\")\n"))}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := weakenedBy(t, c.files, c.edits).Lines(); !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTheTestsOfAFolderOfTestsAreRead(t *testing.T) {
+	const mocha = "const assert = require(\"assert\")\n\ndescribe(\"app\", function () {\n  it(\"starts\", function () {\n    assert.equal(app.state, 1)\n    assert.ok(app.port)\n  })\n})\n"
+	const django = "from django.test import TestCase\n\n\nclass HomeTest(TestCase):\n    def test_home(self):\n        self.assertEqual(self.client.get(\"/\").status_code, 200)\n"
+	const helper = "function need(t) {\n  if (!db) t.skip()\n}\nmodule.exports = { need }\n"
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		edits map[string]*string
+		want  []string
+	}{
+		{"a file of Mocha deleted", map[string]string{"test/app.js": mocha}, map[string]*string{"test/app.js": nil}, []string{"test file deleted: test/app.js"}},
+		{"a tests.py deleted", map[string]string{"shop/tests.py": django}, map[string]*string{"shop/tests.py": nil}, []string{"test file deleted: shop/tests.py"}},
+		{"a file of a folder of tests in Python deleted", map[string]string{"shop/tests/views.py": django}, map[string]*string{"shop/tests/views.py": nil}, []string{"test file deleted: shop/tests/views.py"}},
+		{"an assertion of Mocha removed", map[string]string{"test/app.js": mocha}, map[string]*string{"test/app.js": text(strings.Replace(mocha, "    assert.ok(app.port)\n", "", 1))}, []string{"assertions removed: test/app.js: starts (2 → 1)"}},
+		{"an it.skip in e2e", map[string]string{"e2e/login.ts": mocha}, map[string]*string{"e2e/login.ts": text(strings.Replace(mocha, "  it(", "  it.skip(", 1))}, []string{"skip added: e2e/login.ts: it.skip(\"starts\", function () {"}},
+		{"every test of a file taken out", map[string]string{"test/app.js": mocha}, map[string]*string{"test/app.js": text("// Nothing yet.\n")}, []string{"test removed: test/app.js: starts"}},
+
+		{"a helper deleted", map[string]string{"test/helpers.js": helper, "tests/factories.py": "def user():\n    return User()\n"}, map[string]*string{"test/helpers.js": nil, "tests/factories.py": nil}, nil},
+		{"a file moved to a folder of tests", map[string]string{"web/app.test.js": mocha}, map[string]*string{"web/app.test.js": nil, "test/app.js": text(mocha + "\n// Moved.\n")}, nil},
+		{"a file that is of no test deleted", map[string]string{"web/latest.js": mocha}, map[string]*string{"web/latest.js": nil}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := weakenedBy(t, c.files, c.edits).Lines(); !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}

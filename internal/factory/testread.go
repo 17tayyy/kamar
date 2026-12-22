@@ -8,14 +8,19 @@ import (
 	"strings"
 )
 
-// testFunc is a test of a file: its name, where it is, how many assertions it makes, and whether it runs a table of
-// cases, as it.each does, and so may stand for as many tests as cases it has.
+// testFunc is a test of a file: its name, where it is, how many assertions it makes, whether it runs a table of cases,
+// as it.each does, and so may stand for as many tests as cases it has, and what it says.
 type testFunc struct {
 	name, file string
 	asserts    int
 	table      bool
 	cases      int
+	says       *testText
 }
+
+// testText is what the body of a test says, but for what any test does and for its skips: its lines, the words of them and, of these, the
+// names, which are no text nor number. Those of a table have the words of its cases too.
+type testText struct{ lines, words, names map[string]bool }
 
 // uncounted is how many cases a table has when its file does not say it.
 const uncounted = math.MaxInt
@@ -29,7 +34,8 @@ type testSpan struct {
 	cases                 int
 }
 
-// testLanguage is the language of a test file by its path, or "" when it is not one kamar reads.
+// testLanguage is the language of a test file by its path, or "" when it is not one kamar reads. One in a folder of
+// tests may be none for all its path says: see namedAsTest.
 func testLanguage(p string) string {
 	if p == "" {
 		return ""
@@ -39,15 +45,24 @@ func testLanguage(p string) string {
 	switch {
 	case strings.HasSuffix(base, "_test.go"):
 		return "go"
-	case ext == ".py" && (strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py")):
+	case ext == ".py" && (namedAsTest(p) || inTestFolder(p)):
 		return "python"
-	case slices.Contains([]string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}, ext) &&
-		(strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") || strings.Contains(strings.ToLower(p), "__tests__/")):
+	case slices.Contains([]string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}, ext) && (namedAsTest(p) || inTestFolder(p)):
 		return "js"
 	case ext == ".java" && (strings.HasSuffix(base, "test.java") || strings.HasSuffix(base, "tests.java")):
 		return "java"
 	}
 	return ""
+}
+
+// namedAsTest says whether the name of a file says it has tests. One that only is in a folder of tests, such as
+// tests/helpers.js, is a file of tests when it has some.
+func namedAsTest(p string) bool {
+	base := strings.ToLower(path.Base(p))
+	if ext := path.Ext(base); ext == ".py" {
+		return base == "tests.py" || strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py")
+	}
+	return strings.HasSuffix(base, "_test.go") || strings.HasSuffix(base, ".java") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")
 }
 
 var (
@@ -60,6 +75,8 @@ var (
 	pyTest   = regexp.MustCompile(`(?m)^([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)[ \t]*\(`)
 	pyDef    = regexp.MustCompile(`(?m)^[ \t]*(?:async[ \t]+)?(?:def|class)\b`)
 	pyAssert = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*assert\b|\bself\.(?:assert\w*|fail)\(|\bpytest\.(?:raises|warns|fail)\(|\bassert_\w*\(`)
+	textWord = regexp.MustCompile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|`[^`]*`|[\\w$]+")
+	skipLine = regexp.MustCompile(`\.(?:[sS]kip\w*|xfail|fixme|importorskip)\(`)
 	jsMarked = regexp.MustCompile(`^[xf](?:it|test|describe|context|suite)\b`)
 	// The matchers of expect, such as expect.any, are no assertion of their own.
 	jsAssert = regexp.MustCompile(`\bexpect(?:TypeOf|\.(?:soft|poll|element|fail|unreachable|assertions|hasAssertions))?\s*(?:<[^()]*>)?\(|` +
@@ -78,6 +95,17 @@ var (
 	jsModifiers = []string{"skip", "only", "todo", "fails", "failing", "fixme", "concurrent", "sequential", "serial", "parallel", "each", "for", "skipIf", "runIf"}
 	jsCalled    = []string{"each", "for", "skipIf", "runIf"}
 )
+
+// hasTests says whether a text in language l has a test.
+func hasTests(l, text string) bool {
+	switch l {
+	case "python":
+		return pyTest.MatchString(text)
+	case "js":
+		return len(jsSpans(text, codeOf(l, text))) > 0
+	}
+	return l != ""
+}
 
 // goCalls finds the calls of a method, as a pattern says it, on one of names or on what re names in code.
 func goCalls(code, method string, re *regexp.Regexp, names ...string) *regexp.Regexp {
@@ -103,6 +131,7 @@ func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 	case "js":
 		spans, assert = jsSpans(text, code), jsAssert
 	}
+	values := namedValues(l, code)
 	var out []testFunc
 	for i := range spans {
 		s := &spans[i]
@@ -121,6 +150,7 @@ func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 				f.asserts++
 			}
 		}
+		f.says = textOf(text, code, *s, values)
 		out = append(out, f)
 	}
 	scopes := scopesOf(l, file, text, code, spans)
@@ -129,6 +159,64 @@ func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 		of = append(of, s.testScope)
 	}
 	return out, skipsOf(l, file, text, code, scopes), of
+}
+
+// anyTest are the words of any test, which say nothing of what one is about.
+var anyTest = strings.Fields("if else for range in of not is and or with as try except catch switch case return func function def class " +
+	"lambda async await const let var new nil null None undefined true false True False err self this t b tt tc page expect assert require " +
+	"it test describe Run Error Errorf Fatal Fatalf Helper NoError Equal True False toBe toEqual toStrictEqual not resolves rejects " +
+	"assertEqual assertTrue assertFalse assertIn assertIsNone assertRaises pytest raises mark parametrize each done string int struct name")
+
+// textOf is what the test at s says in text, whose code is code and gives names to values.
+func textOf(text, code string, s testSpan, values []testSpan) *testText {
+	said := testText{map[string]bool{}, map[string]bool{}, map[string]bool{}}
+	add := func(from, to int, lines bool) {
+		start := from
+		for i := from; i <= to; i++ {
+			if i < to && !strings.ContainsRune("\n;{}", rune(code[i])) {
+				continue
+			}
+			// The strings are only in text, and the comments too.
+			line := []byte(text[start:i])
+			for j := range line {
+				if code[start+j] == ' ' {
+					line[j] = ' '
+				}
+			}
+			start = i + 1
+			if skipLine.Match(line) {
+				continue
+			}
+			says := false
+			for _, w := range textWord.FindAllString(string(line), -1) {
+				if slices.Contains(anyTest, w) {
+					continue
+				}
+				said.words[strings.Trim(w, "\"'`")], says = true, true
+				if word.MatchString(w) {
+					said.names[w] = true
+				}
+			}
+			if lines && says {
+				said.lines[strings.Trim(strings.Join(strings.Fields(string(line)), " "), ", ")] = true
+			}
+		}
+	}
+	body := s.body
+	if body < len(code) && code[body] == '(' {
+		// The title of a test of JavaScript is its name.
+		body, _ = firstArgument(code, body)
+	}
+	add(body, max(body, s.end), true)
+	if s.table {
+		add(s.top, s.body, false)
+		for _, v := range values {
+			if v.end <= s.top && nameOf(v.name).MatchString(code[s.top:s.body]) {
+				add(v.body, v.end, false)
+			}
+		}
+	}
+	return &said
 }
 
 func goSpans(code string) []testSpan {
