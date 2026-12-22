@@ -23,6 +23,8 @@ import (
 type trackers struct {
 	issues map[string]string
 	down   bool
+	// blind is a GitHub whose token may not read issues.
+	blind bool
 }
 
 func (f *trackers) drifts(t *testing.T, s *Server) *intake.Drifts {
@@ -35,7 +37,18 @@ func (f *trackers) drifts(t *testing.T, s *Server) *intake.Drifts {
 			if r.Method != http.MethodGet {
 				t.Errorf("kamar asked GitHub to change an issue: %s %s", r.Method, r.URL)
 			}
+			if f.issues["acme/api#"+n] == "" || f.blind {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			fmt.Fprintf(w, `{"number":%s,"state":%q,"html_url":"https://github.com/acme/api/issues/%s"}`, n, f.issues["acme/api#"+n], n)
+			return
+		}
+		if r.URL.Path == "/repos/acme/api/issues" {
+			if f.blind {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			fmt.Fprint(w, "[]")
 			return
 		}
 		var c struct{ Query string }
@@ -176,5 +189,97 @@ func TestStatusShowsTheTasksThatNoLongerAgreeWithTheirIssue(t *testing.T) {
 	}
 	if got := drifted(); len(got) != 2 {
 		t.Errorf("once the issues closed = %+v", got)
+	}
+}
+
+// driftWorld is a server with a store, and what adds to it a task of an issue in a state, with its pull request merged an
+// hour ago when merged is its number.
+func driftWorld(t *testing.T) (*Server, func(issue string, state store.State, merged int) string) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}, func(issue string, state store.State, merged int) string {
+		t.Helper()
+		task, err := st.Add(store.Task{Source: src, Text: "Work on " + issue, Issue: issue, WantsPR: true, State: store.Backlog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state == store.Cancelled {
+			if _, err := st.Cancel(task.ID, store.Stop{}); err != nil {
+				t.Fatal(err)
+			}
+			return task.ID
+		}
+		st.Begin(task.ID, "")
+		st.Start(task.ID)
+		if err := st.Finish(task.ID, state, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		if merged != 0 {
+			at := time.Now().Add(-time.Hour)
+			url := fmt.Sprintf("https://github.com/acme/api/pull/%d", merged)
+			if err := st.SavePull(store.Pull{Repo: "acme/api", TaskID: task.ID, Pull: github.Pull{Number: merged, State: "closed", URL: url, Merged: &at}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return task.ID
+	}
+}
+
+// driftedNow are the tasks status lists after a check, which fails when fails says so.
+func driftedNow(t *testing.T, s *Server, d *intake.Drifts, fails bool) map[string]string {
+	t.Helper()
+	if err := d.Check(context.Background()); (err != nil) != fails {
+		t.Fatalf("the check = %v", err)
+	}
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	out := map[string]string{}
+	for _, l := range v.Drifted {
+		out[l.ID] = l.What
+	}
+	return out
+}
+
+func TestStatusLeavesOutTheTasksWhoseIssueIsGone(t *testing.T) {
+	s, add := driftWorld(t)
+	onLinear, onGitHub, elsewhere := add("ENG-1", store.Done, 21), add("acme/api#1", store.Done, 22), add("acme/old#1", store.Done, 23)
+	f := &trackers{issues: map[string]string{"ENG-1": "started", "acme/api#1": "open"}}
+	d := f.drifts(t, s)
+	// That of a repository kamar had when it last looked.
+	last, _ := json.Marshal([]intake.Drift{{Task: elsewhere, Issue: "acme/old#1", What: intake.IssueOpen, State: "open"}})
+	if err := s.Store.SetFlag("issue_drift", string(last)); err != nil {
+		t.Fatal(err)
+	}
+	if got := driftedNow(t, s, d, false); len(got) != 2 || got[onLinear] == "" || got[onGitHub] == "" {
+		t.Errorf("without the repository of one = %v", got)
+	}
+	delete(f.issues, "acme/api#1")
+	f.blind = true
+	if got := driftedNow(t, s, d, true); len(got) != 2 {
+		t.Errorf("when the token may not read issues = %v", got)
+	}
+	f.blind = false
+	delete(f.issues, "ENG-1")
+	if got := driftedNow(t, s, d, false); len(got) != 0 {
+		t.Errorf("once their trackers have them no more = %v", got)
+	}
+}
+
+func TestACancelledCopyIsNotTheLatestTaskOfItsIssue(t *testing.T) {
+	s, add := driftWorld(t)
+	merged, needs := add("ENG-1", store.Done, 21), add("ENG-2", store.NeedsHuman, 0)
+	add("ENG-1", store.Cancelled, 0)
+	add("ENG-2", store.Cancelled, 0)
+	d := (&trackers{issues: map[string]string{"ENG-1": "started", "ENG-2": "completed"}}).drifts(t, s)
+	if got := driftedNow(t, s, d, false); len(got) != 2 || got[merged] != intake.IssueOpen || got[needs] != intake.IssueClosed {
+		t.Errorf("with a cancelled copy of each = %v", got)
+	}
+	// One that went on with it is.
+	add("ENG-2", store.Done, 22)
+	if got := driftedNow(t, s, d, false); len(got) != 1 || got[merged] == "" {
+		t.Errorf("once another task followed = %v", got)
 	}
 }

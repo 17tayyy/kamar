@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -76,12 +77,18 @@ func (c Client) Issues(ctx context.Context, r Repo, limit int) ([]Issue, error) 
 	return out, nil
 }
 
+// ErrNoIssue is Issue's for one GitHub does not have, which is also what it says when the token may not read issues.
+var ErrNoIssue = errors.New("GitHub has no such issue, or the token may not read it")
+
 // Issue reads one issue of a repository.
 func (c Client) Issue(ctx context.Context, r Repo, number int) (Issue, error) {
 	var a apiIssue
 	status, body, err := c.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/issues/%d", r.Owner, r.Name, number), nil, &a)
 	if err != nil {
 		return Issue{}, err
+	}
+	if status == http.StatusNotFound || status == http.StatusGone {
+		return Issue{}, fmt.Errorf("github: reading %s#%d: %w", r, number, ErrNoIssue)
 	}
 	if status != 200 {
 		return Issue{}, fmt.Errorf("github: reading %s#%d: %d %s", r, number, status, strings.TrimSpace(body))

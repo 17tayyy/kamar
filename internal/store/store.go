@@ -149,12 +149,17 @@ var ErrNotFound = errors.New("no such task")
 // Store is the database.
 type Store struct {
 	db *sql.DB
+	// folder is the one the database is in.
+	folder string
 	// firing keeps two runs of a scheduled task from making a task each at once.
 	firing sync.Mutex
 }
 
 // DB is the database itself, for what keeps tables of its own in it, such as the vault of secrets.
 func (s *Store) DB() *sql.DB { return s.db }
+
+// Folder is kamar's data folder, where the database is.
+func (s *Store) Folder() string { return s.folder }
 
 // migrations are the steps that make the database, one file each in migrations/, applied in the order of their names.
 // A new step is a new file named <YYYYMMDDhhmm>-<what>.sql, the time it was written, whatever the last one is. A
@@ -180,7 +185,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, folder: filepath.Dir(path)}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -730,6 +735,19 @@ func (s *Store) ForIssue(issue string) (Task, bool, error) {
 		return Task{}, false, nil
 	}
 	return t, err == nil, err
+}
+
+// LatestForIssue is the id of the latest task that comes from an issue, "" when it has none, but for those cancelled
+// with no pull request merged, which the issue does not go on with.
+func (s *Store) LatestForIssue(issue string) (string, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM tasks WHERE issue = ? AND (state != ? OR EXISTS (SELECT 1 FROM pulls
+			WHERE json_extract(pull, '$.merged') IS NOT NULL AND (task_id = tasks.id OR tasks.pr_url != '' AND json_extract(pull, '$.url') = tasks.pr_url)))
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, issue, Cancelled).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 // TasksWithIssue returns every task that comes from an issue, newest first.

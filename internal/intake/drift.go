@@ -53,7 +53,7 @@ const driftFlag = "issue_drift"
 var githubIssue = regexp.MustCompile(`^([\w.-]+/[\w.-]+)#([0-9]+)$`)
 
 // Check reads the issue of every task that may have drifted from it and keeps those that did. One it cannot read stays
-// as the last check left it.
+// as the last check left it, and one its tracker no longer has, or of a repository kamar no longer has, is left out.
 func (d *Drifts) Check(ctx context.Context) error {
 	last, err := kept(d.Store)
 	if err != nil {
@@ -73,7 +73,7 @@ func (d *Drifts) Check(ctx context.Context) error {
 			}
 			continue
 		}
-		if i.closed == (c.what == IssueClosed) {
+		if !i.gone && i.closed == (c.what == IssueClosed) {
 			found = append(found, Drift{Task: c.task.ID, Issue: c.task.Issue, What: c.what, State: i.state, URL: i.url})
 		}
 	}
@@ -112,11 +112,11 @@ func Drifted(s *store.Store) ([]Drift, error) {
 		if err != nil {
 			return nil, err
 		}
-		newest, _, err := s.ForIssue(t.Issue)
+		latest, err := s.LatestForIssue(t.Issue)
 		if err != nil {
 			return nil, err
 		}
-		if t.Issue == o.Issue && mayDrift(t, newest.ID == t.ID, o.What == IssueOpen) {
+		if t.Issue == o.Issue && mayDrift(t, latest == t.ID, o.What == IssueOpen) {
 			out = append(out, o)
 		}
 	}
@@ -125,7 +125,7 @@ func Drifted(s *store.Store) ([]Drift, error) {
 
 // mayDrift says whether a task may disagree with its issue: one still to finish, with an issue closed, or one whose
 // pull request merged, with an issue open. Of the tasks of an issue that ended, only its latest may: the issue goes on
-// with that one.
+// with that one. One cancelled with no pull request merged is not it.
 func mayDrift(t store.Task, latest, merged bool) bool {
 	switch t.State {
 	case store.Backlog, store.Queued, store.Running, store.Waiting:
@@ -159,12 +159,15 @@ func candidates(s *store.Store, last []Drift, now time.Time) ([]candidate, error
 		if !identifier.MatchString(t.Issue) && !githubIssue.MatchString(t.Issue) {
 			continue
 		}
-		latest := !seen[t.Issue]
-		seen[t.Issue] = true
 		merged, ok := byTask[t.ID]
 		if !ok && t.PRURL != "" {
 			merged, ok = byURL[t.PRURL]
 		}
+		if t.State == store.Cancelled && !ok {
+			continue
+		}
+		latest := !seen[t.Issue]
+		seen[t.Issue] = true
 		if !mayDrift(t, latest, ok) {
 			continue
 		}
@@ -180,8 +183,9 @@ func candidates(s *store.Store, last []Drift, now time.Time) ([]candidate, error
 	return out, nil
 }
 
-// issueNow is an issue as its tracker has it.
+// issueNow is an issue as its tracker has it: gone, when it answers that it has none.
 type issueNow struct {
+	gone       bool
 	closed     bool
 	state, url string
 }
@@ -212,13 +216,15 @@ func (d *Drifts) readLinear(ctx context.Context, ids []string, out map[string]is
 		return nil
 	}
 	got, err := c.Closings(ctx, ids)
-	for _, id := range ids {
-		if i, ok := got[id]; ok {
-			closed := i.Type == "completed" || i.Type == "canceled" || i.Type == "duplicate"
-			out[id] = issueNow{closed: closed, state: i.State, url: i.URL}
-		}
+	if err != nil {
+		return err
 	}
-	return err
+	for _, id := range ids {
+		i, ok := got[id]
+		closed := i.Type == "completed" || i.Type == "canceled" || i.Type == "duplicate"
+		out[id] = issueNow{gone: !ok, closed: closed, state: i.State, url: i.URL}
+	}
+	return nil
 }
 
 func (d *Drifts) readGitHub(ctx context.Context, refs []string, out map[string]issueNow) error {
@@ -226,8 +232,15 @@ func (d *Drifts) readGitHub(ctx context.Context, refs []string, out map[string]i
 		return nil
 	}
 	var errs []error
+	// known are the repositories kamar has, and all is false when it could not tell which one of them is.
+	known, all := map[string]bool{}, true
 	for _, r := range d.Config.Get().Repos {
 		gr, client, err := d.GitHub(ctx, r.Source)
+		if gr.Name == "" {
+			all = false
+			continue
+		}
+		known[strings.ToLower(gr.String())] = true
 		if err != nil {
 			continue
 		}
@@ -241,11 +254,23 @@ func (d *Drifts) readGitHub(ctx context.Context, refs []string, out map[string]i
 				continue
 			}
 			i, err := client.Issue(ctx, gr, n)
+			if errors.Is(err, github.ErrNoIssue) {
+				// It is gone only when the token may read the others.
+				if _, lerr := client.Issues(ctx, gr, 1); lerr == nil {
+					out[ref] = issueNow{gone: true}
+					continue
+				}
+			}
 			if err != nil {
 				errs = append(errs, err)
 				continue
 			}
 			out[ref] = issueNow{closed: i.State == "closed", state: i.State, url: i.URL}
+		}
+	}
+	for _, ref := range refs {
+		if all && !known[strings.ToLower(githubIssue.FindStringSubmatch(ref)[1])] {
+			out[ref] = issueNow{gone: true}
 		}
 	}
 	return errors.Join(errs...)
