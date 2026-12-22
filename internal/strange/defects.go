@@ -264,7 +264,7 @@ func (s *Strange) onLatest(it store.Item) store.Item {
 		switch {
 		case err == nil:
 			if content, err := redone(base, f.Content, []byte(it.Note)); err == nil {
-				it.Note, it.Sha = string(content), f.Sha
+				it.Note, it.Sha = stillUntil(f.Content, content), f.Sha
 			}
 			return it
 		case !errors.Is(err, store.ErrNotFound):
@@ -307,7 +307,7 @@ func (s *Strange) once(it store.Item, content []byte) (store.Item, error) {
 	if err != nil {
 		return it, fmt.Errorf("adding to %s: %w", it.Path, err)
 	}
-	it.Note = string(both)
+	it.Note = stillUntil(f.Content, both)
 	return it, nil
 }
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/17tayyy/wong/memory/note"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
@@ -1260,5 +1262,45 @@ func TestANoteKeptUntilItsIssueClosesKeepsItWhenAnotherTaskLearnsIt(t *testing.T
 		if body := stays(t, s, issueLine("OPS-1", false, false)); !strings.Contains(body, "at its bill") {
 			t.Errorf("the change was not kept:\n%s", body)
 		}
+	})
+	added := func(t *testing.T, body string) {
+		t.Helper()
+		if strings.Contains(body, issueLine("OPS-1", true, false)) || !strings.Contains(body, "Look at the provider") || !strings.Contains(body, "The bill counts them too.") {
+			t.Errorf("the note goes whole with its issue, with what was added to it:\n%s", body)
+		}
+	}
+	t.Run("that rewrites it with its line", func(t *testing.T) {
+		s, _, was := approved(t)
+		n, err := note.Parse([]byte(was))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := json.Marshal(memory.Lesson{Name: "sent-is-queued", Description: n.Description, Kind: "pitfall", Body: "The bill counts them too.\n\n" + n.Body,
+			Sources: n.Sources, Action: memory.Update, Target: sentPath})
+		ends(t, s, learnedReport(string(data), keepSent))
+		added(t, stays(t, s, issueLine("OPS-1", false, false)))
+	})
+	const like = `{"name":"queued-is-sent","description":"A message marked sent was only queued","kind":"pitfall","body":"The bill counts them too.","sources":["file:api/bill.go"]}`
+	t.Run("in a note like it", func(t *testing.T) {
+		s, _, _ := approved(t)
+		ends(t, s, learnedReport(like, `{"name":"queued-is-sent","keep":true,"why":"bill.go counts them."}`))
+		added(t, stays(t, s, issueLine("OPS-1", false, false)))
+	})
+	t.Run("in a note like it that waited", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		ends(t, s, learnedReport(like, ""))
+		ends(t, s, learnedReport(sentIsQueued, ""))
+		ps := waitingIssues(t, s)
+		if len(ps) != 1 {
+			t.Fatalf("the issues that wait: %+v", ps)
+		}
+		if _, err := s.Decide(context.Background(), ps[0].ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "bill.go counts them"}}})
+		if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		added(t, stays(t, s, issueLine("OPS-1", false, false)))
 	})
 }

@@ -421,7 +421,7 @@ func (s *Strange) ontoSimilar(c []store.Item) ([]store.Item, bool) {
 			continue
 		}
 		out := slices.Clone(c)
-		out[0].Path, out[0].Sha, out[0].Note = f.Path, f.Sha, string(folded)
+		out[0].Path, out[0].Sha, out[0].Note = f.Path, f.Sha, stillUntil(f.Content, folded)
 		return out, true
 	}
 	return c, true

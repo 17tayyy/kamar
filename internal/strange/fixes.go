@@ -127,7 +127,7 @@ func issueLine(issue string, whole, spanish bool) string {
 
 // stillUntil is content, a change to the note now, with the issues that note is kept until, which a task that did not read
 // it leaves out: without them the note would outlive its defect, and the defect be proposed again. A note that was to go
-// whole with an issue, and now says something else, goes with it no longer.
+// whole with an issue, and now says something else, goes with it no longer, though the change repeats the line that says so.
 func stillUntil(now, content []byte) string {
 	was, err := note.Parse(now)
 	if err != nil {
@@ -142,20 +142,26 @@ func stillUntil(now, content []byte) string {
 		whole, spanish bool
 	}
 	var until []kept
-	rest := was.Body
+	rest, says := was.Body, n.Body
 	for _, issue := range linearIn(was) {
 		for _, k := range []kept{{issue, true, false}, {issue, true, true}, {issue, false, false}, {issue, false, true}} {
-			if line := issueLine(k.issue, k.whole, k.spanish); strings.Contains(was.Body, line) {
-				until, rest = append(until, k), strings.ReplaceAll(rest, line, "")
+			line := issueLine(k.issue, k.whole, k.spanish)
+			if strings.Contains(was.Body, line) {
+				until = append(until, k)
 			}
+			rest, says = strings.ReplaceAll(rest, line, ""), strings.ReplaceAll(says, line, "")
 		}
 	}
-	same, changed := strings.TrimSpace(n.Body) == strings.TrimSpace(rest), false
+	same, changed := strings.TrimSpace(says) == strings.TrimSpace(rest), false
 	for _, k := range until {
 		if src := "linear:" + k.issue; !slices.Contains(n.Sources, src) {
 			n.Sources, changed = append(slices.Clone(n.Sources), src), true
 		}
-		if !strings.Contains(n.Body, issueLine(k.issue, true, k.spanish)) && !strings.Contains(n.Body, issueLine(k.issue, false, k.spanish)) {
+		whole, part := issueLine(k.issue, true, k.spanish), issueLine(k.issue, false, k.spanish)
+		switch {
+		case strings.Contains(n.Body, whole) && !same:
+			n.Body, changed = strings.ReplaceAll(n.Body, whole, part), true
+		case !strings.Contains(n.Body, whole) && !strings.Contains(n.Body, part):
 			n.Body, changed = strings.TrimRight(n.Body, "\n")+"\n\n"+issueLine(k.issue, k.whole && same, k.spanish)+"\n", true
 		}
 	}
