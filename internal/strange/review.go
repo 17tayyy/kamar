@@ -840,7 +840,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 			continue
 		}
 		delete(byProposal, p.ID)
-		if err := s.Store.SettleItems(p.ID, func(it store.Item) (store.Item, bool) {
+		if err := s.Store.SettleItems(s.waitsNow(p), func(it store.Item) (store.Item, bool) {
 			was, ok := settled[key(p, it)]
 			return was, ok
 		}); err != nil {
@@ -852,6 +852,17 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		}
 	}
 	return len(asked), errors.Join(jerr, s.saveBrainCheck(bc))
+}
+
+// waitsNow is the proposal where the changes judged on p wait: that of its task, which is another when, as they were
+// judged, the user decided the rest of it or the task ended again.
+func (s *Strange) waitsNow(p store.Proposal) string {
+	if p.Task != "" {
+		if now, err := s.Store.PendingOf(p.Task); err == nil && len(now) > 0 {
+			return now[len(now)-1].ID
+		}
+	}
+	return p.ID
 }
 
 // withIssues proposes the issue of each change of got that the reviewer says works around a defect, those of the proposals

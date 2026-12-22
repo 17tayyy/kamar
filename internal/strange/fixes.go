@@ -199,10 +199,14 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 	var t store.Task
 	var left []store.Item
 	for _, it := range unjudged {
-		if n := s.onLatest(it); n.Note != "" {
-			it = n
+		n := s.onLatest(it)
+		if n.Note == "" {
+			n = it
 		}
-		left = s.together(left, it)
+		// The brain has it when the reviewer kept it as the user decided.
+		if s.changes(n) {
+			left = s.together(left, n)
+		}
 	}
 	type settled struct {
 		was        store.Item

@@ -2,9 +2,14 @@ package strange
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -204,4 +209,121 @@ func TestTheIssuesOfAReportLeaveWhatItsTaskLearnedWaiting(t *testing.T) {
 	if i < 0 || len(ps[i].Items) != 1 || ps[i].Items[0].Kind != store.ItemIssue || ps[i].Items[0].Note != "" {
 		t.Errorf("the issue of the defect: %+v", ps)
 	}
+}
+
+// inMidReview has during happen while the reviewer of the notes judges what waits. The reviewer settles it once during
+// calls settle, or else after it.
+func inMidReview(t *testing.T, s *Strange, during func(settle func())) {
+	t.Helper()
+	dir := t.TempDir()
+	asked, answer := filepath.Join(dir, "asked"), filepath.Join(dir, "answer")
+	slow := filepath.Join(dir, "claude")
+	script := fmt.Sprintf("#!/bin/sh\ntouch '%s'\nwhile [ ! -f '%s' ]; do sleep 0.02; done\nexec '%s' \"$@\"\n", asked, answer, s.Runner.Binary)
+	if err := os.WriteFile(slow, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	was := s.Runner.Binary
+	s.Runner.Binary = slow
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.ReviewWaiting(context.Background(), reviewBatch)
+		done <- err
+	}()
+	for i := 0; ; i++ {
+		if _, err := os.Stat(asked); err == nil {
+			break
+		}
+		if i == 500 {
+			t.Fatal("the reviewer was not asked in ten seconds")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	settle := sync.OnceFunc(func() {
+		if err := os.WriteFile(answer, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	during(settle)
+	settle()
+	s.Runner.Binary = was
+}
+
+func TestANoteJudgedAsTheRestOfItsProposalIsDecidedIsSettledOnce(t *testing.T) {
+	kept := map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "it is worth it"}}}
+	report := learnedReport(sentIsQueued+","+retryPlain, "")
+	settledOnce := func(t *testing.T, s *Strange, task string) {
+		t.Helper()
+		all, err := s.Store.Proposals("", false, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var came []string
+		for _, p := range all {
+			for _, it := range p.Items {
+				if it.Kind != store.ItemNote || !strings.HasPrefix(it.Task, "retry-budget") {
+					continue
+				}
+				if p.State == store.Pending {
+					t.Errorf("the note the reviewer kept waits again on proposal %s", p.ID)
+				}
+				if strings.Contains(it.Outcome, "dropped") {
+					t.Errorf("the note the reviewer kept says %q", it.Outcome)
+				}
+				if it.Kept {
+					came = append(came, it.Outcome)
+				}
+			}
+		}
+		if len(came) > 1 || !inBrain(s, retryPath) {
+			t.Errorf("the note was written as %q", came)
+		}
+		if n := learnedOf(t, s, task)["retry-budget"]; n.Outcome != store.NoteKept {
+			t.Errorf("what came of the note = %+v", n)
+		}
+	}
+	t.Run("the user turns the issue down as the reviewer judges", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		task := ends(t, s, report)
+		p := onlyProposal(t, s, store.ItemIssue, store.ItemNote)
+		say(t, state, "review", kept)
+		inMidReview(t, s, func(func()) {
+			if _, err := s.Decide(context.Background(), p.ID, nil, false); err != nil {
+				t.Fatal(err)
+			}
+		})
+		settledOnce(t, s, task.ID)
+		if waits := onlyProposal(t, s, store.ItemNote); !strings.HasPrefix(waits.Items[0].Task, "sent-is-queued") {
+			t.Errorf("what waits for the reviewer = %+v", waits)
+		}
+	})
+	t.Run("the task ends again as the reviewer judges", func(t *testing.T) {
+		s, state, _ := withDefects(t, "OPS")
+		task := ends(t, s, report)
+		say(t, state, "review", kept)
+		inMidReview(t, s, func(func()) { endsAgain(t, s, task.ID, report) })
+		settledOnce(t, s, task.ID)
+		onlyProposal(t, s, store.ItemIssue)
+	})
+	t.Run("the reviewer keeps it as Linear creates the issue", func(t *testing.T) {
+		s, state, created := withDefects(t, "OPS")
+		task := ends(t, s, report)
+		p := onlyProposal(t, s, store.ItemIssue, store.ItemNote)
+		say(t, state, "review", kept)
+		inMidReview(t, s, func(settle func()) {
+			s.LinearKey = func() (string, error) {
+				settle()
+				return "lin_key", nil
+			}
+			if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+				t.Fatal(err)
+			}
+		})
+		settledOnce(t, s, task.ID)
+		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 || len(*created) != 1 {
+			t.Errorf("what waits = %+v, with the issues %v", ps, *created)
+		}
+	})
 }
