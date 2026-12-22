@@ -51,6 +51,8 @@ type Keeper struct {
 	tasks        *string
 	own, problem string
 	owned        bool
+	// tasksPaid says the account in tasks is paid by use.
+	tasksPaid bool
 	// added are the folders of the accounts signed in to from kamar's Settings, which Claude Code may leave without a
 	// file of its own on a computer that keeps the login elsewhere, as macOS does in its keychain.
 	added []string
@@ -157,28 +159,30 @@ func (k *Keeper) Settle(set *string) {
 }
 
 // settled is what Kept has: the folders kamar's Settings name for the conversations and the tasks of this computer,
-// null when they leave them to its own.
+// null when they leave them to its own. TasksPaid says that the one of the tasks is an account paid by use, for a kamar
+// that was not given it, as kamar doctor; its key is never here.
 type settled struct {
-	Folder *string  `json:"folder"`
-	Tasks  *string  `json:"tasks,omitempty"`
-	Added  []string `json:"added,omitempty"`
+	Folder    *string  `json:"folder"`
+	Tasks     *string  `json:"tasks,omitempty"`
+	TasksPaid bool     `json:"tasks_paid,omitempty"`
+	Added     []string `json:"added,omitempty"`
 }
 
 // KeptTasks is the folder kamar's Settings named last for the tasks of this computer, as a Keeper has it in kept, when it
-// is one here; empty when they leave them to the computer.
-func KeptTasks(kept string) string {
+// is one here, and whether that account is paid by use; empty when they leave them to the computer.
+func KeptTasks(kept string) (folder string, byUse bool) {
 	var was settled
 	if raw, err := os.ReadFile(kept); err != nil || json.Unmarshal(raw, &was) != nil || was.Tasks == nil {
-		return ""
+		return "", false
 	}
 	dir, err := Dir(*was.Tasks)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return ""
+		return "", false
 	}
-	return *was.Tasks
+	return *was.Tasks, was.TasksPaid
 }
 
 // recall has set be what kamar's Settings said the last time kamar ran here, until they say it again.
@@ -189,7 +193,7 @@ func (k *Keeper) recall() {
 	k.recalled = true
 	var was settled
 	if raw, err := os.ReadFile(k.Kept); err == nil && json.Unmarshal(raw, &was) == nil {
-		k.set, k.tasks, k.added, k.stored = was.Folder, was.Tasks, was.Added, true
+		k.set, k.tasks, k.tasksPaid, k.added, k.stored = was.Folder, was.Tasks, was.TasksPaid, was.Added, true
 	}
 }
 
@@ -207,8 +211,14 @@ func (k *Keeper) SettleTasks(folder *string) {
 	k.mu.Lock()
 	k.recall()
 	k.ownTasks()
-	same := sameFolder(folder, k.tasks)
-	k.tasks = folder
+	byUse := false
+	if folder != nil {
+		if dir, err := Dir(*folder); err == nil {
+			_, byUse = paidIn(dir)
+		}
+	}
+	same := sameFolder(folder, k.tasks) && byUse == k.tasksPaid
+	k.tasks, k.tasksPaid = folder, byUse
 	var err error
 	if k.Kept != "" && !same {
 		err = k.keep()
@@ -265,7 +275,7 @@ func sameFolder(a, b *string) bool { return (a == nil) == (b == nil) && (a == ni
 
 // keep writes Kept whole or not at all, so that one cut short never leaves the conversations to the other account.
 func (k *Keeper) keep() error {
-	raw, err := json.Marshal(settled{Folder: k.set, Tasks: k.tasks, Added: k.added})
+	raw, err := json.Marshal(settled{Folder: k.set, Tasks: k.tasks, TasksPaid: k.tasksPaid, Added: k.added})
 	if err != nil {
 		return err
 	}

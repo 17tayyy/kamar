@@ -522,7 +522,9 @@ claude_config: ~/.claude-api      # the account of the server's tasks: a folder,
   get the repository's own `AWS_*` credentials, nor with Vertex its `GOOGLE_*` ones; its gates and
   setup do.
 - With `auto`, an account paid by use takes the tasks only on a computer with no subscription. With
-  one at its limit the tasks wait for it, unless you choose the other account.
+  one at its limit, or that `claude -p` does not read, the tasks wait for it, unless you choose the other
+  account. A folder signed in to an account with no plan, such as one of the Anthropic Console, is paid
+  by use too.
 - `kamar run`, `kamar sync` and `kamar init --agent` go with the account `claude_config` names when it
   is paid by use, and otherwise with the one Claude Code is signed in to.
 - No plan holds its tasks. Settings, Computers says what kamar's runs cost on it on each computer, in

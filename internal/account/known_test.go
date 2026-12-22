@@ -81,6 +81,36 @@ func TestTheKeeperListsTheAccountsHereAndMovesTheTasksBetweenThem(t *testing.T) 
 	}
 }
 
+// TestTheKeeperKeepsWhetherTheTasksAccountIsPaidByUse is for another process here, as kamar doctor, which is not given the
+// accounts paid by use: it says so of the tasks' one, without its key, also of a file a kamar before left.
+func TestTheKeeperKeepsWhetherTheTasksAccountIsPaidByUse(t *testing.T) {
+	home, bin := setup(t)
+	write(t, filepath.Join(home, ".claude-work", ".claude.json"), "{}")
+	t.Cleanup(func() { account.UsePaid(nil) })
+	if err := account.UsePaid([]account.Paid{{Folder: "~/.claude-api", Kind: account.APIKey, Secrets: map[string]string{account.AnthropicKey: "sk-test-1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(t.TempDir(), "chat-folder.json")
+	write(t, kept, `{"folder":null,"tasks":"~/.claude-api"}`)
+	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Kept: kept, Own: func() string { return "" }, Say: func(string) {}}
+	for _, c := range []struct {
+		folder string
+		byUse  bool
+	}{{"~/.claude-api", true}, {"~/.claude-work", false}, {"~/.claude-api", true}} {
+		k.SettleTasks(&c.folder)
+		if folder, byUse := account.KeptTasks(kept); folder != c.folder || byUse != c.byUse {
+			t.Errorf("with %s chosen, %s is kept, paid by use = %v", c.folder, folder, byUse)
+		}
+	}
+	if raw, err := os.ReadFile(kept); err != nil || strings.Contains(string(raw), "sk-test-1") {
+		t.Errorf("the file has the key: %s, %v", raw, err)
+	}
+	k.SettleTasks(nil)
+	if folder, byUse := account.KeptTasks(kept); folder != "" || byUse {
+		t.Errorf("with none chosen, %q is kept, paid by use = %v", folder, byUse)
+	}
+}
+
 func TestSigningInToAnotherAccountKeepsItApartAndKnowsIt(t *testing.T) {
 	home, bin := setup(t)
 	write(t, filepath.Join(home, ".claude", "who"), "me@example.com")
