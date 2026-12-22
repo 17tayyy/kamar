@@ -580,7 +580,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	t.userMCP = userMCPServers(t.harness.UserMCP)
 	if t.Prior != nil {
 		// Whichever way the task goes on, a review that was cut ends first.
-		if err := f.dropReviewCopies(ctx, t.Source, r.ID); err != nil {
+		if err := f.dropReviewCopies(ctx, r.ID); err != nil {
 			return *t.Prior, err
 		}
 	}

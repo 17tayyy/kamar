@@ -137,7 +137,7 @@ func TestWhatTheUsersClaudeRunsGoesOnWhenACutRoundStops(t *testing.T) {
 // execed waits until each command runs its own program: until then its process is a copy of the test's, which
 // stopProcessesIn does not take for what the command is.
 // TestACutReviewLeavesNoCopyNorReviewer has kamar die during a review: its reviewer and the copy it worked in are left,
-// and both go when the task goes on and when it is cleaned up, but not those of another task.
+// and both go when the task goes on, when it is cleaned up and when kamar starts again, but not those of another task.
 func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
 	src := source(t)
 	fk := newFake(t)
@@ -154,10 +154,21 @@ func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cutReview := func(id string, n int) (string, chan struct{}) {
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	cutReview := func(id string, n, pid int) (string, chan struct{}) {
 		cp, _, err := f.reviewCopy(t.Context(), Task{Source: src}, id, n, first.Worktree, head)
 		if err != nil {
 			t.Fatal(err)
+		}
+		at := strings.TrimSuffix(cp.Dir, strconv.Itoa(os.Getpid())) + strconv.Itoa(pid)
+		if at != cp.Dir {
+			if err := os.Rename(cp.Dir, at); err != nil {
+				t.Fatal(err)
+			}
+			cp.Dir = at
 		}
 		cmd := exec.Command(bin, "-p", "--output-format", "stream-json")
 		cmd.Dir = cp.Dir
@@ -181,18 +192,23 @@ func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
 			t.Errorf("%s, the copy %s of the cut review is still there: %v", when, dir, err)
 		}
 	}
-	otherDir, otherDone := cutReview(first.ID+"-1", 2)
-	dir, done := cutReview(first.ID, 2)
+	otherDir, otherDone := cutReview(first.ID+"-1", 2, os.Getpid())
+	dir, done := cutReview(first.ID, 2, ended.Process.Pid)
 	prior := first
 	if _, err := f.Run(t.Context(), Task{ID: first.ID, Source: src, Text: "Add work.txt", Prior: &prior, Reply: "Go on"}); err != nil {
 		t.Fatal(err)
 	}
 	gone("once the task goes on", dir, done)
-	dir, done = cutReview(first.ID, 7)
+	dir, done = cutReview(first.ID, 7, os.Getpid())
 	if err := f.Cleanup(t.Context(), src, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	gone("once the task is cleaned up", dir, done)
+	dir, done = cutReview(first.ID, 1, ended.Process.Pid)
+	if err := f.SweepReviews(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	gone("once kamar starts again", dir, done)
 	select {
 	case <-otherDone:
 		t.Error("the reviewer of another task was stopped")

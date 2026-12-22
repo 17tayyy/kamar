@@ -269,6 +269,7 @@ func newWorkerCmd() *cobra.Command {
 			f.Env = append(f.Env, factory.PytestWorkers(runtime.NumCPU(), slots))
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			say := func(line string) { fmt.Fprintf(out, "%s %s\n", time.Now().Format("15:04:05"), line) }
+			go sweepReviews(cmd.Context(), f, say)
 			if claudeConfig != "" {
 				say("Claude Code runs here with the configuration and login in " + claudeConfig)
 			}

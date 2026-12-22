@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
+	"github.com/17tayyy/kamar/internal/proc"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -38,7 +39,7 @@ func (f Factory) dropWorktree(ctx context.Context, source, id string) error {
 // dropFolders removes the folders a task worked in on this computer, if it has them, and the local branches that match
 // any of the patterns: without one, its branch stays.
 func (f Factory) dropFolders(ctx context.Context, source, id string, branches ...string) error {
-	err := errors.Join(f.dropReviewCopies(ctx, source, id),
+	err := errors.Join(f.dropReviewCopies(ctx, id),
 		f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), branches...))
 	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.
 	for _, dir := range takenBy(f.Data, id) {
@@ -51,28 +52,47 @@ func (f Factory) dropFolders(ctx context.Context, source, id string, branches ..
 	return err
 }
 
-// reviewCopyDir is where the reviewer of a task's round n works.
+// reviewCopyDir is where the reviewer of a task's round n works, named after the process that runs it too: see
+// SweepReviews.
 func (f Factory) reviewCopyDir(id string, n int) string {
-	return filepath.Join(f.Data, "worktrees", fmt.Sprintf("review-%s-%d", id, n))
+	return filepath.Join(f.Data, "worktrees", fmt.Sprintf("review-%s-%d-%d", id, n, os.Getpid()))
 }
 
-// dropReviewCopies removes the copies a task's reviews left on this computer, once what still works in them, the
-// reviewer among it, is stopped: a review removes its own when it ends, so one is left only when kamar died meanwhile.
-func (f Factory) dropReviewCopies(ctx context.Context, source, id string) error {
-	prefix := "review-" + id + "-"
+// reviewCopyName reads the task and the process in the name of a review's copy.
+var reviewCopyName = regexp.MustCompile(`^review-(.+)-\d+-(\d+)$`)
+
+// SweepReviews ends the reviews a process no longer running left, as a kamar killed while they ran: their reviewers, who
+// would go on working for nobody, and their copies. It is for when kamar starts, since a task cut in its first review
+// has nothing to go on with, and so may never go on nor be cleaned up.
+func (f Factory) SweepReviews(ctx context.Context) error {
+	return f.endReviews(ctx, func(_ string, pid int) bool { return pid != os.Getpid() && !proc.Alive(pid) })
+}
+
+// dropReviewCopies ends the reviews of a task left on this computer, whatever process ran them.
+func (f Factory) dropReviewCopies(ctx context.Context, id string) error {
+	return f.endReviews(ctx, func(of string, _ int) bool { return of == id })
+}
+
+// endReviews stops what works in the copies of the reviews that left says, the reviewer among it, and removes them. A
+// review does so itself when it ends, so one is left only when kamar died meanwhile. The clone forgets them the next
+// time it is pruned.
+func (f Factory) endReviews(ctx context.Context, left func(id string, pid int) bool) error {
 	entries, _ := os.ReadDir(filepath.Join(f.Data, "worktrees"))
 	var err error
 	for _, e := range entries {
-		n, aerr := strconv.Atoi(strings.TrimPrefix(e.Name(), prefix))
-		if aerr != nil || !strings.HasPrefix(e.Name(), prefix) {
+		m := reviewCopyName.FindStringSubmatch(e.Name())
+		if m == nil {
 			continue
 		}
-		dir := f.reviewCopyDir(id, n)
+		if pid, perr := strconv.Atoi(m[2]); perr != nil || !left(m[1], pid) {
+			continue
+		}
+		dir := filepath.Join(f.Data, "worktrees", e.Name())
 		if serr := stopCutRound(ctx, dir); serr != nil {
 			err = errors.Join(err, serr)
 			continue
 		}
-		err = errors.Join(err, f.removeWorktree(ctx, source, dir))
+		err = errors.Join(err, os.RemoveAll(dir))
 	}
 	return err
 }
