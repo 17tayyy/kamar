@@ -126,8 +126,9 @@ func TestEveryKindOfMarkSaysWhatStaysOfIt(t *testing.T) {
 	made := map[string]bool{}
 	for path, key := range map[string]string{
 		"../../ui/src/pages/NowPage.tsx": "(?:key: |return )[`\"](\\w+):",
-		"../../ui/src/data/sidebar.ts":   "=> `(\\w+):",
-		"../api/summary.go":              `(?:keys, |Sprintf\()"(\w+):`,
+		"../../ui/src/data/waits.ts":     "key: `(\\w+):",
+		"../api/summary.go":              `Sprintf\("(\w+):`,
+		"../api/waits.go":                `(?:keys, |Sprintf\()"(\w+):`,
 		"../api/pulldecisions.go":        `return "(\w+):"`,
 	} {
 		src, err := os.ReadFile(path)

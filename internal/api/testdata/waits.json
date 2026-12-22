@@ -1,0 +1,57 @@
+{
+  "status": {
+    "repos": [{ "repo": "acme/api" }, { "repo": "Acme/Web" }],
+    "waiting_for_user": [
+      { "id": "t1", "repo": "acme/api", "state": "waiting", "question": "Which one?" },
+      { "id": "t2", "repo": "acme/web", "state": "waiting", "secret": "API_KEY" },
+      { "id": "t3", "repo": "acme/api", "state": "needs_human", "ended": "2026-11-20T10:00:00Z" },
+      { "id": "t4", "repo": "other/gone", "state": "waiting", "question": "Which one?" }
+    ],
+    "ended_last_day": [
+      { "id": "t3", "repo": "acme/api", "state": "needs_human", "ended": "2026-11-20T10:00:00Z" },
+      { "id": "t5", "repo": "acme/api", "state": "done", "ended": "2026-11-20T10:00:00Z" },
+      { "id": "t6", "repo": "acme/api", "state": "failed", "ended": "2026-11-20T10:00:00Z" }
+    ],
+    "asking_ok": [
+      { "id": "t7", "repo": "acme/api", "state": "backlog" },
+      { "id": "t8", "repo": "other/gone", "state": "backlog" }
+    ],
+    "proposals_waiting": [
+      { "id": "p1", "items": [{ "kind": "note" }, { "kind": "task" }] },
+      { "id": "p2", "items": [{ "kind": "note" }] }
+    ]
+  },
+  "open": [
+    { "pull": "acme/web#7", "state": "open", "additions": 3, "deletions": 1 },
+    { "pull": "acme/api#8", "state": "draft", "additions": 0, "deletions": 2 },
+    { "pull": "other/gone#9", "state": "open", "additions": 1, "deletions": 1 }
+  ],
+  "decisions": [
+    { "pull": "acme/api#8", "repo": "acme/api", "questions": [{ "id": "q1" }, { "id": "q2" }] },
+    { "pull": "other/gone#9", "repo": "other/gone", "questions": [{ "id": "q3" }] }
+  ],
+  "suggestions": [
+    { "source": "/src/api", "repo": "acme/api", "state": "ready", "at": "2026-11-20T10:00:00Z" },
+    { "source": "/src/web", "repo": "acme/web", "state": "failed", "blocked": true, "at": "2026-11-20T11:00:00Z" },
+    { "source": "/src/web2", "repo": "acme/web", "state": "failed", "at": "2026-11-20T12:00:00Z" },
+    { "source": "/src/web3", "repo": "acme/web", "state": "detecting", "at": "2026-11-20T12:00:00Z" }
+  ],
+  "chats": [
+    { "id": "c1", "state": "waiting", "asks": { "request": "r1" } },
+    { "id": "c2", "state": "waiting" },
+    { "id": "c3", "state": "answering" }
+  ],
+  "keys": [
+    "ask:t1:Which one?",
+    "ask:t2:API_KEY",
+    "task:t3:2026-11-20T10:00:00Z",
+    "scheduled:t7",
+    "proposal:p1",
+    "chat:c1:r1",
+    "decisions:acme/api#8:q1,q2",
+    "setup:/src/api:2026-11-20T10:00:00Z",
+    "setup:/src/web:2026-11-20T11:00:00Z",
+    "pull:acme/web#7:3:1:open",
+    "pull:acme/api#8:0:2:draft"
+  ]
+}

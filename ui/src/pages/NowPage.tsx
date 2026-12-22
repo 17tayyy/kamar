@@ -63,7 +63,7 @@ import { Undo } from "~/components/work/Undo";
 import { at as clockAt, short, shortRepo, stopText, usd, whyText } from "~/work/format";
 import { reasonsOf } from "~/work/reasons";
 import { locale, t, tn, type Key } from "~/i18n";
-import { asksUser } from "~/data/sidebar";
+import { waitsOf, type Waiting } from "~/data/waits";
 import { applied, runSays } from "~/work/librarian";
 import { scoped, useProject } from "~/work/project";
 import { link, navigate, useAddress } from "~/router";
@@ -149,6 +149,28 @@ function aloneKey(p: PullLine): string {
   return "alone:" + p.pull;
 }
 
+// waitOf is a row of what waits: when it began to, and its type.
+function waitOf(w: Waiting<TaskLine, Proposal, ClaudeChat, PullQuestions, SuggestionLine, PullLine>, whole?: Proposal[]): Wait {
+  const type = "questions";
+  switch (w.kind) {
+    case "ask":
+    case "task":
+      return { ...w, kind: w.kind, type, repo: w.task.repo, at: w.task.ended || w.task.created };
+    case "scheduled":
+      return { ...w, kind: w.kind, type, repo: w.task.repo, at: w.task.created };
+    case "proposal":
+      return { ...w, type, at: w.proposal.created, proposal: whole?.find((p) => p.id === w.proposal.id) || w.proposal };
+    case "chat":
+      return { ...w, type, at: w.chat.asks.at };
+    case "decisions":
+      return { ...w, type, repo: w.decisions.repo, at: w.decisions.updated };
+    case "setup":
+      return { ...w, type, repo: w.setup.repo, at: w.setup.at };
+    case "pull":
+      return { ...w, type: w.pull.task || w.pull.reverts ? "kamar" : "others", repo: w.pull.pull.split("#")[0], at: w.pull.created };
+  }
+}
+
 // useInbox gathers what the inbox shows. What comes
 // from a repository no longer in kamar's configuration is left out.
 export function useInbox(): InboxData {
@@ -212,46 +234,7 @@ export function useInbox(): InboxData {
     const kept = (repo?: string) => !repo || known.has(repo.toLowerCase());
     const repoOf = (pull: string) => pull.split("#")[0];
 
-    const all: Wait[] = [];
-    if (status) {
-      for (const task of status.waiting_for_user.filter((x) => x.state === "waiting" && kept(x.repo)))
-        all.push({ key: `ask:${task.id}:${task.question || task.secret || ""}`, type: "questions", repo: task.repo, kind: "ask", at: task.ended || task.created, task });
-      for (const task of status.ended_last_day.filter((x) => x.state === "needs_human" && kept(x.repo)))
-        all.push({ key: `task:${task.id}:${task.ended || ""}`, type: "questions", repo: task.repo, kind: "task", at: task.ended || task.created, task });
-      for (const task of (status.asking_ok || []).filter((x) => kept(x.repo)))
-        all.push({ key: `scheduled:${task.id}`, type: "questions", repo: task.repo, kind: "scheduled", at: task.created, task });
-      for (const p of (status.proposals_waiting || []).filter(asksUser)) {
-        const proposal = whole?.find((w) => w.id === p.id) || p;
-        all.push({ key: `proposal:${p.id}`, type: "questions", kind: "proposal", at: p.created, proposal });
-      }
-      for (const chat of chats || [])
-        if (chat.asks) all.push({ key: `chat:${chat.id}:${chat.asks.request}`, type: "questions", kind: "chat", at: chat.asks.at, chat: { ...chat, asks: chat.asks } });
-      // The decisions of a pull request wait together, in one row, as long as one is unanswered, left to talk over, or
-      // has a comment that waits for the user's OK; the key changes with a new decision, not with an answer, as the
-      // server's summary counts it.
-      for (const pq of (decided || []).filter((x) => kept(x.repo)))
-        all.push({
-          key: `decisions:${pq.pull}:${pq.questions.map((q) => q.id).join(",")}`,
-          type: "questions",
-          repo: pq.repo,
-          kind: "decisions",
-          at: pq.updated,
-          decisions: pq,
-        });
-      // A proposal waits for the user when it is ready, or when Claude Code could not read the repository, for the
-      // user to install it or sign in.
-      for (const setup of (suggestions || []).filter((x) => (x.state === "ready" || (x.state === "failed" && x.blocked)) && kept(x.repo)))
-        all.push({ key: `setup:${setup.source}:${setup.at}`, type: "questions", repo: setup.repo, kind: "setup", at: setup.at, setup });
-      for (const pull of (open || status.pending_merge.newest).filter((p) => kept(repoOf(p.pull))))
-        all.push({
-          key: `pull:${pull.pull}:${pull.additions}:${pull.deletions}:${pull.state}`,
-          type: pull.task || pull.reverts ? "kamar" : "others",
-          repo: repoOf(pull.pull),
-          kind: "pull",
-          at: pull.created,
-          pull,
-        });
-    }
+    const all = status ? waitsOf({ status, chats, decisions: decided, suggestions, open: open || status.pending_merge.newest }).map((w) => waitOf(w, whole)) : [];
     const hiddenWaits = all.filter((w) => gone.has(w.key)).map((w) => w.key);
     const waits = all.filter((w) => !gone.has(w.key));
 
