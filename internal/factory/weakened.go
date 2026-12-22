@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -211,15 +210,24 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		tables = append(slices.Delete(tables, i, i+1), t)
 	}
-	// Each table gone takes a new one of its file that is like it and has as many assertions, those of most first; then,
-	// one that is left with fewer, which is still not one more.
+	// Each table gone takes a new one of its file that has as many assertions, the likest, those of most first; then, one
+	// like it that is left with fewer, which is still not one more.
 	slices.SortStableFunc(gone, func(a, b testFunc) int { return byAsserts(b, a) })
 	for _, whole := range []bool{true, false} {
 		gone = slices.DeleteFunc(gone, func(g testFunc) bool {
-			i := slices.IndexFunc(tables[:fresh], func(a testFunc) bool {
-				return a.file == g.file && (a.asserts >= g.asserts || !whole) && all.same(g, a)
-			})
-			if !g.table || i < 0 {
+			if !g.table {
+				return false
+			}
+			i, most := -1, 0.0
+			for j, a := range tables[:fresh] {
+				if a.file != g.file || whole && a.asserts < g.asserts || !whole && all.like(g, a) < sameTest {
+					continue
+				}
+				if like := all.like(g, a); i < 0 || like > most {
+					i, most = j, like
+				}
+			}
+			if i < 0 {
 				return false
 			}
 			cases := 0
@@ -231,10 +239,13 @@ func weakenedIn(changes []testChange) *Weakened {
 		})
 	}
 	slices.SortStableFunc(gone, byAsserts)
-	// A test renamed, split into several or joined with others in a table tends to stay in its file, and says there what
-	// it said. A table gone looks first for another that has cases left for it, and any other for a new test; then each
-	// looks for the other thing, for the new tests that say most of it and make as many assertions together, and for one
-	// in another file. pair takes the likest first and, of those as like, the ones of fewest assertions.
+	// A test renamed, split into several or joined with others in a table tends to stay in its file. A table gone looks
+	// first for another that has cases left for it, and any other for a new test; then each looks for the other thing, for
+	// the new tests that say most of it and make as many assertions together, and for one in another file.
+	//
+	// Any new test with as many assertions stands for one gone, whatever it says, so that a test renamed and written anew
+	// is not one removed. pair starts from the tests of most assertions, which fewer can stand for, so that as many as can
+	// be have theirs, and what they say only settles which of the new ones each takes.
 	pair := func(fits func(g, a testFunc) bool) {
 		type couple struct {
 			gone, added testFunc
@@ -243,12 +254,14 @@ func weakenedIn(changes []testChange) *Weakened {
 		var couples []couple
 		for _, g := range gone {
 			for _, a := range added {
-				if a.asserts >= g.asserts && fits(g, a) && all.same(g, a) {
+				if a.asserts >= g.asserts && fits(g, a) {
 					couples = append(couples, couple{g, a, all.like(g, a)})
 				}
 			}
 		}
-		slices.SortStableFunc(couples, func(a, b couple) int { return cmp.Compare(b.like, a.like) })
+		slices.SortStableFunc(couples, func(a, b couple) int {
+			return cmp.Or(byAsserts(b.gone, a.gone), cmp.Compare(b.like, a.like))
+		})
 		for _, c := range couples {
 			if slices.Contains(gone, c.gone) && slices.Contains(added, c.added) {
 				gone, added = without(gone, []testFunc{c.gone}), without(added, []testFunc{c.added})
@@ -261,7 +274,7 @@ func weakenedIn(changes []testChange) *Weakened {
 			cases = g.cases
 		}
 		i := slices.IndexFunc(tables, func(a testFunc) bool {
-			return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts && all.joined(g, a) >= sameNames && !aboutOther(g, a)
+			return a.file == g.file && a.cases > 0 && a.cases >= cases && a.asserts >= g.asserts && all.joined(g, a) >= sameNames
 		})
 		if i >= 0 {
 			use(i, tables[i].cases-cases)
@@ -284,7 +297,7 @@ func weakenedIn(changes []testChange) *Weakened {
 				parts = append(parts, a)
 			}
 		}
-		if len(parts) < 2 || sum(parts) < g.asserts || !all.same(g, parts...) {
+		if len(parts) < 2 || sum(parts) < g.asserts || all.like(g, parts...) < sameTest {
 			return false
 		}
 		added = without(added, parts)
@@ -322,14 +335,10 @@ func weakenedIn(changes []testChange) *Weakened {
 
 func byAsserts(a, b testFunc) int { return a.asserts - b.asserts }
 
-// sameTest is how much of what a test said another must say to be it under another name. One that keeps manyLines of
-// its lines as they were is it too when they are sameLines of them, and ownLines are in no other test. sameNames is how
-// much of what it named a table it is joined in must name.
+// sameTest is how much of what a test said must be in others of its name, or in those it is split into, and sameNames how
+// much of what it named must be in a table it is joined in.
 const (
 	sameTest  = 0.5
-	sameLines = 0.75
-	manyLines = 20
-	ownLines  = 5
 	sameNames = 0.6
 )
 
@@ -348,32 +357,6 @@ func kinOf(tests []testFunc) kin {
 		}
 	}
 	return k
-}
-
-// same says whether the tests in, together, are g under other names. A test is written like the one beside it, so one
-// that changes in what it is about the word it changes in its name, as TestLogin and TestLogout do, is another, unless
-// it keeps all the lines of g, or many that are not those that other tests have too, such as how they start.
-func (k kin) same(g testFunc, in ...testFunc) bool {
-	kept, own, all := 0, 0, len(g.says.lines)
-	for line := range g.says.lines {
-		others := k.lines[line] - 1
-		for _, a := range in {
-			if a.says.lines[line] {
-				others--
-			}
-		}
-		if others == k.lines[line]-1 {
-			continue
-		}
-		kept++
-		if others == 0 {
-			own++
-		}
-	}
-	if kept >= manyLines && own >= ownLines && float64(kept) >= sameLines*float64(all) {
-		return true
-	}
-	return k.like(g, in...) >= sameTest && (kept == all || !aboutOther(g, in...))
 }
 
 // like is how much of what g says is in the tests in, together, from 0 to 1.
@@ -421,68 +404,6 @@ func said(tests map[string]int, what map[string]bool, in ...map[string]bool) flo
 	return some / all
 }
 
-var (
-	nameWord = regexp.MustCompile(`(\p{Lu}+)(\p{Lu}\p{Ll}+)|\p{Lu}+\p{Ll}*|\p{Ll}+`)
-	wordEnd  = regexp.MustCompile(`(?:es|ed|ing|e|s)$`)
-)
-
-// aboutOther says whether the name of g changes some of its words for others in those of in, and one of them changes in
-// what they are about too. A name that only gains words, or only loses them, changes none, and what a table that takes g
-// in is about besides is of its cases.
-func aboutOther(g testFunc, in ...testFunc) bool {
-	was, is, about := wordsIn(g.name), map[string]bool{}, map[string]bool{}
-	for _, a := range in {
-		maps.Copy(is, wordsIn(a.name))
-		maps.Copy(about, a.says.about)
-	}
-	only := func(words, other map[string]bool) []string {
-		return slices.DeleteFunc(slices.Collect(maps.Keys(words)), func(w string) bool { return hasWord(other, w) })
-	}
-	lost, won := only(was, is), only(is, was)
-	if len(lost) == 0 || len(won) == 0 {
-		return false
-	}
-	return slices.ContainsFunc(lost, func(w string) bool { return hasWord(g.says.about, w) && !hasWord(about, w) }) ||
-		!slices.ContainsFunc(in, func(a testFunc) bool { return a.table && !g.table }) &&
-			slices.ContainsFunc(won, func(w string) bool { return hasWord(about, w) && !hasWord(g.says.about, w) })
-}
-
-// wordsIn are the words of a name or a text, as in AddUser, HTTPServer and add_user, but for the test of a test's.
-func wordsIn(text string) map[string]bool {
-	words := map[string]bool{}
-	for _, m := range nameWord.FindAllStringSubmatch(text, -1) {
-		if m[1] != "" {
-			words[strings.ToLower(m[1])], words[strings.ToLower(m[2])] = true, true
-		} else {
-			words[strings.ToLower(m[0])] = true
-		}
-	}
-	delete(words, "test")
-	return words
-}
-
-// hasWord says whether words have w, or another form of it, as saves and saved are of save.
-func hasWord(words map[string]bool, w string) bool {
-	for one := range words {
-		if one == w || stemOf(one) == stemOf(w) {
-			return true
-		}
-	}
-	return false
-}
-
-// stemOf is what the forms of an English word share, near enough: stop of stops, stopped and stopping.
-func stemOf(w string) string {
-	stem := wordEnd.ReplaceAllString(w, "")
-	if len(stem) < 3 {
-		return w
-	}
-	if n := len(stem); stem[n-1] == stem[n-2] {
-		return stem[:n-1]
-	}
-	return stem
-}
-
 // gained is how many cases a table has over those of the one it was, or none when a file does not say either.
 func gained(before, after testFunc) int {
 	if before.cases == uncounted || after.cases == uncounted {
@@ -513,7 +434,7 @@ func pairNamed(before, after []testFunc, all kin) (fewer []string, gone, added [
 	for _, f := range before {
 		more[place{f.file, f.name}]--
 	}
-	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.same(b, a) }
+	anywhere := func(b, a testFunc) bool { return a.name == b.name && all.like(b, a) >= sameTest }
 	inFile := func(b, a testFunc) bool { return a.name == b.name && a.file == b.file }
 	inFileOfAsMany := func(b, a testFunc) bool { return inFile(b, a) && more[place{b.file, b.name}] == 0 }
 	for _, pass := range []struct {

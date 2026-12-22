@@ -481,7 +481,7 @@ func TestATableRenamedStandsForTheCasesItGains(t *testing.T) {
 	}
 }
 
-func TestATestGoneIsRenamedOnlyWhenAnotherSaysWhatItSaid(t *testing.T) {
+func TestATestGoneIsRenamedWhenAnotherMakesAsManyAssertions(t *testing.T) {
 	const goHead = "package app\n\nimport \"testing\"\n"
 	login := func(name, does, says string) string {
 		return "\nfunc " + name + "(t *testing.T) {\n\tsrv := newServer(t)\n\tuser := srv.AddUser(\"ana\")\n\tif err := srv." + does + "(user); err != nil {\n\t\tt.Fatal(" + says + ")\n\t}\n}\n"
@@ -512,45 +512,37 @@ func TestATestGoneIsRenamedOnlyWhenAnotherSaysWhatItSaid(t *testing.T) {
 		edits map[string]*string
 		want  []string
 	}{
-		{"another added in its file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err"))},
-			[]string{"test removed: app_test.go: TestLogin"}},
-		{"another added in another file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err") + login("TestJoin", "Join", "err")},
-			map[string]*string{"app_test.go": text(goHead + login("TestJoin", "Join", "err")), "out_test.go": text(goHead + login("TestLogout", "Logout", "err"))}, []string{"test removed: app_test.go: TestLogin"}},
-		{"another in Python", map[string]string{"test_app.py": pyParse}, map[string]*string{"test_app.py": text(pyClock)}, []string{"test removed: test_app.py: test_parse"}},
-		{"a file deleted and another added", map[string]string{"web/old.test.ts": it("draws", draws)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("saves", saves))},
-			[]string{"test file deleted: web/old.test.ts"}},
-		{"a file deleted and another added with a test of its name", map[string]string{"web/old.test.ts": it("works", draws)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("works", saves))},
-			[]string{"test file deleted: web/old.test.ts"}},
-		{"another table that cannot be counted", map[string]string{"app.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"app.test.ts": text(it("saves", saves) + table)},
-			[]string{"test removed: app.test.ts: draws"}},
 		{"several others that make as many assertions", map[string]string{"app.test.ts": it("saves", saves)}, map[string]*string{"app.test.ts": text(it("draws", draws) + it("adds", "  expect(sum(1, 2)).toBe(3)\n"))},
 			[]string{"test removed: app.test.ts: saves"}},
-		{"another table in place of one", map[string]string{"app.test.ts": it("draws", draws) + strings.Replace(it("%i", "  expect(parse(n)).toBe(1)\n"), "it(", "it.each([1, 2])(", 1)}, map[string]*string{"app.test.ts": text(it("draws", draws) + table)},
-			[]string{"test removed: app.test.ts: %i"}},
 		{"one renamed beside one deleted", map[string]string{"app.test.ts": it("draws", draws) + it("adds", "  expect(sum(1, 2)).toBe(3)\n")}, map[string]*string{"app.test.ts": text(it("draws the chart", draws))},
 			[]string{"test removed: app.test.ts: adds"}},
-
-		{"several others in Go that start as it did", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLeave", "Leave", "err"))},
-			[]string{"test removed: app_test.go: TestLogin"}},
-		{"another whose name shares a word", map[string]string{"app_test.go": goHead + login("TestUserLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestUserLogout", "Logout", "err"))},
-			[]string{"test removed: app_test.go: TestUserLogin"}},
-		{"another that does what it did first", map[string]string{"test_app.py": pyCreate}, map[string]*string{"test_app.py": text(pyDelete)}, []string{"test removed: test_app.py: test_create_user"}},
-		{"another of a page that only a text names", map[string]string{"test_app.py": pyIn}, map[string]*string{"test_app.py": text(strings.ReplaceAll(pyIn, "login", "logout"))},
-			[]string{"test removed: test_app.py: test_login_works"}},
-		{"a table of another thing", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + "\nfunc TestLogouts(t *testing.T) {\n\tfor _, name := range []string{\"ana\", \"eva\"} {\n\t\tsrv := newServer(t)\n\t\tuser := srv.AddUser(name)\n\t\tt.Run(name, func(t *testing.T) {\n\t\t\tif err := srv.Logout(user); err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n\t\t})\n\t}\n}\n")},
-			[]string{"test removed: app_test.go: TestLogin"}},
-		{"a long one, beside another that starts as it did", map[string]string{"app_test.go": goHead + pauses + starts}, map[string]*string{"app_test.go": text(goHead + starts + long("TestStops", "\tsrv.Stop()\n\tsrv.Wait()\n\tif srv.Running() {\n\t\tt.Fatal(q)\n\t}\n"))},
+		{"another that makes fewer assertions", map[string]string{"app.test.ts": it("saves", saves)}, map[string]*string{"app.test.ts": text(it("draws", draws))},
+			[]string{"test removed: app.test.ts: saves"}},
+		{"a file deleted and another added that makes fewer", map[string]string{"web/old.test.ts": it("saves", saves)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("draws", draws))},
+			[]string{"test file deleted: web/old.test.ts"}},
+		{"two of them beside another", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err") + pauses}, map[string]*string{"app_test.go": text(goHead + login("TestLogsIn", "Login", "err"))},
 			[]string{"test removed: app_test.go: TestPausesTheQueue"}},
 
-		{"a long one, beside another with all it does first", map[string]string{"app_test.go": goHead + pauses + starts}, map[string]*string{"app_test.go": text(goHead + starts + long("TestCloses", waits+closes))},
-			[]string{"test removed: app_test.go: TestPausesTheQueue"}},
-		{"a longer one, beside another with all it does first", map[string]string{"app_test.go": goHead + strings.Replace(pauses, waits, steps+waits, 1) + strings.Replace(starts, waits, steps+waits, 1)}, map[string]*string{"app_test.go": text(goHead + strings.Replace(starts, waits, steps+waits, 1) + long("TestCloses", steps+waits+closes))},
-			[]string{"test removed: app_test.go: TestPausesTheQueue"}},
-		{"a long one, the only of its file, beside another with all it does first", map[string]string{"app_test.go": goHead + pauses}, map[string]*string{"app_test.go": text(goHead + long("TestCloses", waits+closes))},
-			[]string{"test removed: app_test.go: TestPausesTheQueue"}},
-		{"a long one of another word", map[string]string{"app_test.go": goHead + long("TestUserLogin", waits+"\tsrv.Login(user)\n")}, map[string]*string{"app_test.go": text(goHead + long("TestUserLogout", waits+"\tsrv.Logout(user)\n"))},
-			[]string{"test removed: app_test.go: TestUserLogin"}},
-
+		{"two of them beside others, the larger like the one of fewer", map[string]string{"app.test.ts": it("adds", "  expect(sum(1, 2)).toBe(3)\n") + it("saves", saves)},
+			map[string]*string{"app.test.ts": text(it("adds more", "  expect(sum(1, 2)).toBe(3)\n  expect(sum(2, 2)).toBe(4)\n") + it("draws", draws))}, nil},
+		{"another added in its file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err"))}, nil},
+		{"another added in another file", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err") + login("TestJoin", "Join", "err")},
+			map[string]*string{"app_test.go": text(goHead + login("TestJoin", "Join", "err")), "out_test.go": text(goHead + login("TestLogout", "Logout", "err"))}, nil},
+		{"another in Python", map[string]string{"test_app.py": pyParse}, map[string]*string{"test_app.py": text(pyClock)}, nil},
+		{"a file deleted and another added", map[string]string{"web/old.test.ts": it("draws", draws)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("saves", saves))}, nil},
+		{"a file deleted and another added with a test of its name", map[string]string{"web/old.test.ts": it("works", draws)}, map[string]*string{"web/old.test.ts": nil, "web/new.test.ts": text(it("works", saves))}, nil},
+		{"another table that cannot be counted", map[string]string{"app.test.ts": it("draws", draws) + it("saves", saves)}, map[string]*string{"app.test.ts": text(it("saves", saves) + table)}, nil},
+		{"another table in place of one", map[string]string{"app.test.ts": it("draws", draws) + strings.Replace(it("%i", "  expect(parse(n)).toBe(1)\n"), "it(", "it.each([1, 2])(", 1)}, map[string]*string{"app.test.ts": text(it("draws", draws) + table)}, nil},
+		{"several others in Go that start as it did", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLeave", "Leave", "err"))}, nil},
+		{"another whose name shares a word", map[string]string{"app_test.go": goHead + login("TestUserLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestUserLogout", "Logout", "err"))}, nil},
+		{"another that does what it did first", map[string]string{"test_app.py": pyCreate}, map[string]*string{"test_app.py": text(pyDelete)}, nil},
+		{"another of a page that only a text names", map[string]string{"test_app.py": pyIn}, map[string]*string{"test_app.py": text(strings.ReplaceAll(pyIn, "login", "logout"))}, nil},
+		{"a table of another thing", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + "\nfunc TestLogouts(t *testing.T) {\n\tfor _, name := range []string{\"ana\", \"eva\"} {\n\t\tsrv := newServer(t)\n\t\tuser := srv.AddUser(name)\n\t\tt.Run(name, func(t *testing.T) {\n\t\t\tif err := srv.Logout(user); err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n\t\t})\n\t}\n}\n")}, nil},
+		{"a long one, beside another that starts as it did", map[string]string{"app_test.go": goHead + pauses + starts}, map[string]*string{"app_test.go": text(goHead + starts + long("TestStops", "\tsrv.Stop()\n\tsrv.Wait()\n\tif srv.Running() {\n\t\tt.Fatal(q)\n\t}\n"))}, nil},
+		{"a long one, beside another with all it does first", map[string]string{"app_test.go": goHead + pauses + starts}, map[string]*string{"app_test.go": text(goHead + starts + long("TestCloses", waits+closes))}, nil},
+		{"a longer one, beside another with all it does first", map[string]string{"app_test.go": goHead + strings.Replace(pauses, waits, steps+waits, 1) + strings.Replace(starts, waits, steps+waits, 1)}, map[string]*string{"app_test.go": text(goHead + strings.Replace(starts, waits, steps+waits, 1) + long("TestCloses", steps+waits+closes))}, nil},
+		{"a long one, the only of its file, beside another with all it does first", map[string]string{"app_test.go": goHead + pauses}, map[string]*string{"app_test.go": text(goHead + long("TestCloses", waits+closes))}, nil},
+		{"a long one of another word", map[string]string{"app_test.go": goHead + long("TestUserLogin", waits+"\tsrv.Login(user)\n")}, map[string]*string{"app_test.go": text(goHead + long("TestUserLogout", waits+"\tsrv.Logout(user)\n"))}, nil},
 		{"it renamed, beside another added", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogout", "Logout", "err") + login("TestLogsIn", "Login", "err"))}, nil},
 		{"it renamed, with another text", map[string]string{"app_test.go": goHead + login("TestLogin", "Login", "err")}, map[string]*string{"app_test.go": text(goHead + login("TestLogsIn", "Login", "\"no login: \", err"))}, nil},
 		{"it renamed to much the same, with an assertion changed", map[string]string{"app.test.ts": it("saves a file", saves)}, map[string]*string{"app.test.ts": text(it("saves a text file", strings.Replace(saves, "toBe(5)", "toBe(6)", 1)))}, nil},
