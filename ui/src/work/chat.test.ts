@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Round } from "~/data/work";
-import { noteOf, taskMessages, type LogStep } from "./chat";
+import { noteOf, roundEnd, taskMessages, type LogStep } from "./chat";
 
 test.each([
   [["implement-1", "review-1", "review-1-confirm", "implement-2", "review-2"], "1:review 1:confirm 1:verdict 2:review 2:verdict"],
@@ -13,4 +13,11 @@ test.each([
   expect(notes.map((n) => [n!.round, n!.kind === "step" ? n!.step : n!.kind].join(":")).join(" ")).toBe(says);
   const ids = out.map((m) => m.id);
   expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("a round whose reviewer gave no verdict ended, neither approved nor sent back", () => {
+  const ended = (review: object) => roundEnd({ number: 1, review: { summary: "", ...review } } as unknown as Round, false);
+  expect(ended({ approved: false, problem: "the reviewer did not finish" })).toBe("ended");
+  expect(ended({ approved: false })).toBe("changes");
+  expect(ended({ approved: true })).toBe("approved");
 });

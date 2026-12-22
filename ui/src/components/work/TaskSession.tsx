@@ -434,13 +434,15 @@ function Checks({ gates }: { gates: NonNullable<Round["gates"]> }) {
   );
 }
 
-function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
+// Verdict is what a round's reviewer said of the change, or why it gave no verdict.
+export function Verdict({ review: r }: { review: NonNullable<Round["review"]> }) {
   return (
     <div className="rounded-xl border px-4 py-3 text-sm">
       <p className="flex items-center gap-2 font-medium">
         {r.approved ? <CircleCheck className="size-4 text-success-foreground" /> : <CircleX className="size-4 text-warning-foreground" />}
-        {r.approved ? t("tc.approved") : t("tc.changes")}
+        {t(r.problem ? "tc.noVerdict" : r.approved ? "tc.approved" : "tc.changes")}
       </p>
+      {r.problem && <p className="mt-1.5 text-destructive-foreground">{r.problem}</p>}
       {r.summary && <Markdown className="mt-2" text={r.summary} />}
       {!!r.findings?.length && (
         <ul className="mt-2 flex flex-col gap-1.5" aria-label={countText(r.findings)}>

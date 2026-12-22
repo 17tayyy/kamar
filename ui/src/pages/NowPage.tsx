@@ -1934,6 +1934,7 @@ function AloneQuick({ line, seen, onSee, onClose }: { line: PullLine; seen: bool
                   <div className="pt-[3px] text-muted-foreground [&_b]:text-foreground [&_b]:font-medium">
                     <b>{t("review.reviewer")}</b> {verdictText(review)}
                   </div>
+                  {review.problem && <div className="mt-1.5 text-destructive-foreground">{review.problem}</div>}
                   {review.summary && (
                     <div className="mt-1.5 text-foreground">
                       <Markdown text={review.summary} />
