@@ -578,6 +578,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	f.SweepMCP()
 	t.harness = f.harness()
 	t.userMCP = userMCPServers(t.harness.UserMCP)
+	if t.Prior != nil {
+		// Whichever way the task goes on, a review that was cut ends first.
+		if err := f.dropReviewCopies(ctx, t.Source, r.ID); err != nil {
+			return *t.Prior, err
+		}
+	}
 	if path, err := f.writeMCP(r.ID, t); err != nil {
 		return r, fmt.Errorf("writing the config of its MCP servers: %w", err)
 	} else if path != "" {

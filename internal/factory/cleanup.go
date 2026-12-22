@@ -3,9 +3,12 @@ package factory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/17tayyy/kamar/internal/repo"
 )
@@ -35,7 +38,8 @@ func (f Factory) dropWorktree(ctx context.Context, source, id string) error {
 // dropFolders removes the folders a task worked in on this computer, if it has them, and the local branches that match
 // any of the patterns: without one, its branch stays.
 func (f Factory) dropFolders(ctx context.Context, source, id string, branches ...string) error {
-	err := f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), branches...)
+	err := errors.Join(f.dropReviewCopies(ctx, source, id),
+		f.removeWorktree(ctx, source, filepath.Join(f.Data, "worktrees", id), branches...))
 	// A worktree the task took ready is found by what kamar noted when it took it, whatever its branch or HEAD now.
 	for _, dir := range takenBy(f.Data, id) {
 		if rerr := f.removeWorktree(ctx, source, dir); rerr != nil {
@@ -43,6 +47,32 @@ func (f Factory) dropFolders(ctx context.Context, source, id string, branches ..
 			continue
 		}
 		_ = os.Remove(takenFile(f.Data, dir))
+	}
+	return err
+}
+
+// reviewCopyDir is where the reviewer of a task's round n works.
+func (f Factory) reviewCopyDir(id string, n int) string {
+	return filepath.Join(f.Data, "worktrees", fmt.Sprintf("review-%s-%d", id, n))
+}
+
+// dropReviewCopies removes the copies a task's reviews left on this computer, once what still works in them, the
+// reviewer among it, is stopped: a review removes its own when it ends, so one is left only when kamar died meanwhile.
+func (f Factory) dropReviewCopies(ctx context.Context, source, id string) error {
+	prefix := "review-" + id + "-"
+	entries, _ := os.ReadDir(filepath.Join(f.Data, "worktrees"))
+	var err error
+	for _, e := range entries {
+		n, aerr := strconv.Atoi(strings.TrimPrefix(e.Name(), prefix))
+		if aerr != nil || !strings.HasPrefix(e.Name(), prefix) {
+			continue
+		}
+		dir := f.reviewCopyDir(id, n)
+		if serr := stopCutRound(ctx, dir); serr != nil {
+			err = errors.Join(err, serr)
+			continue
+		}
+		err = errors.Join(err, f.removeWorktree(ctx, source, dir))
 	}
 	return err
 }

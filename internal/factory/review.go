@@ -232,7 +232,7 @@ func reviewSpec(t Task, prompt string, dirs []string) agent.Spec {
 // the task's.
 func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w repo.Worktree, head string) (repo.Worktree, func(), error) {
 	dir := repo.CloneDir(f.Data, t.Source)
-	at := filepath.Join(f.Data, "worktrees", fmt.Sprintf("review-%s-%d", id, n))
+	at := f.reviewCopyDir(id, n)
 	clone := repo.Clone{Dir: dir, Source: t.Source}
 	var cp repo.Worktree
 	var err error

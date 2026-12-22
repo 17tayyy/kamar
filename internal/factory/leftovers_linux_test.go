@@ -136,6 +136,73 @@ func TestWhatTheUsersClaudeRunsGoesOnWhenACutRoundStops(t *testing.T) {
 
 // execed waits until each command runs its own program: until then its process is a copy of the test's, which
 // stopProcessesIn does not take for what the command is.
+// TestACutReviewLeavesNoCopyNorReviewer has kamar die during a review: its reviewer and the copy it worked in are left,
+// and both go when the task goes on and when it is cleaned up, but not those of another task.
+func TestACutReviewLeavesNoCopyNorReviewer(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	f := fk.factory(t, true)
+	first, err := f.Run(t.Context(), Task{Source: src, Text: "Add work.txt"})
+	if err != nil || !first.Done() {
+		t.Fatalf("report = %+v, %v", first, err)
+	}
+	head, err := first.Worktree.Head(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile true; do sleep 0.05; done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cutReview := func(id string, n int) (string, chan struct{}) {
+		cp, _, err := f.reviewCopy(t.Context(), Task{Source: src}, id, n, first.Worktree, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "-p", "--output-format", "stream-json")
+		cmd.Dir = cp.Dir
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { cmd.Wait(); close(done) }()
+		t.Cleanup(func() { cmd.Process.Kill() })
+		execed(t, cmd)
+		return cp.Dir, done
+	}
+	gone := func(when, dir string, done chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s, the reviewer of the cut review still runs", when)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("%s, the copy %s of the cut review is still there: %v", when, dir, err)
+		}
+	}
+	otherDir, otherDone := cutReview(first.ID+"-1", 2)
+	dir, done := cutReview(first.ID, 2)
+	prior := first
+	if _, err := f.Run(t.Context(), Task{ID: first.ID, Source: src, Text: "Add work.txt", Prior: &prior, Reply: "Go on"}); err != nil {
+		t.Fatal(err)
+	}
+	gone("once the task goes on", dir, done)
+	dir, done = cutReview(first.ID, 7)
+	if err := f.Cleanup(t.Context(), src, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	gone("once the task is cleaned up", dir, done)
+	select {
+	case <-otherDone:
+		t.Error("the reviewer of another task was stopped")
+	default:
+	}
+	if _, err := os.Stat(otherDir); err != nil {
+		t.Errorf("the copy of another task's review is gone: %v", err)
+	}
+}
+
 func execed(t *testing.T, cmds ...*exec.Cmd) {
 	t.Helper()
 	for _, cmd := range cmds {
