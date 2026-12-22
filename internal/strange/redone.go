@@ -337,7 +337,11 @@ func redone(base, now, change []byte) ([]byte, error) {
 	}
 	// Two notes of their own on two subjects are each headed by what it is about.
 	apart := base == nil && !alike(n.Description, "", to.Description, "", false)
-	n.Body = "\n" + redoneSection(sectionOf(was.Body), sectionOf(n.Body), sectionOf(to.Body), to.Description, apart).text() + "\n"
+	about := strings.TrimSpace(to.Description)
+	if about != "" {
+		about = strings.TrimRight(about, ".:") + ":"
+	}
+	n.Body = "\n" + redoneSection(sectionOf(was.Body), sectionOf(n.Body), sectionOf(to.Body), about, apart).text() + "\n"
 	n.Sources, n.Tags = apply(was.Sources, n.Sources, to.Sources), apply(was.Tags, n.Tags, to.Tags)
 	n.AppliesTo, n.Supersedes = apply(was.AppliesTo, n.AppliesTo, to.AppliesTo), apply(was.Supersedes, n.Supersedes, to.Supersedes)
 	if base != nil && n.Description == was.Description {
@@ -350,9 +354,15 @@ func redone(base, now, change []byte) ([]byte, error) {
 // change has comes whole after the rest of its level.
 func redoneSection(was, now, to section, about string, apart bool) section {
 	out := section{title: now.title, level: now.level, tight: now.tight, blocks: redoneBody(was.blocks, now.blocks, to.blocks, about, apart)}
+	// What the other subject says under a line in a colon stays whole, below about, which within it would end what that heads.
+	whole := func(s section) bool { return apart && s.level > 7 }
 	for i, n := range now.subs {
 		w, had := was.sub(now.subs, i)
 		t, stays := to.sub(now.subs, i)
+		if stays && whole(n) {
+			out.subs = append(out.subs, n)
+			continue
+		}
 		if had || stays {
 			n = redoneSection(w, n, t, about, apart)
 		}
@@ -361,9 +371,13 @@ func redoneSection(was, now, to section, about string, apart bool) section {
 		}
 	}
 	for i, t := range to.subs {
-		if n, there := now.sub(to.subs, i); !there {
+		if n, there := now.sub(to.subs, i); !there || whole(t) {
+			n.blocks, n.subs = nil, nil
 			w, had := was.sub(to.subs, i)
-			if t = redoneSection(w, n, t, about, apart); !had || len(t.blocks)+len(t.subs) > 0 {
+			if t = redoneSection(w, n, t, about, apart); there && about != "" {
+				t = section{title: about, level: t.level, subs: []section{t}}
+			}
+			if !had || len(t.blocks)+len(t.subs) > 0 {
 				// It goes before the first whose title would take it in.
 				k := slices.IndexFunc(out.subs, func(o section) bool { return o.level < t.level })
 				if k < 0 {
@@ -417,9 +431,6 @@ func redoneBody(was, now, to []block, about string, apart bool) []block {
 // under the same heading. What change added comes after the rest too, a list with what heads it: what is above it when now
 // has that elsewhere, or about when nothing is, not to go on with what is there.
 func redoneBlocks(was, now, to []block, about string, apart, after bool) []block {
-	if about = strings.TrimSpace(about); about != "" {
-		about = strings.TrimRight(about, ".:") + ":"
-	}
 	lists := slices.ContainsFunc(to, func(b block) bool { return b.first() >= 0 })
 	if apart = apart && lists && len(now) > 0 && about != ""; apart {
 		to = slices.Clone(to)
@@ -526,14 +537,13 @@ func redoneBlocks(was, now, to []block, about string, apart, after bool) []block
 	if apart && len(added) > 0 {
 		added = append([]block{{text: about, parts: []string{about}}}, added...)
 	}
-	start := len(all)
 	for _, x := range added {
 		if apart && x.first() >= 0 {
 			x.above = x.above[1:]
 		} else if len(x.above) == 0 && x.first() == 0 && !isRow(x.parts[0]) && about != "" && (after || len(all) > 0) {
 			x = blockOf(append([]string{about}, x.parts...), false, x.loose)
 		}
-		all = append(all[:start:start], led(all[start:], x)...)
+		all = led(all, x)
 	}
 	return all
 }

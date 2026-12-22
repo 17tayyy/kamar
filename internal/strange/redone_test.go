@@ -53,6 +53,9 @@ func TestAChangeIsDoneAgainPartByPart(t *testing.T) {
 		{"two headings in bold in one paragraph", "", "**A:**\n- a\n**B:**\n- b", "**B:**\n- b\n- c", "**A:**\n- a\n\n**B:**\n- b\n- c"},
 		{"what is under the same heading in bold", "", "One.\n\n**Decided:**\n- a\n\nTell the team.", "Two.\n\n**Decided:**\n- a\n- b\n\nStop the queue.", "One.\n\nTwo.\n\n**Decided:**\n- a\n- b\n\nTell the team.\n\nStop the queue."},
 		{"a list below one more paragraph", "", "In order.\n\nSteps:\n- a", "In order.\n\nAsk first.\n\nSteps:\n- b", "In order.\n\nSteps:\n- a\n\nIn order.\n\nAsk first.\n\nSteps:\n- b"},
+		{"a heading in bold with a section after it", "", "One.\n\n## Release\n\n- tests", "**Decided:**\n\n- team", "One.\n\n**Decided:**\n\n- team\n\n## Release\n\n- tests"},
+		{"a heading right after another", "", "**Before a release**\nIn order:\n\nTell the team.", "**Before a rollback**\nIn order:\n\nTell the team.", "**Before a release**\n\nIn order:\n\nTell the team.\n\n**Before a rollback**\n\nIn order:\n\nTell the team."},
+		{"a list under the paragraph the note ends in", "", "It fails.", "It fails.\n\nSteps:\n- a", "It fails.\n\nSteps:\n- a"},
 		{"lists inside two items", "", "- Before a release:\n  - tests\n  - team", "- Before a rollback:\n  - team\n  - queue", "- Before a release:\n  - tests\n  - team\n- Before a rollback:\n  - team\n  - queue"},
 		{"lists inside two items, with a blank line", "", "- Before a release:\n\n  - tests\n  - team", "- Before a rollback:\n\n  - team\n  - queue", "- Before a release:\n\n  - tests\n  - team\n- Before a rollback:\n\n  - team\n  - queue"},
 		{"a list inside the same item", "", "- Before a release:\n  - tests\n- Before a rollback:\n  - team", "- Before a rollback:\n  - team\n  - queue", "- Before a release:\n  - tests\n- Before a rollback:\n  - team\n  - queue"},
@@ -93,6 +96,8 @@ func TestTheListsOfTwoSubjectsAreNotMadeOne(t *testing.T) {
 		{"two lists", "- tests", "Steps:\n- team\n\nChecks:\n- queue", "- tests\n\nBefore a rollback:\n\nSteps:\n- team\n\nChecks:\n- queue"},
 		{"two lists, each under a paragraph", "- tests", "It fails.\n\nSteps:\n- team\n\nIt also hangs.\n\nChecks:\n- queue", "- tests\n\nBefore a rollback:\n\nIt fails.\n\nSteps:\n- team\n\nIt also hangs.\n\nChecks:\n- queue"},
 		{"two lists, the second under a paragraph the note has", "It also hangs.\n\nSteps:\n- tests", "Steps:\n- team\n\nIt also hangs.\n\nChecks:\n- queue", "It also hangs.\n\nSteps:\n- tests\n\nBefore a rollback:\n\nSteps:\n- team\n\nIt also hangs.\n\nChecks:\n- queue"},
+		{"what is under the same line in a colon", "In order:\n\nAsk first.\n\n- tests", "In order:\n\nAsk first.\n\nSteps:\n- team", "In order:\n\nAsk first.\n\n- tests\n\nBefore a rollback:\n\nIn order:\n\nAsk first.\n\nSteps:\n- team"},
+		{"lists under the same heading in bold", "**How to apply:**\n- tests\n- team", "**How to apply:**\n- team\n- queue", "**How to apply:**\n- tests\n- team\n\nBefore a rollback:\n\n- team\n- queue"},
 		{"prose", "It fails.", "It fails.\n\nTry again.", "It fails.\n\nTry again."},
 	} {
 		got, err := redone(nil, about("Before a release", c.now), about("Before a rollback", c.change))
