@@ -139,7 +139,7 @@ func (s *Store) AddChat(c ClaudeChat) (ClaudeChat, error) {
 
 // GetChat is the conversation id.
 func (s *Store) GetChat(id string) (ClaudeChat, error) {
-	return scanChat(s.db.QueryRow(`SELECT `+chatColumns+` FROM chats WHERE id = ?`, id))
+	return scanChat(s.read.QueryRow(`SELECT `+chatColumns+` FROM chats WHERE id = ?`, id))
 }
 
 // ChatOfSession is the conversation that goes on in the agent's session, or empty when none does. An agent of the Agent
@@ -149,7 +149,7 @@ func (s *Store) ChatOfSession(session string) (string, error) {
 		return "", nil
 	}
 	var id string
-	err := s.db.QueryRow(`SELECT id FROM chats WHERE session = ? OR (id = ? AND provider NOT IN ('', 'claude'))
+	err := s.read.QueryRow(`SELECT id FROM chats WHERE session = ? OR (id = ? AND provider NOT IN ('', 'claude'))
 		ORDER BY session = ? DESC, created_at DESC LIMIT 1`, session, session, session).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -171,7 +171,7 @@ var ErrNoChanges = errors.New("the conversation has no changes kept there")
 // ChatChanges is what KeepChatChanges kept of the conversation for seq, and when.
 func (s *Store) ChatChanges(id string, seq int64) (json.RawMessage, time.Time, error) {
 	var data, at string
-	err := s.db.QueryRow(`SELECT data, at FROM chat_changes WHERE chat = ? AND seq = ?`, id, seq).Scan(&data, &at)
+	err := s.read.QueryRow(`SELECT data, at FROM chat_changes WHERE chat = ? AND seq = ?`, id, seq).Scan(&data, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, time.Time{}, ErrNoChanges
 	}
@@ -201,7 +201,7 @@ func (s *Store) RunningRemoteChats() ([]ClaudeChat, error) {
 }
 
 func (s *Store) chats(query string, args ...any) ([]ClaudeChat, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.read.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ func (s *Store) ChatEvents(id string, after int64, limit int) ([]ChatEvent, erro
 // LastChatEvent is the number of the conversation's latest event, 0 when it has none.
 func (s *Store) LastChatEvent(id string) (int64, error) {
 	var seq int64
-	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE chat = ?`, id).Scan(&seq)
+	err := s.read.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE chat = ?`, id).Scan(&seq)
 	return seq, err
 }
 
@@ -380,7 +380,7 @@ func (s *Store) LastChatEnds(ids []string, but string, kinds ...string) (map[str
 		args = append(args, id)
 	}
 	args = append(args, but)
-	rows, err := s.db.Query(`SELECT e.chat, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN (SELECT chat, MAX(seq) AS seq FROM chat_events
+	rows, err := s.read.Query(`SELECT e.chat, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN (SELECT chat, MAX(seq) AS seq FROM chat_events
 		WHERE kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`) AND chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
 		AND CASE kind WHEN 'notice' THEN json_extract(data, '$.code') IS NOT ? ELSE 1 END GROUP BY chat) m
 		ON e.chat = m.chat AND e.seq = m.seq`, args...)
@@ -415,7 +415,7 @@ func (s *Store) ChatEventsOf(id string, kinds ...string) ([]ChatEvent, error) {
 // LeftSubagents are the calls of the conversation that launched a subagent that went on in the background and whose end
 // no event says, each with the call it is under, if any.
 func (s *Store) LeftSubagents(id string) (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT json_extract(e.data, '$.tool_id'), COALESCE(json_extract(e.data, '$.parent'), '') FROM chat_events e
+	rows, err := s.read.Query(`SELECT json_extract(e.data, '$.tool_id'), COALESCE(json_extract(e.data, '$.parent'), '') FROM chat_events e
 		WHERE e.chat = ? AND e.kind = 'tool_result' AND json_extract(e.data, '$.background') AND NOT EXISTS (SELECT 1 FROM chat_events d
 		WHERE d.chat = e.chat AND d.seq > e.seq AND d.kind = 'subagent_end' AND json_extract(d.data, '$.tool_id') = json_extract(e.data, '$.tool_id'))`, id)
 	if err != nil {
@@ -434,7 +434,7 @@ func (s *Store) LeftSubagents(id string) (map[string]string, error) {
 }
 
 func (s *Store) chatEvents(query string, args ...any) ([]ChatEvent, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.read.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +523,7 @@ func (s *Store) TakeChatCommands(device string, max int, not ...string) ([]ChatC
 // does.
 func (s *Store) UntakenChatStart(chat string) (time.Time, bool, error) {
 	var at string
-	err := s.db.QueryRow(`SELECT created_at FROM chat_commands WHERE chat = ? AND kind = 'start' AND delivered = '' ORDER BY seq LIMIT 1`, chat).Scan(&at)
+	err := s.read.QueryRow(`SELECT created_at FROM chat_commands WHERE chat = ? AND kind = 'start' AND delivered = '' ORDER BY seq LIMIT 1`, chat).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, false, nil
 	}
@@ -549,7 +549,7 @@ func (s *Store) DropChatCommandsOf(chat, kind string) (int, error) {
 // RunningOn is how many tasks run on the user's computer called machine.
 func (s *Store) RunningOn(machine string) (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE machine = ? AND state = ?`, machine, Running).Scan(&n)
+	err := s.read.QueryRow(`SELECT COUNT(*) FROM tasks WHERE machine = ? AND state = ?`, machine, Running).Scan(&n)
 	return n, err
 }
 
@@ -557,7 +557,7 @@ func (s *Store) RunningOn(machine string) (int, error) {
 // computers go on there.
 func (s *Store) RunningHere() (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
+	err := s.read.QueryRow(`SELECT COUNT(*) FROM tasks WHERE worker = '' AND state = ?`, Running).Scan(&n)
 	return n, err
 }
 
@@ -582,7 +582,7 @@ func (s *Store) SearchChats(q string, limit int) ([]ChatHit, error) {
 	// SQLite's LIKE ignores the case of ASCII letters only: it looks for the longest run of them, and the check below for
 	// the rest.
 	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(longestASCII(q)) + "%"
-	rows, err := s.db.Query(`SELECT e.chat, c.title, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN chats c ON c.id = e.chat
+	rows, err := s.read.Query(`SELECT e.chat, c.title, e.seq, e.kind, e.data, e.at FROM chat_events e JOIN chats c ON c.id = e.chat
 		WHERE e.kind IN ('user', 'text') AND CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.text') ELSE '' END LIKE ? ESCAPE '\'
 		ORDER BY e.at DESC, e.seq DESC`, like)
 	if err != nil {
@@ -640,7 +640,7 @@ func (s *Store) LastChatSettles(ids []string, codes ...string) (map[string]ChatE
 	if len(codes) > 0 {
 		in = "?" + strings.Repeat(", ?", len(codes)-1)
 	}
-	rows, err := s.db.Query(`SELECT chat, MAX(seq), at FROM chat_events WHERE chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+	rows, err := s.read.Query(`SELECT chat, MAX(seq), at FROM chat_events WHERE chat IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
 		AND CASE kind WHEN 'turn_end' THEN 1 WHEN 'permission' THEN 1
 		WHEN 'notice' THEN CASE WHEN json_valid(data) THEN json_extract(data, '$.code') IN (`+in+`) ELSE 0 END ELSE 0 END
 		GROUP BY chat`, args...)

@@ -205,7 +205,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				go func(repos []factory.ReadyRepo) {
 					defer wg.Done()
 					defer preparing.Store(false)
-					w.Exec.Factory.KeepReady(readyCtx, repos, w.say)
+					w.Exec.Factory.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
 				}(c.Ready)
 			}
 		}
@@ -287,6 +287,12 @@ func (w *Worker) Run(ctx context.Context) error {
 			t := ct.Task
 			tctx, cancel := context.WithCancelCause(tasks)
 			mu.Lock()
+			if _, ok := running[t.ID]; ok {
+				// The server handed it again, as when it did not know its answer got here: one agent works on it.
+				mu.Unlock()
+				cancel(nil)
+				continue
+			}
 			running[t.ID] = cancel
 			mu.Unlock()
 			wg.Add(1)

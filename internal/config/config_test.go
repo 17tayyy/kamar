@@ -279,11 +279,16 @@ func TestUpdate(t *testing.T) {
 		c.Update.Interval() != 10*time.Minute || c.Update.Patience() != 0 {
 		t.Errorf("set: %+v", c.Update)
 	}
+	if c, err = LoadFile(write(t, "update:\n  on: true\n  channel: releases\n")); err != nil || c.Update.Channel != UpdateReleases {
+		t.Errorf("the releases: %+v, %v", c.Update, err)
+	}
 	for yaml, want := range map[string]string{
-		"update:\n  repo: kamar\n":            "update.repo",
-		"update:\n  every: 10s\n":             "update.every",
-		"update:\n  wait: soon\n":             "update.wait",
-		"update:\n  api: ftp://example.com\n": "update.api",
+		"update:\n  channel: releases\n  branch: next\n": "update.branch",
+		"update:\n  repo: kamar\n":                       "update.repo",
+		"update:\n  channel: beta\n":                     "update.channel",
+		"update:\n  every: 10s\n":                        "update.every",
+		"update:\n  wait: soon\n":                        "update.wait",
+		"update:\n  api: ftp://example.com\n":            "update.api",
 	} {
 		if _, err := LoadFile(write(t, yaml)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", yaml, err)
@@ -436,6 +441,15 @@ repos:
 	} {
 		if _, err := LoadFile(write(t, "repos:\n  - source: x\n    mcp_servers: ["+bad+"]\n")); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%s = %v, want it to say %q", bad, err, why)
+		}
+	}
+}
+
+func TestTheRepositoryKamarUpdatesFromShipsOnMergeUnlessItTakesItsReleases(t *testing.T) {
+	for channel, want := range map[string]bool{"": true, UpdateMain: true, UpdateReleases: false} {
+		c := Config{Update: Update{On: true, Channel: channel}}
+		if got := c.ShipsOnMerge(Repo{}, DefaultUpdateRepo); got != want {
+			t.Errorf("update.channel %q: ships on merge %v, want %v", channel, got, want)
 		}
 	}
 }

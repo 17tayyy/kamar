@@ -1229,6 +1229,25 @@ func TestThePlanIsReadAgainAQuarterOfAnHourAfterTheUsageKamarHas(t *testing.T) {
 	}
 }
 
+func TestThePlanIsNotReadWhileKamarCannotReadIt(t *testing.T) {
+	s, w, reads := setupReading(t, usageAnswer(12))
+	w.Every, w.ReadEvery, w.Blind = 2*time.Second, 0, func() bool { return true }
+	had := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
+	if err := s.SetUsageAt(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: had.Add(72 * time.Hour)}}, had); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock := &fakeClock{at: had, end: had.Add(time.Hour), stop: cancel}
+	clock.drive(w)
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if next, _, _ := s.Flag(plan.NextRead); readsIn(reads) != 0 || next != "" {
+		t.Errorf("it was read %d times, and the next reading said to be at %q", readsIn(reads), next)
+	}
+}
+
 func TestTheNextReadingIsNotSaidOnceNoWorkerWillMakeIt(t *testing.T) {
 	s, w, reads := setupReading(t, usageAnswer(12))
 	w.ReadEvery = 0

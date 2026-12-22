@@ -352,3 +352,56 @@ func TestTheTasksOfBeforeGivenGatesByHandKeepThem(t *testing.T) {
 		}
 	}
 }
+
+func TestMakingTheTableOfTasksAnewForTheirGatesLosesNothing(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "kamar.db"))
+	must(t, err)
+	defer db.Close()
+	at := slices.IndexFunc(migrations, func(m migration) bool { return strings.HasSuffix(m.name, "-alter-tasks-own-gates") })
+	must(t, applyMigrations(db, migrations[:at]))
+	columnsOf := func() []string {
+		names, err := many(db, `SELECT name FROM pragma_table_info('tasks') WHERE name != 'own_gates' ORDER BY cid`, func(row scanner) (string, error) {
+			var n string
+			return n, row.Scan(&n)
+		})
+		must(t, err)
+		return names
+	}
+	names := columnsOf()
+	values := make([]string, len(names))
+	for i, n := range names {
+		values[i] = fmt.Sprintf("'%d'", i+1)
+		if n == "report" {
+			values[i] = `'{"Why":"it stopped","Rounds":[{"Tried":true}]}'`
+		}
+	}
+	_, err = db.Exec(`INSERT INTO tasks (rowid, ` + strings.Join(names, ", ") + `) VALUES (7, ` + strings.Join(values, ", ") + `)`)
+	must(t, err)
+	// kept is the row of the task with each column's name, its outline, and the indexes and triggers of the table.
+	kept := func() []string {
+		pairs := make([]string, len(names))
+		for i, n := range names {
+			pairs[i] = "'" + n + "=' || " + n
+		}
+		out, err := many(db, `SELECT rowid || ' ' || `+strings.Join(pairs, " || ' ' || ")+` FROM tasks
+			UNION ALL SELECT task || ' ' || outline FROM task_outlines
+			UNION ALL SELECT sql FROM (SELECT sql FROM sqlite_schema WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') AND sql != '' ORDER BY name)`,
+			func(row scanner) (string, error) {
+				var s string
+				return s, row.Scan(&s)
+			})
+		must(t, err)
+		return out
+	}
+	before := kept()
+	if len(before) < 8 {
+		t.Fatalf("a task, its outline, three indexes and three triggers: %q", before)
+	}
+	must(t, applyMigrations(db, migrations[:at+1]))
+	if got := columnsOf(); !slices.Equal(got, names) {
+		t.Errorf("the columns are %v, want %v", got, names)
+	}
+	if after := kept(); !slices.Equal(after, before) {
+		t.Errorf("the table has\n%s\nwant\n%s", strings.Join(after, "\n"), strings.Join(before, "\n"))
+	}
+}
