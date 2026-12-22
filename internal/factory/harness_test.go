@@ -3,9 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,7 +23,7 @@ func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
 	}
 	args := argsOf(t, fk, "1")
 	for flagName, want := range map[string]string{
-		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": "Bash(git push *),EnterWorktree,Agent(isolation:worktree)",
+		"--tools": "default", "--setting-sources": "user,project", "--disallowedTools": "Bash(git push *),EnterWorktree",
 		"--permission-mode": "default", "--permission-prompt-tool": "stdio",
 	} {
 		if got := flag(args, flagName); got != want {
@@ -75,7 +73,7 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 	if got := flag(args, "--setting-sources"); got != "project" {
 		t.Errorf("--setting-sources = %q with the user's settings off", got)
 	}
-	if got := flag(args, "--disallowedTools"); got != "Bash(git push *),EnterWorktree,Agent(isolation:worktree),WebFetch" {
+	if got := flag(args, "--disallowedTools"); got != "Bash(git push *),EnterWorktree,WebFetch" {
 		t.Errorf("--disallowedTools = %q", got)
 	}
 	if got := flag(args, "--allowedTools"); !strings.HasSuffix(got, workRules+",mcp__docs") {
@@ -100,11 +98,11 @@ func TestTheHarnessOfATasksAgentsIsWhatKamarYamlSays(t *testing.T) {
 }
 
 func TestAHarnessWithoutDenialsDeniesThePush(t *testing.T) {
-	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree", "Agent(isolation:worktree)"}) {
+	if got := (config.Harness{}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree"}) {
 		t.Errorf("the default denials = %v", got)
 	}
 	// A list without the push adds to it: the push stays denied whatever the list says.
-	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree", "Agent(isolation:worktree)", "WebFetch"}) {
+	if got := (config.Harness{Denied: []string{"WebFetch"}}).Denials(); !slices.Equal(got, []string{"Bash(git push *)", "EnterWorktree", "WebFetch"}) {
 		t.Errorf("the denials of a list without the push = %v", got)
 	}
 	if !(config.Harness{}).LoadsUserSettings() {
@@ -142,9 +140,9 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 	}
 	evidence := "Edit(/" + EvidenceDir(f.Data, r.ID, 1) + "/**)"
 	for name, want := range map[string]struct{ denied, mode string }{
-		"task":     {"Bash(git push *),EnterWorktree,Agent(isolation:worktree),WebFetch", "default"},
-		"trial":    {"Bash(git push *),EnterWorktree,Agent(isolation:worktree),WebFetch", "default"},
-		"reviewer": {"Bash(git push *),EnterWorktree,Agent(isolation:worktree),WebFetch," + evidence, "default"},
+		"task":     {"Bash(git push *),EnterWorktree,WebFetch", "default"},
+		"trial":    {"Bash(git push *),EnterWorktree,WebFetch", "default"},
+		"reviewer": {"Bash(git push *),EnterWorktree,WebFetch," + evidence, "default"},
 	} {
 		args := runs[name]
 		if args == nil {
@@ -164,32 +162,21 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 		if !slices.Contains(args, "--strict-mcp-config") || flag(args, "--mcp-config") == "" || strings.Contains(allowed, "inbox") {
 			t.Errorf("the %s: its MCP servers in %q", name, args)
 		}
-		if err := makesNoWorktree(flag(args, "--settings")); err != nil {
-			t.Errorf("the %s: %v", name, err)
+		// Its subagents may have worktrees of their own, in a folder beside its own where its file tools reach.
+		subtrees := subtreesDir(r.Worktree.Dir)
+		if name == "reviewer" {
+			subtrees = subtreesDir(f.reviewCopyDir(r.ID, 1))
+		}
+		if hook := worktreeHook(t, flag(args, "--settings")); !strings.Contains(hook, shellQuote(subtrees+"/agent-XXXXXX")) {
+			t.Errorf("the %s: its subagents' worktrees are made with %q, want them in %s", name, hook, subtrees)
+		}
+		if !slices.Contains(args, subtrees) || !strings.Contains(allowed, ",Edit(/"+subtrees+"/**)") || !strings.Contains(allowed, ",Read(/"+subtrees+"/**)") {
+			t.Errorf("the %s: its subagents cannot work in %s: %q", name, subtrees, args)
+		}
+		if _, err := os.Stat(subtrees); err == nil {
+			t.Errorf("the %s: %s stays with nothing in it", name, subtrees)
 		}
 	}
-}
-
-// makesNoWorktree says why an agent with those settings could have a worktree of its own: Claude Code makes none when a
-// hook on it fails, whoever asks for it, such as a subagent the repository defines with one.
-func makesNoWorktree(settings string) error {
-	var s struct {
-		Hooks map[string][]struct {
-			Hooks []struct{ Command string }
-		}
-	}
-	if err := json.Unmarshal([]byte(settings), &s); err != nil {
-		return fmt.Errorf("settings %q: %w", settings, err)
-	}
-	on := s.Hooks["WorktreeCreate"]
-	if len(on) != 1 || len(on[0].Hooks) != 1 {
-		return fmt.Errorf("no hook on making a worktree in %s", settings)
-	}
-	out, err := exec.Command("sh", "-c", on[0].Hooks[0].Command).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "work in the task worktree") {
-		return fmt.Errorf("the hook on making a worktree does not refuse it: %v, %q", err, out)
-	}
-	return nil
 }
 
 // The reviewer of a report works as that of a change, to run what settles the report's claims: with the harness of the
@@ -218,7 +205,7 @@ func TestTheReviewerOfAReportWorksInACopyWithTheHarnessOfTheTasksAgent(t *testin
 			t.Errorf("the reviewer: %s = %q, the task's agent: %q", name, got, want)
 		}
 	}
-	if got, want := flag(args, "--disallowedTools"), "Bash(git push *),EnterWorktree,Agent(isolation:worktree),WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
+	if got, want := flag(args, "--disallowedTools"), "Bash(git push *),EnterWorktree,WebFetch,Edit(/"+r.Worktree.Dir+"/**)"; got != want {
 		t.Errorf("the reviewer: --disallowedTools = %q, want %q", got, want)
 	}
 	dir := strings.TrimSpace(fk.get(t, "review-dir"))

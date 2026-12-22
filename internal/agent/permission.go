@@ -59,7 +59,7 @@ var unanswered = []string{"AskUserQuestion", "SandboxNetworkAccess"}
 
 // allowsRest says AllowRest opens the use of a tool that is in no list. The ruled tools stay closed, and so do the
 // denied ones, those of MCP servers, which only Allowed opens, and the unanswered. A use that names a file is allowed
-// only for one of Dir, once its links are followed, out of its hidden folders.
+// only for one works takes.
 func (s Spec) allowsRest(tool string, input json.RawMessage) bool {
 	if !s.AllowRest || tool == "" || strings.HasPrefix(tool, "mcp__") ||
 		slices.Contains(unanswered, tool) || slices.Contains(ruled, tool) || slices.Contains(s.Denied, tool) {
@@ -82,26 +82,48 @@ func (s Spec) allowsRest(tool string, input json.RawMessage) bool {
 	return true
 }
 
-// works says path is a file of Dir, once its links are followed, out of its hidden folders, such as .claude and .git.
-func (s Spec) works(path string) bool {
-	if !filepath.IsAbs(path) || s.Dir == "" {
-		return false
+// roots are the worktrees the run works in, with their links followed: Dir and each one its subagents have in Worktrees.
+func (s Spec) roots() []string {
+	if s.Dir == "" {
+		return nil
 	}
-	root, err := filepath.EvalSymlinks(s.Dir)
-	if err != nil {
+	dirs := []string{s.Dir}
+	if s.Worktrees != "" {
+		entries, _ := os.ReadDir(s.Worktrees)
+		for _, e := range entries {
+			if e.IsDir() {
+				dirs = append(dirs, filepath.Join(s.Worktrees, e.Name()))
+			}
+		}
+	}
+	var out []string
+	for _, d := range dirs {
+		if root, err := filepath.EvalSymlinks(d); err == nil {
+			out = append(out, root)
+		}
+	}
+	return out
+}
+
+// works says path is a file of one of the run's worktrees, once its links are followed, out of its hidden folders, such
+// as .claude and .git.
+func (s Spec) works(path string) bool {
+	if !filepath.IsAbs(path) {
 		return false
 	}
 	real, err := resolve(path)
 	if err != nil {
 		return false
 	}
-	rel, err := filepath.Rel(root, real)
-	return err == nil && filepath.IsLocal(rel) && !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)),
-		func(part string) bool { return part != "." && strings.HasPrefix(part, ".") })
+	return slices.ContainsFunc(s.roots(), func(root string) bool {
+		rel, err := filepath.Rel(root, real)
+		return err == nil && filepath.IsLocal(rel) && !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)),
+			func(part string) bool { return part != "." && strings.HasPrefix(part, ".") })
+	})
 }
 
 // mayWrite says the use is Edit or Write of a file that is, once its links are followed, inside one of the Writable
-// folders of Dir. Anything it cannot tell for sure is denied.
+// folders of Dir or of a subagent's worktree. Anything it cannot tell for sure is denied.
 func (s Spec) mayWrite(tool string, input json.RawMessage) bool {
 	if tool != "Edit" && tool != "Write" {
 		return false
@@ -109,11 +131,7 @@ func (s Spec) mayWrite(tool string, input json.RawMessage) bool {
 	var in struct {
 		Path *string `json:"file_path"`
 	}
-	if json.Unmarshal(input, &in) != nil || in.Path == nil || !filepath.IsAbs(*in.Path) || s.Dir == "" {
-		return false
-	}
-	root, err := filepath.EvalSymlinks(s.Dir)
-	if err != nil {
+	if json.Unmarshal(input, &in) != nil || in.Path == nil || !filepath.IsAbs(*in.Path) {
 		return false
 	}
 	path, err := resolve(*in.Path)
@@ -125,8 +143,10 @@ func (s Spec) mayWrite(tool string, input json.RawMessage) bool {
 		if filepath.IsAbs(w) || w == "." || w == ".." || strings.HasPrefix(w, ".."+string(filepath.Separator)) {
 			continue
 		}
-		if rel, err := filepath.Rel(filepath.Join(root, w), path); err == nil && rel != "." && filepath.IsLocal(rel) {
-			return true
+		for _, root := range s.roots() {
+			if rel, err := filepath.Rel(filepath.Join(root, w), path); err == nil && rel != "." && filepath.IsLocal(rel) {
+				return true
+			}
 		}
 	}
 	return false

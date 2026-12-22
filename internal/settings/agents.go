@@ -62,9 +62,9 @@ func agentOptions() []Option {
 				Desc: "Cuáles de tus servidores MCP, por su nombre y separados por comas, tienen los agentes de una tarea además de los del repositorio. Solo valen los de tu propia configuración de Claude Code, los que claude mcp add --scope user guarda en .claude.json: no los de tus plugins ni los conectores de claude.ai. Ninguno por defecto, porque las tareas leen texto de terceros."}},
 		Option{Key: "agents.harness.denied", Page: PageFactory, Advanced: true,
 			En: Text{Label: "Tools denied to tasks", Default: "None",
-				Desc: "More uses of a tool the agents of a task may never make, as Claude Code's permission rules write them and separated by commas, such as WebFetch. " + strings.Join(config.DefaultDenied, ", ") + ": these are always denied, since kamar pushes the branch itself and the work has to stay in the task's worktree, and .claude/ stays closed to them but for its skills; they have every other tool of Claude Code."},
+				Desc: "More uses of a tool the agents of a task may never make, as Claude Code's permission rules write them and separated by commas, such as WebFetch. " + strings.Join(config.DefaultDenied, " and ") + " are always denied, since kamar pushes the branch itself and the work has to stay on it, and .claude/ stays closed to them but for its skills; they have every other tool of Claude Code."},
 			Es: Text{Label: "Herramientas prohibidas en las tareas", Default: "Ninguna",
-				Desc: "Más usos de una herramienta que los agentes de una tarea nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y separados por comas, como WebFetch. " + strings.Join(config.DefaultDenied, ", ") + ": estos están siempre prohibidos, porque kamar empuja la rama él mismo y el trabajo tiene que quedarse en el worktree de la tarea, y .claude/ les queda cerrada salvo sus skills; tienen todas las demás herramientas de Claude Code."}})
+				Desc: "Más usos de una herramienta que los agentes de una tarea nunca pueden hacer, como los escriben las reglas de permisos de Claude Code y separados por comas, como WebFetch. " + strings.Join(config.DefaultDenied, " y ") + " están siempre prohibidos, porque kamar empuja la rama él mismo y el trabajo tiene que quedarse en ella, y .claude/ les queda cerrada salvo sus skills; tienen todas las demás herramientas de Claude Code."}})
 	return out
 }
 

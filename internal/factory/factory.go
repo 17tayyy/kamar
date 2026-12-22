@@ -263,10 +263,8 @@ func (f Factory) token(source string) string {
 }
 
 // agentSettings are the Claude Code settings every agent runs with: no auto memory, since what an agent learns goes
-// through kamar, no attribution in commits and pull requests, and no worktree of its own: the hook fails, and Claude
-// Code makes none, also for a subagent whose definition, not the call, asks for it, which config.DefaultDenied misses.
-const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false},` +
-	`"hooks":{"WorktreeCreate":[{"hooks":[{"type":"command","command":"echo 'kamar: work in the task worktree, without one of your own' >&2; exit 1"}]}]}}`
+// through kamar, and no attribution in commits and pull requests.
+const agentSettings = `{"autoMemoryEnabled":false,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
 
 // untrustedSettings are agentSettings for a run on code nobody vouched for: no hooks at all, not even the user's.
 const untrustedSettings = `{"autoMemoryEnabled":false,"disableAllHooks":true,"attribution":{"commit":"","pr":"","sessionUrl":false}}`
@@ -1825,6 +1823,17 @@ func (f Factory) runLogged(ctx context.Context, t Task, id, name string, s agent
 	}
 	if !s.Trusted {
 		s.Settings = untrustedSettings
+	}
+	if s.Trusted && slices.Contains(s.Tools, agent.DefaultTools) && w.Dir != "" {
+		// Its subagents may ask for a worktree of their own.
+		if s.Settings, err = withSubtrees(s.Settings, w.Dir); err != nil {
+			return agent.Result{}, "", err
+		}
+		s.Worktrees = subtreesDir(w.Dir)
+		if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
+			return agent.Result{}, "", err
+		}
+		defer f.tidySubtrees(context.WithoutCancel(ctx), t.Source, w)
 	}
 	ran := f.agentRun(kind.Agent)
 	s.Model, s.Effort = ran.Model, ran.Effort

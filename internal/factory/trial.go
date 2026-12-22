@@ -89,14 +89,16 @@ func (f Factory) trial(ctx context.Context, t Task, id string, n int, w repo.Wor
 	return res, log, started != "" && ended != started, nil
 }
 
-// stopLeftovers ends what an agent left running in a task's worktree: the Compose projects started from it, with
+// stopLeftovers ends what an agent left running in a task's worktree, or in those of its subagents: the Compose projects started from it, with
 // their containers and volumes, and the processes still working in it.
 func stopLeftovers(ctx context.Context, dir string) {
 	if dir == "" {
 		return
 	}
-	stopComposeIn(ctx, dir)
-	stopProcessesIn(dir, false)
+	for _, d := range []string{dir, subtreesDir(dir)} {
+		stopComposeIn(ctx, d)
+		stopProcessesIn(d, false)
+	}
 }
 
 // stopCutRound ends what a round that was cut left working in a task's worktree, its agent among them, as when the
@@ -105,9 +107,11 @@ func stopCutRound(ctx context.Context, dir string) error {
 	if dir == "" {
 		return nil
 	}
-	stopComposeIn(ctx, dir)
-	if left := stopProcessesIn(dir, true); len(left) > 0 {
-		return fmt.Errorf("processes of the round that was cut still run in its worktree and could not be stopped: %v", left)
+	for _, d := range []string{dir, subtreesDir(dir)} {
+		stopComposeIn(ctx, d)
+		if left := stopProcessesIn(d, true); len(left) > 0 {
+			return fmt.Errorf("processes of the round that was cut still run in its worktree and could not be stopped: %v", left)
+		}
 	}
 	return nil
 }

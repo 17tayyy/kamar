@@ -80,13 +80,8 @@ func (f Factory) fileHookFor(t Task, id string, w repo.Worktree) fileHook {
 	if json.Unmarshal([]byte(agentSettings), &settings) != nil {
 		return fileHook{}
 	}
-	hooks, _ := settings["hooks"].(map[string]any)
-	if hooks == nil {
-		hooks = map[string]any{}
-	}
-	hooks["PreToolUse"] = []any{map[string]any{"matcher": fileNotesMatcher,
-		"hooks": []any{map[string]any{"type": "command", "command": strings.Join(quoted, " "), "timeout": 30}}}}
-	settings["hooks"] = hooks
+	settings["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{"matcher": fileNotesMatcher,
+		"hooks": []any{map[string]any{"type": "command", "command": strings.Join(quoted, " "), "timeout": 30}}}}}
 	raw, err := json.Marshal(settings)
 	if err != nil {
 		return fileHook{}

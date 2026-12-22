@@ -74,6 +74,8 @@ type Spec struct {
 	// AllowRest has kamar allow the uses Claude Code asks for of the tools that are in no list, instead of denying
 	// them: see allowsRest for those that stay closed. Without it, only what Allowed and Writable say goes ahead.
 	AllowRest bool
+	// Worktrees is a folder where the run's subagents have worktrees of their own, each as open to it as Dir.
+	Worktrees string
 	// HookEvents puts what the hooks of the run do, and what they answer, in its stream and so in its log.
 	HookEvents bool
 	// Ephemeral keeps no session of the run on disk, so it cannot be resumed.
@@ -412,6 +414,9 @@ func (s Spec) args() []string {
 	for _, d := range s.Dirs {
 		a = append(a, "--add-dir", d)
 	}
+	if s.Worktrees != "" {
+		a = append(a, "--add-dir", s.Worktrees)
+	}
 	if s.MaxTurns > 0 {
 		a = append(a, "--max-turns", strconv.Itoa(s.MaxTurns))
 	}
@@ -467,10 +472,10 @@ func (s Spec) readable() []string {
 	})
 }
 
-// folders are the folders the run works in, Dir and Dirs, by their absolute paths, once each.
+// folders are the folders the run works in, Dir, Dirs and Worktrees, by their absolute paths, once each.
 func (s Spec) folders() []string {
 	var folders []string
-	for _, d := range append([]string{s.Dir}, s.Dirs...) {
+	for _, d := range append([]string{s.Dir, s.Worktrees}, s.Dirs...) {
 		if d == "" {
 			continue
 		}

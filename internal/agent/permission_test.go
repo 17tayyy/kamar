@@ -178,6 +178,39 @@ func TestAllowRestOpensTheToolsInNoList(t *testing.T) {
 	}
 }
 
+// A subagent's worktree, in Worktrees, is as open to it as Dir is to the agent, and no more.
+func TestASubagentWorksInItsOwnWorktreeAsTheAgentInIts(t *testing.T) {
+	dir, outside := skillsTree(t)
+	trees := t.TempDir()
+	own := filepath.Join(trees, "agent-1")
+	if err := os.MkdirAll(filepath.Join(own, ".claude", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := Spec{Dir: dir, Worktrees: trees, Tools: []string{DefaultTools}, Allowed: []string{"Read", "Edit"}, Writable: []string{".claude/skills"}, AllowRest: true}
+	for _, c := range []struct{ tool, field, path, want string }{
+		{"NotebookEdit", "notebook_path", filepath.Join(own, "study.ipynb"), "allow"},
+		{"Write", "file_path", filepath.Join(own, ".claude/skills/new/SKILL.md"), "allow"},
+		{"Write", "file_path", filepath.Join(dir, ".claude/skills/new/SKILL.md"), "allow"},
+		{"Write", "file_path", filepath.Join(own, ".claude/settings.json"), "deny"},
+		{"NotebookEdit", "notebook_path", filepath.Join(own, ".git/x.ipynb"), "deny"},
+		{"NotebookEdit", "notebook_path", filepath.Join(trees, "x.ipynb"), "deny"},
+		{"Write", "file_path", filepath.Join(trees, ".claude/skills/new/SKILL.md"), "deny"},
+		{"NotebookEdit", "notebook_path", filepath.Join(outside, "x.ipynb"), "deny"},
+	} {
+		if got := behavior(t, s.answer([]byte(canUse("r-1", c.tool, map[string]any{c.field: c.path})))); got != c.want {
+			t.Errorf("%s of %s: %s, want %s", c.tool, c.path, got, c.want)
+		}
+	}
+	for _, rule := range []string{"Read(/" + filepath.ToSlash(trees) + "/**)", "Edit(/" + filepath.ToSlash(trees) + "/**)"} {
+		if !slices.Contains(s.allowed(), rule) {
+			t.Errorf("%s is not allowed: %v", rule, s.allowed())
+		}
+	}
+	if a := s.args(); !slices.Contains(a, trees) {
+		t.Errorf("the run is not given its subagents' folder: %q", a)
+	}
+}
+
 func TestAnAllowedUseKeepsItsInput(t *testing.T) {
 	dir, _ := skillsTree(t)
 	input := map[string]any{"file_path": filepath.Join(dir, ".claude/skills/verify/SKILL.md"), "old_string": "x", "new_string": "y"}

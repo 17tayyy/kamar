@@ -486,9 +486,12 @@ agents:
 
 - `user_mcp` takes the servers `claude mcp add --scope user` keeps, one by one, since a task reads
   text that others wrote. One that is not on the computer a task runs on is told on its page.
-- `denied` takes Claude Code's permission rules. The push is always denied, as kamar pushes the
-  branch itself, and so are worktrees of their own, for the agent or a subagent, as the work has
-  to stay in the task's. `.claude/` is closed to them but for its skills.
+- `denied` takes Claude Code's permission rules. `Bash(git push *)` and `EnterWorktree` are always
+  denied, as kamar pushes the branch itself and the work has to stay on it, and `.claude/` is
+  closed to them but for its skills.
+- A subagent isolated in a worktree of its own (`isolation: worktree`) works as in a session. It
+  starts from what the agent committed, and the agent brings back what it wants of it: kamar
+  removes the worktree with the task's.
 - Each round of a task's page says the model, effort, tools and MCP servers of each agent.
 
 ### Secrets the agent cannot read

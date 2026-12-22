@@ -318,7 +318,7 @@ func (f Factory) reviewCopy(ctx context.Context, t Task, id string, n int, w rep
 		// What the reviewer left running there, such as the repository's trial, ends with the copy, but for the
 		// containers it started by themselves, which it is told to stop.
 		stopLeftovers(context.WithoutCancel(ctx), cp.Dir)
-		repo.Locked(dir, func() { _ = clone.RemoveWorktree(context.WithoutCancel(ctx), cp) })
+		_ = f.removeWorktree(context.WithoutCancel(ctx), t.Source, cp.Dir)
 	}, nil
 }
 
