@@ -357,7 +357,7 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 		var known []Finding
 		for _, f := range last.Findings {
 			for i := from; i < len(rounds); i++ {
-				if heard(rounds, i, f) {
+				if heard(rounds, i, n, f) {
 					known, since = append(known, f), min(since, i)
 					break
 				}
@@ -382,12 +382,20 @@ func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
 	return last, strings.Join(said, "\n\n")
 }
 
-// heard says whether the agent of round i was told of finding f, of a review before it: by the user, who passed it on, or
-// by kamar, which tells it again the minor findings that went back to it, by where they are, as a reviewer that finds
-// one again may say it otherwise.
-func heard(rounds []Round, i int, f Finding) bool {
-	return strings.Contains(rounds[i].Told, strings.TrimSpace(listFindings([]Finding{f}))) ||
-		slices.ContainsFunc(minorFindings(rounds[:i]), func(m Finding) bool { return m.File == f.File && m.Line == f.Line })
+// heard says whether the agent of round i was told of finding f, of a review before it: by the user, who passed it on, in
+// that round or, when it is the first of a new agent n, which is told all the user said, in one before; or by kamar,
+// which tells it again the minor findings that went back to it. Those are known by where they are, as a reviewer that
+// finds one again may say it otherwise, or, with no line, by what they say.
+func heard(rounds []Round, i int, n *NewAgent, f Finding) bool {
+	told := []string{rounds[i].Told}
+	if n != nil && i == n.After {
+		told = append(told, toldBefore(rounds[:i])...)
+	}
+	text := strings.TrimSpace(listFindings([]Finding{f}))
+	return slices.ContainsFunc(told, func(said string) bool { return strings.Contains(said, text) }) ||
+		slices.ContainsFunc(minorFindings(rounds[:i]), func(m Finding) bool {
+			return m.File == f.File && m.Line == f.Line && (f.Line > 0 || m.Problem == f.Problem)
+		})
 }
 
 // gateFeedback tells the agent which gates failed and the end of what they printed.

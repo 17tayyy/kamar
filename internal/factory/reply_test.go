@@ -339,3 +339,66 @@ func TestATaskMovedWhileItsAgentFixedTheFindingsIsReviewedByWhatTheNewAgentHeard
 		}
 	}
 }
+
+// The user passed the findings on, but the agent that got them asked something and the task moved with its answer: the
+// new agent is told all the user said, the findings too, so the reviewer reads why it leaves one.
+func TestTheReviewerReadsWhyANewAgentLeftAFindingTheUserPassedOnBefore(t *testing.T) {
+	src := source(t)
+	fk := newFake(t)
+	fk.set(t, "verdict-1", "major")
+	fk.set(t, "verdict-2", "major")
+	fk.set(t, "says-6", `What the agent before said.\nQUESTION FOR THE USER\nKeep the line?`)
+	fk.set(t, "says-7", `Kept it.\n- work.txt:1: left, since the task asks for that line.\nVerified: ran cat work.txt.`)
+	f := fk.factory(t, true)
+	task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+	r, err := f.Run(context.Background(), task)
+	if err != nil || !r.NeedsHuman || r.Decision == nil {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	task.ID, task.Prior, task.Reply = r.ID, &r, r.Decision.Chosen(1, "")
+	asked, err := f.Run(context.Background(), task)
+	if err != nil || asked.Question != "Keep the line?" || len(asked.Rounds) != 3 {
+		t.Fatalf("after another round: %+v, %v", asked, err)
+	}
+	git(t, asked.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+asked.Worktree.Branch)
+
+	f.Data = t.TempDir()
+	task.Machine, task.Moved, task.Prior, task.Reply = "laptop", true, &asked, "Yes."
+	r2, err := f.Run(context.Background(), task)
+	if err != nil || !r2.Done() || len(r2.Rounds) != 4 || r2.NewAgent == nil || r2.NewAgent.Has != keptPublished {
+		t.Fatalf("on the new computer: %+v, %v", r2, err)
+	}
+	if told := fk.get(t, "prompt-7"); !strings.Contains(told, "[major] work.txt:1: the major problem") {
+		t.Fatalf("the new agent is not told the finding:\n%s", told)
+	}
+	review := fk.get(t, "prompt-8")
+	if want := "already read this change and found:\n- [major] work.txt:1: the major problem Fix: do it right\n\nWhat the agent replied:\n<reply>\nKept it.\n" +
+		"- work.txt:1: left, since the task asks for that line.\n</reply>"; !strings.Contains(review, want) {
+		t.Errorf("the reviewer does not read the reason beside the finding:\n%s", review)
+	}
+}
+
+func TestAFindingWithNoLineIsHeardOnlyWhenItSaysTheSame(t *testing.T) {
+	on := func(line int, problem string) Finding {
+		return Finding{File: "evidence", Line: line, Severity: "minor", Problem: problem}
+	}
+	for _, c := range []struct {
+		name       string
+		sent, open Finding
+		heard      bool
+	}{
+		{"another one of the same file, with no line", on(0, "it lacks a log"), on(0, "it lacks the second state"), false},
+		{"the same one, with no line", on(0, "it lacks a log"), on(0, "it lacks a log"), true},
+		{"the same line, said otherwise", on(3, "it lacks a log"), on(3, "there is no log"), true},
+		{"another line", on(3, "it lacks a log"), on(4, "it lacks a log"), false},
+	} {
+		last, reply := replied([]Round{
+			{Review: &Review{Summary: "Right.", Findings: []Finding{c.sent}}},
+			{Minors: true, Review: &Review{Summary: "Right.", Findings: []Finding{c.open}}},
+			{Told: "Also add z.", Agent: agent.Result{Text: "Added z."}},
+		}, nil)
+		if got := last != nil && reply != ""; got != c.heard {
+			t.Errorf("%s: heard %v, not %v", c.name, got, c.heard)
+		}
+	}
+}
