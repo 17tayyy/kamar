@@ -47,6 +47,14 @@ type Report struct {
 	TasksUsage *agent.Usage `json:"tasks_usage,omitempty"`
 	Accounts   *Accounts    `json:"accounts,omitempty"`
 	Login      *Login       `json:"login,omitempty"`
+	// Unread are the accounts with a plan whose usage it asked for now and could not read.
+	Unread []Unread `json:"unread,omitempty"`
+}
+
+// Unread is what Claude Code's /usage said of the plan of the account in Folder, which kamar could not read.
+type Unread struct {
+	Folder string `json:"folder"`
+	Said   string `json:"said"`
 }
 
 // Dir is the folder the user wrote as folder, such as ~/.claude-chats, which may not exist yet.
@@ -73,6 +81,9 @@ func tasksDir() string {
 	dir, _ := Dir("~/.claude")
 	return dir
 }
+
+// TasksFolder is the folder of the account kamar's tasks run with here, as the user writes it.
+func TasksFolder() string { return Fold(tasksDir()) }
 
 // Named is the folder to name in CLAUDE_CONFIG_DIR for a Claude Code to run with the configuration in dir, empty for
 // the one kamar runs with: none when it is Claude Code's own, which goes without the variable.

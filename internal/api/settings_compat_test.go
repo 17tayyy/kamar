@@ -195,6 +195,8 @@ var oldValues = map[string]any{
 	"rounds": 2,
 	// Nor the quiet time and the daily cap of the briefs of someone else's pull requests.
 	"brief_wait": 30, "briefs_per_day": 3,
+	// Nor how long before a GitHub token expires it says so.
+	"github_token_notice": 7,
 	// Nor a memory limit for the server's tasks: they run with none, as they did.
 	"memory": "",
 	// Nor how it takes issues from GitHub: as by default.

@@ -13,11 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/busy"
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
-	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/upgrade"
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
@@ -63,7 +62,7 @@ func newSyncCmd() *cobra.Command {
 
 // watcher follows the repositories of kamar.yaml with kamar's GitHub token.
 func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error) {
-	c, err := config.Open("")
+	c, err := openConfig(&upgrade.Updater{Data: k.data, Version: release})
 	if err != nil {
 		return nil, err
 	}
@@ -74,17 +73,13 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 	if err != nil {
 		return nil, err
 	}
-	f.Language = func() string { return c.Get().Strange.Language }
-	f.Agents = func() config.Agents { return c.Get().AgentRuns() }
-	f.Rounds = func() int { return c.Get().ReviewRounds() }
-	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
+	return &watch.Watcher{Store: k.store, Factory: k.exec(c, f).Factory, Config: c, GitHub: githubAccess(), Say: say}, nil
 }
 
-// watchEvery syncs and briefs every interval until ctx ends, briefing at most a few at a time and none while the plan
-// is at its limits.
-// watchEvery follows the pull requests every so often, and at once when woken, as when the user asks for a brief.
-// decide, at the start of each pass, answers the decisions of briefs that wait, as those kamar sync wrote.
-func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limits plan.Limits, s *store.Store, say func(string), wake <-chan struct{}, work *busy.Work, decide func(context.Context)) {
+// watchEvery follows the pull requests every so often until ctx ends, and at once when woken, as when the user asks for
+// a brief, briefing at most a few at a time and none while planHeld says why the plan keeps kamar's own agents from
+// starting. decide, at the start of each pass, answers the decisions of briefs that wait, as those kamar sync wrote.
+func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, planHeld func() string, s *store.Store, say func(string), wake <-chan struct{}, work *busy.Work, decide func(context.Context)) {
 	doing := func(kind string, do func() error) error {
 		defer work.Start(kind)()
 		return do()
@@ -100,14 +95,12 @@ func watchEvery(ctx context.Context, w *watch.Watcher, every time.Duration, limi
 		}
 		// While an update of kamar holds the server, the briefs and notes wait for the new kamar.
 		held, _, _, _ := s.ServerHeld()
-		if u, _, err := s.Usage(); err == nil && !held {
-			if until, _ := limits.Wait(u, time.Now()); until.IsZero() {
-				if err := doing(busy.Summary, func() error { _, err := w.BriefNext(ctx, 5); return err }); err != nil && ctx.Err() == nil {
-					say("briefing: " + err.Error())
-				}
-				if err := doing(busy.Notes, func() error { _, err := w.NotesNext(ctx, 2); return err }); err != nil && ctx.Err() == nil {
-					say("writing release notes: " + err.Error())
-				}
+		if !held && planHeld() == "" {
+			if err := doing(busy.Summary, func() error { _, err := w.BriefNext(ctx, 5); return err }); err != nil && ctx.Err() == nil {
+				say("briefing: " + err.Error())
+			}
+			if err := doing(busy.Notes, func() error { _, err := w.NotesNext(ctx, 2); return err }); err != nil && ctx.Err() == nil {
+				say("writing release notes: " + err.Error())
 			}
 		}
 		select {

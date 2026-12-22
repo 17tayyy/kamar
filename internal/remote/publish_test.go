@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -19,6 +23,7 @@ import (
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repo/repotest"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -91,9 +96,15 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 				Publisher: func(context.Context, string) (factory.Publisher, error) { return pub, nil }},
 			LogEvery: 50 * time.Millisecond, Wait: time.Second}
 	}
-	stop := run(t, worker())
+	// The server may not have noticed yet that the last claim of a stopped worker is gone, and hand it the publishing:
+	// this worker asks a server of its own, whose Close waits for its claims to end.
+	first := httptest.NewServer(s.Handler())
+	w := worker()
+	w.Client.Server = first.URL
+	stop := run(t, w)
 	got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
 	stop()
+	first.Close()
 	if got.State != store.Done || got.PRURL != "" {
 		t.Fatalf("the desk's task = %s, %q, %s", got.State, got.PRURL, got.Error)
 	}
@@ -225,4 +236,51 @@ func TestAComputerUpdatesOnlyOnceItsPublishesEnd(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the desk never updated once its publishing ended")
 	}
+}
+
+func TestAComputerPublishesATaskOutOfReachOfItsWorktreesHooksAndConfiguration(t *testing.T) {
+	const token = "s3cret-of-the-push"
+	_, st, c, task, worker, _ := remoteDone(t)
+	root := t.TempDir()
+	bare := filepath.Join(root, "acme", "api.git")
+	git(t, root, "init", "--quiet", "--bare", bare)
+	repotest.GitHub(t, repotest.Repos(t, root, token))
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/acme/api":
+			io.WriteString(w, `{"private":true}`)
+		case "POST /repos/acme/api/pulls":
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, `{"number":12,"html_url":"https://github.com/acme/api/pull/12"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(gh.Close)
+	p := github.Publisher{Repo: github.Repo{Owner: "acme", Name: "api"}, Client: github.Client{Token: token, API: gh.URL}}
+	dir := worktreeOf(t, task)
+	trap := repotest.Set(t, dir, p.Repo.CloneURL())
+	w := worker()
+	w.Exec.Publisher = func(context.Context, string) (factory.Publisher, error) { return p, nil }
+	run(t, w)
+
+	said, err := c.Publish(context.Background(), task.ID)
+	if err != nil || said.PR != 12 {
+		t.Errorf("publish_task = %+v, %v", said, err)
+	}
+	head := gitSays(t, dir, "rev-parse", "HEAD")
+	if refs := gitSays(t, bare, "for-each-ref", "--format=%(objectname) %(refname)"); refs != head+" refs/heads/kamar/"+task.ID {
+		t.Errorf("GitHub has %q, not the task's branch alone, at %s", refs, head)
+	}
+	got, _ := st.Get(task.ID)
+	trap.Check(t, token, got.Error+string(got.Report), dir, gitSays(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+}
+
+func gitSays(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }

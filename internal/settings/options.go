@@ -94,6 +94,11 @@ var Options = []Option{
 			Desc: "The most briefs kamar writes on its own of each pull request no task of kamar's made in a day; each one is a run of Claude on your plan, and those that fail do not count. Past it, the pull request waits for the next day, or for you to ask."},
 		Es: Text{Label: "Resúmenes al día de un pull request ajeno", Unit: "resúmenes",
 			Desc: "Cuántos resúmenes escribe kamar solo, como mucho, de cada pull request que no hizo una tarea de kamar en un día; cada uno es una ejecución de Claude con tu plan, y los que fallan no cuentan. Pasado el tope, el pull request espera al día siguiente, o a que lo pidas tú."}},
+	{Key: "github_token_notice", Page: PageGitHub,
+		En: Text{Label: "Notice before a token expires", Unit: "days",
+			Desc: "How many days before a GitHub token of kamar's expires it says so in Now, for you to renew it in time. Once expired, kamar opens no pull requests and reads no CI with it."},
+		Es: Text{Label: "Aviso antes de que caduque un token", Unit: "días",
+			Desc: "Cuántos días antes de que caduque un token de GitHub de kamar te lo dice en Ahora, para que lo renueves a tiempo. Una vez caducado, kamar no abre pull requests ni lee el CI con él."}},
 	// Where it works.
 	{Key: "machine", Page: PageComputers,
 		En: Text{Label: "New tasks run on", Desc: "Where a new task goes, also those from Claude Code and Linear, unless it says otherwise.", Default: "kamar's server"},

@@ -16,7 +16,8 @@ before it spends any of your Claude plan, and it needs neither Claude Code nor G
 
 `kamar doctor` checks Claude Code and its sign-in, git and who commits, GitHub and its
 token, systemd (or launchd on macOS), kamar's data folder, `kamar.yaml` and the port
-`kamar serve` listens on, and says how to fix each thing that fails.
+`kamar serve` listens on, and says how to fix each thing that fails; and it says where
+`kamar worker` keeps its log.
 
 `kamar init` reads a repository's `go.mod`, `package.json`, `pyproject.toml`,
 `Cargo.toml` or `Makefile`, at its root and in the folders right under it, shows the
@@ -129,6 +130,9 @@ notify:
     days: 7                       # once its oldest pull request waited longer; 0 for never
 ```
 
+- Each round of a task passes the gates its repository has as the round starts, so a change of
+  its gates reaches the tasks made before it, and so does the check of a task's open pull
+  request when its base moves. A task made with `kamar add --gate` keeps its own.
 - Only what you mark starts on its own. Tasks made in the app or Claude Code, or taken from
   GitHub or Linear, wait in the backlog until you start each, from its page, on the server or
   one of your computers; the app and Claude Code can also create and start at once. A task you mark
@@ -194,6 +198,12 @@ notify:
   A guard that fails three times in a row over an hour, such as one whose tracker does not take
   its token, stops trying: the Inbox tells what failed and what to do, and it looks again once
   you try it again there, edit it, or turn it off and on.
+  So does other work kamar does on its own: the setup of the worktree a computer keeps ready,
+  after three failures in a row whatever its base brings, until you try it again or change the
+  setup or its secrets; and reading the plan's usage, once kamar cannot make sense of Claude
+  Code's `/usage`, on the server or on a computer, until you try it again or Claude Code or
+  kamar is another version there. A GitHub token of kamar's that is about to expire is told
+  seven days before, or `github_token_notice` in `kamar.yaml`, also in Settings, GitHub.
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -275,8 +285,8 @@ notify:
   Claude Code session holds the release while preparing it; another
   that tries gets told who holds it and since when. It is let go by hand, or on its own when
   the new tag appears. Kamar never tags nor deploys. A repository with `release.on_merge`,
-  on by default for the one kamar updates itself from, ships on each merge and has no next
-  release: `get_next_release` says the commit that runs instead, and since when.
+  on by default for the one kamar updates itself from unless it takes its releases,
+  ships on each merge and has no next release: `get_next_release` says the commit that runs instead, and since when.
   Kamar tells you on its own, with a notification, what the next release
   of each repository with releases carries: how many pull requests since its latest tag and
   since when, their medium and high risks, and what is left to do on deploying. It does each
@@ -399,11 +409,15 @@ notify:
   pull requests, and the fixes and rewrites of the librarian and of the check. It checks each
   one against the code, the repository's docs and the brain, and kamar keeps those it approves,
   as changes of the brain's history you can undo, and drops the rest, keeping why with the
-  proposal. It looks at what waits as soon as it is proposed and for as long as the plan is
-  under the limits that pause the queue, the oldest first, until none is left. Each note has one
-  change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists what
-  waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has everything
-  wait for you.
+  proposal. It looks at what waits as soon as it is proposed and for as long as the plan of the
+  account the server's tasks run with is under the limits that pause the queue, the oldest first,
+  until none is left. When a run of its fails, or judges nothing, it waits before the next one,
+  longer each time, and a change it could not judge in three runs of its own is dropped too, saying
+  so. When it drops several so in a row, with a verdict on none in between, or its runs fail
+  whatever the change, it stops with a notice in the Inbox until you have it try again. Each note
+  has one change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists
+  what waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has
+  everything wait for you.
 - A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
   keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
   closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
@@ -518,13 +532,18 @@ the account in that folder and its tasks with the other, so that each spends its
 `~/.claude` is Claude Code's own. Settings, Computers sets that folder for each computer, over its
 `worker.yaml`, and for the server (`chat.claude_config` in `kamar.yaml`), and its button signs in to
 the account there: it opens Claude's page and takes the code the page gives, with no terminal.
+What `kamar worker` says it also keeps in `~/.local/state/kamar/worker.log`, or under `XDG_STATE_HOME`,
+on Linux, WSL and macOS: when it started and stopped and why, and each task; at 5 MB it starts another
+and keeps the last four beside it.
 When a computer stops its `kamar worker`, as when it shuts down or restarts or a spot instance is
 taken back (SIGTERM), the tasks it ran go on there by themselves, each in its own session, once it
 is back. A new one whose agent had not started yet starts anew, once; it waits for you instead when
 its planner had already made its task, or when no agent had heard yet what you told it. If an agent
 had worked there and the computer could not say so, as with no network, what it did stays in a
 local branch, `kamar-aside/<task>/<commit>`, which the new agent is told of. Stopping it by hand, with
-Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them.
+Ctrl-C or Cancel them and stop in the desktop app (SIGINT), cancels them. A task the server handed a
+computer in an answer that never got there has not started: it is handed again the next time that
+computer asks for work, or waits in the queue when it has no room for it.
 kamar reads the plan's usage of both accounts every 15 minutes, and the interface shows each by
 its name; only that of the tasks holds the queue. A conversation open when the account changes goes
 over to the new one, in its session, once its turn ends and no subagent goes on in its background. With
@@ -635,22 +654,37 @@ them with `kamar tasks` there and deploy with `FORCE=1`.
 
 ### The server updates itself
 
-With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for the newest
-build of `main` of `17tayyy/kamar` that CI published as a prerelease `build-<version>` once its
-checks passed (or, while there is none, the newest green run that kept the build as an artifact,
-as CI did before), and installs it when GitHub's comparison says its commit comes after the one
-that runs; it never goes back that way. It follows `main`, not the releases `install.sh` installs. `repo`, `branch`, `every` and `wait` change where and how often it looks.
+With `update: {on: true}` in `kamar.yaml`, `kamar serve` looks every five minutes for a newer
+kamar and installs it. `update.channel` says from where:
+
+- `releases`, the releases `v*` of `17tayyy/kamar` that `install.sh` installs, for Linux and macOS
+  on amd64 and arm64, prereleases aside. Before it downloads any program it checks, as `install.sh`
+  does but with no `cosign` to install, that `release.yml` of that repository signed the release's
+  `SHA256SUMS` at its tag or on `main`, and that they name its version. It installs nothing whose
+  signature or sums do not hold, and never tries that release again. Sigstore's keys, which it
+  brings up to date from `tuf-repo-cdn.sigstore.dev`, stay in `sigstore/` of the data folder.
+- `main`, each build of `main` that CI published as a prerelease `build-<version>` once its checks
+  passed (or, while there is none, the newest green run that kept the build as an artifact, as CI
+  did before). It is only for Linux on amd64, and carries `SHA256SUMS` but no signature.
+
+Left out, kamar goes on from where the one that runs came: a release takes the releases, and a
+build of `main`, or a kamar that updated itself to one, goes on with `main`, as does one with
+`update.branch` set. Either way it installs only what comes after the version that runs. A release
+does not carry the desktop app for Windows, which a server on `main` offers. `repo`, `branch` (of
+the builds), `every` and `wait` change where and how often it looks.
+
 It waits only for what a restart of `kamar serve` cuts: the tasks and the conversations that run
 on the server itself, and what the server is doing, such as a merge, a publication or a summary.
 The tasks of your computers go on there while it restarts and report to it once it answers, so
 they hold nothing, and your computers keep taking tasks all along. When something still runs on
 the server after `wait` (30m by default), the server starts no task or conversation of its own,
 saying why, for up to `max_hold` (15m by default, also in Settings, Server); past that it goes on,
-and the update waits until nothing runs there. It cuts nothing. The status of the queue in the
-app says which version waits, for what, and since when the server is held. Then it downloads the build, checks it against its `SHA256SUMS` and that its
-kamar says the version expected, puts `dist/` in the data folder, renames the new kamar over its
-own program, keeping the one before as `<program>.prev`, and runs it in its stead. The new kamar
-lets the server start its own tasks again once it answers.
+and the update waits until nothing runs there. It cuts nothing. The status of the queue in the app
+says which version waits, for what, and since when the server is held. Then it downloads the new
+version, checks it against its `SHA256SUMS` and that its kamar says the version expected, puts
+`dist/` in the data folder and the new kamar in place of its own program, keeping the one before as
+`<program>.prev`, and runs it in its stead. The new kamar lets the server start its own tasks
+again once it answers.
 
 Your computers follow it. One whose kamar is older than the server's, on a system the server has
 kamar for, takes no new tasks, also on the first time it asks after starting: it ends those it
@@ -658,18 +692,28 @@ runs, updates and goes on. Its tasks, and those you start there, wait in its que
 the app shows it as updating. It waits so for up to `update.machine_hold` (1h by default, also
 in Settings, Server); past that it takes tasks again and updates as soon as it is free.
 
-A version that does not answer within two minutes, stops before it does, or starts a fourth
-time while on trial, as when systemd restarts it again and again, gives way to the one before,
-with its `dist/`, and is never installed again. The log says `updated itself to …` and `rolled
-back to …`; Settings, Server says the version that runs, the last one installed on its own and
-what went wrong. `update.json`, in the data folder, keeps the same.
+The kamar before watches the first start of the new one, which runs as its child: when the new
+program cannot run, ends before it answers, for whatever reason, or takes over ten minutes, the
+one before puts itself back, with its `dist/`, and serves again, with nothing needed of the new
+one or of what runs the service. The new one is never installed again. While the one before closes,
+the new one waits as `<program>.next`, and only its watcher puts it in place. So a kamar told to
+stop in the middle of an update, or killed before the new one starts, leaves the one before in
+place, which installs the new version later. Only a power cut in that first start, or a SIGKILL of
+both, leaves a new version in place that nobody has seen serve. The watcher, `kamar watch-update`,
+stays as the main process of the service until the next restart. This has been tried on Linux,
+under systemd; on macOS, under launchd, it builds but nobody has tried it. From then on the
+new version looks after itself while on trial: when it does not answer within two minutes, or
+starts a fourth time in a row without staying up, as when systemd restarts it again and again, it
+gives way to the one before too. The log says `updated itself to …` and `rolled back to …`;
+Settings, Server says the version that runs, the last one installed on its own and what went
+wrong. `update.json`, in the data folder, keeps the same.
 
-It needs a GitHub token that reaches the repository with Contents set to read, for the
-prereleases (and Actions set to read while it still takes artifacts), and to write where its
-program is: a kamar in `/usr/local/bin`, owned by root, only says so. Install it where
-the service's user writes, such as `~/.local/bin/kamar`, and point the service's `ExecStart` to
-it. `update.api` points it at another address that stands for GitHub's API, which gets no token,
-as tests do.
+The releases of a public repository need no GitHub token. `main` does: one that reaches the
+repository with Contents set to read, for the prereleases (and Actions set to read while it still
+takes artifacts). Either way kamar has to write where its program is: a kamar in `/usr/local/bin`,
+owned by root, only says so. Install it where the service's user writes, such as
+`~/.local/bin/kamar`, and point the service's `ExecStart` to it. `update.api` points it at another
+address that stands for GitHub's API, which gets no token, as tests do.
 
 ## Checks
 

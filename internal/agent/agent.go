@@ -160,6 +160,8 @@ type Runner struct {
 	Linger  time.Duration
 	// ConfigDir is the folder of the Claude Code configuration and login it runs with; empty for those kamar runs with.
 	ConfigDir string
+	// Unread, when set, hears what /usage said that kamar could not read, and says whether ReadUsage spends a run on it.
+	Unread func(said string) bool
 	// folder is that of the configuration a run started with, as proc.Fold gives it, for its events and its usage to
 	// say whose account they are of: the account kamar's tasks go to may change while it runs.
 	folder string

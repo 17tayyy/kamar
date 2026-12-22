@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,7 +216,7 @@ func TestStatusSaysWhatIsGoingOn(t *testing.T) {
 	if v.Plan.WeekPause != 0 || v.Plan.FiveHourPause != 0 {
 		t.Errorf("without a pause, the plan = %+v", v.Plan)
 	}
-	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	callOK(t, s, "status", `{}`, &v)
 	if v.Plan.WeekPause != 90 || v.Plan.FiveHourPause != 90 {
 		t.Errorf("kamar stops at %d %% of the week and %d %% of the five hours", v.Plan.WeekPause, v.Plan.FiveHourPause)
@@ -696,7 +697,7 @@ func TestManyIssuesWithLongBodiesFitWhatASessionReads(t *testing.T) {
 
 func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 	s, _ := world(t)
-	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	var v struct {
 		Plan map[string]any `json:"plan"`
 	}
@@ -723,7 +724,7 @@ func TestStatusSaysTheUsageThatHoldsTheQueueAndWhenItIsReadAgain(t *testing.T) {
 
 func TestStatusShowsNoUsageOfAWindowThatStartedOver(t *testing.T) {
 	s, _ := world(t)
-	s.Pause = plan.Limits{FiveHour: 0.9, SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }
 	// The usage of 2 December at 10:22, as kamar had it: read the day before, of a five-hour window that reset since.
 	read := time.Date(2030, 12, 1, 11, 46, 0, 0, time.UTC)
 	week := read.Add(5 * 24 * time.Hour)
@@ -759,7 +760,7 @@ func TestStatusShowsNoUsageOfAWindowThatStartedOver(t *testing.T) {
 
 func TestStatusSaysNoNextReadingNoWorkerWillMake(t *testing.T) {
 	s, _ := world(t)
-	s.Pause = plan.Limits{SevenDay: 0.9}
+	s.Pause = func() plan.Limits { return plan.Limits{SevenDay: 0.9} }
 	s.Store.SetUsage(agent.Usage{Status: "allowed", SevenDay: agent.Window{Utilization: 0.92, ResetsAt: time.Now().Add(48 * time.Hour)}})
 	_, read, _ := s.Store.Usage()
 	var v struct {
@@ -804,6 +805,49 @@ func TestStatusLeavesOutRepositoriesNoLongerConfigured(t *testing.T) {
 	}
 	if len(v.Repos) != 1 || v.Repos[0].CI == nil || v.Repos[0].CI.State != "failing" {
 		t.Errorf("repos = %+v; want the CI of acme/api's main branch", v.Repos)
+	}
+}
+
+func TestListPullsLeavesOutTheOpenOnesOfRepositoriesNoLongerConfigured(t *testing.T) {
+	s, _ := world(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, p := range []github.Pull{
+		{Number: 33, State: "closed"},
+		{Number: 34, State: "closed", Merged: &now},
+		{Number: 35, State: "open"},
+		{Number: 36, State: "open", Draft: true},
+	} {
+		p.Title, p.Author, p.Created = "Old", "ann", now
+		if err := s.Store.SavePull(store.Pull{Repo: "acme/archived", Pull: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for args, want := range map[string][]string{
+		`{}`:                 {"acme/api#7", "acme/api#8"},
+		`{"state":"open"}`:   {"acme/api#7", "acme/api#8"},
+		`{"state":"merged"}`: {"acme/api#6", "acme/archived#34"},
+		`{"state":"closed"}`: {"acme/archived#33"},
+		`{"state":"all"}`:    {"acme/api#6", "acme/api#7", "acme/api#8", "acme/archived#33", "acme/archived#34"},
+		`{"state":"open","repo":"acme/archived"}`:   {},
+		`{"state":"merged","repo":"acme/archived"}`: {"acme/archived#34"},
+	} {
+		var pulls []pullLine
+		callOK(t, s, "list_pulls", args, &pulls)
+		got := []string{}
+		for _, p := range pulls {
+			got = append(got, p.Pull)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("list_pulls %s = %v; want %v", args, got, want)
+		}
+	}
+	var open []pullLine
+	callOK(t, s, "list_pulls", `{"state":"open"}`, &open)
+	var v statusView
+	callOK(t, s, "status", `{}`, &v)
+	if v.Pending.Open != len(open) {
+		t.Errorf("status counts %d open pull requests and list_pulls lists %d", v.Pending.Open, len(open))
 	}
 }
 

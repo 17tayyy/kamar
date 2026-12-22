@@ -606,7 +606,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 func stillOpen(w prWords, rounds []Round) string {
 	n := 0
 	for _, rd := range rounds {
-		if rd.Minors {
+		if rd.Minors && !rd.Cut {
 			n++
 		}
 	}

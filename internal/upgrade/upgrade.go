@@ -1,5 +1,6 @@
-// Package upgrade updates kamar serve to the newest build of kamar that CI made and passed, once nothing runs on the
-// server itself, and goes back to the version before when the new one does not start.
+// Package upgrade updates kamar serve to the newest signed release of kamar, or to the newest build of main that CI made
+// and passed, once nothing runs on the server itself, and goes back to the version before when the new one does not
+// start: the kamar before watches the first start of the new one, so that going back needs nothing of the new one.
 package upgrade
 
 import (
@@ -10,7 +11,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -42,7 +42,7 @@ type Queue interface {
 	Resume() error
 }
 
-// Updater keeps kamar serve on the newest build of kamar, as kamar.yaml's update says.
+// Updater keeps kamar serve on the newest version of kamar, as kamar.yaml's update says.
 type Updater struct {
 	// Data is kamar's data folder: update.json, and the dist folder the user's computers download kamar from.
 	Data string
@@ -66,6 +66,8 @@ type Updater struct {
 	Startup   time.Duration
 	Probation time.Duration
 	MaxStarts int
+	// FirstStart is how long the first start of a new version may take to serve before Watch goes back.
+	FirstStart time.Duration
 
 	mu      sync.Mutex
 	said    map[string]bool
@@ -73,8 +75,12 @@ type Updater struct {
 	since   time.Time
 	here    map[string]int
 	retry   retry
+	// placed is the program this kamar last installed.
+	placed os.FileInfo
 	// now is the clock of Update's patience and longest hold; tests set theirs.
 	now func() time.Time
+	// trusted is whose signatures of releases count, Sigstore's public instance unless a test sets its own.
+	trusted func(ctx context.Context) (trust, error)
 }
 
 // ErrRolledBack says kamar put the version before back in place of a new one that did not start: kamar serve runs
@@ -141,11 +147,11 @@ func (u *Updater) commit() string {
 	return v
 }
 
-// Platform is where the server's kamar of a build runs; tests set theirs.
+// Platform is where the server's kamar of a build of main runs; tests set theirs.
 var Platform = "linux/amd64"
 
-// Candidate is a build of kamar newer than the one that runs: a file of a prerelease of CI, or an artifact of a run of
-// it from before CI published its builds so.
+// Candidate is a kamar newer than the one that runs: a signed release, a file of a prerelease of CI, or an artifact of a
+// run of it from before CI published its builds so.
 type Candidate struct {
 	Version  string
 	Commit   string
@@ -153,6 +159,8 @@ type Candidate struct {
 	Artifact github.Artifact
 	Asset    github.Asset
 	repo     github.Repo
+	// files are those of a release, by name, and nil for a build.
+	files map[string]github.Asset
 }
 
 func (c *Candidate) name() string {
@@ -166,8 +174,8 @@ func (c *Candidate) name() string {
 // kamar-<version>.zip.
 const releasedBranch = "main"
 
-// Check looks for the newest build of the branch whose CI passed, and returns it when it comes after the commit that
-// runs. It returns nothing while updates are off, when kamar cannot replace its own program, and for a version that
+// Check looks for the newest signed release, or the newest build of the branch whose CI passed, as Channel says, and
+// returns it when it comes after the kamar that runs. It returns nothing while updates are off, when kamar cannot replace its own program, and for a version that
 // failed to start before.
 func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	s := u.Settings()
@@ -178,8 +186,14 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 		u.sayOnce(fmt.Sprintf("kamar %s was not built from a commit, so it does not update itself", u.Version))
 		return nil, nil
 	}
-	if Platform != runtime.GOOS+"/"+runtime.GOARCH {
-		u.sayOnce(fmt.Sprintf("kamar's builds are for %s, not %s/%s, so kamar does not update itself here", Platform, runtime.GOOS, runtime.GOARCH))
+	from := u.Channel()
+	if from == config.UpdateReleases && !slices.Contains(Platforms, thisPlatform()) {
+		u.sayOnce(fmt.Sprintf("kamar's releases are for %s, not %s, so kamar does not update itself here", strings.Join(Platforms, ", "), thisPlatform()))
+		return nil, nil
+	}
+	if from == config.UpdateMain && Platform != thisPlatform() {
+		u.sayOnce(fmt.Sprintf("kamar's builds of main are for %s, not %s, so kamar does not update itself here: update.channel: %s in kamar.yaml takes the releases, which are for %s",
+			Platform, thisPlatform(), config.UpdateReleases, strings.Join(Platforms, ", ")))
 		return nil, nil
 	}
 	if !writable(u.Exe) {
@@ -189,16 +203,19 @@ func (u *Updater) Check(ctx context.Context) (*Candidate, error) {
 	name, branch := s.From()
 	owner, repoName, _ := strings.Cut(name, "/")
 	r := github.Repo{Owner: owner, Name: repoName}
-	c, err := u.Client(ctx, s, r)
+	c, err := u.client(ctx, r)
 	if err != nil {
-		return nil, err
-	}
-	bs, err := builds(ctx, c, r, branch)
-	if err != nil || len(bs) == 0 {
 		return nil, err
 	}
 	st, err := loadState(u.Data)
 	if err != nil {
+		return nil, err
+	}
+	if from == config.UpdateReleases {
+		return u.newestRelease(ctx, c, r, st)
+	}
+	bs, err := builds(ctx, c, r, branch)
+	if err != nil || len(bs) == 0 {
 		return nil, err
 	}
 	// A run again of CI on an older commit publishes its build as the newest: a build counts only when its commit comes
@@ -607,6 +624,7 @@ func (u *Updater) install(ctx context.Context, c *Candidate, held string) error 
 		_ = u.restoreDist()
 		return fmt.Errorf("putting kamar in place of %s: %w", u.Exe, err)
 	}
+	u.placed, _ = os.Stat(u.Exe)
 	st.Trying = &Attempt{Version: c.Version, Commit: c.Commit, Previous: u.Version, At: time.Now()}
 	st.Held = held
 	return saveState(u.Data, st)
@@ -623,6 +641,16 @@ func (u *Updater) Started() error {
 		return err
 	}
 	a := st.Trying
+	if a.Aside {
+		// The kamar that installed it ended before its watcher put it in place: this one, even if it is the same version
+		// deployed by hand, is not the one on trial.
+		if _, err := os.Stat(u.Exe + ".next"); err == nil || a.Version != u.Version {
+			err := u.discard(&st)
+			u.mu.Unlock()
+			return err
+		}
+		a.Aside = false
+	}
 	if a.Version != u.Version {
 		st.Trying = nil
 		st.Problem, st.ProblemAt = fmt.Sprintf("kamar installed %s, but kamar %s runs", a.Version, u.Version), time.Now()
@@ -806,6 +834,7 @@ func (u *Updater) rollBack(why string) error {
 type Status struct {
 	Version     string     `json:"version"`
 	On          bool       `json:"on"`
+	Channel     string     `json:"channel"`
 	Repo        string     `json:"repo"`
 	Branch      string     `json:"branch"`
 	Installed   string     `json:"installed,omitempty"`
@@ -831,7 +860,7 @@ type Status struct {
 func (u *Updater) Status() Status {
 	s := u.Settings()
 	repo, branch := s.From()
-	out := Status{Version: u.Version, On: s.On, Repo: repo, Branch: branch, MaxHold: short(s.Hold()),
+	out := Status{Version: u.Version, On: s.On, Channel: u.Channel(), Repo: repo, Branch: branch, MaxHold: short(s.Hold()),
 		MachineHold: short(s.ComputerHold())}
 	u.mu.Lock()
 	out.Waiting = u.waiting

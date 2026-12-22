@@ -42,6 +42,8 @@ type Attempt struct {
 	// Served says it answered once while on trial; Failures is how many starts in a row it failed since it last did.
 	Served   bool `json:"served,omitempty"`
 	Failures int  `json:"failures,omitempty"`
+	// Aside says that it waits as Exe.next for its watcher to put it in place, where the version before is meanwhile.
+	Aside bool `json:"aside,omitempty"`
 }
 
 func statePath(data string) string { return filepath.Join(data, "update.json") }

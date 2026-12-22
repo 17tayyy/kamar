@@ -43,3 +43,56 @@ func TestAnotherProjectCannotTryAgainTheCheckOfAPullRequestOfThisOne(t *testing.
 		}
 	}
 }
+
+func TestAProjectHearsTheReviewerOfTheNotesStoppedWithoutTheNotesItNames(t *testing.T) {
+	s, _ := world(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Base: "main", Project: "Acme"}}})
+	now := time.Now().UTC()
+	if err := s.Store.RaiseAlert(store.Alert{Key: store.AlertNotesReviewer, Kind: store.AlertNotesReviewer, Name: "the reviewer of the notes",
+		Fix: "retry", Why: "the agent gave no verdict, on me/salary.md (proposal 1a2b3c4d)", Times: 4, Since: now, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	for project, names := range map[string]bool{"": true, "Acme": false} {
+		s.Project = project
+		text, failed := call(t, s, "status", `{}`)
+		if failed || !strings.Contains(text, store.AlertNotesReviewer) || strings.Contains(text, "me/salary.md") != names {
+			t.Errorf("status for the project %q names the note: %v, not %v:\n%s", project, !names, names, text)
+		}
+	}
+}
+
+func TestAProjectHearsOnlyOfTheGitHubTokensOfTheOwnersOfItsRepositories(t *testing.T) {
+	s, _ := world(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{
+		{Source: src, Base: "main", Project: "Acme"},
+		{Source: "/code/web", Project: "Web"},
+	}})
+	now := time.Now().UTC()
+	const own, acme = "github_token:github-token", "github_token:github-token-acme"
+	raise := func() {
+		t.Helper()
+		for key, owner := range map[string]string{own: "", acme: "ACME"} {
+			if err := s.Store.RaiseAlert(store.Alert{Key: key, Kind: store.AlertGitHubToken, Name: owner, Ref: "2030-01-02T00:00:00Z", Fix: "renew",
+				Why: strings.TrimPrefix(key, "github_token:") + ": 2030-01-02T00:00:00Z", Times: 1, Since: now, At: now}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for project, hears := range map[string]bool{"": true, "Acme": true, "Web": false} {
+		raise()
+		s.Project = project
+		text, failed := call(t, s, "status", `{}`)
+		if failed || !strings.Contains(text, `"`+own+`"`) || strings.Contains(text, "github-token-acme") != hears {
+			t.Errorf("status for the project %q names the token of acme: %v, not %v:\n%s", project, !hears, hears, text)
+		}
+		if text, failed := call(t, s, "retry_alert", `{"key":"`+acme+`"}`); failed == hears {
+			t.Errorf("the project %q tried the token of acme again: %v, not %v: %s", project, !failed, hears, text)
+		}
+		if a, err := s.Store.AlertOf(acme); err != nil || (a == nil) != hears {
+			t.Errorf("the token of acme after the project %q tried it again: %+v, %v", project, a, err)
+		}
+		if text, failed := call(t, s, "retry_alert", `{"key":"`+own+`"}`); failed {
+			t.Errorf("the project %q could not try kamar's own token again: %s", project, text)
+		}
+	}
+}

@@ -411,6 +411,24 @@ test("the alert of a guard without its secret opens the secrets of its repositor
   history.replaceState(null, "", "/");
 });
 
+test("the alert of a GitHub token says what to do, not the file and the date kamar keeps of it", async () => {
+  const at = new Date().toISOString();
+  const ref = "2030-01-02T00:00:00Z";
+  const alert = { key: "github_token:github-user.json", kind: "github_token", ref, fix: "renew", why: "github-user.json: " + ref, times: 1, since: at, at };
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    return path.startsWith("/status") ? { ...(work(path) as object), alerts: [alert] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  const says = document.body.textContent!;
+  expect(says).toContain("kamar's GitHub token expires on");
+  expect(says).toContain("Renew it in Settings › GitHub.");
+  expect(says).not.toContain("github-user.json");
+  expect(says).not.toContain(ref);
+  history.replaceState(null, "", "/");
+});
+
 test("the decisions left of a pull request stay picked as one of them is settled", async () => {
   const ask = { options: [{ label: "Leave it", do: "keep" }], recommended: 1 };
   const decisions = (ids: string[]) => [

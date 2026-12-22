@@ -14,11 +14,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/17tayyy/kamar/internal/agent"
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
-	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -54,7 +52,7 @@ func (f *taskFlags) task() (store.Task, error) {
 	if strings.TrimSpace(text) == "" {
 		return store.Task{}, errors.New("say what to do with --task or --task-file")
 	}
-	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), WantsPR: f.pr}, nil
+	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), OwnGates: len(f.gates) > 0, WantsPR: f.pr}, nil
 }
 
 // agentFlags say how agents run: their model, effort and limits, and who their commits are by.
@@ -119,6 +117,8 @@ func (f *agentFlags) factory(data string, onEvent func(agent.Event)) (factory.Fa
 type kamar struct {
 	data  string
 	store *store.Store
+	// say, when set, hears what goes wrong in what kamar does on its own.
+	say func(string)
 }
 
 func open() (*kamar, error) {
@@ -134,46 +134,6 @@ func open() (*kamar, error) {
 }
 
 func (k *kamar) Close() error { return k.store.Close() }
-
-func (k *kamar) exec(f factory.Factory) queue.Exec {
-	return queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), FixesFor: fixesFor, PublicFor: publicFor, GitHubIssuesFor: gitHubIssuesFor}
-}
-
-// fixesFor says whether the pull request of a task of source with an issue says "Fixes <issue>", as kamar.yaml says
-// now: unless its repository turns it off.
-func fixesFor(source string) bool {
-	c, err := config.Load()
-	if err != nil {
-		return true
-	}
-	for _, rp := range c.Repos {
-		if rp.Source == source {
-			return rp.LinksFixes()
-		}
-	}
-	return true
-}
-
-// publicFor says whether kamar.yaml marks the repository of source public now, so that what kamar writes in it is for
-// anyone to read whatever GitHub says.
-func publicFor(source string) bool {
-	c, err := config.Load()
-	if err != nil {
-		return false
-	}
-	for _, rp := range c.Repos {
-		if rp.Source == source {
-			return rp.Public
-		}
-	}
-	return false
-}
-
-// gitHubIssuesFor says whether the issues of the repository of source come from GitHub, as kamar.yaml says now.
-func gitHubIssuesFor(source string) bool {
-	c, err := config.Load()
-	return err == nil && github.IssuesFor(c.Repos, source)
-}
 
 // githubAccess is how kamar reaches GitHub: its token, read each time so that one saved in the apps counts at once,
 // and the repository each source stands for, which each token is checked to reach and write to once a run.

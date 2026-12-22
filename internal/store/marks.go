@@ -31,7 +31,7 @@ const (
 // Marks reads the inbox's marks.
 func (s *Store) Marks() (Marks, error) {
 	m := Marks{Read: []string{}, Gone: []string{}}
-	rows, err := s.db.Query(`SELECT key, read, gone FROM inbox_marks ORDER BY at, key`)
+	rows, err := s.read.Query(`SELECT key, read, gone FROM inbox_marks ORDER BY at, key`)
 	if err != nil {
 		return m, err
 	}
