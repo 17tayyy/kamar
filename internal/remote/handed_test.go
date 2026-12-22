@@ -71,6 +71,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 	return d
 }
 
+// timedOut says whether a line of the desk's says it stopped waiting for an answer.
+func timedOut(line string) bool { return strings.Contains(line, "Client.Timeout") }
+
 // runs has the desk work until the tasks end done, each with one run and none ever left to a person or cut.
 func (d *desk) runs(t *testing.T, st *store.Store, tasks ...store.Task) {
 	t.Helper()
@@ -156,9 +159,8 @@ func TestATaskSlowerToReadyThanItsComputerWaitsIsReadiedOnce(t *testing.T) {
 			if readied["Make it"] != 1 || readied["Make another"] != 1 {
 				t.Errorf("the tasks were readied %v times, want once each", readied)
 			}
-			timedOut := slices.ContainsFunc(d.said, func(l string) bool { return strings.Contains(l, "Client.Timeout") })
-			if timedOut != (wait == 0) {
-				t.Errorf("the desk stopped waiting for an answer: %t\n%s", timedOut, strings.Join(d.said, "\n"))
+			if left := slices.ContainsFunc(d.said, timedOut); left != (wait == 0) {
+				t.Errorf("the desk stopped waiting for an answer: %t\n%s", left, strings.Join(d.said, "\n"))
 			}
 		})
 	}
@@ -168,10 +170,10 @@ func TestATaskSlowerToReadyThanItsComputerWaitsIsReadiedOnce(t *testing.T) {
 func TestAComputerWithFiveSlotsGetsFiveTasksSlowToReady(t *testing.T) {
 	s, st, url, token := server(t)
 	s.NotesFor = func(context.Context, store.Task) memory.Work {
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(400 * time.Millisecond)
 		return memory.Work{}
 	}
-	d := newDesk(t, url, token, 5, 600*time.Millisecond)
+	d := newDesk(t, url, token, 5, 1200*time.Millisecond)
 	var tasks []store.Task
 	for i := range 5 {
 		task, _ := st.Add(store.Task{Source: d.src, Text: fmt.Sprintf("Make it %d", i+1), Machine: "desk"})
@@ -180,6 +182,9 @@ func TestAComputerWithFiveSlotsGetsFiveTasksSlowToReady(t *testing.T) {
 	d.runs(t, st, tasks...)
 	if d.most != 5 {
 		t.Errorf("the desk ran at most %d tasks at once", d.most)
+	}
+	if slices.ContainsFunc(d.said, timedOut) {
+		t.Errorf("an answer took longer than the desk waits:\n%s", strings.Join(d.said, "\n"))
 	}
 }
 
