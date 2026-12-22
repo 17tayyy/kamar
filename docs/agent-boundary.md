@@ -577,6 +577,9 @@ How they would run, keeping the two legs the work needs (outside text and changi
 Each step is the size of one of kamar's tasks, in the order to do them. Each leaves kamar working; the earlier ones
 close the most for the least.
 
+Steps 1, 2 and 6 go before step 2 of [the executor's plan](executor-and-core.md), which moves what they change to the
+executor of Claude Code, and step 3 before its step 4, which runs another agent in the same box.
+
 1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` of `implementTools` with rules on the
    worktree, the evidence folder and `Spec.Dirs`, or have `Spec.answer` decide every write, and deny `Read` of the
    home folder and of kamar's data folder, allowing back the worktree, the evidence folder and `Spec.Dirs`, for
