@@ -659,25 +659,27 @@ func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args .
 }
 
 // versioned are the tables Version looks at, with the columns of each that say its rows changed: the latest of those of
-// latest, the sum of those of sums, and how long those of lengths are in all. How many rows it has always counts. A
-// table or a column that is not here changes with no client hearing of it from Version: the test of it lists those.
+// latest, the sum of those of sums, how long those of lengths are in all, and those of each one by one, which have to be
+// short. How many rows it has always counts. A table or a column that is not here changes with no client hearing of it
+// from Version: the test of it lists those.
 var versioned = []struct {
-	table                 string
-	latest, sums, lengths []string
+	table                       string
+	latest, sums, lengths, each []string
 }{
-	{table: "tasks", latest: []string{"created_at", "started_at", "finished_at", "stop_asked", "edited", "moved_at"}, sums: []string{"pr_number"}},
+	{table: "tasks", latest: []string{"created_at", "started_at", "finished_at", "stop_asked", "edited", "moved_at"}, sums: []string{"pr_number"},
+		lengths: []string{"text", "report", "error", "publish", "demoted", "investigates"}, each: []string{"state", "start_mode", "after_tasks", "position"}},
 	{table: "conversations", latest: []string{"updated_at"}},
 	{table: "messages"},
 	{table: "proposals", latest: []string{"decided_at"}, lengths: []string{"items"}},
-	{table: "pulls", latest: []string{"updated_at"}, lengths: []string{"brief_sha"}},
-	{table: "releases"},
+	{table: "pulls", latest: []string{"updated_at"}, lengths: []string{"pull", "brief", "brief_sha", "brief_asked"}},
+	{table: "releases", lengths: []string{"pulls", "notes"}},
 	{table: "usage", latest: []string{"updated_at"}},
 	{table: "flags", latest: []string{"updated_at"}},
-	{table: "pull_answers", latest: []string{"at", "posted"}},
+	{table: "pull_answers", latest: []string{"at", "posted"}, sums: []string{"dropped"}, lengths: []string{"proposal", "task", "draft"}},
 	{table: "schedules", latest: []string{"updated_at"}},
 	{table: "schedule_runs"},
 	{table: "guards", latest: []string{"updated_at"}},
-	{table: "guard_runs"},
+	{table: "guard_runs", each: []string{"outcome"}},
 	{table: "task_replies"},
 }
 
@@ -692,7 +694,11 @@ var versionQuery = func() string {
 			parts = append(parts, "COALESCE(SUM("+c+"), 0)")
 		}
 		for _, c := range v.lengths {
-			parts = append(parts, "COALESCE(SUM(LENGTH("+c+")), 0)")
+			// In bytes, which SQLite knows without reading the text.
+			parts = append(parts, "COALESCE(SUM(OCTET_LENGTH("+c+")), 0)")
+		}
+		for _, c := range v.each {
+			parts = append(parts, "COALESCE(GROUP_CONCAT("+c+"), '')")
 		}
 		tables = append(tables, "(SELECT "+strings.Join(parts, " || ':' || ")+" FROM "+v.table+")")
 	}
