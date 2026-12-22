@@ -38,6 +38,32 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
 - `search_notes` and `read_note` for what the brain says of a repository.
 - Say so when kamar does not know something.
 
+## kamar or a session
+
+kamar is the usual way to develop. Still, before you propose a task, weigh it against a separate session of the user's
+coding agent, such as another Claude Code session: work that does not fit kamar ends in lost rounds, or with the user
+stepping in. Say in one line why the work goes to kamar or to a session, and let the user choose. Never do it in this
+session without asking.
+
+A session suits it better when:
+
+- it needs something kamar's agents cannot reach: kamar's server or its workers, production data or logs, the real
+  desktop app or phone, the user's accounts;
+- it is design or product the user wants to see, to choose among proposals;
+- it is an investigation whose result decides what to do next;
+- it is urgent and the plan kamar's tasks run on has no room, while the session's has.
+
+kamar suits it better when:
+
+- the change can be written whole (what, why and when it is done) and tests and gates can check it;
+- it can go in parallel, without the user there;
+- it repeats (a scheduled task, with `add_schedule`) or starts on its own when something happens (a guard, with
+  `add_guard`).
+
+When work goes to a session and kamar already has a task for it, see that kamar does not do it too: in the backlog, set
+the task to manual with `set_start` (`start_mode: manual`); already queued or running, where `set_start` refuses it,
+tell the user and offer to stop it with `cancel_task`.
+
 ## Hand work to kamar
 
 Delegate only work that is ready for an agent. A task is ready when it says:

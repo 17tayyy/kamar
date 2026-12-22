@@ -217,7 +217,7 @@ func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
 		sum.MergedAlone += x.MergedAlone
 		sum.Intervened += x.Intervened
 		for _, w := range x.Whys {
-			rounds = append(rounds, w.State+": "+w.Why)
+			rounds = append(rounds, w.State+" "+w.Code+": "+w.Why)
 		}
 	}
 	if sum.Tasks != 11 || sum.Ended != 10 || sum.Autonomous != 5 || sum.FirstPass != 4 || sum.Failed != 1 || sum.NeedsHuman != 1 ||
@@ -225,7 +225,7 @@ func TestTheSeededTasksMeasureWhatTheirCasesSay(t *testing.T) {
 		t.Errorf("the weeks = %+v", sum)
 	}
 	slices.Sort(rounds)
-	if !slices.Equal(rounds, []string{"failed: the computer running it stopped answering", "needs_human: the reviewer still blocks it after N rounds"}) {
+	if !slices.Equal(rounds, []string{"failed computerGone: the computer running it stopped answering", "needs_human reviewer: the reviewer still finds problems after N rounds"}) {
 		t.Errorf("whys = %v", rounds)
 	}
 }

@@ -18,7 +18,7 @@ type Cached struct {
 func (s *Store) Cached(key string) (Cached, bool, error) {
 	var c Cached
 	var at string
-	err := s.db.QueryRow(`SELECT value, error, at FROM cached WHERE key = ?`, key).Scan(&c.Value, &c.Error, &at)
+	err := s.read.QueryRow(`SELECT value, error, at FROM cached WHERE key = ?`, key).Scan(&c.Value, &c.Error, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, false, nil
 	}
@@ -67,7 +67,7 @@ func (s *Store) TakeLeftovers(machine string) ([]string, error) {
 
 // TakeCleanups are the tasks a computer ran whose worktrees can go, which from now on count as gone.
 func (s *Store) TakeCleanups(machine string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT id FROM tasks WHERE cleanup = 'wanted' AND machine = ? LIMIT 50`, machine)
+	rows, err := s.read.Query(`SELECT id FROM tasks WHERE cleanup = 'wanted' AND machine = ? LIMIT 50`, machine)
 	if err != nil {
 		return nil, err
 	}

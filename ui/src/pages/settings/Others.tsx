@@ -112,7 +112,11 @@ export function ServerVersion({ s }: { s: Settings }) {
   return (
     <Section desc={t("server.desc")} title={t("server.title")}>
       <Box className="mb-3">
-        <Row icon={<ServerIcon />} sub={u.on ? t("server.on", { repo: u.repo, branch: u.branch }) : t("server.off")} title={t("server.version", { version: u.version })} />
+        <Row
+          icon={<ServerIcon />}
+          sub={!u.on ? t("server.off") : u.channel === "releases" ? t("server.onReleases", { repo: u.repo }) : t("server.on", { repo: u.repo, branch: u.branch })}
+          title={t("server.version", { version: u.version })}
+        />
         {u.waiting && (
           <Row
             icon={<RefreshCw />}

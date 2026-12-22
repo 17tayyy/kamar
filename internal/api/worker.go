@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/proc"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -52,8 +54,8 @@ var stepName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // machineQuiet is how long a computer may go without saying it still runs a task before kamar marks the task failed.
 const machineQuiet = 2 * time.Minute
 
-// Claimed is what a computer gets when it asks for work: the tasks it is to start, with who their commits are by
-// when their project says, and the ones it runs that it is to stop.
+// Claimed is what a computer gets when it asks for work: the task it is to start, if one is ready for it, with who its
+// commits are by when its project says, and the ones it runs that it is to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
@@ -109,21 +111,15 @@ type ClaimedCheck struct {
 // clone it, push its branch and open its pull request.
 type ClaimedTask struct {
 	Task   store.Task `json:"task"`
-	Author string     `json:"author,omitempty"`
 	GitHub string     `json:"github,omitempty"`
-	// Language is the one kamar writes in for the user, which the computer's agents write their summaries in.
-	Language string `json:"language,omitempty"`
-	// Notes is what the user's brain says for the task, and Learn whether its agent says at the end what it learned.
-	Notes string `json:"notes,omitempty"`
-	// NotePaths are the notes of the brain Notes names, by path.
+	// TaskSettings are what kamar.yaml says of how the task runs.
+	config.TaskSettings
+	// Notes is what the user's brain says for the task, and NotePaths the notes of the brain it names, by path.
+	Notes     string   `json:"notes,omitempty"`
 	NotePaths []string `json:"note_paths,omitempty"`
-	Learn     bool     `json:"learn,omitempty"`
-	// LearnNotes is the most notes its agent proposes from what it learned.
-	LearnNotes int `json:"learn_notes,omitempty"`
-	// ReviewNotes says whether a reviewer judges the notes its agent learns against Brain: the notes of its project
-	// and those that wait for the user, by path, which its agent also weighs what it learned against.
-	ReviewNotes bool              `json:"review_notes,omitempty"`
-	Brain       map[string]string `json:"brain,omitempty"`
+	// Brain is what a reviewer judges the notes its agent learns against: the notes of its project and those that wait
+	// for the user, by path, which its agent also weighs what it learned against.
+	Brain map[string]string `json:"brain,omitempty"`
 	// Preferences are the user's own notes, by path, which only its learning weighs a preference against.
 	Preferences map[string]string `json:"preferences,omitempty"`
 	// Shelves are the shelves of the brain of the task's repository, whose notes in Brain reach its agent on each file
@@ -136,29 +132,12 @@ type ClaimedTask struct {
 	ShelfNotes map[string]memory.NoteCopy `json:"shelf_notes,omitempty"`
 	// NotesRepo is the name of the folder the notes cite the files of the task's repository by.
 	NotesRepo string `json:"notes_repo,omitempty"`
-	// Setup is the repository's setup command, which readies the task's new worktree on the computer.
-	Setup string `json:"setup,omitempty"`
 	// Secrets are the repository's secrets, which the task's run gets in its environment on the computer.
 	Secrets map[string]string `json:"secrets,omitempty"`
-	// Verify is how to try a change end to end in the repository.
-	Verify string `json:"verify,omitempty"`
-	// NoFixes keeps "Fixes <issue>" out of the task's pull request, as its repository says.
-	NoFixes bool `json:"no_fixes,omitempty"`
-	// Public says its repository is marked public, so that what kamar writes in it is for anyone to read whatever
-	// GitHub says.
-	Public bool `json:"public,omitempty"`
-	// MCP are the repository's MCP servers, which the task's agent may use, with the secrets they name in Secrets.
-	MCP []config.MCPServer `json:"mcp_servers,omitempty"`
+	// GitHubIssues says the issues its report proposes are created in its repository on GitHub.
+	GitHubIssues bool `json:"github_issues,omitempty"`
 	// Address is where the user opens kamar, for the task's pull request to link its page, when kamar knows one.
 	Address string `json:"address,omitempty"`
-	// LiveEvery is how often the computer sends what the task's worktree changes while it runs, when that changed, and
-	// LiveLimit the most bytes of diffs that carries; it does not when LiveEvery is 0.
-	LiveEvery time.Duration `json:"live_every,omitempty"`
-	LiveLimit int           `json:"live_limit,omitempty"`
-	// Agents are the model and effort each agent of the task runs with, as kamar.yaml says, defaults filled in.
-	Agents *config.Agents `json:"agents,omitempty"`
-	// Rounds is the most rounds of the task before it needs a person, as kamar.yaml says, default filled in.
-	Rounds int `json:"rounds,omitempty"`
 }
 
 func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +170,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	began := time.Now()
 	in.Slots = min(max(in.Slots, 0), 32)
 	capacity := in.Slots
 	if in.Capacity > 0 {
@@ -223,6 +203,15 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	s.forgetReadied(in.Running...)
+	// A computer asks once at a time, so it never got the answer that handed it a task it does not run.
+	if lost, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if len(lost) > 0 {
+		log.Printf("%s never got the answer that handed it %s, queued again", in.Machine, strings.Join(lost, ", "))
+		s.Hub.Publish(Event{Type: "changed"})
 	}
 	stopChecks, err := s.Store.RenewMergeChecks(d.ID, in.Checks)
 	if err != nil {
@@ -264,9 +253,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A computer that is gone takes nothing: its cleanups are handed only once, and the rest again only once its lease ends.
+	if r.Context().Err() != nil {
+		return
+	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
-			if t, err := s.Store.Get(id); err == nil {
+			if t, err := s.Store.Glance(id); err == nil {
 				out.Clean = append(out.Clean, Cleanup{ID: id, Source: t.Source})
 			}
 		}
@@ -301,7 +294,16 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		// A free computer held to update does so at once, rather than once its claim stops waiting for work.
 		deadline = time.Now()
 	}
+	wait := answerWait
+	if s.ReadyWait > 0 {
+		wait = s.ReadyWait
+	}
 	for {
+		// A request that ended since takes no work, but is answered: when kamar stops, the computer is still there to
+		// hear of the cleanups taken above.
+		if r.Context().Err() != nil {
+			break
+		}
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
@@ -327,13 +329,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				free--
 			}
 		}
-		for free > 0 && !s.holdingFor(in.Machine, d.ID) {
-			if s.Stale != nil {
-				if t, ok, err := s.Store.Next(in.Machine); err == nil && ok && s.Stale(r.Context(), t) {
-					continue
-				}
+		// Each answer carries one task, as readying what its agent reads takes a while: the computer has it as soon as it is
+		// ready, and asks for the next at once. What is ready already does not wait for one.
+		for free > 0 && len(out.Tasks)+len(out.Publish)+len(out.Checks) == 0 && !s.holdingFor(in.Machine, d.ID) {
+			if s.nextIsStale(r.Context(), in.Machine, wait-time.Since(began), wait/4) {
+				continue
 			}
-			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID, in.Running...)
+			// The computer may have stopped waiting meanwhile: a task it is handed now would not reach it.
+			if r.Context().Err() != nil {
+				return
+			}
+			t, ok, err := s.Store.HandFor(in.Machine, d.ID, in.Running...)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)
 				return
@@ -341,38 +347,22 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			if s.IssueFor != nil && t.Plan {
-				t.Text = s.IssueFor(r.Context(), t)
+			t.Gates = t.GatesNow(s.Config.Get().GatesOf)
+			ct, ok := s.readied(r.Context(), t, wait-time.Since(began))
+			if r.Context().Err() != nil {
+				return
 			}
-			ct := s.claimed(r.Context(), t)
-			if s.Config != nil {
-				c := s.Config.Get()
-				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
-				ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
-				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
-			}
-			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
-			if s.NotesFor != nil {
-				w := s.NotesFor(r.Context(), t)
-				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
-			}
-			if s.BrainFor != nil && (ct.Learn || t.Plan) {
-				ct.Brain = s.BrainFor(r.Context(), t)
-			}
-			if s.PreferencesFor != nil && ct.Learn {
-				ct.Preferences = s.PreferencesFor(r.Context(), t)
-			}
-			if s.DecisionsFor != nil {
-				ct.Decisions = s.DecisionsFor(r.Context(), t)
-			}
-			if s.ShelfNotesFor != nil {
-				ct.ShelfNotes = s.ShelfNotesFor(r.Context(), t)
-			}
-			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil || ct.ShelfNotes != nil) {
-				ct.Shelves = s.ShelvesFor(r.Context(), t)
+			if !ok {
+				// Not handed after all: it waits in the queue as it was, and the next request that takes it finds it further on.
+				log.Printf("task %s is still being readied: %s asks again meanwhile", t.ID, in.Machine)
+				if _, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+					fail(w, http.StatusInternalServerError, err)
+					return
+				}
+				deadline = time.Now()
+				break
 			}
 			out.Tasks = append(out.Tasks, ct)
-			free--
 			if s.OnStart != nil {
 				go func(id string) {
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -404,6 +394,12 @@ func (s *Server) claimedCheck(ctx context.Context, worker string, c store.MergeC
 	if err := json.Unmarshal(c.Ask, &mc); err != nil {
 		_ = s.Store.EndMergeCheck(c.ID, worker, nil, "kamar could not read what to check: "+err.Error())
 		return ClaimedCheck{}, false
+	}
+	// The check may have waited long for its computer: it passes the gates its repository has as it starts.
+	if t, err := s.Store.Get(c.Task); err == nil && !t.OwnGates {
+		if gs, ok := s.Config.Get().GatesOf(t.Source); ok {
+			mc.Gates = gs
+		}
 	}
 	mc.Token, mc.Secrets = s.tokenFor(ctx, mc.Source), s.secretsFor(mc.Source)
 	return ClaimedCheck{ID: c.ID, Task: c.Task, Check: mc}, true
@@ -455,36 +451,40 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 	if err != nil {
 		return nil, err
 	}
+	stopped, err := s.setupsStopped(machine)
+	if err != nil {
+		return nil, err
+	}
 	for _, rp := range s.Config.Get().Repos {
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
 		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		if _, rr.Stopped = stopped[rp.Source]; rr.Stopped {
+			delete(stopped, rp.Source)
+		}
 		if token {
 			rr.Token = s.tokenFor(ctx, rp.Source)
 		}
 		out = append(out, rr)
 	}
+	// The alert of a setup that is no longer run there says nothing any more.
+	for _, key := range stopped {
+		if _, err := s.Store.ClearAlert(key); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
-// claimed is a task as a computer gets it, with what pushing its branch and opening its pull request take: the GitHub
-// token, the language its text is in, and where its page is.
+// claimed is a task as a computer gets it, with what running it or pushing its branch and opening its pull request take
+// alike: what kamar.yaml says of its repository, the GitHub token, and where its page is.
 func (s *Server) claimed(ctx context.Context, t store.Task) ClaimedTask {
 	ct := ClaimedTask{Task: t, GitHub: s.tokenFor(ctx, t.Source), Address: s.Address()}
 	if s.Config != nil {
 		c := s.Config.Get()
-		ct.Language = c.Strange.Language
-		ct.LiveEvery, ct.LiveLimit = c.Live.Interval(), c.Live.Limit()
-		for _, rp := range c.Repos {
-			if rp.Source == t.Source {
-				ct.NoFixes = !rp.LinksFixes()
-				ct.Public = rp.Public
-			}
-		}
-		agents := c.AgentRuns()
-		ct.Agents = &agents
-		ct.Rounds = c.ReviewRounds()
+		ct.TaskSettings = c.TaskSettings(t.Source)
+		ct.GitHubIssues = t.ReportOnly && github.IssuesFor(c.Repos, t.Source)
 	}
 	return ct
 }
@@ -543,6 +543,13 @@ func (s *Server) workTask(w http.ResponseWriter, r *http.Request) (store.Task, b
 	if t.Worker != d.ID {
 		fail(w, http.StatusForbidden, fmt.Errorf("task %s runs elsewhere", t.ID))
 		return t, false
+	}
+	if t.Handed && t.State == store.Running {
+		if err := s.Store.Received(t.ID, d.ID); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return t, false
+		}
+		s.forgetReadied(t.ID)
 	}
 	return t, true
 }
@@ -658,7 +665,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("%q is not how a task ends", in.State))
 		return
 	}
-	if in.State != store.Cancelled || strings.HasPrefix(in.Failure, store.WorkerStopped) || strings.HasPrefix(in.Failure, store.WorkerStoppedByHand) {
+	if in.State != store.Cancelled || reason.Is(in.Failure, reason.WorkerStopped) || reason.Is(in.Failure, reason.WorkerStoppedByHand) {
 		// Its run went on while the computer was quiet, and says how it went.
 		var err error
 		if t, err = s.stillRuns(t); err != nil {
@@ -685,7 +692,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
+	if now, err := s.Store.Glance(t.ID); err == nil && now.State == store.Queued {
 		// It was stopped for the user to move it: it has not ended.
 		reply(w, http.StatusOK, map[string]any{})
 		return
@@ -864,6 +871,15 @@ func (s *Server) workStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"stop": asked})
+}
+
+// workGates is the gates a computer's running task passes now, which it asks for as each round starts.
+func (s *Server) workGates(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.workTask(w, r)
+	if !ok {
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"gates": t.GatesNow(s.Config.Get().GatesOf)})
 }
 
 // workInbox hands a computer's running task what the user said to its agent since it last asked.
@@ -1065,12 +1081,9 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if ms, err := s.Store.Machines(); err == nil {
-		for _, m := range ms {
-			if strings.EqualFold(m.Name, in.Name) && m.Device != worker.ID {
-				_ = s.Store.RemoveDevice(m.Device)
-			}
-		}
+	if err := s.replaceMachine(worker.ID, in.Name); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	out := map[string]any{"token": token, "device": worker.ID}
@@ -1080,6 +1093,26 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// replaceMachine has the paired device take the place of those that were the computer called name before, if any. It takes
+// the name before they go, so that the computer is one of the user's all along and what kamar stopped on it stays so.
+func (s *Server) replaceMachine(device, name string) error {
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return err
+	}
+	old := slices.DeleteFunc(ms, func(m store.Machine) bool { return !strings.EqualFold(m.Name, name) || m.Device == device })
+	if len(old) == 0 {
+		return nil
+	}
+	if err := s.Store.SetMachine(device, name, 0); err != nil {
+		return err
+	}
+	for _, m := range old {
+		_ = s.Store.RemoveDevice(m.Device)
+	}
+	return nil
 }
 
 // serviceToken is the Cloudflare Access service token of the user's computers. kamar keeps it once one of them runs

@@ -47,7 +47,7 @@ func (f Factory) confirm(ctx context.Context, t Task, id string, w repo.Worktree
 	if len(blocking) == 0 {
 		return nil
 	}
-	res, log, err := f.run(ctx, t, id, fmt.Sprintf("review-%d-confirm", n), agent.Spec{
+	res, log, err := f.run(ctx, t, id, runName(RunReview, n, "confirm"), agent.Spec{
 		Prompt: confirmPrompt(w, t.Text, v.Findings, blocking, j) + f.writeIn("Write each why in %s."),
 		Tools:  reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: confirmSchema, Dirs: j.dirs,
 		MaxTurns: confirmTurns, Trusted: true,
@@ -158,11 +158,27 @@ func asksForCode(fs []Finding) bool {
 	return slices.ContainsFunc(fs, func(f Finding) bool { return f.Blocks() && f.File != evidenceFile })
 }
 
-// againOf are the findings of a verdict, with Again only where it names one of last, the review its reviewer was given.
+// leaves says an agent's reply names a finding of v by where it is, as it is asked to for each it leaves with why: a
+// reason its reviewer has yet to judge.
+func leaves(reply string, v Review) bool {
+	return slices.ContainsFunc(v.Open(), func(f Finding) bool {
+		where := f.File
+		if f.Line > 0 {
+			where += fmt.Sprintf(":%d", f.Line)
+		}
+		return where != "" && strings.Contains(withoutShortcuts(withoutVerified(reply)), where)
+	})
+}
+
+// againOf are the findings of a verdict, with Again only where it names one of last, the review its reviewer was given,
+// by its number in the whole of that review.
 func againOf(fs []Finding, last *Review) []Finding {
 	for i := range fs {
-		if last == nil || fs[i].Again < 1 || fs[i].Again > len(last.Findings) {
+		switch n := fs[i].Again; {
+		case last == nil || n < 1 || n > len(last.Findings):
 			fs[i].Again = 0
+		case last.numbers != nil:
+			fs[i].Again = last.numbers[n-1]
 		}
 	}
 	return fs
@@ -185,7 +201,8 @@ func repeated(rounds []Round) (Finding, bool) {
 func blockedBefore(before []Round, f Finding) bool {
 	for i := len(before) - 1; i >= 0 && f.Again > 0; i-- {
 		v := before[i].Review
-		if v == nil {
+		if v == nil || v.Summary == "" && len(v.Findings) == 0 {
+			// None, or one that did not finish: no reviewer was given it.
 			continue
 		}
 		if f.Again > len(v.Findings) {

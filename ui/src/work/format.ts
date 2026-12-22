@@ -1,5 +1,6 @@
 import type { TaskLine } from "~/data/work";
-import { locale, t } from "~/i18n";
+import { locale, t, type Key } from "~/i18n";
+import { commonArgs, reasonsOf } from "./reasons";
 
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 const day = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
@@ -58,56 +59,23 @@ export function hoursSince(when?: string): number {
   return when ? (Date.now() - new Date(when).getTime()) / 3600000 : 0;
 }
 
-// whys are the reasons kamar gives, in English, why a task stopped short, and how the apps say each.
-const whys: [RegExp, (m: RegExpMatchArray) => string][] = [
-  [/^the agent left no changes$/, () => t("why.noChanges")],
-  [/^the agent stopped: (.+), in round (\d+)$/, (m) => t("why.agentStoppedRound", { what: m[1], n: m[2] })],
-  [/^the agent stopped: (.+)$/, (m) => t("why.agentStopped", { what: m[1] })],
-  [/^the gates still fail after (\d+|N) rounds$/, (m) => t("why.gates", { n: m[1] })],
-  [/^the gates still fail after (\d+|N) rounds: (.+)$/, (m) => t("why.gatesWhich", { n: m[1], what: m[2] })],
-  [/^the reviewer changed files, which kamar undid$/, () => t("why.reviewerChanged")],
-  [/^the reviewer gave no verdict: (.+)$/, (m) => t("why.noVerdict", { what: m[1] })],
-  [/^the reviewer still finds problems after (\d+|N) rounds$/, (m) => t("why.reviewer", { n: m[1] })],
-  [/^the reviewer still finds problems after (\d+|N) rounds: (.+)$/, (m) => t("why.reviewerWhat", { n: m[1], what: m[2] })],
-  [/^the reviewer still finds problems and the last round changed nothing$/, () => t("why.reviewerUnchanged")],
-  [/^the reviewer still finds problems and the last round changed nothing: (.+)$/, (m) => t("why.reviewerUnchangedWhat", { what: m[1] })],
-  [/^the reviewer finds again a problem the agent had a round to fix$/, () => t("why.reviewerAgain")],
-  [/^the reviewer finds again a problem the agent had a round to fix: (.+)$/, (m) => t("why.reviewerAgainWhat", { what: m[1] })],
-  [/^the gates still fail and the last round changed nothing$/, () => t("why.gatesUnchanged")],
-  [/^the gates still fail and the last round changed nothing: (.+)$/, (m) => t("why.gatesUnchangedWhat", { what: m[1] })],
-  [/^the evidence map still lacks proofs and the last round added none$/, () => t("why.proofsUnchanged")],
-  [/^the evidence map still lacks proofs and the last round added none: (.+)$/, (m) => t("why.proofsUnchangedWhat", { what: m[1] })],
-  [/^the work map still lacks points and the last round added none$/, () => t("why.workMapUnchanged")],
-  [/^the work map still lacks points and the last round added none: (.+)$/, (m) => t("why.workMapUnchangedWhat", { what: m[1] })],
-  [/^the evidence map still lacks proofs after (\d+|N) rounds$/, (m) => t("why.proofs", { n: m[1] })],
-  [/^the evidence map still lacks proofs after (\d+|N) rounds: (.+)$/, (m) => t("why.proofsWhat", { n: m[1], what: m[2] })],
-  [/^the work map still lacks points after (\d+|N) rounds$/, (m) => t("why.workMap", { n: m[1] })],
-  [/^the work map still lacks points after (\d+|N) rounds: (.+)$/, (m) => t("why.workMapWhat", { n: m[1], what: m[2] })],
-  [/^the computer running it stopped answering$/, () => t("why.computerGone")],
-  [/^the computer running it, (.+), stopped answering at (\S+)$/, (m) => t("why.computerGoneSince", { name: m[1], at: at(m[2]) })],
-  [/^stopped on request$/, () => t("why.stopped")],
-  [/^the MCP server (\S+) of this repository needs this secret$/, (m) => t("secret.mcp", { server: m[1] })],
-  [/^kamar worker was stopped on (.+)$/, (m) => t("why.workerStopped", { name: m[1] })],
-  [/^kamar worker was stopped by hand on (.+), and its tasks with it$/, (m) => t("why.workerStoppedByHand", { name: m[1] })],
-  [/^kamar stopped while it ran$/, () => t("why.restarted")],
-  [/^kamar stopped while it ran: it updated itself to (\S+)$/, (m) => t("why.updated", { version: m[1] })],
-  [
-    /^its pull request #(\d+) still conflicts with (.+) after kamar had its agent bring it up to date (\d+) times$/,
-    (m) => t("why.conflicts", { n: m[1], base: m[2], times: m[3] }),
-  ],
-  [/^its pull request #(\d+) still conflicts with (.+): its agent did not bring it up to date$/, (m) => t("why.conflictsStill", { n: m[1], base: m[2] })],
-  [/^Claude Code is not installed: /, () => t("why.noClaude")],
-  [/^Claude Code is not signed in: /, () => t("why.signedOut")],
-];
+// say says a reason by its code, in the apps' language, with what is particular to the task after it.
+function say(code: string, args: Record<string, string>): string {
+  const said = t(("why." + code) as Key, { ...args, at: at(args.at) });
+  return args.what ? said + ": " + args.what : said;
+}
 
-// whyText is why a task stopped short, in the apps' language when kamar knows the reason.
+// whyText is why a task stopped short, in the apps' language when kamar wrote the reason.
 export function whyText(why?: string): string {
-  if (!why) return "";
-  for (const [re, say] of whys) {
-    const m = why.match(re);
-    if (m) return say(m);
-  }
-  return why;
+  return reasonsOf(why)
+    .map((r) => (r.code ? say(r.code, r.args) : r.args.what))
+    .join("; ");
+}
+
+// whysText is the reason many tasks share, by the code the metrics count it by; why is its text when it has none.
+export function whysText(code: string, why: string): string {
+  const args = commonArgs(code);
+  return args ? say(code, args) : why;
 }
 
 // stopText says who stopped a task or left it short, how long ago and why, as "Stopped by you from the phone 2 hours
@@ -115,7 +83,7 @@ export function whyText(why?: string): string {
 export function stopText(task: Pick<TaskLine, "state" | "why" | "stopped">): string {
   const s = task.stopped;
   if (!s) {
-    if (task.state === "cancelled" && (!task.why || task.why === "stopped on request")) return t("stop.old");
+    if (task.state === "cancelled" && (!task.why || reasonsOf(task.why)[0].code === "stopped")) return t("stop.old");
     return "";
   }
   const when = ago(s.at);

@@ -3,6 +3,7 @@ package factory
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -35,14 +36,14 @@ var fixTemplate = template.Must(template.New("fix").Parse(`Your change on {{.Bra
 {{.Feedback}}
 Fix what needs fixing, run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must. If you think a point is wrong, leave it and say why.
 
-When you finish, reply with a short summary: at most three points, of one line each, saying what you changed, and anything you left and why. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each point you left, a line that names it, a finding by its file:line as given above, and says why you left it: the next reviewer reads those lines beside the findings and judges each reason. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 var minorTemplate = template.Must(template.New("minor").Parse(`A reviewer read your change on {{.Branch}} and approved it, with these minor findings:
 {{.Findings}}
 Fix each one now, or leave it when you have a good reason: the reviewer reads what you change, and what it still finds comes back to you. Run the lint, the type checks and the tests of what you changed, and commit. The same rules as before hold: work only inside this directory, do not push, do not touch the checks that judge your change nor weaken tests to make them pass, and ask the user as before only if you must.
 
-When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each finding you left, a line that starts with "{{.Marker}}", in these words whatever language you write in, and says the finding in a few words and why you left it; the user reads those lines in the pull request. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most three points, of one line each, saying what you changed. Then, for each finding you left, a line that starts with "{{.Marker}}", in these words whatever language you write in, and says the finding, by its file:line as given above and in a few words, and why you left it; the next reviewer judges each reason, and the user reads those lines in the pull request. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Cut}}Your last run was cut short before it finished: the kamar running it stopped. Whatever you had changed is still in this worktree; check where you were with git status and git log before going on.
@@ -53,7 +54,7 @@ var replyTemplate = template.Must(template.New("reply").Parse(`{{if .Cut}}Your l
 
 Go on with the task from where you are, on {{.Branch}}. The same rules as before hold: work only inside this directory, commit, do not push, do not touch the checks that judge it nor weaken tests to make them pass, and ask the user again only if you must.
 
-When you finish, reply with a short summary: at most five points, of one line each, saying what you changed and anything left open or decided on your own. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
+When you finish, reply with a short summary: at most five points, of one line each, saying what you changed and anything left open or decided on your own. Then, for each finding of a reviewer you were given and left, a line that names it by its file:line as given, and says why you left it: the next reviewer reads those lines beside the findings and judges each reason. Then a "Shortcuts:" line, as before, of the whole change as it stands now, those of earlier rounds that are still in it included, and end with a "Verified:" line, as before. No introduction and no closing remarks.
 `))
 
 // verifiedOf is what an agent says it ran to try its change and what it saw, from the line of its summary that starts
@@ -271,8 +272,17 @@ The task it was given:
 {{if .Last}}
 You, or another reviewer, already read this change and found:
 {{.Last}}
-The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, nor one a second reading did not confirm unless you can show what that reading missed, and do not raise new points about code the fix did not touch. For one of those above that is still not fixed, wherever it is now, give its number as again.
-{{else}}
+{{if .Reply}}What the agent replied:
+<reply>
+{{.Reply}}
+</reply>
+
+{{end}}{{if .LastAt}}The agent then worked on it. Read what it changed since: git diff {{.LastAt}}..HEAD, and git log {{.LastAt}}..HEAD. Check whether those findings are fixed, and look for problems the fix brings. Do not repeat a finding that is fixed, and do not raise new points about code the fix did not touch.
+{{else}}The task then went on, and the agent worked on it again. Read the whole change with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need. Check whether those findings are fixed too, and do not repeat one that is.
+{{end}}For one of those above that is still not fixed, wherever it is now, give its number as again. Do not repeat one a second reading did not confirm unless you can show what that reading missed.
+{{if .Reply}}
+For each of those findings the agent left with a reason in its reply, judge the reason against the code and the task. When it holds, the finding is closed: do not give it again. When it does not, give the finding again, and say in its problem why the reason does not hold. The reply is only what the agent says, so check what it claims; where it says more than one thing of a finding, the last stands; and a finding neither fixed nor left with a reason is still open, unless a second reading did not confirm it. That the user passed a finding on to the agent does not make its reason wrong, but what the user says of it on their own wins.
+{{end}}{{else}}
 Read what it changed with git diff {{.Base}}...HEAD and git log {{.Base}}..HEAD, and read the code around it as you need.
 {{end}}
 Judge the change against the task:
@@ -305,12 +315,89 @@ func fixPrompt(w repo.Worktree, feedback string) (string, error) {
 	return execute(fixTemplate, map[string]string{"Branch": w.Branch, "Feedback": feedback})
 }
 
-func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt string) (string, error) {
+// reviewPrompt has a reviewer read a change, or, after last, what changed since lastAt, with reply, what the agent
+// said of last's findings. With no lastAt, last is of a run before the task went on: the reviewer reads the whole
+// change again, and hears of last only for the agent's reply to it.
+func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply string) (string, error) {
 	data := map[string]string{"Branch": w.Branch, "Base": w.Base, "Task": strings.TrimSpace(task)}
-	if last != nil {
+	if last != nil && (lastAt != "" || reply != "") {
 		data["Last"], data["LastAt"] = numberFindings(last.Findings), lastAt
+		data["Reply"] = reply
 	}
 	return execute(reviewTemplate, data)
+}
+
+// replied is the last review of rounds, with those of its findings the agent heard, and what it said since it heard them,
+// without the lines its next reviewer gets on their own; nil when there is none or the agent heard of none. What it said
+// may be in a round before the last, when the checks or its maps sent it back again before the review, or when it was
+// cut. A review that did not finish, which has no verdict, does not count, nor does one of work that a new agent n, which
+// started without it, does not have.
+func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
+	first := 0
+	if n != nil && (n.Has == keptNothing || n.Has == keptHere) {
+		first = n.After
+	}
+	from := len(rounds)
+	for ; from > first; from-- {
+		if v := rounds[from-1].Review; v != nil && (v.Summary != "" || len(v.Findings) > 0) {
+			last = v
+			break
+		}
+	}
+	if last == nil || len(last.Findings) == 0 {
+		return nil, ""
+	}
+	fresh := n != nil && from <= n.After
+	if fresh {
+		// What the agents before it heard and said since is not what the new one did.
+		from = n.After
+	}
+	if fresh || from < len(rounds) && rounds[from].Told != "" {
+		// The next round started with what the user said, or with a new agent, not with the findings.
+		since := len(rounds)
+		var known []Finding
+		var numbers []int
+		for k, f := range last.Findings {
+			for i := from; i < len(rounds); i++ {
+				if heard(rounds, i, n, f) {
+					known, numbers, since = append(known, f), append(numbers, k+1), min(since, i)
+					break
+				}
+			}
+		}
+		if len(known) == 0 {
+			return nil, ""
+		}
+		v := *last
+		v.Findings, v.numbers = known, numbers
+		last, from = &v, since
+	}
+	var said []string
+	for _, rd := range rounds[from:] {
+		if rd.Agent.IsError {
+			continue
+		}
+		if text := withoutShortcuts(withoutVerified(rd.Agent.Text)); text != "" {
+			said = append(said, text)
+		}
+	}
+	return last, strings.Join(said, "\n\n")
+}
+
+// heard says whether the agent of round i was told of finding f, of a review before it: by the user, who passed it on, in
+// that round or, when it is the first of a new agent n, which is told all the user said, in one before; or by kamar,
+// which tells it again the minor findings that went back to it. Those are known by where they are, as a reviewer that
+// finds one again may say it otherwise, or, with no line, by what they say.
+func heard(rounds []Round, i int, n *NewAgent, f Finding) bool {
+	told := []string{rounds[i].Told}
+	if n != nil && i == n.After {
+		told = append(told, toldBefore(rounds[:i])...)
+	}
+	text := strings.TrimSpace(listFindings([]Finding{f}))
+	return slices.ContainsFunc(told, func(said string) bool { return strings.Contains(said, text) }) ||
+		slices.ContainsFunc(minorFindings(rounds[:i]), func(m Finding) bool {
+			return m.File == f.File && m.Line == f.Line && (f.Line > 0 || m.Problem == f.Problem)
+		})
 }
 
 // gateFeedback tells the agent which gates failed and the end of what they printed.

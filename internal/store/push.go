@@ -29,7 +29,7 @@ func (s *Store) Subscribe(sub Subscription) error {
 
 // Subscriptions returns the subscriptions of one device, or of all when device is empty.
 func (s *Store) Subscriptions(device string) ([]Subscription, error) {
-	return many(s.db, `SELECT endpoint, device, p256dh, auth, lang, created_at, sent_at, error FROM subscriptions
+	return many(s.read, `SELECT endpoint, device, p256dh, auth, lang, created_at, sent_at, error FROM subscriptions
 		WHERE ? = '' OR device = ? ORDER BY created_at`, func(row scanner) (Subscription, error) {
 		var sub Subscription
 		var created, sent string
@@ -53,13 +53,13 @@ func (s *Store) Sent(endpoint, failure string) error {
 
 // FinishedSince returns the tasks that finished at or after since, the earliest first.
 func (s *Store) FinishedSince(since time.Time) ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE finished_at != '' AND finished_at >= ? ORDER BY finished_at, rowid`,
-		func(row scanner) (Task, error) { return scan(row) }, stamp(since))
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE finished_at != '' AND finished_at >= ? ORDER BY finished_at, rowid`,
+		scanLine, stamp(since))
 }
 
 // ProposedSince returns the proposals made at or after since, the earliest first.
 func (s *Store) ProposedSince(since time.Time) ([]Proposal, error) {
-	return many(s.db, `SELECT `+proposalColumns+` FROM proposals WHERE created_at >= ? ORDER BY created_at, rowid`,
+	return many(s.read, `SELECT `+proposalColumns+` FROM proposals WHERE created_at >= ? ORDER BY created_at, rowid`,
 		scanProposal, stamp(since))
 }
 
@@ -71,7 +71,7 @@ type Said struct {
 
 // SaidSince returns what role said at or after since, in every conversation, the earliest first.
 func (s *Store) SaidSince(role string, since time.Time) ([]Said, error) {
-	return many(s.db, `SELECT c.id, c.kind, c.digest, c.title, c.project, m.seq, m.text, m.at FROM messages m
+	return many(s.read, `SELECT c.id, c.kind, c.digest, c.title, c.project, m.seq, m.text, m.at FROM messages m
 		JOIN conversations c ON c.id = m.conversation WHERE m.role = ? AND m.at >= ? ORDER BY m.at, m.seq`,
 		func(row scanner) (Said, error) {
 			var x Said

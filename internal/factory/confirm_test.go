@@ -290,7 +290,7 @@ func TestAFindingThatComesBackAfterAnotherRoundTheUserGaveGoesToTheUserAtOnce(t 
 	}
 	stuckDecision(t, r2, "Found again: work.txt:", 4)
 	// Two rounds and the pull request's description ran before the agent's third.
-	if p := fk.get(t, "prompt-7"); !strings.Contains(p, "already read this change and found:\n1. [major] work.txt:1: the major problem") || !strings.Contains(p, r.Log[1].SHA+"..HEAD") {
+	if p := fk.get(t, "prompt-7"); !strings.Contains(p, "already read this change and found:\n1. [major] work.txt:1: the major problem") || !strings.Contains(p, "Read the whole change with git diff origin/main...HEAD") {
 		t.Errorf("the reviewer of the round the user gave was asked:\n%s", p)
 	}
 }
@@ -325,6 +325,48 @@ func TestAnotherRoundTheUserGaveThatChangesNothingGoesToTheUser(t *testing.T) {
 	r3, err := f.Run(context.Background(), task)
 	if err != nil || !r3.Done() || len(r3.Rounds) != 3 {
 		t.Errorf("after the user's own words: %+v, %v", r3, err)
+	}
+}
+
+// A reason for leaving a finding is for the reviewer to judge, even when nothing else changed; one it does not take sends
+// the task to the user, with rounds left.
+func TestAReasonForLeavingAFindingReachesTheReviewerOnce(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		fk := newFake(t)
+		fk.set(t, "implementer", firstRoundOnly)
+		fk.set(t, "verdict-1", "major")
+		fk.set(t, "says-3", `Changed nothing.\n- work.txt:1: left, since the task asks for that line.`)
+		if !held {
+			fk.set(t, "verdict-2", `{"summary":"It is still there.","findings":[{"file":"other.txt","severity":"major","problem":"said otherwise","again":1}]}`)
+		}
+		f := fk.factory(t, true)
+		f.Limits.Rounds = 4
+		r, err := f.Run(context.Background(), Task{Source: source(t), Text: "Add work.txt"})
+		if err != nil || len(r.Rounds) != 2 || r.Rounds[1].Review == nil || r.Done() != held {
+			t.Fatalf("with a reason that holds %v: %+v, %v", held, r, err)
+		}
+		if !held && !strings.HasPrefix(r.Why, "the reviewer finds again a problem") {
+			t.Errorf("the task stops because %q", r.Why)
+		}
+	}
+}
+
+// The reviewer that goes on hears only of the findings its agent heard, under numbers of their own, and what it says
+// again is still the one of the whole review.
+func TestAFindingSaidAgainIsTheOneOfTheWholeReview(t *testing.T) {
+	v := &Review{Summary: "Two problems.", Findings: []Finding{{File: "a.go", Line: 1, Severity: "minor", Problem: "x"}, {File: "b.go", Line: 2, Severity: "major", Problem: "y"}}}
+	rounds := []Round{{Number: 1, Review: v}, {Number: 2, Told: "Fix this:\n" + listFindings(v.Findings[1:])}}
+	last, _ := replied(rounds, nil)
+	if last == nil || len(last.Findings) != 1 {
+		t.Fatalf("the reviewer hears of %+v", last)
+	}
+	again := againOf([]Finding{{File: "c.go", Severity: "major", Problem: "y, moved", Again: 1}, {File: "d.go", Severity: "major", Problem: "z", Again: 2}}, last)
+	if again[0].Again != 2 || again[1].Again != 0 {
+		t.Errorf("the findings said again are %+v", again)
+	}
+	rounds[1].Review = &Review{Summary: "Still there.", Findings: again}
+	if f, ok := repeated(rounds); !ok || f.File != "c.go" {
+		t.Errorf("the finding that comes back is %+v, %v", f, ok)
 	}
 }
 

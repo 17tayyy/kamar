@@ -31,6 +31,7 @@ const (
 	PageChat      = "chat"
 	PageBrain     = "brain"
 	PageLinear    = "linear"
+	PageGitHub    = "github"
 	PageErrors    = "errors"
 	PageNotify    = "notifications"
 	PageLanguage  = "language"
@@ -52,6 +53,9 @@ var Options = []Option{
 	{Key: "autostart.linear", Page: PageFactory,
 		En: Text{Label: "Issues from Linear come in automatic", Desc: "On, the tasks of the issues kamar takes from Linear start on their own; off, they wait for you, as manual ones."},
 		Es: Text{Label: "Las issues de Linear entran como automáticas", Desc: "Encendido, las tareas de las issues que kamar coge de Linear salen solas; apagado, te esperan, como las manuales."}},
+	{Key: "autostart.github", Page: PageFactory,
+		En: Text{Label: "Issues from GitHub come in automatic", Desc: "kamar.yaml or set_setting changes it, for now. On, the tasks of the labeled issues kamar takes from GitHub start on their own; off, they wait for you, as manual ones. On a public repository anyone may have written them."},
+		Es: Text{Label: "Las issues de GitHub entran como automáticas", Desc: "kamar.yaml o set_setting lo cambia, por ahora. Encendido, las tareas de las issues con la etiqueta que kamar coge de GitHub salen solas; apagado, te esperan, como las manuales. En un repositorio público puede haberlas escrito cualquiera."}},
 	{Key: "autostart.fallback", Page: PageFactory,
 		En: Text{Label: "While its computer is off", Desc: "Where an automatic task runs while the computer it is for is off: it waits for it, or it goes to kamar's server or another computer.",
 			Default: "Wait for it"},
@@ -90,6 +94,11 @@ var Options = []Option{
 			Desc: "The most briefs kamar writes on its own of each pull request no task of kamar's made in a day; each one is a run of Claude on your plan, and those that fail do not count. Past it, the pull request waits for the next day, or for you to ask."},
 		Es: Text{Label: "Resúmenes al día de un pull request ajeno", Unit: "resúmenes",
 			Desc: "Cuántos resúmenes escribe kamar solo, como mucho, de cada pull request que no hizo una tarea de kamar en un día; cada uno es una ejecución de Claude con tu plan, y los que fallan no cuentan. Pasado el tope, el pull request espera al día siguiente, o a que lo pidas tú."}},
+	{Key: "github_token_notice", Page: PageGitHub,
+		En: Text{Label: "Notice before a token expires", Unit: "days",
+			Desc: "How many days before a GitHub token of kamar's expires it says so in Now, for you to renew it in time. Once expired, kamar opens no pull requests and reads no CI with it."},
+		Es: Text{Label: "Aviso antes de que caduque un token", Unit: "días",
+			Desc: "Cuántos días antes de que caduque un token de GitHub de kamar te lo dice en Ahora, para que lo renueves a tiempo. Una vez caducado, kamar no abre pull requests ni lee el CI con él."}},
 	// Where it works.
 	{Key: "machine", Page: PageComputers,
 		En: Text{Label: "New tasks run on", Desc: "Where a new task goes, also those from Claude Code and Linear, unless it says otherwise.", Default: "kamar's server"},
@@ -249,6 +258,17 @@ var Options = []Option{
 			Desc: "On, an agent turns each issue into a task ready for an agent, or asks you when the issue is not clear. Off, the task is the issue as it is."},
 		Es: Text{Label: "Preparar cada issue antes de trabajarla",
 			Desc: "Encendido, un agente convierte cada issue en una tarea lista para un agente, o te pregunta si la issue no está clara. Apagado, la tarea es la issue tal cual."}},
+	{Key: "github.label", Page: PageGitHub,
+		En: Text{Label: "Label on GitHub", Desc: "kamar.yaml or set_setting changes it, for now. An open issue with this label, in a repository whose issues come from GitHub, becomes a task in the backlog, once."},
+		Es: Text{Label: "Etiqueta en GitHub", Desc: "kamar.yaml o set_setting lo cambia, por ahora. Una issue abierta con esta etiqueta, en un repositorio cuyas issues salen de GitHub, se convierte en una tarea del backlog, una sola vez."}},
+	{Key: "github.every", Page: PageGitHub,
+		En: Text{Label: "Look for issues on GitHub every", Desc: "kamar.yaml or set_setting changes it, for now. How often kamar asks GitHub for new labeled issues, 30s at least. Less brings them sooner and asks GitHub more.", Default: "2m"},
+		Es: Text{Label: "Buscar issues en GitHub cada", Desc: "kamar.yaml o set_setting lo cambia, por ahora. Cada cuánto pregunta kamar a GitHub por issues nuevas con la etiqueta, 30s como poco. Menos las trae antes y pregunta más a GitHub.", Default: "2m"}},
+	{Key: "github.plan", Page: PageGitHub,
+		En: Text{Label: "Plan each issue of GitHub before working on it",
+			Desc: "kamar.yaml or set_setting changes it, for now. On, an agent turns each labeled issue into a task ready for an agent, or asks you when the issue is not clear. Off, the task is the issue as it is."},
+		Es: Text{Label: "Preparar cada issue de GitHub antes de trabajarla",
+			Desc: "kamar.yaml o set_setting lo cambia, por ahora. Encendido, un agente convierte cada issue con la etiqueta en una tarea lista para un agente, o te pregunta si la issue no está clara. Apagado, la tarea es la issue tal cual."}},
 	{Key: "error_trackers", Page: PageErrors,
 		En: Text{Label: "Error trackers",
 			Desc: "Where the guards of new errors read them: an issues API compatible with Sentry, its address, the secret with its token and what to read.", Default: "None"},

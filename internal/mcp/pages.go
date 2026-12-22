@@ -79,7 +79,7 @@ func (s *Server) pageView(p store.Page) pageView {
 	v := pageView{Page: p, URL: PageURL(address, p.ID)}
 	if c, err := s.Store.GetChat(p.Chat); p.Chat != "" && err == nil {
 		v.From = c.Title
-	} else if t, err := s.Store.Get(p.Task); p.Task != "" && err == nil {
+	} else if t, err := s.Store.Glance(p.Task); p.Task != "" && err == nil {
 		v.From = clip(firstLine(t.Text), 120)
 	}
 	return v
@@ -138,7 +138,7 @@ func publishPage(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	}
 	if in.ID == "" {
 		if in.Task != "" {
-			t, err := s.Store.Get(in.Task)
+			t, err := s.Store.Glance(in.Task)
 			if err != nil {
 				return nil, err
 			}

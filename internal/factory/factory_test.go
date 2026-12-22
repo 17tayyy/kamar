@@ -47,8 +47,8 @@ func source(t *testing.T) string {
 // something else, and says what state/says-<n> holds, as JSON string content, for the n-th call, which ends in error
 // with the subtype in state/error-<n> when there is one. The reviewer gives the verdict in state/verdict-<n> for its n-th review: approve when there is none,
 // "major" or "minor" for one finding of that severity, "tamper" to change a file, "none" for no verdict, or the verdict
-// itself as JSON; and "major" for any review whose prompt says what state/major-when holds, as a reviewer that takes it
-// for a problem would. Reading a review's findings again to confirm them, it keeps its prompt in state/confirm-prompt-<n>,
+// itself as JSON; and "major", another each time, for any review whose prompt says what state/major-when holds, as a
+// reviewer that takes it for a problem would. Reading a review's findings again to confirm them, it keeps its prompt in state/confirm-prompt-<n>,
 // counted apart, and gives the verdict in state/confirm-<n>, or says nothing of any, with which all stand.
 type fake struct {
 	bin   string
@@ -97,10 +97,10 @@ case " $* " in
 *" --json-schema "*)
 	r=$(( $(cat "$S/reviews" 2>/dev/null || echo 0) + 1 )); echo $r > "$S/reviews"
 	v=$(cat "$S/verdict-$r" 2>/dev/null || echo approve)
-	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; fi
+	if [ -s "$S/major-when" ] && grep -qF "$(cat "$S/major-when")" "$S/prompt-$n"; then v=major; which=", the $r-th"; fi
 	case $v in
 	approve) out='"structured_output":{"summary":"Looks right.","findings":[]}' ;;
-	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '$v' problem","fix":"do it right"}]}' ;;
+	major|minor) out='"structured_output":{"summary":"One problem.","findings":[{"file":"work.txt","line":1,"severity":"'$v'","problem":"the '"$v"' problem'"$which"'","fix":"do it right"}]}' ;;
 	tamper) echo x > tampered.txt; out='"structured_output":{"summary":"Fine.","findings":[]}' ;;
 	none) out='"x":0' ;;
 	"{"*) out='"structured_output":'"$v" ;;
@@ -388,7 +388,7 @@ func TestThePullRequestListsOnlyWhatIsStillNotFixed(t *testing.T) {
 }
 
 func TestTheReviewerJudgesAgainstTheTask(t *testing.T) {
-	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", nil, "")
+	p, err := reviewPrompt(repo.Worktree{Branch: "kamar/x", Base: "origin/main"}, "Add work.txt", nil, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

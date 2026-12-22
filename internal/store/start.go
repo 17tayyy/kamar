@@ -70,7 +70,7 @@ func (s *Store) checkAfter(id string, after []string) ([]string, error) {
 		if a = strings.TrimSpace(a); a == "" {
 			continue
 		}
-		t, err := s.Get(a)
+		t, err := s.Glance(a)
 		if err != nil {
 			return nil, fmt.Errorf("after %s: %w", a, err)
 		}
@@ -96,7 +96,7 @@ func (s *Store) checkAfter(id string, after []string) ([]string, error) {
 			continue
 		}
 		seen[a] = true
-		t, err := s.Get(a)
+		t, err := s.Glance(a)
 		if err != nil {
 			continue
 		}
@@ -130,7 +130,7 @@ func (s *Store) SetStart(id string, start Start, after []string) error {
 
 // Backlog returns the tasks of the backlog in its order: the first starts first.
 func (s *Store) Backlog() ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? ORDER BY position, created_at, rowid`, scan, Backlog)
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY position, created_at, rowid`, scanLine, Backlog)
 }
 
 // Move puts a task of the backlog at index of its order, from 0; one past the end puts it last.
@@ -188,13 +188,13 @@ func (s *Store) Demote(id string, d Demotion) (bool, error) {
 
 // DemotedSince returns the tasks of the backlog that went back to manual from since on, newest first.
 func (s *Store) DemotedSince(since time.Time) ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND demoted != '' AND json_extract(demoted, '$.at') >= ?
-		ORDER BY json_extract(demoted, '$.at') DESC`, scan, Backlog, fromStamp(since))
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND demoted != '' AND json_extract(demoted, '$.at') >= ?
+		ORDER BY json_extract(demoted, '$.at') DESC`, scanLine, Backlog, fromStamp(since))
 }
 
 // Taken is how many tasks run or wait in the queue on each computer, by its name, "" for kamar's server.
 func (s *Store) Taken() (map[string]int, error) {
-	rows, err := s.db.Query(`SELECT machine, count(*) FROM tasks WHERE state IN (?, ?) GROUP BY machine`, Running, Queued)
+	rows, err := s.read.Query(`SELECT machine, count(*) FROM tasks WHERE state IN (?, ?) GROUP BY machine`, Running, Queued)
 	if err != nil {
 		return nil, err
 	}

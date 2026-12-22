@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/queue"
@@ -21,10 +24,17 @@ import (
 // main that kamar's server left to the desk, with the gate given.
 func checkWorld(t *testing.T, gate string) (st *store.Store, url, token, src string, c store.MergeCheck) {
 	t.Helper()
+	_, st, url, token, src, c = checkWorldOf(t, gate)
+	return st, url, token, src, c
+}
+
+// checkWorldOf is checkWorld with kamar's server too.
+func checkWorldOf(t *testing.T, gate string) (s *api.Server, st *store.Store, url, token, src string, c store.MergeCheck) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	_, st, url, token = server(t)
+	s, st, url, token = server(t)
 	src = t.TempDir()
 	git(t, src, "init", "--quiet", "--initial-branch=main")
 	git(t, src, "commit", "--quiet", "--allow-empty", "-m", "init")
@@ -44,7 +54,7 @@ func checkWorld(t *testing.T, gate string) (st *store.Store, url, token, src str
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st, url, token, src, c
+	return s, st, url, token, src, c
 }
 
 func gitOut(t *testing.T, dir string, args ...string) string {
@@ -205,5 +215,37 @@ func TestACheckNoLongerTheComputersIsStoppedWithoutWaiting(t *testing.T) {
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("the desk was told to stop it only after %s", took)
+	}
+}
+
+func TestACheckThatWaitedForItsComputerPassesTheGatesTheRepositoryHasNow(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		t.Run(fmt.Sprintf("own gates %v", own), func(t *testing.T) {
+			s, st, url, token, src, c := checkWorldOf(t, "true")
+			if own {
+				if _, err := st.DB().Exec(`UPDATE tasks SET own_gates = 1 WHERE id = ?`, c.Task); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: src, Gates: []string{"ui= true"}}}})
+			w := &Worker{Client: Client{Server: url, Token: token}, Machine: "desk", Slots: 1,
+				Exec: queue.Exec{Factory: factory.Factory{Data: t.TempDir()}}, Wait: 200 * time.Millisecond}
+			run(t, w)
+			var got store.MergeCheck
+			for range 400 {
+				if got, _, _ = st.MergeCheckOf(c.Task); got.Done {
+					break
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			var res factory.MergeChecked
+			if err := json.Unmarshal(got.Result, &res); err != nil {
+				t.Fatalf("%v: %+v", err, got)
+			}
+			want := map[bool]string{false: "ui", true: "ok"}[own]
+			if len(res.Gates) != 1 || res.Gates[0].Gate.Name != want {
+				t.Errorf("the check ran %+v, not %s", res.Gates, want)
+			}
+		})
 	}
 }

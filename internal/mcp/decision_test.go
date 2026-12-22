@@ -253,5 +253,15 @@ func TestATaskWhoseLastRoundChangedNothingSaysWhichReviewStands(t *testing.T) {
 		if len(short.Verdict.Findings) != 1 || short.Review == nil || short.Review.Approved {
 			t.Errorf("with the last round %+v, its line and its short view say %+v", c.last, short)
 		}
+		var list []struct {
+			ID     string `json:"id"`
+			Review *struct {
+				Approved bool `json:"approved"`
+			} `json:"review"`
+		}
+		callOK(t, s, "list_tasks", `{}`, &list)
+		if len(list) == 0 || list[0].ID != task.ID || list[0].Review == nil || list[0].Review.Approved {
+			t.Errorf("with the last round %+v, the list says %+v", c.last, list)
+		}
 	}
 }

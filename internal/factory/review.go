@@ -50,15 +50,6 @@ func lacking(items []string) string {
 	return ": " + first
 }
 
-// unchangedWhy says why a task stops when its last round changed nothing for v, the review that stands.
-func unchangedWhy(v Review) string {
-	why := "the reviewer still finds problems and the last round changed nothing"
-	if f, ok := firstBlocker(v.Findings); ok {
-		why += ": " + f
-	}
-	return why
-}
-
 // firstBlocker is the first finding that must be fixed, in a line: where it is and what, cut short.
 func firstBlocker(fs []Finding) (string, bool) {
 	for _, f := range fs {
@@ -90,10 +81,14 @@ type Review struct {
 	// Confirm is the run that read the code again for each finding that blocked, when one did, and ConfirmLog its log.
 	Confirm    *agent.Result `json:",omitempty"`
 	ConfirmLog string        `json:",omitempty"`
+	// numbers are, in a review with only some of its findings, the number each has in the whole one.
+	numbers []int
 	// Decisions are the names of the decisions of the user's brain it judged the change against.
 	Decisions []string `json:",omitempty"`
 	// At is when the reviewer gave its verdict.
 	At time.Time `json:",omitzero"`
+	// Head is the commit it read the change at; empty in the reports of before kamar kept it.
+	Head string `json:",omitempty"`
 }
 
 // Approved reports whether the change may merge as the reviewer sees it: a verdict, no files changed, nothing that
@@ -122,17 +117,22 @@ var (
 )
 
 // review has a reviewer that knows nothing of the implementer's run read the change and give its findings. After a
-// first review, the next one reads the fix, from the commit the last one read up to now. Whatever the reviewer
-// changes in the worktree is undone. What it finds that blocks is confirmed before it counts: see confirm. The round
-// at the minor findings of an approved change is not tried again: approved is how the agent tried the change the
-// reviewer approved, which stands for it.
-func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt string, said []string, round Round, approved string) (Review, error) {
+// first review, the next one reads the fix, from the commit the last one read up to now, with reply, what the agent
+// said of the last one's findings; when the task went on since, with no commit to read from, it reads the whole change
+// again. Whatever the reviewer changes in the worktree is undone. What it finds that blocks is confirmed before it
+// counts: see confirm. The round at the minor findings of an approved change is not tried again: approved is how the
+// agent tried the change the reviewer approved, which stands for it.
+func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree, last *Review, lastAt, reply string, said []string, round Round, approved string) (Review, error) {
 	n, verified := round.Number, round.Verified
 	head, err := w.Head(ctx)
 	if err != nil {
 		return Review{}, err
 	}
-	prompt, err := reviewPrompt(w, t.Text, last, lastAt)
+	if lastAt == "" && reply == "" {
+		// The reviewer hears nothing of the last review, so what it finds says none of it again.
+		last = nil
+	}
+	prompt, err := reviewPrompt(w, t.Text, last, lastAt, reply)
 	if err != nil {
 		return Review{}, err
 	}
@@ -189,7 +189,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 	for _, d := range decided {
 		v.Decisions = append(v.Decisions, d.Name)
 	}
-	v.Agent, v.Log, err = f.run(ctx, t, id, fmt.Sprintf("review-%d", n), agent.Spec{
+	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, n), agent.Spec{
 		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
 		Trusted: true,
 	}, w)

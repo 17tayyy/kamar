@@ -235,3 +235,21 @@ func TestAPublicPullRequestWithNoDescriptionSaysItsMainCommit(t *testing.T) {
 		t.Errorf("the description:\n%s", body)
 	}
 }
+
+func TestAPublicPullRequestLinksOnlyAnIssueOfItsOwnRepository(t *testing.T) {
+	r := Report{Title: "Greet readers", Description: "The README now greets its readers."}
+	for name, c := range map[string]struct {
+		task Task
+		want string
+	}{
+		"its own":            {Task{Issue: "acme/api#7"}, "\nFixes acme/api#7\n"},
+		"another repository": {Task{Issue: "acme/plans#7"}, ""},
+		"of Linear":          {Task{Issue: "ENG-7"}, ""},
+		"links turned off":   {Task{Issue: "acme/api#7", NoFixes: true}, ""},
+	} {
+		c.task.Source = "https://github.com/acme/api.git"
+		if body := (Factory{}).PullRequest(r, c.task, true).Body; body != r.Description+"\n"+c.want {
+			t.Errorf("%s: the description is\n%s", name, body)
+		}
+	}
+}

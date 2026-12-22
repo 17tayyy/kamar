@@ -136,7 +136,7 @@ func linearIntake(s *store.Store, say func(string)) (*intake.Linear, error) {
 
 // liveLinear takes issues from Linear as kamar's settings say now, so that a key or a team added in the apps counts
 // without starting kamar serve again: once there is a key and a repository with a team, as often as linear.every
-// says, every two minutes when it says nothing.
+// says.
 type liveLinear struct {
 	store   *store.Store
 	cfg     *config.Live
@@ -158,11 +158,7 @@ func (l *liveLinear) intake() *intake.Linear {
 }
 
 func (l *liveLinear) Poll(ctx context.Context) (int, error) {
-	every := 2 * time.Minute
-	if d, err := time.ParseDuration(l.cfg.Get().Linear.Every); err == nil {
-		every = d
-	}
-	if time.Since(l.last) < every {
+	if time.Since(l.last) < l.cfg.Get().Linear.Interval() {
 		return 0, nil
 	}
 	l.last = time.Now()

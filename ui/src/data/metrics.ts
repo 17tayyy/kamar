@@ -21,6 +21,8 @@ export interface MetricsTask {
   week: string;
   state: TaskState;
   why?: string;
+  // why_code is what why counts as among the whys of the summary, of a task that ended short.
+  why_code?: string;
   ended: boolean;
   rounds: number;
   round_reasons: RoundReason[];
@@ -56,7 +58,7 @@ export interface MetricsSummary {
   cancelled: number;
   waiting: number;
   not_done: number;
-  whys: { state: TaskState; why: string; n: number }[];
+  whys: { state: TaskState; code: string; why: string; n: number }[];
   interventions: Interventions;
   intervened: number;
   merged: number;

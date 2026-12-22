@@ -165,14 +165,15 @@ func pushed(ctx context.Context, r Report, p Publisher) bool {
 }
 
 // PullRequest is the draft pull request of a task's branch as its report stands. On a public repository it says only
-// what the agent wrote for anyone to read and how the checks went: neither the task, nor its issue, nor kamar.
+// what the agent wrote for anyone to read and how the checks went: neither the task, nor kamar, nor its issue unless it
+// is one of the repository itself, which anyone reads too.
 func (f Factory) PullRequest(r Report, t Task, public bool) github.PR {
 	if public {
 		return github.PR{
 			Title: publicTitle(r),
 			Head:  r.Worktree.Branch,
 			Base:  strings.TrimPrefix(r.Worktree.Base, "origin/"),
-			Body:  publicBody(r),
+			Body:  publicBody(r, t),
 			Draft: true,
 		}
 	}
@@ -376,8 +377,9 @@ func publicTitle(r Report) string {
 }
 
 // publicBody is the text of a task's pull request on a public repository: the description its agent wrote for anyone
-// to read and, below it, the shortcuts its agent declares and each check by its name and whether it passed.
-func publicBody(r Report) string {
+// to read and, below it, the line that links its issue when ownIssue gives one, the shortcuts its agent declares and each
+// check by its name and whether it passed.
+func publicBody(r Report, t Task) string {
 	var b strings.Builder
 	d := strings.TrimSpace(r.Description)
 	if c := mainCommit(r, true); d == "" && c != "" {
@@ -387,6 +389,12 @@ func publicBody(r Report) string {
 	}
 	if d != "" {
 		b.WriteString(d + "\n")
+	}
+	if issue := ownIssue(t); issue != "" && trailerOf(d) == "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("Fixes " + issue + "\n")
 	}
 	if look := lookAt(r.Scan, english); look != "" {
 		if b.Len() == 0 {
@@ -476,6 +484,20 @@ func wordsFor(language string) prWords {
 		return spanish
 	}
 	return english
+}
+
+// ownIssue is the task's issue when it is one of its own repository on GitHub, which whoever reads its pull request
+// reads too, unless the repository says its pull requests link none.
+func ownIssue(t Task) string {
+	issue := strings.TrimSpace(t.Issue)
+	if t.NoFixes || !githubIssue.MatchString(issue) {
+		return ""
+	}
+	name, _, _ := strings.Cut(issue, "#")
+	if r, err := github.Upstream(context.Background(), t.Source); err != nil || !strings.EqualFold(r.String(), name) {
+		return ""
+	}
+	return issue
 }
 
 // githubIssue is an issue on GitHub as kamar names it, such as acme/api#12.
@@ -602,7 +624,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 func stillOpen(w prWords, rounds []Round) string {
 	n := 0
 	for _, rd := range rounds {
-		if rd.Minors {
+		if rd.Minors && !rd.Cut {
 			n++
 		}
 	}

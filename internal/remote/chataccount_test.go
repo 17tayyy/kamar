@@ -48,7 +48,7 @@ printf '{"type":"result","subtype":"success","result":"Current session: %s%% use
 func TestTheConversationsOfAComputerRunWithTheAccountConnectedInSettings(t *testing.T) {
 	s, st, url, token := server(t)
 	s.Config = config.Fixed(config.Config{})
-	s.Tools = &mcp.Server{Store: st, Config: s.Config, Pause: plan.Limits{FiveHour: 0.9, SevenDay: 0.9}}
+	s.Tools = &mcp.Server{Store: st, Config: s.Config, Pause: func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }}
 	d, err := st.DeviceByToken(token)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,11 @@ func TestTheConversationsOfAComputerRunWithTheAccountConnectedInSettings(t *test
 	}
 
 	client := Client{Server: url, Token: token}
-	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Tell: client.TellAccount, Look: 10 * time.Millisecond, Say: func(l string) { t.Log(l) }}
+	tell := func(ctx context.Context, r account.Report) error {
+		_, err := client.TellAccount(ctx, r)
+		return err
+	}
+	k := &account.Keeper{Bin: bin, Data: t.TempDir(), Tell: tell, Look: 10 * time.Millisecond, Say: func(l string) { t.Log(l) }}
 	c := &Chats{Client: client, Host: &chat.Host{Binary: bin, Data: t.TempDir(), Account: k.Dir}, Account: k, Wait: time.Second, Every: 10 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	ran, kept := make(chan struct{}), make(chan struct{})

@@ -5,17 +5,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+
+	"github.com/17tayyy/kamar/internal/factory"
 )
 
-// phases are what a running task's round goes through, in order: getting ready (its worktree and, when it has one,
-// its plan), the agent at work, the gates, the agent trying its change, and the review.
-var phases = []string{"setup", "work", "gates", "try", "review"}
-
-// phaseOf says what a running task does now, and on which round, from the newest run in its log folder: plan-*,
-// implement-<round>[-<n>], verify-<round>, review-<round>[-confirm], and learn and notes after the last review. An implementing
-// run that already has its result means the gates run.
+// phaseOf says what a running task does now, and on which round, from the newest run in its log folder, as
+// factory.RunKinds places it. An implementing run that already has its result means the gates run.
 func phaseOf(data, id string) (phase string, round int) {
 	files, _ := filepath.Glob(filepath.Join(data, "runs", id, "*.jsonl"))
 	var newest string
@@ -25,25 +21,14 @@ func phaseOf(data, id string) (phase string, round int) {
 			newest, mod = f, info.ModTime().UnixNano()
 		}
 	}
-	if newest == "" {
-		return "setup", 0
+	run, kind, round, ok := factory.RunOf(strings.TrimSuffix(filepath.Base(newest), ".jsonl"))
+	switch {
+	case !ok || kind.Step == "":
+		return factory.StepSetup, 0
+	case run == factory.RunImplement && ended(newest):
+		return factory.StepGates, round
 	}
-	parts := strings.Split(strings.TrimSuffix(filepath.Base(newest), ".jsonl"), "-")
-	if len(parts) > 1 {
-		round, _ = strconv.Atoi(parts[1])
-	}
-	switch parts[0] {
-	case "implement":
-		if ended(newest) {
-			return "gates", round
-		}
-		return "work", round
-	case "verify":
-		return "try", round
-	case "review", "learn", "notes":
-		return "review", round
-	}
-	return "setup", 0
+	return kind.Step, round
 }
 
 // ended says whether a run's log ends with the agent's result.

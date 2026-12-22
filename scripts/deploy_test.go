@@ -237,8 +237,8 @@ func TestDeployInstallsAndChecksTheVersion(t *testing.T) {
 			t.Errorf("the log lacks %q:\n%s", want, log)
 		}
 	}
-	if strings.Contains(log, "pause") || strings.Contains(log, "resume") {
-		t.Errorf("it paused the queue without WAIT:\n%s", log)
+	if strings.Contains(log, "kamar pause as") || strings.Contains(log, "kamar resume") {
+		t.Errorf("it paused or resumed the queue without WAIT:\n%s", log)
 	}
 	if strings.Index(log, "go test") > strings.Index(log, "tasks --running") || strings.Index(log, "tasks --running") > strings.Index(log, "make server") {
 		t.Errorf("the steps ran out of order:\n%s", log)

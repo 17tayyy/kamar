@@ -139,12 +139,12 @@ func (s *Store) GetSchedule(ref string) (Schedule, error) {
 	if ref == "" {
 		return Schedule{}, ErrNoSchedule
 	}
-	found, err := many(s.db, `SELECT `+scheduleColumns+` FROM schedules WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanSchedule, likePrefix(ref))
+	found, err := many(s.read, `SELECT `+scheduleColumns+` FROM schedules WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scanSchedule, likePrefix(ref))
 	if err != nil {
 		return Schedule{}, err
 	}
 	if len(found) == 0 {
-		found, err = many(s.db, `SELECT `+scheduleColumns+` FROM schedules WHERE lower(name) = lower(?) LIMIT 2`, scanSchedule, ref)
+		found, err = many(s.read, `SELECT `+scheduleColumns+` FROM schedules WHERE lower(name) = lower(?) LIMIT 2`, scanSchedule, ref)
 		if err != nil {
 			return Schedule{}, err
 		}
@@ -160,12 +160,12 @@ func (s *Store) GetSchedule(ref string) (Schedule, error) {
 
 // Schedules returns every scheduled task, the oldest first.
 func (s *Store) Schedules() ([]Schedule, error) {
-	return many(s.db, `SELECT `+scheduleColumns+` FROM schedules ORDER BY created_at, rowid`, scanSchedule)
+	return many(s.read, `SELECT `+scheduleColumns+` FROM schedules ORDER BY created_at, rowid`, scanSchedule)
 }
 
 // DueSchedules returns the scheduled tasks that are on and came due at now or before.
 func (s *Store) DueSchedules(now time.Time) ([]Schedule, error) {
-	return many(s.db, `SELECT `+scheduleColumns+` FROM schedules WHERE enabled = 1 AND next_at != '' AND next_at <= ? ORDER BY next_at, rowid`,
+	return many(s.read, `SELECT `+scheduleColumns+` FROM schedules WHERE enabled = 1 AND next_at != '' AND next_at <= ? ORDER BY next_at, rowid`,
 		scanSchedule, stamp(now))
 }
 
@@ -199,12 +199,12 @@ func (s *Store) FireSchedule(id string, at time.Time, by string, task func(Sched
 	}
 	run := ScheduleRun{Schedule: sc.ID, At: at.UTC().Truncate(time.Second), By: by}
 	var last string
-	err = s.db.QueryRow(`SELECT task FROM schedule_runs WHERE schedule = ? AND task != '' ORDER BY seq DESC LIMIT 1`, sc.ID).Scan(&last)
+	err = s.read.QueryRow(`SELECT task FROM schedule_runs WHERE schedule = ? AND task != '' ORDER BY seq DESC LIMIT 1`, sc.ID).Scan(&last)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return run, err
 	}
 	if last != "" {
-		if t, err := s.Get(last); err == nil && !Ended(t.State) {
+		if t, err := s.Glance(last); err == nil && !Ended(t.State) {
 			run.Skipped = fmt.Sprintf("its task before, %s, is %s still", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 		}
 	}
@@ -237,12 +237,12 @@ func scanScheduleRun(row scanner) (ScheduleRun, error) {
 
 // ScheduleRuns returns the latest runs of a scheduled task, newest first.
 func (s *Store) ScheduleRuns(id string, limit int) ([]ScheduleRun, error) {
-	return many(s.db, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`, scanScheduleRun, id, limit)
+	return many(s.read, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE schedule = ? ORDER BY seq DESC LIMIT ?`, scanScheduleRun, id, limit)
 }
 
 // Asking returns the tasks of the backlog that wait for the user's OK to start, the oldest first.
 func (s *Store) Asking() ([]Task, error) {
-	return many(s.db, `SELECT `+columns+` FROM tasks WHERE state = ? AND start_mode = ? ORDER BY created_at, rowid`, scan, Backlog, Ask)
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND start_mode = ? ORDER BY created_at, rowid`, scanLine, Backlog, Ask)
 }
 
 func stampOrNone(t time.Time) string {
