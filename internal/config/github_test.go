@@ -52,13 +52,13 @@ func TestKamarYAMLSaysWhereGitHubIs(t *testing.T) {
 	}
 }
 
-func TestFollowIsToldOfEachChange(t *testing.T) {
+func TestOnChangeIsToldOfEachChange(t *testing.T) {
 	l, err := Open(write(t, "github:\n  web: https://one.example.com\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var told []string
-	l.Follow(func(c Config) { told = append(told, c.GitHub.Web) })
+	l.OnChange(func(c Config) { told = append(told, c.GitHub.Web) })
 	if err := l.Update(func(c *Config) error { c.GitHub.Web = "https://two.example.com"; return nil }); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,5 +209,87 @@ func TestMetricsGroupWhatEachRunCostAndSaidByItsConfiguration(t *testing.T) {
 	callOK(t, s, "get_metrics", `{"weeks":1}`, &without)
 	if without["configs"] != nil {
 		t.Errorf("configs without asking: %v", without["configs"])
+	}
+}
+
+func TestMetricsCountWhatMendedTheMergedPullRequests(t *testing.T) {
+	s, ids := world(t)
+	merged := time.Now()
+	merge := func(task string, number int, after ...store.AfterMerge) {
+		t.Helper()
+		if err := s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: task, Pull: github.Pull{Number: number, State: "closed", Merged: &merged, MergeCommit: "m"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Store.SetAfterMerge(task, after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merge(ids["done"], 7, store.AfterMerge{Pull: "acme/api#7", Days: 14, Fixes: []store.LaterCommit{{SHA: "a", Subject: "fix: one"}, {SHA: "b", Subject: "fix: two"}}},
+		store.AfterMerge{Pull: "acme/api#7", Days: 30, Fixes: []store.LaterCommit{{SHA: "a"}, {SHA: "b"}}, Reverts: []store.LaterCommit{{SHA: "c"}}})
+	merge(ids["running"], 8, store.AfterMerge{Pull: "acme/api#8", Days: 14}, store.AfterMerge{Pull: "acme/api#8", Days: 30, Unmeasured: true})
+
+	// Each measure is in the week its days ended, whatever the weeks asked: by the default ones, their tasks are too old.
+	s.now = func() time.Time { return merged.AddDate(0, 0, 31) }
+	var rep metrics.Report
+	callOK(t, s, "get_metrics", `{}`, &rep)
+	for _, repo := range []string{"", "acme/api"} {
+		got := map[int]metrics.Mended{}
+		for _, sum := range rep.Summaries {
+			if sum.Repo != repo {
+				continue
+			}
+			if sum.Tasks != 0 {
+				t.Errorf("the tasks are not of these weeks: %+v", sum)
+			}
+			for _, m := range sum.AfterMerge {
+				if want := metrics.WeekOf(merged.AddDate(0, 0, m.Days), time.Local).Format(time.DateOnly); sum.Week != want {
+					t.Errorf("%d days ended in the week of %s, not of %s", m.Days, want, sum.Week)
+				}
+				got[m.Days] = m
+			}
+		}
+		if m := got[14]; m.Pulls != 2 || m.Fixed != 1 || m.Fixes != 2 || m.Reverted != 0 || *m.FixedRate != 0.5 {
+			t.Errorf("on %q, 14 days after the merge = %+v", repo, m)
+		}
+		if m := got[30]; m.Pulls != 1 || m.Fixed != 1 || m.Reverted != 1 {
+			t.Errorf("on %q, 30 days after the merge = %+v", repo, m)
+		}
+	}
+	out, _ := json.Marshal(rep.Summaries)
+	t.Logf("get_metrics {} 31 days after the merge: %s", out)
+
+	callOK(t, s, "get_metrics", `{"weeks":8,"tasks":true}`, &rep)
+	for _, m := range rep.Tasks {
+		if m.ID == ids["done"] && (len(m.AfterMerge) != 2 || m.AfterMerge[0].Fixes[1].Subject != "fix: two") {
+			t.Errorf("the task's after_merge = %+v", m.AfterMerge)
+		}
+	}
+}
+
+func TestTheMetricsKeepNoWholeReport(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	long := strings.Repeat("said by its agent ", 10_000)
+	for range 3 {
+		task, err := st.Add(store.Task{Source: src, Text: "Long"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Start(task.ID)
+		r, _ := json.Marshal(factory.Report{Rounds: []factory.Round{{Number: 1, Agent: agent.Result{Text: long, CostUSD: 1}}}})
+		st.Finish(task.ID, store.Done, r, "")
+	}
+	s := &Server{Store: st, Config: config.Fixed(config.Config{Repos: []config.Repo{{Source: src}}})}
+	ins, err := s.measured(t.Context(), time.Now().Add(-time.Hour), "")
+	if err != nil || len(ins) != 3 {
+		t.Fatalf("measured %d tasks, %v", len(ins), err)
+	}
+	for _, in := range ins {
+		if n := len(in.Task.Report); n == 0 || n > 10_000 {
+			t.Errorf("the metrics keep %d bytes of the report of %s, which has %d", n, in.Task.ID, len(long))
+		}
 	}
 }

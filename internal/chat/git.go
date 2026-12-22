@@ -165,7 +165,8 @@ func (h *Host) Git(id string, o GitOrder) GitAnswer {
 		switch {
 		case errors.Is(err, errGone):
 			a.Code, a.Error = GitNoWorktree, err.Error()
-		case err != nil:
+		// Another branch may share no history with the base, which reads as an error: that it is another says more.
+		case err != nil && (st.Head == "" || st.Branch == Branch(id)):
 			a.Code, a.Error = GitUnread, err.Error()
 		case st.Branch == "":
 			a.Code, a.Error = GitDetached, fmt.Sprintf("the worktree is on no branch: switch back to %s to push it", Branch(id))

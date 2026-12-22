@@ -26,8 +26,17 @@ var (
 	regexpDots = strings.NewReplacer(`\.`, ".", `\/`, "/")
 )
 
+// elsewhere are the files whose addresses are of github.com wherever the user's GitHub is, and why.
+var elsewhere = map[string]string{
+	"internal/upgrade/signature.go":      "kamar's own versions are signed by its workflow on github.com",
+	"internal/repo/repotest/repotest.go": "only tests use it, to keep them off github.com",
+}
+
+// lfsSpec is the name of the format of Git LFS's pointers, which is no address kamar asks.
+const lfsSpec = "version https://git-lfs.github.com/spec/v1"
+
 func writesGitHub(literal string) bool {
-	if goModule.MatchString(literal) {
+	if goModule.MatchString(literal) || literal == lfsSpec {
 		return false
 	}
 	return gitHubHost.MatchString(example.ReplaceAllString(regexpDots.Replace(literal), ""))
@@ -90,7 +99,7 @@ func TestNoAddressOfGitHubIsWrittenByHand(t *testing.T) {
 			}
 			return nil
 		}
-		isGo := strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") && rel != "internal/config/github.go"
+		isGo := strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") && rel != "internal/config/github.go" && elsewhere[rel] == ""
 		isUI := isInterface(rel)
 		if !isGo && !isUI {
 			return nil

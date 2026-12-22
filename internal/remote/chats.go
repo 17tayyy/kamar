@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/chat"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -41,13 +42,22 @@ func (c Client) ChatPoll(ctx context.Context, running []string, folder, tasks *s
 	return out, err
 }
 
-// TellAccount tells the server of the accounts of this computer; a server from before them takes nothing.
-func (c Client) TellAccount(ctx context.Context, r account.Report) error {
-	status, err := c.postStatus(ctx, "/api/worker/account", r, nil)
-	if status == http.StatusNotFound {
-		return nil
+// TellAccount tells the server of the accounts of this computer, and gives the folders of those whose plan's usage is not
+// to be read any more; a server from before them takes nothing.
+func (c Client) TellAccount(ctx context.Context, r account.Report) ([]string, error) {
+	var out struct {
+		Stopped []string `json:"usage_stopped"`
 	}
-	return err
+	status, err := c.postStatus(ctx, "/api/worker/account", r, &out)
+	if status == http.StatusNotFound {
+		return nil, nil
+	}
+	return out.Stopped, err
+}
+
+// TellSetup tells the server how the setup of a worktree this computer keeps ready goes.
+func (c Client) TellSetup(ctx context.Context, r factory.SetupReport) error {
+	return c.post(ctx, "/api/worker/setup", r, nil)
 }
 
 // ChatLines sends the server what a conversation's Claude Code wrote here, in order.

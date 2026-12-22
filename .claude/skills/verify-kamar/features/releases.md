@@ -25,7 +25,7 @@ Preconditions:
 - **Terminal.** `$V cli releases -- kamar releases` prints `verify-kamar-seed/demo v0.2.0` with `#6 Add the test
   script (teammate)` and its why.
 - **MCP.** `$V mcp releases list_releases '{"repo":"demo"}'` returns v0.2.0 with pull request 6.
-- **Gone from the app.** `$V browse releases-gone goto=/releases url=/pulls "expect=.topbar::Pull requests" shot=redirect`.
+- **Gone from the app.** `$V browse releases-gone goto=/releases url=/pulls "wait=section[aria-label=\"Waiting for your merge\"]" "goto=/releases/verify-kamar-seed/demo/v0.2.0" url=/pulls sleep=400 shot=redirect`.
 
 ## Gotchas
 

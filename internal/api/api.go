@@ -56,6 +56,8 @@ type Server struct {
 	Sources map[string]Source
 	Config  *config.Live
 	Keys    map[string]Key
+	// UsageStreak counts the readings of the plan's usage kamar cannot make sense of; store.DefaultStreak unless set.
+	UsageStreak *store.Streak
 	// Autostart, when set, is how the factory works alone, which says where the backlog stands to start.
 	Autostart *queue.Autostart
 
@@ -118,6 +120,10 @@ type Server struct {
 	Review func(ctx context.Context, in factory.ReviewInput) (factory.InboxReview, error)
 	// Now, when set, is the time, as in tests.
 	Now func() time.Time
+	// ReadyWait, when set, is how long a request for work waits for its task to be readied, instead of answerWait.
+	ReadyWait time.Duration
+	// ReadyLimit, when set, is how long readying a task may take in all, instead of readyLimit.
+	ReadyLimit time.Duration
 
 	ctx   context.Context
 	turns sync.WaitGroup
@@ -129,6 +135,7 @@ type Server struct {
 	news         news
 	github       flows
 	rereading    map[string]bool
+	rereads      sync.WaitGroup
 	detecting    map[string]bool
 	writingNotes writing
 	reviewing    writing
@@ -164,6 +171,8 @@ type Server struct {
 	untold sync.Map
 	// pairs counts the pairings each origin asked for, so that none takes every place of those that wait.
 	pairs limiter
+	// readyings are the tasks being readied for the computers that asked for work, by task, until they have them.
+	readyings map[string]*readying
 	// shelving says the librarian goes through the brain now, as the user asked.
 	shelving atomic.Bool
 }
@@ -335,6 +344,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/account", s.workAccount)
+	paired("POST /api/worker/setup", s.workSetup)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/report", s.workReport)
 	paired("POST /api/worker/tasks/{id}/live", s.workLive)
@@ -343,8 +353,10 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/worker/tasks/{id}/prtext", s.workPRText)
 	paired("POST /api/worker/tasks/{id}/published", s.workPublished)
 	paired("GET /api/worker/tasks/{id}/stop", s.workStop)
+	paired("GET /api/worker/tasks/{id}/overlaps", s.workOverlaps)
 	paired("POST /api/worker/checks/{id}", s.workChecked)
 	paired("POST /api/worker/tasks/{id}/inbox", s.workInbox)
+	paired("GET /api/worker/tasks/{id}/gates", s.workGates)
 	paired("POST /api/worker/chats/poll", s.pollChats)
 	paired("POST /api/worker/chats/{id}/lines", s.workChatLines)
 	paired("POST /api/worker/chats/{id}/ended", s.workChatEnded)

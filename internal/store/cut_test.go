@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // cutDecisionOf is the decision a cut task waits on, as its report keeps it.
@@ -36,7 +38,7 @@ func dos(d cutDecision) string {
 func TestATaskWhoseWorkerIsStoppedRoundAfterRoundGoesOnOnceARound(t *testing.T) {
 	s, _ := open(t)
 	task, _ := s.Add(Task{Source: "/code/api", Text: "Cut", Machine: "laptop"})
-	stopped := WorkerStopped + "laptop"
+	stopped := reason.WorkerStopped.Text("name", "laptop")
 	// run is a run of the task on the laptop that sends the reports so far and is cut with the last of them.
 	run := func(reports ...string) Task {
 		t.Helper()
@@ -121,7 +123,7 @@ func cutOn(t *testing.T, s *Store, task Task, how, report string) (got Task, why
 	if report != "" {
 		must(t, s.Progress(task.ID, json.RawMessage(report)))
 	}
-	why = WorkerStopped + "laptop"
+	why = reason.WorkerStopped.Text("name", "laptop")
 	if how == "stopped" {
 		must(t, s.Finish(task.ID, Cancelled, json.RawMessage(report), why))
 	} else {
@@ -308,7 +310,7 @@ func TestARunThatWentOnWhileItsComputerWasQuietRunsOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := quiet("five")
-	must(t, s.Finish(stopped.ID, Cancelled, json.RawMessage(early), WorkerStopped+"laptop"))
+	must(t, s.Finish(stopped.ID, Cancelled, json.RawMessage(early), reason.WorkerStopped.Text("name", "laptop")))
 	for id, want := range map[string]State{moved.ID: Queued, cancelled.ID: Cancelled, stopped.ID: Queued} {
 		if renewed(d["laptop"], id) {
 			t.Errorf("the laptop is not told to stop the run of a %s task", want)
@@ -425,7 +427,7 @@ func TestATaskWithRoundsDoesNotStartAnewForARunThatSaidNothingOfThem(t *testing.
 	if _, ok, err := s.ClaimFor("laptop", "dev-laptop"); err != nil || !ok {
 		t.Fatalf("the laptop claimed nothing: %v", err)
 	}
-	must(t, s.Finish(task.ID, Cancelled, json.RawMessage(`{"Machine":"laptop"}`), WorkerStopped+"laptop"))
+	must(t, s.Finish(task.ID, Cancelled, json.RawMessage(`{"Machine":"laptop"}`), reason.WorkerStopped.Text("name", "laptop")))
 	if got, _ := s.Get(task.ID); got.State != NeedsHuman {
 		t.Errorf("the task with a round is %s, told %q: %s", got.State, got.Reply, got.Report)
 	}
@@ -469,7 +471,7 @@ func TestATaskSomebodyStoppedIsNotHadGoOnWhenItsWorkerStops(t *testing.T) {
 	if _, err := s.Cancel(task.ID, Stop{By: ByUser}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Finish(task.ID, Cancelled, json.RawMessage(report), WorkerStopped+"laptop"); err != nil {
+	if err := s.Finish(task.ID, Cancelled, json.RawMessage(report), reason.WorkerStopped.Text("name", "laptop")); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Get(task.ID); got.State != Cancelled || got.Reply != "" {
@@ -562,7 +564,7 @@ func TestWhatACutTaskNeverHeardGoesWithItToAnotherComputer(t *testing.T) {
 	must(t, s.Answer(task.ID, "The second one."))
 	claims(t, s, "laptop", d["laptop"])
 	// The laptop shuts down before its agent hears the answer.
-	must(t, s.Finish(task.ID, Cancelled, asked, WorkerStopped+"laptop"))
+	must(t, s.Finish(task.ID, Cancelled, asked, reason.WorkerStopped.Text("name", "laptop")))
 	if got, _ := s.Get(task.ID); got.State != Queued || !strings.HasPrefix(got.Reply, ComputerBack) || !strings.HasSuffix(got.Reply, toldBefore+"The second one.") {
 		t.Fatalf("the cut task is %s, told %q", got.State, got.Reply)
 	}
@@ -586,7 +588,7 @@ func TestWhatACutTaskNeverHeardIsInTheDecisionOfASecondCut(t *testing.T) {
 	must(t, s.Answer(task.ID, "The second one."))
 	for range 2 {
 		claims(t, s, "laptop", d["laptop"])
-		must(t, s.Finish(task.ID, Cancelled, asked, WorkerStopped+"laptop"))
+		must(t, s.Finish(task.ID, Cancelled, asked, reason.WorkerStopped.Text("name", "laptop")))
 	}
 	got, _ := s.Get(task.ID)
 	if got.State != NeedsHuman {

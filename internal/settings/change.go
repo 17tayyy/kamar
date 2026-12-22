@@ -24,9 +24,9 @@ type PullDecisionsChange struct {
 // Change is a change of kamar's own settings, as POST /api/settings takes it: each block or setting it carries
 // replaces the one kamar.yaml has, and what it leaves out stays.
 type Change struct {
-	GitHub  *config.GitHub         `json:"github"`
 	Strange *config.Strange        `json:"strange"`
 	Linear  *LinearIn              `json:"linear"`
+	GitHub  *GitHubIn              `json:"github"`
 	Notify  *NotifyIn              `json:"notify"`
 	Machine *string                `json:"machine"`
 	Learn   *bool                  `json:"learn"`
@@ -36,6 +36,7 @@ type Change struct {
 	Rounds  *int                   `json:"rounds"`
 	BWait   *int                   `json:"brief_wait"`
 	BPerDay *int                   `json:"briefs_per_day"`
+	TokenN  *int                   `json:"github_token_notice"`
 	Brain   *BrainView             `json:"brain"`
 	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
@@ -56,11 +57,63 @@ type Change struct {
 	Agents  *config.Agents         `json:"agents"`
 }
 
-// LinearIn is the label and the time of Linear; a plan left out keeps the one kamar.yaml has.
+// LinearIn is the label and the time of the issues of Linear, or of GitHub; a plan left out keeps the one kamar.yaml has.
 type LinearIn struct {
 	Label string `json:"label"`
 	Every string `json:"every"`
 	Plan  *bool  `json:"plan"`
+}
+
+// GitHubIn is where GitHub is and how kamar takes the issues that are there; what is left out stays as kamar.yaml has it.
+type GitHubIn struct {
+	Web   *string `json:"web"`
+	API   *string `json:"api"`
+	Label *string `json:"label"`
+	Every *string `json:"every"`
+	Plan  *bool   `json:"plan"`
+}
+
+// over is what the change makes of what kamar.yaml says of GitHub now, with an address in it only when it is not the one
+// that goes without saying.
+func (in GitHubIn) over(now config.OnGitHub) config.OnGitHub {
+	or := func(v *string, now string) string {
+		if v == nil {
+			return now
+		}
+		return *v
+	}
+	at := in.at(now.GitHub).Filled()
+	out := config.OnGitHub{Linear: LinearIn{Label: or(in.Label, now.Label), Every: or(in.Every, now.Every), Plan: in.Plan}.over(now.Linear)}
+	if !at.Public() {
+		out.Web = at.Web
+	}
+	if at != (config.GitHub{Web: at.Web}).Filled() {
+		out.API = at.API
+	}
+	return out
+}
+
+// at is where the change says GitHub is, over where it is now.
+func (in GitHubIn) at(now config.GitHub) config.GitHub {
+	if in.Web != nil {
+		now.Web = *in.Web
+	}
+	if in.API != nil {
+		now.API = *in.API
+	}
+	return now
+}
+
+// over is what the change makes of how kamar takes issues now.
+func (in LinearIn) over(now config.Linear) config.Linear {
+	plan := now.Plan
+	if in.Plan != nil {
+		plan = nil
+		if !*in.Plan {
+			plan = in.Plan
+		}
+	}
+	return config.Linear{Label: strings.TrimSpace(in.Label), Every: strings.TrimSpace(in.Every), Plan: plan}
 }
 
 // UpdateIn is how long kamar's updates of itself may hold its server and the user's computers.
@@ -187,11 +240,13 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			return errors.New("say at least one kind of decision to ask about, or turn it off")
 		}
 	}
-	if g := in.GitHub; g != nil {
+	if in.GitHub != nil {
+		was := live.Get().GitHub.GitHub
+		g := in.GitHub.at(was)
 		if err := g.Check(); err != nil {
 			return err
 		}
-		if now := live.Get().GitHub.Filled(); g.Filled() != now && github.Connected() {
+		if now := was.Filled(); g.Filled() != now && github.Connected() {
 			return fmt.Errorf("kamar is connected to %s, and its token would go to the new address: disconnect GitHub and remove its tokens in Settings, GitHub, first", now.Web)
 		}
 	}
@@ -224,6 +279,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 	}
 	if in.BPerDay != nil && (*in.BPerDay < 1 || *in.BPerDay > config.MaxBriefsPerDay) {
 		return fmt.Errorf("briefs_per_day goes from 1 to %d", config.MaxBriefsPerDay)
+	}
+	if in.TokenN != nil && (*in.TokenN < 1 || *in.TokenN > config.MaxTokenNotice) {
+		return fmt.Errorf("github_token_notice goes from 1 to %d days", config.MaxTokenNotice)
 	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		return errors.New("oom_score_adj goes from 0, for none, to 1000")
@@ -303,16 +361,6 @@ func Save(live *config.Live, in Change, machine Machines) error {
 				c.Chat.ClaudeConfig = strings.TrimSpace(*in.Chat.ClaudeConfig)
 			}
 		}
-		if g := in.GitHub; g != nil {
-			at := g.Filled()
-			c.GitHub = config.GitHub{}
-			if !g.Public() {
-				c.GitHub.Web = at.Web
-			}
-			if at != (config.GitHub{Web: at.Web}).Filled() {
-				c.GitHub.API = at.API
-			}
-		}
 		if u := in.Update; u != nil && u.MaxHold != nil {
 			c.Update.MaxHold = *u.MaxHold
 			if d, err := time.ParseDuration(*u.MaxHold); err == nil && d == config.DefaultUpdateHold {
@@ -341,6 +389,12 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			c.BriefsPerDay = *in.BPerDay
 			if *in.BPerDay == config.DefaultBriefsPerDay {
 				c.BriefsPerDay = 0
+			}
+		}
+		if in.TokenN != nil {
+			c.GitHubTokenNotice = *in.TokenN
+			if *in.TokenN == config.DefaultTokenNotice {
+				c.GitHubTokenNotice = 0
 			}
 		}
 		if in.Claude != nil {
@@ -470,14 +524,10 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			c.Agents = c.TrimAgents(*in.Agents)
 		}
 		if in.Linear != nil {
-			plan := c.Linear.Plan
-			if in.Linear.Plan != nil {
-				plan = nil
-				if !*in.Linear.Plan {
-					plan = in.Linear.Plan
-				}
-			}
-			c.Linear = config.Linear{Label: strings.TrimSpace(in.Linear.Label), Every: strings.TrimSpace(in.Linear.Every), Plan: plan}
+			c.Linear = in.Linear.over(c.Linear)
+		}
+		if in.GitHub != nil {
+			c.GitHub = in.GitHub.over(c.GitHub)
 		}
 		if in.Notify != nil {
 			release := c.Notify.Release

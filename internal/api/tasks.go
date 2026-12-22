@@ -10,6 +10,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // A task's own routes besides the tools: what it changed, and duplicating, editing and removing it.
@@ -110,8 +111,7 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	n := store.Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, WantsPR: t.WantsPR, State: store.Backlog,
-		Machine: s.Store.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+	n := s.Store.Again(t)
 	if in.Start {
 		n.State = store.Queued
 		if in.On != "" && s.Tools != nil {
@@ -132,7 +132,12 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusCreated, map[string]any{"id": added.ID})
+	out := map[string]any{"id": added.ID}
+	if in.Start {
+		overlaps, err := watch.OverlapsAgain(s.Store, repoName(r.Context(), t.Source), added, t)
+		sayOverlaps(out, overlaps, err)
+	}
+	reply(w, http.StatusCreated, out)
 }
 
 // editTask rewrites what a task of the backlog asks.

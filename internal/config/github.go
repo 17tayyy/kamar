@@ -21,6 +21,12 @@ type GitHub struct {
 	API string `yaml:"api,omitempty" json:"api"`
 }
 
+// OnGitHub is what kamar.yaml says of GitHub: where it is, and how kamar takes the issues that are there.
+type OnGitHub struct {
+	GitHub `yaml:",inline"`
+	Linear `yaml:",inline"`
+}
+
 // Filled is g with both addresses, without a slash at the end and with the host in lower case: github.com when it says nothing, and the API where each
 // kind of GitHub has it, at api. of github.com and of the ghe.com ones and under /api/v3 of a GitHub Enterprise Server.
 func (g GitHub) Filled() GitHub {

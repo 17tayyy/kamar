@@ -441,13 +441,14 @@ func (c Client) TeamKeys(ctx context.Context) ([]string, error) {
 
 const closingsQuery = `query($team: String!, $numbers: [Float!]) {
   issues(first: 250, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {in: $numbers}}) {
-    nodes { identifier completedAt canceledAt state { name type } }
+    nodes { identifier url completedAt canceledAt state { name type } }
   }
 }`
 
 // Closing is where an issue stands, and when it was done or cancelled, if it was.
 type Closing struct {
 	Identifier string
+	URL        string
 	State      string
 	Type       string
 	ClosedAt   time.Time
@@ -471,6 +472,7 @@ func (c Client) Closings(ctx context.Context, ids []string) (map[string]Closing,
 				Issues struct {
 					Nodes []struct {
 						Identifier  string
+						URL         string
 						CompletedAt *time.Time
 						CanceledAt  *time.Time
 						State       struct{ Name, Type string }
@@ -481,7 +483,7 @@ func (c Client) Closings(ctx context.Context, ids []string) (map[string]Closing,
 				return nil, err
 			}
 			for _, n := range got.Issues.Nodes {
-				cl := Closing{Identifier: n.Identifier, State: n.State.Name, Type: n.State.Type}
+				cl := Closing{Identifier: n.Identifier, URL: n.URL, State: n.State.Name, Type: n.State.Type}
 				switch {
 				case n.CompletedAt != nil:
 					cl.ClosedAt = *n.CompletedAt

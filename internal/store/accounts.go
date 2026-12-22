@@ -25,7 +25,7 @@ func (s *Store) MachineAccountsOf(machine string) (MachineAccounts, error) {
 	a := MachineAccounts{Machine: machine}
 	var named bool
 	var folder, accounts, at string
-	err := s.db.QueryRow(`SELECT tasks_named, tasks_folder, accounts, accounts_at FROM machine_accounts WHERE machine = ?`, machine).
+	err := s.read.QueryRow(`SELECT tasks_named, tasks_folder, accounts, accounts_at FROM machine_accounts WHERE machine = ?`, machine).
 		Scan(&named, &folder, &accounts, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, nil
@@ -99,7 +99,7 @@ func (s *Store) TasksAccount(machine string) (string, error) {
 // AccountUsage is the plan's usage of the account whose email is whose, as kamar read it last, and when; zero before.
 func (s *Store) AccountUsage(whose string) (agent.Usage, time.Time, error) {
 	var data, at string
-	err := s.db.QueryRow(`SELECT usage, updated_at FROM account_usage WHERE account = ?`, whose).Scan(&data, &at)
+	err := s.read.QueryRow(`SELECT usage, updated_at FROM account_usage WHERE account = ?`, whose).Scan(&data, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agent.Usage{}, time.Time{}, nil
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -179,8 +180,7 @@ func (w *Watcher) publicTexts(ctx context.Context, gr github.Repo, client github
 		if json.Unmarshal(t.Report, &r) != nil || r.Public {
 			continue
 		}
-		task := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates}
-		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, task, true)); err != nil {
+		if err := client.EditPR(ctx, gr, p.Pull.Number, w.Factory.PullRequest(r, queue.TaskOf(t, w.Config.Get().TaskSettings(t.Source)), true)); err != nil {
 			w.say("%s#%d, of task %s, still says what only made sense in kamar: %v", name, p.Pull.Number, t.ID, err)
 			continue
 		}
@@ -619,10 +619,14 @@ func (w *Watcher) context(p store.Pull) string {
 			// The round at the minor findings does not try the change again: the trial of the approved change stands.
 			b.WriteString("\nHow its agent tried the change the reviewer approved, before its round at the minor findings: " + verified + "\n")
 		}
-		if v := last.Review; v != nil && v.Summary != "" {
+		if v := r.Judged().Review; v != nil && v.Summary != "" {
 			b.WriteString("\nWhat its reviewer said: " + v.Summary + "\n")
 			for _, f := range v.Findings {
-				fmt.Fprintf(&b, "- [%s] %s: %s\n", f.Severity, f.File, f.Problem)
+				fmt.Fprintf(&b, "- [%s] %s: %s", f.Severity, f.File, f.Problem)
+				if !f.Open() {
+					fmt.Fprintf(&b, " (found as %s; a second reading of the code did not confirm it, and nobody has to fix it: %s)", f.Was, f.Unconfirmed)
+				}
+				b.WriteString("\n")
 			}
 		}
 	}

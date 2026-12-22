@@ -3,12 +3,15 @@ package metrics
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -322,7 +325,7 @@ func TestWeeksSumTheTasksOfEachRepositoryAndOfAll(t *testing.T) {
 	if all.Done != 3 || all.Waiting != 1 || all.Failed != 1 || all.NeedsHuman != 1 {
 		t.Errorf("done %d waiting %d failed %d needs human %d", all.Done, all.Waiting, all.Failed, all.NeedsHuman)
 	}
-	wantWhys := []Why{{State: "failed", Why: "the agent did not finish", N: 1}, {State: "needs_human", Why: "the gates still fail after N rounds", N: 1}}
+	wantWhys := []Why{{State: "failed", Code: "agentFailed", Why: "the agent did not finish", N: 1}, {State: "needs_human", Code: "gates", Why: "the gates still fail after N rounds", N: 1}}
 	if !slices.Equal(all.Whys, wantWhys) {
 		t.Errorf("whys = %+v", all.Whys)
 	}
@@ -513,5 +516,57 @@ func TestAReplyHeardByTheRoundBeforeKamarsOwnCountsOnce(t *testing.T) {
 	}}, time.UTC)
 	if want := (Interventions{After: 1, Total: 1, Kamar: 1}); m.Interventions != want {
 		t.Errorf("interventions = %+v, want %+v", m.Interventions, want)
+	}
+}
+
+func TestALeanReportMeasuresTheSameWithoutTheLongTexts(t *testing.T) {
+	const long = "a long text that nobody measures"
+	loud := func(usd float64) *agent.Result {
+		r := runPtr(usd, tokens(1))
+		r.Text, r.Structured = long, json.RawMessage(`"`+long+`"`)
+		r.Agent, r.Model, r.Effort = "claude", "opus", "high"
+		return r
+	}
+	gate := []gates.Outcome{{Gate: gates.Gate{Name: "test"}, Output: long}}
+	first := reviewed(blocks, 0.25, tokens(1))
+	first.Agent, first.Log = *loud(0.25), long
+	whole, err := json.Marshal(factory.Report{ID: "one", Commits: []string{"c"}, DiffStat: long, Description: long, PRText: long,
+		Log: []repo.Made{{Subject: long}}, Changes: []repo.Change{{Path: long}}, Setup: &gates.Outcome{Output: long},
+		Plan: &factory.Plan{Verdict: factory.PlanReady, Agent: *loud(0.75)}, Learn: loud(0.2), Describe: loud(0.1), NoteReview: loud(0.3),
+		Learned: []memory.Lesson{{Name: "a-pitfall"}},
+		Rounds: []factory.Round{
+			{Number: 1, Agent: *loud(2), Log: long, Gates: passed, Tried: true, Trial: loud(0.5), Verified: "Verified: opened it", Review: first,
+				Changes: []repo.Change{{Path: long}}},
+			{Number: 2, Agent: *loud(1), Gates: gate},
+			{Number: 3, Agent: *loud(1), Gates: passed, Told: "The new one", Review: reviewed(approve, 0.25, tokens(1))},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lean := Lean(whole)
+	if strings.Contains(string(lean), long) {
+		t.Errorf("the lean report keeps a long text: %s", lean)
+	}
+	now := monday.Add(48 * time.Hour)
+	measured := func(report json.RawMessage) string {
+		task := withPR(seeded(t, "one", store.Done, nil, ""))
+		task.Report = report
+		ins := []Input{{Task: task, Repo: "acme/shop", Learned: []store.LearnedNote{{Name: "a-pitfall"}}}}
+		rep := Weekly(ins, now, 2, time.UTC)
+		rep.Agents, rep.Configs = AgentsOf(ins, rep.Weeks[0], time.UTC), ConfigsOf(ins, rep.Weeks, time.UTC)
+		rep.Brain = BrainUse(ins, BrainIn{Files: shopBrain, Since: monday, Now: now, UnusedWeeks: 4, RepeatScore: 6})
+		data, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if a, b := measured(whole), measured(lean); a != b {
+		t.Errorf("the lean report measures\n%s\nand the whole one\n%s", b, a)
+	}
+	for _, odd := range []string{"", "not a report"} {
+		if got := Lean(json.RawMessage(odd)); string(got) != odd {
+			t.Errorf("Lean(%q) = %q", odd, got)
+		}
 	}
 }

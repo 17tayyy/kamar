@@ -21,18 +21,21 @@ func TestTheAddressOfGitHubChangesInSettingsWhileNotConnected(t *testing.T) {
 	t.Cleanup(func() { github.Use(was) })
 	k := setup(t)
 	k.pair()
-	k.s.Config.Follow(func(c config.Config) { github.Use(c.GitHub) })
+	k.s.Config.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
 
-	if code, body := k.do("GET", "/api/settings", ""); code != http.StatusOK || !strings.Contains(body, `"github":{"web":"https://github.com","api":""}`) {
+	if code, body := k.do("GET", "/api/settings", ""); code != http.StatusOK || !strings.Contains(body, `"github":{"web":"https://github.com","api":"",`) {
 		t.Errorf("before, Settings say %d %s", code, body)
 	}
 	if code, body := k.do("POST", "/api/settings", `{"github":{"web":"http://github.example.com"}}`); code != http.StatusBadRequest {
 		t.Errorf("an address with http://: %d %s", code, body)
 	}
+	if code, body := k.do("POST", "/api/settings", `{"github":{"label":"for agents","every":"5m","plan":false}}`); code != http.StatusOK {
+		t.Fatalf("changing how its issues are taken: %d %s", code, body)
+	}
 	if code, body := k.do("POST", "/api/settings", `{"github":{"web":"https://github.example.com/"}}`); code != http.StatusOK {
 		t.Fatalf("changing it: %d %s", code, body)
 	}
-	if got := k.s.Config.Get().GitHub; got != (config.GitHub{Web: "https://github.example.com"}) {
+	if got := k.s.Config.Get().GitHub; got.GitHub != (config.GitHub{Web: "https://github.example.com"}) || got.Label != "for agents" || got.Every != "5m" || got.Plans() {
 		t.Errorf("kamar.yaml has %+v", got)
 	}
 	if got := config.GitHubNow().API; got != "https://github.example.com/api/v3" {
@@ -75,7 +78,7 @@ func TestConnectingAfterMovingToAnotherGitHubRegistersAnAppThere(t *testing.T) {
 	if code, body := k.do("POST", "/api/settings", `{"github":{"web":"`+one.URL+`","api":"`+one.URL+`"}}`); code != http.StatusOK {
 		t.Fatalf("the first GitHub: %d %s", code, body)
 	}
-	k.s.Config.Follow(func(c config.Config) { github.Use(c.GitHub) })
+	k.s.Config.OnChange(func(c config.Config) { github.Use(c.GitHub.GitHub) })
 	browser := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	// get opens a link as the browser that comes from GitHub does, and says where it is sent on.
 	get := func(link string) (int, string, string) {

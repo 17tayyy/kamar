@@ -80,7 +80,7 @@ func Manifest(origin, name string) map[string]any {
 	return map[string]any{
 		"name":                     name,
 		"url":                      origin,
-		"description":              "Lets its owner's kamar read pull requests and issues, push branches and open pull requests, as them.",
+		"description":              "Lets its owner's kamar read pull requests and issues, push branches, and open pull requests and issues, as them.",
 		"hook_attributes":          map[string]any{"url": origin + "/api/github/hook", "active": false},
 		"redirect_url":             origin + "/api/github/created",
 		"callback_urls":            []string{origin + "/api/github/callback"},
@@ -89,8 +89,9 @@ func Manifest(origin, name string) map[string]any {
 		"default_permissions": map[string]string{
 			"contents":      "write",
 			"pull_requests": "write",
-			"issues":        "read",
-			"metadata":      "read",
+			// To create the issues of a report the user approved.
+			"issues":   "write",
+			"metadata": "read",
 			// To follow a pull request's CI and fix it when it fails.
 			"checks":   "read",
 			"statuses": "read",
@@ -404,18 +405,26 @@ func (c Client) InstalledRepos(ctx context.Context, installation int64, limit in
 }
 
 // installed remembers, for a while, the accounts the app is installed on, to know which owners the app reaches.
-var installed installedCache
+var installed = installedCache{wait: 10 * time.Second}
 
 type installedCache struct {
+	// wait is how long it waits for GitHub to say, as all that need a token wait behind who asks.
+	wait     time.Duration
 	mu       sync.Mutex
 	accounts []string
 	at       time.Time
+	// failed is why GitHub did not say, and since when, so that not everyone who asks waits for it again.
+	failed   error
+	failedAt time.Time
 }
+
+// failedKept is how long kamar takes GitHub for unable to say where its app is installed before it asks again.
+const failedKept = time.Minute
 
 func (c *installedCache) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.accounts, c.at = nil, time.Time{}
+	c.accounts, c.at, c.failed = nil, time.Time{}, nil
 }
 
 func (c *installedCache) list(ctx context.Context, token string) ([]string, error) {
@@ -424,11 +433,20 @@ func (c *installedCache) list(ctx context.Context, token string) ([]string, erro
 	if c.accounts != nil && time.Since(c.at) < 5*time.Minute {
 		return c.accounts, nil
 	}
-	list, err := Client{Token: token}.Installations(ctx)
+	if c.failed != nil && time.Since(c.failedAt) < failedKept {
+		return nil, c.failed
+	}
+	asking, cancel := context.WithTimeout(ctx, c.wait)
+	defer cancel()
+	list, err := Client{Token: token}.Installations(asking)
 	if err != nil {
+		// Who left says nothing of GitHub; who ran out of time does.
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			c.failed, c.failedAt = err, time.Now()
+		}
 		return nil, err
 	}
-	c.accounts, c.at = []string{}, time.Now()
+	c.accounts, c.at, c.failed = []string{}, time.Now(), nil
 	for _, i := range list {
 		c.accounts = append(c.accounts, i.Account)
 	}

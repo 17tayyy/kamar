@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,11 +21,12 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-// TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it. The tests run with a home
-// folder of their own: kamar serve looks there for the Claude accounts of the computer, and those of whoever runs the
-// tests are none of theirs.
+// TestMain lets a test's agent run this test binary as kamar, for the hooks kamar gives it, and the test of an update
+// run it as the kamar that watches the new one and as the new one. The tests run with a home folder of their own: kamar
+// serve looks there for the Claude accounts of the computer, and those of whoever runs the tests are none of theirs.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == "hook" || os.Args[1] == "note") {
+	if len(os.Args) > 1 && slices.Contains([]string{"hook", "note", "watch-update", "serve"}, os.Args[1]) {
+		release = cmp.Or(os.Getenv("KAMAR_TEST_RELEASE"), release)
 		cmd := newRootCmd()
 		cmd.SetArgs(os.Args[1:])
 		if cmd.Execute() != nil {
@@ -219,14 +221,16 @@ func TestATasksAgentHearsOfANoteOnceInTheTask(t *testing.T) {
 	if first := readState(t, state, "hook-1-1"); !strings.Contains(first, "cobro-redondea") {
 		t.Fatalf("the agent did not hear of the notes the first time:\n%s", first)
 	}
-	// Call 2 is the reviewer's; 3 is the agent's next round, in the same task.
-	for _, name := range []string{"hook-1-2", "hook-3-1", "hook-3-2"} {
+	// Call 2 is the reviewer's and 3 the one that confirms what it found; 4 is the agent's next round, in the same task.
+	for _, name := range []string{"hook-1-2", "hook-4-1", "hook-4-2"} {
 		if got := readState(t, state, name); got != "" {
 			t.Errorf("%s: the agent heard of the notes again:\n%s", name, got)
 		}
 	}
-	if args := readState(t, state, "args-2"); strings.Contains(args, "task-notes") {
-		t.Errorf("the reviewer got the hook of the task's agent:\n%s", args)
+	for _, name := range []string{"args-2", "args-3"} {
+		if args := readState(t, state, name); strings.Contains(args, "task-notes") {
+			t.Errorf("%s: a reviewer got the hook of the task's agent:\n%s", name, args)
+		}
 	}
 }
 

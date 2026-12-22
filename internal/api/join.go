@@ -187,12 +187,9 @@ func (s *Server) joinConfig(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if ms, err := s.Store.Machines(); err == nil {
-		for _, m := range ms {
-			if strings.EqualFold(m.Name, machine) && m.Device != device.ID {
-				_ = s.Store.RemoveDevice(m.Device)
-			}
-		}
+	if err := s.replaceMachine(device.ID, machine); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
 	}
 	if err := s.Store.SetMachine(device.ID, machine, 0); err != nil {
 		fail(w, http.StatusInternalServerError, err)

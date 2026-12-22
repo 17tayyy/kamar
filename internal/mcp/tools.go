@@ -22,10 +22,12 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/intake"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/metrics"
 	"github.com/17tayyy/kamar/internal/plan"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -111,10 +113,13 @@ var tools = []tool{
 		Name:  "status",
 		Title: "What is going on",
 		Description: "Start here. What kamar is doing now and what needs the user: the tasks running and queued, those " +
-			"that ended in the last day and how, the pull requests waiting for a merge, the latest release of each " +
+			"that ended in the last day and how, the tasks that no longer agree with their issue, for the user to settle " +
+			"(drifted_from_issue: one still to finish whose issue is closed, or an open issue whose task merged its pull " +
+			"request, found in the 30 days after the merge and kept until it is settled; kamar changes neither on its own), the pull requests waiting for a merge, the latest release of each " +
 			"repository and who holds the next one while preparing it (each pull request of one of kamar's tasks says in automerge " +
 			"whether kamar merges it by itself, and what it misses), how much of the Claude plan is used, when each " +
-			"repository was last read from GitHub. What kamar keeps in the user's brain never waits for them while " +
+			"repository was last read from GitHub. A task that runs says in overlaps the other tasks at work and the open pull " +
+			"requests that touch its files. What kamar keeps in the user's brain never waits for them while " +
 			"review_notes is on, and is not here; with it off, its proposals are, with what the librarian did in the last week. " +
 			"With project, only that project's repositories, pull requests and shelves; with followed, only the tasks this " +
 			"session follows and what waits for the user, without the pull requests, the releases, the repositories or the librarian. " +
@@ -159,7 +164,8 @@ var tools = []tool{
 		Title: "List tasks",
 		Description: "The latest tasks, newest first: each with its state, repository, Linear issue, what it asked for, " +
 			"its pull request and, when it stopped short, why; and how each starts from the backlog: manual or auto, the tasks " +
-			"it goes after, its place in the backlog, and whether the factory working alone starts it on its own (starts_alone).",
+			"it goes after, and whether the factory working alone starts it on its own (starts_alone). A task of the backlog has a " +
+			"position, which only orders it against the others, the lowest first: it is not its place counted from the first.",
 		InputSchema: object(nil, map[string]any{
 			"project":  str(projArg),
 			"state":    enum("Only tasks in this state; active is those not over yet, all of them, with the done ones whose pull request waits for a merge, and ended the rest.", "active", "ended", "backlog", "queued", "running", "waiting", "done", "not_done", "needs_human", "failed", "cancelled"),
@@ -259,9 +265,11 @@ var tools = []tool{
 		run:         setMachine,
 	},
 	{
-		Name:        "start_task",
-		Title:       "Start a task of the backlog",
-		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. Only when the user asked to start it.",
+		Name:  "start_task",
+		Title: "Start a task of the backlog",
+		Description: "Start a task that waits in the backlog: it is queued to run, on kamar's server or on one of the user's computers. " +
+			"When another task at work, or queued, or an open pull request touches the files it names or changed already, overlaps says which: " +
+			"tell the user. Only when the user asked to start it.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":      str(taskArg),
 			"machine": str(machineArg + " Default the one the task has."),
@@ -399,10 +407,10 @@ var tools = []tool{
 		Title: "List pull requests",
 		Description: "The pull requests kamar follows, everyone's and not only kamar's, the most recently updated first, each with its brief " +
 			"in short: what it does, why, its high risks, how many risks are new since its brief before, and what it does beyond " +
-			"what it was asked. The open ones are " +
-			"those waiting for a merge; overlaps_with names the open ones of the same repository that touch a file it " +
-			"touches. brief_status says whether the brief read its latest commit. merged_alone marks the merged ones kamar " +
-			"merged by itself, with nobody asking.",
+			"what it was asked. The open ones are those waiting for a merge, as status counts them: none of a repository " +
+			"kamar no longer has, whose merged and closed ones stay. overlaps_with names the open ones of the same " +
+			"repository that touch a file it touches. brief_status says whether the brief read its latest commit. " +
+			"merged_alone marks the merged ones kamar merged by itself, with nobody asking.",
 		InputSchema: object(nil, map[string]any{
 			"project": str(projArg),
 			"repo":    str(repoArg),
@@ -504,6 +512,8 @@ type taskLine struct {
 	Started *time.Time `json:"started,omitempty"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Why     string     `json:"why,omitempty"`
+	// WhyCode is the code of the reason Why gives, when kamar wrote it: see reason.CodeOf.
+	WhyCode reason.Code `json:"why_code,omitempty"`
 	// BackInQueue says kamar queued it again on its own, as when the computer running it stopped answering.
 	BackInQueue bool `json:"back_in_queue,omitempty"`
 	// Stopped is who stopped it or left it short, when and why: the user from a device, a Claude Code session, kamar's
@@ -539,8 +549,9 @@ type taskLine struct {
 	// PlanUntil, while it runs, says one of its runs hit the plan's usage limit and it waits for the plan until then,
 	// to go on with that same run.
 	PlanUntil *time.Time `json:"plan_until,omitempty"`
-	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position its place in
-	// the backlog, the lowest first; and Demoted why an automatic task went back to manual, when it did.
+	// Start is how it starts from the backlog, manual or auto; After the tasks it goes after; Position orders it in the
+	// backlog, the lowest first, and is not its place counted from the first; and Demoted why an automatic task went back
+	// to manual, when it did.
 	Start    string   `json:"start"`
 	After    []string `json:"after,omitempty"`
 	Position int      `json:"position,omitempty"`
@@ -557,6 +568,9 @@ type taskLine struct {
 	ReportOnly bool `json:"report_only,omitempty"`
 	Proposed   int  `json:"proposed_issues,omitempty"`
 	Left       int  `json:"left_files,omitempty"`
+	// Overlaps, for one that runs, in status and get_task, are the other tasks at work and the open pull requests on the
+	// files it touches.
+	Overlaps []factory.Overlap `json:"overlaps,omitempty"`
 }
 
 // decisionView is a decision as the user reads it: its options numbered from 1, as answer_task takes them.
@@ -606,6 +620,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if t.State == store.Running && !t.StopAsked.IsZero() {
 		state = "stopping"
 	}
+	r, ok := outline(t)
 	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
@@ -639,21 +654,22 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {
 		l.Why = t.Error
-		if r, ok := report(t); ok && l.Why == "" {
+		if ok && l.Why == "" {
 			l.Why = r.Why
 		}
 	}
+	l.WhyCode = reason.CodeOf(l.Why)
 	if t.State == store.Waiting {
-		if r, ok := report(t); ok {
+		if ok {
 			l.Question, l.Secret = r.Question, r.Secret
 		}
 	}
-	if r, ok := report(t); ok && r.Decision != nil && (t.State == store.Waiting || t.State == store.NeedsHuman) {
+	if ok && r.Decision != nil && (t.State == store.Waiting || t.State == store.NeedsHuman) {
 		l.Decision = viewDecision(*r.Decision)
 		l.Decision.NoAgent = canGoOn(t, r, "") != nil
 	}
-	if r, ok := report(t); ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
-		last := r.Rounds[len(r.Rounds)-1]
+	if ok && !t.Finished.IsZero() && len(r.Rounds) > 0 {
+		last := r.Judged()
 		if len(last.Gates) > 0 {
 			passed := !slices.ContainsFunc(last.Gates, func(g gates.Outcome) bool { return !g.OK })
 			l.GatesPassed = &passed
@@ -662,7 +678,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			l.Review = &verdictLine{Approved: last.Review.Approved(), Summary: clip(last.Review.Summary, 300)}
 		}
 	}
-	if r, ok := report(t); ok {
+	if ok {
 		l.Round = len(r.Rounds)
 		if t.ReportOnly && !t.Finished.IsZero() {
 			l.Proposed, l.Left = len(r.Issues), len(r.Unpublished)
@@ -674,7 +690,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			l.Round = round
 		}
 	}
-	if r, ok := report(t); ok && t.State == store.Running && !r.PlanWait.IsZero() {
+	if ok && t.State == store.Running && !r.PlanWait.IsZero() {
 		l.PlanUntil = at(r.PlanWait)
 	}
 	l.PRState = s.prState(t)
@@ -719,8 +735,10 @@ type statusView struct {
 	// Guarded are the times the guards went off in the last week, newest first.
 	Guarded []guardNotice `json:"guard_notices,omitempty"`
 	// Alerts are what kamar stopped trying on its own after it failed again and again, until the user sees to it.
-	Alerts    []store.Alert  `json:"alerts,omitempty"`
-	Ended     []taskLine     `json:"ended_last_day"`
+	Alerts []store.Alert `json:"alerts,omitempty"`
+	Ended  []taskLine    `json:"ended_last_day"`
+	// Drifted are the tasks that no longer agree with their issue, as kamar last compared them.
+	Drifted   []driftLine    `json:"drifted_from_issue,omitempty"`
 	Proposals []proposalLine `json:"proposals_waiting,omitempty"`
 	Pending   pendingView    `json:"pending_merge"`
 	Releases  []releaseLine  `json:"latest_releases"`
@@ -737,6 +755,52 @@ type statusView struct {
 	// Librarian are the times the librarian kept the brain in the last week, newest first, but those it did nothing in,
 	// while review_notes leaves the brain to the user.
 	Librarian []strange.LibrarianRun `json:"librarian_runs,omitempty"`
+}
+
+// driftLine is a task that no longer agrees with its issue, and how: it is still to finish and its issue is closed, or
+// its pull request merged and its issue is open. The user settles it: kamar moves neither.
+type driftLine struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Repo  string `json:"repo"`
+	Task  string `json:"task"`
+	PR    string `json:"pr,omitempty"`
+	intake.Drift
+	Why string `json:"why"`
+}
+
+func (s *Server) drifted(ctx context.Context, takes func(store.Task) bool) ([]driftLine, error) {
+	ds, err := intake.Drifted(s.Store)
+	if err != nil {
+		return nil, err
+	}
+	var out []driftLine
+	for _, d := range ds {
+		t, err := s.Store.Get(d.Task)
+		if err != nil || !takes(t) {
+			continue
+		}
+		l := driftLine{ID: t.ID, State: string(t.State), Repo: s.repoOf(ctx, t.Source), Task: clip(firstLine(t.Text), 120), PR: t.PRURL, Drift: d}
+		// Linear's teams name their own states; GitHub's say no more than closed and open.
+		in := ""
+		if !strings.Contains(d.Issue, "#") {
+			in = ", " + d.State
+		}
+		if d.What == intake.IssueClosed {
+			still := strings.ReplaceAll(l.State, "_", " ")
+			if t.State == store.Backlog {
+				still = "in the backlog"
+			}
+			if in != "" {
+				in += ","
+			}
+			l.Why = "its issue " + d.Issue + " is closed" + in + " and the task is still " + still
+		} else {
+			l.Why = "its pull request merged and its issue " + d.Issue + " is still open" + in
+		}
+		out = append(out, l)
+	}
+	return out, nil
 }
 
 // updateView is a new version of kamar waiting to be installed: since when, what it waits for on kamar's server, by
@@ -811,7 +875,7 @@ func (s *Server) proposalInScope(ctx context.Context, p store.Proposal) bool {
 		return true
 	}
 	if p.Task != "" {
-		if t, err := s.Store.Get(p.Task); err == nil && s.inScope(ctx, t.Source, "") {
+		if t, err := s.Store.Glance(p.Task); err == nil && s.inScope(ctx, t.Source, "") {
 			return true
 		}
 	}
@@ -890,9 +954,9 @@ func (s *Server) usageView(u agent.Usage, read time.Time) *planView {
 
 // planView is where the plan of the tasks stands, and whether it holds the queue.
 func (s *Server) planView(u agent.Usage, read time.Time) *planView {
-	now, v := s.clock(), s.usageView(u, read)
-	v.FiveHourPause, v.WeekPause = percent(s.Pause.FiveHour), percent(s.Pause.SevenDay)
-	if until, why := s.Pause.Wait(u, now); !until.IsZero() {
+	now, v, limits := s.clock(), s.usageView(u, read), s.Limits()
+	v.FiveHourPause, v.WeekPause = percent(limits.FiveHour), percent(limits.SevenDay)
+	if until, why := limits.Wait(u, now); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
 			// A reading long past, or while the queue is paused by hand, is one no worker will make.
@@ -984,13 +1048,24 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	takes := func(t store.Task) bool {
+		return s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) && (!a.Followed || s.takes(ctx, fs, t))
+	}
+	work, err := watch.ReadAtWork(s.Store)
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range tasks {
-		if !s.inScope(ctx, t.Source, s.repoOf(ctx, t.Source)) || (a.Followed && !s.takes(ctx, fs, t)) {
+		if !takes(t) {
 			continue
 		}
 		switch {
 		case t.State == store.Running:
-			v.Running = append(v.Running, s.taskLine(ctx, t))
+			l := s.taskLine(ctx, t)
+			if l.Overlaps, err = work.Overlaps(l.Repo, t); err != nil {
+				return nil, err
+			}
+			v.Running = append(v.Running, l)
 		case t.State == store.Queued:
 			v.Queued = append(v.Queued, s.taskLine(ctx, t))
 		case t.State == store.Backlog:
@@ -1008,6 +1083,9 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 		}
 	}
 	slices.Reverse(v.Queued)
+	if v.Drifted, err = s.drifted(ctx, takes); err != nil {
+		return nil, err
+	}
 	if v.Proposals, err = s.waiting(ctx); err != nil {
 		return nil, err
 	}
@@ -1277,6 +1355,8 @@ type taskView struct {
 	ResumeOn string `json:"resume_on,omitempty"`
 	// CanGoOn says whether answer_task can have its agent go on.
 	CanGoOn bool `json:"can_go_on,omitempty"`
+	// JudgedRound is the round whose review stands, when the last one changed nothing and the task stopped there.
+	JudgedRound int `json:"judged_round,omitempty"`
 	// Setup is how the repository's setup command went in the task's new worktree, when it has one.
 	Setup *gateView `json:"setup,omitempty"`
 	// Cost is what its runs cost, an estimate, in all and by part, with CostNote saying what it is.
@@ -1421,7 +1501,9 @@ func (s *Server) evidence(id string, round int) []evidenceView {
 }
 
 type gateView struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Command is what a round of get_task ran, which its repository may no longer have.
+	Command  string `json:"command,omitempty"`
 	Passed   bool   `json:"passed"`
 	TimedOut bool   `json:"timed_out,omitempty"`
 	Output   string `json:"output,omitempty"`
@@ -1469,8 +1551,13 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return s.short(ctx, t), nil
 	}
 	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, ReportOnly: t.ReportOnly}
-	for _, g := range t.Gates {
+	for _, g := range t.GatesNow(s.Config.Get().GatesOf) {
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
+	}
+	if t.State == store.Running {
+		if v.Overlaps, err = watch.OverlapsOf(s.Store, s.repoOf(ctx, t.Source), t); err != nil {
+			return nil, err
+		}
 	}
 	r, ok := report(t)
 	v.CanGoOn = goesOn(t, r, ok, s.prState(t))
@@ -1494,6 +1581,9 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			v.Setup.Output = tail(r.Setup.Output, 2000)
 		}
 	}
+	if n := r.Judged().Number; n != r.Last().Number {
+		v.JudgedRound = n
+	}
 	for _, rd := range r.Rounds {
 		rv := roundView{Number: rd.Number, Machine: rd.Machine, AgentSaid: strings.TrimSpace(rd.Agent.Text), Turns: rd.Agent.Turns, CommittedByKamar: rd.CommittedBy,
 			UserSaid: rd.Told, AgentAsked: rd.Asked, Verified: rd.Verified, Tried: rd.Tried, EvidenceDropped: rd.Dropped, EvidenceFlattened: rd.Flattened,
@@ -1507,7 +1597,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.AgentStopped = rd.Agent.Subtype
 		}
 		for _, g := range rd.Gates {
-			gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
+			gv := gateView{Name: g.Gate.Name, Command: strings.TrimSpace(g.Gate.Command), Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 			if !g.OK {
 				gv.Output = tail(g.Output, 2000)
 			}
@@ -1516,7 +1606,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		if rev := rd.Review; rev != nil {
 			rv.Review = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid, At: at(rev.At), Decisions: rev.Decisions}
 			if rev.Tampered {
-				rv.Review.Problem = "the reviewer changed files, which kamar undid"
+				rv.Review.Problem = reason.ReviewerChanged.Text()
 			}
 		}
 		v.Rounds = append(v.Rounds, rv)
@@ -1591,8 +1681,9 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		}
 	}
 	if !a.Start && t.Start == store.Auto {
-		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
-			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}, nil
+		// Nobody is there to read the overlaps when it starts.
+		return s.warned(ctx, t, watch.OverlapsInTurn, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "start_mode": t.Start, "after": t.After,
+			"note": "it starts on its own once the factory works alone and what it goes after is in; the user can start it before, from the app or with start_task " + t.ID}), nil
 	}
 	if !a.Start {
 		return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "after": t.After,
@@ -1602,8 +1693,20 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if t.Machine == store.AnyMachine {
 		runs = "the first computer that can take it runs it"
 	}
-	return map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
-		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}, nil
+	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": t.State, "repo": s.repoOf(ctx, t.Source), "queued_ahead": ahead,
+		"note": runs + "; get_task " + t.ID + " says how it goes" + s.updating(t.Machine)}), nil
+}
+
+// warned is out, the answer to starting a task or to adding one that starts on its own, with the other work on the files
+// it is to touch, as of gives it, if any, for the user.
+func (s *Server) warned(ctx context.Context, t store.Task, of func(*store.Store, string, store.Task) ([]factory.Overlap, error), out map[string]any) map[string]any {
+	overlaps, err := of(s.Store, s.repoOf(ctx, t.Source), t)
+	if err != nil || len(overlaps) == 0 {
+		return out
+	}
+	out["overlaps"] = overlaps
+	out["warning"] = "other work touches the files this task names or changed already: tell the user, who may rather have it go after that"
+	return out
 }
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1636,7 +1739,7 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err := s.Store.Begin(t.ID, machine); err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}, nil
+	return s.warned(ctx, t, watch.OverlapsAtStart, map[string]any{"id": t.ID, "state": store.Queued, "machine": machine, "note": "get_task " + t.ID + " says how it goes" + s.updating(machine)}), nil
 }
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -1840,7 +1943,7 @@ func setMachine(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 
 // workedOn is the computer that has what a task did so far, as store.MachineKey names it, or nothing while it did none.
 func workedOn(t store.Task) string {
-	if r, ok := report(t); t.State == store.Running || ok && len(r.Rounds) > 0 {
+	if r, ok := outline(t); t.State == store.Running || ok && len(r.Rounds) > 0 {
 		// Where it was moved has nothing of it until an agent starts there.
 		return cmp.Or(r.LeftOn(), t.RanOn)
 	}
@@ -2111,7 +2214,7 @@ func newTask(why string, err error) error { return newTaskError{err, why} }
 // NewTaskWhy says why no waiting lets task t go on with what it is told, as one of the NewTask codes, or nothing when
 // it can go on, or will once it ends.
 func (s *Server) NewTaskWhy(t store.Task) string {
-	r, _ := report(t)
+	r, _ := outline(t)
 	var e newTaskError
 	if errors.As(canGoOn(t, r, s.prState(t)), &e) {
 		return e.why
@@ -2439,6 +2542,10 @@ func listPulls(ctx context.Context, s *Server, args json.RawMessage) (any, error
 		state := pullState(p.Pull)
 		wanted := a.State == "all" || state == a.State || (a.State == "open" && state == "draft")
 		if !wanted || (a.Repo != "" && !refers(a.Repo, p.Repo, p.Repo)) || !s.inScope(ctx, "", p.Repo) {
+			continue
+		}
+		// As in status: one still open in a repository taken out of the configuration waits for nobody.
+		if p.Pull.Open() && !s.isConfigured(ctx, p.Repo) {
 			continue
 		}
 		if a.Author != "" && !strings.EqualFold(p.Pull.Author, a.Author) {
@@ -3010,7 +3117,7 @@ func (s *Server) happened(ctx context.Context, since time.Time, repoRef string, 
 			v.Queued++
 		case !t.Finished.Before(since) && !t.Finished.IsZero():
 			v.Ended = append(v.Ended, s.taskLine(ctx, t))
-			if r, ok := report(t); ok {
+			if r, ok := outline(t); ok {
 				for _, n := range s.learned(t, r) {
 					n.Task = t.ID
 					v.Notes = append(v.Notes, n)
@@ -3222,6 +3329,13 @@ func refers(ref, source, name string) bool {
 func report(t store.Task) (factory.Report, bool) {
 	var r factory.Report
 	return r, len(t.Report) > 0 && json.Unmarshal(t.Report, &r) == nil
+}
+
+// outline is what lists show of a task's report: all a task of a list has of it, and in the whole report of one that
+// Get gave. A field a list is to show anew goes in the outline too, which the triggers of the store's tasks make.
+func outline(t store.Task) (factory.Report, bool) {
+	t.Report = t.Outlined()
+	return report(t)
 }
 
 func brief(p store.Pull) (factory.Brief, bool) {

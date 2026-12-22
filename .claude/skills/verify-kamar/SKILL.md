@@ -328,6 +328,6 @@ The guard compares, from before launch to cleanup, the names, sizes and modifica
   fails with `the task's worktree is gone`, as any task whose worktree was removed. For a real round trip, make a
   task with `[ask]` on the worker (features/worker-end-to-end.md).
 - The worker's claim for work waits on the server up to 25 seconds, and a task queued meanwhile can wait that long: after an action the worker takes, give `expect` the
-  time, such as `expect=.tk-band::Open its draft pull request::90`.
+  time, such as `'expect=section[aria-label="Next"]::Open its draft pull request::90'`.
 - kamar refuses a `linear.every` under 30 seconds and does not start: a labeled issue takes up to about a minute to
   show in the backlog.

@@ -185,6 +185,62 @@ func ReviewerStop(rounds int, feedback string) *Decision {
 	}
 }
 
+// stuckOptions are the choices of a task that stops with rounds left because another alone would not help: the user
+// says what to do, first and recommended, or has the agent try again with say. Its pull request can be opened as it is
+// when carries says what it would go with.
+func stuckOptions(say, carries string) []Option {
+	out := []Option{
+		lookOption,
+		{Label: "Another round all the same", Effect: "The agent gets the same problems again, with what you add, and kamar judges what it does.",
+			Do: DoGoOn, Say: "Do another round on this: fix it in another way than before, or say what shows that it is wrong.\n\n" + say},
+	}
+	if carries != "" {
+		out = append(out, Option{Label: "Open the PR as it is", Effect: "kamar pushes the branch and opens the draft pull request, " + carries + ".", Do: DoPublish})
+	}
+	return append(out, cancelOption)
+}
+
+const withFindings = "with the findings in it"
+
+// UnchangedStop is the decision of a task whose agent changed nothing in the round it had for what the reviewer found,
+// with what the agent said of it and the feedback another round gives it.
+func UnchangedStop(said, feedback string) *Decision {
+	context := "The reviewer's findings are in the last round it read."
+	if said = strings.Join(strings.Fields(said), " "); said != "" {
+		context = clipRunes("Its agent said: "+said, maxContext)
+	}
+	return &Decision{Question: "The agent changed nothing for what the reviewer found. How does the task go on?",
+		Context: context, Options: stuckOptions(feedback, withFindings), Recommended: 1}
+}
+
+// RepeatStop is the decision of a task whose reviewer finds again, in what, a problem its agent had a round to fix, with
+// opening its pull request among the options when publish says it can have one.
+func RepeatStop(what, feedback string, publish bool) *Decision {
+	carries := ""
+	if publish {
+		carries = withFindings
+	}
+	return &Decision{Question: "The reviewer finds a problem again that the agent had a round to fix. How does the task go on?",
+		Context: clipRunes("Found again: "+what, maxContext), Options: stuckOptions(feedback, carries), Recommended: 1}
+}
+
+// MapsUnchangedStop is the decision of a task whose agent's maps lack the same after a round for it, with opening its
+// pull request among the options when publish says it can have one.
+func MapsUnchangedStop(lacks []string, feedback string, publish bool) *Decision {
+	carries := ""
+	if publish {
+		carries = "without what its maps lack"
+	}
+	return &Decision{Question: "The agent had a round for what its maps lack, and they still lack the same. How does the task go on?",
+		Context: clipRunes("Missing"+lacking(lacks)+".", maxContext), Options: stuckOptions(feedback, carries), Recommended: 1}
+}
+
+// GatesUnchangedStop is the decision of a task whose gates still fail after a round to fix them that changed nothing.
+func GatesUnchangedStop(failed []string, feedback string) *Decision {
+	return &Decision{Question: "The gates still fail, and the agent changed nothing to fix them. How does the task go on?",
+		Context: clipRunes("Failing: "+strings.Join(failed, ", ")+".", maxContext), Options: stuckOptions(feedback, ""), Recommended: 1}
+}
+
 // GatesStop is the decision of a task whose gates still fail after rounds rounds, with the feedback another round
 // gives the agent.
 func GatesStop(rounds int, failed []string, feedback string) *Decision {

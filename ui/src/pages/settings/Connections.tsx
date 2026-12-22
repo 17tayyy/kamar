@@ -13,7 +13,7 @@ import type { ErrorTracker, KeyState, Settings } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { desktop, openOutside } from "~/lib/desktop";
 import { anchor } from "~/work/options";
-import { keep, SwitchOpt, TextOpt } from "./fields";
+import { keep, NumberOpt, SwitchOpt, TextOpt } from "./fields";
 import { Advanced, Opt } from "./Opt";
 import { onSettings } from "./save";
 
@@ -251,6 +251,9 @@ export function GitHub({ s }: { s: Settings }) {
             )}
           </>
         )}
+      </Box>
+      <Box className="mt-3">
+        <NumberOpt hi={90} k="github_token_notice" lo={1} now={s.github_token_notice} set={(github_token_notice) => keep({ github_token_notice })} />
       </Box>
       <Advanced n={1}>
         <TextOpt k="github.api" mono now={s.github.api} set={(api) => keep({ github: { ...s.github, api } })} wide />

@@ -52,12 +52,14 @@ func (s *Server) rereadLater(key string, read func(context.Context) ([]byte, err
 		return
 	}
 	s.rereading[key] = true
+	s.rereads.Add(1)
 	s.mu.Unlock()
 	base := s.ctx
 	if base == nil {
 		base = context.Background()
 	}
 	go func() {
+		defer s.rereads.Done()
 		defer func() {
 			s.mu.Lock()
 			delete(s.rereading, key)
@@ -72,6 +74,10 @@ func (s *Server) rereadLater(key string, read func(context.Context) ([]byte, err
 		}
 	}()
 }
+
+// Settle waits for what is being read again in the background, 30 seconds at most, so that a command that ends right
+// after it asked keeps it for the next one before it closes the store.
+func (s *Server) Settle() { s.rereads.Wait() }
 
 // stale makes key read again the next time it is asked for, still answering what it holds meanwhile.
 func (s *Server) stale(key string) {

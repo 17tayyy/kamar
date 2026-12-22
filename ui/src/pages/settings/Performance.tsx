@@ -47,7 +47,7 @@ export function Performance({ s: settings }: { s: Settings }) {
   const total = (w: string) => data?.summaries.find((s) => s.week === w && !s.repo);
   const now = total(week);
   const before = data ? total(data.weeks[at + 1]) : undefined;
-  const byRepo = (data?.summaries || []).filter((s) => s.week === week && s.repo);
+  const byRepo = (data?.summaries || []).filter((s) => s.week === week && s.repo && s.tasks > 0);
   const tasks = (data?.tasks || []).filter((x) => x.week === week);
   const empty = !!data && data.summaries.every((s) => s.tasks === 0);
   const merges = (name?: string) => {
