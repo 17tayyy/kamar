@@ -57,7 +57,7 @@ func testLanguage(p string) string {
 var (
 	goTest   = regexp.MustCompile(`(?m)^func ((?:Test|Fuzz|Benchmark|Example)\w*)\(`)
 	goRange  = regexp.MustCompile(`\brange[ \t]+`)
-	goType   = regexp.MustCompile(`^(?:\*|\[\w*\]|func\([^)]*\)[ \t]*|[\w.]+)*[ \t]*\{`)
+	goType   = regexp.MustCompile(`^(?:\*|\[\w*\]|func\([^)]*\)[ \t]*(?:\([^)]*\)[ \t]*)?|[\w.]+)*[ \t]*\{`)
 	goParam  = regexp.MustCompile(`\b(\w+)[ \t]+(?:\*testing\.[TBF]|testing\.TB)\b`)
 	goNew    = regexp.MustCompile(`\b(\w+)[ \t]*:?=[ \t]*(?:assert|require)\.New\(`)
 	goOutput = regexp.MustCompile(`(?mi)^\s*// (?:unordered )?output:`)
@@ -314,8 +314,8 @@ func listNamed(code, name string) int {
 	return at
 }
 
-// elements is how many elements the list that opens at open has, or uncounted when it takes in another or a loop
-// makes them.
+// elements is how many elements the list that opens at open has, or uncounted when it takes in another, a loop makes
+// them or one is a lambda, whose commas are its own.
 func elements(code string, open int) int {
 	n, depth, some := 0, 0, false
 	for i := open; i < len(code); i++ {
@@ -339,7 +339,7 @@ func elements(code string, open int) int {
 			}
 		case ' ', '\t', '\r', '\n':
 		default:
-			if depth == 1 && (strings.HasPrefix(code[i:], "...") || c == '*' && !some || some && loopWord.MatchString(code[i-1:])) {
+			if depth == 1 && (strings.HasPrefix(code[i:], "...") || strings.HasPrefix(code[i:], "lambda") || c == '*' && !some || some && loopWord.MatchString(code[i-1:])) {
 				return uncounted
 			}
 			some = true

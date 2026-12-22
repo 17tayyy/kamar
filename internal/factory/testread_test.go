@@ -194,6 +194,7 @@ func TestATableTakesInOnlyTheTestsItHasCasesFor(t *testing.T) {
 		{"an empty table", "app.test.ts", it("one", 1) + it("two", 1), each("[]", "%i", 1), []string{"test removed: app.test.ts: two"}},
 		{"more Python tests than cases", "test_app.py", pyTwo, pyTable("[1]"), []string{"test removed: test_app.py: test_b"}},
 		{"Python cases in a named list", "test_app.py", pyTwo, "CASES = [\n    1,\n    2,\n]\n\n\n" + pyTable("CASES"), nil},
+		{"Python cases that are functions", "test_app.py", pyTwo, pyTable("[lambda x, y: x]"), nil},
 		{"Python cases made by a comprehension", "test_app.py", pyTwo, pyTable("[n for n in range(2)]"), nil},
 
 		// What a table is in Go.
@@ -204,6 +205,7 @@ func TestATableTakesInOnlyTheTestsItHasCasesFor(t *testing.T) {
 			[]string{"test removed: app_test.go: TestSub"}},
 		{"as many Go tests as cases", "app_test.go", goTwo, goRuns("\tfor _, c := range []struct {\n\t\tname string\n\t\tfn   func(a, b int) int\n\t}{\n\t\t{\"a\", add},\n\t\t{\"b\", sub},\n\t} {\n", "t.Run(c.name, nil)"), nil},
 		{"more Go tests than cases", "app_test.go", goTwo, goRuns("\tfor _, c := range []struct{ name string }{{\"a\"}} {\n", "t.Run(c.name, nil)"), []string{"test removed: app_test.go: TestSub"}},
+		{"as many Go tests as functions of two results", "app_test.go", goTwo, goRuns("\tfor name, fn := range map[string]func(a, b int) (int, error){\n\t\t\"a\": add,\n\t\t\"b\": sub,\n\t} {\n", "t.Run(name, fn)"), nil},
 		{"more Go tests than the cases of a named map", "app_test.go", goTwo, goRuns("\tcases := map[string]int{\"a\": 1}\n\tfor name := range cases {\n", "t.Run(name, nil)"),
 			[]string{"test removed: app_test.go: TestSub"}},
 	} {
