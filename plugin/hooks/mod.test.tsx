@@ -20,7 +20,7 @@ const waits = {
 // world stands for the engine beneath kamar's mod: a session whose kamar feed writes lines, and what the mod did with
 // them. The feed's child ends after its lines, and the mod's wait before running it again is held by the clock.
 function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/home/u', LANG: 'es_ES.UTF-8' }, attended = '1') {
-  const seen = { argv: [] as string[][], toasts: [] as string[], told: [] as { text: string; asUser?: boolean }[] }
+  const seen = { argv: [] as string[][], toasts: [] as string[], told: [] as { text: string; asUser?: boolean }[], commands: [] as string[] }
   const clock = mock.clock(on)
   mock.env(on, env)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -36,9 +36,20 @@ function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/
   })
   on('ui.log', () => ({ value: undefined }))
   mock.store(on)
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.panes', () => ({ value: [] }))
+  on('command.register', (_, e) => {
+    seen.commands.push(e.description)
+    return { value: { command: e.name } }
+  })
+  let isOpen = false
+  on('ui.open', () => {
+    isOpen = true
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', () => {
+    isOpen = false
+    return { value: undefined }
+  })
+  on('ui.panes', () => ({ value: isOpen ? [{ id: 'kamar', title: 'kamar', isShown: true, isFocused: false, isPlaced: true }] : [] }))
   on('mcp.call', () => ({ value: { content: [{ type: 'text', text: 'no kamar here' }], isError: true } }))
   on('prompt.submit', (_, e) => {
     seen.told.push({ text: e.text })
@@ -123,6 +134,21 @@ test('with the band off there is no band', { options: { band: false } }, async (
   expect(await ui.find({ type: 'Text', text: /te esperan/ })).toBeUndefined()
   await ui.unmount()
 })
+
+for (const { locale, about, closed, opened } of [
+  { locale: 'es_ES.UTF-8', about: 'Abre o cierra el panel de kamar', closed: 'Panel de kamar cerrado.', opened: 'Panel de kamar abierto.' },
+  { locale: 'en_US.UTF-8', about: "Open or close kamar's panel", closed: "kamar's panel closed.", opened: "kamar's panel opened." },
+]) {
+  test(`/kamar answers in the person's language, with ${locale}`, async ($, on) => {
+    const { seen, clock } = world(on, [{ kind: 'counts', waiting: 0, running: 0 }], { HOME: '/home/u', LANG: locale })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await clock.settle()
+    expect(seen.commands).toEqual([about])
+    const typed = { command: 'kamar', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
+    expect((await $.command.run(typed)).text).toBe(closed)
+    expect((await $.command.run(typed)).text).toBe(opened)
+  })
+}
 
 test('the toast says what came of each task, in the person language', async () => {
   const task = { id: 't', state: 'done', repo: 'api', task: 'Fix the pager\nand its test', pr: 'https://github.com/acme/api/pull/7', secret: '', back_in_queue: false }
