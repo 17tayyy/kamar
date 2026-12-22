@@ -657,6 +657,44 @@ func TestADefectWhoseIssueClosesWhileItsNoteWaitsIsProposed(t *testing.T) {
 	})
 }
 
+func TestADefectDecidedWithTheNoteThatWaitedForItsOldIssueIsNotProposedAgain(t *testing.T) {
+	ctx := context.Background()
+	for how, c := range map[string]struct {
+		keep  []int
+		until string
+	}{
+		"its issue and the note approved": {[]int{1, 2}, "OPS-2"},
+		"only the note approved":          {[]int{2}, ""},
+	} {
+		t.Run(how, func(t *testing.T) {
+			s, _, created := withDefects(t, "OPS")
+			off, cfg := false, s.Config.Get()
+			cfg.ReviewNotes = &off
+			s.Config = config.Fixed(cfg)
+			reports(t, s, reportOf("", sentReport))
+			if _, err := s.Decide(ctx, onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil || len(*created) != 1 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			task := ends(t, s, learnedReport(sentIsQueued, ""))
+			onlyProposal(t, s, store.ItemNote)
+			// The task learns it again once the issue closed, while the note that was to be kept until then waits.
+			(*created)[0]["state"] = "completed"
+			endsAgain(t, s, task.ID, learnedReport(sentIsQueued, ""))
+			got, err := s.Decide(ctx, onlyProposal(t, s, store.ItemIssue, store.ItemNote).ID, c.keep, false)
+			if err != nil || len(*created) != len(c.keep) {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+				t.Errorf("the defect is proposed again: %+v, after %+v", ps, got.Items)
+			}
+			n := parsed(t, s.Store, sentPath)
+			if until := strings.Join(linearIn(n), ","); until != c.until || strings.Contains(n.Body, "OPS-1") {
+				t.Errorf("the note is kept until %q closes:\n%s", until, n.Body)
+			}
+		})
+	}
+}
+
 func TestANoteKeptUntilAnIssueClosesWaitsForLinearToSayItIsOpen(t *testing.T) {
 	ctx := context.Background()
 	keep := map[string]any{"keep": true, "why": "log.go does so", "n": 1}

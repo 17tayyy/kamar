@@ -179,7 +179,10 @@ func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store
 	was := *it
 	*it = s.without(*it, closed)
 	issue, open := s.reviewedDefect(ctx, p, []store.Item{*it}, *it, verdict{Issue: s.approvedAs(p.Task, closed[0])})
-	if issue != nil {
+	// One the same proposal had an issue for, as when the task learned it again, was decided with it.
+	if issue != nil && !slices.ContainsFunc(p.Items, func(o store.Item) bool {
+		return o.Kind == store.ItemIssue && o.Source == issue.Source && s.defectIn(o).same(s.defectIn(*issue))
+	}) {
 		j := judged{items: []store.Item{*it}, was: was, judged: true, reason: memory.Defect, issue: issue}
 		if s.withIssue(ctx, &j, p.Task) {
 			why := cmp.Or(j.why, "its defect is proposed again, with it, on proposal "+j.proposal)
