@@ -219,6 +219,10 @@ notify:
   Code's `/usage`, on the server or on a computer, until you try it again or Claude Code or
   kamar is another version there. A GitHub token of kamar's that is about to expire is told
   seven days before, or `github_token_notice` in `kamar.yaml`, also in Settings, GitHub.
+- A repository's secrets, in Settings, Repositories, or with `kamar secrets set`, reach its
+  tasks as environment variables: the agent, the setup and the gates. Kamar hides their values
+  in what it keeps, but the agent can read them. Give a secret the hosts it goes to and it no
+  longer can: see [Secrets the agent cannot read](#secrets-the-agent-cannot-read).
 - The agents of a repository's tasks may use the MCP servers it lists, by HTTP or started as a
   command, on the server and on your computers alike; nothing else reaches them. Their headers
   and env name the repository's secrets as `${NAME}`: kamar puts the values in a config only
@@ -462,6 +466,75 @@ notify:
   one goes to the project named after the folder it lives in. Pick a project at the top of the
   sidebar to see only its work.
   Each project can sign its commits with an author of its own.
+
+### Secrets the agent cannot read
+
+A secret may say which hosts it goes to, and in which header. Its tasks then get a marker in its
+variable, different for each task, and never the value. For each such task kamar runs a proxy on
+the task's computer, which the task's environment names, and the proxy puts the value in as the
+request leaves: only in that header, and only to those hosts.
+
+```yaml
+repos:
+  - source: owner/name
+    secrets:
+      - name: PAYMENTS_KEY            # its value stays in kamar's vault, never here
+        hosts: [api.example.com]
+        header: "Authorization: Bearer"   # the default; or x-api-key, api-key, Authorization: Basic…
+```
+
+The same goes in Settings, Repositories, Secrets, or at a terminal:
+`kamar secrets set owner/name PAYMENTS_KEY --host api.example.com`, `kamar secrets hosts` to
+change them, and `--anywhere` to take them away. A host is one whole name, by HTTPS on port 443
+unless it says another, as `api.example.com:8443`; `http://` before it allows plain HTTP. A header
+with a scheme, such as `Bearer`, takes the value only after that scheme.
+
+What it protects:
+
+- The agent, the setup and the gates cannot print, commit or send the value: kamar does not give
+  it to them. In a task, `kamar secrets env` leaves these secrets out. Once a repository has one, no
+  `kamar secrets` command run by a task changes its secrets or their hosts, and the rules of its
+  agent deny it those commands.
+- A request that carries the marker to any other host is cut. The task says so, and so does an
+  alert in the Inbox: something tried to take the secret out. So does one of the setup of a
+  worktree kamar makes ready before any task.
+- A task says which secrets its agent could read, and which it only had a marker of.
+
+What it does not:
+
+- A secret without hosts works as before: the agent can read it.
+- What goes on outside HTTP and HTTPS, such as a database's password or an encryption key, and
+  what runs in Docker containers, need the value itself: leave those secrets without hosts. The
+  same goes for a program that signs with the secret instead of sending it.
+- The agent can still use the secret at its own hosts, for whatever they let it do; and a host
+  that answers with the headers it got shows it the value. Give a key as few rights as it needs.
+- The marker is looked for as it is, in the address, the headers and the body. Compressed or
+  encoded it passes unseen, as in a WebSocket or in what the agent tells its own model; it is
+  worth nothing there, but no alert says so. A program that ignores the proxy sends only the marker too.
+- The agent runs as your user. Kamar keeps its file tools out of kamar's folder, but until its
+  terminal is sandboxed a command could look for the value where kamar has it, in the vault or in
+  its memory, or ask kamar's server for it as you, with this computer's token or by making
+  `kamar secrets` believe it runs outside a task: see [the plan](docs/agent-boundary.md).
+- Your own Claude Code sessions and the app's conversations get every secret as it is.
+- A worktree whose setup wrote the value to a file before the secret had hosts still has it.
+- The hosts are what makes a secret one of these. Remove the repository in the app and kamar
+  forgets its secrets with hosts, so give them again if you add it back; delete the hosts from
+  `kamar.yaml` by hand and its tasks get the value.
+
+An MCP server that names such a secret as `${NAME}` gets the marker too, so the secret's hosts have
+to include the server's.
+
+In a task with such a secret, every HTTPS request but those to Claude itself goes through the
+proxy, with a certificate authority made for that task: curl, Git, Go, Node.js, Python, Deno and
+Cargo trust it through their variables. A program that only trusts its own list of authorities, as
+Java, a browser and Go on macOS do, fails instead. Requests to this computer (`localhost`) go
+straight, unless a secret goes there. A computer connected with an older kamar gets
+none of these secrets until it updates.
+
+Node.js takes the proxy from its environment since 22.21 in version 22, and since 24. An older one
+ignores it, as some programs do: the marker reaches the API as it is, and the API answers that the
+key is wrong, usually with a 401. The value does not leave, but nothing in kamar says why either:
+update Node.js, or have the program use the proxy in `HTTPS_PROXY`.
 
 ## With Codex, OpenCode or Cursor
 

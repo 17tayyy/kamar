@@ -5,7 +5,7 @@ import type { Accounts, Device, Place, RepoSetting } from "~/data/work";
 
 // kamar, as the settings see it, and what the pages sent it. refuses says which changes it does not take.
 let repos: RepoSetting[];
-let secrets: { name: string; updated: string }[];
+let secrets: { name: string; updated: string; hosts?: string[]; header?: string }[];
 let refuses: (path: string, body: any) => boolean;
 let sent: [string, any][];
 let paired: boolean;
@@ -69,8 +69,9 @@ function answer(path: string, body?: any): unknown {
     ];
   }
   if (page === "/secrets" && body) {
+    const { hosts, header } = body.hosts ? body : secrets.find((s) => s.name === body.name) || {};
     secrets = secrets.filter((s) => s.name !== body.name);
-    if (!body.delete) secrets.push({ name: body.name, updated: "2030-03-04T09:00:00Z" });
+    if (!body.delete) secrets.push({ name: body.name, updated: "2030-03-04T09:00:00Z", hosts, header });
     return { name: body.name };
   }
   if (page === "/secrets") return secrets;
@@ -193,6 +194,19 @@ test("a secret goes to its repository, and its value stays in its box until kama
   expect(field("Value").value).toBe("");
   expect(says()).toContain("DEPLOY_KEY");
   expect(document.body.innerHTML).not.toContain("s3cret");
+});
+
+test("a secret says whether the agent can read it, and takes hosts without its value", async () => {
+  await show(<pages.SettingsPage page="repos" repo="api" tab="secrets" />);
+  expect(document.body.textContent).toContain("The agent can read it");
+  await press("Hosts of API_TOKEN");
+  await write(field("Hosts it goes to, such as api.example.com (optional)"), "api.example.com, eu.example.com");
+  await write(field("Header (Authorization: Bearer)"), "x-api-key");
+  await press("Save hosts");
+  expect(sent.at(-1)).toEqual(["/secrets", { repo: "/src/api", name: "API_TOKEN", hosts: ["api.example.com", "eu.example.com"], header: "x-api-key" }]);
+  await wait(500);
+  expect(document.body.textContent).toContain("Only to api.example.com, eu.example.com, in x-api-key");
+  expect(document.body.textContent).not.toContain("The agent can read it");
 });
 
 test("a secret leaves the list as it is forgotten, and kamar hears it once there is no undoing it", async () => {

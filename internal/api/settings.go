@@ -766,6 +766,13 @@ func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// The hosts of its secrets go with it from kamar.yaml, and without them the values would reach its tasks still alive,
+	// or those of the repository added again: they are forgotten first, and come back only when it could not be removed.
+	back, err := s.forgetHosted(in.Source)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
 	s.changeSettings(w, r, func(c *config.Config) error {
 		i := slices.IndexFunc(c.Repos, func(rp config.Repo) bool { return rp.Source == in.Source })
 		if i < 0 {
@@ -774,6 +781,9 @@ func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
 		c.Repos = slices.Delete(c.Repos, i, i+1)
 		return nil
 	})
+	if slices.ContainsFunc(s.Config.Get().Repos, func(rp config.Repo) bool { return rp.Source == in.Source }) {
+		back()
+	}
 }
 
 // saveKey keeps a key once it proves to work, or forgets it. kamar never gives a key back.

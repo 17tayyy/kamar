@@ -341,7 +341,7 @@ function noticesOf(
       place: a.kind === "notes_reviewer" ? undefined : a.name,
       at: a.at,
       to: said.to,
-      asks: { what: said.what, steps: said.steps, act: { label: t("alert.retry"), run: () => tryAgain(a) } },
+      asks: { what: said.what, steps: said.steps, act: { label: t(a.kind === "secret_leak" ? "alert.leak.seen" : "alert.retry"), run: () => tryAgain(a) } },
       stays: true,
     });
   }

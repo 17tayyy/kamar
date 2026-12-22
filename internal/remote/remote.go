@@ -30,6 +30,7 @@ import (
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -176,6 +177,11 @@ func (c Client) Claim(ctx context.Context, a Ask) (Claimed, error) {
 	}
 	err := c.post(ctx, "/api/worker/claim", ask, &out)
 	return out, err
+}
+
+// ReadyCut tells the server of the requests kamar cut here while it made a worktree of one of its repositories ready.
+func (c Client) ReadyCut(ctx context.Context, source string, leaks []secretproxy.Leak) error {
+	return c.post(ctx, "/api/worker/ready-cut", map[string]any{"source": source, "leaks": leaks}, nil)
 }
 
 // ErrGone is how the client says the server dropped what it asked about.
@@ -641,6 +647,8 @@ type SessionRepo struct {
 	Setup   string            `json:"setup"`
 	Gates   []string          `json:"gates"`
 	Secrets map[string]string `json:"secrets"`
+	// Hosted are the names of the secrets with hosts, which a task's agent is not to get this way.
+	Hosted []string `json:"hosted"`
 	// PromptNotes is how many notes each message of the user brings to a session, as the server's kamar.yaml says.
 	PromptNotes config.PromptNotes `json:"prompt_notes"`
 }

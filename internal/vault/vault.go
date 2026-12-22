@@ -26,10 +26,13 @@ type Vault struct {
 	key     []byte
 }
 
-// Secret is a secret's name and when it was last set, never its value.
+// Secret is a secret's name and when it was last set, never its value, with the hosts and the header it goes in when
+// kamar.yaml gives it any.
 type Secret struct {
 	Name    string    `json:"name"`
 	Updated time.Time `json:"updated"`
+	Hosts   []string  `json:"hosts,omitempty"`
+	Header  string    `json:"header,omitempty"`
 }
 
 const schema = `CREATE TABLE IF NOT EXISTS secrets (

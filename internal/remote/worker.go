@@ -26,6 +26,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/secretproxy"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -209,7 +210,16 @@ func (w *Worker) Run(ctx context.Context) error {
 				go func(repos []factory.ReadyRepo) {
 					defer wg.Done()
 					defer preparing.Store(false)
-					w.Exec.Factory.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
+					f := w.Exec.Factory
+					f.OnReadyCut = func(source string, leaks []secretproxy.Leak) {
+						// Told even when the setup stopped because a task came in.
+						ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+						defer cancel()
+						if err := w.Client.ReadyCut(ctx, source, leaks); err != nil {
+							w.say("telling the server of a request cut while making a worktree ready: " + err.Error())
+						}
+					}
+					f.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
 				}(c.Ready)
 			}
 		}
@@ -578,6 +588,7 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 	exec.Record = Recorder{Client: w.Client, Away: w.away.Load, wait: w.recordWait}
 	exec.Configure(func(string) config.TaskSettings { return ct.TaskSettings }, w.Identity)
 	exec.SecretsFor = func(string) map[string]string { return ct.Secrets }
+	exec.HostedFor = func(string) []secretproxy.Secret { return ct.Hosted }
 	exec.NotesFor = func(context.Context, store.Task) memory.Work {
 		return memory.Work{Text: ct.Notes, Paths: ct.NotePaths, Repo: ct.NotesRepo}
 	}
