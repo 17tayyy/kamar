@@ -127,8 +127,10 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 	}
 	_, description := NoteHead(head)
 	it := s.issueWith(ctx, t, defectOf(v.Issue, v.Why, description), head)
-	it.Files = citedBy([]byte(was.Note))
-	if s.decided(t.Source, defectIn(it)) {
+	if it.Files = citedBy([]byte(was.Note)); was.Path != "" {
+		it.Files = brought(it.Files, citedBy(s.version(was.Path, was.Sha)))
+	}
+	if s.decided(t.Source, s.defectIn(it)) {
 		return nil
 	}
 	return &it

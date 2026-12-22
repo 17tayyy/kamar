@@ -849,7 +849,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 // withIssue proposes to the user the issue of a change the reviewer of the notes says works around a defect, with the
 // note, which waits no more on its own, and says whether it could. A note that waits already with an issue is dropped.
 func (s *Strange) withIssue(j *judged, task string) bool {
-	if on := s.issueWaiting(j.issue.Source, defectIn(*j.issue)); on != "" {
+	if on := s.issueWaiting(j.issue.Source, s.defectIn(*j.issue)); on != "" {
 		j.reason, j.why = "repetida", "it waits already with the issue of proposal "+on
 		j.drop()
 		return true

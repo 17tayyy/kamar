@@ -1044,6 +1044,50 @@ func TestADefectOnANoteThatCitesMoreFilesIsProposedOnce(t *testing.T) {
 	}
 }
 
+func TestTwoDefectsOnOneNoteInFilesItDoesNotCiteAreTwoIssues(t *testing.T) {
+	const drops = "It takes --dry-run and ignores it. It should fail on a flag it does not read."
+	lesson := func(name, action, what string, files ...string) string {
+		l := memory.Lesson{Name: name, Description: "What the log of the messages says", Kind: "pitfall", Body: "The log rotates daily.\n\nGive the " + what + " no flags: it ignores them.", Sources: files, Action: action,
+			Defect: &memory.Fix{Title: "The " + what + " accepts flags and drops them", Body: drops}}
+		if action != "" {
+			l.Target = logPath
+		}
+		data, _ := json.Marshal(l)
+		return string(data)
+	}
+	const log, release, deploy = "file:api/log.go", "file:api/release.sh", "file:api/deploy.sh"
+	for name, c := range map[string][2]string{
+		"changes to the note":                      {lesson("log-notes", memory.Update, "release", release), lesson("log-notes", memory.Update, "deploy", deploy)},
+		"changes that say what the note cites too": {lesson("log-notes", memory.Update, "release", log, release), lesson("log-notes", memory.Update, "deploy", log, deploy)},
+		"new notes on its subject":                 {lesson("log-release", "", "release", release), lesson("log-deploy", "", "deploy", deploy)},
+		"notes the brain has already":              {lesson("log-notes", memory.Update, "release", release), lesson("log-notes", memory.None, "deploy", deploy)},
+	} {
+		for _, decide := range []string{"waits", "approved", "turned down"} {
+			if name == "notes the brain has already" && decide == "approved" {
+				continue // Such a note has an issue by then, which is not proposed another.
+			}
+			t.Run(name+", the first "+decide, func(t *testing.T) {
+				s, _, _ := withDefects(t, "OPS")
+				putNote(t, s.Store, logPath, logNote)
+				ends(t, s, learnedReport(c[0], ""))
+				p, it := pendingOne(t, s)
+				if it.Kind != store.ItemIssue || it.Path != logPath {
+					t.Fatalf("the first issue: %+v", it)
+				}
+				if decide != "waits" {
+					if _, err := s.Decide(context.Background(), p.ID, map[string][]int{"approved": {1}}[decide], false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ends(t, s, learnedReport(c[1], ""))
+				if ps := waitingIssues(t, s); !slices.ContainsFunc(ps, func(o store.Proposal) bool { return o.ID != p.ID && strings.Contains(o.Items[0].Title, "deploy") }) {
+					t.Errorf("the second defect has no issue: %+v", ps)
+				}
+			})
+		}
+	}
+}
+
 func TestADefectTheReviewerFindsIsInTheFilesOfTheNoteItGoesInto(t *testing.T) {
 	lesson := func(name, action, file string, defect *memory.Fix) string {
 		l := memory.Lesson{Name: name, Description: "What the log of the messages says", Kind: "pitfall", Body: "The log rotates daily.\n\nLook at the provider.", Sources: []string{"file:api/" + file}, Action: action, Defect: defect}
@@ -1094,6 +1138,10 @@ func TestTwoDefectsAreOneOrTwo(t *testing.T) {
 		{"alike, their bodies on the same file", defect{Path: "a.md", Title: title, Body: "See api/worker.go."}, defect{Path: "b.md", Title: title + " first", Body: "It is worker.go that does."}, true},
 		{"alike, with nothing more in common", defect{Path: "a.md", Title: title, Body: exits}, defect{Path: "b.md", Title: title + " first", Body: sends}, false},
 		{"found in other files", defect{Path: "a.md", Title: title, Files: []string{"worker.go"}}, defect{Path: "a.md", Title: title, Files: []string{"cron.go"}}, false},
+		{"in other files, on a note that cites a third", defect{Path: "a.md", Title: title, Files: []string{"worker.go"}, Cited: []string{"log.go"}}, defect{Path: "a.md", Title: title + " first", Files: []string{"cron.go"}, Cited: []string{"log.go"}}, false},
+		{"one in the file the note cites", defect{Path: "a.md", Title: title, Files: []string{"log.go"}, Cited: []string{"log.go"}}, defect{Path: "a.md", Title: title + " first", Files: []string{"cron.go"}, Cited: []string{"log.go"}}, true},
+		{"in other files, on a note that cites one for the other", defect{Path: "a.md", Title: title, Files: []string{"worker.go"}, Cited: []string{"log.go"}}, defect{Path: "a.md", Title: title + " first", Files: []string{"cron.go"}, Cited: []string{"log.go", "worker.go"}}, false},
+		{"the same title, on a note that cites one for the other", defect{Path: "a.md", Title: title, Files: []string{"worker.go"}}, defect{Path: "a.md", Title: title, Files: []string{"cron.go"}, Cited: []string{"worker.go"}}, true},
 	} {
 		if c.a.same(c.b) != c.same || c.b.same(c.a) != c.same {
 			t.Errorf("%s: want the same %v", c.name, c.same)

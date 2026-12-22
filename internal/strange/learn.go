@@ -242,7 +242,9 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		var found defect
 		if fix != nil {
 			found = defect{Path: cmp.Or(l.Target, notePath(it)), Files: filesIn(l.Sources), Title: fix.Title, Body: fix.Body}
-			found = s.on(found, found.Path)
+			if found = s.on(found, found.Path); l.Target != "" {
+				found.Files = brought(found.Files, found.Cited)
+			}
 		}
 		withIssue := fix != nil && team != "" && !s.decided(t.Source, found)
 		if fix != nil && !withIssue {

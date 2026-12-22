@@ -16,11 +16,13 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// defect is a defect of a repository's code as its issue says it, with the path of the note that works around it and the
-// files it was found in. Issue is the one the user approved, "" for one that waits or that they turned down.
+// defect is a defect of a repository's code as its issue says it, with the path of the note that works around it, the
+// files it was found in and those that note cited before it went in. Issue is the one the user approved, "" for one that
+// waits or that they turned down.
 type defect struct {
 	Path  string   `json:"path,omitempty"`
 	Files []string `json:"files,omitempty"`
+	Cited []string `json:"cited,omitempty"`
 	Title string   `json:"title"`
 	Body  string   `json:"body,omitempty"`
 	Issue string   `json:"issue,omitempty"`
@@ -63,21 +65,34 @@ func share(a, b []string) bool {
 // than their titles: a file in common or, when none is known, the same title or bodies that say the same. In doubt they
 // are two: an issue proposed twice costs the user a no, and one taken for another is lost.
 func (d defect) same(o defect) bool {
+	near := d.near(o)
 	switch {
-	case len(d.Files) > 0 && len(o.Files) > 0 && !share(d.files(d.Title), o.files(o.Title)):
+	case len(d.Files) > 0 && len(o.Files) > 0 && !near:
 		return false
 	case d.Path != "" && d.Path == o.Path:
 		return alike(d.Title, d.Body, o.Title, o.Body, true)
 	case !alike(d.Title, "", o.Title, "", false):
 		return false
 	}
-	return share(d.files(d.Title+"\n"+d.Body), o.files(o.Title+"\n"+o.Body)) || strings.EqualFold(d.Title, o.Title) ||
+	return near || share(d.files(d.Body), o.files(o.Body)) || strings.EqualFold(d.Title, o.Title) ||
 		graph.Jaccard(graph.Words(d.Body), graph.Words(o.Body)) >= alikeTitle
 }
 
-// files are those a defect was found in and those a text of it names.
+// near says whether two defects were found in a file in common, or one where the note of the other cites. That both notes
+// cite a file says nothing, as they may be the same note, nor does that a note cites the file one of them brought to it,
+// unless both have the same title.
+func (d defect) near(o defect) bool {
+	cited := func(d, o defect) []string {
+		return slices.DeleteFunc(slices.Clone(o.Cited), func(f string) bool {
+			return d.Path == o.Path && !strings.EqualFold(d.Title, o.Title) && slices.Contains(d.Files, f) && !slices.Contains(d.Cited, f)
+		})
+	}
+	return share(d.files(""), o.files("")) || share(d.files(""), cited(d, o)) || share(o.files(""), cited(o, d))
+}
+
+// files are those a defect was found in, and those its title and a text name.
 func (d defect) files(text string) []string {
-	return slices.Concat(d.Files, fileRE.FindAllString(text, -1))
+	return slices.Concat(d.Files, fileRE.FindAllString(d.Title+"\n"+text, -1))
 }
 
 // filesIn are the files among the sources of a note.
@@ -91,19 +106,25 @@ func filesIn(sources []string) []string {
 	return out
 }
 
-// defectIn is the defect an issue of a proposal fixes, in the files it was found in and those its note cites, which may be
-// one of the brain that says more.
-func defectIn(it store.Item) defect {
+// defectIn is the defect an issue of a proposal fixes.
+func (s *Strange) defectIn(it store.Item) defect {
 	d := defect{Title: it.Title, Body: it.Body, Files: it.Files}
 	if it.Note != "" {
-		d.Path, d.Files = notePath(noteOf(it)), union(d.Files, citedBy([]byte(it.Note)))
+		d.Path = notePath(noteOf(it))
+	}
+	if it.Path != "" {
+		d.Cited = citedBy(s.version(it.Path, it.Sha))
 	}
 	return d
 }
 
-// union is a list with what another has besides.
-func union(a, b []string) []string {
-	return append(slices.Clone(a), slices.DeleteFunc(slices.Clone(b), func(x string) bool { return slices.Contains(a, x) })...)
+// brought are the files a change to a note says that the note did not cite, where its defect was found when it says any: the
+// rest are those of the note, which a change repeats.
+func brought(files, cited []string) []string {
+	if out := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return slices.Contains(cited, f) }); len(out) > 0 {
+		return out
+	}
+	return files
 }
 
 // citedBy are the files a note cites.
@@ -115,10 +136,10 @@ func citedBy(content []byte) []string {
 	return filesIn(n.Sources)
 }
 
-// on is a defect as the note of the brain at p works around it, or will, whatever other files it was found in this time.
+// on is a defect as the note of the brain at p works around it, or will.
 func (s *Strange) on(d defect, p string) defect {
 	if f, err := s.Store.BrainFile(p); err == nil {
-		d.Path, d.Files = p, union(d.Files, citedBy(f.Content))
+		d.Path, d.Cited = p, citedBy(f.Content)
 	}
 	return d
 }
@@ -131,7 +152,7 @@ func (s *Strange) issueWaiting(source string, d defect) string {
 	}
 	for _, p := range ps {
 		if slices.ContainsFunc(p.Items, func(it store.Item) bool {
-			return it.Kind == store.ItemIssue && it.Source == source && defectIn(it).same(d)
+			return it.Kind == store.ItemIssue && it.Source == source && s.defectIn(it).same(d)
 		}) {
 			return p.ID
 		}
@@ -150,7 +171,7 @@ func (s *Strange) decidedIssues(items []store.Item, created map[int]withNote) {
 		if it.Kind != store.ItemIssue || it.Source == "" || it.Kept && !made {
 			continue
 		}
-		d := defectIn(it)
+		d := s.defectIn(it)
 		if d.Issue = n.issue; n.path != "" {
 			d.Path = n.path
 		}
