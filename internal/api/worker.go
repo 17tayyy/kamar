@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,8 +53,11 @@ var stepName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // machineQuiet is how long a computer may go without saying it still runs a task before kamar marks the task failed.
 const machineQuiet = 2 * time.Minute
 
-// Claimed is what a computer gets when it asks for work: the tasks it is to start, with who their commits are by
-// when their project says, and the ones it runs that it is to stop.
+// slowReady is how long readying a task for a computer takes before kamar says in its log what took so long.
+const slowReady = 5 * time.Second
+
+// Claimed is what a computer gets when it asks for work: the task it is to start, if one is ready for it, with who its
+// commits are by when its project says, and the ones it runs that it is to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
@@ -224,6 +228,14 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	// A computer asks once at a time, so it never got the answer that handed it a task it does not run.
+	if lost, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if len(lost) > 0 {
+		log.Printf("%s never got the answer that handed it %s, queued again", in.Machine, strings.Join(lost, ", "))
+		s.Hub.Publish(Event{Type: "changed"})
+	}
 	stopChecks, err := s.Store.RenewMergeChecks(d.ID, in.Checks)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -302,6 +314,9 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		deadline = time.Now()
 	}
 	for {
+		if r.Context().Err() != nil {
+			return
+		}
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
@@ -327,13 +342,19 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				free--
 			}
 		}
-		for free > 0 && !s.holdingFor(in.Machine, d.ID) {
+		// Each answer carries one task, as readying what its agent reads takes a while: the computer has it as soon as it is
+		// ready, and asks for the next at once. What is ready already does not wait for one.
+		for free > 0 && len(out.Tasks)+len(out.Publish)+len(out.Checks) == 0 && !s.holdingFor(in.Machine, d.ID) {
 			if s.Stale != nil {
 				if t, ok, err := s.Store.Next(in.Machine); err == nil && ok && s.Stale(r.Context(), t) {
 					continue
 				}
 			}
-			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID, in.Running...)
+			// The computer may have stopped waiting meanwhile: a task it is handed now would not reach it.
+			if r.Context().Err() != nil {
+				return
+			}
+			t, ok, err := s.Store.HandFor(in.Machine, d.ID, in.Running...)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)
 				return
@@ -341,38 +362,11 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			if s.IssueFor != nil && t.Plan {
-				t.Text = s.IssueFor(r.Context(), t)
-			}
-			ct := s.claimed(r.Context(), t)
-			if s.Config != nil {
-				c := s.Config.Get()
-				ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
-				ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
-				ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
-			}
-			ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
-			if s.NotesFor != nil {
-				w := s.NotesFor(r.Context(), t)
-				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
-			}
-			if s.BrainFor != nil && (ct.Learn || t.Plan) {
-				ct.Brain = s.BrainFor(r.Context(), t)
-			}
-			if s.PreferencesFor != nil && ct.Learn {
-				ct.Preferences = s.PreferencesFor(r.Context(), t)
-			}
-			if s.DecisionsFor != nil {
-				ct.Decisions = s.DecisionsFor(r.Context(), t)
-			}
-			if s.ShelfNotesFor != nil {
-				ct.ShelfNotes = s.ShelfNotesFor(r.Context(), t)
-			}
-			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil || ct.ShelfNotes != nil) {
-				ct.Shelves = s.ShelvesFor(r.Context(), t)
+			ct := s.readied(r.Context(), t)
+			if r.Context().Err() != nil {
+				return
 			}
 			out.Tasks = append(out.Tasks, ct)
-			free--
 			if s.OnStart != nil {
 				go func(id string) {
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -395,6 +389,56 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// readied is a task a computer is to run as it gets it, with what its agents read of the user's brain and what they run
+// with. It says in the log how long each part took when it took long, as the computer waits for it.
+func (s *Server) readied(ctx context.Context, t store.Task) ClaimedTask {
+	began := time.Now()
+	last, took := began, []string{}
+	lap := func(what string) {
+		now := time.Now()
+		took = append(took, fmt.Sprintf("%s %s", what, now.Sub(last).Round(time.Millisecond)))
+		last = now
+	}
+	if s.IssueFor != nil && t.Plan {
+		t.Text = s.IssueFor(ctx, t)
+		lap("its issue")
+	}
+	ct := s.claimed(ctx, t)
+	if s.Config != nil {
+		c := s.Config.Get()
+		ct.Author = c.ProjectNamed(c.ProjectOf(t.Source)).Author
+		ct.Learn, ct.LearnNotes = c.Learns(), c.LearnsNotes()
+		ct.ReviewNotes = c.Learns() && c.ReviewsNotes()
+	}
+	ct.Setup, ct.Secrets, ct.Verify, ct.MCP = s.setupFor(t.Source), s.secretsFor(t.Source), s.verifyFor(t.Source), s.mcpFor(t.Source)
+	lap("its token and setup")
+	if s.NotesFor != nil {
+		w := s.NotesFor(ctx, t)
+		ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
+		lap("its notes")
+	}
+	if s.BrainFor != nil && (ct.Learn || t.Plan) {
+		ct.Brain = s.BrainFor(ctx, t)
+	}
+	if s.PreferencesFor != nil && ct.Learn {
+		ct.Preferences = s.PreferencesFor(ctx, t)
+	}
+	if s.DecisionsFor != nil {
+		ct.Decisions = s.DecisionsFor(ctx, t)
+	}
+	if s.ShelfNotesFor != nil {
+		ct.ShelfNotes = s.ShelfNotesFor(ctx, t)
+	}
+	if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil || ct.ShelfNotes != nil) {
+		ct.Shelves = s.ShelvesFor(ctx, t)
+	}
+	lap("the rest of the brain")
+	if whole := time.Since(began); whole > slowReady {
+		log.Printf("readying task %s for its computer took %s: %s", t.ID, whole.Round(time.Millisecond), strings.Join(took, ", "))
+	}
+	return ct
 }
 
 // claimedCheck is a check as the computer of the paired device worker gets it, with the GitHub token and the secrets of
@@ -543,6 +587,12 @@ func (s *Server) workTask(w http.ResponseWriter, r *http.Request) (store.Task, b
 	if t.Worker != d.ID {
 		fail(w, http.StatusForbidden, fmt.Errorf("task %s runs elsewhere", t.ID))
 		return t, false
+	}
+	if t.Handed && t.State == store.Running {
+		if err := s.Store.Received(t.ID, d.ID); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return t, false
+		}
 	}
 	return t, true
 }
