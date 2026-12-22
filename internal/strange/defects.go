@@ -45,8 +45,9 @@ func alike(title, body, otherTitle, otherBody string, whole bool) bool {
 	return whole && graph.Jaccard(graph.Words(title+"\n"+body), graph.Words(otherTitle+"\n"+otherBody)) >= alikeText
 }
 
-// fileRE is the name of a file in a text, with its folders when it says them.
-var fileRE = regexp.MustCompile(`[\w./-]*\w\w\.[A-Za-z]\w{0,4}\b`)
+// fileRE is the name of a file in a text, with its folders when it says them. What it finds may be a function of a package,
+// such as mail.send, so it never tells two defects apart but when both titles name one.
+var fileRE = regexp.MustCompile(`[\w./-]*\w\w\.[a-z]\w{0,4}\b`)
 
 // share says whether two lists of files have one in common, which one may say with fewer folders than the other.
 func share(a, b []string) bool {
@@ -57,30 +58,26 @@ func share(a, b []string) bool {
 	})
 }
 
-// same says whether two defects are one, which those of files apart never are. Those of one note are when their titles
-// have most in common, or most of what they say, as a note may work around several. Those of two notes need more than
-// their titles: a file in common or, when the files of one are not known, the same title or bodies that say the same. In
-// doubt they are two: an issue proposed twice costs the user a no, and one taken for another is lost.
+// same says whether two defects are one, which those found in files apart never are. Those of one note are when their
+// titles have most in common, or most of what they say, as a note may work around several. Those of two notes need more
+// than their titles: a file in common or, when none is known, the same title or bodies that say the same. In doubt they
+// are two: an issue proposed twice costs the user a no, and one taken for another is lost.
 func (d defect) same(o defect) bool {
-	a, b := d.files(), o.files()
-	known := len(a) > 0 && len(b) > 0
 	switch {
-	case known && !share(a, b):
+	case len(d.Files) > 0 && len(o.Files) > 0 && !share(d.files(d.Title), o.files(o.Title)):
 		return false
 	case d.Path != "" && d.Path == o.Path:
 		return alike(d.Title, d.Body, o.Title, o.Body, true)
 	case !alike(d.Title, "", o.Title, "", false):
 		return false
 	}
-	return known || strings.EqualFold(d.Title, o.Title) || graph.Jaccard(graph.Words(d.Body), graph.Words(o.Body)) >= alikeTitle
+	return share(d.files(d.Title+"\n"+d.Body), o.files(o.Title+"\n"+o.Body)) || strings.EqualFold(d.Title, o.Title) ||
+		graph.Jaccard(graph.Words(d.Body), graph.Words(o.Body)) >= alikeTitle
 }
 
-// files are those a defect is in: the ones it was found in and its title names or, with neither, those its body does.
-func (d defect) files() []string {
-	if in := slices.Concat(d.Files, fileRE.FindAllString(d.Title, -1)); len(in) > 0 {
-		return in
-	}
-	return fileRE.FindAllString(d.Body, -1)
+// files are those a defect was found in and those a text of it names.
+func (d defect) files(text string) []string {
+	return slices.Concat(d.Files, fileRE.FindAllString(text, -1))
 }
 
 // filesIn are the files among the sources of a note.
@@ -94,15 +91,19 @@ func filesIn(sources []string) []string {
 	return out
 }
 
-// defectIn is the defect an issue of a proposal fixes.
+// defectIn is the defect an issue of a proposal fixes, in the files it was found in and those its note cites, which may be
+// one of the brain that says more.
 func defectIn(it store.Item) defect {
 	d := defect{Title: it.Title, Body: it.Body, Files: it.Files}
 	if it.Note != "" {
-		if d.Path = notePath(noteOf(it)); len(d.Files) == 0 {
-			d.Files = citedBy([]byte(it.Note))
-		}
+		d.Path, d.Files = notePath(noteOf(it)), union(d.Files, citedBy([]byte(it.Note)))
 	}
 	return d
+}
+
+// union is a list with what another has besides.
+func union(a, b []string) []string {
+	return append(slices.Clone(a), slices.DeleteFunc(slices.Clone(b), func(x string) bool { return slices.Contains(a, x) })...)
 }
 
 // citedBy are the files a note cites.
@@ -114,10 +115,10 @@ func citedBy(content []byte) []string {
 	return filesIn(n.Sources)
 }
 
-// on is a defect the note of the brain at p works around already, whatever other files it was found in this time.
+// on is a defect as the note of the brain at p works around it, or will, whatever other files it was found in this time.
 func (s *Strange) on(d defect, p string) defect {
 	if f, err := s.Store.BrainFile(p); err == nil {
-		d.Path, d.Files = p, slices.Concat(d.Files, citedBy(f.Content))
+		d.Path, d.Files = p, union(d.Files, citedBy(f.Content))
 	}
 	return d
 }

@@ -242,9 +242,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		var found defect
 		if fix != nil {
 			found = defect{Path: cmp.Or(l.Target, notePath(it)), Files: filesIn(l.Sources), Title: fix.Title, Body: fix.Body}
-			if l.Action == memory.None {
-				found = s.on(found, l.Target)
-			}
+			found = s.on(found, found.Path)
 		}
 		withIssue := fix != nil && team != "" && !s.decided(t.Source, found)
 		if fix != nil && !withIssue {
@@ -332,6 +330,11 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 					break
 				}
 				ln.Reason, ln.Why = store.WaitsChange, "on the subject of "+similar[0]+", so it is proposed as what it adds to that note"
+				if withIssue {
+					if found = s.on(found, similar[0]); s.decided(t.Source, found) {
+						withIssue, it.Task = false, s.withFix(it.Task, *fix)
+					}
+				}
 				if s.rewrite(&it, &ln, similar[0], folded); withIssue {
 					if both, err := s.once(it, content); err == nil {
 						it = both

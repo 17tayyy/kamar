@@ -1001,6 +1001,71 @@ func TestADefectIsKnownByItsFilesHoweverItIsTold(t *testing.T) {
 	})
 }
 
+func TestADefectOnANoteThatCitesMoreFilesIsProposedOnce(t *testing.T) {
+	const about = "What the log of the messages says"
+	lesson := func(name, description, action, file, told string) string {
+		l := memory.Lesson{Name: name, Description: description, Kind: "pitfall", Body: "Look at the provider: " + told, Sources: []string{"file:api/" + file}, Action: action,
+			Defect: &memory.Fix{Title: sentTitle, Body: told}}
+		if action != "" {
+			l.Target = logPath
+		}
+		data, _ := json.Marshal(l)
+		return string(data)
+	}
+	const written, queued = "The line is written too soon.", "Whoever reads it thinks it went out."
+	content := strings.Replace(logNote, "file:api/log.go", "file:api/queue.go", 1)
+	for name, c := range map[string][2]string{
+		"changes to the note":               {lesson("log-notes", about, memory.Update, "log.go", written), lesson("log-notes", about, memory.Update, "queue.go", queued)},
+		"changes to it, the other first":    {lesson("log-notes", about, memory.Update, "queue.go", queued), lesson("log-notes", about, memory.Update, "log.go", written)},
+		"a new note of its name":            {lesson("log-notes", about, "", "log.go", written), lesson("log-notes", about, memory.Update, "queue.go", queued)},
+		"a new note on its subject":         {lesson("log-says", about, "", "log.go", written), lesson("log-notes", about, memory.Update, "queue.go", queued)},
+		"a change, then one on its subject": {lesson("log-notes", about, memory.Update, "queue.go", queued), lesson("log-says", about, "", "log.go", written)},
+	} {
+		for _, decide := range []string{"waits", "approved", "turned down"} {
+			t.Run(name+", the first "+decide, func(t *testing.T) {
+				s, _, _ := withDefects(t, "OPS")
+				putNote(t, s.Store, logPath, content)
+				ends(t, s, learnedReport(c[0], ""))
+				p, it := pendingOne(t, s)
+				if it.Kind != store.ItemIssue || it.Path != logPath {
+					t.Fatalf("the first issue: %+v", it)
+				}
+				if decide != "waits" {
+					if _, err := s.Decide(context.Background(), p.ID, map[string][]int{"approved": {1}}[decide], false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ends(t, s, learnedReport(c[1], ""))
+				if ps := waitingIssues(t, s); slices.ContainsFunc(ps, func(o store.Proposal) bool { return o.ID != p.ID }) {
+					t.Errorf("the same defect was proposed again: %+v", ps)
+				}
+			})
+		}
+	}
+}
+
+func TestTwoDefectsAreOneOrTwo(t *testing.T) {
+	const title = "The worker stops without closing the queue"
+	exits, sends := "It calls os.Exit where it should return.", "Whoever runs it loses what queue.Push had not written, or mail.send."
+	for _, c := range []struct {
+		name string
+		a, b defect
+		same bool
+	}{
+		{"told with other functions, in the same note", defect{Path: "a.md", Title: title, Body: exits}, defect{Path: "a.md", Title: title, Body: sends}, true},
+		{"told with other functions, in two notes", defect{Path: "a.md", Title: title, Body: exits}, defect{Path: "b.md", Title: title, Body: sends}, true},
+		{"the files of one are known", defect{Path: "a.md", Title: title, Body: exits, Files: []string{"worker.go"}}, defect{Path: "a.md", Title: title, Body: sends}, true},
+		{"a title with a function and a known file", defect{Path: "a.md", Title: title + " with os.exit", Body: exits}, defect{Path: "a.md", Title: title, Body: sends, Files: []string{"worker.go"}}, true},
+		{"alike, their bodies on the same file", defect{Path: "a.md", Title: title, Body: "See api/worker.go."}, defect{Path: "b.md", Title: title + " first", Body: "It is worker.go that does."}, true},
+		{"alike, with nothing more in common", defect{Path: "a.md", Title: title, Body: exits}, defect{Path: "b.md", Title: title + " first", Body: sends}, false},
+		{"found in other files", defect{Path: "a.md", Title: title, Files: []string{"worker.go"}}, defect{Path: "a.md", Title: title, Files: []string{"cron.go"}}, false},
+	} {
+		if c.a.same(c.b) != c.same || c.b.same(c.a) != c.same {
+			t.Errorf("%s: want the same %v", c.name, c.same)
+		}
+	}
+}
+
 func TestANoteOfTheBrainThatCannotBeReadIsNotWrittenOver(t *testing.T) {
 	const broken = "---\nname: [sent-is-queued\n---\n\nThe user's own words.\n"
 	for name, before := range map[string]bool{"broken when the task learns": true, "broken while the issue waits": false} {
