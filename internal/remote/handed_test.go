@@ -272,14 +272,17 @@ func TestARequestWhoseComputerLeftIsHandedNothingMore(t *testing.T) {
 			ctx, leave := context.WithCancel(context.Background())
 			defer leave()
 			answered := make(chan struct{})
-			left := func(seen <-chan struct{}) {
+			left := func(ctx context.Context, seen <-chan struct{}) {
 				leave()
-				<-seen
+				select {
+				case <-seen:
+				case <-ctx.Done():
+				}
 			}
 			if tc.handed > 0 {
-				s.NotesFor = func(context.Context, store.Task) memory.Work { left(answered); return memory.Work{} }
+				s.NotesFor = func(ctx context.Context, _ store.Task) memory.Work { left(ctx, answered); return memory.Work{} }
 			} else {
-				s.Stale = func(ctx context.Context, _ store.Task) bool { left(ctx.Done()); return false }
+				s.Stale = func(ctx context.Context, _ store.Task) bool { left(ctx, nil); return false }
 			}
 			h := s.Handler()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
