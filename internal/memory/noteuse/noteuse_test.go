@@ -172,6 +172,11 @@ func TestAFindingRepeatsItsNoteHoweverSmallTheShelf(t *testing.T) {
 	says := Finding{File: "internal/pager/pager.go", Problem: "The pager sends a page per alert, whatever how many alerts an incident gets: two that arrive together would both send one and wake the person on call twice, and the second closes the first without its acknowledgement",
 		Fix: "Deduplicate the pages by the incident's id before sending, under its lock"}
 	other := Finding{File: "internal/exports/csv.go", Problem: "The header of the file is written again after each request when the service restarts", Fix: "Write it once"}
+	// It names the note's file, and says nothing of what the note says.
+	names := Finding{File: "internal/pager/pager.go", Problem: "The licence header of internal/pager/pager.go is not the one of the other files, and api/internal/pager/pager.go has a typo in it",
+		Fix: "Copy it from internal/exports/csv.go into pager.go"}
+	saysAndNames := says
+	saysAndNames.Problem += ", at internal/pager/pager.go"
 	score := config.NoteUse{}.Score()
 	for _, size := range []int{1, 3, 10, 40, 170, 300} {
 		files := append(fillers(size-1), pager)
@@ -180,12 +185,16 @@ func TestAFindingRepeatsItsNoteHoweverSmallTheShelf(t *testing.T) {
 			received = append(received, f.Path)
 		}
 		b := NewBrain(files)
-		if p, sc := b.Repeats(says, "api", received, score); p != pager.Path {
-			_, had := b.Repeats(says, "api", received, 0)
-			t.Errorf("in a shelf of %d, the finding repeats %q with %.0f, its note with %.0f of %.0f", size, p, sc, had, score)
+		for _, f := range []Finding{says, saysAndNames} {
+			if p, sc := b.Repeats(f, "api", received, score); p != pager.Path {
+				_, had := b.Repeats(f, "api", received, 0)
+				t.Errorf("in a shelf of %d, the finding repeats %q with %.0f, its note with %.0f of %.0f", size, p, sc, had, score)
+			}
 		}
-		if p, sc := b.Repeats(other, "api", received, score); p != "" {
-			t.Errorf("in a shelf of %d, a finding on something else repeats %s with %.0f", size, p, sc)
+		for _, f := range []Finding{other, names} {
+			if p, sc := b.Repeats(f, "api", received, score); p != "" {
+				t.Errorf("in a shelf of %d, a finding on something else repeats %s with %.0f: %s", size, p, sc, f.Problem)
+			}
 		}
 	}
 }
