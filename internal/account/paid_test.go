@@ -566,3 +566,30 @@ func TestTheKeysOfTheAccountsAreHidden(t *testing.T) {
 		t.Errorf("hidden as %s", text)
 	}
 }
+
+// TestARunSignedOutHasAPlanKamarStoppedReadingReadAgain has kamar's server stop the readings of a plan whose /usage it
+// cannot read: a run there that says nobody is signed in has it read all the same, to know whether that is why.
+func TestARunSignedOutHasAPlanKamarStoppedReadingReadAgain(t *testing.T) {
+	home, bin := setup(t)
+	write(t, filepath.Join(home, ".claude-tasks", "odd"), "")
+	asked := func() int {
+		said, _ := os.ReadFile(filepath.Join(home, ".claude-tasks", "asked"))
+		return strings.Count(string(said), "/usage")
+	}
+	var r reports
+	k := &account.Keeper{Bin: bin, Data: filepath.Join(home, "data"), Tell: r.tell, Every: 20 * time.Millisecond, Look: 5 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); k.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	r.wait(t, "a plan kamar cannot read", func(r account.Report) bool { return len(r.Unread) == 1 })
+	k.StopReading([]string{"~/.claude-tasks"})
+	r.wait(t, "a report with that plan left alone", func(r account.Report) bool { return r.Accounts != nil && len(r.Unread) == 0 })
+	before := asked()
+	r.wait(t, "another", func(r account.Report) bool { return r.Accounts != nil })
+	if n := asked(); n != before {
+		t.Fatalf("the plan was asked for %d times more", n-before)
+	}
+	k.Doubt("~/.claude-tasks")
+	r.wait(t, "the plan asked for again", func(r account.Report) bool { return len(r.Unread) == 1 })
+}

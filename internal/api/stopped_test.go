@@ -95,7 +95,9 @@ func TestAnAccountKamarCouldNotIdentifyForOnceKeepsItsAlert(t *testing.T) {
 		t.Error("its alert went as Claude Code did not say whose it is")
 	}
 	for name, known := range map[string][]account.Known{
-		"signed out":      {{Folder: folder}},
+		"signed out": {{Folder: folder}},
+		// It has the alert that claude -p does not read its subscription instead.
+		"unread":          {{Folder: folder, Identity: account.Identity{SignedIn: true, Email: "work@example.com"}, Unread: true}},
 		"gone from there": {},
 		"read":            {signedIn(folder, "work@example.com", used(0.1, time.Hour))},
 	} {
