@@ -346,3 +346,51 @@ func TestTestsOfOneNameAreComparedEachInItsFile(t *testing.T) {
 		})
 	}
 }
+
+func TestASkipTakenOutOfOneFileDoesNotHideOneAddedToAnother(t *testing.T) {
+	marked := func(name string, skip bool) string {
+		mark := ""
+		if skip {
+			mark = "@pytest.mark.skip\n"
+		}
+		return mark + "def " + name + "():\n    assert check()\n"
+	}
+	java := func(name string, skip bool) string {
+		mark := ""
+		if skip {
+			mark = "  @Disabled\n"
+		}
+		return "class " + name + " {\n" + mark + "  @Test\n  void checks() { assertTrue(check()); }\n}\n"
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		edits map[string]*string
+		skips []string
+	}{
+		{"taken out of one and added to another", map[string]string{"test_a.py": marked("test_a", true), "test_b.py": marked("test_b", false)},
+			map[string]*string{"test_a.py": text(marked("test_a", false)), "test_b.py": text(marked("test_b", true))},
+			[]string{"test_b.py: @pytest.mark.skip"}},
+		{"gone with its test and added to another", map[string]string{"test_a.py": marked("test_a", true) + marked("test_c", false), "test_b.py": marked("test_b", false)},
+			map[string]*string{"test_a.py": text(marked("test_c", false)), "test_b.py": text(marked("test_b", true) + marked("test_d", false))},
+			[]string{"test_b.py: @pytest.mark.skip"}},
+		{"moved with its test", map[string]string{"test_a.py": marked("test_a", true) + marked("test_c", false), "test_b.py": marked("test_b", false)},
+			map[string]*string{"test_a.py": text(marked("test_c", false)), "test_b.py": text(marked("test_b", false) + marked("test_a", true))}, nil},
+		{"an it that turns into an xit", map[string]string{"web/a.test.ts": renders(1)},
+			map[string]*string{"web/a.test.ts": text("x" + renders(1))}, []string{`web/a.test.ts: xit("renders", () => {`}},
+		{"an xit moved", map[string]string{"web/a.test.ts": "x" + renders(1) + jsTests, "web/b.test.ts": "\n"},
+			map[string]*string{"web/a.test.ts": text(jsTests), "web/b.test.ts": text("x" + renders(1))}, nil},
+		{"moved in Java, whose tests kamar does not read", map[string]string{"ATest.java": java("ATest", true), "BTest.java": java("BTest", false)},
+			map[string]*string{"ATest.java": text(java("ATest", false)), "BTest.java": text(java("BTest", true))}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := weakenedBy(t, c.files, c.edits)
+			if w == nil {
+				w = &Weakened{}
+			}
+			if !slices.Equal(w.Skips, c.skips) || len(w.Deleted)+len(w.Removed)+len(w.Fewer) > 0 {
+				t.Errorf("it should find %q, and found %+v", c.skips, w)
+			}
+		})
+	}
+}

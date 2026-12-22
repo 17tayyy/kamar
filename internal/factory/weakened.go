@@ -127,11 +127,16 @@ type testFunc struct {
 	asserts    int
 }
 
+// testSkip is a line of a test file that skips a test, or runs some alone.
+type testSkip struct{ language, file, line string }
+
+// move is where a test moved from and to.
+type move struct{ from, to string }
+
 func weakenedIn(changes []testChange) *Weakened {
 	var w Weakened
 	var before, after []testFunc
-	skipsBefore := map[string]int{}
-	var skipsAfter []string
+	var skipsBefore, skipsAfter []testSkip
 	for _, c := range changes {
 		if l := testLanguage(c.Old); l != "" {
 			// A test of a file renamed is where the file is now.
@@ -141,23 +146,38 @@ func weakenedIn(changes []testChange) *Weakened {
 			}
 			before = append(before, testsOf(l, file, c.Before)...)
 			for _, s := range skipsOf(l, c.Before) {
-				skipsBefore[s]++
+				skipsBefore = append(skipsBefore, testSkip{l, file, s})
 			}
 		}
 		if l := testLanguage(c.New); l != "" {
 			after = append(after, testsOf(l, c.New, c.After)...)
 			for _, s := range skipsOf(l, c.After) {
-				skipsAfter = append(skipsAfter, c.New+": "+s)
+				skipsAfter = append(skipsAfter, testSkip{l, c.New, s})
 			}
 		}
 	}
-	for _, s := range skipsAfter {
-		_, line, _ := strings.Cut(s, ": ")
-		if skipsBefore[line] > 0 {
-			skipsBefore[line]--
-			continue
+	fewer, gone, added, moved := pairNamed(before, after)
+	for _, f := range fewer {
+		addOnce(&w.Fewer, f)
+	}
+	// A skip is not new when its file had it, or when it came with a test moved from a file that did. Of Java, whose
+	// tests kamar does not read, any file will do.
+	had := func(s testSkip, from func(b testSkip) bool) bool {
+		i := slices.IndexFunc(skipsBefore, func(b testSkip) bool { return b.line == s.line && from(b) })
+		if i >= 0 {
+			skipsBefore = slices.Delete(skipsBefore, i, i+1)
 		}
-		addOnce(&w.Skips, s)
+		return i >= 0
+	}
+	skipsAfter = slices.DeleteFunc(skipsAfter, func(s testSkip) bool {
+		return had(s, func(b testSkip) bool { return b.file == s.file })
+	})
+	for _, s := range skipsAfter {
+		if !had(s, func(b testSkip) bool {
+			return moved[move{b.file, s.file}] || s.language == "java" && b.language == "java"
+		}) {
+			addOnce(&w.Skips, s.file+": "+s.line)
+		}
 	}
 	sum := func(fs []testFunc) int {
 		n := 0
@@ -175,11 +195,6 @@ func weakenedIn(changes []testChange) *Weakened {
 		}
 		return fs
 	}
-	fewer, gone, added := pairNamed(before, after)
-	for _, f := range fewer {
-		addOnce(&w.Fewer, f)
-	}
-	// The tests gone are paired with the new ones the one with fewest assertions first.
 	deletedFiles := map[string]bool{}
 	for _, c := range changes {
 		if c.New == "" && testLanguage(c.Old) != "" {
@@ -230,10 +245,11 @@ func weakenedIn(changes []testChange) *Weakened {
 }
 
 // pairNamed pairs the tests a change had before it with those of their name after it, and gives those left with fewer
-// assertions, each with its own count, and those with no pair on either side, the ones of fewest assertions first. A
-// test is looked for in its own file, and in the others only when the change leaves its file with more or fewer tests
-// of its name: what one file loses, another that gains does not make up for.
-func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc) {
+// assertions, each with its own count, those with no pair on either side, the ones of fewest assertions first, and the
+// files a test moved between. A test is looked for in its own file, and in the others only when the change leaves its
+// file with more or fewer tests of its name: what one file loses, another that gains does not make up for.
+func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc, moved map[move]bool) {
+	moved = map[move]bool{}
 	order := func(a, b testFunc) int {
 		if a.asserts != b.asserts {
 			return a.asserts - b.asserts
@@ -271,18 +287,19 @@ func pairNamed(before, after []testFunc) (fewer []string, gone, added []testFunc
 			if to < 0 {
 				continue
 			}
-			if a := added[to]; a.asserts < b.asserts {
-				from := ""
-				if a.file != b.file {
-					from = ", from " + b.file
-				}
+			a, from := added[to], ""
+			if a.file != b.file {
+				moved[move{b.file, a.file}] = true
+				from = ", from " + b.file
+			}
+			if a.asserts < b.asserts {
 				fewer = append(fewer, fmt.Sprintf("%s: %s%s (%d → %d)", a.file, a.name, from, b.asserts, a.asserts))
 			}
 			gone, added = slices.Delete(gone, i, i+1), slices.Delete(added, to, to+1)
 		}
 	}
 	slices.Sort(fewer)
-	return fewer, gone, added
+	return fewer, gone, added, moved
 }
 
 func addOnce(list *[]string, item string) {
@@ -315,7 +332,7 @@ func testLanguage(p string) string {
 var (
 	goTest   = regexp.MustCompile(`^func ((?:Test|Fuzz|Benchmark|Example)\w*)\(`)
 	pyTest   = regexp.MustCompile(`^(\s*)(?:async\s+)?def (test\w*)\s*\(`)
-	jsTest   = regexp.MustCompile(`(?:^|[^\w.])(?:it|test)(?:\.\w+)*\s*\(\s*(?:"([^"]*)"|'([^']*)'|` + "`([^`]*)`)")
+	jsTest   = regexp.MustCompile(`(?:^|[^\w.])[xf]?(?:it|test)(?:\.\w+)*\s*\(\s*(?:"([^"]*)"|'([^']*)'|` + "`([^`]*)`)")
 	goAssert = regexp.MustCompile(`\b\w+\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\(|\b(?:assert|require)\.\w+\(`)
 	pyAssert = regexp.MustCompile(`^\s*assert\b|\bself\.assert\w*\(|\bself\.fail\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(`)
 	jsAssert = regexp.MustCompile(`\bexpect(?:\.\w+)?\(|\bassert(?:\.\w+)?\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
