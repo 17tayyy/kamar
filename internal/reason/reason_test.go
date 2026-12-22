@@ -214,3 +214,38 @@ func TestNobodyWritesAReasonByHand(t *testing.T) {
 		}
 	}
 }
+
+// A report's Why has a code: the factory, and what follows its pull requests, write it with this package, or join two
+// that have one.
+func TestTheReportsSayWhyWithACode(t *testing.T) {
+	wrote := regexp.MustCompile(`(?m)\br\.Why = (?:true, )?(?:"", )?(.*)$`)
+	n := 0
+	for _, dir := range []string{"../factory", "../queue", "../watch"} {
+		files, err := filepath.Glob(dir + "/*.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range files {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range wrote.FindAllSubmatch(src, -1) {
+				says := string(m[1])
+				if strings.HasPrefix(says, "false, ") {
+					continue
+				}
+				n++
+				if !strings.HasPrefix(says, "reason.") && !strings.HasPrefix(says, "joinWhy(") && says != "why" {
+					t.Errorf("%s has a report's Why be %s: say it with a code", path, says)
+				}
+			}
+		}
+	}
+	if n < 10 {
+		t.Errorf("only %d places write a report's Why", n)
+	}
+}

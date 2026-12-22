@@ -7,7 +7,31 @@
     { "code": "agentFailed", "part": "agent", "text": "the agent did not finish", "detail": true },
     { "code": "trialFailed", "part": "agent", "text": "the agent did not finish trying its change", "detail": true },
     { "code": "plannerFailed", "part": "factory", "text": "the planner did not finish", "detail": true },
+    {
+      "code": "plannerAnswer",
+      "part": "factory",
+      "text": "the planner gave no answer kamar can use",
+      "detail": true,
+      "was": [
+        "the planner stopped",
+        "the planner ended without an answer",
+        "the planner's answer",
+        "the planner's task lacks its why, what to do or when it is done",
+        "a point of when the planner's task is done has no proof",
+        "the planner says the issue is done without saying where",
+        "the planner says the issue is not ready without asking anything",
+        "the planner gave no verdict kamar knows"
+      ]
+    },
     { "code": "setupFailed", "part": "factory", "text": "the setup of its worktree failed" },
+    { "code": "worktreeGone", "part": "factory", "text": "the task's worktree is gone from this computer, so a new task is the way", "detail": true },
+    {
+      "code": "noWorktree",
+      "part": "factory",
+      "text": "the task has no worktree to go on in, so a new task is the way",
+      "was": ["the task has no worktree to go on in", "the task has no worktree to start again in, so a new task is the way"]
+    },
+    { "code": "noSession", "part": "factory", "text": "the task's agent left no session to go on in" },
     { "code": "gates", "part": "gates", "text": "the gates still fail after {n} rounds", "detail": true },
     { "code": "proofs", "part": "reviewer", "text": "the evidence map still lacks proofs after {n} rounds", "detail": true },
     { "code": "workMap", "part": "reviewer", "text": "the work map still lacks points after {n} rounds", "detail": true },

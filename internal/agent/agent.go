@@ -190,9 +190,9 @@ func Unavailable(err error) error {
 	return nil
 }
 
-// Said says why is what ErrNotInstalled or ErrSignedOut say, as a task that stopped for one keeps it.
+// Said says why is what ErrNotInstalled or ErrSignedOut say, or said before, as a task that stopped for one keeps it.
 func Said(why string) bool {
-	return why != "" && (why == ErrNotInstalled.Error() || why == ErrSignedOut.Error())
+	return reason.Is(why, reason.NoClaude) || reason.Is(why, reason.SignedOut)
 }
 
 // notFound says err is that the program at path, or by its name on the PATH, does not exist; not that the folder the

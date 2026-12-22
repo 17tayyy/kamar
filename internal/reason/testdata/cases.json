@@ -31,6 +31,90 @@
     "part": "factory",
     "reasons": [{ "code": "plannerFailed", "args": { "what": "exit status 2" } }]
   },
+  {
+    "text": "the planner gave no answer kamar can use: it ended without one",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "it ended without one" } }]
+  },
+  {
+    "text": "the planner stopped: error_max_turns",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "error_max_turns" } }]
+  },
+  {
+    "text": "the planner ended without an answer",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner's answer: unexpected end of JSON input",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "unexpected end of JSON input" } }]
+  },
+  {
+    "text": "the planner's task lacks its why, what to do or when it is done",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "a point of when the planner's task is done has no proof",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner says the issue is done without saying where",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner says the issue is not ready without asking anything",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer" }]
+  },
+  {
+    "text": "the planner gave no verdict kamar knows: \"maybe\"",
+    "counts": "plannerAnswer",
+    "part": "factory",
+    "reasons": [{ "code": "plannerAnswer", "args": { "what": "\"maybe\"" } }]
+  },
+  {
+    "text": "the task's worktree is gone from this computer, so a new task is the way: stat /w/x: no such file or directory",
+    "counts": "worktreeGone",
+    "part": "factory",
+    "reasons": [{ "code": "worktreeGone", "args": { "what": "stat /w/x: no such file or directory" } }]
+  },
+  {
+    "text": "the task has no worktree to go on in, so a new task is the way",
+    "counts": "noWorktree",
+    "part": "factory",
+    "reasons": [{ "code": "noWorktree" }]
+  },
+  {
+    "text": "the task has no worktree to go on in",
+    "counts": "noWorktree",
+    "part": "factory",
+    "reasons": [{ "code": "noWorktree" }]
+  },
+  {
+    "text": "the task has no worktree to start again in, so a new task is the way",
+    "counts": "noWorktree",
+    "part": "factory",
+    "reasons": [{ "code": "noWorktree" }]
+  },
+  {
+    "text": "the task's agent left no session to go on in",
+    "counts": "noSession",
+    "part": "factory",
+    "reasons": [{ "code": "noSession" }]
+  },
   { "text": "the setup of its worktree failed", "counts": "setupFailed", "part": "factory", "reasons": [{ "code": "setupFailed" }] },
   { "text": "the gates still fail after 3 rounds", "counts": "gates", "part": "gates", "reasons": [{ "code": "gates", "args": { "n": "3" } }] },
   {

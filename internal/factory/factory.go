@@ -767,7 +767,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			r.Machine = t.Machine
 		} else if _, serr := os.Stat(r.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+r.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		prior := t.Prior.Plan
 		if prior == nil {
@@ -792,11 +792,11 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		r = p
 		if p.Worktree.Dir == "" {
 			r = r.lost("it has no worktree on the computer that ran it", t.Reply)
-			return r, errors.New("the task has no worktree to start again in, so a new task is the way")
+			return r, errors.New(reason.NoWorktree.Text())
 		}
 		if _, serr := os.Stat(p.Worktree.Dir); serr != nil {
 			r = r.lost("its worktree, "+p.Worktree.Dir+", is gone from the computer that ran it", t.Reply)
-			return r, fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", serr)
+			return r, fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), serr)
 		}
 		again = strings.TrimSpace(t.Reply)
 		t.Prior, t.Reply = nil, ""
@@ -1469,14 +1469,14 @@ func goOn(prior Report, reply string) (Report, string, error) {
 	}
 	session := prior.Session()
 	if session == "" {
-		return prior, "", errors.New("the task's agent left no session to go on in")
+		return prior, "", errors.New(reason.NoSession.Text())
 	}
 	if prior.Worktree.Dir == "" {
-		return prior, "", errors.New("the task has no worktree to go on in")
+		return prior, "", errors.New(reason.NoWorktree.Text())
 	}
 	if _, err := os.Stat(prior.Worktree.Dir); err != nil {
 		prior = prior.lost("its worktree, "+prior.Worktree.Dir+", is gone from the computer that ran it", reply)
-		return prior, "", fmt.Errorf("the task's worktree is gone from this computer, so a new task is the way: %w", err)
+		return prior, "", fmt.Errorf("%s: %w", reason.WorktreeGone.Text(), err)
 	}
 	r := prior
 	r.Rounds = slices.Clone(prior.Rounds)

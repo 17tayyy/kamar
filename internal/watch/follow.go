@@ -504,7 +504,7 @@ func (w *Watcher) leaveBroken(t store.Task, r factory.Report) {
 		where = "on branch " + r.Worktree.Branch
 	}
 	why := reason.BaseBroken.With(fmt.Sprintf("%s may be broken now, and what the round did, %s, is in no pull request", base, where), "n", t.PRNumber, "base", base)
-	if t.State == store.NeedsHuman && t.Error == why {
+	if t.State == store.NeedsHuman && reason.CodeOf(t.Error) == reason.BaseBroken {
 		return
 	}
 	// The failed push is behind: the pull request is merged, and pushing to it again would not reach the base.

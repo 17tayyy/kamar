@@ -240,35 +240,35 @@ func readPlan(res agent.Result) (planAnswer, string) {
 	var a planAnswer
 	switch {
 	case res.IsError:
-		return a, "the planner stopped: " + res.Subtype
+		return a, "it stopped: " + res.Subtype
 	case len(res.Structured) == 0:
-		return a, "the planner ended without an answer"
+		return a, "it ended without one"
 	}
 	if err := json.Unmarshal(res.Structured, &a); err != nil {
-		return a, "the planner's answer: " + err.Error()
+		return a, err.Error()
 	}
 	a.Why, a.DoneIn = strings.TrimSpace(a.Why), strings.TrimSpace(a.DoneIn)
 	a.What, a.Out, a.Decided, a.Questions = clean(a.What), clean(a.Out), clean(a.Decided), clean(a.Questions)
 	switch a.Verdict {
 	case PlanReady:
 		if a.Why == "" || len(a.What) == 0 || len(a.DoneWhen) == 0 {
-			return a, "the planner's task lacks its why, what to do or when it is done"
+			return a, "its task lacks its why, what to do or when it is done"
 		}
 		for _, d := range a.DoneWhen {
 			if strings.TrimSpace(d.Point) == "" || strings.TrimSpace(d.Proof) == "" {
-				return a, "a point of when the planner's task is done has no proof"
+				return a, "a point of when its task is done has no proof"
 			}
 		}
 	case PlanDone:
 		if a.DoneIn == "" {
-			return a, "the planner says the issue is done without saying where"
+			return a, "it says the issue is done without saying where"
 		}
 	case PlanDecision, PlanContradiction:
 		if len(a.Questions) == 0 {
-			return a, "the planner says the issue is not ready without asking anything"
+			return a, "it says the issue is not ready without asking anything"
 		}
 	default:
-		return a, fmt.Sprintf("the planner gave no verdict kamar knows: %q", a.Verdict)
+		return a, fmt.Sprintf("it gave no verdict kamar knows: %q", a.Verdict)
 	}
 	return a, ""
 }
@@ -368,7 +368,7 @@ func (f Factory) planned(ctx context.Context, t Task, r *Report, prior *Plan, pr
 	case err != nil:
 		return t, fmt.Errorf("%s: %w", reason.PlannerFailed.Text(), err)
 	case p.Invalid != "":
-		r.NeedsHuman, r.Why = true, p.Invalid
+		r.NeedsHuman, r.Why = true, reason.PlannerAnswer.With(p.Invalid)
 	case !p.Ready():
 		r.Question = p.Question()
 	default:
