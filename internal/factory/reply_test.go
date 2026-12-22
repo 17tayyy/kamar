@@ -187,6 +187,9 @@ func TestATaskThatGoesOnWithNoFindingsOrNoReplyIsReviewedAsBefore(t *testing.T) 
 			t.Fatalf("%s: report = %+v, %v", name, r, err)
 		}
 		task.Prior, task.Reply = &r, "Go on."
+		if r.Decision != nil {
+			task.Reply = r.Decision.Chosen(1, "")
+		}
 		if r, err = f.Run(context.Background(), task); err != nil || !r.Done() {
 			t.Fatalf("%s: after going on: %+v, %v", name, r, err)
 		}
@@ -199,12 +202,71 @@ func TestATaskThatGoesOnWithNoFindingsOrNoReplyIsReviewedAsBefore(t *testing.T) 
 func TestAReviewThatDidNotFinishIsNotTheLastOne(t *testing.T) {
 	found := &Review{Summary: "One problem.", Findings: []Finding{{File: "a.go", Line: 1, Severity: "major", Problem: "x"}}}
 	says := func(text string, v *Review) Round { return Round{Agent: agent.Result{Text: text}, Review: v} }
-	last, reply := replied([]Round{says("Did it.", found), says("a.go:1: left, since y.", &Review{}), says("Went on.\nVerified: ran it.", nil)})
+	last, reply := replied([]Round{says("Did it.", found), says("a.go:1: left, since y.", &Review{}), says("Went on.\nVerified: ran it.", nil)}, nil)
 	if last != found || reply != "a.go:1: left, since y.\n\nWent on." {
 		t.Errorf("the last review = %+v, the reply = %q", last, reply)
 	}
-	last, reply = replied([]Round{says("Did it.", found), says("Fixed it.", &Review{Summary: "Looks right."}), says("Added z.", nil)})
-	if last != nil || reply != "Added z." {
+	last, reply = replied([]Round{says("Did it.", found), says("Fixed it.", &Review{Summary: "Looks right."}), says("Added z.", nil)}, nil)
+	if last != nil || reply != "" {
 		t.Errorf("after an approval, the last review = %+v, the reply = %q", last, reply)
+	}
+	last, reply = replied([]Round{says("Did it.", found), says("Read it.", nil)}, &NewAgent{After: 1, Has: keptPublished})
+	if last != nil || reply != "" {
+		t.Errorf("for a new agent that was told nothing, the last review = %+v, the reply = %q", last, reply)
+	}
+}
+
+// The findings of a review are not what the agent replies to when it never heard of them, nor when it started without
+// the work they are about.
+func TestTheReviewerHearsOfFindingsOnlyWhenTheAgentDid(t *testing.T) {
+	const words = "Also mind the tests."
+	for _, c := range []struct {
+		name                       string
+		moved, published, passedOn bool
+		reads                      bool
+	}{
+		{name: "the user says something else", reads: false},
+		{name: "the user passes them on", passedOn: true, reads: true},
+		{name: "moved, with nothing published", moved: true, passedOn: true, reads: false},
+		{name: "moved, with its branch published", moved: true, published: true, passedOn: true, reads: true},
+		{name: "moved, with its branch published, and the user says something else", moved: true, published: true, reads: false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := source(t)
+			fk := newFake(t)
+			fk.set(t, "verdict-1", "major")
+			fk.set(t, "verdict-2", "major")
+			fk.set(t, "says-6", "Went on with it.")
+			f := fk.factory(t, true)
+			task := Task{Source: src, Text: "Add work.txt", Machine: "desk"}
+			r, err := f.Run(context.Background(), task)
+			if err != nil || !r.NeedsHuman || r.Decision == nil {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+			if c.published {
+				git(t, r.Worktree.Dir, "push", "--quiet", src, "HEAD:refs/heads/"+r.Worktree.Branch)
+			}
+			task.ID, task.Prior, task.Reply = r.ID, &r, words
+			if c.passedOn {
+				task.Reply = r.Decision.Chosen(1, words)
+			}
+			if c.moved {
+				f.Data, task.Machine, task.Moved = t.TempDir(), "laptop", true
+			}
+			r2, err := f.Run(context.Background(), task)
+			if err != nil || !r2.Done() || len(r2.Rounds) != 3 {
+				t.Fatalf("after going on: %+v, %v", r2, err)
+			}
+			review := fk.get(t, "prompt-7")
+			if !strings.Contains(review, words) || !strings.Contains(review, "Read ") || !strings.Contains(review, "git diff origin/main...HEAD") {
+				t.Errorf("the reviewer does not read the whole change:\n%s", review)
+			}
+			if got := strings.Contains(review, "already read this change"); got != c.reads {
+				t.Errorf("the reviewer hears of the review before: %v, not %v:\n%s", got, c.reads, review)
+			}
+			if got := strings.Contains(review, "What the agent replied:\n<reply>\nWent on with it.\n</reply>"); got != c.reads {
+				t.Errorf("the reviewer reads the agent's reply: %v, not %v:\n%s", got, c.reads, review)
+			}
+		})
 	}
 }

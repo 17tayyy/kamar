@@ -3,6 +3,7 @@ package factory
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -325,22 +326,39 @@ func reviewPrompt(w repo.Worktree, task string, last *Review, lastAt, reply stri
 	return execute(reviewTemplate, data)
 }
 
-// replied is the last review of rounds, nil when it found nothing or there is none, and what the agent said in the
-// rounds since, without the lines its next reviewer gets on their own. What it said of the findings may be in a round
-// before the last, when the checks or its maps sent it back again before the review, or when it was cut. A review that
-// did not finish, which has no verdict, does not count.
-func replied(rounds []Round) (last *Review, reply string) {
+// replied is the last review of rounds whose findings the agent heard, and what it said since of them, without the lines
+// its next reviewer gets on their own; nil when there is none, it found nothing, or the agent never heard of what it
+// found. What it said may be in a round before the last, when the checks or its maps sent it back again before the
+// review, or when it was cut. A review that did not finish, which has no verdict, does not count, nor does one of work
+// that a new agent n, which started without it, does not have.
+func replied(rounds []Round, n *NewAgent) (last *Review, reply string) {
+	first := 0
+	if n != nil && (n.Has == keptNothing || n.Has == keptHere) {
+		first = n.After
+	}
 	from := len(rounds)
-	for ; from > 0; from-- {
+	for ; from > first; from-- {
 		if v := rounds[from-1].Review; v != nil && (v.Summary != "" || len(v.Findings) > 0) {
-			if len(v.Findings) > 0 {
-				last = v
-			}
+			last = v
 			break
 		}
 	}
+	if last == nil || len(last.Findings) == 0 {
+		return nil, ""
+	}
+	since := rounds[from:]
+	if len(since) > 0 && since[0].Told != "" || n != nil && from == n.After {
+		// What the user said, or a new agent, started the next round, not the findings: the agent heard of them only when
+		// what it was told has them.
+		found := strings.TrimSpace(listFindings(last.Findings))
+		i := slices.IndexFunc(since, func(rd Round) bool { return strings.Contains(rd.Told, found) })
+		if i < 0 {
+			return nil, ""
+		}
+		since = since[i:]
+	}
 	var said []string
-	for _, rd := range rounds[from:] {
+	for _, rd := range since {
 		if rd.Agent.IsError {
 			continue
 		}
