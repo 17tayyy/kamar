@@ -56,6 +56,8 @@ type Server struct {
 	Sources map[string]Source
 	Config  *config.Live
 	Keys    map[string]Key
+	// UsageStreak counts the readings of the plan's usage kamar cannot make sense of; store.DefaultStreak unless set.
+	UsageStreak *store.Streak
 	// Autostart, when set, is how the factory works alone, which says where the backlog stands to start.
 	Autostart *queue.Autostart
 
@@ -341,6 +343,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/worker/tasks/{id}/evidence/{round}/{name}", s.paired(s.putEvidence))
 	paired("POST /api/worker/usage", s.workUsage)
 	paired("POST /api/worker/account", s.workAccount)
+	paired("POST /api/worker/setup", s.workSetup)
 	paired("POST /api/worker/tasks/{id}/finish", s.finishWork)
 	paired("POST /api/worker/tasks/{id}/report", s.workReport)
 	paired("POST /api/worker/tasks/{id}/live", s.workLive)

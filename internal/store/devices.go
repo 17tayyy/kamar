@@ -174,14 +174,29 @@ func (s *Store) Devices() ([]Device, error) {
 	})
 }
 
-// RemoveDevice unpairs a device: its token stops working, and it gets no more notifications.
+// RemoveDevice unpairs a device: its token stops working, and it gets no more notifications. What kamar stopped on the
+// computer it was goes too.
 func (s *Store) RemoveDevice(id string) error {
+	machine, err := s.machineOfDevice(id)
+	if err != nil {
+		return err
+	}
 	res, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
 	if err := affected(res, err, fmt.Errorf("no such device: %s", id)); err != nil {
 		return err
 	}
 	_, err = s.db.Exec(`DELETE FROM subscriptions WHERE device = ?`, id)
-	return err
+	return errors.Join(err, s.dropAlertsOn(machine))
+}
+
+// machineOfDevice is the name of the computer a paired device is, empty when it is none.
+func (s *Store) machineOfDevice(id string) (string, error) {
+	var machine string
+	err := s.db.QueryRow(`SELECT machine FROM devices WHERE id = ?`, id).Scan(&machine)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return machine, err
 }
 
 func secret(n int) string {
@@ -241,8 +256,13 @@ const UpdateGone = 10 * time.Minute
 const MachineGone = time.Minute
 
 // SetMachine records that the paired device is kamar on the computer called name, running up to slots tasks at once,
-// and that it just asked for work. A computer's name belongs to one device: another that took it gives it up.
+// and that it just asked for work. A computer's name belongs to one device: another that took it gives it up. What kamar
+// stopped on it under another name goes with that name.
 func (s *Store) SetMachine(device, name string, slots int) error {
+	was, err := s.machineOfDevice(device)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -255,7 +275,10 @@ func (s *Store) SetMachine(device, name string, slots int) error {
 	if err := affected(res, err, fmt.Errorf("no such device: %s", device)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil || was == name {
+		return err
+	}
+	return s.dropAlertsOn(was)
 }
 
 // SetMachineVersion records the version of kamar the paired device runs.

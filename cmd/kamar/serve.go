@@ -166,11 +166,6 @@ func newServeCmd() *cobra.Command {
 				Pause:   plan.Limits{FiveHour: pause5h / 100, SevenDay: pauseWeek / 100},
 				Say:     say,
 				OnEvent: func(id string, e agent.Event) { show(out, "["+id+"]")(e) },
-				ReadUsage: func(ctx context.Context) (agent.Usage, agent.Result, error) {
-					ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-					defer cancel()
-					return f.Runner.ReadUsage(ctx, filepath.Join(k.data, "usage"))
-				},
 			}
 			if up.JustUpdated() {
 				w.Restarted = "it updated itself to " + up.Version
@@ -258,7 +253,12 @@ func newServeCmd() *cobra.Command {
 			apps.ShelvesFor, apps.DecisionsFor, apps.PreferencesFor = st.ShelvesFor, st.DecisionsFor, st.PreferencesFor
 			apps.ShelfNotesFor = st.ShelfNotesFor
 			accounts := chatAccounts(af.claude, k.data, func() string { return cfg.Get().Chat.ClaudeConfig },
-				func(_ context.Context, r account.Report) error { return apps.KeepAccount("", r) }, say)
+				func(_ context.Context, r account.Report) ([]string, error) {
+					if err := apps.KeepAccount("", r); err != nil {
+						return nil, err
+					}
+					return apps.UsageStopped("")
+				}, say)
 			accounts.Extra = func() []string {
 				if f := cfg.Get().ClaudeConfig; f != account.MostRoom {
 					return []string{f}
@@ -268,6 +268,12 @@ func newServeCmd() *cobra.Command {
 			apps.Accounts = accounts
 			accounts.SettleTasks(apps.TasksFolder())
 			w.Usage = apps.TasksUsage
+			w.ReadUsage = func(ctx context.Context) (agent.Usage, agent.Result, error) {
+				ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+				defer cancel()
+				return apps.ReadUsage(ctx, f.Runner, filepath.Join(k.data, "usage"))
+			}
+			w.Blind = apps.UsageBlind
 			chats := &chat.Host{Binary: af.claude, Data: k.data, Account: accounts.Dir, Identity: f.Identity}
 			accounts.Moved = chats.Moved
 			apps.RunChats(chats)
@@ -427,6 +433,7 @@ func newServeCmd() *cobra.Command {
 			go func() {
 				defer close(accounted)
 				go keepTasksAccount(ctx, accounts, apps.TasksFolder)
+				go apps.KeepTokens(ctx, say)
 				accounts.Run(ctx)
 			}()
 			guarded := make(chan struct{})
@@ -541,7 +548,9 @@ func keepReady(ctx context.Context, f factory.Factory, apps *api.Server, cfg *co
 				say("keeping worktrees ready: " + err.Error())
 				continue
 			}
-			f.KeepReady(ctx, repos, say)
+			f.KeepReady(ctx, repos, func(ctx context.Context, r factory.SetupReport) error {
+				return apps.KeepSetup(ctx, store.ServerMachine, r)
+			}, say)
 		}
 	}
 }

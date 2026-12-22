@@ -16,11 +16,15 @@ var ErrNoUsage = errors.New("claude said nothing of the plan's usage")
 
 // ReadUsage asks Claude Code where the plan stands, from dir, a folder of no repository, without working on anything:
 // first with its /usage command, which spends nothing; when its answer cannot be read, with the smallest run that
-// reports a rate limit event. The result is that of the run that said the usage, for what it cost.
+// reports a rate limit event, unless Unread says not to. The result is that of the run that said the usage, for what it
+// cost.
 func (r Runner) ReadUsage(ctx context.Context, dir string) (Usage, Result, error) {
 	u, res, err := r.AskUsage(ctx, dir)
 	if !errors.Is(err, ErrNoUsage) {
 		return u, res, err
+	}
+	if r.Unread != nil && !r.Unread(res.Text) {
+		return Usage{}, res, ErrNoUsage
 	}
 	r.OnEvent = nil
 	spec := usageSpec(dir)

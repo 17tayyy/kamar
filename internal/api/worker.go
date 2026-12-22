@@ -460,15 +460,28 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 	if err != nil {
 		return nil, err
 	}
+	stopped, err := s.setupsStopped(machine)
+	if err != nil {
+		return nil, err
+	}
 	for _, rp := range s.Config.Get().Repos {
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
 		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		if _, rr.Stopped = stopped[rp.Source]; rr.Stopped {
+			delete(stopped, rp.Source)
+		}
 		if token {
 			rr.Token = s.tokenFor(ctx, rp.Source)
 		}
 		out = append(out, rr)
+	}
+	// The alert of a setup that is no longer run there says nothing any more.
+	for _, key := range stopped {
+		if _, err := s.Store.ClearAlert(key); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -1077,12 +1090,9 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if ms, err := s.Store.Machines(); err == nil {
-		for _, m := range ms {
-			if strings.EqualFold(m.Name, in.Name) && m.Device != worker.ID {
-				_ = s.Store.RemoveDevice(m.Device)
-			}
-		}
+	if err := s.replaceMachine(worker.ID, in.Name); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	out := map[string]any{"token": token, "device": worker.ID}
@@ -1092,6 +1102,26 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// replaceMachine has the paired device take the place of those that were the computer called name before, if any. It takes
+// the name before they go, so that the computer is one of the user's all along and what kamar stopped on it stays so.
+func (s *Server) replaceMachine(device, name string) error {
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return err
+	}
+	old := slices.DeleteFunc(ms, func(m store.Machine) bool { return !strings.EqualFold(m.Name, name) || m.Device == device })
+	if len(old) == 0 {
+		return nil
+	}
+	if err := s.Store.SetMachine(device, name, 0); err != nil {
+		return err
+	}
+	for _, m := range old {
+		_ = s.Store.RemoveDevice(m.Device)
+	}
+	return nil
 }
 
 // serviceToken is the Cloudflare Access service token of the user's computers. kamar keeps it once one of them runs
