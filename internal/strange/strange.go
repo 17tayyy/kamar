@@ -145,7 +145,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			}
 			continue
 		}
-		if it.Kind == store.ItemNote && s.proposedAgain(ctx, p, it) {
+		if it.Kind == store.ItemNote && s.proposedAgain(ctx, p, it, withIssue) {
 			continue
 		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
@@ -166,9 +166,9 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 
 // proposedAgain has the user decide on the defect a note they approve works around, when the issue it was to be kept until
 // closed while it waited, and says whether it did: the note goes then with the issue it proposes. Otherwise it is one to
-// write, kept until another issue of that defect closes when one is open, or on its own. When Linear cannot say, the note
-// is written as the user approved it.
-func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item) bool {
+// write, kept until another issue of that defect closes when one is open, such as that of one of made, the issues of the
+// same proposal created by their index, or on its own. When Linear cannot say, the note is written as the user approved it.
+func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item, made map[int]withNote) bool {
 	closed, err := s.notOpen(ctx, s.toBeUntil(p, *it, p.Items))
 	if err != nil {
 		log.Printf("asking Linear whether the issue the note at %s is kept until is open: %v", notePath(*it), err)
@@ -178,11 +178,22 @@ func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store
 	}
 	was := *it
 	*it = s.without(*it, closed)
-	issue, open := s.reviewedDefect(ctx, p, []store.Item{*it}, *it, verdict{Issue: s.approvedAs(p.Task, closed[0])})
-	// One the same proposal had an issue for, as when the task learned it again, was decided with it.
-	if issue != nil && !slices.ContainsFunc(p.Items, func(o store.Item) bool {
-		return o.Kind == store.ItemIssue && o.Source == issue.Source && s.defectIn(o).same(s.defectIn(*issue))
-	}) {
+	v := verdict{Issue: s.approvedAs(p.Task, closed[0])}
+	issue, open := s.reviewedDefect(ctx, p, []store.Item{*it}, *it, v)
+	// One the same proposal has an issue for, as when the task learned or reported it again, is decided with it.
+	if t, err := s.Store.Get(p.Task); err == nil {
+		found := s.defectIn(s.issueOf(t, *it, *it, v))
+		for i, o := range p.Items {
+			if o.Kind != store.ItemIssue || o.Source != t.Source || !s.defectIn(o).same(found) {
+				continue
+			}
+			issue = nil
+			if n, ok := made[i]; ok {
+				open = n.issue
+			}
+		}
+	}
+	if issue != nil {
 		j := judged{items: []store.Item{*it}, was: was, judged: true, reason: memory.Defect, issue: issue}
 		if s.withIssue(ctx, &j, p.Task) {
 			why := cmp.Or(j.why, "its defect is proposed again, with it, on proposal "+j.proposal)
@@ -193,7 +204,7 @@ func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store
 	}
 	if open != "" {
 		if content, err := s.linked(*it, open); err == nil {
-			it.Note = content
+			it.Note, it.Issue = content, open
 		}
 	}
 	return false

@@ -91,10 +91,20 @@ func (s *Strange) withFix(why string, fix memory.Fix) string {
 	return strings.TrimSuffix(why, ".") + ". " + said
 }
 
+// issueOf is the issue for the defect a verdict says a note a task learned works around, with the note. was is the note as
+// it waited, which cites the files the defect was found in, before it went into one on its subject.
+func (s *Strange) issueOf(t store.Task, head, was store.Item, v verdict) store.Item {
+	_, description := NoteHead(head)
+	it := s.issueWith(t, defectOf(v.Issue, v.Why, description), head)
+	if it.Files = citedBy([]byte(was.Note)); was.Path != "" {
+		it.Files = brought(it.Files, citedBy(s.version(was.Path, was.Sha)))
+	}
+	return it
+}
+
 // reviewedDefect is the issue for a change the reviewer of the notes says works around a defect of the code: a note a
 // task learned, whose repository has a Linear team, unless the user decided on that issue before: open is then the one they
-// approved with no note, which this one is kept until. was is the note as it waited, which cites the files the defect was
-// found in, before it went into one on its subject.
+// approved with no note, which this one is kept until. was is the note as it waited.
 func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []store.Item, was store.Item, v verdict) (issue *store.Item, open string) {
 	head := c[0]
 	if p.Task == "" || len(c) != 1 || head.Archive || head.Rename != "" || head.NoIssue || head.Issue != "" || onMe(c) || s.mine(head) {
@@ -104,11 +114,7 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 	if err != nil {
 		return nil, ""
 	}
-	_, description := NoteHead(head)
-	it := s.issueWith(t, defectOf(v.Issue, v.Why, description), head)
-	if it.Files = citedBy([]byte(was.Note)); was.Path != "" {
-		it.Files = brought(it.Files, citedBy(s.version(was.Path, was.Sha)))
-	}
+	it := s.issueOf(t, head, was, v)
 	found := s.defectIn(it)
 	if open = s.openWithoutNote(ctx, t.Source, found); open != "" || it.Team == "" || s.decided(t.Source, found) {
 		return nil, open

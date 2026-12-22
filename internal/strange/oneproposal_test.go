@@ -695,6 +695,58 @@ func TestADefectDecidedWithTheNoteThatWaitedForItsOldIssueIsNotProposedAgain(t *
 	}
 }
 
+func TestTheNoteOfAClosedIssueIsKeptUntilTheOneItsReportProposesCloses(t *testing.T) {
+	ctx := context.Background()
+	for how, c := range map[string]struct {
+		off   bool
+		keep  []int
+		until string
+	}{
+		"both approved by the user":                   {true, []int{1, 2}, "OPS-2"},
+		"the note approved by its reviewer":           {false, []int{1}, "OPS-2"},
+		"the note approved and the issue turned down": {true, []int{2}, ""},
+	} {
+		t.Run(how, func(t *testing.T) {
+			s, state, created := withDefects(t, "OPS")
+			cfg := s.Config.Get()
+			on := !c.off
+			cfg.ReviewNotes = &on
+			s.Config = config.Fixed(cfg)
+			reports(t, s, reportOf("", sentReport))
+			if _, err := s.Decide(ctx, onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil || len(*created) != 1 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			// A report says the defect again, with no note, and its task learns the note, kept until the issue that is open.
+			reports(t, s, reportOf(sentIsQueued, sentReport))
+			p := onlyProposal(t, s, store.ItemIssue, store.ItemNote)
+			if p.Items[0].Note != "" || !strings.Contains(p.Items[1].Note, "linear:OPS-1") {
+				t.Fatalf("what waits: %+v", p.Items)
+			}
+			(*created)[0]["state"] = "completed"
+			want := 1
+			if c.until != "" {
+				want = 2
+			}
+			if got, err := s.Decide(ctx, p.ID, c.keep, false); err != nil || len(*created) != want {
+				t.Fatalf("created %v: %+v, %v", *created, got.Items, err)
+			}
+			if !c.off {
+				reviewer(t, s, state, map[string]any{"keep": true, "why": "log.go does so"})
+			}
+			n := parsed(t, s.Store, sentPath)
+			if until := strings.Join(linearIn(n), ","); until != c.until || strings.Contains(n.Body, "OPS-1") ||
+				strings.Contains(n.Body, issueLine("OPS-2", true, false)) != (c.until != "") {
+				t.Errorf("the note is kept until %q closes:\n%s", until, n.Body)
+			}
+			// Neither now nor once a task learns it again is the defect proposed: its issue is open, or was turned down.
+			ends(t, s, learnedReport(sentIsQueued, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"the brain says so."}`))
+			if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+				t.Errorf("what waits: %+v", ps)
+			}
+		})
+	}
+}
+
 func TestANoteKeptUntilAnIssueClosesWaitsForLinearToSayItIsOpen(t *testing.T) {
 	ctx := context.Background()
 	keep := map[string]any{"keep": true, "why": "log.go does so", "n": 1}
