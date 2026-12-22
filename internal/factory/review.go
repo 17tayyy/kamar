@@ -245,11 +245,12 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	prompt += hostedNote(t.Hosted)
 	name, s := runName(RunReview, n), reviewSpec(t, prompt, dirs)
 	if !tries {
-		return f.run(ctx, t, id, name, s, cp)
+		res, log, err := f.run(ctx, t, id, name, s, cp)
+		return res, log, unlessAnswered(ctx, res, err)
 	}
 	s.Schema = reviewTrySchema
 	res, log, err := f.run(ctx, t, id, name, s, cp)
-	if err != nil || !asksToTry(res) {
+	if err = unlessAnswered(ctx, res, err); err != nil || !asksToTry(res) {
 		return res, log, err
 	}
 	if res.SessionID == "" {
@@ -269,7 +270,17 @@ func (f Factory) runReviewer(ctx context.Context, t Task, id string, n int, w re
 	s.Prompt, s.Resume = reviewTurnPrompt(t.Verify)+f.writeIn("Write the summary and the findings in %s."), res.SessionID
 	prior := res
 	res, log, err = f.runLogged(ctx, t, id, name, s, cp, os.O_APPEND)
-	return goneOn(res, prior), log, err
+	return goneOn(res, prior), log, unlessAnswered(ctx, res, err)
+}
+
+// unlessAnswered is what a reviewer's run failed with, or nothing when all that happened is that its own time ran out
+// once it had answered, as while kamar waits for a subagent it left in the background and that never ends: its answer
+// stands.
+func unlessAnswered(ctx context.Context, res agent.Result, err error) error {
+	if ranOut(ctx, res, err) == "time" && !res.IsError && len(res.Structured) > 0 {
+		return nil
+	}
+	return err
 }
 
 // asksToTry says whether a reviewer's answer asks for the turn to try the change, instead of giving its verdict.

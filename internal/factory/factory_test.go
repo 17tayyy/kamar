@@ -108,7 +108,9 @@ case " $* " in
 	none) out='"x":0' ;;
 	"{"*) out='"structured_output":'"$v" ;;
 	esac
-	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}' ;;
+	if [ -f "$S/hangs-$r" ]; then echo '{"type":"system","subtype":"task_started","task_id":"t1","task_type":"local_agent","is_backgrounded":true}'; fi
+	echo '{"type":"result","subtype":"success","is_error":false,"result":"reviewed","session_id":"rev-'$n'",'"$out"'}'
+	if [ -f "$S/hangs-$r" ]; then sleep 60; fi ;;
 *)
 	if [ -f "$S/implementer" ]; then sh "$S/implementer"; else echo "change $n" >> work.txt && git add work.txt && git commit --quiet -m "work $n"; fi
 	res=$(cat "$S/says-$n" 2>/dev/null || echo "Did it.")

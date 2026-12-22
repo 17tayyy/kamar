@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -176,6 +177,60 @@ func TestTheTrialAndTheReviewerWorkWithTheHarnessOfTheTasksAgent(t *testing.T) {
 		if _, err := os.Stat(subtrees); err == nil {
 			t.Errorf("the %s: %s stays with nothing in it", name, subtrees)
 		}
+	}
+}
+
+// A reviewer whose time runs out once it answered, as while a subagent it left never ends, has given its verdict.
+func TestTheAnswerOfAReviewerStandsWhenItsTimeRunsOutAfterIt(t *testing.T) {
+	const limit = 4 * time.Second
+	reviewer := func(t *testing.T, limit time.Duration) (fake, func(context.Context, string) (Review, error)) {
+		fk := newFake(t)
+		f := fk.factory(t, false)
+		f.Runner.Grace = 100 * time.Millisecond
+		src := source(t)
+		r, err := f.Run(t.Context(), Task{Source: src, Text: "Add work.txt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Limits.Agent = limit
+		return fk, func(ctx context.Context, verify string) (Review, error) {
+			return f.review(ctx, Task{Source: src, Text: "Add work.txt", Verify: verify}, r.ID, r.Worktree, nil, "", "", nil, Round{Number: 1}, "")
+		}
+	}
+
+	fk, review := reviewer(t, limit)
+	fk.set(t, "hangs-1", "")
+	fk.set(t, "verdict-1", `{"summary":"It may not start.","findings":[],"try":true}`)
+	fk.set(t, "hangs-2", "")
+	fk.set(t, "verdict-2", `{"summary":"Tried it.","findings":[]}`)
+	if v, err := review(t.Context(), "Run the app"); err != nil || !v.Approved() || v.Summary != "Tried it." {
+		t.Errorf("one that asked for the turn: %+v, %v", v, err)
+	}
+
+	for _, c := range []struct {
+		name, verdict string
+		limit, task   time.Duration
+		approved      bool
+	}{
+		{"it gave its verdict", "approve", limit, time.Minute, true},
+		{"it gave none", "none", limit, time.Minute, false},
+		{"it is the task that is stopped", "approve", time.Minute, limit, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fk, review := reviewer(t, c.limit)
+			fk.set(t, "hangs-1", "")
+			fk.set(t, "verdict-1", c.verdict)
+			ctx, cancel := context.WithTimeout(t.Context(), c.task)
+			defer cancel()
+			v, err := review(ctx, "")
+			if approved := err == nil && v.Approved(); approved != c.approved {
+				t.Errorf("the review = %+v, %v", v, err)
+			}
+			if !c.approved && !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("it ended with %v", err)
+			}
+		})
 	}
 }
 
