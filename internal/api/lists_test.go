@@ -15,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
@@ -27,7 +28,7 @@ var listCalls = []string{
 	`list_tasks {"q":"number 1"}`, `what_happened {"since":"7d"}`,
 	"/api/status", "/api/tasks", "/api/tasks?limit=200", "/api/tasks?state=active", "/api/tasks?state=ended&limit=200", "/api/tasks?q=number+1",
 	"/api/happened?since=7d", "/api/chats/c1/tasks", "/api/machines", "/api/settings", "/api/autostart", "/api/runs", "/api/schedules",
-	"/api/guards", "/api/proposals", "/api/suggestions",
+	"/api/schedules/5c4ed01e", "/api/guards", "/api/guards/90a4d001", "/api/proposals", "/api/suggestions", "/api/decisions", "/api/pulls/acme/api/7/decisions",
 }
 
 func (k *kit) list(call string) string {
@@ -101,6 +102,34 @@ func (k *kit) seedLists() {
 	if _, err := k.s.Store.DB().Exec(`INSERT INTO chats (id, title, repo, permission, state, created_at, updated_at) VALUES ('c1', 'a chat', '', 'auto', 'idle', ?, ?)`, stamp, stamp); err != nil {
 		k.t.Fatal(err)
 	}
+	user := k.token
+	_, body := k.do("POST", "/api/machines/connect", `{"name":"desk"}`)
+	var desk struct{ Token string }
+	if err := json.Unmarshal([]byte(body), &desk); err != nil || desk.Token == "" {
+		k.t.Fatalf("connecting the desk: %v %s", err, body)
+	}
+	k.token = desk.Token
+	k.do("POST", "/api/worker/claim", `{"machine":"desk","slots":0,"capacity":2}`)
+	k.token = user
+	for _, q := range []string{
+		`INSERT INTO schedules (id, name, source, text, timing, start_mode, created_at, updated_at, enabled) VALUES ('5c4ed01e', 'Weekly review', '/code/api', 'Review it', '{"every":"day","at":"09:00"}', 'manual', ?1, ?1, 0)`,
+		`INSERT INTO schedule_runs (schedule, at, by, task) VALUES ('5c4ed01e', ?1, 'schedule', '00000006'), ('5c4ed01e', ?1, 'schedule', '00000001'), ('5c4ed01e', ?1, 'schedule', 'gone')`,
+		`INSERT INTO guards (id, name, kind, start_mode, cap, created_at, updated_at) VALUES ('90a4d001', 'Main red', 'ci', 'manual', 1, ?1, ?1)`,
+		`INSERT INTO guard_runs (guard, at, repo, key, outcome, subject, task) VALUES ('90a4d001', ?1, 'acme/api', 'k1', 'task', 'CI failed', '00000006')`,
+	} {
+		if _, err := k.s.Store.DB().Exec(q, stamp); err != nil {
+			k.t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: "00000006", Pull: github.Pull{Number: 7, Title: "Do number 6", Author: "someone", State: "open",
+		HeadSHA: "abc123", URL: "https://github.com/acme/api/pull/7"}, Files: []github.File{{Path: "a.go"}}}); err != nil {
+		k.t.Fatal(err)
+	}
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc123", Summary: "Does it.", Decisions: []factory.BriefDecision{
+		{What: "It goes left.", Instead: "right", Kind: "product", Files: []string{"a.go"}}}})
+	if err := k.s.Store.SetBrief("acme/api", 7, "abc123", brief); err != nil {
+		k.t.Fatal(err)
+	}
 	n := 0
 	add := func(state store.State, report string, more map[string]any) {
 		n++
@@ -172,7 +201,8 @@ func (k *kit) seedLists() {
 	add(store.Cancelled, `{"Why": "stopped"}`, nil)
 }
 
-var someTime = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[0-9.]*(Z|[+-]\d\d:\d\d)`)
+// someTime is a time in what a list gives, or its seconds as the cursors have them.
+var someTime = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[0-9.]*(Z|[+-]\d\d:\d\d)|\b[12]\d{9}\b`)
 
 // lists is what each list gives, but for the times, and of the settings only how the gates of each repository went.
 func (k *kit) lists() map[string]string {
