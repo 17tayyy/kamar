@@ -289,7 +289,12 @@ func (w *Watcher) Stale(ctx context.Context, t store.Task) bool {
 		return false
 	}
 	// It did not go on, so it keeps its tries, and a conflict that comes again is a new one.
-	_ = w.Store.SetFlag(key, strconv.Itoa(max(try.n-1, 0)))
+	left := max(try.n-1, 0)
+	if st.State == "open" {
+		// With no conflict left, those before are settled too.
+		left = 0
+	}
+	_ = w.Store.SetFlag(key, strconv.Itoa(left))
 	w.say("%s#%d %s before task %s brought it up to date: the task is done again, as it was", repo.Name(t.Source), t.PRNumber, why, t.ID)
 	return true
 }

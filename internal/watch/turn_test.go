@@ -355,6 +355,25 @@ func TestARoundThatLeavesTheConflictWithTheSameBaseSpendsATry(t *testing.T) {
 	}
 }
 
+func TestAConflictThatGoesAwayBeforeTheRoundRunsLeavesNoTries(t *testing.T) {
+	w := newLineWorld(t, 7)
+	w.wantLook(t, "once #1 merged", 7)
+	w.end(t, 7, store.Done, time.Now())
+	w.mergeOther(t, 20)
+	w.wantLook(t, "with nothing pushed and another merge", 7)
+	if n := w.tries(7); n != 2 {
+		t.Fatalf("the second round is try %d", n)
+	}
+	// Someone settles it by hand while the task waits in the queue.
+	git(t, w.src, "switch", "--quiet", "b7")
+	git(t, w.src, "merge", "--quiet", "-X", "ours", "-m", "Merge main", "main")
+	w.save(t, 7)
+	w.wantLook(t, "with the conflict settled by hand")
+	if n := w.tries(7); n != 0 || w.state(t, 7) != store.Done {
+		t.Errorf("the task is %s with %d tries spent", w.state(t, 7), n)
+	}
+}
+
 func TestTheTurnPassesOnWhenItsTaskStopsShort(t *testing.T) {
 	ends := map[string]func(*testing.T, *lineWorld){
 		"failed":             func(t *testing.T, w *lineWorld) { w.end(t, 7, store.Failed, time.Time{}) },
