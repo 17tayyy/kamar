@@ -96,9 +96,15 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","se
 				Publisher: func(context.Context, string) (factory.Publisher, error) { return pub, nil }},
 			LogEvery: 50 * time.Millisecond, Wait: time.Second}
 	}
-	stop := run(t, worker())
+	// The server may not have noticed yet that the last claim of a stopped worker is gone, and hand it the publishing:
+	// this worker asks a server of its own, whose Close waits for its claims to end.
+	first := httptest.NewServer(s.Handler())
+	w := worker()
+	w.Client.Server = first.URL
+	stop := run(t, w)
 	got := waitState(t, st, task.ID, func(t store.Task) bool { return t.State != store.Queued && t.State != store.Running })
 	stop()
+	first.Close()
 	if got.State != store.Done || got.PRURL != "" {
 		t.Fatalf("the desk's task = %s, %q, %s", got.State, got.PRURL, got.Error)
 	}
