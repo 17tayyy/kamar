@@ -31,7 +31,8 @@ self.addEventListener("notificationclick", (e) => {
   e.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const own = windows.find((w) => w.url.startsWith(self.registration.scope));
+      // A tab with a file of kamar's own, such as a task's screenshot, is no window of the app: it would hear nothing.
+      const own = windows.find((w) => w.url.startsWith(self.registration.scope) && !new URL(w.url).pathname.startsWith(base + "/api/"));
       if (!own) return void (await self.clients.openWindow(base + path));
       await own.focus();
       own.postMessage({ type: "open", path });
