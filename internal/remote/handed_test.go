@@ -142,10 +142,14 @@ func TestATaskWhoseAnswerIsLostIsHandedAgain(t *testing.T) {
 
 // A task that takes several times what the desk waits for an answer to ready is readied once, and handed once it is.
 func TestATaskSlowerToReadyThanItsComputerWaitsIsReadiedOnce(t *testing.T) {
-	for name, wait := range map[string]time.Duration{"the desk stops waiting": 0, "kamar answers before": 100 * time.Millisecond} {
+	for name, c := range map[string]struct {
+		// kamar is how long the server waits for a task to be readied before it answers, and desk how long the desk
+		// waits for any answer: long enough, when none is to be late, for a loaded computer.
+		kamar, desk time.Duration
+	}{"the desk stops waiting": {0, 400 * time.Millisecond}, "kamar answers before": {100 * time.Millisecond, time.Second}} {
 		t.Run(name, func(t *testing.T) {
 			s, st, url, token := server(t)
-			s.ReadyWait = wait
+			s.ReadyWait = c.kamar
 			var mu sync.Mutex
 			readied := map[string]int{}
 			s.NotesFor = func(_ context.Context, task store.Task) memory.Work {
@@ -155,14 +159,14 @@ func TestATaskSlowerToReadyThanItsComputerWaitsIsReadiedOnce(t *testing.T) {
 				time.Sleep(1200 * time.Millisecond)
 				return memory.Work{}
 			}
-			d := newDesk(t, url, token, 1, 400*time.Millisecond)
+			d := newDesk(t, url, token, 1, c.desk)
 			first, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
 			second, _ := st.Add(store.Task{Source: d.src, Text: "Make another", Machine: "desk"})
 			d.runs(t, st, first, second)
 			if readied["Make it"] != 1 || readied["Make another"] != 1 {
 				t.Errorf("the tasks were readied %v times, want once each", readied)
 			}
-			if left := slices.ContainsFunc(d.said, timedOut); left != (wait == 0) {
+			if left := slices.ContainsFunc(d.said, timedOut); left != (c.kamar == 0) {
 				t.Errorf("the desk stopped waiting for an answer: %t\n%s", left, strings.Join(d.said, "\n"))
 			}
 		})
