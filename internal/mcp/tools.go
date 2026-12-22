@@ -675,7 +675,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 			passed := !slices.ContainsFunc(last.Gates, func(g gates.Outcome) bool { return !g.OK })
 			l.GatesPassed = &passed
 		}
-		if last.Review != nil && last.Review.Problem() == "" {
+		if last.Review != nil && !last.Review.Unfinished() {
 			l.Review = &verdictLine{Approved: last.Review.Approved(), Summary: clip(last.Review.Summary, 300)}
 		}
 	}
@@ -1652,7 +1652,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.Gates = append(rv.Gates, gv)
 		}
 		if rev := rd.Review; rev != nil {
-			rv.Review = &reviewView{Approved: rev.Approved() && rev.Problem() == "", Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Problem(), At: at(rev.At), Decisions: rev.Decisions}
+			rv.Review = &reviewView{Approved: rev.Approved() && !rev.Unfinished(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Problem(), At: at(rev.At), Decisions: rev.Decisions}
 		}
 		v.Rounds = append(v.Rounds, rv)
 	}

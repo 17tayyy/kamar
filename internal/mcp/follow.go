@@ -247,7 +247,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 		v.Gates = append(v.Gates, gv)
 	}
 	if rev := last.Review; rev != nil {
-		v.Verdict = &reviewView{Approved: rev.Approved() && rev.Problem() == "", Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Problem()}
+		v.Verdict = &reviewView{Approved: rev.Approved() && !rev.Unfinished(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Problem()}
 	}
 	return v
 }

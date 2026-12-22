@@ -100,16 +100,21 @@ func (v Review) Approved() bool {
 	return !v.Tampered && v.Invalid == "" && !slices.ContainsFunc(v.Findings, Finding.Blocks)
 }
 
-// Problem is why the review has no verdict to go by, or nothing when it has one: its reviewer changed files, gave none
-// kamar could read, or did not finish, which stops the task too and leaves the review empty. An empty one blocks
+// Unfinished says the reviewer did not finish, which stops the task too and leaves the review empty: one that blocks
 // nothing, so Approved alone would have it read as approved.
+func (v Review) Unfinished() bool {
+	return !v.Tampered && v.Invalid == "" && v.Summary == "" && len(v.Findings) == 0
+}
+
+// Problem is why the review has no verdict to go by, or nothing when it has one: its reviewer changed files, gave none
+// kamar could read or did not finish.
 func (v Review) Problem() string {
 	switch {
 	case v.Tampered:
 		return reason.ReviewerChanged.Text()
 	case v.Invalid != "":
 		return v.Invalid
-	case v.Summary == "" && len(v.Findings) == 0:
+	case v.Unfinished():
 		return reason.ReviewerFailed.Text()
 	}
 	return ""
