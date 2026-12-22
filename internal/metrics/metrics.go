@@ -13,6 +13,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -38,13 +39,6 @@ const (
 	ForEvidence = "evidence"
 	// ForUnfinished is a round that finishes what the agent's run before left when it stopped short.
 	ForUnfinished = "unfinished"
-)
-
-// Prefixes of what kamar itself says to a task's agent to have it go on, by which tasks of before replies were
-// recorded tell who had them go on.
-const (
-	ciFix   = "Kamar: the CI of your pull request"
-	baseFix = "Kamar: the base of your pull request"
 )
 
 // Input is a task as the store has it, with the repository it is on, every time it went on, how many times the user
@@ -92,6 +86,8 @@ type Task struct {
 	State   string    `json:"state"`
 	// Why is why it ended as it did, when it did not end done, or what went wrong after, such as publishing.
 	Why string `json:"why,omitempty"`
+	// WhyCode is what Why counts as among the summary's whys, of a task that ended short.
+	WhyCode string `json:"why_code,omitempty"`
 	// Ended says it is not in the backlog, queued, running or waiting for an answer: the rates count only the tasks
 	// that ended. One that waits is not done yet, and would leave the rates the moment a person answers it.
 	Ended   bool     `json:"ended"`
@@ -130,9 +126,11 @@ const (
 	PlanWaited = "waited"
 )
 
-// Why is how many tasks ended in a state for one reason.
+// Why is how many tasks ended in a state for one reason: Why is its text as Reason has it, and Code its code, or that
+// text when kamar did not write it.
 type Why struct {
 	State string `json:"state"`
+	Code  string `json:"code"`
 	Why   string `json:"why"`
 	N     int    `json:"n"`
 }
@@ -311,10 +309,10 @@ func Measure(in Input, loc *time.Location) Task {
 		if k < legacy {
 			rd, before := r.Rounds[i], r.Rounds[i-1]
 			switch {
-			case strings.HasPrefix(rd.Told, ciFix), strings.HasPrefix(rd.Told, baseFix):
+			case reason.Tells(rd.Told, reason.CIFailed), reason.Tells(rd.Told, reason.BaseConflicts):
 				m.Interventions.Kamar++
 				byKamar[i] = true
-			case before.Asked != "" || strings.HasPrefix(rd.Told, store.SecretStored):
+			case before.Asked != "" || reason.Tells(rd.Told, reason.SecretStored):
 				m.Interventions.Answered++
 			case before.Cut:
 				m.Interventions.Resumed++
@@ -360,6 +358,10 @@ func Measure(in Input, loc *time.Location) Task {
 		m.Why = r.Question
 	default:
 		m.Why = t.Error
+	}
+	switch t.State {
+	case store.NeedsHuman, store.Failed, store.NotDone:
+		m.WhyCode = codeOf(m.Why)
 	}
 	m.Autonomous = t.State == store.Done && (t.PRURL != "" || !t.WantsPR) && m.Interventions.Total == 0
 
@@ -407,7 +409,7 @@ func reasonOf(rounds []factory.Round, i int, byKamar bool) string {
 	switch {
 	case i == 0:
 		return ForTask
-	case rd.Told != "" && byKamar && strings.HasPrefix(rd.Told, baseFix):
+	case rd.Told != "" && byKamar && reason.Tells(rd.Told, reason.BaseConflicts):
 		return ForBase
 	case rd.Told != "" && byKamar:
 		return ForKamar
@@ -581,7 +583,7 @@ func Summarize(repo, week string, tasks []Task) Summary {
 		}
 		switch store.State(t.State) {
 		case store.NeedsHuman, store.Failed, store.NotDone:
-			whys[Why{State: t.State, Why: Reason(t.Why)}]++
+			whys[Why{State: t.State, Code: codeOf(t.Why), Why: Reason(t.Why)}]++
 		}
 	}
 	if s.Ended > 0 {
@@ -614,8 +616,12 @@ func Summarize(repo, week string, tasks []Task) Summary {
 var digits = regexp.MustCompile(`\d+`)
 
 // Reason is why a task ended short, without what is particular to that task, for the tasks that ended for the same
-// reason to count together: what comes before its first ": ", with its numbers as N.
+// reason to count together: the text of its code, or, of what kamar did not write, what comes before its first ": ",
+// with its numbers as N.
 func Reason(why string) string {
+	if c := reason.CodeOf(why); c != "" {
+		return c.Common()
+	}
 	why = strings.TrimSpace(firstLine(why))
 	if before, _, ok := strings.Cut(why, ": "); ok {
 		why = before
@@ -624,6 +630,13 @@ func Reason(why string) string {
 		return "unknown"
 	}
 	return digits.ReplaceAllString(why, "N")
+}
+
+func codeOf(why string) string {
+	if c := reason.CodeOf(why); c != "" {
+		return string(c)
+	}
+	return Reason(why)
 }
 
 func rate(n, of int) *float64 {

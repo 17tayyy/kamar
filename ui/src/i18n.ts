@@ -543,7 +543,12 @@ document.documentElement.lang = spanish ? "es" : "en";
 
 // t is the words of a key; a key made from what kamar answers may have none, and shows as it is.
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
-  return (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
+  return fill(strings[key] ?? key, vars);
+}
+
+// fill puts vars in a text's {name}, and leaves ${name}, which the text says as it is, such as a variable of a shell.
+export function fill(text: string, vars: Record<string, string | number>): string {
+  return text.replace(/(?<!\$)\{(\w+)\}/g, (_, name) => String(vars[name] ?? ""));
 }
 
 // tn is t for a number of things, with the words for one when there are any.

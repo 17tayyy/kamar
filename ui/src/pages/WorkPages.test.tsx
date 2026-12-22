@@ -384,6 +384,20 @@ test("a notice kamar did not mark comes back alone, without those marked after i
   history.replaceState(null, "", "/");
 });
 
+test("a done task kamar could not publish is told by the code of its reason, with what failed", async () => {
+  const done = (id: string, more: object) => task(id, "done", { ended: new Date().toISOString(), wants_pr: true, ...more });
+  answers = (path) => {
+    if (path === "/inbox/marks") return { read: [], gone: [] };
+    const ended = [done("p1", { why: "publishing: github is down", why_code: "publishing" }), done("p2", { why: "publishing: github is down" })];
+    return path.startsWith("/happened") ? { tasks_ended: ended, releases: [] } : work(path);
+  };
+  history.replaceState(null, "", "/?view=notices");
+  await show(<pages.NowPage />);
+  expect(document.querySelector('[data-ib="notice:unpublished:p1"]')?.textContent).toContain("github is down");
+  expect(document.querySelector('[data-ib="notice:unpublished:p2"]')).toBeNull();
+  history.replaceState(null, "", "/");
+});
+
 test("the notice of a guard that made no task opens the guard, in this app", async () => {
   const told = { seq: 4, guard: "g1", name: "Red main", kind: "ci", repo: "acme/api", outcome: "flaky", subject: "test", at: new Date().toISOString() };
   answers = (path) => {

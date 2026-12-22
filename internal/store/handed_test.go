@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 // asQueued is a task as it waits in the queue, without what only says who had it last.
@@ -35,7 +37,7 @@ func TestATaskItsComputerNeverGotGoesBackAsItWas(t *testing.T) {
 		"one its computer cut before its agent started": func(s *Store) string {
 			task, _ := s.Add(Task{Source: "/src/acme", Text: "Make it", Machine: "laptop"})
 			s.ClaimFor("laptop", "dev-laptop")
-			s.Finish(task.ID, Cancelled, nil, WorkerStopped+"laptop")
+			s.Finish(task.ID, Cancelled, nil, reason.WorkerStopped.Text("name", "laptop"))
 			return task.ID
 		},
 	} {
