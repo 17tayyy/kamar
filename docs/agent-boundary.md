@@ -56,11 +56,11 @@ What sits in files that every agent can read today:
 - `~/.config/kamar/github-token`, kamar's GitHub token (`github.TokenFile`, `internal/github/github.go`).
 - `~/.config/kamar/worker.yaml` on a worker: the worker's `token` for kamar's server and the Cloudflare Access
   `access_id` and `access_secret` (`workerConfig`, `cmd/kamar/worker.go`). With that token anyone can claim tasks,
-  and a claimed task carries its repository's secrets and GitHub token (`remote.ClaimedTask`,
-  `internal/remote/remote.go`). So the worker's file stands for the secrets of every repository.
+  and a claimed task carries its repository's secrets and GitHub token (`api.ClaimedTask`,
+  `internal/api/worker.go`). So the worker's file stands for the secrets of every repository.
 - On the server, the vault: the secrets of every repository sealed in `kamar.db` with the key `vault.key`, both in
-  kamar's data folder (`vault.Vault`, `internal/vault/vault.go`; opened in `cmd/kamar/serve.go`). An agent on the
-  server reads both.
+  kamar's data folder (`vault.Vault`, `internal/vault/vault.go`; opened by `kamar.vault`, `cmd/kamar/assemble.go`). An
+  agent on the server reads both.
 - Kamar's data folder (`dataDir`, `cmd/kamar/main.go`, `~/.local/share/kamar` by default): the logs of every run of
   every task (`runs/<id>/`, written by `Factory.run`), the other tasks' worktrees and evidence, and the brain.
 - The Claude Code login in `CLAUDE_CONFIG_DIR` (`.credentials.json`), which `proc.ClaudeEnv` hands on on purpose; a conversation gets its own account's instead when it has one.

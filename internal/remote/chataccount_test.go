@@ -48,7 +48,7 @@ printf '{"type":"result","subtype":"success","result":"Current session: %s%% use
 func TestTheConversationsOfAComputerRunWithTheAccountConnectedInSettings(t *testing.T) {
 	s, st, url, token := server(t)
 	s.Config = config.Fixed(config.Config{})
-	s.Tools = &mcp.Server{Store: st, Config: s.Config, Pause: plan.Limits{FiveHour: 0.9, SevenDay: 0.9}}
+	s.Tools = &mcp.Server{Store: st, Config: s.Config, Pause: func() plan.Limits { return plan.Limits{FiveHour: 0.9, SevenDay: 0.9} }}
 	d, err := st.DeviceByToken(token)
 	if err != nil {
 		t.Fatal(err)

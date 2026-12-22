@@ -110,8 +110,7 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	n := store.Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OwnGates: t.OwnGates, WantsPR: t.WantsPR, State: store.Backlog,
-		Machine: s.Store.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+	n := s.Store.Again(t)
 	if in.Start {
 		n.State = store.Queued
 		if in.On != "" && s.Tools != nil {
