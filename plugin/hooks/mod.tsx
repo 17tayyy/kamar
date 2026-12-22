@@ -121,7 +121,11 @@ async function follow($: EngineInterface, notices: boolean, env: Record<string, 
       $.ui.log(`kamar feed: ${String(err)}`, { to: 'debug' })
     }
     // kamar does not tell again what a feed cut halfway through a look wrote.
-    await tell($, news)
+    try {
+      await tell($, news)
+    } catch (err) {
+      $.ui.log(`kamar feed: ${String(err)}`, { to: 'debug' })
+    }
     if ((await $.clock.now()) - began > 60_000) {
       wait = 1000
     }

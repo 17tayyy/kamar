@@ -18,8 +18,9 @@ const waits = {
 }
 
 // world stands for the engine beneath kamar's mod: a session whose kamar feed writes lines, and what the mod did with
-// them. The feed's child ends after its lines, and the mod's wait before running it again is held by the clock.
-function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/home/u', LANG: 'es_ES.UTF-8' }, attended = '1') {
+// them. The feed's child ends after its lines, and the mod's wait before running it again is held by the clock. The
+// first prompts the mod submits, as many as refused, fail.
+function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/home/u', LANG: 'es_ES.UTF-8' }, attended = '1', refused = 0) {
   const seen = { argv: [] as string[][], toasts: [] as string[], told: [] as { text: string; asUser?: boolean }[], commands: [] as string[] }
   const clock = mock.clock(on)
   mock.env(on, env)
@@ -52,6 +53,9 @@ function world(on: On, lines: object[], env: Record<string, string> = { HOME: '/
   on('ui.panes', () => ({ value: isOpen ? [{ id: 'kamar', title: 'kamar', isShown: true, isFocused: false, isPlaced: true }] : [] }))
   on('mcp.call', () => ({ value: { content: [{ type: 'text', text: 'no kamar here' }], isError: true } }))
   on('prompt.submit', (_, e) => {
+    if (refused-- > 0) {
+      throw new Error('the session takes no prompt now')
+    }
     seen.told.push({ text: e.text })
     return { text: e.text }
   })
@@ -91,6 +95,19 @@ for (const { what, lines, told } of [
     expect(seen.toasts.length).toBe(lines.length)
   })
 }
+
+test('a feed cut halfway through a look runs again though its news did not reach Claude', async ($, on) => {
+  const { seen, clock } = world(on, [failed('a', 2)], undefined, '1', 1)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(seen.argv.length).toBe(1)
+  expect(seen.told).toEqual([])
+
+  await clock.advance(1000)
+  await clock.settle()
+  expect(seen.argv.length).toBe(2)
+  expect(seen.told.map(t => t.text)).toEqual([failed('a').line])
+})
 
 test('the band says what waits and runs, on every surface, and without the panel its button asks Claude', { options: { panel: false } }, async ($, on) => {
   const { seen, clock } = world(on, [{ kind: 'counts', waiting: 2, running: 3 }])

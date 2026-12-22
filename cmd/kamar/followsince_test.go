@@ -129,6 +129,46 @@ func TestATaskFollowedByItsIDIsToldHoweverLongAgoItEnded(t *testing.T) {
 	}
 }
 
+func TestAnOldTaskIsToldOnceItIsFollowedByItsIDThoughALookKeptItQuiet(t *testing.T) {
+	for what, args := range map[string]string{"repo": `{"repo":"api"}`, "issue": `{"issue":"ENG-9"}`} {
+		for way, hear := range hearing {
+			t.Run(what+"/"+way, func(t *testing.T) {
+				st := hookWorld(t)
+				id, goesOn := addOf(t, st, "Fix the pager"), addOf(t, st, "Fix the logger")
+				for _, id := range []string{id, goesOn} {
+					finish(t, st, id, store.Failed, factory.Report{}, "it broke")
+					backdate(t, st, time.Hour, `UPDATE tasks SET finished_at = ? WHERE id = ?`, id)
+				}
+				tool(t, "s", "follow", args)
+				for range 2 {
+					if got := hear(t, "s"); got != nil {
+						t.Fatalf("what ended before it follows: %q", got)
+					}
+				}
+				tool(t, "s", "follow", fmt.Sprintf(`{"task":%q}`, id))
+				if got := hear(t, "s"); !slices.Equal(got, []string{"kamar task " + id + " failed (api): it broke"}) {
+					t.Errorf("once followed by its id: %q", got)
+				}
+				if got := hear(t, "s"); got != nil {
+					t.Errorf("told again: %q", got)
+				}
+				// One told since it was kept quiet is not told again as it is followed by its id.
+				if err := st.Answer(goesOn, "Go on"); err != nil {
+					t.Fatal(err)
+				}
+				finish(t, st, goesOn, store.Failed, factory.Report{}, "it broke again")
+				if got := hear(t, "s"); !slices.Equal(got, []string{"kamar task " + goesOn + " failed (api): it broke again"}) {
+					t.Errorf("an old task that went on and ended again: %q", got)
+				}
+				tool(t, "s", "follow", fmt.Sprintf(`{"task":%q}`, goesOn))
+				if got := hear(t, "s"); got != nil {
+					t.Errorf("followed by its id once told: %q", got)
+				}
+			})
+		}
+	}
+}
+
 func TestATaskBackInTheQueueBeforeItWasFollowedIsNotTold(t *testing.T) {
 	st := watchWorld(t)
 	task, err := st.Add(store.Task{Source: "/code/api", Text: "Make two files", Machine: "desk"})
@@ -200,6 +240,14 @@ func TestAServerThatDoesNotSaySinceWhenATaskIsFollowedIsHeardAsBefore(t *testing
 				t.Errorf("the first look tells %d tasks, not %d: %q", len(got), c.told, got)
 			}
 			out.Reset()
+			for _, f := range [][2]string{{"issue", "ENG-9"}, {"repo", "api"}} {
+				if err := st.Follow("s", store.FollowKind(f[0]), f[1]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, err := w.check(context.Background()); err != nil || out.Len() > 0 {
+				t.Errorf("following the issue and the repository after the first look: %q, %v", out.String(), err)
+			}
 			finish(t, st, next, store.Failed, factory.Report{}, "it broke")
 			if _, _, err := w.check(context.Background()); err != nil || out.String() != "kamar task "+next+" failed (api): it broke\n" {
 				t.Errorf("the next one that ends: %q, %v", out.String(), err)

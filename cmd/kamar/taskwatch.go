@@ -165,8 +165,11 @@ type taskWatch struct {
 	tell      func(t watched, more int)
 	afterLook func(ctx context.Context)
 
-	seen   map[string]string
-	held   map[string]heldLine
+	seen map[string]string
+	held map[string]heldLine
+	// quiet are the tasks in seen as they still stand that were never told, as they stood so before the session followed
+	// what takes them in: followed by its id, one is told.
+	quiet  map[string]bool
 	fresh  bool
 	looked bool
 }
@@ -199,7 +202,9 @@ type watched struct {
 	// FollowedSince is since when the session follows what takes the task in; empty for one it follows by its id, and
 	// for any from a server too old to say it.
 	FollowedSince string `json:"followed_since,omitempty"`
-	Review        *struct {
+	// byID says the session follows it by its id.
+	byID   bool
+	Review *struct {
 		Approved bool   `json:"approved"`
 		Summary  string `json:"summary"`
 	} `json:"review"`
@@ -403,8 +408,9 @@ func (w *taskWatch) fetch(ctx context.Context) (tasks []watched, endless bool, n
 	if err := list(map[string]any{"followed": true}); err != nil {
 		return nil, false, nil, err
 	}
-	for _, t := range tasks {
-		if slices.Contains(f.Tasks, t.ID) || (t.FollowedSince == "" && t.Issue != "" && slices.ContainsFunc(f.Issues, func(i string) bool { return strings.EqualFold(i, t.Issue) })) {
+	for i, t := range tasks {
+		tasks[i].byID = slices.Contains(f.Tasks, t.ID)
+		if tasks[i].byID || (t.FollowedSince == "" && t.Issue != "" && slices.ContainsFunc(f.Issues, func(i string) bool { return strings.EqualFold(i, t.Issue) })) {
 			named[t.ID] = true
 		}
 	}
@@ -477,7 +483,15 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 			// The first time, what ended before is news only for what the session named one by one.
 			old = !had && w.fresh && !named[t.ID]
 		}
-		if before == key || !(slices.Contains(notable, st) || backToQueue(t)) || old {
+		worth := slices.Contains(notable, st) || backToQueue(t)
+		unheard := t.byID && w.quiet[t.ID]
+		if (before == key && !unheard) || !worth || old {
+			if before != key {
+				delete(w.quiet, t.ID)
+				if worth {
+					w.quiet[t.ID] = true
+				}
+			}
 			w.seen[t.ID] = key
 			delete(w.held, t.ID)
 			continue
@@ -505,6 +519,7 @@ func (w *taskWatch) look(ctx context.Context) (news, tasks []watched, over bool,
 		}
 		w.seen[t.ID] = key
 		delete(w.held, t.ID)
+		delete(w.quiet, t.ID)
 		news = append(news, t)
 	}
 	for id := range w.held {
@@ -558,15 +573,16 @@ func lockWatchState(ctx context.Context, path string) (unlock func(), err error)
 
 // load reads what the session was told, again on each look, since its other watches and hooks may have told it more.
 func (w *taskWatch) load() {
-	w.fresh, w.seen, w.held = false, map[string]string{}, map[string]heldLine{}
+	w.fresh, w.seen, w.held, w.quiet = false, map[string]string{}, map[string]heldLine{}, map[string]bool{}
 	data, err := os.ReadFile(w.statePath)
 	if err != nil {
 		w.fresh = true
 		return
 	}
 	var st struct {
-		Seen map[string]string   `json:"seen"`
-		Held map[string]heldLine `json:"held"`
+		Seen  map[string]string   `json:"seen"`
+		Held  map[string]heldLine `json:"held"`
+		Quiet map[string]bool     `json:"quiet"`
 	}
 	if json.Unmarshal(data, &st) != nil || st.Seen == nil {
 		w.fresh = true
@@ -576,10 +592,13 @@ func (w *taskWatch) load() {
 	if st.Held != nil {
 		w.held = st.Held
 	}
+	if st.Quiet != nil {
+		w.quiet = st.Quiet
+	}
 }
 
 func (w *taskWatch) save() error {
-	data, err := json.Marshal(map[string]any{"scope": w.scope(), "seen": w.seen, "held": w.held})
+	data, err := json.Marshal(map[string]any{"scope": w.scope(), "seen": w.seen, "held": w.held, "quiet": w.quiet})
 	if err != nil {
 		return err
 	}
