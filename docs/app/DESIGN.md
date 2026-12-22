@@ -64,7 +64,8 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `text-2xs` | 11 px | The foot of the bar, the tabs of a phone |
 | `text-app-2xs` | 10.5 px | Keys and a project's initial |
 | `text-app-touch` | 15.5 px | Rows of a menu or a list, on a phone |
-| `text-app-title` | 21 px | The title at the top of a phone |
+| `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
+| `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
 
 The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers that change are `tabular-nums`. A field is
 16 px on a phone, or the browser zooms into it.
@@ -119,8 +120,9 @@ as its `aria-label`, since no state is told by color alone.
 The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
 
 The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Board
-`square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. A
-project is its initial, in the soft color of its place in the list: violet, blue, green, amber and again.
+`square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
+plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
+again.
 
 ## The plan
 

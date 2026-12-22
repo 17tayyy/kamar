@@ -12,8 +12,8 @@ export function Layer({ open, onClose, label, phone, children }: { open: boolean
           <Dialog.Popup
             aria-label={label}
             className={cn(
-              "pointer-events-auto flex w-full min-w-0 max-w-full animate-app-pop flex-col overflow-hidden border border-app-line bg-app-card text-app text-app-fg shadow-app-pop outline-none motion-reduce:animate-none",
-              phone ? "max-h-[84dvh] rounded-t-app-sheet pb-[env(safe-area-inset-bottom)]" : "max-h-[70vh] w-app-dialog rounded-app-dialog",
+              "pointer-events-auto flex min-w-0 max-w-full animate-app-pop flex-col overflow-hidden border border-app-line bg-app-card text-app text-app-fg shadow-app-pop outline-none motion-reduce:animate-none",
+              phone ? "max-h-[84dvh] w-full rounded-t-app-sheet pb-[env(safe-area-inset-bottom)]" : "max-h-[70vh] w-app-dialog rounded-app-dialog",
             )}
           >
             {children}

@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, Gauge, Pencil, Plus, Search as SearchIcon, Settings, Undo2, WifiOff, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Pencil, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
@@ -132,7 +132,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
           </a>
         ))}
         <h2 className="px-2 pt-4.5 pb-1.25 font-medium text-app-mut text-app-xs">{t("frame.projects")}</h2>
-        <button aria-pressed={!project} className={cn(row, focus)} onClick={() => store(projectKey, "")} type="button">
+        <button className={cn(row, focus)} onClick={() => store(projectKey, "")} type="button">
           <ProjectMark at={0} name="" />
           <span className="min-w-0 flex-1 truncate">{t("frame.all")}</span>
         </button>
@@ -208,13 +208,9 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title }: Part
   return (
     <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
       {title ? (
-        <h1 className="min-w-0 truncate font-semibold text-app-title">{title}</h1>
+        <h1 className="min-w-0 truncate text-app-title">{title}</h1>
       ) : (
-        <button
-          className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 font-semibold text-app-title", focus)}
-          type="button"
-          {...toggles(pop, "projects", setPop)}
-        >
+        <button className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 text-app-project", focus)} type="button" {...toggles(pop, "projects", setPop)}>
           {project ? <ProjectMark at={at} name={project} /> : <KamarMark className="size-5" />}
           <span className="min-w-0 truncate">{project || t("frame.all")}</span>
           <ChevronDown className="size-4 shrink-0 text-app-mut" />
@@ -230,7 +226,7 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title }: Part
         {frame.accounts.slice(0, 2).map((a, i) => (
           <Ring className="size-4.75" key={a.email || i} percent={a.usage?.week_used_percent} />
         ))}
-        {!frame.accounts.length && <Gauge className="size-4.75 text-app-mut" />}
+        {!frame.accounts.length && <Timer className="size-4.75 text-app-mut" />}
       </button>
       <button aria-label={t("nav.search")} className={cn(touchButton, focus)} onClick={onSearch} type="button">
         <SearchIcon />
@@ -282,7 +278,7 @@ function More({ pages, path, setPop }: Pick<Parts, "pages" | "path" | "setPop">)
         ))}
       <hr className="my-1 border-app-line" />
       <button className={cn(popRow, focus)} onClick={() => setPop("plan")} type="button">
-        <Gauge />
+        <Timer />
         {t("frame.planShort")}
       </button>
       <a className={cn(popRow, focus)} {...link("/settings")}>

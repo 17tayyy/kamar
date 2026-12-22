@@ -285,7 +285,9 @@ test("/ searches tasks, pull requests, notes and settings, and Enter opens the f
   await key("/");
   const input = $('[role="combobox"]') as HTMLInputElement;
   const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+  await settle(20);
   expect(options().slice(0, 2)).toEqual(["BoardGo to", "PRsGo to"]);
+  expect(options().slice(6)).toEqual(["Appearance of the cartWork"]);
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "linear");
     input.dispatchEvent(new Event("input", { bubbles: true }));

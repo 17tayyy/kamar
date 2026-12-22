@@ -22,6 +22,7 @@ interface Hit {
 
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 const each = 12;
+const latest = 30;
 
 interface Found {
   q: string;
@@ -29,7 +30,15 @@ interface Found {
   error?: string;
 }
 
+const work = (x: TaskLine): Hit => ({ key: "t" + x.id, icon: CircleDot, text: x.task, kind: t("frame.found.task"), to: "/tasks/" + x.id });
+
 async function find(q: string): Promise<Found> {
+  if (!q) {
+    return api<TaskLine[] | null>(`/tasks?limit=${latest}`).then(
+      (tasks) => ({ q, hits: (tasks || []).map(work) }),
+      (e: Error) => ({ q, hits: [], error: e.message }),
+    );
+  }
   const asked = encodeURIComponent(q);
   const [tasks, pulls, notes] = await Promise.allSettled([
     api<TaskLine[] | null>(`/tasks?limit=${each}&q=${asked}`),
@@ -42,7 +51,7 @@ async function find(q: string): Promise<Found> {
     q,
     error: failed && String((failed.reason as Error).message),
     hits: [
-      ...got(tasks).map((x) => ({ key: "t" + x.id, icon: CircleDot, text: x.task, kind: t("frame.found.task"), to: "/tasks/" + x.id })),
+      ...got(tasks).map(work),
       ...got(pulls).map((x) => ({
         key: "p" + x.pull,
         icon: GitPullRequest,
@@ -57,8 +66,8 @@ async function find(q: string): Promise<Found> {
   };
 }
 
-// Search finds tasks, pull requests, notes and settings by their words, and with none goes to a page. What kamar finds
-// comes all together.
+// Search finds tasks, pull requests, notes and settings by their words, and with none has the pages and the latest
+// tasks. What kamar finds comes all together.
 export function Search({ open, onClose, pages, phone }: { open: boolean; onClose: () => void; pages: AppPage[]; phone: boolean }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ q: "", hits: [] });
@@ -71,14 +80,14 @@ export function Search({ open, onClose, pages, phone }: { open: boolean; onClose
   }, [open]);
   useEffect(() => {
     setAt(0);
-    if (!q) return;
+    if (!open) return;
     let gone = false;
-    const timer = window.setTimeout(() => void find(q).then((f) => !gone && setFound(f)), 150);
+    const timer = window.setTimeout(() => void find(q).then((f) => !gone && setFound(f)), q ? 150 : 0);
     return () => {
       gone = true;
       window.clearTimeout(timer);
     };
-  }, [q]);
+  }, [open, q]);
 
   const places = useMemo(
     () => [
@@ -88,7 +97,8 @@ export function Search({ open, onClose, pages, phone }: { open: boolean; onClose
     [pages],
   );
   const answered = found.q === q;
-  const hits: Hit[] = q ? [...(answered ? found.hits : []), ...places.filter((p) => plain(p.text).includes(plain(q)))] : places.slice(0, pages.length);
+  const known = answered ? found.hits : [];
+  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q)))] : [...places.slice(0, pages.length), ...known];
   const hot = Math.min(at, hits.length - 1);
 
   const go = (to: string) => {
@@ -156,7 +166,7 @@ export function Search({ open, onClose, pages, phone }: { open: boolean; onClose
           </button>
         ))}
         {q && answered && !hits.length && !found.error && <p className="p-5.5 text-center text-app-mut">{t("frame.searchNone")}</p>}
-        {q && answered && found.error && (
+        {answered && found.error && (
           <p className="px-2.5 py-3 text-app-red" role="alert">
             {t("frame.searchFailed", { why: found.error })}
           </p>
