@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/17tayyy/kamar/internal/vault"
 )
@@ -33,6 +34,12 @@ func (c Client) Secrets(ctx context.Context, repo string) ([]vault.Secret, error
 	var out []vault.Secret
 	_, err := c.do(ctx, http.MethodGet, "/api/secrets?"+url.Values{"repo": {repo}}.Encode(), "", nil, &out)
 	return out, err
+}
+
+// HasHosts says whether any secret the server keeps for a repository has hosts.
+func (c Client) HasHosts(ctx context.Context, repo string) (bool, error) {
+	list, err := c.Secrets(ctx, repo)
+	return slices.ContainsFunc(list, func(s vault.Secret) bool { return len(s.Hosts) > 0 }), err
 }
 
 // SaveKey keeps one of the server's keys, which it checks first, or removes it when remove is set.

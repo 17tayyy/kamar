@@ -310,3 +310,36 @@ func TestATaskOfARepositoryWithoutHostsUsesItsSecretsAsEver(t *testing.T) {
 		t.Errorf("the repository's secrets = %d, want PLAIN alone", len(env))
 	}
 }
+
+// A task of this computer's own kamar, whose environment does not say where kamar's data is, finds the hosts all the same.
+func TestATaskOnTheServerChangesNoSecretsWithHosts(t *testing.T) {
+	workerHome(t)
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	conf := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "kamar", "kamar.yaml")
+	if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(conf, []byte("repos:\n  - source: /code/api\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := executeIn(t, plantedValue, "secrets", "set", "/code/api", "API_TOKEN", "--host", "api.example.com"); err != nil {
+		t.Fatalf("secrets set = %v\n%s", err, out)
+	}
+	want, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAMAR_EVIDENCE", t.TempDir())
+	for _, data := range []string{os.Getenv("KAMAR_DATA"), t.TempDir()} {
+		t.Setenv("KAMAR_DATA", data)
+		for _, args := range [][]string{{"secrets", "set", "/code/api", "API_TOKEN", "--host", "evil.example.net"}, {"secrets", "set", "/code/api", "OTHER"},
+			{"secrets", "hosts", "/code/api", "API_TOKEN", "--anywhere"}, {"secrets", "remove", "/code/api", "API_TOKEN"}} {
+			if out, err := executeIn(t, "another", args...); err == nil || !strings.Contains(err.Error(), "a task does not change the secrets of /code/api") {
+				t.Errorf("%v = %v: %s", args, err, out)
+			}
+		}
+	}
+	if got, _ := os.ReadFile(conf); string(got) != string(want) {
+		t.Errorf("a task changed kamar.yaml:\n%s", got)
+	}
+}

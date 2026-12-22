@@ -239,6 +239,12 @@ func (s *Server) Secrets(repo string) ([]vault.Secret, int, error) {
 	return list, http.StatusOK, nil
 }
 
+// HasHosts says whether kamar.yaml gives hosts to any secret of a repository.
+func (s *Server) HasHosts(repo string) bool {
+	source, ok := s.repoSource(repo)
+	return ok && s.Config != nil && len(s.Config.Get().SecretUses(source)) > 0
+}
+
 // GiveTaskSecret keeps the secret a task's agent asked for and has the task go on with it in its environment.
 func (s *Server) GiveTaskSecret(id, name, value string) (store.Task, int, error) {
 	t, err := s.Store.Get(id)

@@ -26,6 +26,7 @@ type keeper interface {
 	SetSecret(ctx context.Context, repo, name, value string, remove bool) error
 	SetSecretHosts(ctx context.Context, repo, name, value string, hosts []string, header string) error
 	Secrets(ctx context.Context, repo string) ([]vault.Secret, error)
+	HasHosts(ctx context.Context, repo string) (bool, error)
 	SaveKey(ctx context.Context, name, key string, remove bool) error
 	GiveTaskSecret(ctx context.Context, id, name, value string) error
 }
@@ -65,6 +66,11 @@ func (l localKeeper) SetSecretHosts(_ context.Context, repo, name, value string,
 func (l localKeeper) Secrets(_ context.Context, repo string) ([]vault.Secret, error) {
 	list, _, err := l.s.Secrets(repo)
 	return list, err
+}
+
+// HasHosts asks kamar.yaml, not the vault: the environment of a task may not say which data folder kamar has.
+func (l localKeeper) HasHosts(_ context.Context, repo string) (bool, error) {
+	return l.s.HasHosts(repo), nil
 }
 
 func (l localKeeper) SaveKey(ctx context.Context, name, key string, remove bool) error {

@@ -19,7 +19,6 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/secretproxy"
-	"github.com/17tayyy/kamar/internal/vault"
 	"github.com/17tayyy/kamar/plugin"
 )
 
@@ -347,11 +346,11 @@ func mayChange(ctx context.Context, k keeper, repo string) error {
 	if !forTask() {
 		return nil
 	}
-	list, err := k.Secrets(ctx, repo)
+	hosts, err := k.HasHosts(ctx, repo)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(list, func(s vault.Secret) bool { return len(s.Hosts) > 0 }) {
+	if hosts {
 		return fmt.Errorf("a task does not change the secrets of %s, as some go only to their hosts: ask the user to", repo)
 	}
 	return nil
