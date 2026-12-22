@@ -8,6 +8,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -62,5 +63,44 @@ func TestTryingATaskAgainSaysTheOtherWorkOnItsFiles(t *testing.T) {
 	}
 	if code, body := k.do("POST", "/api/tasks/"+task.ID+"/duplicate", `{}`); code != 201 || strings.Contains(body, "overlaps") {
 		t.Errorf("a copy left in the backlog = %d %s", code, body)
+	}
+}
+
+func TestTryingATaskAgainCountsTheFilesOfTheAttemptBefore(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	attempt := func(text, changed string) store.Task {
+		t.Helper()
+		task, err := k.s.Store.Add(store.Task{Source: "https://github.com/acme/api.git", Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.Start(task.ID); err != nil {
+			t.Fatal(err)
+		}
+		report, _ := json.Marshal(factory.Report{Changes: []repo.Change{{Path: changed}}})
+		if err := k.s.Store.Finish(task.ID, store.Done, report, ""); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	pull := func(number int, title, task, file string) {
+		t.Helper()
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: task, Pull: github.Pull{Number: number, Title: title, State: "open"},
+			Files: []github.File{{Path: file}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Neither text names a file: one has its pull request open, and the other only its report says what it touched.
+	open, unpublished := attempt("Greet in Spanish", "greet.go"), attempt("Say goodbye", "bye.go")
+	pull(7, "Greet in Spanish", open.ID, "greet.go")
+	pull(8, "Wave", "", "bye.go")
+	for id, want := range map[string]string{
+		open.ID:        `"overlaps":[{"pull":7,"title":"Greet in Spanish","files":["greet.go"]}]`,
+		unpublished.ID: `"overlaps":[{"pull":8,"title":"Wave","files":["bye.go"]}]`,
+	} {
+		if code, body := k.do("POST", "/api/tasks/"+id+"/duplicate", `{"start":true}`); code != 201 || !strings.Contains(body, want) {
+			t.Errorf("trying it again = %d %s, want %s", code, body, want)
+		}
 	}
 }

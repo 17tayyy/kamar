@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/intake"
@@ -299,15 +300,16 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 	s.Hub.Publish(Event{Type: "changed"})
 	out := map[string]any{"id": t.ID, "state": t.State}
 	if in.Start {
-		s.sayOverlaps(ctx, t, out)
+		overlaps, err := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t)
+		sayOverlaps(out, overlaps, err)
 	}
 	reply(w, http.StatusOK, out)
 }
 
 // sayOverlaps adds to the answer to starting a task the other work on the files it is to touch, if any. It starts all
-// the same when that cannot be read.
-func (s *Server) sayOverlaps(ctx context.Context, t store.Task, out map[string]any) {
-	if overlaps, err := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t); err == nil && len(overlaps) > 0 {
+// the same when that could not be read.
+func sayOverlaps(out map[string]any, overlaps []factory.Overlap, err error) {
+	if err == nil && len(overlaps) > 0 {
 		out["overlaps"] = overlaps
 	}
 }

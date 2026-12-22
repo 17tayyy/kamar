@@ -10,6 +10,7 @@ import (
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // A task's own routes besides the tools: what it changed, and duplicating, editing and removing it.
@@ -134,7 +135,8 @@ func (s *Server) duplicateTask(w http.ResponseWriter, r *http.Request) {
 	s.Hub.Publish(Event{Type: "changed"})
 	out := map[string]any{"id": added.ID}
 	if in.Start {
-		s.sayOverlaps(r.Context(), added, out)
+		overlaps, err := watch.OverlapsAgain(s.Store, repoName(r.Context(), t.Source), added, t)
+		sayOverlaps(out, overlaps, err)
 	}
 	reply(w, http.StatusCreated, out)
 }

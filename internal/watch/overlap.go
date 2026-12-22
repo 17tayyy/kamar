@@ -44,16 +44,80 @@ func OverlapsOf(s *store.Store, name string, t store.Task) ([]factory.Overlap, e
 // OverlapsAtStart is OverlapsOf for a task that starts now, with the tasks started before it that still wait in the
 // queue.
 func OverlapsAtStart(s *store.Store, name string, t store.Task) ([]factory.Overlap, error) {
+	w, err := readStarted(s)
+	if err != nil {
+		return nil, err
+	}
+	return w.Overlaps(name, t)
+}
+
+// OverlapsAgain is OverlapsAtStart for a task that tries before again, which likely touches the files that one did. Its
+// pull request counts as any other while it is open.
+func OverlapsAgain(s *store.Store, name string, t, before store.Task) ([]factory.Overlap, error) {
+	w, err := readStarted(s)
+	if err != nil {
+		return nil, err
+	}
+	open, err := w.pulls(name)
+	if err != nil {
+		return nil, err
+	}
+	mine, err := w.files(open, t)
+	if err != nil {
+		return nil, err
+	}
+	theirs, err := w.files(open, before)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Concat(mine, theirs)
+	slices.Sort(all)
+	w.touched[t.ID] = slices.Compact(all)
+	return w.Overlaps(name, t)
+}
+
+// readStarted is ReadAtWork with the tasks in the queue.
+func readStarted(s *store.Store) (*AtWork, error) {
 	w, err := ReadAtWork(s)
 	if err != nil {
 		return nil, err
 	}
 	queued, err := s.Queued()
-	if err != nil {
-		return nil, err
-	}
 	w.tasks = append(w.tasks, queued...)
-	return w.Overlaps(name, t)
+	return w, err
+}
+
+// pulls are the open pull requests of the repository called name on GitHub.
+func (w *AtWork) pulls(name string) ([]store.Pull, error) {
+	if open, ok := w.open[name]; ok {
+		return open, nil
+	}
+	open, err := w.store.OpenPulls(name)
+	if err == nil {
+		w.open[name] = open
+	}
+	return open, err
+}
+
+// pullOf is the place of a task's pull request among the open ones, or -1.
+func pullOf(open []store.Pull, t store.Task) int {
+	return slices.IndexFunc(open, func(p store.Pull) bool { return p.TaskID == t.ID || t.PRNumber != 0 && p.Pull.Number == t.PRNumber })
+}
+
+// files are those a task touches, as touchedBy has them, with the open pull requests of its repository.
+func (w *AtWork) files(open []store.Pull, t store.Task) ([]string, error) {
+	if files, ok := w.touched[t.ID]; ok {
+		return files, nil
+	}
+	var pull []github.File
+	if i := pullOf(open, t); i >= 0 {
+		pull = open[i].Files
+	}
+	files, err := touchedBy(w.store, t, pull)
+	if err == nil {
+		w.touched[t.ID] = files
+	}
+	return files, err
 }
 
 // Overlaps are the other tasks at work and the open pull requests of a task's repository, called name on GitHub, that
@@ -63,32 +127,11 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 	if t.ReportOnly {
 		return nil, nil
 	}
-	open, ok := w.open[name]
-	if !ok {
-		var err error
-		if open, err = w.store.OpenPulls(name); err != nil {
-			return nil, err
-		}
-		w.open[name] = open
+	open, err := w.pulls(name)
+	if err != nil {
+		return nil, err
 	}
-	pullOf := func(t store.Task) int {
-		return slices.IndexFunc(open, func(p store.Pull) bool { return p.TaskID == t.ID || t.PRNumber != 0 && p.Pull.Number == t.PRNumber })
-	}
-	touched := func(t store.Task) ([]string, error) {
-		if files, ok := w.touched[t.ID]; ok {
-			return files, nil
-		}
-		var pull []github.File
-		if i := pullOf(t); i >= 0 {
-			pull = open[i].Files
-		}
-		files, err := touchedBy(w.store, t, pull)
-		if err == nil {
-			w.touched[t.ID] = files
-		}
-		return files, err
-	}
-	mine, err := touched(t)
+	mine, err := w.files(open, t)
 	if err != nil || len(mine) == 0 {
 		return nil, err
 	}
@@ -113,17 +156,17 @@ func (w *AtWork) Overlaps(name string, t store.Task) ([]factory.Overlap, error) 
 		}
 		title, _, _ := strings.Cut(strings.TrimSpace(r.Text), "\n")
 		o := factory.Overlap{Task: r.ID, Title: clip(title, 120), Queued: r.State == store.Queued}
-		if i := pullOf(r); i >= 0 {
+		if i := pullOf(open, r); i >= 0 {
 			o.Pull = open[i].Pull.Number
 			working[o.Pull] = true
 		}
-		theirs, err := touched(r)
+		theirs, err := w.files(open, r)
 		if err != nil {
 			return nil, err
 		}
 		add(o, theirs)
 	}
-	own := pullOf(t)
+	own := pullOf(open, t)
 	for i, p := range open {
 		if i != own && !working[p.Pull.Number] {
 			add(factory.Overlap{Pull: p.Pull.Number, Title: p.Pull.Title}, pathsOf(p.Files))
