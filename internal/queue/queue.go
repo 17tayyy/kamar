@@ -81,6 +81,28 @@ type Exec struct {
 	usage *usageKeeper
 }
 
+// Configure has e and its factory run and publish the tasks of each repository as settings says, read each time;
+// identity, when set, is who the commits of a project's author are by, when it knows them.
+func (e *Exec) Configure(settings func(source string) config.TaskSettings, identity func(author string) (repo.Identity, bool)) {
+	e.Factory.Configure(func() config.TaskSettings { return settings("") })
+	e.SetupFor = func(source string) string { return settings(source).Setup }
+	e.VerifyFor = func(source string) string { return settings(source).Verify }
+	e.MCPFor = func(source string) []config.MCPServer { return settings(source).MCP }
+	e.FixesFor = func(source string) bool { return !settings(source).NoFixes }
+	e.PublicFor = func(source string) bool { return settings(source).Public }
+	e.Live = func() (time.Duration, int) {
+		s := settings("")
+		return s.LiveEvery, s.LiveLimit
+	}
+	e.IdentityFor = func(source string) (repo.Identity, bool) {
+		author := settings(source).Author
+		if author == "" || identity == nil {
+			return repo.Identity{}, false
+		}
+		return identity(author)
+	}
+}
+
 // Record is where a task's run is recorded: its plan usage, how it ended, its pull request, and whether someone
 // asked to stop it. The store is one.
 type Record interface {
@@ -175,9 +197,8 @@ func (e Exec) run(ctx context.Context, t store.Task, onEvent func(agent.Event)) 
 			on(ev)
 		}
 	}
-	ft := factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OnEvent: onEvent, Plan: t.Plan,
-		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, MarkedPublic: e.markedPublic(t.Source),
-		Machine: store.MachineKey(t.Machine), Moved: t.Moved()}
+	ft := TaskOf(t)
+	ft.OnEvent, ft.MarkedPublic = onEvent, e.markedPublic(t.Source)
 	ft.Planned = func(text string) {
 		t.Text = text
 		if err := e.record().SetPlanned(t.ID, text); err != nil {
@@ -474,10 +495,18 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 	return pr, text, e.record().SetPR(t.ID, pr.Number, pr.URL)
 }
 
+// TaskOf is a task of the store as the factory takes it, to run it or to write its pull request: what the store keeps
+// of a task reaches the factory here alone.
+func TaskOf(t store.Task) factory.Task {
+	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, Plan: t.Plan,
+		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, Machine: store.MachineKey(t.Machine), Moved: t.Moved()}
+}
+
 // prTask is the task as its pull request needs it.
 func (e Exec) prTask(t store.Task) factory.Task {
-	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates,
-		NoFixes: e.FixesFor != nil && !e.FixesFor(t.Source), MarkedPublic: e.markedPublic(t.Source)}
+	ft := TaskOf(t)
+	ft.NoFixes, ft.MarkedPublic = e.FixesFor != nil && !e.FixesFor(t.Source), e.markedPublic(t.Source)
+	return ft
 }
 
 // markedPublic says whether kamar.yaml marks the repository of source public.
@@ -566,6 +595,9 @@ func (w *Worker) Run(ctx context.Context) error {
 		why += ": " + w.Restarted
 	}
 	if err := w.Exec.Store.SetServerSlots(max(w.Agents, 1)); err != nil {
+		return err
+	}
+	if err := KeepLimits(w.Exec.Store, w.Pause); err != nil {
 		return err
 	}
 	if n, err := w.Exec.Store.Abandon(why, proc.Alive); err != nil {

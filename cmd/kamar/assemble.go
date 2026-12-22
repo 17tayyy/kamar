@@ -1,0 +1,82 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+
+	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/plan"
+	"github.com/17tayyy/kamar/internal/queue"
+	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/strange"
+	"github.com/17tayyy/kamar/internal/vault"
+)
+
+// exec is how every command runs and publishes the tasks of this kamar: with f, as kamar.yaml says now of each
+// repository, and with the secrets and the pages this kamar keeps.
+func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
+	f.Data = k.data
+	f.Address = func() string { return api.PublicAddress(cfg, k.data) }
+	f.Pages = func(id string) []factory.PageLink {
+		address := strings.TrimRight(f.Address(), "/")
+		ps, err := k.store.Pages("", id)
+		if err != nil || address == "" {
+			return nil
+		}
+		links := make([]factory.PageLink, len(ps))
+		for i, p := range ps {
+			links[i] = factory.PageLink{Title: p.Title, URL: mcp.PageURL(address, p.ID)}
+		}
+		return links
+	}
+	e := queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), SecretsFor: k.secretsFor}
+	e.Configure(func(source string) config.TaskSettings { return cfg.Get().TaskSettings(source) }, authorIdentity)
+	return e
+}
+
+// authorIdentity is who the commits of an author, as kamar.yaml or kamar's server names it, are by.
+func authorIdentity(author string) (repo.Identity, bool) {
+	id, err := identity(author)
+	return id, err == nil
+}
+
+func (k *kamar) vault() *vault.Vault {
+	return &vault.Vault{DB: k.store.DB(), KeyFile: filepath.Join(k.data, "vault.key")}
+}
+
+// secretsFor is the secrets of the repository at source, which its tasks get in their environment.
+func (k *kamar) secretsFor(source string) map[string]string {
+	env, err := k.vault().Env(source)
+	if err != nil && k.say != nil {
+		k.say("opening the secrets of " + source + ": " + err.Error())
+	}
+	return env
+}
+
+// apps is kamar's API on this kamar, with the MCP server in its Tools given all its tools take, for kamar serve and for
+// the commands that use them with no server alike. Only what a running kamar serve alone has is left for it to add: its
+// updates, and an agent to propose the setup of a new repository.
+func (k *kamar) apps(cfg *config.Live, e queue.Exec, st *strange.Strange) *api.Server {
+	s := &api.Server{Store: k.store, Strange: st, Data: k.data, Sources: sources(cfg, k.data), Config: cfg, Keys: keys(), Version: release,
+		Vault: k.vault()}
+	s.Tools = &mcp.Server{Store: k.store, Config: cfg, Version: release, Data: k.data, Address: e.Factory.Address,
+		Decide: st.Decide, Publish: e.Publish, GitHub: github.Connected, Errors: k.errorTrackers(cfg),
+		Pause:  func() plan.Limits { return queue.KeptLimits(k.store) },
+		Issues: s.Issues, Reach: s.ReachRepo, Accounts: s.ChooseAccounts,
+		PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone}
+	return s
+}
+
+// local is apps for a command that runs no task: what it chooses goes to the store and kamar.yaml, which kamar serve
+// reads.
+func (k *kamar) local(cfg *config.Live) (*api.Server, error) {
+	st, err := k.strange(cfg, "")
+	if err != nil {
+		return nil, err
+	}
+	return k.apps(cfg, k.exec(cfg, factory.Factory{}), st), nil
+}

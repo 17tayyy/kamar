@@ -15,7 +15,6 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
-	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 )
@@ -26,13 +25,12 @@ func (k *kamar) strange(cfg *config.Live, claude string) (*strange.Strange, erro
 	if err != nil {
 		return nil, err
 	}
-	exec := k.exec(factory.Factory{})
 	return &strange.Strange{
 		Store:   k.store,
 		Config:  cfg,
 		Data:    data,
 		Runner:  agent.Runner{Binary: claude},
-		Publish: func(ctx context.Context, t store.Task) (github.Opened, error) { return exec.Publish(ctx, t) },
+		Publish: k.exec(cfg, factory.Factory{}).Publish,
 	}, nil
 }
 

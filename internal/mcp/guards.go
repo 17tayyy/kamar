@@ -176,8 +176,9 @@ func (s *Server) guardRunView(r store.GuardRun) guardRunView {
 
 // planPercent is the share of the plan at which kamar starts no new task, the lower of its two windows'.
 func (s *Server) planPercent() int {
-	p := s.Pause.FiveHour
-	if w := s.Pause.SevenDay; w > 0 && (p == 0 || w < p) {
+	l := s.Limits()
+	p := l.FiveHour
+	if w := l.SevenDay; w > 0 && (p == 0 || w < p) {
 		p = w
 	}
 	return int(p*100 + 0.5)

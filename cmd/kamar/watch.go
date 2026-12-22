@@ -73,10 +73,7 @@ func watcher(k *kamar, af *agentFlags, say func(string)) (*watch.Watcher, error)
 	if err != nil {
 		return nil, err
 	}
-	f.Language = func() string { return c.Get().Strange.Language }
-	f.Agents = func() config.Agents { return c.Get().AgentRuns() }
-	f.Rounds = func() int { return c.Get().ReviewRounds() }
-	return &watch.Watcher{Store: k.store, Factory: f, Config: c, GitHub: githubAccess(), Say: say}, nil
+	return &watch.Watcher{Store: k.store, Factory: k.exec(c, f).Factory, Config: c, GitHub: githubAccess(), Say: say}, nil
 }
 
 // watchEvery follows the pull requests every so often until ctx ends, and at once when woken, as when the user asks for

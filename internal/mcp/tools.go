@@ -890,9 +890,9 @@ func (s *Server) usageView(u agent.Usage, read time.Time) *planView {
 
 // planView is where the plan of the tasks stands, and whether it holds the queue.
 func (s *Server) planView(u agent.Usage, read time.Time) *planView {
-	now, v := s.clock(), s.usageView(u, read)
-	v.FiveHourPause, v.WeekPause = percent(s.Pause.FiveHour), percent(s.Pause.SevenDay)
-	if until, why := s.Pause.Wait(u, now); !until.IsZero() {
+	now, v, limits := s.clock(), s.usageView(u, read), s.Limits()
+	v.FiveHourPause, v.WeekPause = percent(limits.FiveHour), percent(limits.SevenDay)
+	if until, why := limits.Wait(u, now); !until.IsZero() {
 		v.HeldUntil, v.HeldWhy = at(until), why
 		if next, _, err := s.Store.Flag(plan.NextRead); err == nil && next != "" {
 			// A reading long past, or while the queue is paused by hand, is one no worker will make.

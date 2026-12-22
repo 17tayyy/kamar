@@ -183,6 +183,21 @@ type Factory struct {
 	WaitPlan func(ctx context.Context, until time.Time) error
 }
 
+// Configure has the agents of f run as settings says, read each time.
+func (f *Factory) Configure(settings func() config.TaskSettings) {
+	f.Language = func() string { return settings().Language }
+	f.Learn = func() bool { return settings().Learn }
+	f.LearnNotes = func() int { return settings().LearnNotes }
+	f.ReviewNotes = func() bool { return settings().ReviewNotes }
+	f.Rounds = func() int { return settings().Rounds }
+	f.Agents = func() config.Agents {
+		if a := settings().Agents; a != nil {
+			return *a
+		}
+		return config.Agents{}
+	}
+}
+
 // public says whether what kamar writes in the task's repository, its branch and commits, anyone may read, as
 // WritesPublic decides with what Visibility says.
 func (f Factory) public(ctx context.Context, t Task) bool {
