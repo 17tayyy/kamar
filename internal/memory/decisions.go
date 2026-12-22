@@ -59,6 +59,9 @@ var issueLineRE = regexp.MustCompile(`(?m)^(?:Delete this note once \S+ is close
 	`Esta nota se borra al cerrarse \S+: solo esquiva el defecto que arregla esa issue\.|` +
 	`Al cerrarse \S+ se borra lo que esta nota dice del defecto que arregla esa issue\.)$`)
 
+// SaysIssue says whether a paragraph of a note is the line that says when it goes, which heads nothing that comes after.
+func SaysIssue(paragraph string) bool { return issueLineRE.MatchString(paragraph) }
+
 // own is a note with only its own words in its body, without those kamar writes the same in many: a decision with only
 // what was decided, and a note kept with its issue without the line that says so.
 func own(n graph.Note) graph.Note {
