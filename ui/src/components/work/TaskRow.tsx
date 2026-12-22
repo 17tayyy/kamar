@@ -21,6 +21,7 @@ import { act, deleteTasks, duplicateTask, moved, startTask } from "~/data/act";
 import { Button } from "~/components/ui/button";
 import { listRow } from "~/lib/listKeys";
 import { cn } from "~/lib/utils";
+import { pullIn } from "~/work/pull";
 
 const ended = (s: string) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(s);
 
@@ -31,7 +32,7 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
     what();
   };
   const move = (to: "top" | "down") => run(() => act(() => api(`/tasks/${task.id}/start-mode`, { move: to }), { change: moved(task.id, to) }));
-  const pr = task.pr ? /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(task.pr) : null;
+  const pr = pullIn(task.pr);
   const removable = !["queued", "running", "waiting", "stopping"].includes(task.state);
   return (
     <>
@@ -95,7 +96,7 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
           role="menuitem"
           onClick={() => {
             close();
-            navigate(`/pulls/${pr[1]}/${pr[2]}/${pr[3]}`);
+            navigate(`/pulls/${pr.repo}/${pr.number}`);
           }}
         >
           <GitPullRequest size={13} /> {t("ctx.seePull")}

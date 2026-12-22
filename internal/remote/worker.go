@@ -190,6 +190,9 @@ func (w *Worker) Run(ctx context.Context) error {
 			failing = false
 		}
 		backoff = time.Second
+		if c.GitHubAt != nil {
+			github.Use(*c.GitHubAt)
+		}
 		set = w.settle(c.Settings, own, set)
 		if c.Updating && !held && !draining.Load() && len(ids) > 0 {
 			w.say("takes no new tasks until kamar here is updated to the server's version, " + c.Version + ": " + waitingFor(ids))

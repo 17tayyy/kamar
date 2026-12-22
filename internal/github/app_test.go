@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
 )
 
 func TestTheAppsTokenGoesWhereTheAppIsInstalled(t *testing.T) {
@@ -19,9 +21,9 @@ func TestTheAppsTokenGoesWhereTheAppIsInstalled(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer gh.Close()
-	was := Endpoints
-	Endpoints.API, Endpoints.Web = gh.URL, gh.URL
-	defer func() { Endpoints = was; Forget() }()
+	was := config.GitHubNow()
+	Use(config.GitHub{API: gh.URL, Web: gh.URL})
+	defer func() { Use(was); Forget() }()
 	Forget()
 
 	if _, err := TokenFor("me"); err != ErrNotConnected {
@@ -69,9 +71,9 @@ func TestTheAppReadsTheChecksAFineGrainedTokenCannot(t *testing.T) {
 		}
 	}))
 	defer gh.Close()
-	was := Endpoints
-	Endpoints.API, Endpoints.Web = gh.URL, gh.URL
-	defer func() { Endpoints = was; Forget() }()
+	was := config.GitHubNow()
+	Use(config.GitHub{API: gh.URL, Web: gh.URL})
+	defer func() { Use(was); Forget() }()
 	Forget()
 	r := Repo{Owner: "acme", Name: "api"}
 	pat := Client{Token: "github_pat_x", API: gh.URL}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/account"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/proc"
 )
 
@@ -23,6 +24,7 @@ type PullDecisionsChange struct {
 // Change is a change of kamar's own settings, as POST /api/settings takes it: each block or setting it carries
 // replaces the one kamar.yaml has, and what it leaves out stays.
 type Change struct {
+	GitHub  *config.GitHub         `json:"github"`
 	Strange *config.Strange        `json:"strange"`
 	Linear  *LinearIn              `json:"linear"`
 	Notify  *NotifyIn              `json:"notify"`
@@ -185,6 +187,14 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			return errors.New("say at least one kind of decision to ask about, or turn it off")
 		}
 	}
+	if g := in.GitHub; g != nil {
+		if err := g.Check(); err != nil {
+			return err
+		}
+		if now := live.Get().GitHub.Filled(); g.Filled() != now && github.Connected() {
+			return fmt.Errorf("kamar is connected to %s, and its token would go to the new address: disconnect GitHub and remove its tokens in Settings, GitHub, first", now.Web)
+		}
+	}
 	if u := in.Update; u != nil {
 		for _, hold := range []*string{u.MaxHold, u.MachineHold} {
 			if hold == nil {
@@ -291,6 +301,16 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			}
 			if c.Chat.ClaudeConfig = was.ClaudeConfig; in.Chat.ClaudeConfig != nil {
 				c.Chat.ClaudeConfig = strings.TrimSpace(*in.Chat.ClaudeConfig)
+			}
+		}
+		if g := in.GitHub; g != nil {
+			at := g.Filled()
+			c.GitHub = config.GitHub{}
+			if !g.Public() {
+				c.GitHub.Web = at.Web
+			}
+			if at != (config.GitHub{Web: at.Web}).Filled() {
+				c.GitHub.API = at.API
 			}
 		}
 		if u := in.Update; u != nil && u.MaxHold != nil {

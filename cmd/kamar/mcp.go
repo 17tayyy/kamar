@@ -73,6 +73,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 			if err != nil {
 				return err
 			}
+			cfg.Follow(func(c config.Config) { github.Use(c.GitHub) })
 			k, err := open()
 			if err != nil {
 				return err

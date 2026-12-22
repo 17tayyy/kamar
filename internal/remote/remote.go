@@ -52,6 +52,9 @@ type Client struct {
 // Claimed is what the server hands a computer that asks for work: tasks to start, with who their commits are by when
 // their project says, and running ones to stop.
 type Claimed struct {
+	// GitHubAt is where the GitHub the server works with is; nil from a server of before, which works with github.com.
+	GitHubAt *config.GitHub `json:"github_at,omitempty"`
+
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
 	// Clean are tasks this computer ran whose pull requests are merged or closed, whose worktrees can go.

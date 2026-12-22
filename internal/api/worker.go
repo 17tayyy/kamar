@@ -55,6 +55,9 @@ const machineQuiet = 2 * time.Minute
 // Claimed is what a computer gets when it asks for work: the tasks it is to start, with who their commits are by
 // when their project says, and the ones it runs that it is to stop.
 type Claimed struct {
+	// GitHubAt is where the GitHub kamar works with is, which the computer clones from, pushes to and asks too.
+	GitHubAt *config.GitHub `json:"github_at,omitempty"`
+
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
 	// Clean are tasks the computer ran whose pull requests are merged or closed: their worktrees and branches can go.
@@ -394,6 +397,8 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if len(out.Tasks) > 0 {
 		s.Hub.Publish(Event{Type: "changed"})
 	}
+	at := config.GitHubNow()
+	out.GitHubAt = &at
 	reply(w, http.StatusOK, out)
 }
 

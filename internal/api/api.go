@@ -72,7 +72,7 @@ type Server struct {
 	Memory func() MemoryState
 	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
 	Accounts *account.Keeper
-	// GitHubAPI is where GitHub's API is, when not api.github.com, as in tests.
+	// GitHubAPI is where GitHub's API is, when not where kamar.yaml says, as in tests.
 	GitHubAPI string
 	// Worktrees removes the worktrees of the tasks kamar's server ran, once their pull requests close.
 	Worktrees Worktrees

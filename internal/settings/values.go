@@ -12,6 +12,8 @@ import (
 
 // Values are kamar's own settings as they run now, defaults filled in, as /api/settings shows them.
 type Values struct {
+	// GitHub is where GitHub is: its web, and its API when it is not where the web says.
+	GitHub config.GitHub `json:"github"`
 	Strange config.Strange `json:"strange"`
 	Linear  LinearView     `json:"linear"`
 	Notify  NotifyView     `json:"notify"`
@@ -182,7 +184,7 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 
 // Of is kamar's own settings in c, defaults filled in.
 func Of(c config.Config) Values {
-	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
+	v := Values{GitHub: config.GitHub{Web: c.GitHub.Filled().Web, API: c.GitHub.API}, Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
 		BriefWait: int(c.BriefQuiet() / time.Minute), BriefsPerDay: c.BriefsADay(),
 		Brain:      BrainView{On: !c.Brain.Off, IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
 		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},

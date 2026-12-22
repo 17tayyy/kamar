@@ -1,6 +1,7 @@
 import type { Part, ThreadMessageLike } from "~/work/thread";
 import type { Round } from "~/data/work";
 import type { OrbitState } from "~/components/work/Orbit";
+import { pullIn } from "./pull";
 
 // A conversation of the user's with Claude Code, as /api/chats gives it.
 export type ChatState = "answering" | "waiting" | "idle" | "closed";
@@ -386,8 +387,8 @@ export function kamarRef(tool: string, args: Record<string, unknown> | undefined
     const repo = typeof a.repo === "string" ? a.repo : "";
     const n = typeof a.number === "number" || typeof a.number === "string" ? String(a.number) : "";
     if (repo.includes("/") && n) return { pull: `/pulls/${repo}/${n}` };
-    const url = /github\.com\/([^/\s"]+)\/([^/\s"]+)\/pull\/(\d+)/.exec(text);
-    if (url) return { pull: `/pulls/${url[1]}/${url[2]}/${url[3]}` };
+    const pull = pullIn(text);
+    if (pull) return { pull: `/pulls/${pull.repo}/${pull.number}` };
     return {};
   }
   if (/task/.test(tool)) {

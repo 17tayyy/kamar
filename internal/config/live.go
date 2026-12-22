@@ -19,6 +19,8 @@ type Live struct {
 	c     Config
 	stamp stamp
 	err   error
+	// follow, when set, is told of the config each time it changes.
+	follow func(Config)
 }
 
 type stamp struct {
@@ -98,6 +100,22 @@ func (l *Live) refresh() {
 		return
 	}
 	l.c, l.err = c, nil
+	l.tell()
+}
+
+// Follow has do told of the config, now and each time it changes. It must not ask anything of l.
+func (l *Live) Follow(do func(Config)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refresh()
+	l.follow = do
+	l.tell()
+}
+
+func (l *Live) tell() {
+	if l.follow != nil {
+		l.follow(l.c.clone())
+	}
 }
 
 // Update changes the config with change and keeps it, refusing a change that leaves it one kamar cannot work with.
@@ -126,6 +144,7 @@ func (l *Live) Update(change func(*Config) error) error {
 		l.stamp = stampOf(l.path)
 	}
 	l.c = c
+	l.tell()
 	return nil
 }
 

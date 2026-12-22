@@ -24,6 +24,8 @@ import (
 // Config is kamar.yaml: the repositories kamar works on, how it takes work from Linear, how Strange talks and the
 // digests it writes on its own.
 type Config struct {
+	// GitHub is where GitHub is, when it is not github.com.
+	GitHub  GitHub   `yaml:"github,omitempty" json:"github"`
 	Linear  Linear   `yaml:"linear,omitempty" json:"linear"`
 	Repos   []Repo   `yaml:"repos,omitempty" json:"repos"`
 	Strange Strange  `yaml:"strange,omitempty" json:"strange"`
@@ -639,7 +641,7 @@ func (c Chat) Dictates() bool { return c.Dictation == nil || *c.Dictation }
 // Update is how kamar serve updates itself: when On, it installs the newest build of Branch of Repo whose CI passed,
 // looking every Every, once nothing runs on the server itself; if something still runs there after Wait, the server
 // starts nothing of its own for up to MaxHold, while the user's computers go on. API is
-// GitHub's API, or another address that stands for it, which gets no token.
+// github.com's API, whatever GitHub kamar works with, or another address that stands for it, which gets no token.
 type Update struct {
 	On     bool   `yaml:"on,omitempty" json:"on"`
 	Repo   string `yaml:"repo,omitempty" json:"repo"`
@@ -1422,6 +1424,9 @@ func (c *Config) normalize() error {
 
 // check says what makes a config one kamar cannot work with.
 func (c *Config) check() error {
+	if err := c.GitHub.Check(); err != nil {
+		return err
+	}
 	if err := c.Agents.Check(); err != nil {
 		return err
 	}

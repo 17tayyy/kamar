@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
@@ -59,12 +60,16 @@ func main() {
 	}
 }
 
+// web is the address of the GitHub the seeded pull requests and runs are on.
+var web = config.PublicGitHubWeb
+
 func run(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("kamar-seed", flag.ContinueOnError)
 	data := fs.String("data", "", "the data folder to fill, which must hold no kamar.db yet")
 	source := fs.String("repo", "", "the repository the tasks are of: a path or a URL git can clone")
 	name := fs.String("name", "verify-kamar-seed/demo", "the GitHub repository, owner/name, the pull requests and the release are of")
 	machine := fs.String("machine", "", "the computer the task that asks something ran on, empty for kamar's server")
+	fs.StringVar(&web, "github", config.PublicGitHubWeb, "the address of the GitHub the repository is on")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -100,7 +105,7 @@ func seed(s *store.Store, data, source, name, machine string, now time.Time) (Se
 	}
 	got.Token = token
 	test := gates.Gate{Name: "test", Command: "sh test.sh"}
-	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
+	pr := func(n int) string { return fmt.Sprintf(web+"/%s/pull/%d", name, n) }
 
 	ended := func(key, text, on string, state store.State, r factory.Report, failure string) error {
 		t, err := s.Add(store.Task{Source: source, Text: text, Gates: []gates.Gate{test}, WantsPR: true, Machine: on})
@@ -321,7 +326,7 @@ func seedReview(s *store.Store, got *Seeded, now time.Time) error {
 		n := 21 + i
 		at := now.Add(-time.Duration(5-i) * time.Hour)
 		pull := store.Pull{Repo: name, Pull: github.Pull{Number: n, Title: p.title, Author: "contributor", State: "open",
-			Head: fmt.Sprintf("small-%d", n), HeadSHA: fmt.Sprintf("h%d", n), Base: "main", URL: fmt.Sprintf("https://github.com/%s/pull/%d", name, n), Created: at, Updated: at},
+			Head: fmt.Sprintf("small-%d", n), HeadSHA: fmt.Sprintf("h%d", n), Base: "main", URL: fmt.Sprintf(web+"/%s/pull/%d", name, n), Created: at, Updated: at},
 			Files: []github.File{{Path: p.file, Status: "modified", Additions: 2 + i, Deletions: 1}}}
 		if err := s.SavePull(pull); err != nil {
 			return err
@@ -356,7 +361,7 @@ func seedGone(s *store.Store, now time.Time) error {
 	for _, n := range []int{35, 36, 37} {
 		if err := s.SavePull(store.Pull{Repo: GoneRepo, Pull: github.Pull{Number: n, Title: fmt.Sprintf("fix: an old change of the archived repository (#%d)", n),
 			Author: "teammate", State: "open", Head: fmt.Sprintf("old-%d", n), HeadSHA: fmt.Sprintf("g%d", n), Base: "main",
-			URL: fmt.Sprintf("https://github.com/%s/pull/%d", GoneRepo, n), Created: now.Add(-20 * 24 * time.Hour), Updated: now.Add(-20 * 24 * time.Hour)},
+			URL: fmt.Sprintf(web+"/%s/pull/%d", GoneRepo, n), Created: now.Add(-20 * 24 * time.Hour), Updated: now.Add(-20 * 24 * time.Hour)},
 			Files: []github.File{{Path: "old.sh", Status: "modified", Additions: 1, Deletions: 1}}}); err != nil {
 			return err
 		}
@@ -415,7 +420,7 @@ func seedAlone(s *store.Store, got *Seeded, data, source string, now time.Time) 
 		return err
 	}
 	got.Tasks["alone"] = t.ID
-	pr := fmt.Sprintf("https://github.com/%s/pull/17", name)
+	pr := fmt.Sprintf(web+"/%s/pull/17", name)
 	if err := s.SetPR(t.ID, 17, pr); err != nil {
 		return err
 	}
@@ -460,7 +465,7 @@ func seedTrust(s *store.Store, got *Seeded, data, source string, now time.Time) 
 	said := func(text string, usd float64) agent.Result {
 		return paid(agent.Result{Subtype: "success", Text: text, Turns: 3, SessionID: "seed-trust"}, usd)
 	}
-	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
+	pr := func(n int) string { return fmt.Sprintf(web+"/%s/pull/%d", name, n) }
 
 	type step struct {
 		state   store.State
@@ -660,7 +665,7 @@ Fine.
 // with neither, and leaves a note on the repository's shelf of the brain for the next release.
 func seedNext(s *store.Store, got *Seeded, source string, now time.Time) error {
 	name := got.Repo
-	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
+	pr := func(n int) string { return fmt.Sprintf(web+"/%s/pull/%d", name, n) }
 	nine, ten := now.Add(-2*time.Hour), now.Add(-time.Hour)
 	for _, p := range []store.Pull{
 		{Repo: name, Pull: github.Pull{Number: 9, Title: "feat: Fill the greetings table", Author: "teammate", State: "closed", Body: fillBody,
@@ -695,7 +700,7 @@ func seedNext(s *store.Store, got *Seeded, source string, now time.Time) error {
 	if err := s.SetBrief(name, 10, "h10", loud); err != nil {
 		return err
 	}
-	ci := store.BranchCI{Branch: "main", State: "failing", Workflow: "deploy", URL: "https://github.com/" + name + "/actions",
+	ci := store.BranchCI{Branch: "main", State: "failing", Workflow: "deploy", URL: web + "/" + name + "/actions",
 		Since: now.Add(-26 * time.Hour), Read: now}
 	if err := s.SetBranchCI(name, &ci); err != nil {
 		return err
@@ -794,8 +799,8 @@ func firstLine(text string) string {
 func seedGuards(s *store.Store, got *Seeded, source string, now time.Time) error {
 	got.Guards = map[string]string{}
 	name := got.Repo
-	pr := func(n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", name, n) }
-	runs := fmt.Sprintf("https://github.com/%s/actions/runs/", name)
+	pr := func(n int) string { return fmt.Sprintf(web+"/%s/pull/%d", name, n) }
+	runs := fmt.Sprintf(web+"/%s/actions/runs/", name)
 	test := gates.Gate{Name: "test", Command: "sh test.sh"}
 	task := func(text string) *store.Task {
 		return &store.Task{Source: source, Base: "main", Text: text, Gates: []gates.Gate{test}, WantsPR: true}

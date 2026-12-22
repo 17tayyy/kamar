@@ -20,8 +20,12 @@ import (
 // install it on their account and on the organizations they choose, and kamar then acts as them with a token that
 // lasts hours and that it renews itself. The user creates no token by hand.
 
-// Endpoints are GitHub's addresses, which tests change.
-var Endpoints = struct{ API, Web string }{API: "https://api.github.com", Web: "https://github.com"}
+// Use makes g the GitHub kamar works with, for everything that reaches GitHub from now on.
+func Use(g config.GitHub) {
+	if config.UseGitHub(g) {
+		Forget()
+	}
+}
 
 // App is the app kamar registered for the user on GitHub.
 type App struct {
@@ -38,7 +42,7 @@ type App struct {
 // InstallURL is where the user installs the app on their account or an organization, or changes which repositories
 // it reaches.
 func (a App) InstallURL() string {
-	return strings.TrimSuffix(Endpoints.Web, "/") + "/apps/" + url.PathEscape(a.Slug) + "/installations/new"
+	return config.GitHubNow().Web + "/apps/" + url.PathEscape(a.Slug) + "/installations/new"
 }
 
 // UserToken is how kamar acts as the user through the app: a token that lasts eight hours, and another that renews
@@ -168,7 +172,7 @@ func Convert(ctx context.Context, code string) (App, error) {
 		HTMLURL      string                 `json:"html_url"`
 		Owner        struct{ Login string } `json:"owner"`
 	}
-	c := Client{API: Endpoints.API}
+	c := Client{}
 	status, body, err := c.call(ctx, http.MethodPost, "/app-manifests/"+url.PathEscape(code)+"/conversions", nil, &out)
 	switch {
 	case err != nil:
@@ -189,7 +193,7 @@ func (a App) Exchange(ctx context.Context, code string) (UserToken, error) {
 	if err != nil {
 		return u, err
 	}
-	login, err := Client{Token: u.Access, API: Endpoints.API}.User(ctx)
+	login, err := Client{Token: u.Access}.User(ctx)
 	if err != nil {
 		return u, err
 	}
@@ -203,7 +207,7 @@ func (a App) Exchange(ctx context.Context, code string) (UserToken, error) {
 func (a App) oauth(ctx context.Context, form url.Values) (UserToken, error) {
 	form.Set("client_id", a.ClientID)
 	form.Set("client_secret", a.ClientSecret)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(Endpoints.Web, "/")+"/login/oauth/access_token",
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, config.GitHubNow().Web+"/login/oauth/access_token",
 		strings.NewReader(form.Encode()))
 	if err != nil {
 		return UserToken{}, err
@@ -393,7 +397,7 @@ func (c *installedCache) list(ctx context.Context, token string) ([]string, erro
 	if c.accounts != nil && time.Since(c.at) < 5*time.Minute {
 		return c.accounts, nil
 	}
-	list, err := Client{Token: token, API: Endpoints.API}.Installations(ctx)
+	list, err := Client{Token: token}.Installations(ctx)
 	if err != nil {
 		return nil, err
 	}
