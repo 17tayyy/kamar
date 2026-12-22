@@ -147,7 +147,7 @@ export const en = {
   "repo.ready": "Keep a worktree ready",
   "repo.readyDesc":
     "While a computer that works on this repository is free, it keeps a worktree of its base with the setup already run, and the next task starts on it instead of waiting for the setup. It runs the setup again only when the base changes a dependency file. There the setup gets no KAMAR_TASK.",
-  "repo.removeDesc": "kamar stops working on it. Its tasks and your checkout stay.",
+  "repo.removeDesc": "kamar stops working on it. Its tasks and your checkout stay. Its secrets with hosts are forgotten: if you add it back, give them again.",
   "repo.savesItself": "Every change saves itself to kamar.yaml",
   "repo.saving": "Saving…",
   "repo.tabAgents": "Agents",
@@ -446,7 +446,7 @@ export const es: Record<keyof typeof en, string> = {
   "repo.ready": "Tener un worktree preparado",
   "repo.readyDesc":
     "Mientras un ordenador que trabaja en este repositorio está libre, deja preparado un worktree de su base con el setup ya pasado, y la siguiente tarea empieza en él sin esperar al setup. Solo vuelve a pasar el setup cuando la base cambia un fichero de dependencias. Ahí el setup no recibe KAMAR_TASK.",
-  "repo.removeDesc": "Kamar deja de trabajar en él. Sus tareas y tu copia se quedan.",
+  "repo.removeDesc": "Kamar deja de trabajar en él. Sus tareas y tu copia se quedan. Sus secretos con hosts se olvidan: si vuelves a añadirlo, dalos otra vez.",
   "repo.savesItself": "Cada cambio se guarda solo en kamar.yaml",
   "repo.saving": "Guardando…",
   "repo.tabAgents": "Agentes",
