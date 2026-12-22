@@ -424,9 +424,12 @@ with a scheme, such as `Bearer`, takes the value only after that scheme.
 
 What it protects:
 
-- The agent, the setup and the gates cannot print, commit or send the value: they do not have it.
+- The agent, the setup and the gates cannot print, commit or send the value: kamar does not give
+  it to them. In a task, `kamar secrets env` leaves these secrets out, no `kamar secrets` command
+  changes a secret or its hosts, and the agent's rules deny it those commands.
 - A request that carries the marker to any other host is cut. The task says so, and so does an
-  alert in the Inbox: something tried to take the secret out.
+  alert in the Inbox: something tried to take the secret out. So does one of the setup of a
+  worktree kamar makes ready before any task.
 - A task says which secrets its agent could read, and which it only had a marker of.
 
 What it does not:
@@ -442,9 +445,13 @@ What it does not:
   worth nothing there, but no alert says so. A program that ignores the proxy sends only the marker too.
 - The agent runs as your user. Kamar keeps its file tools out of kamar's folder, but until its
   terminal is sandboxed a command could look for the value where kamar has it, in the vault or in
-  its memory: see [the plan](docs/agent-boundary.md).
+  its memory, or ask kamar's server for it as you, with this computer's token or by making
+  `kamar secrets env` believe it runs outside a task: see [the plan](docs/agent-boundary.md).
 - Your own Claude Code sessions and the app's conversations get every secret as it is.
 - A worktree whose setup wrote the value to a file before the secret had hosts still has it.
+- The hosts are what makes a secret one of these. Remove the repository in the app and kamar
+  forgets its secrets with hosts, so give them again if you add it back; delete the hosts from
+  `kamar.yaml` by hand and its tasks get the value.
 
 An MCP server that names such a secret as `${NAME}` gets the marker too, so the secret's hosts have
 to include the server's.
@@ -455,6 +462,11 @@ Cargo trust it through their variables. A program that only trusts its own list 
 Java, a browser and Go on macOS do, fails instead. Requests to this computer (`localhost`) go
 straight, unless a secret goes there. A computer connected with an older kamar gets
 none of these secrets until it updates.
+
+Node.js takes the proxy from its environment since 22.21 in version 22, and since 24. An older one
+ignores it, as some programs do: the marker reaches the API as it is, and the API answers that the
+key is wrong, usually with a 401. The value does not leave, but nothing in kamar says why either:
+update Node.js, or have the program use the proxy in `HTTPS_PROXY`.
 
 ## With Codex, OpenCode or Cursor
 
