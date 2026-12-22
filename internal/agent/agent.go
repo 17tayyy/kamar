@@ -872,11 +872,16 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// read takes the run's events until its output ends, calling resulted once when the result arrives and answer, when
-// set, with each control request.
+// read takes the run's events until its output ends, calling resulted once when the run is over, as ending tells, and
+// answer, when set, with each control request.
 func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer func([]byte)) (Result, bool, error) {
 	var res Result
 	found := false
+	if resulted == nil {
+		resulted = func() {}
+	}
+	end := ending{wait: r.linger(), over: sync.OnceFunc(resulted)}
+	defer end.stop()
 	br := bufio.NewReaderSize(stdout, 1<<16)
 	for {
 		line, err := br.ReadBytes('\n')
@@ -886,11 +891,8 @@ func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer fu
 					return res, found, werr
 				}
 			}
-			had := found
-			r.handle(bytes.TrimSpace(line), &res, &found)
-			if found && !had && resulted != nil {
-				resulted()
-			}
+			result := r.handle(bytes.TrimSpace(line), &res, &found)
+			end.saw(line, result, res.IsError)
 			if answer != nil && bytes.Contains(line, []byte(`"control_request"`)) {
 				answer(bytes.TrimSpace(line))
 			}
@@ -904,13 +906,14 @@ func (r Runner) read(stdout io.Reader, log io.Writer, resulted func(), answer fu
 	}
 }
 
-func (r Runner) handle(line []byte, res *Result, found *bool) {
+// handle takes one event into res, and says whether it is a result.
+func (r Runner) handle(line []byte, res *Result, found *bool) bool {
 	var head struct {
 		Type    string `json:"type"`
 		Subtype string `json:"subtype"`
 	}
 	if json.Unmarshal(line, &head) != nil {
-		return
+		return false
 	}
 	if r.OnEvent != nil {
 		r.OnEvent(Event{Type: head.Type, Subtype: head.Subtype, Raw: append(json.RawMessage(nil), line...), Folder: r.folder})
@@ -937,13 +940,22 @@ func (r Runner) handle(line []byte, res *Result, found *bool) {
 			*found = true
 			res.SessionID, res.Subtype, res.IsError, res.Text = e.SessionID, e.Subtype, e.IsError, e.Result
 			res.hitLimit = e.APIErrorStatus == 429 && e.APIError == "usage_limit_reached"
-			res.Turns, res.CostUSD, res.Denials = e.NumTurns, e.TotalCostUSD, len(e.PermissionDenials)
-			res.Tokens = Tokens{Input: e.Usage.Input, Output: e.Usage.Output, CacheWrite: e.Usage.CacheWrite, CacheRead: e.Usage.CacheRead}
+			// A run that left something in the background gives a result for each turn: each counts its own, and the
+			// cost of the whole session.
+			res.CostUSD = e.TotalCostUSD
+			res.Turns += e.NumTurns
+			res.Denials += len(e.PermissionDenials)
+			res.Tokens.Input += e.Usage.Input
+			res.Tokens.Output += e.Usage.Output
+			res.Tokens.CacheWrite += e.Usage.CacheWrite
+			res.Tokens.CacheRead += e.Usage.CacheRead
 			if len(e.Structured) > 0 && string(e.Structured) != "null" {
 				res.Structured = e.Structured
 			}
+			return true
 		}
 	}
+	return false
 }
 
 type resultEvent struct {
