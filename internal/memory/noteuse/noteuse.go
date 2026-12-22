@@ -212,7 +212,7 @@ func Refresh(st *store.Store, score float64) error {
 	if err != nil {
 		return err
 	}
-	first := since
+	tasks = slices.DeleteFunc(tasks, func(t store.Task) bool { return t.Finished.Equal(since) && slices.Contains(done, seen(t)) })
 	var brain *Brain
 	left := false
 	for _, listed := range tasks {
@@ -222,9 +222,6 @@ func Refresh(st *store.Store, score float64) error {
 			continue
 		} else if err != nil {
 			return err
-		}
-		if t.Finished.Equal(first) && slices.Contains(done, seen(t)) {
-			continue
 		}
 		left = true
 		if brain == nil && strings.Contains(string(t.Report), `"Received"`) {
@@ -240,7 +237,7 @@ func Refresh(st *store.Store, score float64) error {
 		if !t.Finished.Equal(since) {
 			since, done = t.Finished, nil
 		}
-		done = append(done, seen(t))
+		done = append(done, seen(listed))
 	}
 	if !left {
 		return nil
@@ -248,10 +245,11 @@ func Refresh(st *store.Store, score float64) error {
 	return st.SetFlag(markedFlag, since.UTC().Format(time.RFC3339)+" "+strings.Join(done, ","))
 }
 
-// seen names a task as it ended, for a task that ends again within the same second to leave its marks again.
+// seen names a task of a list as it ended, for a task that ends again within the same second to leave its marks again:
+// its outline tells its reports apart, and naming it reads none.
 func seen(t store.Task) string {
 	h := fnv.New32a()
-	h.Write(t.Report)
+	h.Write(t.Outline)
 	return fmt.Sprintf("%s:%08x", t.ID, h.Sum32())
 }
 

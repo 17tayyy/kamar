@@ -70,7 +70,7 @@ func (s *Store) checkAfter(id string, after []string) ([]string, error) {
 		if a = strings.TrimSpace(a); a == "" {
 			continue
 		}
-		t, err := s.Get(a)
+		t, err := s.Glance(a)
 		if err != nil {
 			return nil, fmt.Errorf("after %s: %w", a, err)
 		}
@@ -96,7 +96,7 @@ func (s *Store) checkAfter(id string, after []string) ([]string, error) {
 			continue
 		}
 		seen[a] = true
-		t, err := s.Get(a)
+		t, err := s.Glance(a)
 		if err != nil {
 			continue
 		}

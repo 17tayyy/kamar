@@ -59,8 +59,9 @@ CREATE INDEX tasks_state ON tasks(state, created_at);
 CREATE INDEX tasks_issue ON tasks(issue) WHERE issue != '';
 CREATE INDEX tasks_chat ON tasks(chat);
 
--- An outline is the report with only what the lists show of it, in the report's own shape, so that it reads as one. The
--- database keeps it, whoever writes the report.
+-- An outline is the report with only what the lists show of it, in the report's own shape, so that it reads as one. Of
+-- what they only look for, as whether a round has proofs, it keeps that it is there, not what it says. Size, which no
+-- report has, tells apart two reports of one outline. The database keeps it, whoever writes the report.
 CREATE TABLE task_outlines (
 	task    TEXT PRIMARY KEY,
 	outline TEXT NOT NULL
@@ -78,12 +79,18 @@ CREATE TRIGGER tasks_outline_changed AFTER UPDATE OF report ON tasks BEGIN
 		'NeedsHuman', new.report -> '$.NeedsHuman',
 		'Why', new.report -> '$.Why',
 		'Question', new.report -> '$.Question',
-		'Decision', new.report -> '$.Decision',
+		'Decision', CASE json_type(new.report, '$.Decision') WHEN 'object' THEN json_object('question', new.report -> '$.Decision.question',
+			'context', new.report -> '$.Decision.context', 'recommended', new.report -> '$.Decision.recommended',
+			'options', json((SELECT json_group_array(json_object('label', new.report -> (o.fullkey || '.label'),
+				'effect', new.report -> (o.fullkey || '.effect'), 'do', new.report -> (o.fullkey || '.do')))
+				FROM json_each(new.report, '$.Decision.options') o WHERE o.type = 'object'))) END,
 		'Secret', new.report -> '$.Secret',
 		'Lost', new.report -> '$.Lost',
 		'PlanWait', new.report -> '$.PlanWait',
 		'Unpublished', new.report -> '$.Unpublished',
 		'NoteVerdicts', new.report -> '$.NoteVerdicts',
+		'Size', length(new.report),
+		'Log', CASE WHEN json_array_length(new.report, '$.Log') > 0 THEN json_array(json_object('sha', new.report -> '$.Log[#-1].sha')) END,
 		'Worktree', json_object('Dir', new.report -> '$.Worktree.Dir'),
 		'NewAgent', CASE json_type(new.report, '$.NewAgent') WHEN 'object' THEN json_object('After', new.report -> '$.NewAgent.After',
 			'Left', CASE json_type(new.report, '$.NewAgent.Left') WHEN 'object' THEN json_object('Machine', new.report -> '$.NewAgent.Left.Machine') END) END,
@@ -98,6 +105,12 @@ CREATE TRIGGER tasks_outline_changed AFTER UPDATE OF report ON tasks BEGIN
 			'Agent', json_object('SessionID', new.report -> (r.fullkey || '.Agent.SessionID')),
 			'CommittedBy', new.report -> (r.fullkey || '.CommittedBy'),
 			'Tried', new.report -> (r.fullkey || '.Tried'),
+			'Minors', new.report -> (r.fullkey || '.Minors'),
+			'Left', CASE WHEN json_array_length(new.report, r.fullkey || '.Left') > 0 THEN json('[""]') END,
+			'Unproven', CASE WHEN json_array_length(new.report, r.fullkey || '.Unproven') > 0 THEN json('[""]') END,
+			'Proofs', json((SELECT json_group_array(json_object('not_done', substr(new.report ->> (p.fullkey || '.not_done'), 1, 1),
+				'files', CASE WHEN json_array_length(new.report, p.fullkey || '.files') > 0 THEN json('[""]') END))
+				FROM json_each(new.report, r.fullkey || '.Proofs') p WHERE p.type = 'object')),
 			'Changes', CASE WHEN json_array_length(new.report, r.fullkey || '.Changes') > 0 THEN json('[{}]') END,
 			'Gates', CASE json_type(new.report, r.fullkey || '.Gates') WHEN 'array' THEN json((SELECT json_group_array(json_object('Gate', json_object('Name', new.report -> (g.fullkey || '.Gate.Name')),
 				'OK', new.report -> (g.fullkey || '.OK'), 'Flaky', new.report -> (g.fullkey || '.Flaky'), 'Skipped', new.report -> (g.fullkey || '.Skipped')))

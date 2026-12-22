@@ -11,7 +11,11 @@ import (
 	"time"
 )
 
-const aReport = `{"Why":"it stopped","Description":"At length.","Rounds":[{"Number":1,"Log":"At length."},{"Number":2,"Review":{"summary":"Good","findings":[]}}]}`
+// aReport is a report whose texts that no list shows are all "At length.".
+const aReport = `{"Why":"it stopped","Description":"At length.","Log":[{"sha":"abc","subject":"At length."}],` +
+	`"Decision":{"question":"Go on?","options":[{"label":"Yes","effect":"it goes on","do":"go_on","say":"At length."}],"recommended":1},` +
+	`"Rounds":[{"Number":1,"Log":"At length.","Unproven":["At length."],"Proofs":[{"point":"At length.","not_done":"At length."}]},` +
+	`{"Number":2,"Left":["At length."],"Review":{"summary":"Good","findings":[{"severity":"minor","problem":"At length."}]}}]}`
 
 // within fails when do does not end soon, as when it waits for what only ends after it.
 func within(t *testing.T, what string, do func() error) {

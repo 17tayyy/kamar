@@ -204,7 +204,7 @@ func (s *Store) FireSchedule(id string, at time.Time, by string, task func(Sched
 		return run, err
 	}
 	if last != "" {
-		if t, err := s.Get(last); err == nil && !Ended(t.State) {
+		if t, err := s.Glance(last); err == nil && !Ended(t.State) {
 			run.Skipped = fmt.Sprintf("its task before, %s, is %s still", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 		}
 	}
