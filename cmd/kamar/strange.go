@@ -113,6 +113,13 @@ func card(out io.Writer, p store.Proposal) {
 				name, description := strange.NoteHead(it)
 				fmt.Fprintf(out, "       with the note %s, kept until the issue closes: %s\n", name, description)
 			}
+		case store.ItemNote:
+			name, description := strange.NoteHead(it)
+			fmt.Fprintf(out, "  %d. note %s: %s\n", i+1, name, description)
+			// The kamar.yaml that says who settles it may be that of the server this computer is connected to.
+			if strange.ForReviewer(config.Config{}, p, it) {
+				fmt.Fprintln(out, "       for the reviewer of the notes to settle, not for you, unless kamar.yaml has review_notes: false")
+			}
 		}
 	}
 }

@@ -135,6 +135,9 @@ type Item struct {
 	Labels []string `json:"labels,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	URL    string   `json:"url,omitempty"`
+	// Reported, on an issue, says the report of its task, Target, proposes it, and not what the task learned: the next
+	// report of that task takes its place.
+	Reported bool `json:"reported,omitempty"`
 }
 
 // Proposal is work Strange proposes in a conversation, which runs only once the user approves it. Task is the task

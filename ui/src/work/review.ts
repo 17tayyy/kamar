@@ -157,7 +157,9 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
       return {
         ...base,
         title: w.proposal.why,
-        summary: w.proposal.items.map((i) => `${i.kind}: ${firstLine(i.task || i.note || i.path || "")}`).join("; "),
+        summary: w.proposal.items
+          .map((i) => (i.kind === "issue" ? `issue in Linear${i.team ? ` (${i.team})` : ""}: ${i.title || ""}` : `${i.kind}: ${firstLine(i.task || i.note || i.path || "")}`))
+          .join("; "),
       };
     case "setup":
       if (w.setup.state === "failed")

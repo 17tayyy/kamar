@@ -94,6 +94,13 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			return p, fmt.Errorf("proposal %s has items 1 to %d, not %d", p.ID, len(p.Items), n)
 		}
 	}
+	left := map[int]bool{}
+	for i, it := range p.Items {
+		left[i] = ForReviewer(s.Config.Get(), p, it)
+	}
+	if len(keep) > 0 && !slices.ContainsFunc(keep, func(n int) bool { return !left[n-1] }) {
+		return p, fmt.Errorf("item %d of proposal %s is a note its reviewer settles, not the user: approve others, or reject the proposal, which leaves the note to that reviewer", keep[0], p.ID)
+	}
 	state := store.Rejected
 	if len(keep) > 0 {
 		state = store.Approved
@@ -104,7 +111,6 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	p.State = state
 	written := map[string]bool{}
 	withIssue := map[int]withNote{}
-	left := s.leftToReviewer(p)
 	var unjudged []store.Item
 	for i := range p.Items {
 		it := &p.Items[i]

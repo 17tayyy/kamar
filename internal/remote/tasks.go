@@ -86,6 +86,7 @@ func (c Client) Task(ctx context.Context, id string) (TaskDetail, error) {
 type proposal struct {
 	ID           string       `json:"id"`
 	Conversation string       `json:"conversation"`
+	Task         string       `json:"task"`
 	Why          string       `json:"why"`
 	State        string       `json:"state"`
 	ReplacedBy   string       `json:"replaced_by"`
@@ -95,7 +96,7 @@ type proposal struct {
 }
 
 func (p proposal) proposal() store.Proposal {
-	out := store.Proposal{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: store.ProposalState(p.State),
+	out := store.Proposal{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, State: store.ProposalState(p.State),
 		ReplacedBy: p.ReplacedBy, Items: p.Items, Created: p.Created}
 	if p.Decided != nil {
 		out.Decided = *p.Decided

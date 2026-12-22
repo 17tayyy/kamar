@@ -13,8 +13,9 @@ mistake agents repeat or for a note a finding of the reviewer repeats, and the i
 repository has a Linear team, with the note that works around it. Approving the issue writes the note with
 `linear:<ID>` in its `sources`; turning it down leaves the note to the reviewer.
 
-A task has one proposal waiting at most, with its notes, issues and checks. The card has only what is the user's to
-decide: the notes that go with no issue are the reviewer's, also after the user decides the rest.
+A task has one proposal waiting at most, with its notes, issues and checks, those of its report included. The card has
+only what is the user's to decide: the notes that go with no issue are the reviewer's, also after the user decides the
+rest. `get_proposal` marks them `for_reviewer` and `kamar proposals --all` says so.
 
 ## Sub-features
 

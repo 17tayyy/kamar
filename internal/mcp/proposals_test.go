@@ -188,6 +188,13 @@ func TestTheOneProposalOfATaskShowsTheUserOnlyWhatTheyDecide(t *testing.T) {
 	if len(got.Items) != 3 || !strings.Contains(got.Items[0].Note, "BODY-OF-SENT") || !strings.Contains(got.Items[2].Note, "BODY-OF-RETRY") {
 		t.Errorf("get_proposal shows %+v", got.Items)
 	}
+	if got.Items[0].ForReviewer || got.Items[1].ForReviewer || !got.Items[2].ForReviewer {
+		t.Errorf("get_proposal does not mark the reviewer's note alone: %+v", got.Items)
+	}
+	s.Decide = (&strange.Strange{Store: s.Store, Config: s.Config}).Decide
+	if text, failed := call(t, s, "decide_proposal", `{"id":"`+p.ID+`","decision":"approve","items":[3]}`); !failed || !strings.Contains(text, "its reviewer settles") {
+		t.Errorf("approving only the reviewer's note: %s", text)
+	}
 	leavesNotes(s)
 	callOK(t, s, "status", `{}`, &v)
 	if len(v.Proposals) != 1 || len(v.Proposals[0].Items) != 3 {

@@ -195,10 +195,14 @@ func WaitsForUser(c config.Config, p store.Proposal) bool { return !c.ReviewsNot
 // ForUser is a proposal that waits for the user with what is theirs to decide: without the notes on a task's that wait
 // for the reviewer of the notes, which go last, so that the rest keep their numbers.
 func ForUser(c config.Config, p store.Proposal) store.Proposal {
-	if p.State == store.Pending && p.Task != "" && !p.Brain() && c.ReviewsNotes() {
-		p.Items = slices.DeleteFunc(slices.Clone(p.Items), func(it store.Item) bool { return it.Kind == store.ItemNote })
-	}
+	p.Items = slices.DeleteFunc(slices.Clone(p.Items), func(it store.Item) bool { return ForReviewer(c, p, it) })
 	return p
+}
+
+// ForReviewer says whether an item of a proposal that waits is not the user's to decide, though the rest is: a note a
+// task learned, which goes with no issue and waits for the reviewer of the notes.
+func ForReviewer(c config.Config, p store.Proposal, it store.Item) bool {
+	return it.Kind == store.ItemNote && p.State == store.Pending && p.Task != "" && !p.Brain() && c.ReviewsNotes()
 }
 
 // held says why the plan keeps agents from starting now, or "".
@@ -911,14 +915,14 @@ func (s *Strange) withIssues(got []judged, from []store.Proposal) {
 // withIssue proposes to the user the issue of a change the reviewer of the notes says works around a defect, with the
 // note, which waits no more on its own, and says whether it could. A note that waits already with an issue is dropped.
 func (s *Strange) withIssue(j *judged, task string) bool {
-	if on := s.issueWaiting(j.issue.Source, s.defectIn(*j.issue)); on != "" {
-		j.reason, j.why = "repetida", "it waits already with the issue of proposal "+on
-		j.drop()
-		return true
-	}
 	t, err := s.Store.Get(task)
 	if err != nil {
 		return false
+	}
+	if on := s.issueWaiting(t, s.defectIn(*j.issue)); on != "" {
+		j.reason, j.why = "repetida", "it waits already with the issue of proposal "+on
+		j.drop()
+		return true
 	}
 	j.proposal = s.proposeFor(t, []store.Item{*j.issue})
 	return j.proposal != ""

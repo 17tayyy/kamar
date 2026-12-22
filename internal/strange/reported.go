@@ -3,7 +3,7 @@ package strange
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"log"
 	"slices"
 	"strings"
 
@@ -11,10 +11,11 @@ import (
 	"github.com/17tayyy/kamar/internal/store"
 )
 
-// Reported proposes, once a task that ends with its report is done, the issues of Linear its report proposes, each an
-// item the user approves or not in the Inbox: none is created before. An issue without a team goes to the team of the
-// task's repository in kamar.yaml. When the task ran again, an earlier proposal of its issues that still waits is
-// superseded, by the new one or, when the new report proposes none, by nothing.
+// Reported proposes, once a task that ends with its report is done, the issues of Linear its report proposes, on the
+// task's one proposal, each an item the user approves or not in the Inbox: none is created before. An issue without a
+// team goes to the team of the task's repository in kamar.yaml. When the task ran again, those of its earlier report
+// that still wait leave, for the new ones or for none. The issue of a defect that waits already, or that the task
+// proposed with what it learned, is left out: approving both would create it twice.
 func (s *Strange) Reported(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || !t.ReportOnly || t.State != store.Done || len(t.Report) == 0 {
@@ -34,36 +35,38 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	team := s.teamOf(t.Source)
 	var items []store.Item
 	for _, d := range r.Issues {
-		it := store.Item{Kind: store.ItemIssue, Target: t.ID, Title: d.Title, Body: d.Body, Team: strings.ToUpper(d.Team), Labels: d.Labels}
+		it := store.Item{Kind: store.ItemIssue, Target: t.ID, Source: t.Source, Title: d.Title, Body: d.Body, Team: strings.ToUpper(d.Team), Labels: d.Labels, Reported: true}
 		if it.Team == "" {
 			it.Team = team
 		}
+		if found := s.defectIn(it); s.issueWaiting(t, found) != "" || s.learnedIssue(t.ID, found) {
+			continue
+		}
 		items = append(items, it)
 	}
-	earlier := s.issuesWaiting(t.ID)
-	if len(items) == 0 {
-		for _, e := range earlier {
-			_ = s.Store.Decide(e, store.Superseded)
-		}
-		return
-	}
-	why := fmt.Sprintf("Issues of Linear the report of task %s (%s) proposes.", t.ID, clip(firstLine(t.Text), 80))
-	if s.speaksSpanish() {
-		why = fmt.Sprintf("Issues de Linear que propone el informe del trabajo %s (%s).", t.ID, clip(firstLine(t.Text), 80))
-	}
-	p, err := s.Store.Propose(store.Proposal{Why: why, Items: items})
-	if err != nil {
-		return
-	}
-	for _, e := range earlier {
-		if e != p.ID {
-			_ = s.Store.Decide(e, store.Superseded)
+	s.replaceOn(t, items, func(it store.Item) bool { return it.Reported })
+	for _, e := range s.reportsApart(t.ID) {
+		if err := s.Store.Decide(e, store.Superseded); err != nil {
+			log.Printf("superseding the issues of the report of task %s before: %v", t.ID, err)
 		}
 	}
 }
 
-// issuesWaiting are the pending proposals of the issues of a task's report, not the one of what it learned.
-func (s *Strange) issuesWaiting(task string) []string {
+// learnedIssue says whether a task proposed the issue of a defect with what it learned, whatever the user decided.
+func (s *Strange) learnedIssue(task string, d defect) bool {
+	ps, err := s.Store.Proposals("", false, 1000)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(ps, func(p store.Proposal) bool {
+		return p.Task == task && slices.ContainsFunc(p.Items, func(it store.Item) bool {
+			return it.Kind == store.ItemIssue && !it.Reported && s.defectIn(it).same(d)
+		})
+	})
+}
+
+// reportsApart are the pending proposals of the issues of a task's report from before they went on its one proposal.
+func (s *Strange) reportsApart(task string) []string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
 		return nil

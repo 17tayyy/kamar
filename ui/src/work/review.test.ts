@@ -268,3 +268,13 @@ test("each decision of a pull request that waits is a decision of the review, an
   assert.deepEqual(stepsOf(draft.options[1], [w]), [{ call: "/pulls/acme/web/8/decisions/changes-1/draft", body: { action: "drop" }, item: w.key }]);
   assert.ok(!pending(w.decisions.questions[1]));
 });
+
+test("a proposal says its issues by their titles, not by the notes that go with them", () => {
+  const items = [
+    { kind: "issue" as const, title: "Mark a message sent once it is", team: "OPS", note: "---\nname: sent-is-queued\n---" },
+    { kind: "issue" as const, title: "Rotate the logs" },
+    { kind: "task" as const, task: "A lint that fails on a bare retry\n\nretry.go had it twice." },
+  ];
+  const p: Wait = { key: "proposal:p1", type: "questions", kind: "proposal", at: "", proposal: { id: "p1", why: "What the task learned", items, created: "" } };
+  assert.equal(itemOf(p, now)?.summary, "issue in Linear (OPS): Mark a message sent once it is; issue in Linear: Rotate the logs; task: A lint that fails on a bare retry");
+});

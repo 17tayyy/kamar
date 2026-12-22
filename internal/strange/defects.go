@@ -144,15 +144,17 @@ func (s *Strange) on(d defect, p string) defect {
 	return d
 }
 
-// issueWaiting is the proposal that waits for the user with the issue of a defect of the repository at source, or "".
-func (s *Strange) issueWaiting(source string, d defect) string {
+// issueWaiting is the proposal that waits for the user with the issue of a defect of the repository of a task, or "". One
+// that the task's own report proposes does not count: it leaves for that of what the task learned, which has the note,
+// and for those of its next report.
+func (s *Strange) issueWaiting(t store.Task, d defect) string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
 		return ""
 	}
 	for _, p := range ps {
 		if slices.ContainsFunc(p.Items, func(it store.Item) bool {
-			return it.Kind == store.ItemIssue && it.Source == source && s.defectIn(it).same(d)
+			return it.Kind == store.ItemIssue && it.Source == t.Source && !(it.Reported && it.Target == t.ID) && s.defectIn(it).same(d)
 		}) {
 			return p.ID
 		}

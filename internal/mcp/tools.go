@@ -362,6 +362,7 @@ var tools = []tool{
 		Description: "A proposal whole, as status lists it short: why it was made, the task it comes from, where it stands, " +
 			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain, or, once " +
 			"settled, what came of it and why. An issue with a note fixes the defect of the code that note works around. " +
+			"An item with for_reviewer is a note the reviewer of the notes settles, not the user. " +
 			"Show the user what they decide on before decide_proposal.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str("The proposal's id, or the start of it.")}),
 		Annotations: readOnly,
@@ -2168,6 +2169,8 @@ type proposalView struct {
 
 type itemDetail struct {
 	N int `json:"n"`
+	// ForReviewer says the user does not decide it: a note the reviewer of the notes settles, whatever becomes of the rest.
+	ForReviewer bool `json:"for_reviewer,omitempty"`
 	store.Item
 }
 
@@ -2182,12 +2185,12 @@ func (s *Server) proposal(ctx context.Context, id string) (store.Proposal, error
 	return p, nil
 }
 
-func viewProposal(p store.Proposal) proposalView {
+func (s *Server) viewProposal(p store.Proposal) proposalView {
 	v := proposalView{ID: p.ID, State: string(p.State), Conversation: p.Conversation, Task: p.Task, ReplacedBy: p.ReplacedBy,
 		Why: p.Why, Created: at(p.Created), Decided: at(p.Decided), Items: []itemDetail{}}
 	for i, it := range p.Items {
 		it.Source = ""
-		v.Items = append(v.Items, itemDetail{N: i + 1, Item: it})
+		v.Items = append(v.Items, itemDetail{N: i + 1, ForReviewer: strange.ForReviewer(s.Config.Get(), p, it), Item: it})
 	}
 	return v
 }
@@ -2203,7 +2206,7 @@ func getProposal(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	return viewProposal(p), nil
+	return s.viewProposal(p), nil
 }
 
 func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
@@ -2245,7 +2248,7 @@ func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, 
 	if err != nil {
 		return nil, err
 	}
-	v := viewProposal(decided)
+	v := s.viewProposal(decided)
 	for i := range v.Items {
 		if v.Items[i].Kind == store.ItemNote || v.Items[i].Kind == store.ItemIssue {
 			v.Items[i].Note = ""

@@ -267,19 +267,6 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 	}
 }
 
-// leftToReviewer are the notes on a task's proposal, by index, that the user does not decide though they decide the rest:
-// those that go with no issue, while the reviewer of the notes settles what tasks learn.
-func (s *Strange) leftToReviewer(p store.Proposal) map[int]bool {
-	left := map[int]bool{}
-	if p.Task == "" || p.Brain() || !s.Config.Get().ReviewsNotes() {
-		return left
-	}
-	for i, it := range p.Items {
-		left[i] = it.Kind == store.ItemNote
-	}
-	return left
-}
-
 // changes says whether a note's item leaves the brain otherwise than it is.
 func (s *Strange) changes(it store.Item) bool {
 	if it.Path == "" {

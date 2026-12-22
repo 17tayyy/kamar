@@ -253,7 +253,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		}
 		waiting := ""
 		propose := func() bool {
-			if waiting = s.issueWaiting(t.Source, found); waiting != "" {
+			if waiting = s.issueWaiting(t, found); waiting != "" {
 				return false
 			}
 			issue := s.issueWith(ctx, t, *fix, it)
@@ -454,13 +454,38 @@ func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issue
 // when it could not. It is a new proposal, which supersedes the one before: nobody approves by its number an item they
 // did not see. The notes go last, so that no other item changes its number when the reviewer of the notes settles them.
 func (s *Strange) proposeFor(t store.Task, items []store.Item) string {
+	return s.replaceOn(t, items, func(it store.Item) bool {
+		return it.Reported && slices.ContainsFunc(items, func(n store.Item) bool {
+			return n.Kind == store.ItemIssue && s.defectIn(n).same(s.defectIn(it))
+		})
+	})
+}
+
+// replaceOn is proposeFor, with items in the place of those that wait and gone says leave.
+func (s *Strange) replaceOn(t store.Task, items []store.Item, gone func(store.Item) bool) string {
 	var err error
 	for range 3 {
 		var pending []store.Proposal
 		if pending, err = s.Store.PendingOf(t.ID); err != nil {
 			break
 		}
+		leave := false
+		for i, p := range pending {
+			pending[i].Items = slices.DeleteFunc(slices.Clone(p.Items), gone)
+			leave = leave || len(pending[i].Items) < len(p.Items)
+		}
+		if len(items) == 0 && !leave {
+			return ""
+		}
 		all := onePerNote(s.carry(items, pending))
+		if len(all) == 0 {
+			for _, p := range pending {
+				if err = s.Store.Decide(p.ID, store.Superseded); err != nil && !errors.Is(err, store.ErrDecided) {
+					log.Printf("superseding proposal %s, with nothing left: %v", p.ID, err)
+				}
+			}
+			return ""
+		}
 		slices.SortStableFunc(all, func(a, b store.Item) int { return notesLast(a) - notesLast(b) })
 		var made store.Proposal
 		if made, err = s.Store.ReplacePending(store.Proposal{Task: t.ID, Why: s.whyOf(t, all), Items: all}, ids(pending)); err == nil {
@@ -487,30 +512,41 @@ func notesLast(it store.Item) int {
 // whyOf is the reason of a task's one proposal: what the items on it are, but the notes that wait with others for the
 // reviewer of the notes, which are not the user's to decide.
 func (s *Strange) whyOf(t store.Task, items []store.Item) string {
-	var issues, with, checks, notes bool
+	var issues, with, reported, checks, notes bool
 	for _, it := range items {
-		switch it.Kind {
-		case store.ItemIssue:
+		switch {
+		case it.Reported:
+			reported = true
+		case it.Kind == store.ItemIssue:
 			issues, with = true, with || it.Note != ""
-		case store.ItemTask:
+		case it.Kind == store.ItemTask:
 			checks = true
-		case store.ItemNote:
-			notes = true
+		case it.Kind == store.ItemNote:
+			notes = !s.Config.Get().ReviewsNotes()
 		}
 	}
 	learned, brain := "What task %s (%s) learned", ", to keep in your brain."
 	issue, closes := "an issue for each defect of the code it ran into", ", with the note that works around it until it is closed"
 	check, note := "checks so that what happened to it does not happen again", "notes to keep in your brain"
+	report, only := "the issues of Linear its report proposes", "Issues of Linear the report of task %s (%s) proposes."
 	if s.speaksSpanish() {
 		learned, brain = "Lo que aprendió el trabajo %s (%s)", ", para guardarlo en tu cerebro."
 		issue, closes = "una issue para cada defecto del código con el que se topó", ", con la nota que lo esquiva hasta que se cierre"
 		check, note = "checks para que no se repita lo que le pasó", "notas para guardar en tu cerebro"
+		report, only = "las issues de Linear que propone su informe", "Issues de Linear que propone el informe del trabajo %s (%s)."
 	}
-	learned = fmt.Sprintf(learned, t.ID, clip(firstLine(t.Text), 80))
-	if !issues && !checks {
+	text := clip(firstLine(t.Text), 80)
+	learned = fmt.Sprintf(learned, t.ID, text)
+	switch {
+	case reported && !issues && !checks && !notes:
+		return fmt.Sprintf(only, t.ID, text)
+	case !reported && !issues && !checks:
 		return learned + brain
 	}
 	var says []string
+	if reported {
+		says = append(says, report)
+	}
 	if issues {
 		if with {
 			issue += closes
@@ -520,7 +556,7 @@ func (s *Strange) whyOf(t store.Task, items []store.Item) string {
 	if checks {
 		says = append(says, check)
 	}
-	if notes && !s.Config.Get().ReviewsNotes() {
+	if notes {
 		says = append(says, note)
 	}
 	return learned + ": " + strings.Join(says, "; ") + "."

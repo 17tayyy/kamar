@@ -16,6 +16,7 @@ import (
 type proposalView struct {
 	ID           string       `json:"id"`
 	Conversation string       `json:"conversation"`
+	Task         string       `json:"task,omitempty"`
 	Why          string       `json:"why"`
 	State        string       `json:"state"`
 	ReplacedBy   string       `json:"replaced_by,omitempty"`
@@ -25,7 +26,7 @@ type proposalView struct {
 }
 
 func proposalOf(p store.Proposal) proposalView {
-	v := proposalView{ID: p.ID, Conversation: p.Conversation, Why: p.Why, State: string(p.State), ReplacedBy: p.ReplacedBy,
+	v := proposalView{ID: p.ID, Conversation: p.Conversation, Task: p.Task, Why: p.Why, State: string(p.State), ReplacedBy: p.ReplacedBy,
 		Items: p.Items, Created: p.Created}
 	if v.Items == nil {
 		v.Items = []store.Item{}
