@@ -398,6 +398,7 @@ func TestASkipWithANameIsOfTheTestsThatTakeIt(t *testing.T) {
 		{"of a describe with a name, new", "app.test.ts", group("describe", it("it", "x")), describeDb + group("describeDb", it("it", "x")), []string{`skip added: app.test.ts: describeDb("g", () => {`}},
 
 		{"taken from every test of a class to it", "test_app.py", class("", "    "+skip, "    "+skip), class(skip, "", ""), nil},
+		{"with a name, taken from every test of a class to it", "test_app.py", nowin + "\n\n" + class("", "    @nowin\n", "    @nowin\n"), nowin + "\n\n" + class("@nowin\n", "", ""), nil},
 		{"taken from some tests of a class to it", "test_app.py", class("", "    "+skip, ""), class(skip, "", ""), []string{"skip added: test_app.py: @pytest.mark.skip"}},
 		{"taken from every test of a class to it, with no condition", "test_app.py", class("", "    "+skipif, "    "+skipif), class(skip, "", ""), []string{"skip added: test_app.py: @pytest.mark.skip"}},
 		{"taken from every test of a module to it", "test_app.py", py("", skip, skip, skip), py("pytestmark = pytest.mark.skip\n", "", "", ""), nil},
@@ -430,6 +431,8 @@ func TestAHookOfJavaScriptIsNoConditionOfItsSkip(t *testing.T) {
 		{"a condition taken out of a hook of the file", "app.test.js", "before(function () { if (!db) this.skip() })\n" + renders(1), "before(function () { this.skip() })\n" + renders(1), []string{"skip added: app.test.js: before(function () { this.skip() })"}},
 		{"a condition made true in Playwright", "app.spec.ts", in(playwright, "    test.skip(isMobile, \"small\")\n"), in(playwright, "    test.skip(true, \"small\")\n"), []string{`skip added: app.spec.ts: test.skip(true, "small")`}},
 		{"a condition taken out after another hook", "app.spec.ts", in("test.beforeAll(open)\n  "+playwright, "    if (isMobile) {\n      test.skip()\n    }\n"), in("test.beforeAll(open)\n  "+playwright, "    test.skip()\n"), []string{"skip added: app.spec.ts: test.skip()"}},
+		{"a condition of the hook taken out", "app.test.js", in("if (!db) "+mocha, "    this.skip()\n"), in(mocha, "    this.skip()\n"), []string{"skip added: app.test.js: this.skip()"}},
+		{"a condition taken from the hook to around it", "app.test.js", in(mocha, "    if (!db) this.skip()\n"), in("if (!db) "+mocha, "    this.skip()\n"), nil},
 		{"a condition put in Mocha", "app.test.js", in(mocha, "    this.skip()\n"), in(mocha, "    if (!db) {\n      this.skip()\n    }\n"), nil},
 		{"a condition changed for another in Playwright", "app.spec.ts", in(playwright, "    test.skip(isMobile, \"small\")\n"), in(playwright, "    test.skip(isTablet, \"small\")\n"), nil},
 	} {

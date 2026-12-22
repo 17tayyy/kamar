@@ -240,14 +240,15 @@ func skipsOf(l, file, text, code string, scopes []scopeSpan) []testSkip {
 			}
 		case "js":
 			if of.start != at || s.of.kind == scopeFile || s.of.kind == scopeFunc {
-				deep := 1
+				before, deep := code[of.top:at], 1
 				if s.of.kind == scopeFile {
 					deep = 0
 				}
-				if inHook(code[of.top:at]) {
+				if hook := hookOf(before); hook >= 0 {
 					deep++
+					s.always = s.always && !jsUnderCondition(before[:hook])
 				}
-				s.always = s.always && braces(code[of.top:at]) <= deep && !jsUnderCondition(code[of.top:at])
+				s.always = s.always && braces(before) <= deep && !jsUnderCondition(before)
 			}
 		}
 		return s, of
@@ -305,14 +306,15 @@ func nameOf(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?:^|[^\w.$])(` + regexp.QuoteMeta(name) + `)\b`)
 }
 
-// inHook says whether code ends inside the function given to a hook that runs before tests, which is no condition.
-func inHook(code string) bool {
-	for _, m := range jsHook.FindAllStringIndex(code, -1) {
+// hookOf is where the hook that runs before tests, and whose function code ends inside of, starts, or -1. That function
+// is no condition.
+func hookOf(code string) int {
+	for _, m := range jsHook.FindAllStringSubmatchIndex(code, -1) {
 		if closing(code, m[1]-1) == len(code) {
-			return true
+			return m[2]
 		}
 	}
-	return false
+	return -1
 }
 
 // namedValues are the values that a file of Python or JavaScript gives to names, each from its name, at start, to where
