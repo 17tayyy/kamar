@@ -60,8 +60,8 @@ export function Plan({ accounts, computers, now = Date.now() }: { accounts: Fram
     <>
       {accounts.map((a, i) => (
         <section aria-label={accountName(a)} className={cn("px-4", i > 0 && "mt-4")} data-account={a.email || ""} key={a.email || i}>
-          <h2 className="flex items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate font-semibold text-app" title={a.email}>
+          <h2 className="flex flex-wrap items-baseline gap-x-2">
+            <span className="min-w-0 max-w-full grow truncate font-semibold text-app" title={a.email}>
               {accountName(a)}
             </span>
             <span className="shrink-0 text-app-mut text-app-sm phone:text-app">{t(a.tasks ? "frame.byTasks" : a.chats ? "frame.byChats" : "frame.bySessions")}</span>

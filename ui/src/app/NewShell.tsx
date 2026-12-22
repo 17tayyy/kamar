@@ -410,8 +410,10 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   if (!loaded.data)
     return (
       <Message icon={PlugZap} text={loaded.error!} title={t("frame.failedAll")}>
-        <Button onClick={() => again("/frame")}>{t("gate.retry")}</Button>
-        <Button onClick={goBefore} variant="outline">
+        <Button className="phone:h-app-touch" onClick={() => again("/frame")}>
+          {t("gate.retry")}
+        </Button>
+        <Button className="phone:h-app-touch" onClick={goBefore} variant="outline">
           {t("frame.before")}
         </Button>
       </Message>

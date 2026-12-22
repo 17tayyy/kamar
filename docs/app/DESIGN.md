@@ -113,7 +113,7 @@ as its `aria-label`, since no state is told by color alone.
 | To review | Ring with a full pie | `app-green` | PR to review | PR por revisar |
 | Someone else's PR | Ring with a dot of radius 2.6 | `app-green` | Someone else's PR | PR de otra persona |
 | Merged | Ring with a tick | `app-violet` | Merged, not released | Mergeado, sin publicar |
-| Done with no PR | Ring with a tick | `app-green` | Done, with no PR | Hecho, sin PR |
+| Done, with no PR or one kamar does not follow | Ring with a tick | `app-green` | Done | Hecho |
 | In production | Disc with a tick | `app-violet` | In production | En producción |
 | Did not work out | Disc with a cross | `app-red` | Did not work out | No ha salido |
 | Report | Disc with three lines | `app-blue` | Report | Informe |

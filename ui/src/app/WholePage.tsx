@@ -14,7 +14,9 @@ export function WholePage({ whole, loaded: { data, error } }: { whole: NonNullab
   if (!error) return <Loading />;
   return (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
-      <Button onClick={() => again(whole.path)}>{t("gate.retry")}</Button>
+      <Button className="phone:h-app-touch" onClick={() => again(whole.path)}>
+        {t("gate.retry")}
+      </Button>
     </Message>
   );
 }
