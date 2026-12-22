@@ -31,12 +31,7 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	if json.Unmarshal(t.Report, &r) != nil {
 		return
 	}
-	team := ""
-	for _, rp := range s.Config.Get().Repos {
-		if rp.Source == t.Source {
-			team = rp.Linear.Team
-		}
-	}
+	team := s.teamOf(t.Source)
 	var items []store.Item
 	for _, d := range r.Issues {
 		it := store.Item{Kind: store.ItemIssue, Target: t.ID, Title: d.Title, Body: d.Body, Team: strings.ToUpper(d.Team), Labels: d.Labels}
@@ -67,7 +62,7 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	}
 }
 
-// issuesWaiting are the pending proposals of the issues of a task's report.
+// issuesWaiting are the pending proposals of the issues of a task's report, not those that carry a note it learned.
 func (s *Strange) issuesWaiting(task string) []string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
@@ -75,32 +70,33 @@ func (s *Strange) issuesWaiting(task string) []string {
 	}
 	var ids []string
 	for _, p := range ps {
-		if slices.ContainsFunc(p.Items, func(it store.Item) bool { return it.Kind == store.ItemIssue && it.Target == task }) {
+		if slices.ContainsFunc(p.Items, func(it store.Item) bool { return it.Kind == store.ItemIssue && it.Target == task && it.Note == "" }) {
 			ids = append(ids, p.ID)
 		}
 	}
 	return ids
 }
 
-// createIssue creates in Linear an issue the user approved, and says what came of it, with its address.
-func (s *Strange) createIssue(ctx context.Context, it store.Item) (string, string) {
+// createIssue creates in Linear an issue the user approved, and says what came of it, with its address and, once
+// created, its id.
+func (s *Strange) createIssue(ctx context.Context, it store.Item) (said, url, id string) {
 	if strings.TrimSpace(it.Team) == "" {
-		return "not created: it names no team, and its repository has none in kamar.yaml", ""
+		return "not created: it names no team, and its repository has none in kamar.yaml", "", ""
 	}
 	if s.LinearKey == nil {
-		return "not created: this kamar has no Linear key", ""
+		return "not created: this kamar has no Linear key", "", ""
 	}
 	key, err := s.LinearKey()
 	if err != nil || key == "" {
-		return "not created: this kamar has no Linear key", ""
+		return "not created: this kamar has no Linear key", "", ""
 	}
 	i, missing, err := linear.Client{Key: key}.Create(ctx, it.Team, it.Title, it.Body, it.Labels)
 	if err != nil {
-		return "not created: " + err.Error(), ""
+		return "not created: " + err.Error(), "", ""
 	}
 	out := "created " + i.Identifier
 	if len(missing) > 0 {
 		out += ", without the labels Linear does not have: " + strings.Join(missing, ", ")
 	}
-	return out, i.URL
+	return out, i.URL, i.Identifier
 }

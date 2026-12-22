@@ -195,6 +195,7 @@ func newServeCmd() *cobra.Command {
 				in.Finished(ctx, id)
 				st.Learned(ctx, id)
 				st.Reported(ctx, id)
+				st.Checks(ctx, id)
 			}
 			w.Exec.NotesFor = st.NotesFor
 			w.Exec.BrainFor = st.BrainFor

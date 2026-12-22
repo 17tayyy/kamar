@@ -149,9 +149,9 @@ var Options = []Option{
 	// What it knows: the brain.
 	{Key: "learn", Page: PageBrain,
 		En: Text{Label: "Learn from each task",
-			Desc: "When a task ends, its agent proposes notes for your brain with what it learned, each weighed against your closest notes. It takes one or two more short turns per task. Off, tasks propose nothing."},
+			Desc: "When a task ends, its agent says what it learned. A mistake agents repeat becomes a task that adds a check, and a defect of the code an issue, both for you to approve; the rest, notes for your brain, each weighed against your closest notes. It takes one or two more short turns per task. Off, tasks propose nothing."},
 		Es: Text{Label: "Aprender de cada tarea",
-			Desc: "Al acabar una tarea, su agente propone notas para tu cerebro con lo que aprendió, cada una contrastada con tus notas más parecidas. Cuesta uno o dos turnos cortos más por tarea. Apagado, las tareas no proponen nada."}},
+			Desc: "Al acabar una tarea, su agente dice lo que aprendió. Un error que los agentes repiten pasa a ser una tarea que añade un check, y un defecto del código, una issue, y las dos esperan tu visto bueno; el resto son notas para tu cerebro, cada una contrastada con tus notas más parecidas. Cuesta uno o dos turnos cortos más por tarea. Apagado, las tareas no proponen nada."}},
 	{Key: "learn_notes", Page: PageBrain,
 		En: Text{Label: "Notes per task", Desc: "The most notes a task proposes from what it learned, from 1 to 10."},
 		Es: Text{Label: "Notas por tarea", Desc: "Cuántas notas puede proponer como mucho una tarea con lo que aprendió, de 1 a 10."}},

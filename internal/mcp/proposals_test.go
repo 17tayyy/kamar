@@ -137,3 +137,33 @@ func TestProposalsAreShortInTheStatusAndDecidedOnlyAsTold(t *testing.T) {
 		t.Error("decided a proposal twice")
 	}
 }
+
+func TestAnIssueShowsTheNoteThatGoesWithIt(t *testing.T) {
+	s, ids := world(t)
+	note := learnedNote(t, "sent-is-queued", "A message marked sent was only queued", "BODY-OF-SENT")
+	p, err := s.Store.Propose(store.Proposal{Why: "A defect", Items: []store.Item{{Kind: store.ItemIssue, Target: ids["done"], Title: "Mark a message sent once it is",
+		Body: "It is marked when it is queued.", Team: "OPS", Shelf: note.Shelf, Note: note.Note}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for whole, says := range map[string]string{"false": "", "true": "A message marked sent was only queued"} {
+		var v statusView
+		callOK(t, s, "status", `{"whole":`+whole+`}`, &v)
+		if len(v.Proposals) != 1 {
+			t.Fatalf("proposals waiting = %+v", v.Proposals)
+		}
+		it := v.Proposals[0].Items[0]
+		if it.Kind != store.ItemIssue || it.Title != "Mark a message sent once it is" || it.Team != "OPS" || it.WithNote == nil ||
+			*it.WithNote != (withNote{Name: "sent-is-queued", Description: says, Shelf: "me"}) {
+			t.Errorf("status whole=%s shows the issue as %+v, with the note %+v", whole, it, it.WithNote)
+		}
+	}
+	if text, _ := call(t, s, "status", `{"whole":true}`); strings.Contains(text, "BODY-OF-SENT") {
+		t.Errorf("status carries the text of the note:\n%s", text)
+	}
+	var got proposalView
+	callOK(t, s, "get_proposal", `{"id":"`+p.ID+`"}`, &got)
+	if it := got.Items[0]; it.Title != "Mark a message sent once it is" || it.Body != "It is marked when it is queued." || !strings.Contains(it.Note, "BODY-OF-SENT") {
+		t.Errorf("get_proposal shows %+v", it)
+	}
+}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -19,7 +20,7 @@ const (
 	NoteRejected = "rejected"
 )
 
-// Why a note waits.
+// Why a note waits, besides memory.Defect, for one that waits with the issue that fixes what it works around.
 const (
 	WaitsPreference = "preference"
 	WaitsChange     = "changes-note"
@@ -83,4 +84,35 @@ func (s *Store) Learned() (map[string][]LearnedNote, error) {
 		}
 	}
 	return out, nil
+}
+
+// fixesFlag is the flag that keeps the fixes kamar proposed of a task, or of a note of the brain by its path, after it.
+const fixesFlag = "fixes:"
+
+// FixesOf are the fixes kamar proposed of a task or a note, which it does not propose again.
+func (s *Store) FixesOf(of string) ([]string, error) {
+	v, _, err := s.Flag(fixesFlag + of)
+	if err != nil || v == "" {
+		return nil, err
+	}
+	var out []string
+	return out, json.Unmarshal([]byte(v), &out)
+}
+
+// AddFixes keeps that kamar proposed these fixes of a task or a note.
+func (s *Store) AddFixes(of string, fixes ...string) error {
+	had, err := s.FixesOf(of)
+	if err != nil {
+		return err
+	}
+	for _, f := range fixes {
+		if !slices.Contains(had, f) {
+			had = append(had, f)
+		}
+	}
+	data, err := json.Marshal(had)
+	if err != nil {
+		return err
+	}
+	return s.SetFlag(fixesFlag+of, string(data))
 }

@@ -194,7 +194,7 @@ func decided(text string, lessons []memory.Lesson, closer [][]near) []memory.Les
 				continue
 			}
 			v := *d.Note
-			v.Name, v.Everywhere, v.Action, v.Target, v.Why = x.n.Name, l.Everywhere, d.Action, x.path, why
+			v.Name, v.Everywhere, v.Action, v.Target, v.Why, v.Defect = x.n.Name, l.Everywhere, d.Action, x.path, why, l.Defect
 			if strings.TrimSpace(v.Description) == "" {
 				v.Description = x.n.Description
 			}

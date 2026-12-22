@@ -361,7 +361,7 @@ var tools = []tool{
 		Title: "Read a proposal",
 		Description: "A proposal whole, as status lists it short: why it was made, the task it comes from, where it stands, " +
 			"and each of its items numbered from 1, with the whole text of each note it would write in the user's brain, or, once " +
-			"settled, what came of it and why. " +
+			"settled, what came of it and why. An issue with a note fixes the defect of the code that note works around. " +
 			"Show the user what they decide on before decide_proposal.",
 		InputSchema: object([]string{"id"}, map[string]any{"id": str("The proposal's id, or the start of it.")}),
 		Annotations: readOnly,
@@ -372,7 +372,8 @@ var tools = []tool{
 		Title: "Approve or reject a proposal",
 		Description: "Settle a proposal that waits for the user, as they decided it: approve it whole, or only the items " +
 			"they name, numbered as get_proposal numbers them, or reject it, and nothing of it runs. Approved notes are " +
-			"written in the user's brain and approved tasks go to the backlog, or are queued with start. Only on the " +
+			"written in the user's brain and approved tasks go to the backlog, or are queued with start. The note of an " +
+			"approved issue is kept until the issue closes; that of a rejected one is judged as any other. Only on the " +
 			"user's own words, once they told you what to approve or that they reject it: never decide for the user, " +
 			"even when you think you know what they would say. A decision is final.",
 		InputSchema: object([]string{"id", "decision"}, map[string]any{
@@ -773,14 +774,34 @@ type itemLine struct {
 	Path        string `json:"path,omitempty"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Title and Team are an issue's, and WithNote the note that works around the defect it fixes, which kamar keeps only
+	// with it.
+	Title    string    `json:"title,omitempty"`
+	Team     string    `json:"team,omitempty"`
+	WithNote *withNote `json:"with_note,omitempty"`
+}
+
+// withNote is the note that goes with an issue, by its name and description.
+type withNote struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Shelf       string `json:"shelf,omitempty"`
 }
 
 func shortItem(i int, it store.Item) itemLine {
 	l := itemLine{N: i + 1, Kind: it.Kind, Repo: it.Repo, Issue: it.Issue, Target: it.Target, Shelf: it.Shelf, Path: it.Path}
-	if it.Kind == store.ItemNote {
+	switch it.Kind {
+	case store.ItemNote:
 		l.Name, l.Description = strange.NoteHead(it)
 		l.Description = clip(firstLine(l.Description), 300)
 		return l
+	case store.ItemIssue:
+		l.Title, l.Team = clip(firstLine(it.Title), 120), it.Team
+		if it.Note != "" {
+			name, description := strange.NoteHead(it)
+			l.WithNote = &withNote{Name: name, Description: clip(firstLine(description), 300), Shelf: it.Shelf}
+			l.Shelf, l.Path = "", ""
+		}
 	}
 	l.Task = clip(firstLine(it.Task), 120)
 	return l
@@ -1151,6 +1172,9 @@ func shortProposals(ps []proposalLine) []proposalLine {
 			if it.Kind == store.ItemNote {
 				it.Path = ""
 			}
+			if it.WithNote != nil {
+				it.WithNote = &withNote{Name: it.WithNote.Name, Shelf: it.WithNote.Shelf}
+			}
 			items[i] = it
 		}
 		p.Items = items
@@ -1329,7 +1353,7 @@ func (s *Server) learned(t store.Task, r factory.Report) []learnedView {
 	for _, n := range settled {
 		seen[n.Name] = true
 		out = append(out, learnedView{Name: n.Name, Description: n.Description, Shelf: n.Shelf, Outcome: n.Outcome, Reason: n.Reason,
-			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero(), forUser: !s.Config.Get().ReviewsNotes()})
+			Why: n.Why, Path: n.Path, Proposal: n.Proposal, Stale: !n.Stale.IsZero(), forUser: !s.Config.Get().ReviewsNotes() || n.Reason == memory.Defect})
 	}
 	for _, l := range r.Learned {
 		stem, err := memory.Stem(strings.TrimSpace(l.Name))
@@ -2222,7 +2246,7 @@ func decideProposal(ctx context.Context, s *Server, args json.RawMessage) (any, 
 	}
 	v := viewProposal(decided)
 	for i := range v.Items {
-		if v.Items[i].Kind == store.ItemNote {
+		if v.Items[i].Kind == store.ItemNote || v.Items[i].Kind == store.ItemIssue {
 			v.Items[i].Note = ""
 		}
 	}

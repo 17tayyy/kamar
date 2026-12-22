@@ -85,7 +85,9 @@ const (
 	ItemPublish = "publish"
 	// ItemNote writes a note in the user's brain: a new one on a shelf, or over a note it names by its path.
 	ItemNote = "note"
-	// ItemIssue creates an issue of Linear the report of the task Target proposes, with Title, Body, Team and Labels.
+	// ItemIssue creates an issue of Linear the report of the task Target proposes, with Title, Body, Team and Labels, or
+	// one that fixes a defect of the code that task ran into, with Shelf, Path and Note of the note that works around it:
+	// kamar keeps that note only once the user approves the issue.
 	ItemIssue = "issue"
 )
 
@@ -121,6 +123,9 @@ type Item struct {
 	After string `json:"after,omitempty"`
 	// Mine, on a note, says it keeps what the user decided themselves, in their own words.
 	Mine bool `json:"mine,omitempty"`
+	// NoIssue, on a note, says the user turned down the issue that would fix what it works around, or Linear did not take
+	// it, so that the note is judged on its own.
+	NoIssue bool `json:"no_issue,omitempty"`
 	// Title, Body, Team and Labels are an issue's: its title, its text in Markdown, the key of its Linear team and the
 	// names of its labels. URL is the issue kamar created, once approved.
 	Title  string   `json:"title,omitempty"`

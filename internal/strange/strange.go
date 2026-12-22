@@ -103,6 +103,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	}
 	p.State = state
 	written := map[string]bool{}
+	withIssue := map[int]withNote{}
 	for i := range p.Items {
 		it := &p.Items[i]
 		if it.Kept = slices.Contains(keep, i+1); !it.Kept {
@@ -113,7 +114,12 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 			continue
 		}
 		if it.Kind == store.ItemIssue {
-			it.Outcome, it.URL = s.createIssue(ctx, *it)
+			var issue string
+			if it.Outcome, it.URL, issue = s.createIssue(ctx, *it); issue != "" && it.Note != "" {
+				var said string
+				withIssue[i], said = s.keepWithIssue(ctx, *it, issue)
+				it.Outcome += "; " + said
+			}
 			continue
 		}
 		it.Outcome, it.TaskID = s.do(ctx, p.ID, *it, start)
@@ -125,6 +131,7 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 		return p, err
 	}
 	s.decidedLearned(p)
+	s.notesOfIssues(ctx, p, withIssue)
 	return p, nil
 }
 

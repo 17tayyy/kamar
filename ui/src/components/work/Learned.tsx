@@ -51,7 +51,7 @@ export function LearnedNotes({ notes }: { notes: LearnedNote[] }) {
                 "inline-flex h-5 max-w-full items-center gap-1 truncate rounded-md border px-1.5 font-medium text-2xs text-muted-foreground " + (tones[n.outcome] ?? ""),
               )}
             >
-              {t(outcomes[n.outcome] ?? "learned.proposed")}
+              {t(n.outcome === "waiting" && n.reason === "defecto" ? "learned.withIssue" : (outcomes[n.outcome] ?? "learned.proposed"))}
             </span>
           </div>
           {n.description && <div className="mt-[3px] text-muted-foreground">{n.description}</div>}

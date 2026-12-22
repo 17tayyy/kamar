@@ -163,6 +163,9 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // kamar writes it in the brain on its own; one it dropped is not written. The rest go on a proposal, which the
 // reviewer of the notes settles soon after unless kamar.yaml leaves it to the user: the user's preferences, a note that
 // takes the name of one the brain has, and what nobody reviewed.
+// A note that works around a defect of the repository's code, as its agent or the reviewer says, is never kept on its
+// own when the repository has a Linear team: it goes with the issue that fixes the defect, which waits for the user,
+// unless the reviewer found the note not worth keeping. With no team it is judged as the rest, with the fix in its why.
 // A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
 // newer text of those named the same. What came of each note is kept, for the task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
@@ -188,13 +191,16 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		}
 	}
 	before, _ := s.Store.LearnedOf(t.ID)
+	fixes, _ := s.Store.FixesOf(t.ID)
+	team := s.teamOf(t.Source)
 	settled := map[string]bool{}
 	for _, n := range before {
 		settled[n.Shelf+"/"+n.Name] = n.Outcome == store.NoteKept || n.Outcome == store.NoteDropped
 	}
 	now := s.clock().UTC()
 	b := memory.Brain{Store: s.Store}
-	var items []store.Item
+	var items, issues []store.Item
+	var issueKeys []string
 	var outcomes []store.LearnedNote
 	wrote := false
 	for _, l := range r.Learned {
@@ -210,13 +216,40 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			continue
 		}
 		stem, _ := memory.Stem(strings.TrimSpace(l.Name))
-		if settled[shelf+"/"+stem] {
+		if settled[shelf+"/"+stem] || slices.Contains(fixes, issueKey(shelf, stem)) {
 			continue
 		}
 		it := store.Item{Kind: store.ItemNote, Shelf: shelf, Note: string(content), Task: stem + ": " + strings.TrimSpace(l.Description)}
 		ln := store.LearnedNote{Name: stem, Description: strings.TrimSpace(l.Description), Shelf: shelf, Outcome: store.NoteWaiting, At: now}
 		v, judged := verdicts[stem]
 		judged = judged && review && !l.Everywhere
+		defect := l.Defect.Clean()
+		if judged && v.Reason == memory.Defect {
+			if defect == nil || v.Issue.Clean() != nil {
+				fix := defectOf(v.Issue, v.Why, ln.Description)
+				defect = &fix
+			}
+			v.Keep, v.Reason = true, ""
+		}
+		if l.Everywhere {
+			defect = nil
+		}
+		withIssue := defect != nil && team != ""
+		if defect != nil && !withIssue {
+			it.Task = s.withFix(it.Task, *defect)
+		}
+		wait := func() {
+			if !withIssue {
+				items = append(items, it)
+				return
+			}
+			if p := s.issueWaiting(it); p != "" {
+				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, "repetida", "it waits already with the issue of proposal "+p
+				return
+			}
+			ln.Reason = memory.Defect
+			issues, issueKeys = append(issues, s.issueWith(ctx, t, *defect, it)), append(issueKeys, issueKey(shelf, stem))
+		}
 		n, _ := note.Parse(content)
 		says := note.State(n)
 		change := false
@@ -244,7 +277,7 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				folder, _ := wongmemory.Folder(shelf)
 				ln.Reason, ln.Why = store.WaitsChange, v.Why
 				s.rewrite(&it, &ln, folder+"/"+stem+".md", content)
-				items = append(items, it)
+				wait()
 			case errors.Is(err, memory.ErrSimilar) && len(similar) > 0:
 				f, ferr := s.Store.BrainFile(similar[0])
 				folded, merr := memory.Fold(f.Content, content)
@@ -259,12 +292,14 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, memory.Stated, err.Error()
 			case err != nil:
 				ln.Outcome, ln.Reason, ln.Why = store.NoteDropped, store.FailsChecks, err.Error()
-			case !judged:
-				ln.Reason = store.WaitsUnreviewed
+			case !judged || withIssue:
+				if ln.Reason = store.WaitsUnreviewed; judged {
+					ln.Why = v.Why
+				}
 				if l.Everywhere {
 					ln.Reason = store.WaitsPreference
 				}
-				items = append(items, it)
+				wait()
 			default:
 				p, err := b.Create(shelf, content, "kamar")
 				if err != nil {
@@ -276,21 +311,27 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 			}
 		}
 		if change {
-			if judged {
+			if judged && !withIssue {
 				s.keepLearned(it, &ln, v.Why)
 			} else {
-				items = append(items, it)
+				wait()
 			}
+		}
+		if defect != nil && !withIssue && ln.Outcome != store.NoteDropped {
+			ln.Why = s.withFix(ln.Why, *defect)
 		}
 		outcomes = append(outcomes, ln)
 	}
 	if wrote && !known {
 		s.linkShelf(ctx, t.Source, project)
 	}
-	proposal := s.proposeLearned(ctx, t, items, project, known || wrote)
+	proposal, withIssues := s.proposeLearned(ctx, t, items, project, known || wrote), s.proposeIssues(t, issues, issueKeys)
 	for i := range outcomes {
 		if outcomes[i].Outcome == store.NoteWaiting {
 			outcomes[i].Proposal = proposal
+			if outcomes[i].Reason == memory.Defect {
+				outcomes[i].Proposal = withIssues
+			}
 		}
 	}
 	if len(outcomes) > 0 {
@@ -460,7 +501,7 @@ func (s *Strange) learnShelves(ctx context.Context, t store.Task) []string {
 
 // BrainFor is the brain the notes a task learns are weighed and judged against, when kamar.yaml has tasks learn, and
 // the one the planner of a task from an issue reads, whatever kamar.yaml says: the notes of the shelves of its project,
-// by path, and under waiting/ the new notes for them that wait for the user. The user's own notes, in me/, are never
+// by path, and under waiting/ the new notes for them that wait, those that go with an issue too. The user's own notes, in me/, are never
 // in it: the planner and the reviewer of the notes read what an issue or a repository says.
 func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string {
 	if c := s.Config.Get(); !c.Learns() && !t.Plan {
@@ -480,7 +521,7 @@ func (s *Strange) BrainFor(ctx context.Context, t store.Task) map[string]string 
 			for _, it := range p.Items {
 				name, _ := NoteHead(it)
 				stem, err := memory.Stem(name)
-				if it.Kind == store.ItemNote && it.Path == "" && slices.Contains(shelves, it.Shelf) && err == nil {
+				if (it.Kind == store.ItemNote || it.Kind == store.ItemIssue && it.Note != "") && it.Path == "" && slices.Contains(shelves, it.Shelf) && err == nil {
 					out["waiting/"+stem+".md"] = it.Note
 				}
 			}

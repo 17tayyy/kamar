@@ -30,6 +30,9 @@ Otherwise drop it, with the first reason that fits:
 - trivial: it only mattered for this task, or any agent would know it.
 - repetida: another of these notes, or one that waits, already says it.
 - estado: it tells how work stands (what is under way, not deployed or merged yet, the next steps, a plan for a date), which lives in the issue tracker, git and kamar, never in the brain.
+- defecto: all of the above holds, so it would be kept, but what it warns of is a defect of this repository's own code, which a note only teaches to step around: data that says what is not so, an endpoint that accepts what it then drops, a read that writes. Say in issue the one that fixes it, with a title and a short body: what is wrong, where, and what would be right. A limit of something outside the repository, such as a library or a service, and what was decided on purpose are no defect: keep those notes.
+
+A note with a defect says so already, with the issue its author proposes: judge the note as any other, and give in issue a better one when you can.
 
 A note with action update or merge is a new version of the note of the brain at its target, which it supersedes the notes of when it merges them: judge it as that note's new text, and drop it as ya-en-cerebro only when that note already says all of it.
 
@@ -43,7 +46,7 @@ The notes:
 
 const noteReviewSchema = `{"type":"object","additionalProperties":false,"required":["verdicts"],"properties":{"verdicts":{"type":"array","items":{` +
 	`"type":"object","additionalProperties":false,"required":["name","keep","why"],"properties":{"name":{"type":"string"},"keep":{"type":"boolean"},` +
-	`"reason":{"type":"string","enum":["obsoleta","falsa","ya-en-cerebro","ya-en-docs","trivial","repetida","estado"]},"why":{"type":"string"}}}}}}`
+	`"reason":{"type":"string","enum":["obsoleta","falsa","ya-en-cerebro","ya-en-docs","trivial","repetida","estado","defecto"]},"why":{"type":"string"},"issue":` + issueSchema + `}}}}}`
 
 // noteReviewTurns caps the reviewer of the notes, which reads the code and the brain to check a few notes.
 const noteReviewTurns = 40
@@ -110,7 +113,7 @@ func verdictsIn(structured json.RawMessage, notes []memory.Lesson) []memory.Note
 	}
 	var verdicts []memory.NoteVerdict
 	for _, v := range out.Verdicts {
-		v.Name, v.Reason, v.Why = strings.TrimSpace(v.Name), strings.TrimSpace(v.Reason), strings.TrimSpace(v.Why)
+		v.Name, v.Reason, v.Why, v.Issue = strings.TrimSpace(v.Name), strings.TrimSpace(v.Reason), strings.TrimSpace(v.Why), v.Issue.Clean()
 		known := slices.ContainsFunc(notes, func(n memory.Lesson) bool { return strings.TrimSpace(n.Name) == v.Name })
 		taken := slices.ContainsFunc(verdicts, func(o memory.NoteVerdict) bool { return o.Name == v.Name })
 		if !known || taken || (!v.Keep && !slices.Contains(memory.DropReasons, v.Reason)) {
@@ -118,6 +121,9 @@ func verdictsIn(structured json.RawMessage, notes []memory.Lesson) []memory.Note
 		}
 		if v.Keep {
 			v.Reason = ""
+		}
+		if v.Reason != memory.Defect {
+			v.Issue = nil
 		}
 		verdicts = append(verdicts, v)
 	}

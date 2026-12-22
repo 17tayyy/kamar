@@ -285,6 +285,24 @@ type Lesson struct {
 	Target     string   `json:"target,omitempty"`
 	Supersedes []string `json:"supersedes,omitempty"`
 	Why        string   `json:"why,omitempty"`
+	// Defect, on a note that only works around a defect of the repository's own code, is the issue that fixes it.
+	Defect *Fix `json:"defect,omitempty"`
+}
+
+// Fix is what would keep a mistake from happening again better than a note: an issue that fixes a defect of the code, or
+// the task that turns a mistake agents repeat into a check. Note, on a check, names the note of the brain it takes over.
+type Fix struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Note  string `json:"note,omitempty"`
+}
+
+// Clean is the fix without blanks around its texts, or nil when it has no title.
+func (f *Fix) Clean() *Fix {
+	if f == nil || strings.TrimSpace(f.Title) == "" {
+		return nil
+	}
+	return &Fix{Title: strings.Join(strings.Fields(f.Title), " "), Body: strings.TrimSpace(f.Body), Note: strings.TrimSpace(f.Note)}
 }
 
 // What learning makes of a lesson against the notes of the brain closest to it.
@@ -310,15 +328,21 @@ type NoteVerdict struct {
 	Keep   bool   `json:"keep"`
 	Reason string `json:"reason,omitempty"`
 	Why    string `json:"why,omitempty"`
+	// Issue, when Reason is Defect, is the one that fixes what the note works around.
+	Issue *Fix `json:"issue,omitempty"`
 }
 
 // DropReasons are why the reviewer of a task's notes drops one: it no longer holds once the change merges, the code
 // says otherwise, the brain, the repository's docs or another note of the task or waiting for the user already says
-// it, it is not worth keeping, or it tells how work stands.
-var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated}
+// it, it is not worth keeping, it tells how work stands, or it works around a defect of the code.
+var DropReasons = []string{"obsoleta", "falsa", "ya-en-cerebro", "ya-en-docs", "trivial", "repetida", Stated, Defect}
 
 // Stated is why a note that tells how work stands is dropped: that lives in the issue tracker, git and kamar.
 const Stated = "estado"
+
+// Defect is why a note that holds is not kept on its own: it works around a defect of the repository's own code, so it
+// goes with the issue that fixes it, once the user approves that one.
+const Defect = "defecto"
 
 // Note is a lesson as a note of the brain on a shelf, checked as the brain checks a note before it keeps it: on me
 // when it holds everywhere, else on project's shelf.

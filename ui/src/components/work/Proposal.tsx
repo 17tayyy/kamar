@@ -205,7 +205,14 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
                 {it.kind === "note" ? (
                   <NoteText note={it.note || ""} summary={it.task || ""} />
                 ) : it.kind === "issue" ? (
-                  it.body && <Text text={it.body} />
+                  <>
+                    {it.body && <Text text={it.body} />}
+                    {it.note && (
+                      <div className="mt-2">
+                        <NoteText note={it.note} summary={t("proposal.issueNote")} />
+                      </div>
+                    )}
+                  </>
                 ) : (
                   it.task && <Text text={it.task} />
                 )}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -101,6 +102,15 @@ func card(out io.Writer, p store.Proposal) {
 			fmt.Fprintf(out, "  %d. stop task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
 		case store.ItemPublish:
 			fmt.Fprintf(out, "  %d. open the pull request of task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
+		case store.ItemIssue:
+			fmt.Fprintf(out, "  %d. issue in %s: %s\n", i+1, cmp.Or(it.Team, "no team"), it.Title)
+			for _, line := range strings.Split(it.Body, "\n") {
+				fmt.Fprintln(out, strings.TrimRight("       "+line, " "))
+			}
+			if it.Note != "" {
+				name, description := strange.NoteHead(it)
+				fmt.Fprintf(out, "       with the note %s, kept until the issue closes: %s\n", name, description)
+			}
 		}
 	}
 }

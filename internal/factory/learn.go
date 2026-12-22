@@ -16,7 +16,14 @@ import (
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
-const learnPrompt = `The work is over, whether it went well or not. Before kamar closes it, say what is worth keeping beyond this task, for the next agent that works on this repository or for the user: at most {{max}} notes for the user's brain, or none, which is the usual answer. A task that failed teaches as much as one that went well: what made it fail is often the note.
+const learnPrompt = `The work is over, whether it went well or not. Before kamar closes it, say what is worth keeping beyond this task, for the next agent that works on this repository or for the user, or nothing, which is the usual answer. A task that failed teaches as much as one that went well: what made it fail is often what to keep.
+
+A note only reminds the next agent of a mistake; a fix keeps it from happening. So for each thing you learned, take the first of these that fits:
+1. A mistake agents repeat, which a machine or the reviewer can catch: a check, in checks, at most {{checks}}. It is a task that adds a lint whose message says the remedy, a test, a hook or a rule of REVIEW.md, whichever is the simplest that catches it. Say it as a check only when it happened more than once in this task, when a note you were given already warned of it, or when any agent would make it again. A check has a title, one line that says what to add; a body, short, for the agent that will do it: the mistake, with the file where it showed, what the check looks at and what its message says, and, last, when it is done; and note, the name of the note you were given that it takes over, if there is one. Write no note for it.
+2. A defect of this repository's own code: data that says what is not so, an endpoint that accepts what it then drops, a read that writes. It is a bug, and a note would only teach how to step around it. Write the note, for until it is fixed, with the issue that fixes it in the note's defect: a title and a short body, with what is wrong, where, and what would be right.
+3. A note, for what fits neither: at most {{max}}, those with a defect among them. A limit of something outside this repository, such as a library or a service, and what was decided on purpose are never a defect.
+
+The user decides on the checks and the issues: create none yourself.
 
 Worth a note:
 - A pitfall: what you tried that failed, or what is fragile, that the next agent touching these files would hit again.
@@ -34,8 +41,9 @@ Each note:
 - sources: the files it is about, as file:{{repo}}/<path from the repository's root>; a pitfall, a decision or a reference without them is not kept.
 - applies_to: globs from the repository's root, such as internal/billing/** or *.sql, when it holds for a folder or a kind of file.
 - tags: one to three, lowercase, words joined by -.
+- defect: only on a note that steps around a defect of this repository's own code, the issue that fixes it, with its title and body.
 
-Answer from what you already know, without using any tool: run, read and change nothing. End your reply with one JSON block, fenced as ` + "```json" + `, of this JSON schema, with an empty list of notes when there are none:
+Answer from what you already know, without using any tool: run, read and change nothing. End your reply with one JSON block, fenced as ` + "```json" + `, of this JSON schema, with an empty list of notes when there are none, and of checks too:
 `
 
 // servedPrompt asks the learn run how each note of the brain the task was given served it.
@@ -44,16 +52,24 @@ const servedPrompt = `
 In the same JSON block, say in notes_used how each note of the user's brain you were given served this task, every one of those listed below, by its path as listed: verdict helped when it guided what you did or kept you from a mistake, unused when you did not need it, or confused when it was wrong, out of date or misled you; and why, in one line. The notes you were given:
 `
 
+// issueSchema is the issue that fixes the defect a note works around.
+const issueSchema = `{"type":"object","additionalProperties":false,"required":["title","body"],"properties":{"title":{"type":"string"},"body":{"type":"string"}}}`
+
 // lessonSchema is a note the learn run proposes.
 const lessonSchema = `{"type":"object","properties":{` +
 	`"name":{"type":"string"},"description":{"type":"string"},"kind":{"type":"string","enum":["pitfall","decision","preference","reference"]},` +
 	`"body":{"type":"string"},"everywhere":{"type":"boolean"},"sources":{"type":"array","items":{"type":"string"}},` +
-	`"applies_to":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}}},` +
+	`"applies_to":{"type":"array","items":{"type":"string"}},"tags":{"type":"array","items":{"type":"string"}},"defect":` + issueSchema + `},` +
 	`"required":["name","description","kind","body"]}`
+
+// mostChecks is the most checks a task proposes from what it learned, each a task the user decides on.
+const mostChecks = 2
 
 // learnSchema is the learn run's answer, with at most max notes.
 func learnSchema(max int) string {
-	return `{"type":"object","properties":{"notes":{"type":"array","maxItems":` + strconv.Itoa(max) + `,"items":` + lessonSchema + `},` +
+	return `{"type":"object","properties":{"checks":{"type":"array","maxItems":` + strconv.Itoa(mostChecks) + `,"items":{"type":"object","properties":{` +
+		`"title":{"type":"string"},"body":{"type":"string"},"note":{"type":"string"}},"required":["title","body"]}},` +
+		`"notes":{"type":"array","maxItems":` + strconv.Itoa(max) + `,"items":` + lessonSchema + `},` +
 		`"notes_used":{"type":"array","items":{"type":"object","properties":{` +
 		`"path":{"type":"string"},"verdict":{"type":"string","enum":["helped","unused","confused"]},"why":{"type":"string"}},` +
 		`"required":["path","verdict"]}}},"required":["notes"]}`
@@ -72,27 +88,35 @@ func (f Factory) learnNotes() int {
 	return config.DefaultLearnNotes
 }
 
+// learned is what the learn run says a task taught: the notes for the brain, the checks that would catch a mistake
+// agents repeat, and how each note the task received served it.
+type learned struct {
+	notes  []memory.Lesson
+	checks []memory.Fix
+	served []noteuse.Served
+}
+
 // learn has the task's agent, in its own session, say what it learned that is worth keeping, and how each note of
 // the brain it received, by path, served it. A run that fails proposes nothing: learning is never why a task fails.
-func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, received []string) ([]memory.Lesson, []noteuse.Served, *agent.Result) {
+func (f Factory) learn(ctx context.Context, t Task, id, session, evidence string, inbox bool, w repo.Worktree, received []string) (learned, *agent.Result) {
 	most := f.learnNotes()
-	prompt := strings.NewReplacer("{{repo}}", repo.Name(t.Source), "{{max}}", strconv.Itoa(most)).Replace(learnPrompt) + learnSchema(most)
+	prompt := strings.NewReplacer("{{repo}}", repo.Name(t.Source), "{{max}}", strconv.Itoa(most), "{{checks}}", strconv.Itoa(mostChecks)).Replace(learnPrompt) + learnSchema(most)
 	if len(received) > 0 {
 		prompt += servedPrompt
 		for _, p := range received {
 			prompt += "- " + strings.TrimSuffix(path.Base(p), ".md") + " (" + p + ")\n"
 		}
 	}
-	prompt += f.writeIn("Write each description and body in %s.")
+	prompt += f.writeIn("Write each title, description and body in %s.")
 	res, _, err := f.run(ctx, t, id, "learn", learnSpec(t, session, evidence, prompt, inbox), w)
 	if err != nil || res.IsError {
-		return nil, nil, &res
+		return learned{}, &res
 	}
-	lessons, served := lessonsIn(res.Text, most), servedIn(res.Text, received)
+	out := learned{notes: lessonsIn(res.Text, most), checks: checksIn(res.Text), served: servedIn(res.Text, received)}
 	if ctx.Err() == nil {
-		lessons = f.consolidate(ctx, t, id, res.SessionID, evidence, inbox, w, lessons, &res)
+		out.notes = f.consolidate(ctx, t, id, res.SessionID, evidence, inbox, w, out.notes, &res)
 	}
-	return lessons, served, &res
+	return out, &res
 }
 
 // learnSpec is the learn run: what the session's last run had, evidence being its round's folder and inbox whether
@@ -157,9 +181,29 @@ func lessonsIn(text string, max int) []memory.Lesson {
 			continue
 		}
 		n.Action, n.Target, n.Supersedes, n.Why = "", "", nil, ""
+		if n.Defect = n.Defect.Clean(); n.Everywhere {
+			n.Defect = nil
+		}
 		if notes = append(notes, n); len(notes) == max {
 			break
 		}
 	}
 	return notes
+}
+
+// checksIn reads the checks of a learn run's reply: at most mostChecks, without those with no title or nothing to do.
+func checksIn(text string) []memory.Fix {
+	var out struct {
+		Checks []*memory.Fix `json:"checks"`
+	}
+	if json.Unmarshal(replyJSON(text), &out) != nil {
+		return nil
+	}
+	var checks []memory.Fix
+	for _, c := range out.Checks {
+		if c = c.Clean(); c != nil && c.Body != "" && len(checks) < mostChecks {
+			checks = append(checks, *c)
+		}
+	}
+	return checks
 }
