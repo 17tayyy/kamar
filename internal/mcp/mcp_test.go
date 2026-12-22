@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -534,6 +535,25 @@ func TestWhatHappenedSinceATime(t *testing.T) {
 	callOK(t, s, "what_happened", `{"since":"7d","repo":"web"}`, &other)
 	if len(other.Ended) != 0 || len(other.Pulls) != 0 || other.Waiting.Open != 0 || len(other.Running) != 0 {
 		t.Errorf("another repository: %+v", other)
+	}
+	// A repository taken out of kamar's configuration keeps what happened in it, but nothing of it waits.
+	gone := time.Now().UTC().Truncate(time.Second)
+	for _, p := range []github.Pull{{Number: 35, Title: "Left open", Author: "ann", State: "open", Created: gone},
+		{Number: 34, Title: "Merged before it left", Author: "ann", State: "closed", Merged: &gone, Created: gone}} {
+		if err := s.Store.SavePull(store.Pull{Repo: "acme/gone", Pull: p, Files: []github.File{{Path: "webhooks.go"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var without happenedView
+	callOK(t, s, "what_happened", `{"since":"2h","whole":true}`, &without)
+	var listed []string
+	for _, p := range slices.Concat(without.Pulls, without.Waiting.Longest) {
+		if strings.HasPrefix(p.Pull, "acme/gone#") {
+			listed = append(listed, p.Pull)
+		}
+	}
+	if !slices.Equal(listed, []string{"acme/gone#34"}) || without.Waiting.Open != 2 || without.Waiting.Overlapping != 2 {
+		t.Errorf("with a repository out of the configuration: listed %v, waiting %+v", listed, without.Waiting)
 	}
 	if text, failed := call(t, s, "what_happened", `{"since":"yesterday"}`); !failed || !strings.Contains(text, "24h or 7d") {
 		t.Errorf("a time it cannot read: %s", text)

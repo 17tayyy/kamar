@@ -3030,9 +3030,12 @@ func (s *Server) happened(ctx context.Context, since time.Time, repoRef string, 
 			open = append(open, p)
 		}
 	}
+	open = s.configuredPulls(ctx, open)
 	overlaps, b := watch.Overlaps(open), s.briefing(ctx)
 	for _, p := range rows.pulls {
-		if !ofRepo(p.Repo, p.Repo) {
+		// Kamar no longer follows the pull requests of a repository taken out of its configuration: one it has as open may
+		// be long closed, while those merged or closed are what happened.
+		if !ofRepo(p.Repo, p.Repo) || (p.Pull.Open() && !s.isConfigured(ctx, p.Repo)) {
 			continue
 		}
 		l := pullLineOf(p, overlaps, b)
