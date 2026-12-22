@@ -115,6 +115,10 @@ func TestAQuestionInWordsStaysAsItIs(t *testing.T) {
 		"{id} or {name}: which should the path hold?",
 		"Which should the path hold?\n{id} or {name}, as in [id]",
 		"{id, name} or {id}: which should the path hold?",
+		"{{name}} or {{title}}: which should the template hold?",
+		"Which should the template hold?\n{{name}} or {{title}}",
+		"Should the program be this?\n```c\nint main(void)\n{\n\tchar *names[] = {\"adiós\"};\n\treturn puts(names[0]);\n}\n```",
+		"Two things of the greeting, context: it is new. By name, options: adiós or hasta luego?",
 		"[[greeting-in-lowercase]] says one thing and the code another: do I follow the code?",
 		"Should the function be this?\n```go\nfunc id() int\n{\n\treturn 1\n}\n```",
 		"Should the path hold {id}, or {name}, as in `{\"name\": \"x\"}`?",
@@ -229,6 +233,11 @@ func TestADecisionWrittenWrongTwiceStillReachesTheUserWithoutItsJSON(t *testing.
 		{"quotes escaped", strings.ReplaceAll(goodDecision, `"`, `\"`), false, []string{"its session has it"}},
 		{"quotes escaped, as a JSON text", `"` + strings.ReplaceAll(goodDecision, `"`, `\"`) + `"`, false, []string{"its session has it"}},
 		{"curly quotes", `{“question”: “Which?”, “options”: [{“label”: “A”}, {“label”: “B”}], “recommended”: 1}`, false, []string{"its session has it"}},
+		{"quotes escaped, as a JSON text between words", `Which farewell? "` + says(goodDecision) + `" I would wait.`,
+			false, []string{"Which farewell?\n\nkamar could not", "in its session.\n\nI would wait."}},
+		{"single quotes, in the line of some words", `Which farewell? ` + strings.ReplaceAll(goodDecision, `"`, `'`), false, []string{"Which farewell?\n\nkamar could not", "in its session"}},
+		{"keys without quotes in a fence between words", "Which farewell?\n```json\n{question: \"Which?\", options: [{label: \"A\"}, {label: \"B\"}]}\n```\nI would wait.",
+			false, []string{"Which farewell?\n\nkamar could not", "in its session.\n\nI would wait."}},
 		{"curly quotes, after some words in its line", `Which farewell? {“question”: “Which?”, “options”: [{“label”: “A”}, {“label”: “B”}]}`,
 			false, []string{"Which farewell?", "in its session"}},
 		{"a fence that starts with a comment", "```json\n// The two that fit.\n{pregunta: \"Which?\", opciones: [\"A\", \"B\"]}\n```", false, []string{"its session has it"}},
@@ -278,17 +287,22 @@ func TestNoJSONOfAQuestionReachesTheUserHoweverItIsWritten(t *testing.T) {
 		for quotes, written := range map[string]string{
 			"straight": js,
 			"escaped":  strings.ReplaceAll(js, `"`, `\"`),
-			"a text":   `"` + strings.ReplaceAll(js, `"`, `\"`) + `"`,
+			"a text":   `"` + says(js) + `"`,
 			"curly":    regexp.MustCompile(`"([^"]*)"`).ReplaceAllString(js, "“$1”"),
 			"single":   strings.ReplaceAll(js, `"`, `'`),
 			"no":       key.ReplaceAllString(js, "$1:"),
 		} {
 			cut := string([]rune(written)[:len([]rune(written))*2/3])
-			for _, q := range []string{
-				written, "```json\n" + written + "\n```", "```\n" + written + "\n```", "```json5\n// The two that fit.\n" + written + "\n```",
-				"json\n" + written + "\n```", "Which farewell?\n" + written, "Which farewell?\n\n```json\n" + written + "\n```\n",
-				written + "\nI would wait.", cut, "Which farewell?\n" + cut,
-			} {
+			var anywhere []string
+			if js == goodDecision {
+				// With kamar's keys it is a decision wherever it is.
+				anywhere = []string{"Which farewell? " + written, "Which farewell? " + written + " I would wait.", "Which farewell? " + cut,
+					"Which farewell?\n```json\n" + written + "\n```\nI would wait.", "Which farewell?\n" + written + "\nI would wait."}
+			}
+			for _, q := range append(anywhere,
+				written, "```json\n"+written+"\n```", "```\n"+written+"\n```", "```json5\n// The two that fit.\n"+written+"\n```",
+				"json\n"+written+"\n```", "Which farewell?\n"+written, "Which farewell?\n\n```json\n"+written+"\n```\n",
+				written+"\nI would wait.", cut, "Which farewell?\n"+cut) {
 				if !meantDecision(q) {
 					t.Errorf("with %s quotes, taken as words:\n%s", quotes, q)
 				}
