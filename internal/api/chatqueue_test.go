@@ -72,6 +72,11 @@ func (k *kit) slow(dir string) store.ClaudeChat {
 	k.t.Helper()
 	c := k.newChat(`{"where":"server","text":"SLOW"}`)
 	chattest.Eventually(k.t, "its turn", func() bool { return strings.Contains(chattest.Read(k.t, dir, "stdin"), "SLOW") })
+	// Claude Code names its session as the turn starts: a test that sets another waits for that one first.
+	chattest.Eventually(k.t, "its session", func() bool {
+		got, err := k.s.Store.GetChat(c.ID)
+		return err == nil && got.Session != ""
+	})
 	return c
 }
 
