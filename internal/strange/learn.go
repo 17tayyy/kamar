@@ -242,6 +242,10 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		var found defect
 		if fix != nil {
 			found = defect{Path: cmp.Or(l.Target, notePath(it)), Title: fix.Title, Body: fix.Body}
+			// One the brain has a note on is told by that note, whatever files this task saw it in.
+			if l.Action != memory.None {
+				found.Files = filesIn(l.Sources)
+			}
 		}
 		withIssue := fix != nil && team != "" && !s.decided(t.Source, found)
 		if fix != nil && !withIssue {

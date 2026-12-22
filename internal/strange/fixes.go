@@ -1,6 +1,7 @@
 package strange
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -219,9 +220,9 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 	var t store.Task
 	var left []store.Item
 	type settled struct {
-		was   store.Item
-		path  string
-		waits bool
+		was        store.Item
+		path, into string
+		waits      bool
 	}
 	var all []settled
 	for i, it := range p.Items {
@@ -245,7 +246,7 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 		if waits {
 			left = s.together(left, n.note)
 		}
-		all = append(all, settled{noteOf(it), n.path, waits})
+		all = append(all, settled{noteOf(it), n.path, n.note.Path, waits})
 	}
 	if len(all) == 0 {
 		return
@@ -263,7 +264,7 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 		if n.waits {
 			on = waits
 		}
-		s.settledWithIssue(t.ID, p.ID, n.was, n.path, on)
+		s.settledWithIssue(t.ID, p.ID, n.was, n.path, n.into, on)
 	}
 }
 
@@ -282,23 +283,17 @@ func (s *Strange) together(items []store.Item, it store.Item) []store.Item {
 	if i < 0 {
 		return append(items, it)
 	}
-	var both []byte
-	var err error
-	if it.Path == "" {
-		both, err = memory.Fold([]byte(items[i].Note), []byte(it.Note))
-	} else {
-		both, err = redone(s.version(it.Path, it.Sha), []byte(items[i].Note), []byte(it.Note))
-	}
-	if err == nil {
+	if both, err := redone(s.version(it.Path, it.Sha), []byte(items[i].Note), []byte(it.Note)); err == nil {
 		items[i].Note = string(both)
 	}
 	return items
 }
 
 // settledWithIssue keeps what came of a note a task learned once the user decided on its issue, on proposal: written at
-// path, waiting for the reviewer of the notes on waits, or, with neither, left as the brain has it. When the task learned
+// path, waiting for the reviewer of the notes on waits, or, with neither, left as the brain has it. into is the note of the
+// brain it goes into, which may be one like it, for the task to find it by once it is settled. When the task learned
 // several for one note, each call settles the next, in the order of their issues.
-func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, waits string) {
+func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, into, waits string) {
 	notes, err := s.Store.LearnedOf(task)
 	if err != nil {
 		return
@@ -316,10 +311,10 @@ func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, 
 	case path != "":
 		n.Outcome, n.Reason, n.Path = store.NoteAccepted, "", path
 	case waits == "":
-		n.Outcome, n.Reason, n.Proposal = store.NoteDropped, inBrainAlready, ""
+		n.Outcome, n.Reason, n.Proposal, n.Path = store.NoteDropped, inBrainAlready, "", cmp.Or(into, n.Path)
 	default:
-		n.Reason, n.Proposal = store.WaitsUnreviewed, waits
-		if was.Path != "" {
+		n.Reason, n.Proposal, n.Path = store.WaitsUnreviewed, waits, into
+		if into != "" {
 			n.Reason = store.WaitsChange
 		}
 	}

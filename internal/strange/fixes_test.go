@@ -726,6 +726,32 @@ func TestWhatCameOfANoteThatWentIntoOneLikeItReachesItsTask(t *testing.T) {
 			t.Errorf("what came of the note = %+v", n)
 		}
 	})
+	for name, keep := range map[string]bool{"turned down with it in the brain, which the reviewer keeps": true, "turned down with it in the brain, which the reviewer drops": false} {
+		t.Run(name, func(t *testing.T) {
+			s, state, _ := withDefects(t, "OPS")
+			task := ends(t, s, learnedReport(sentIsQueued, agreeSent))
+			p, _ := pendingOne(t, s)
+			putNote(t, s.Store, likePath, like)
+			if _, err := s.Decide(context.Background(), p.ID, nil, false); err != nil {
+				t.Fatal(err)
+			}
+			waits, it := pendingOne(t, s)
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; it.Path != likePath || n.Outcome != store.NoteWaiting || n.Reason != store.WaitsChange || n.Path != likePath || n.Proposal != waits.ID {
+				t.Fatalf("what waits %+v, and what came of the note %+v", it, n)
+			}
+			say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": keep, "reason": "trivial", "why": "log.go does so"}}})
+			if _, err := s.ReviewWaiting(context.Background(), reviewBatch); err != nil {
+				t.Fatal(err)
+			}
+			want := map[bool]string{true: store.NoteKept, false: store.NoteDropped}[keep]
+			if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != want || n.Path != likePath || n.Proposal != "" {
+				t.Errorf("what came of the note = %+v", n)
+			}
+			if n := parsed(t, s.Store, likePath); strings.Contains(n.Body, "Look at the provider") != keep {
+				t.Errorf("the note like it:\n%s", n.Body)
+			}
+		})
+	}
 	t.Run("a defect", func(t *testing.T) {
 		s, state, _ := withDefects(t, "OPS")
 		task := ends(t, s, learnedReport(sentPlain, ""))
@@ -745,4 +771,96 @@ func TestWhatCameOfANoteThatWentIntoOneLikeItReachesItsTask(t *testing.T) {
 			t.Errorf("what came of the note once approved = %+v", n)
 		}
 	})
+}
+
+// lessonOn is a lesson with a note of its own, on a defect of file.
+func lessonOn(name, description, file, title, body string) string {
+	data, _ := json.Marshal(memory.Lesson{Name: name, Description: description, Kind: "pitfall", Body: description + ".",
+		Sources: []string{"file:api/" + file}, Defect: &memory.Fix{Title: title, Body: body}})
+	return string(data)
+}
+
+func TestTwoDefectsWithTitlesAlikeInTwoNotesAreTwoIssues(t *testing.T) {
+	const drops = "It takes --dry-run and ignores it. It should fail on a flag it does not read."
+	for _, c := range []struct {
+		name          string
+		first, second string
+		title         string
+		one           bool
+	}{
+		{"their titles name the files", lessonOn("release-flags", "Publishing takes options in the environment", "release.sh", "release.sh accepts flags and drops them", drops),
+			lessonOn("deploy-options", "Rolling out reads a config", "deploy.sh", "deploy.sh accepts flags and drops them", drops), "deploy.sh accepts flags and drops them", false},
+		{"only their notes do", lessonOn("release-flags", "Publishing takes options in the environment", "release.sh", "The release accepts flags and drops them", drops),
+			lessonOn("deploy-options", "Rolling out reads a config", "deploy.sh", "The deploy accepts flags and drops them", drops), "The deploy accepts flags and drops them", false},
+		{"they are one, in the same file", lessonOn("release-flags", "Publishing takes options in the environment", "release.sh", "The release accepts flags and drops them", drops),
+			lessonOn("silent-options", "Nothing says that a dry run was not one", "release.sh", "The release drops the flags it accepts", drops), "", true},
+	} {
+		for _, decide := range []string{"waits", "approved", "turned down"} {
+			t.Run(c.name+", the first "+decide, func(t *testing.T) {
+				s, _, _ := withDefects(t, "OPS")
+				ends(t, s, learnedReport(c.first, ""))
+				p, _ := pendingOne(t, s)
+				if decide != "waits" {
+					var picked []int
+					if decide == "approved" {
+						picked = []int{1}
+					}
+					if _, err := s.Decide(context.Background(), p.ID, picked, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				task := ends(t, s, learnedReport(c.second, ""))
+				var found *store.Item
+				for _, o := range waitingIssues(t, s) {
+					if o.ID != p.ID {
+						found = &o.Items[0]
+					}
+				}
+				if c.one {
+					if found != nil {
+						t.Errorf("the same defect was proposed again: %+v", found)
+					}
+					return
+				}
+				if found == nil || found.Title != c.title || !strings.Contains(found.Note, "name: deploy-options") {
+					t.Fatalf("the second defect's issue = %+v", found)
+				}
+				if n := learnedOf(t, s, task.ID)["deploy-options"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || inBrain(s, "projects/api/deploy-options.md") {
+					t.Errorf("what came of the second note = %+v", n)
+				}
+			})
+		}
+	}
+	t.Run("in one note", func(t *testing.T) {
+		s, _, _ := withDefects(t, "OPS")
+		putNote(t, s.Store, logPath, logNote)
+		ends(t, s, learnedReport(updates("release.sh ignores --dry-run.", "release.sh accepts flags and drops them"), ""))
+		ends(t, s, learnedReport(updates("deploy.sh ignores --force.", "deploy.sh accepts flags and drops them"), ""))
+		if ps := waitingIssues(t, s); len(ps) != 2 {
+			t.Errorf("the issues of two files with one note = %+v", ps)
+		}
+	})
+}
+
+func TestTwoIssuesThatAddToOneListLeaveItOnce(t *testing.T) {
+	const list = "Before a release:\n- The log rotates daily.\n- The queue keeps a day."
+	content := strings.Replace(logNote, "The log rotates daily.", list, 1)
+	adds := func(item, title string) string {
+		data, _ := json.Marshal(memory.Lesson{Name: "log-notes", Description: "What the log of the messages says", Kind: "pitfall", Body: list + "\n" + item,
+			Sources: []string{"file:api/log.go"}, Action: memory.Update, Target: logPath, Defect: &memory.Fix{Title: title, Body: item}})
+		return string(data)
+	}
+	const queued, twice = "- Sent means queued.", "- Count by id."
+	s, _, _ := withDefects(t, "OPS")
+	putNote(t, s.Store, logPath, content)
+	ends(t, s, learnedReport(adds(queued, logTitle), ""))
+	ends(t, s, learnedReport(adds(twice, dupTitle), ""))
+	for _, p := range slices.Backward(waitingIssues(t, s)) {
+		if _, err := s.Decide(context.Background(), p.ID, []int{1}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := parsed(t, s.Store, logPath); !strings.HasPrefix(strings.TrimSpace(n.Body), list+"\n"+queued+"\n"+twice+"\n\nOnce OPS-1") || strings.Count(n.Body, "keeps a day") != 1 {
+		t.Errorf("the note:\n%s", n.Body)
+	}
 }
