@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"maps"
 	"math"
 	"path"
 	"regexp"
@@ -19,8 +20,9 @@ type testFunc struct {
 }
 
 // testText is what the body of a test says, but for what any test does and for its skips: its lines, the words of them
-// and, of these, the names, which are no text nor number. Those of a table have the words of its cases too.
-type testText struct{ lines, words, names map[string]bool }
+// and, of these, the names, which are no text nor number. Those of a table have the words of its cases too. about are
+// the words, each as wordsIn gives it, of what the test calls and gives, and not those of what it expects.
+type testText struct{ lines, words, names, about map[string]bool }
 
 // uncounted is how many cases a table has when its file does not say it.
 const uncounted = math.MaxInt
@@ -131,7 +133,7 @@ func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 	case "js":
 		spans, assert = jsSpans(text, code), jsAssert
 	}
-	values := namedValues(l, code)
+	values, calls := namedValues(l, code), testCallsOf(l, code)
 	var out []testFunc
 	for i := range spans {
 		s := &spans[i]
@@ -150,7 +152,7 @@ func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 				f.asserts++
 			}
 		}
-		f.says = textOf(text, code, *s, values)
+		f.says = textOf(l, text, code, *s, values, calls)
 		out = append(out, f)
 	}
 	scopes := scopesOf(l, file, text, code, spans)
@@ -175,9 +177,9 @@ func setOf(words string) map[string]bool {
 	return set
 }
 
-// textOf is what the test at s says in text, whose code is code and gives names to values.
-func textOf(text, code string, s testSpan, values []testSpan) *testText {
-	said := testText{map[string]bool{}, map[string]bool{}, map[string]bool{}}
+// textOf is what the test at s says in text, whose code is code, gives names to values and has calls.
+func textOf(l, text, code string, s testSpan, values []testSpan, calls testCalls) *testText {
+	said := testText{lines: map[string]bool{}, words: map[string]bool{}, names: map[string]bool{}}
 	add := func(from, to int, lines bool) {
 		start := from
 		for i := from; i <= to; i++ {
@@ -223,7 +225,15 @@ func textOf(text, code string, s testSpan, values []testSpan) *testText {
 		// The title of a test of JavaScript is its name.
 		body, _ = firstArgument(code, body)
 	}
-	add(body, max(body, s.end), true)
+	end := max(body, s.end)
+	said.about = calls.words(l, text[body:end], code[body:end], s.table)
+	for word := range said.words {
+		// The name of a table is among the words of its cases.
+		if word != s.name {
+			maps.Copy(said.about, wordsIn(word))
+		}
+	}
+	add(body, end, true)
 	return &said
 }
 
