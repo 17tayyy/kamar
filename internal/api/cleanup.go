@@ -18,7 +18,7 @@ type Worktrees interface {
 // PullClosed cleans up after a pull request of kamar's that got merged or closed: the task's worktree and branch go,
 // on the server or, when it next asks for work, on the computer that ran it.
 func (s *Server) PullClosed(ctx context.Context, task string) {
-	t, err := s.Store.Get(task)
+	t, err := s.Store.Glance(task)
 	if task == "" || err != nil {
 		return
 	}
@@ -26,7 +26,7 @@ func (s *Server) PullClosed(ctx context.Context, task string) {
 	moved := func() {
 		if ids, err := s.Store.TakeLeftovers(store.ServerMachine); err == nil && s.Worktrees != nil {
 			for _, id := range ids {
-				if left, err := s.Store.Get(id); err == nil {
+				if left, err := s.Store.Glance(id); err == nil {
 					if err := s.Worktrees.Cleanup(ctx, left.Source, left.ID); err != nil {
 						log.Printf("task %s: removing the worktree it left here: %v", left.ID, err)
 					}

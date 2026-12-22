@@ -689,6 +689,9 @@ func startAnew(t *testing.T, st *store.Store, client Client, id string) {
 	if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1}); err != nil || len(got.Tasks) != 1 {
 		t.Fatalf("claiming the task: %v %+v", err, got)
 	}
+	if got, err := client.Claim(context.Background(), Ask{Machine: "desk", Slots: 1, Running: []string{id}}); err != nil || len(got.Stop) != 0 {
+		t.Fatalf("saying the desk runs the task: %v %+v", err, got)
+	}
 	lapse(t, st)
 	if got, _ := st.Get(id); got.State != store.Queued {
 		t.Fatalf("cut once before its agent started, the task is %s", got.State)

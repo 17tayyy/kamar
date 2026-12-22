@@ -217,10 +217,15 @@ func TestTasksForAComputerThatDrainsWaitInItsQueue(t *testing.T) {
 		t.Errorf("a conversation on the draining desk: %v", err)
 	}
 
-	// Back with its slots, it is no longer updating, and its tasks start there.
+	// Back with its slots, it is no longer updating, and its tasks start there, one with each answer.
 	got = k.claim(token, `{"machine":"desk","version":"v1","slots":3,"capacity":3,"running":[]}`)
-	if got.Updating || len(got.Tasks) != 2 {
-		t.Errorf("back, the desk got %+v", got)
+	if got.Updating || len(got.Tasks) != 1 {
+		t.Fatalf("back, the desk got %+v", got)
+	}
+	first := got.Tasks[0].Task.ID
+	got = k.claim(token, fmt.Sprintf(`{"machine":"desk","version":"v1","slots":3,"capacity":3,"running":[%q]}`, first))
+	if got.Updating || len(got.Tasks) != 1 || got.Tasks[0].Task.ID == first {
+		t.Errorf("running one, the desk got %+v", got)
 	}
 	text, _ = k.mcpCall("add_task", `{"repo":"api","task":"Another","machine":"desk","start":true}`)
 	if strings.Contains(text, "updating") {

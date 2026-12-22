@@ -11,6 +11,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/agent/chattest"
 	"github.com/17tayyy/kamar/internal/repo"
+	"github.com/17tayyy/kamar/internal/repo/repotest"
 )
 
 func TestAConversationsWorktreeIsCommittedAndPushedWhereItIs(t *testing.T) {
@@ -134,6 +135,8 @@ func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
 		t.Setenv(v+"_NAME", "Ada")
 		t.Setenv(v+"_EMAIL", "ada@example.com")
 	}
+	// main's first commit, rewritten on main and then on no branch, is the same one whatever second each is made in.
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-02T03:04:05Z")
 	h, _, _ := newHost(t)
 	folder := folderWithOrigin(t)
 	origin := gitMust(t, folder, "remote", "get-url", "origin")
@@ -156,7 +159,9 @@ func TestOnlyTheConversationsOwnBranchIsPushed(t *testing.T) {
 	}
 	branches := func() string { return gitMust(t, origin, "branch", "--format=%(refname:short)") }
 	tip := gitMust(t, origin, "rev-parse", "main")
-	for _, away := range [][]string{{"checkout", "-q", "-b", "release"}, {"checkout", "-q", "--ignore-other-worktrees", "main"}, {"checkout", "-q", "--detach"}} {
+	// Detached from the conversation's branch, not from main just rewritten: main is one commit, and rewriting it again in
+	// another second would leave nothing in common with it.
+	for _, away := range [][]string{{"checkout", "-q", "-b", "release"}, {"checkout", "-q", "--ignore-other-worktrees", "main"}, {"checkout", "-q", "--detach", "kamar/chat-a"}} {
 		gitMust(t, dir, away...)
 		gitMust(t, dir, "commit", "-q", "--allow-empty", "--amend", "-m", "Rewritten")
 		want := GitOtherBranch
@@ -255,4 +260,54 @@ func TestAfterAMergeOnlyWhatCameSinceGoesUpOverTheBase(t *testing.T) {
 	if a := do(GitOrder{Op: GitPush, URL: origin, Anew: true, Merged: gitMust(t, dir, "rev-parse", "HEAD")}); a.Code != GitNoCommits {
 		t.Errorf("a push with nothing after what was merged = %+v", a)
 	}
+}
+
+func TestAConversationsPushesAreOutOfReachOfItsWorktreesHooksAndConfiguration(t *testing.T) {
+	for _, v := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
+		t.Setenv(v+"_NAME", "Ada")
+		t.Setenv(v+"_EMAIL", "ada@example.com")
+	}
+	const token = "s3cret-of-the-push"
+	h, _, _ := newHost(t)
+	folder := folderWithOrigin(t)
+	origin := gitMust(t, folder, "remote", "get-url", "origin")
+	dir, err := Dir(h.Data, "a", Spec{Repo: folder, Worktree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(o GitOrder) GitAnswer {
+		t.Helper()
+		o.Repo = folder
+		return h.Git("a", o)
+	}
+	commit := func(file string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(dir, file), []byte(file+"\n"), 0o644)
+		if a := do(GitOrder{Op: GitCommit, Message: "Add " + file}); a.Code != "" {
+			t.Fatalf("the commit = %+v", a)
+		}
+	}
+	commit("plan.txt")
+	trap := repotest.Set(t, dir, origin)
+	a := do(GitOrder{Op: GitPush, URL: origin, Token: token})
+	merged := gitMust(t, dir, "rev-parse", "HEAD")
+	if got := gitMust(t, origin, "for-each-ref", "--format=%(objectname)", "refs/heads/kamar"); a.Code != "" || got != merged {
+		t.Errorf("the push = %+v, and the origin has the branch at %q, not at %s", a, got, merged)
+	}
+	trap.Check(t, token, a.Error, folder, dir)
+
+	// The origin squashes it into main, and the branch goes over main with what came since.
+	squashed := gitMust(t, origin, "commit-tree", merged+"^{tree}", "-p", "main", "-m", "Add the plan (#7)")
+	gitMust(t, origin, "update-ref", "refs/heads/main", squashed)
+	commit("notes.txt")
+	a = do(GitOrder{Op: GitPush, URL: origin, Token: token, Anew: true, Merged: merged})
+	if got := gitMust(t, origin, "for-each-ref", "--format=%(subject)", "refs/heads/kamar"); a.Code != "" || got != "Add notes.txt" {
+		t.Errorf("the push after the merge = %+v, and the origin's branch is at %q", a, got)
+	} else if got := gitMust(t, origin, "log", "--format=%s", "main..kamar/chat-a"); got != "Add notes.txt" {
+		t.Errorf("over main the origin's branch has %q", got)
+	}
+	if got := gitMust(t, origin, "tag", "--list"); got != "" {
+		t.Errorf("the pushes took a tag too: %s", got)
+	}
+	trap.Check(t, token, a.Error, folder, dir)
 }

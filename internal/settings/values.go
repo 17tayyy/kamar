@@ -30,6 +30,8 @@ type Values struct {
 	BriefWait int `json:"brief_wait"`
 	// BriefsPerDay is how many briefs of each pull request of someone else's kamar writes on its own a day.
 	BriefsPerDay int `json:"briefs_per_day"`
+	// GitHubTokenNotice is how many days before a GitHub token of kamar's ends kamar raises an alert.
+	GitHubTokenNotice int `json:"github_token_notice"`
 	// Brain is how kamar keeps the brain true: on its own unless off, with at most so many fixes a day.
 	Brain BrainView `json:"brain"`
 	// ReadyEvery is how often, in minutes, a free computer brings up to date the worktrees it keeps ready.
@@ -184,9 +186,10 @@ func releaseNotifyOf(r config.ReleaseNotify) ReleaseNotifyView {
 func Of(c config.Config) Values {
 	v := Values{Strange: c.Strange, Machine: c.Machine, Learn: c.Learns(), LearnNotes: c.LearnsNotes(), ReviewNotes: c.ReviewsNotes(), CIFix: c.FixesCI(), Rounds: c.ReviewRounds(),
 		BriefWait: int(c.BriefQuiet() / time.Minute), BriefsPerDay: c.BriefsADay(),
-		Brain:      BrainView{On: !c.Brain.Off, IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
-		Linear:     LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
-		ReadyEvery: int(c.ReadyInterval() / time.Minute),
+		GitHubTokenNotice: int(c.TokenNotice() / (24 * time.Hour)),
+		Brain:             BrainView{On: !c.Brain.Off, IndexKB: c.Brain.IndexBytes() >> 10, MostRead: c.Brain.MostReadNotes()},
+		Linear:            LinearView{Label: c.Linear.Label, Every: c.Linear.Every, Plan: c.Linear.Plans()},
+		ReadyEvery:        int(c.ReadyInterval() / time.Minute),
 		Notify: NotifyView{Notify: c.Notify, Kinds: config.NotifyKinds, DefaultContact: push.DefaultContact,
 			Release: releaseNotifyOf(c.Notify.Release), Webhook: WebhookView{URL: c.Notify.Webhook.URL, Signed: c.Notify.Webhook.Secret != ""}},
 		Chat: ChatView{ServerSlots: c.Chat.Slots(), Permission: c.Chat.Mode(), Idle: short(c.Chat.Quiet().String()), AttachMB: c.Chat.AttachLimit() >> 20,

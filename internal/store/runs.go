@@ -51,13 +51,13 @@ func (s *Store) LatestRuns(after *RunMark, limit int) ([]AnyRun, error) {
 		return stamp(after.At), 0
 	}
 	at, seq := until(false)
-	schedules, err := many(s.db, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE at < ? OR (at = ? AND seq < ?) ORDER BY at DESC, seq DESC LIMIT ?`,
+	schedules, err := many(s.read, `SELECT `+scheduleRunColumns+` FROM schedule_runs WHERE at < ? OR (at = ? AND seq < ?) ORDER BY at DESC, seq DESC LIMIT ?`,
 		scanScheduleRun, at, at, seq, limit)
 	if err != nil {
 		return nil, err
 	}
 	at, seq = until(true)
-	guards, err := many(s.db, `SELECT `+guardRunColumns+` FROM guard_runs WHERE at < ? OR (at = ? AND seq < ?) ORDER BY at DESC, seq DESC LIMIT ?`,
+	guards, err := many(s.read, `SELECT `+guardRunColumns+` FROM guard_runs WHERE at < ? OR (at = ? AND seq < ?) ORDER BY at DESC, seq DESC LIMIT ?`,
 		scanGuardRun, at, at, seq, limit)
 	if err != nil {
 		return nil, err

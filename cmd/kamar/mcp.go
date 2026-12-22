@@ -16,8 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
 func newMCPCmd() *cobra.Command {
@@ -64,15 +64,15 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 					})
 				}
 			}
-			cfg, err := config.Open("")
-			if err != nil {
-				return err
-			}
 			k, err := open()
 			if err != nil {
 				return err
 			}
 			defer k.Close()
+			cfg, err := openConfig(&upgrade.Updater{Data: k.data, Version: release})
+			if err != nil {
+				return err
+			}
 			apps, err := k.local(cfg)
 			if err != nil {
 				return err

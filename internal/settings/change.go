@@ -34,6 +34,7 @@ type Change struct {
 	Rounds  *int                   `json:"rounds"`
 	BWait   *int                   `json:"brief_wait"`
 	BPerDay *int                   `json:"briefs_per_day"`
+	TokenN  *int                   `json:"github_token_notice"`
 	Brain   *BrainView             `json:"brain"`
 	Chat    *ChatView              `json:"chat"`
 	OOM     *int                   `json:"oom_score_adj"`
@@ -215,6 +216,9 @@ func Save(live *config.Live, in Change, machine Machines) error {
 	if in.BPerDay != nil && (*in.BPerDay < 1 || *in.BPerDay > config.MaxBriefsPerDay) {
 		return fmt.Errorf("briefs_per_day goes from 1 to %d", config.MaxBriefsPerDay)
 	}
+	if in.TokenN != nil && (*in.TokenN < 1 || *in.TokenN > config.MaxTokenNotice) {
+		return fmt.Errorf("github_token_notice goes from 1 to %d days", config.MaxTokenNotice)
+	}
 	if in.OOM != nil && (*in.OOM < 0 || *in.OOM > 1000) {
 		return errors.New("oom_score_adj goes from 0, for none, to 1000")
 	}
@@ -321,6 +325,12 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			c.BriefsPerDay = *in.BPerDay
 			if *in.BPerDay == config.DefaultBriefsPerDay {
 				c.BriefsPerDay = 0
+			}
+		}
+		if in.TokenN != nil {
+			c.GitHubTokenNotice = *in.TokenN
+			if *in.TokenN == config.DefaultTokenNotice {
+				c.GitHubTokenNotice = 0
 			}
 		}
 		if in.Claude != nil {

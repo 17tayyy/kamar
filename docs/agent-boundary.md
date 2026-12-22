@@ -37,7 +37,19 @@ bubblewrap directly where the model would not run the command.
 | Files | Everything the user may read and write | No sandbox nor path rules: `agentSettings` and `untrustedSettings` (`internal/factory/factory.go`) carry no `sandbox` key |
 | Network | Any host | Same: no `sandbox.network` anywhere |
 | Processes | Its own process group, inside `kamar.slice` with a memory limit when the worker or the server set it up | `proc.OwnGroup` (`internal/proc/proc_unix.go`), `proc.Command` and `proc.Start` (`internal/proc/confine.go`) |
-| GitHub write token | Never in an agent's environment; kamar's own git gets it through a credential helper that reads `KAMAR_PUSH_TOKEN` | `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
+| GitHub write token | Never in an agent's environment nor in a git that loads configuration or hooks an agent can write: kamar's own git reaches GitHub from a temporary bare repository with no hooks, no configuration of the worktree, the clone or the computer, and the worktree's objects; a credential helper that reads `KAMAR_PUSH_TOKEN` gives it to the host of the address alone. A proxy for that git comes from `HTTPS_PROXY`, not from `http.proxy` | `goAway` and `tokenFor` (`internal/repo/away.go`), `pushHelper` (`internal/repo/repo.go`); the worktree's push URL is `DISABLED` |
+
+That git runs no hook and reads no filter, so kamar does not work with the files of Git LFS:
+
+- A branch that brings new ones is not pushed, as the `pre-push` hook of Git LFS is what uploads their content: `Worktree.Push`
+  (`internal/repo/repo.go`) names them and gives the command that pushes the branch with Git LFS, to run by hand:
+  `git -C <worktree> push <url> <branch>`, with a `--force-with-lease` when the branch was rewritten since it was pushed. The
+  address goes in it because `origin` pushes to `DISABLED` in kamar's clones. Files the repository on GitHub has already are no
+  matter: when one of its branches is at a commit the clone lacks, kamar cannot tell which those are, so it pushes the branch and
+  says the same only if GitHub refuses it.
+- kamar's clone of a private repository on GitHub (`Sync`, `internal/repo/repo.go`) starts with only their pointers. A worktree of it
+  downloads their content only when Git LFS is set up on the computer, and with the computer's own credentials, never kamar's token:
+  without them, making the worktree may fail.
 
 What sits in files that every agent can read today:
 

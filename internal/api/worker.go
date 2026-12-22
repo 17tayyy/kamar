@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,8 +53,8 @@ var stepName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 // machineQuiet is how long a computer may go without saying it still runs a task before kamar marks the task failed.
 const machineQuiet = 2 * time.Minute
 
-// Claimed is what a computer gets when it asks for work: the tasks it is to start, with who their commits are by
-// when their project says, and the ones it runs that it is to stop.
+// Claimed is what a computer gets when it asks for work: the task it is to start, if one is ready for it, with who its
+// commits are by when its project says, and the ones it runs that it is to stop.
 type Claimed struct {
 	Tasks []ClaimedTask `json:"tasks"`
 	Stop  []string      `json:"stop"`
@@ -166,6 +167,7 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	began := time.Now()
 	in.Slots = min(max(in.Slots, 0), 32)
 	capacity := in.Slots
 	if in.Capacity > 0 {
@@ -198,6 +200,15 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	s.forgetReadied(in.Running...)
+	// A computer asks once at a time, so it never got the answer that handed it a task it does not run.
+	if lost, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	} else if len(lost) > 0 {
+		log.Printf("%s never got the answer that handed it %s, queued again", in.Machine, strings.Join(lost, ", "))
+		s.Hub.Publish(Event{Type: "changed"})
 	}
 	stopChecks, err := s.Store.RenewMergeChecks(d.ID, in.Checks)
 	if err != nil {
@@ -239,9 +250,13 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A computer that is gone takes nothing: its cleanups are handed only once, and the rest again only once its lease ends.
+	if r.Context().Err() != nil {
+		return
+	}
 	if ids, err := s.Store.TakeCleanups(in.Machine); err == nil {
 		for _, id := range ids {
-			if t, err := s.Store.Get(id); err == nil {
+			if t, err := s.Store.Glance(id); err == nil {
 				out.Clean = append(out.Clean, Cleanup{ID: id, Source: t.Source})
 			}
 		}
@@ -276,7 +291,16 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 		// A free computer held to update does so at once, rather than once its claim stops waiting for work.
 		deadline = time.Now()
 	}
+	wait := answerWait
+	if s.ReadyWait > 0 {
+		wait = s.ReadyWait
+	}
 	for {
+		// A request that ended since takes no work, but is answered: when kamar stops, the computer is still there to
+		// hear of the cleanups taken above.
+		if r.Context().Err() != nil {
+			break
+		}
 		ts, err := s.Store.TakePublishes(in.Machine, d.ID)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
@@ -302,13 +326,17 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 				free--
 			}
 		}
-		for free > 0 && !s.holdingFor(in.Machine, d.ID) {
-			if s.Stale != nil {
-				if t, ok, err := s.Store.Next(in.Machine); err == nil && ok && s.Stale(r.Context(), t) {
-					continue
-				}
+		// Each answer carries one task, as readying what its agent reads takes a while: the computer has it as soon as it is
+		// ready, and asks for the next at once. What is ready already does not wait for one.
+		for free > 0 && len(out.Tasks)+len(out.Publish)+len(out.Checks) == 0 && !s.holdingFor(in.Machine, d.ID) {
+			if s.nextIsStale(r.Context(), in.Machine, wait-time.Since(began), wait/4) {
+				continue
 			}
-			t, ok, err := s.Store.ClaimFor(in.Machine, d.ID, in.Running...)
+			// The computer may have stopped waiting meanwhile: a task it is handed now would not reach it.
+			if r.Context().Err() != nil {
+				return
+			}
+			t, ok, err := s.Store.HandFor(in.Machine, d.ID, in.Running...)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, err)
 				return
@@ -316,32 +344,21 @@ func (s *Server) claimWork(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				break
 			}
-			if s.IssueFor != nil && t.Plan {
-				t.Text = s.IssueFor(r.Context(), t)
+			ct, ok := s.readied(r.Context(), t, wait-time.Since(began))
+			if r.Context().Err() != nil {
+				return
 			}
-			ct := s.claimed(r.Context(), t)
-			ct.Secrets = s.secretsFor(t.Source)
-			if s.NotesFor != nil {
-				w := s.NotesFor(r.Context(), t)
-				ct.Notes, ct.NotePaths, ct.NotesRepo = w.Text, w.Paths, w.Repo
-			}
-			if s.BrainFor != nil && (ct.Learn || t.Plan) {
-				ct.Brain = s.BrainFor(r.Context(), t)
-			}
-			if s.PreferencesFor != nil && ct.Learn {
-				ct.Preferences = s.PreferencesFor(r.Context(), t)
-			}
-			if s.DecisionsFor != nil {
-				ct.Decisions = s.DecisionsFor(r.Context(), t)
-			}
-			if s.ShelfNotesFor != nil {
-				ct.ShelfNotes = s.ShelfNotesFor(r.Context(), t)
-			}
-			if s.ShelvesFor != nil && (ct.Brain != nil || ct.Decisions != nil || ct.ShelfNotes != nil) {
-				ct.Shelves = s.ShelvesFor(r.Context(), t)
+			if !ok {
+				// Not handed after all: it waits in the queue as it was, and the next request that takes it finds it further on.
+				log.Printf("task %s is still being readied: %s asks again meanwhile", t.ID, in.Machine)
+				if _, err := s.Store.Unreceived(d.ID, in.Running); err != nil {
+					fail(w, http.StatusInternalServerError, err)
+					return
+				}
+				deadline = time.Now()
+				break
 			}
 			out.Tasks = append(out.Tasks, ct)
-			free--
 			if s.OnStart != nil {
 				go func(id string) {
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -424,15 +441,28 @@ func (s *Server) ReadyRepos(ctx context.Context, machine string, token bool) ([]
 	if err != nil {
 		return nil, err
 	}
+	stopped, err := s.setupsStopped(machine)
+	if err != nil {
+		return nil, err
+	}
 	for _, rp := range s.Config.Get().Repos {
 		if !rp.KeepsReady() || !takes(rp.Source) {
 			continue
 		}
 		rr := factory.ReadyRepo{Source: rp.Source, Base: rp.Base, Setup: rp.Setup, Deps: rp.DepFiles(), Secrets: s.secretsFor(rp.Source)}
+		if _, rr.Stopped = stopped[rp.Source]; rr.Stopped {
+			delete(stopped, rp.Source)
+		}
 		if token {
 			rr.Token = s.tokenFor(ctx, rp.Source)
 		}
 		out = append(out, rr)
+	}
+	// The alert of a setup that is no longer run there says nothing any more.
+	for _, key := range stopped {
+		if _, err := s.Store.ClearAlert(key); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -501,6 +531,13 @@ func (s *Server) workTask(w http.ResponseWriter, r *http.Request) (store.Task, b
 	if t.Worker != d.ID {
 		fail(w, http.StatusForbidden, fmt.Errorf("task %s runs elsewhere", t.ID))
 		return t, false
+	}
+	if t.Handed && t.State == store.Running {
+		if err := s.Store.Received(t.ID, d.ID); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return t, false
+		}
+		s.forgetReadied(t.ID)
 	}
 	return t, true
 }
@@ -643,7 +680,7 @@ func (s *Server) finishWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	if now, err := s.Store.Get(t.ID); err == nil && now.State == store.Queued {
+	if now, err := s.Store.Glance(t.ID); err == nil && now.State == store.Queued {
 		// It was stopped for the user to move it: it has not ended.
 		reply(w, http.StatusOK, map[string]any{})
 		return
@@ -1023,12 +1060,9 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if ms, err := s.Store.Machines(); err == nil {
-		for _, m := range ms {
-			if strings.EqualFold(m.Name, in.Name) && m.Device != worker.ID {
-				_ = s.Store.RemoveDevice(m.Device)
-			}
-		}
+	if err := s.replaceMachine(worker.ID, in.Name); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	out := map[string]any{"token": token, "device": worker.ID}
@@ -1038,6 +1072,26 @@ func (s *Server) connectMachine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// replaceMachine has the paired device take the place of those that were the computer called name before, if any. It takes
+// the name before they go, so that the computer is one of the user's all along and what kamar stopped on it stays so.
+func (s *Server) replaceMachine(device, name string) error {
+	ms, err := s.Store.Machines()
+	if err != nil {
+		return err
+	}
+	old := slices.DeleteFunc(ms, func(m store.Machine) bool { return !strings.EqualFold(m.Name, name) || m.Device == device })
+	if len(old) == 0 {
+		return nil
+	}
+	if err := s.Store.SetMachine(device, name, 0); err != nil {
+		return err
+	}
+	for _, m := range old {
+		_ = s.Store.RemoveDevice(m.Device)
+	}
+	return nil
 }
 
 // serviceToken is the Cloudflare Access service token of the user's computers. kamar keeps it once one of them runs
