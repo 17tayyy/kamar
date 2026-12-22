@@ -273,22 +273,87 @@ func (a *away) newLFS(ctx context.Context, w Worktree, head string, there ...str
 	return files, nil
 }
 
-// tips are the commits a's url has a branch at, those of them that are here too, as when the agent brought them.
-func (a *away) tips(ctx context.Context) ([]string, error) {
+// lfsUnknown is in what GitHub says as it refuses a branch for files of Git LFS whose content it lacks.
+const lfsUnknown = "GH008"
+
+// lfsFiles are the files of Git LFS a branch brings that url may lack, with the commit url has the branch at, if any.
+// They are sure when url lacks them and would take the branch otherwise.
+type lfsFiles struct {
+	files []string
+	tip   string
+	sure  bool
+}
+
+// unsentLFS says which files of Git LFS the branch of w, at head, brings to a's url, where kamar left it at last. What
+// it cannot tell is for url to say as it refuses the branch: when one of url's branches is at a commit that is not
+// here, the files may have come from it.
+func (a *away) unsentLFS(ctx context.Context, w Worktree, head, last string) lfsFiles {
+	var there []string
+	if last != "" {
+		there = []string{last}
+	}
+	files, err := a.newLFS(ctx, w, head, there...)
+	if err != nil || len(files) == 0 {
+		return lfsFiles{}
+	}
+	// They may be there since: somebody pushed the branch, or merged main into it, or the agent did that here.
+	tips, err := a.tips(ctx)
+	if err != nil {
+		return lfsFiles{files: files, tip: last}
+	}
+	u := lfsFiles{files: files, tip: tips["refs/heads/"+w.Branch]}
+	all := slices.Compact(slices.Sorted(maps.Values(tips)))
+	here, err := a.here(ctx, all)
+	if err != nil {
+		return u
+	}
+	if u.files, err = a.newLFS(ctx, w, head, append(there, here...)...); err != nil {
+		return lfsFiles{}
+	}
+	// A branch that lacks what somebody pushed to url's is refused for that.
+	u.sure = len(u.files) > 0 && len(here) == len(all) && (u.tip == "" || u.tip == last || a.isIn(ctx, u.tip, head))
+	return u
+}
+
+// refused is why the branch of w, at head, does not go to a's url without the content of u's files, with the command
+// that sends both.
+func (u lfsFiles) refused(ctx context.Context, a *away, w Worktree, head string) error {
+	command := []string{"git -C", shellQuote(w.Dir), "push"}
+	if u.tip != "" && !a.isIn(ctx, u.tip, head) {
+		command = append(command, shellQuote("--force-with-lease="+w.Branch+":"+u.tip))
+	}
+	command = append(command, shellQuote(a.url), shellQuote(w.Branch))
+	return fmt.Errorf("git push to %s: %s brings files of Git LFS, whose content kamar does not upload: %s: push it with Git LFS, and then try again: %s",
+		a.url, w.Branch, strings.Join(u.files, ", "), strings.Join(command, " "))
+}
+
+// isIn says whether head has the commit id in its history.
+func (a *away) isIn(ctx context.Context, id, head string) bool {
+	_, err := a.git(ctx, "merge-base", "--is-ancestor", id, head)
+	return err == nil
+}
+
+// tips are the branches of a's url, with the commit each is at.
+func (a *away) tips(ctx context.Context) (map[string]string, error) {
 	out, err := a.remote(ctx, "ls-remote", "--heads", a.url)
 	if err != nil {
 		return nil, err
 	}
-	var ids strings.Builder
+	tips := map[string]string{}
 	for _, l := range strings.Split(out, "\n") {
-		if id, ref, _ := strings.Cut(l, "\t"); strings.HasPrefix(ref, "refs/heads/") {
-			ids.WriteString(id + "\n")
+		if id, ref, _ := strings.Cut(strings.TrimSpace(l), "\t"); strings.HasPrefix(ref, "refs/heads/") {
+			tips[ref] = id
 		}
 	}
-	if ids.Len() == 0 {
+	return tips, nil
+}
+
+// here are the commits of ids that a has.
+func (a *away) here(ctx context.Context, ids []string) ([]string, error) {
+	if len(ids) == 0 {
 		return nil, nil
 	}
 	// With --missing, a partial clone does not ask for those it lacks.
-	out, err = gitWith(ctx, a.dir, a.env, ids.String(), "rev-list", "--no-walk", "--missing=allow-any", "--ignore-missing", "--stdin")
+	out, err := gitWith(ctx, a.dir, a.env, strings.Join(ids, "\n")+"\n", "rev-list", "--no-walk", "--missing=allow-any", "--ignore-missing", "--stdin")
 	return strings.Fields(out), err
 }

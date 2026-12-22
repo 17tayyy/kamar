@@ -306,12 +306,20 @@ func TestABranchOfAPartialCloneIsPushedAndItsBaseFetched(t *testing.T) {
 		if got := run(t, bare, "git", "rev-parse", "kamar/t2"); got != head {
 			t.Errorf("the branch there is at %s, not at %s", got, head)
 		}
-		// main is now at a commit the folder lacks.
-		change(4)
 		lfsPointerIn(t, w.Dir, "logo.png", "a logo")
-		if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "files of Git LFS, whose content kamar does not upload: logo.png: ") {
-			t.Errorf("Push of a new file of Git LFS = %v", err)
+		refused := func(when string) {
+			t.Helper()
+			if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "files of Git LFS, whose content kamar does not upload: logo.png: ") {
+				t.Errorf("%s: Push of a new file of Git LFS = %v", when, err)
+			}
+			if got := run(t, bare, "git", "rev-parse", "kamar/t2"); got != head {
+				t.Errorf("%s: the branch there moved to %s", when, got)
+			}
 		}
+		refused("by kamar, which has all the branches there")
+		change(4)
+		refusesLFS(t, bare)
+		refused("by the repository, whose main is at a commit the folder lacks")
 	})
 }
 
@@ -384,16 +392,68 @@ func TestABranchWithNewFilesOfGitLFSIsNotPushed(t *testing.T) {
 	pushed("files somebody pushed")
 	commitIn(t, w.Dir, "last.txt")
 	pushed("work after them")
+
+	// The agent rewrites what kamar pushed, with a new file: the command goes over that, and over nothing else.
+	was = run(t, w.Dir, "git", "rev-parse", "HEAD")
+	run(t, w.Dir, "git", "commit", "--quiet", "--amend", "-m", "Rewritten")
+	lfsPointerIn(t, w.Dir, "last.png", "the last file")
+	_, command, _ = strings.Cut(says(w.Push(ctx, bare, "")), "try again: ")
+	if want := "git -C '" + w.Dir + "' push '--force-with-lease=kamar/t1:" + was + "' '" + bare + "' 'kamar/t1'"; command != want {
+		t.Fatalf("Push says to run %q, not %q", command, want)
+	}
+	run(t, t.TempDir(), "sh", "-c", command)
+	pushed("a branch rewritten that somebody pushed")
+
+	// What somebody pushed to the branch comes before the files it brings, whether or not its commit is here.
+	other := filepath.Join(t.TempDir(), "other")
+	run(t, bare, "git", "clone", "--quiet", "--branch", "kamar/t1", bare, other)
+	commitIn(t, other, "theirs.txt")
+	run(t, other, "git", "push", "--quiet", "origin", "kamar/t1")
+	lfsPointerIn(t, w.Dir, "mine.png", "a file of the agent")
+	for range 2 {
+		if err := w.Push(ctx, bare, ""); err == nil || !strings.Contains(err.Error(), "kamar/t1 there has commits the branch lacks: ") {
+			t.Errorf("Push over what somebody pushed = %v", err)
+		}
+		run(t, w.Dir, "git", "fetch", "--quiet", bare, "kamar/t1")
+	}
+}
+
+// refusesLFS has the bare repository refuse, as GitHub does, a push with files of Git LFS whose content nobody uploaded.
+func refusesLFS(t *testing.T, bare string) {
+	t.Helper()
+	run(t, bare, "sh", "-c", `mkdir -p hooks lfs && printf '%s' "$1" > hooks/pre-receive && chmod 755 hooks/pre-receive`, "sh", `#!/bin/sh
+while read -r old new ref; do
+	for id in $(git rev-list --objects "$new" --not --all | cut -d' ' -f1); do
+		[ "$(git cat-file -t "$id")" = blob ] || continue
+		oid=$(git cat-file blob "$id" | sed -n 's/^oid sha256://p')
+		if [ -n "$oid" ] && [ ! -e "lfs/$oid" ]; then
+			echo "error: GH008: Your push referenced at least 1 unknown Git LFS object:" >&2
+			echo "    $oid" >&2
+			exit 1
+		fi
+	done
+done
+`)
+}
+
+// lfsUploaded puts in the bare repository the content of a file of Git LFS, as its pre-push hook does.
+func lfsUploaded(t *testing.T, bare, of string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(bare, "lfs", fmt.Sprintf("%x", sha256.Sum256([]byte(of)))), []byte(of), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestABranchThatBringsFilesOfGitLFSGitHubHasIsPushed(t *testing.T) {
 	for _, c := range []struct {
 		name, brings string
 		how          []string
+		movesOn      bool
 	}{
-		{"somebody brought it up to date and the agent merged that", "kamar/t2", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}},
-		{"somebody brought it up to date and the agent went on top", "kamar/t2", []string{"rebase", "--quiet", "FETCH_HEAD"}},
-		{"the agent merged main", "main", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}},
+		{"somebody brought it up to date and the agent merged that", "kamar/t2", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}, false},
+		{"somebody brought it up to date and the agent went on top", "kamar/t2", []string{"rebase", "--quiet", "FETCH_HEAD"}, false},
+		{"the agent merged main", "main", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}, false},
+		{"the agent merged main, which moved on", "main", []string{"merge", "--quiet", "--no-edit", "FETCH_HEAD"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			both(t, func(t *testing.T, onGitHub bool) {
@@ -417,6 +477,8 @@ func TestABranchThatBringsFilesOfGitLFSGitHubHasIsPushed(t *testing.T) {
 				}
 				other := filepath.Join(t.TempDir(), "other")
 				run(t, bare, "git", "clone", "--quiet", bare, other)
+				refusesLFS(t, bare)
+				lfsUploaded(t, bare, "a logo of main")
 				lfsPointerIn(t, other, "logo.png", "a logo of main")
 				run(t, other, "git", "push", "--quiet", "origin", "main")
 				if c.brings != "main" {
@@ -424,12 +486,13 @@ func TestABranchThatBringsFilesOfGitLFSGitHubHasIsPushed(t *testing.T) {
 					run(t, other, "git", "merge", "--quiet", "--no-edit", "main")
 					run(t, other, "git", "push", "--quiet", "origin", c.brings)
 				}
-				// Another branch is at a commit nobody brought here.
-				commitIn(t, other, "elsewhere.txt")
-				run(t, other, "git", "push", "--quiet", "origin", "HEAD:refs/heads/elsewhere")
 				commitIn(t, w.Dir, "more.txt")
 				run(t, w.Dir, "git", "fetch", "--quiet", bare, c.brings)
 				run(t, w.Dir, append([]string{"git"}, c.how...)...)
+				if c.movesOn {
+					commitIn(t, other, "later.txt")
+					run(t, other, "git", "push", "--quiet", "origin", "main")
+				}
 				head := run(t, w.Dir, "git", "rev-parse", "HEAD")
 				if err := w.Push(ctx, address, pushToken); err != nil {
 					t.Errorf("Push = %v", err)
@@ -439,8 +502,11 @@ func TestABranchThatBringsFilesOfGitLFSGitHubHasIsPushed(t *testing.T) {
 				}
 				// Files of its own still stop it.
 				lfsPointerIn(t, w.Dir, "new.png", "a logo of the branch")
-				if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "does not upload: new.png: ") {
+				if err := w.Push(ctx, address, pushToken); err == nil || !strings.Contains(err.Error(), "does not upload: new.png: ") || !strings.HasSuffix(err.Error(), " push '"+address+"' 'kamar/t2'") {
 					t.Errorf("Push of a new file = %v", err)
+				}
+				if got := run(t, bare, "git", "rev-parse", "kamar/t2"); got != head {
+					t.Errorf("the branch there moved to %s", got)
 				}
 			})
 		})

@@ -637,22 +637,13 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if err != nil || last == "" {
 		last = w.wasThere(ctx, a)
 	}
-	var lease, there []string
+	var lease []string
 	if last != "" {
 		lease = []string{"--force-with-lease=" + ref + ":" + last}
-		there = []string{last}
 	}
-	// Where this cannot be told, url says it as it refuses the branch.
-	if files, err := a.newLFS(ctx, w, head, there...); err == nil && len(files) > 0 {
-		// They may be there since: somebody pushed the branch, or merged main into it, or the agent did that here.
-		var tips []string
-		if tips, err = a.tips(ctx); err == nil {
-			files, err = a.newLFS(ctx, w, head, append(there, tips...)...)
-		}
-		if err == nil && len(files) > 0 {
-			return fmt.Errorf("git push to %s: %s brings files of Git LFS, whose content kamar does not upload: %s: push it with Git LFS, and then try again: git -C %s push %s %s",
-				url, w.Branch, strings.Join(files, ", "), shellQuote(w.Dir), shellQuote(url), shellQuote(w.Branch))
-		}
+	lfs := a.unsentLFS(ctx, w, head, last)
+	if lfs.sure {
+		return lfs.refused(ctx, a, w, head)
 	}
 	out, err := a.push(ctx, head, ref, lease...)
 	if err != nil && ctx.Err() == nil && strings.Contains(out, "[rejected]") {
@@ -671,6 +662,9 @@ func (w Worktree) Push(ctx context.Context, url, token string) error {
 	if err != nil {
 		if ctx.Err() != nil && !errors.Is(err, context.Cause(ctx)) {
 			err = context.Cause(ctx)
+		}
+		if len(lfs.files) > 0 && strings.Contains(out, lfsUnknown) {
+			return lfs.refused(ctx, a, w, head)
 		}
 		if msg := strings.TrimSpace(out); msg != "" {
 			return fmt.Errorf("git push to %s: %v: %s", url, err, msg)
