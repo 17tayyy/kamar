@@ -226,6 +226,8 @@ const Message = memo(function Message({ message: m, round }: { message: ThreadMe
     );
   }
   const turn = turnOf(m);
+  // A turn with nothing to show, as a reviewer's that only hands its verdict in, has no time either.
+  if (!turn?.error && !m.content.some((p) => p.type !== "text" || p.text.trim())) return null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {m.content.map((p, i) => (

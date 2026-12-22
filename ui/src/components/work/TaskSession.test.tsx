@@ -36,6 +36,21 @@ test("the session of a task that runs has its times and what the agent is writin
   expect(document.querySelector("time")?.dateTime).toBe(at(0));
 });
 
+test("a turn with nothing to show has no time on its own", async () => {
+  const says = (name: string, ...events: object[]) => ({ name, from: 0, size: 90, events });
+  const end = { kind: "turn_end", at: at(30), subtype: "success" };
+  const steps = [
+    says("implement-1", { kind: "text", at: at(0), text: "Done." }, end),
+    says("review-1", { kind: "tool_use", at: at(20), tool: "StructuredOutput", tool_id: "o", input: {} }, { kind: "tool_result", at: at(21), tool_id: "o", text: "ok" }, end),
+    says("describe", { kind: "cost", at: at(25), cost_usd: 0 }, end),
+  ];
+  vi.stubGlobal("fetch", async (path: string) => Response.json(path.includes("/log") ? { steps } : []));
+  await act(async () => root.render(<TaskSession task={{ id: "bare", asked: "Greet", state: "done" } as TaskView} />));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Done."));
+  expect(document.body.textContent).toContain("describe");
+  expect([...document.querySelectorAll("time")].map((t) => t.dateTime)).toEqual([at(0)]);
+});
+
 test("what the user says stays on the session until the log has it, also once the agent read it", async () => {
   vi.useFakeTimers();
   const said = { kind: "user", at: at(12), text: "In Spanish" };
