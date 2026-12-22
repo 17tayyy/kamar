@@ -158,7 +158,9 @@ export function itemOf(w: Wait, now = Date.now()): ReviewItem {
         ...base,
         title: w.proposal.why,
         summary: w.proposal.items
-          .map((i) => (i.kind === "issue" ? `issue in Linear${i.team ? ` (${i.team})` : ""}: ${i.title || ""}` : `${i.kind}: ${firstLine(i.task || i.note || i.path || "")}`))
+          .map((i) =>
+            i.kind === "issue" ? `issue in ${i.repo || `Linear${i.team ? ` (${i.team})` : ""}`}: ${i.title || ""}` : `${i.kind}: ${firstLine(i.task || i.note || i.path || "")}`,
+          )
           .join("; "),
       };
     case "setup":

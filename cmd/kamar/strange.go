@@ -104,7 +104,7 @@ func card(out io.Writer, p store.Proposal) {
 		case store.ItemPublish:
 			fmt.Fprintf(out, "  %d. open the pull request of task %s on %s: %s\n", i+1, it.Target, it.Repo, it.Task)
 		case store.ItemIssue:
-			fmt.Fprintf(out, "  %d. issue in %s: %s\n", i+1, cmp.Or(it.Team, "no team"), it.Title)
+			fmt.Fprintf(out, "  %d. issue in %s: %s\n", i+1, cmp.Or(it.Team, it.Repo, "no team"), it.Title)
 			for _, line := range strings.Split(it.Body, "\n") {
 				fmt.Fprintln(out, strings.TrimRight("       "+line, " "))
 			}
