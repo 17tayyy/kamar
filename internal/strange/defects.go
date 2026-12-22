@@ -219,14 +219,22 @@ func (s *Strange) decided(source string, d defect) bool {
 
 // openWithoutNote is the issue the user approved for a defect of the repository at source when no note was ever kept until
 // it closes, as when a report proposed it, or "", as when a note waits for another issue of that defect to close: the note a
-// task learns of it is to be. Once that issue closed the defect is back, and is one to propose.
+// task learns of it is to be. Once that issue closed the defect is back, and is one to propose, as it is when Linear cannot
+// be asked: a defect proposed twice costs the user a no, and a note kept until an issue that closed before silences it for
+// good.
 func (s *Strange) openWithoutNote(ctx context.Context, source string, d defect) string {
 	issue := ""
 	if s.issueOpen(source, d) {
 		return issue
 	}
 	s.decidedOn(source, d, func(o defect) bool {
-		if s.withoutNote(o) && s.openInLinear(ctx, o.Issue) {
+		if !s.withoutNote(o) {
+			return false
+		}
+		closed, err := s.notOpen(ctx, []string{o.Issue})
+		if err != nil {
+			log.Printf("asking Linear whether %s is open: %v", o.Issue, err)
+		} else if len(closed) == 0 {
 			issue = o.Issue
 		}
 		return issue != ""
@@ -234,20 +242,24 @@ func (s *Strange) openWithoutNote(ctx context.Context, source string, d defect) 
 	return issue
 }
 
-// openInLinear says whether Linear has an issue open. One it does not have, or cannot be asked of, does not count: a
-// defect proposed twice costs the user a no, and a note kept until an issue that closed before silences it for good.
-func (s *Strange) openInLinear(ctx context.Context, issue string) bool {
+// notOpen are those of some issues that Linear does not have open: they closed, or it has them no more. It fails when
+// Linear cannot be asked.
+func (s *Strange) notOpen(ctx context.Context, issues []string) ([]string, error) {
+	if len(issues) == 0 {
+		return nil, nil
+	}
 	key := s.linearKey()
 	if key == "" {
-		return false
+		return nil, errors.New("kamar has no key of Linear")
 	}
-	got, err := linearTracker{linear.Client{Key: key}}.Issues(ctx, []string{issue})
+	got, err := linearTracker{linear.Client{Key: key}}.Issues(ctx, issues)
 	if err != nil {
-		log.Printf("asking Linear whether %s is open: %v", issue, err)
-		return false
+		return nil, err
 	}
-	i, ok := got[issue]
-	return ok && !i.Closed()
+	return slices.DeleteFunc(slices.Clone(issues), func(issue string) bool {
+		i, ok := got[issue]
+		return ok && !i.Closed()
+	}), nil
 }
 
 // withoutNote says whether the user approved the issue of a defect and no note was ever kept until it closes.
@@ -259,9 +271,9 @@ func (s *Strange) withoutNote(d defect) bool {
 	return err == nil && len(notes) == 0
 }
 
-// closedMeanwhile are the issues a note a task learned, waiting on p, would be kept until that Linear has open no more:
-// they closed while it waited. Those of the notes of the brain it takes the place of, which all says, do not count.
-func (s *Strange) closedMeanwhile(ctx context.Context, p store.Proposal, it store.Item, all []store.Item) []string {
+// toBeUntil are the issues a note a task learned, waiting on p, is to be kept until once it is written, for Linear to say
+// first that they are still open. Those of the notes of the brain it takes the place of, which all says, do not count.
+func (s *Strange) toBeUntil(p store.Proposal, it store.Item, all []store.Item) []string {
 	at := notePath(it)
 	n, err := note.Parse([]byte(it.Note))
 	if p.Task == "" || at == "" || it.Archive || err != nil {
@@ -274,7 +286,7 @@ func (s *Strange) closedMeanwhile(ctx context.Context, p store.Proposal, it stor
 		}
 	}
 	return slices.DeleteFunc(linearIn(n), func(issue string) bool {
-		return slices.Contains(had, issue) || !saysUntil(n, issue) || s.openInLinear(ctx, issue)
+		return slices.Contains(had, issue) || !saysUntil(n, issue)
 	})
 }
 

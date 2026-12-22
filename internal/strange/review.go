@@ -234,8 +234,8 @@ type judged struct {
 	why    string
 	ops    []string
 	// failed is a change whose run failed. Any other not judged is for the next pass: the reviewer did not get to it,
-	// the plan stopped its run or kept it from starting, or the note it goes into was written by another change of this
-	// pass.
+	// the plan stopped its run or kept it from starting, the note it goes into was written by another change of this
+	// pass, or Linear could not say whether the issue it is kept until is open.
 	failed bool
 	// similar says that keeping it failed for a note on its subject.
 	similar bool
@@ -309,7 +309,12 @@ func (s *Strange) judge(ctx context.Context, changes [][]store.Item, from []stor
 				continue
 			}
 			if from != nil && (v.Keep || v.Reason == memory.Defect) {
-				if closed := s.closedMeanwhile(ctx, from[i], c[0], c); len(closed) > 0 {
+				closed, err := s.notOpen(ctx, s.toBeUntil(from[i], c[0], c))
+				if err != nil {
+					log.Printf("the note at %s waits for Linear to say whether its issue is open: %v", notePath(c[0]), err)
+					continue
+				}
+				if len(closed) > 0 {
 					// It holds, and its issue is no longer there to fix it: the defect is one to propose.
 					c = slices.Clone(c)
 					c[0], was = s.without(c[0], closed), s.without(was, closed)
@@ -808,6 +813,18 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		}
 	}
 	s.failed = failed
+	// No run goes on a note that is to be kept until an issue closes while Linear cannot say whether it is open: it would
+	// not be written.
+	until := func(w waiting) []string { return s.toBeUntil(w.from, w.change[0], w.change) }
+	var issues []string
+	for _, w := range slices.Concat(fresh, again) {
+		issues = append(issues, until(w)...)
+	}
+	if _, err := s.notOpen(ctx, issues); err != nil {
+		log.Printf("the notes kept until %s wait for Linear to say whether it is open: %v", strings.Join(issues, ", "), err)
+		waits := func(w waiting) bool { return len(until(w)) > 0 }
+		fresh, again = slices.DeleteFunc(fresh, waits), slices.DeleteFunc(again, waits)
+	}
 	if len(fresh) == 0 && len(again) > 0 {
 		fresh = []waiting{slices.MinFunc(again, func(a, b waiting) int {
 			return cmp.Or(b.failed.unjudged-a.failed.unjudged, a.failed.runs-b.failed.runs)

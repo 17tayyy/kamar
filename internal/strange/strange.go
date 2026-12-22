@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -165,9 +166,13 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 
 // proposedAgain has the user decide on the defect a note they approve works around, when the issue it was to be kept until
 // closed while it waited, and says whether it did: the note goes then with the issue it proposes. Otherwise it is one to
-// write, kept until another issue of that defect closes when one is open, or on its own.
+// write, kept until another issue of that defect closes when one is open, or on its own. When Linear cannot say, the note
+// is written as the user approved it.
 func (s *Strange) proposedAgain(ctx context.Context, p store.Proposal, it *store.Item) bool {
-	closed := s.closedMeanwhile(ctx, p, *it, p.Items)
+	closed, err := s.notOpen(ctx, s.toBeUntil(p, *it, p.Items))
+	if err != nil {
+		log.Printf("asking Linear whether the issue the note at %s is kept until is open: %v", notePath(*it), err)
+	}
 	if len(closed) == 0 {
 		return false
 	}

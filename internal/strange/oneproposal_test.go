@@ -3,6 +3,8 @@ package strange
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/linear"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -651,6 +654,94 @@ func TestADefectWhoseIssueClosesWhileItsNoteWaitsIsProposed(t *testing.T) {
 		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 || inBrain(s, sentPath) {
 			t.Errorf("a defect that is fixed is proposed again: %+v", ps)
 		}
+	})
+}
+
+func TestANoteKeptUntilAnIssueClosesWaitsForLinearToSayItIsOpen(t *testing.T) {
+	ctx := context.Background()
+	keep := map[string]any{"keep": true, "why": "log.go does so", "n": 1}
+	// waits is a kamar with the note of an issue approved with no note, which waits, and that Linear cannot be asked of.
+	waits := func(t *testing.T, silence func(t *testing.T, s *Strange)) (*Strange, string, *[]map[string]any, store.Proposal) {
+		t.Helper()
+		s, state, created := withDefects(t, "OPS")
+		reports(t, s, reportOf("", sentReport))
+		if _, err := s.Decide(ctx, onlyProposal(t, s, store.ItemIssue).ID, []int{1}, false); err != nil || len(*created) != 1 {
+			t.Fatalf("created %v, %v", *created, err)
+		}
+		ends(t, s, learnedReport(sentIsQueued, ""))
+		say(t, state, "review", map[string]any{"verdicts": []map[string]any{keep}})
+		silence(t, s)
+		return s, state, created, onlyProposal(t, s, store.ItemNote)
+	}
+	written := func(t *testing.T, s *Strange) {
+		t.Helper()
+		if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+			t.Errorf("what waits: %+v", ps)
+		}
+		if n := parsed(t, s.Store, sentPath); !slices.Contains(n.Sources, "linear:OPS-1") || !strings.Contains(n.Body, issueLine("OPS-1", true, false)) {
+			t.Errorf("the note is not kept until its issue closes: %v\n%s", n.Sources, n.Body)
+		}
+	}
+	key := func() (string, error) { return "lin_key", nil }
+	for name, silence := range map[string]func(t *testing.T, s *Strange){
+		"with no key": func(_ *testing.T, s *Strange) { s.LinearKey = func() (string, error) { return "", nil } },
+		"with Linear failing": func(t *testing.T, _ *Strange) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(`{"errors":[{"message":"down"}]}`)) }))
+			t.Cleanup(srv.Close)
+			t.Setenv(linear.EndpointEnv, srv.URL)
+		},
+	} {
+		t.Run(name+", for its reviewer", func(t *testing.T) {
+			linearAt := ""
+			s, state, created, was := waits(t, func(t *testing.T, s *Strange) {
+				linearAt = os.Getenv(linear.EndpointEnv)
+				silence(t, s)
+			})
+			ran := kinds(t, state)
+			if n, err := s.ReviewWaiting(ctx, reviewBatch); err != nil || n != 0 || kinds(t, state) != ran {
+				t.Errorf("a run went on a note that could not be written: %d looked at, %v", n, err)
+			}
+			if p := onlyProposal(t, s, store.ItemNote); p.ID != was.ID || p.Items[0].Note != was.Items[0].Note || inBrain(s, sentPath) || len(*created) != 1 {
+				t.Errorf("what waits: %+v", p)
+			}
+			t.Setenv(linear.EndpointEnv, linearAt)
+			s.LinearKey = key
+			if _, err := s.ReviewWaiting(ctx, reviewBatch); err != nil {
+				t.Fatal(err)
+			}
+			written(t, s)
+		})
+		t.Run(name+", approved by the user", func(t *testing.T) {
+			s, _, created, p := waits(t, silence)
+			off, cfg := false, s.Config.Get()
+			cfg.ReviewNotes = &off
+			s.Config = config.Fixed(cfg)
+			if got, err := s.Decide(ctx, p.ID, []int{1}, false); err != nil || got.Items[0].Outcome != "wrote the note "+sentPath || len(*created) != 1 {
+				t.Errorf("what came of the note: %+v, %v", got.Items, err)
+			}
+			written(t, s)
+		})
+	}
+	t.Run("silent as its reviewer answers", func(t *testing.T) {
+		asked := 0
+		s, _, _, was := waits(t, func(_ *testing.T, s *Strange) {
+			s.LinearKey = func() (string, error) {
+				if asked++; asked == 2 {
+					return "", nil
+				}
+				return key()
+			}
+		})
+		if _, err := s.ReviewWaiting(ctx, reviewBatch); err != nil || asked != 2 {
+			t.Fatalf("asked %d times, %v", asked, err)
+		}
+		if p := onlyProposal(t, s, store.ItemNote); p.ID != was.ID || inBrain(s, sentPath) {
+			t.Errorf("what waits: %+v", p)
+		}
+		if _, err := s.ReviewWaiting(ctx, reviewBatch); err != nil {
+			t.Fatal(err)
+		}
+		written(t, s)
 	})
 }
 
