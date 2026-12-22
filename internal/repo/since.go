@@ -16,9 +16,10 @@ type Since struct {
 	// since, the tree git alone makes of the two, with each conflict marked in its file.
 	From string
 	// Merged is the commit of the base merged since, empty when none was; Conflicts are the files git could not merge
-	// alone, and Came those that changed in the base.
+	// alone, Unmarked those of them whose marks a diff from From does not show, and Came those that changed in the base.
 	Merged    string
 	Conflicts []string
+	Unmarked  []string
 	Came      []string
 	// Own is what the branch changed since, and Lines how many lines of it, without the marks of the conflicts; Before
 	// is the branch's change as it was at the commit, and LinesBefore how many lines it had.
@@ -63,7 +64,12 @@ func (w Worktree) Since(ctx context.Context, commit string) (Since, bool, error)
 	if s.Before, err = w.ChangesBetween(ctx, was, commit, sinceLimit); err != nil {
 		return Since{}, false, err
 	}
+	// Git leaves no marks when it keeps one side whole, as when the other deleted the file or it is binary.
+	s.Unmarked = slices.Clone(s.Conflicts)
 	for _, c := range s.Own {
+		if strings.Contains(c.Patch, "\n-<<<<<<< ") {
+			s.Unmarked = slices.DeleteFunc(s.Unmarked, func(f string) bool { return f == c.Path || f == c.Previous })
+		}
 		s.Lines += c.Additions + c.Deletions
 		if slices.Contains(s.Conflicts, c.Path) {
 			s.Lines -= len(conflictMark.FindAllString(c.Patch, -1))
@@ -91,7 +97,7 @@ func (w Worktree) leftBase(ctx context.Context, at string) (string, error) {
 }
 
 // mergedAlone is the tree git makes of merging theirs into ours with nobody's help, and the files that conflict, which
-// have both sides in it between marks.
+// have both sides in it between marks where git can tell them apart.
 func (w Worktree) mergedAlone(ctx context.Context, ours, theirs string) (string, []string, error) {
 	cmd := exec.CommandContext(ctx, "git", "-c", "merge.conflictStyle=merge", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
 	cmd.Dir = w.Dir

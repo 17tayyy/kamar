@@ -219,12 +219,21 @@ func (a approved) read(w repo.Worktree) string {
 	}
 	fmt.Fprintf(&b, " %s was merged since, up to %s: that diff starts at what git alone makes of merging it into the approved commit, so "+
 		"it has nothing of what came from there but what the agent did with it. The approved change itself is git diff %s...%s.\n", w.Base, a.since.Merged, a.since.Merged, a.review.Head)
-	if len(a.since.Conflicts) > 0 {
+	marked := slices.DeleteFunc(slices.Clone(a.since.Conflicts), func(f string) bool { return slices.Contains(a.since.Unmarked, f) })
+	if len(marked) > 0 {
 		fmt.Fprintf(&b, "These files conflicted, and in that diff each conflict shows as the lines between its marks that were taken out and what was left "+
-			"in their place: %s. Judge how each was settled: what both sides meant must still be there. ", strings.Join(a.since.Conflicts, ", "))
+			"in their place: %s. ", strings.Join(marked, ", "))
 	}
-	b.WriteString("Check that nothing of the approved change was lost in the merge: a line of it that the diff takes out and does not put back is a finding that blocks, " +
-		"unless what came from the base has it now.\n" +
+	if len(a.since.Unmarked) > 0 {
+		fmt.Fprintf(&b, "These files conflicted and that diff has no marks of it, as when git keeps one side whole since the other deleted the file or it is binary: %s. "+
+			"It does not show them at all when they were left as git had them, so compare each with both sides: git diff %s HEAD -- <file> for the approved change "+
+			"and git diff %s HEAD -- <file> for the base. ", strings.Join(a.since.Unmarked, ", "), a.review.Head, a.since.Merged)
+	}
+	if len(a.since.Conflicts) > 0 {
+		b.WriteString("Judge how each was settled: what both sides meant must still be there. ")
+	}
+	b.WriteString("Check that nothing of the approved change was lost in the merge: a line of it that the diff takes out and does not put back, or a file it deleted " +
+		"or changed that is as the base has it, is a finding that blocks, unless what came from the base has it now.\n" +
 		"What came from the base is not part of this change: do not review it as if it were, only how the change fits with it.\n")
 	return b.String()
 }

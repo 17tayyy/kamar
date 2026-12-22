@@ -37,10 +37,17 @@ type cameBack struct {
 
 func approvedOnce(t *testing.T) *cameBack {
 	t.Helper()
+	return approvedDoing(t, "true")
+}
+
+// approvedDoing is one whose change does what script says too, as to old.go, which the base has.
+func approvedDoing(t *testing.T, script string) *cameBack {
+	t.Helper()
 	fk, src := newFake(t), source(t)
 	onBase(t, src, "list.go", "a\nb\nc\nd\ne\nf\n")
+	onBase(t, src, "old.go", "a\nb\n")
 	c := &cameBack{fk: fk, f: fk.factory(t, true), src: src}
-	c.works(t, `printf 'a\nb\nsum\nmean\nc\nd\ne\nf\n' > list.go; git add .; git commit --quiet -m sum`)
+	c.works(t, `printf 'a\nb\nsum\nmean\nc\nd\ne\nf\n' > list.go; `+script+`; git add .; git commit --quiet -m sum`)
 	fk.set(t, "says-2", `Tried it.\n\nEVIDENCE MAP\n1: log.md\n\nVerified: summed by hand.`)
 	fk.set(t, "verdict-1", `{"summary":"The sums are right.","findings":[]}`)
 	c.task = Task{Source: src, Text: listTask, Verify: "run the sums", Gates: []gates.Gate{{Name: "gate", Command: `echo run >> "` + fk.state + `/gates"`}}}
@@ -176,6 +183,28 @@ func TestWhatAMergeLosesOfAnApprovedChangeReachesItsReviewer(t *testing.T) {
 	diff := readSince(t, c, prompt)
 	if !strings.Contains(diff, "\n-mean") || strings.Contains(diff, "\n-sum") || strings.Contains(diff, "\n-max") {
 		t.Errorf("what it reads does not show just the line the merge lost:\n%s", diff)
+	}
+}
+
+func TestAConflictWithNoMarksIsComparedWithBothSides(t *testing.T) {
+	c := approvedDoing(t, "rm old.go")
+	onBase(t, c.src, "old.go", "a\nb\nmax\n")
+	c.works(t, "git merge --quiet --no-edit origin/main || true; git add old.go; git commit --quiet -m merge")
+	prompt := c.goOn(t, conflicted)
+	if diff := readSince(t, c, prompt); diff != "" {
+		t.Fatalf("git shows it alone:\n%s", diff)
+	}
+	base := git(t, c.src, "rev-parse", "HEAD")
+	for _, want := range []string{"that diff has no marks of it", "is binary: old.go.", "git diff " + c.at + " HEAD -- <file>", "git diff " + base + " HEAD -- <file>", "both sides meant"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the reviewer is not told %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "between its marks") {
+		t.Errorf("the reviewer is told of marks there are not:\n%s", prompt)
+	}
+	if last := c.r.Last(); !last.Tried || last.Review.Since != c.at {
+		t.Errorf("the round = %+v", last)
 	}
 }
 

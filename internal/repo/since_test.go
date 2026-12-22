@@ -98,6 +98,46 @@ func TestWhatAConflictLostShowsInWhatTheBranchChangedSince(t *testing.T) {
 	}
 }
 
+func TestAConflictWithNoMarksIsToldApart(t *testing.T) {
+	const long = "1\n2\n3\n4\n5\n6\n7\n8\n"
+	for _, tc := range []struct {
+		name, file, had, ours, theirs string
+		unmarked                      []string
+	}{
+		{name: "deleted here and changed in the base", file: "a.txt", had: "a\n", ours: "rm a.txt", theirs: "echo b >> a.txt", unmarked: []string{"a.txt"}},
+		{name: "changed here and deleted in the base", file: "a.txt", had: "a\n", ours: "echo b >> a.txt", theirs: "rm a.txt", unmarked: []string{"a.txt"}},
+		{name: "binary", file: "a.bin", had: "a\x00", ours: "printf 'b\\0' > a.bin", theirs: "printf 'c\\0' > a.bin", unmarked: []string{"a.bin"}},
+		{name: "git told to show it as binary", file: "a.lock", had: "a\n", ours: "echo b > a.lock; echo '*.lock -diff' > .gitattributes", theirs: "echo c > a.lock", unmarked: []string{"a.lock"}},
+		{name: "renamed by each side", file: "a.txt", had: long, ours: "mv a.txt b.txt", theirs: "mv a.txt c.txt", unmarked: []string{"a.txt", "b.txt", "c.txt"}},
+		{name: "marked", file: "dir/a [1].txt", had: "a\n", ours: "echo b > dir/*.txt", theirs: "echo c > dir/*.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := source(t)
+			does := func(script string) string {
+				run(t, dir, "sh", "-c", script)
+				run(t, dir, "git", "add", "--all")
+				run(t, dir, "git", "commit", "--quiet", "-m", "change")
+				return run(t, dir, "git", "rev-parse", "HEAD")
+			}
+			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(tc.file)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			commit(t, dir, tc.file, tc.had)
+			run(t, dir, "git", "checkout", "--quiet", "-b", "work")
+			at := does(tc.ours)
+			run(t, dir, "git", "checkout", "--quiet", "main")
+			does(tc.theirs)
+			run(t, dir, "git", "checkout", "--quiet", "work")
+			run(t, dir, "sh", "-c", "git merge --quiet --no-edit main || git add --all && git commit --quiet -m merge")
+			s, ok, err := Worktree{Dir: dir, Branch: "work", Base: "main"}.Since(context.Background(), at)
+			slices.Sort(s.Unmarked)
+			if err != nil || !ok || len(s.Conflicts) == 0 || !slices.Equal(s.Unmarked, tc.unmarked) {
+				t.Errorf("Since = %+v, %v, %v", s, ok, err)
+			}
+		})
+	}
+}
+
 func TestACommitARewrittenBranchNoLongerHasSaysNothing(t *testing.T) {
 	w, at := onABranch(t)
 	run(t, w.Dir, "git", "commit", "--quiet", "--amend", "-m", "again")
