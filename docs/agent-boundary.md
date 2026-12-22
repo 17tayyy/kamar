@@ -498,8 +498,9 @@ tried; step 2 of the plan lists it in `denyWrite` so that it does not depend on 
 
 ## The network allowlist per repository
 
-What a task's terminal may reach would be the sum of three lists, written into `sandbox.network.allowedDomains` of
-the run's settings by `Factory.run`:
+What a task's terminal may reach would be the sum of three lists, written into `sandbox.network.allowedDomains` of the
+run's settings by `Factory.run`, or by the executor of Claude Code once [the executor's plan](executor-and-core.md) has
+moved the settings there:
 
 1. **Kamar's.** Nothing by default: Claude Code's own API calls do not need it (test 6).
    `api.anthropic.com` goes in only for a repository whose commands call it.
@@ -578,7 +579,9 @@ Each step is the size of one of kamar's tasks, in the order to do them. Each lea
 close the most for the least.
 
 Steps 1, 2 and 6 go before step 2 of [the executor's plan](executor-and-core.md), which moves what they change to the
-executor of Claude Code, and step 3 before its step 4, which runs another agent in the same box.
+executor of Claude Code, and step 3 before its step 4, which runs another agent in the same box. Step 4 may go before
+step 2 of that plan or after it, but not at the same time, since both change the settings `Factory.run` builds. When it
+goes after, the factory works out the list of hosts and the executor of Claude Code writes it in the settings.
 
 1. **The file tools stay inside the task.** Replace the bare `Edit` and `Write` of `implementTools` with rules on the
    worktree, the evidence folder and `Spec.Dirs`, or have `Spec.answer` decide every write, and deny `Read` of the

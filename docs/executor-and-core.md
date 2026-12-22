@@ -238,7 +238,10 @@ Steps 1, 2 and 6 of [the agents' boundary](agent-boundary.md) go before step 2 h
 they change `implementTools` (`internal/factory/factory.go`), the settings `Factory.run` (`internal/factory/factory.go`)
 builds and the `--setting-sources` of `Spec.args` (`internal/agent/agent.go`), which step 2 moves to Claude Code's
 executor: at the same time, both would rewrite the same lines. Its step 3 goes before step 4 here, since OpenCode runs
-in that box. Its steps 4, 5 and 7 and step 1 here wait for nothing of the other plan.
+in that box. Its step 4 may go before step 2 here or after, but not at the same time, since it writes the hosts a run
+may reach, `sandbox.network.allowedDomains`, in those same settings. Once step 2 is done, the factory works out the list
+and gives it in the `Step`, and Claude Code's executor writes it in the settings. Its steps 5 and 7 and step 1 here wait
+for nothing of the other plan.
 
 1. **Have the ACP client open today's OpenCode.** Send `clientInfo.version`, and read the models from `configOptions`
    when `models` is missing. *Done when* a conversation of the app with OpenCode 1.19.6 answers and its model can be
@@ -246,8 +249,8 @@ in that box. Its steps 4, 5 and 7 and step 1 here wait for nothing of the other 
 2. **Put the interface in, with Claude Code as its only executor.** `Factory.Runner` and `Strange.Runner` become the
    interface; the tool names, rules and settings move into Claude Code's. *Done when* no file of `internal/factory` or
    `internal/strange` names a tool or a flag of Claude Code, and a test shows that `claude` gets the same arguments as
-   right before this step, with what steps 1, 2 and 6 of the agents' boundary brought, in each run of the table above
-   and in the seven outside it, their models and system prompts included.
+   right before this step, with what steps 1, 2 and 6 of the agents' boundary brought, and step 4 if it was done, in
+   each run of the table above and in the seven outside it, their models and system prompts included.
 3. **Read a run's log by its executor.** *Done when* `Server.taskLog` shows a recorded log of ACP updates with its
    text, its tools and their results, and the logs of before read the same.
 4. **Give OpenCode the reader's access.** An executor over ACP with its rules by `OPENCODE_CONFIG_CONTENT`, inside the
@@ -463,8 +466,13 @@ and guards go with `automations`, and pages with `pages`.
     says it as the user turns `briefs` off with `releases` on, and kamar as it starts with a kamar.yaml written by hand.
     It refuses nothing, unlike with `automerge: safe`: that one would never merge, and this one is of use without the
     risks.
-  - Once the module is back, a high risk of a pull request that still waits for its release is told, if it was not
-    before: `Server.releaseReason` (`internal/api/releasenews.go`) keeps which ones it told of.
+  - Once the module is back, kamar briefs the pull requests that wait for their release with no brief, however long ago
+    they merged, in the repositories it briefs on its own. `Watcher.Wanting` (`internal/watch/watch.go`) leaves out
+    today those merged more than 14 days ago, `Watcher.since` (`internal/watch/watch.go`), also when the user asks for
+    one. A high risk of a pull request that still waits for its release is told, if it was not before:
+    `Server.releaseReason` (`internal/api/releasenews.go`) keeps which ones it told of. Until a pull request has its
+    brief, `get_next_release`, `next_releases` and the notices name it among those nobody looked at, with the module on
+    too: its turn may not have come, its repository may be briefed only when asked, or the brief failed.
 
 ### Steps
 
@@ -499,7 +507,13 @@ Each is one task, in this order. None depends on the steps of the first plan.
      `without_fresh_brief`, of `briefs`; `notes_learned`, `notes_learned_by_outcome` and the notes among the proposals,
      of `brain`; `librarian_runs`, of `librarian`; `guard_notices`, of `automations`; and `chat_plans`, of
      `conversations`. And in every pull request, also those of `list_pulls` and `get_pull`: its brief, how fresh it is
-     and its decisions, of `briefs`, and the release it went out in, of `releases`.
+     and its decisions, of `briefs`, and the release it went out in, of `releases`. `get_task` leaves out what is of
+     `brain`: the `notes` the task learned (`taskView`, `internal/mcp/tools.go`) and the `decisions` of the brain each
+     review judged by (`reviewView`, `internal/mcp/tools.go`). So does `get_metrics`, where `notes_kept: 0` would read
+     as none kept: `notes_kept` and `notes_stale` of each week and task (`Summary` and `Task`,
+     `internal/metrics/metrics.go`), `notes_received` of each task, and `brain` (`Report`,
+     `internal/metrics/metrics.go`), with the argument that asks for it. What a task says of where it came from, a
+     schedule, a guard or a conversation, and what its learn runs cost stay: they are of the task.
    - The instructions `Server.instructionsFor` (`internal/mcp/mcp.go`) gives every session. They name tools, and also
      tell what a module does: that kamar follows every release and «briefs each one», in `instructionsHead`, and how the
      notes of the brain are settled, in `instructionsTail`, in the same file. So do the descriptions of tools that stay,
@@ -519,9 +533,10 @@ Each is one task, in this order. None depends on the steps of the first plan.
    guard nor note of the brain, and neither do the descriptions of the 28. And with each module off alone, a test finds
    no name of its tools or commands in the instructions nor in the descriptions of the tools left, nor in those two
    skills outside what they say of a session that has them. And, with what every module kept from before: with all of
-   them off the answers of `status`, `what_happened`, `list_pulls` and `get_pull` have none of those fields, and with
-   one off, all but its own; `kamar sync` launches no `claude` and reads no tags; and `kamar prs` and `kamar pr` say
-   nothing of the brief of a pull request that has one, nor send to `kamar sync` for one that has not.
+   them off the answers of `status`, `what_happened`, `list_pulls`, `get_pull`, `get_task` and `get_metrics`, asked for
+   all it gives, have none of those fields, and with one off, all but its own; `kamar sync` launches no `claude` and
+   reads no tags; and `kamar prs` and `kamar pr` say nothing of the brief of a pull request that has one, nor send to
+   `kamar sync` for one that has not.
 3. **Turn off `conversations`.** *Done when* with it off no agent starts for a conversation, on the server or on a
    connected computer, one that was open closes with a notice that says why, and it goes on once the module is back.
 4. **Turn off `pages`.** *Done when* with it off the prompt of a task says nothing of pages, its agent gets no MCP
@@ -566,7 +581,11 @@ Each is one task, in this order. None depends on the steps of the first plan.
    `briefs` off, when a pull request of the next release has a brief from before with a high risk: no notice goes out
    for it; the notice of the week, `get_next_release` and `next_releases` say that nobody looked at the risks, give
    nothing of that brief and keep the whole checklist; Settings says so as `briefs` is turned off; and once it is back,
-   that risk is told, once.
+   that risk is told, once. Another one, merged more than 14 days before with `briefs` off and so with no brief, is
+   named among those nobody looked at once the module is back, until it gets its brief: with nobody asking in a private
+   repository, and only when the user asks in a public one. A high risk of that brief is told then. And, with `briefs`
+   off and briefs from before, `list_releases`, the `releases` of `what_happened` and `kamar releases` give the title of
+   each pull request that shipped and nothing of its brief.
 8. **Write the plugin and the skills by the modules, and leave out `desktop_app`.** `writePlugin`
    (`cmd/kamar/plugin.go`) leaves out the mod with `claude_code_mod` off and the skill `maintain-brain` with `brain`
    off. The version it gives the plugin is today the plugin's own and kamar's, and `pluginStale`
