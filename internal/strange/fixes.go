@@ -132,7 +132,8 @@ func (s *Strange) reviewedDefect(ctx context.Context, p store.Proposal, c []stor
 }
 
 // linked is a note as it stays once the user approved the issue that fixes what it works around: the issue is among its
-// sources, and a line says that it goes when the issue closes.
+// sources, and a line says that it goes when the issue closes, which package memory leaves out when it looks for notes on
+// the same subject.
 func (s *Strange) linked(it store.Item, issue string) (string, error) {
 	n, err := note.Parse([]byte(it.Note))
 	if err != nil {

@@ -233,6 +233,46 @@ func TestApprovingTheIssueKeepsItsNoteUntilItCloses(t *testing.T) {
 	}
 }
 
+func TestEachIssueApprovedKeepsItsOwnNote(t *testing.T) {
+	const (
+		flags = `{"name":"release-drops-flags","description":"release.sh takes flags it then ignores","kind":"pitfall","body":"Set the options in the environment, not as flags.",` +
+			`"sources":["file:api/release.sh"],"defect":{"title":"release.sh accepts flags and drops them","body":"It should read them or refuse them."}}`
+		keepFlags = `{"name":"release-drops-flags","keep":true,"why":"release.sh reads no flag."}`
+		flagsPath = "projects/api/release-drops-flags.md"
+	)
+	for language, says := range map[string]string{"English": "Delete this note once OPS-", "Spanish": "Esta nota se borra al cerrarse OPS-"} {
+		t.Run(language, func(t *testing.T) {
+			s, _, created := withDefects(t, "OPS")
+			c := s.Config.Get()
+			c.Strange.Language = language
+			s.Config = config.Fixed(c)
+			ends(t, s, learnedReport(sentIsQueued+","+flags, keepSent+","+keepFlags))
+			ps, err := s.Store.Proposals("", true, 10)
+			if err != nil || len(ps) != 1 || len(ps[0].Items) != 2 {
+				t.Fatalf("what waits = %+v, %v", ps, err)
+			}
+			got, err := s.Decide(context.Background(), ps[0].ID, []int{1, 2}, false)
+			if err != nil || len(*created) != 2 {
+				t.Fatalf("created %v, %v", *created, err)
+			}
+			for i, p := range []string{sentPath, flagsPath} {
+				if want := "; wrote the note " + p; !strings.HasSuffix(got.Items[i].Outcome, want) {
+					t.Errorf("item %d: %q, not %q", i+1, got.Items[i].Outcome, want)
+				}
+				if !inBrain(s, p) {
+					continue
+				}
+				if n := parsed(t, s.Store, p); len(n.Sources) != 2 || !strings.HasPrefix(n.Sources[1], "linear:OPS-") || strings.Count(n.Body, says) != 1 {
+					t.Errorf("%s: %v\n%s", p, n.Sources, n.Body)
+				}
+			}
+			if ps, _ := s.Store.Proposals("", true, 10); len(ps) != 0 {
+				t.Errorf("this still waits: %+v", ps)
+			}
+		})
+	}
+}
+
 func TestTurningTheIssueDownLeavesItsNoteToTheReviewer(t *testing.T) {
 	for _, c := range []struct {
 		name    string
