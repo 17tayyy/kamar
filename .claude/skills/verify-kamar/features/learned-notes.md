@@ -64,6 +64,27 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
   it: its proposal is `superseded` and says so, and the next change goes at once. With two that say `[cut]` and no other,
   both are dropped so and no alert is left. With three or more and no other, the third dropped leaves an alert
   `notes_reviewer` in `status`, which Now shows under Notices and "Try again" clears.
+  To skip a wait, turn `review_notes` off with `$V api POST /settings '{"review_notes":false}'`, give the reviewer a minute to look, and
+  turn it on again: the next run goes at its next look, a minute later, and the change keeps the runs it had. That also
+  forgets how many were dropped in a row, so the alert only comes with the waits whole, over an hour of them, as the
+  tests of `internal/strange/rest_test.go` do with a clock of their own. For its notice, put the alert in the store:
+
+  ```sh
+  python3 -I - "$RUN/server/data/kamar.db" <<'PY'
+  import datetime as dt, json, sqlite3, sys
+  now = dt.datetime.now(dt.timezone.utc)
+  at, since = (t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in (now, now - dt.timedelta(minutes=90)))
+  alert = {"key": "notes_reviewer", "kind": "notes_reviewer", "name": "the reviewer of the notes", "fix": "retry",
+           "why": "it could judge none of the last changes", "times": 9, "since": since, "at": at}
+  db = sqlite3.connect(sys.argv[1], timeout=20)
+  db.execute("INSERT OR REPLACE INTO flags (name, value, updated_at) VALUES ('alert:notes_reviewer', ?, ?)", (json.dumps(alert), at))
+  db.commit()
+  PY
+  ```
+
+  `$V browse reviewer-alert 'goto=/?view=notices' 'click=[data-ib^="notice:alert:notes_reviewer"]' 'expect=aside[aria-label="Quick view"]::The reviewer of the notes stopped' sleep=400 shot=stopped
+  'click=aside[aria-label="Quick view"] >> role=button[name="Try again"]' 'gone=[data-ib^="notice:alert:notes_reviewer"]' sleep=400 shot=cleared`; then
+  `$V api GET /status` has no `alerts`.
 
 ## Gotchas
 

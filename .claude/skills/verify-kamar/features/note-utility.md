@@ -4,7 +4,7 @@ When a task ends, its agent says of each note of the brain it was given whether 
 and why; its reviewer names the note a finding repeats. kamar's server keeps those marks with the tasks that gave each
 note and the sessions that read it, the older the less, as each note's utility. The app shows on each note what came of
 it, `read_note` gives its utility, the search moves notes by it, Settings › Performance lists the notes that serve best,
-those that confuse and those most tasks receive, and `kamar check` has a note that confused a task to review.
+those that confuse, those given often that nobody uses and those most tasks receive, and `kamar check` has a note that confused a task to review.
 
 ## Sub-features
 
@@ -13,8 +13,9 @@ those that confuse and those most tasks receive, and `kamar check` has a note th
 - The brain in the app: a note's page says in Use how often it helped, went unused, confused and was read.
 - The MCP tools: `read_note`'s `utility`, with its score and why it confused; `get_metrics` with `brain`, each shelf's
   `serving`, `confusing` and `ignored`.
-- Settings › Performance › Notes: "The notes that serve best", "Notes that confused a task", "Received by most tasks" and
-  "Findings that repeat a note the task received".
+- Settings › Performance › Notes: "The notes that serve best", with the score of each, "Notes that confused a task", with why it
+  confused and the task that says so, "Given to 3 tasks or more and nobody uses them", "Received by most tasks" and "Findings
+  that repeat a note the task received".
 - `kamar check`: the note that confused a task, `review confused`.
 - Settings › Brain › Advanced: half-life, ignored after, whether utility moves the search and by how much.
 
@@ -46,7 +47,8 @@ Preconditions: a fresh `$V launch` and `$V doctor` all `ok`; learning on: `$V br
   sleep=400 shot=confusing 'goto=/settings/brain?view=notes&note=projects/demo/greet-useful-where.md' 'expect=article::helped 1' sleep=400 shot=helpful`:
   the note's facts have a line, Use, with what came of it.
 - Performance: `$V browse trust 'goto=/settings/performance?tab=notes' 'expect=[role=tab][aria-selected=true]::Notes' 'expect=main::The notes that serve best'
-  'expect=main::test-misleading-place' 'scroll=text=Notes that confused a task' sleep=400 shot=notes`; `$V mcp metrics
+  'expect=main::Given to 3 tasks or more and nobody uses them' 'expect=main::test-misleading-place' 'expect=main::it says test.sh is in scripts/, but it is at the root'
+  'scroll=text=Notes that confused a task' sleep=400 shot=notes`; `$V mcp metrics
   get_metrics '{"weeks":1,"brain":true}'` lists `serving`, `confusing` and `ignored`.
 - The search: `$V mcp search search_notes '{"query":"the greeting test of greet.sh","shelf":"demo"}'` before and after "Leave utility out of the
   search", in the Advanced of Settings › Brain: `$V browse search-off goto=/settings/brain 'click=main >> summary:has-text("Advanced")'

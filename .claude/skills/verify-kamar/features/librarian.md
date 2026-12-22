@@ -8,7 +8,9 @@ pitfall or a decision, or archiving them, go to the reviewer of the notes: kamar
 rest. Its agents go through all there is to do while the plan is under the limits that pause the queue, and go on once
 it is again. Settings › Brain › Health runs it now and undoes what one of its runs wrote. With `review_notes: false`
 those changes wait on one proposal per shelf instead, and the Inbox's notices tell what it did: this walk turns it off
-first, to see both. The app does not show that proposal: it is read and decided through the API or the MCP tools.
+first, to see both. The app says such a proposal is there and does not show it: a notice over the page, "Strange asks for
+your go-ahead", has an "Open" that leads to `/`, whose Waiting for you leaves out the proposals that only have notes. That is a
+fault of the app, not of this walk: until it is fixed, read the proposal and decide it through the API or the MCP tools.
 
 ## Sub-features
 
@@ -84,7 +86,9 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
   true}` the brain was never checked: "Run now" checks it first, as it does whenever the last check is over an hour
   old, so that what it writes never hides a note to review.
 - Run it: `$V browse librarian-run 'goto=/settings/brain?view=health' 'wait=role=button[name="Run now"]' sleep=400 shot=before 'click=role=button[name="Run now"]'
-  'expect=section[aria-label="Librarian"]::The librarian kept::30' sleep=400 shot=after`. The section lists the run,
+  'expect=body::Strange asks for your go-ahead::30' shot=go-ahead 'click=role=button[name="Open"]' url=/ 'wait=[data-ib]' 'gone=[data-ib^="proposal:"]' sleep=400 shot=not-there
+  'goto=/settings/brain?view=health' 'expect=section[aria-label="Librarian"]::The librarian kept::30' sleep=400 shot=after`.
+  The notice of the proposal opens the Inbox, which has no row for it (see above). The section lists the run,
   `demo: keys for …, 1 description rewritten, 1 archived unused, a map of 1 subject`; the counts of keys follow the seed.
   What it proposes is only in the run's `ops` and in the proposal.
 - What it wrote: `$V api GET /brain/librarian` gives the run with its `ops`. `$V api GET
@@ -116,7 +120,8 @@ a note of state rewritten as a decision that cites `file:demo/greet.sh`, and tha
 
 - The double answers by the prompt's shape, not by what the notes say: it proves kamar's path from the agents'
   answers to the brain, the proposal and the Inbox, not a real agent's judgement.
-- A proposal that only has notes never shows in the Inbox, not even with `review_notes: false`.
+- A proposal that only has notes never shows in the Inbox, not even with `review_notes: false`, though its notice's "Open"
+  leads there: a fault of the app.
 - A second "Run now" right after the first does nothing new: the keys are up to date, the map's notes did not change
   and it does not ask again about what it already proposed.
 - The server checks the brain every 30 minutes only while `brain.off` is false; with launch's `brain: {off: true}` the
