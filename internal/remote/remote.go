@@ -27,6 +27,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
@@ -530,20 +531,40 @@ func (r Recorder) TakeMessages(id string) ([]string, error) {
 	return out.Messages, err
 }
 
+// TaskGates are the gates a task this computer runs passes now, asked for until ctx ends.
+func (r Recorder) TaskGates(ctx context.Context, id string) ([]gates.Gate, error) {
+	var out struct {
+		Gates []gates.Gate `json:"gates"`
+	}
+	err := r.retryIn(ctx, func(ctx context.Context) (int, error) {
+		return r.Client.do(ctx, http.MethodGet, "/api/worker/tasks/"+url.PathEscape(id)+"/gates", "", nil, &out)
+	})
+	return out.Gates, err
+}
+
 // retry runs call until it works, for about two minutes, waiting longer each time, while the server cannot be
 // reached or fails; an answer that refuses the call is final.
 func (r Recorder) retry(call func(ctx context.Context) (int, error)) error {
+	return r.retryIn(context.Background(), call)
+}
+
+// retryIn is retry that gives up once ctx ends.
+func (r Recorder) retryIn(ctx context.Context, call func(ctx context.Context) (int, error)) error {
 	wait := r.firstWait()
 	var err error
 	for range 7 {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		var status int
-		status, err = call(ctx)
+		status, err = call(cctx)
 		cancel()
 		if err == nil || refused(status) {
 			return err
 		}
-		time.Sleep(wait)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
 		wait *= 2
 	}
 	return err

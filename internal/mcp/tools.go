@@ -1424,7 +1424,9 @@ func (s *Server) evidence(id string, round int) []evidenceView {
 }
 
 type gateView struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Command is what a round of get_task ran, which its repository may no longer have.
+	Command  string `json:"command,omitempty"`
 	Passed   bool   `json:"passed"`
 	TimedOut bool   `json:"timed_out,omitempty"`
 	Output   string `json:"output,omitempty"`
@@ -1472,7 +1474,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return s.short(ctx, t), nil
 	}
 	v := taskView{taskLine: s.taskLine(ctx, t), Source: t.Source, Base: t.Base, Asked: t.Text, ReportOnly: t.ReportOnly}
-	for _, g := range t.Gates {
+	for _, g := range t.GatesNow(s.Config.Get().GatesOf) {
 		v.Gates = append(v.Gates, g.Name+": "+g.Command)
 	}
 	r, ok := report(t)
@@ -1510,7 +1512,7 @@ func getTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 			rv.AgentStopped = rd.Agent.Subtype
 		}
 		for _, g := range rd.Gates {
-			gv := gateView{Name: g.Gate.Name, Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
+			gv := gateView{Name: g.Gate.Name, Command: strings.TrimSpace(g.Gate.Command), Passed: g.OK, TimedOut: g.TimedOut, Flaky: g.Flaky, Skipped: g.Skipped, Paths: g.Gate.Paths}
 			if !g.OK {
 				gv.Output = tail(g.Output, 2000)
 			}

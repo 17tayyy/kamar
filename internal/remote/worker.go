@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -480,6 +481,17 @@ func (w *Worker) run(ctx context.Context, ct ClaimedTask) {
 	exec := w.exec(ctx, ct)
 	ev := &evidenceSent{sent: map[string]int64{}}
 	exec.Factory.OnEvidence = func(id string, round int, dir string) []string { return w.sendEvidence(ctx, ev, id, round, dir) }
+	last := t.Gates
+	exec.GatesFor = func(string) ([]gates.Gate, bool) {
+		gs, err := Recorder{Client: w.Client, wait: w.recordWait}.TaskGates(ctx, t.ID)
+		switch {
+		case err == nil:
+			last = gs
+		case ctx.Err() == nil:
+			w.say(t.ID + ": this round passes the gates kamar's server last gave, as it did not say those of now: " + err.Error())
+		}
+		return last, true
+	}
 	done := make(chan struct{})
 	synced := make(chan struct{})
 	go func() {

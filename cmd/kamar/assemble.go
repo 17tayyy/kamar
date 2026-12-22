@@ -7,6 +7,7 @@ import (
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/plan"
@@ -33,7 +34,8 @@ func (k *kamar) exec(cfg *config.Live, f factory.Factory) queue.Exec {
 		}
 		return links
 	}
-	e := queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), SecretsFor: k.secretsFor}
+	e := queue.Exec{Store: k.store, Factory: f, Publisher: publishers(), SecretsFor: k.secretsFor,
+		GatesFor: func(source string) ([]gates.Gate, bool) { return cfg.Get().GatesOf(source) }}
 	e.Configure(func(source string) config.TaskSettings { return cfg.Get().TaskSettings(source) }, authorIdentity)
 	return e
 }

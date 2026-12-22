@@ -12,6 +12,7 @@ import (
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/plan"
@@ -60,6 +61,9 @@ type Exec struct {
 	Steer bool
 	// Settings, when set, are how the tasks of a repository run, as TaskOf gives them to the factory.
 	Settings func(source string) config.TaskSettings
+	// GatesFor, when set, is the gates a task's repository has now, which each round of a task without gates of its own
+	// passes, and whether kamar.yaml has the repository; with none, a task passes the gates it was made with.
+	GatesFor func(source string) ([]gates.Gate, bool)
 	// SecretsFor, when set, is the secrets of a task's repository, which its run gets in its environment.
 	SecretsFor func(source string) map[string]string
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
@@ -181,6 +185,9 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 		t.Text = e.IssueFor(ctx, t)
 	}
 	ft := TaskOf(t, e.settings(t.Source))
+	if e.GatesFor != nil {
+		ft.GatesNow = func() []gates.Gate { return t.GatesNow(e.GatesFor) }
+	}
 	if e.SecretsFor != nil {
 		ft.Secrets = e.SecretsFor(t.Source)
 	}

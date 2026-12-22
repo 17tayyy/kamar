@@ -21,6 +21,8 @@ func TestEachFieldOfATaskReachesTheComputer(t *testing.T) {
 		sent["Task."+field] = ClaimedTask{Task: task}
 	}
 	for field, ct := range sent {
+		// These stay in the server's store: what its lists show of a report, and that a task was handed and not answered for.
+		ct.Task.Outline, ct.Task.Handed = nil, false
 		// A task the store gives always has a report, null when it has none yet.
 		if ct.Task.Report == nil {
 			ct.Task.Report = json.RawMessage("null")

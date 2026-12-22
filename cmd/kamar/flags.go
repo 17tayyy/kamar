@@ -52,7 +52,7 @@ func (f *taskFlags) task() (store.Task, error) {
 	if strings.TrimSpace(text) == "" {
 		return store.Task{}, errors.New("say what to do with --task or --task-file")
 	}
-	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), WantsPR: f.pr}, nil
+	return store.Task{Source: f.source, Base: f.base, Text: text, Gates: gates.Parse(f.gates), OwnGates: len(f.gates) > 0, WantsPR: f.pr}, nil
 }
 
 // agentFlags say how agents run: their model, effort and limits, and who their commits are by.
