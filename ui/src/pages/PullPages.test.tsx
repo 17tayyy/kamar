@@ -190,6 +190,21 @@ test("a merge shows on the page as it is asked, and goes back when kamar does no
   expect(says()).toContain("Squash");
 });
 
+test("one that waits for its turn says behind which one, and can be asked to merge to go next", async () => {
+  const waits_turn = { base: "main", behind: 7, turn: 7 };
+  answers = (path) => {
+    if (path.endsWith("/activity")) return { ...activity, state: { ...activity.state, mergeable: false, mergeable_state: "dirty" } };
+    return path.endsWith("/decisions") ? { ...questions(), questions: [] } : { ...view(), waits_turn };
+  };
+  history.replaceState(null, "", "/pulls/acme/api/8");
+  await show(<pages.PullPage number="8" repo="acme/api" />);
+  await wait(500);
+  expect(says()).toContain("behind #7");
+  expect(says()).not.toContain("resolve them before merging");
+  await press("Merge when ready");
+  expect(sent).toEqual([["/pulls/acme/api/8/act", { action: "automerge", method: "squash" }]]);
+});
+
 const decision = (n: number, options: object[]) => ({
   items: [`pull:acme/api#${n}:10:2:open`],
   title: "Decide " + n,

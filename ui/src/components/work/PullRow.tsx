@@ -13,6 +13,7 @@ import { listRow } from "~/lib/listKeys";
 import { link, navigate } from "~/router";
 import { plain } from "~/work/fold";
 import { hoursSince } from "~/work/format";
+import { turnText } from "~/work/pull";
 import { pullPath } from "~/work/review";
 
 const highRisks = (p: PullLine) => p.brief?.high_risks?.length || 0;
@@ -87,6 +88,7 @@ export function PullRow({ p }: { p: PullLine }) {
             </Chip>
           </span>
         )}
+        {p.waits_turn && <Chip title={turnText(p.waits_turn)}>{t("pull.turn.short", { n: p.waits_turn.behind })}</Chip>}
         {highRisks(p) > 0 && <RiskGlyph count={highRisks(p)} level="high" title={p.brief?.high_risks?.join("\n")} />}
         {!!p.overlaps_with?.length && <OverlapGlyph with={p.overlaps_with} />}
         <BriefGlyph status={p.brief_status} />

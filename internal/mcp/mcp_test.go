@@ -906,3 +906,51 @@ func TestAnsweringARunningTaskTellsItsAgentWithoutStoppingIt(t *testing.T) {
 		t.Errorf("answering a queued task = %s", text)
 	}
 }
+
+func TestAPullRequestThatWaitsForItsTurnSaysBehindWhichOne(t *testing.T) {
+	s, ids := world(t)
+	want := watch.Waiting{Base: "main", Behind: 6, Turn: 5}
+	seven, err := s.Store.GetPull("acme/api", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seven.Pull.Base = "main"
+	s.Store.SavePull(seven)
+	said := func() (task, pull, listed, newest *watch.Waiting, all []turnLine) {
+		var tv taskView
+		var pv pullView
+		var pulls []pullLine
+		var st statusView
+		callOK(t, s, "get_task", `{"id":"`+ids["done"]+`"}`, &tv)
+		callOK(t, s, "get_pull", `{"repo":"acme/api","number":7}`, &pv)
+		callOK(t, s, "list_pulls", `{"repo":"acme/api"}`, &pulls)
+		callOK(t, s, "status", `{}`, &st)
+		for _, p := range pulls {
+			if p.Pull == "acme/api#7" {
+				listed = p.WaitsTurn
+			}
+		}
+		for _, p := range st.Pending.Newest {
+			if p.Pull == "acme/api#7" {
+				newest = p.WaitsTurn
+			}
+		}
+		if len(st.Waiting) != 0 {
+			t.Errorf("the task waits for the user: %+v", st.Waiting)
+		}
+		return tv.WaitsTurn, pv.WaitsTurn, listed, newest, st.Pending.WaitingTurn
+	}
+	if task, pull, listed, newest, all := said(); task != nil || pull != nil || listed != nil || newest != nil || len(all) != 0 {
+		t.Errorf("one that waits for no turn: %v %v %v %v %v", task, pull, listed, newest, all)
+	}
+	s.Store.SetFlag(watch.BaseWait("acme/api", 7), `{"base":"main","behind":6,"turn":5,"head":"h7","tip":"b"}`)
+	task, pull, listed, newest, all := said()
+	for where, got := range map[string]*watch.Waiting{"get_task": task, "get_pull": pull, "list_pulls": listed, "status": newest} {
+		if got == nil || *got != want {
+			t.Errorf("%s says %+v", where, got)
+		}
+	}
+	if len(all) != 1 || all[0] != (turnLine{Pull: "acme/api#7", Task: ids["done"], Waiting: want}) {
+		t.Errorf("status says of all of them %+v", all)
+	}
+}

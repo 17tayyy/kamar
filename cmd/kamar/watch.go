@@ -244,7 +244,7 @@ func newPRCmd() *cobra.Command {
 				return err
 			}
 			open, _ := k.store.Pulls(name, true, 500)
-			showPull(cmd.OutOrStdout(), p, watch.Overlaps(append(open, p))[fmt.Sprintf("%s#%d", name, number)])
+			showPull(cmd.OutOrStdout(), p, watch.Overlaps(append(open, p))[fmt.Sprintf("%s#%d", name, number)], watch.WaitsTurn(k.store, p))
 			return nil
 		},
 	}
@@ -280,7 +280,7 @@ func parsePull(s *store.Store, arg string) (string, int, error) {
 	return name, number, nil
 }
 
-func showPull(out io.Writer, p store.Pull, overlap []int) {
+func showPull(out io.Writer, p store.Pull, overlap []int, turn *watch.Waiting) {
 	state := p.Pull.State
 	switch {
 	case p.Pull.Merged != nil:
@@ -299,6 +299,13 @@ func showPull(out io.Writer, p store.Pull, overlap []int) {
 	fmt.Fprintf(out, "%d files, +%d -%d\n", len(p.Files), adds, dels)
 	if len(overlap) > 0 {
 		fmt.Fprintf(out, "touches the same files as %s\n", numbers(overlap))
+	}
+	if turn != nil {
+		how := "conflicts with"
+		if turn.Breaks {
+			how = "is broken by"
+		}
+		fmt.Fprintf(out, "%s %s, and waits for its turn to catch up, behind #%d\n", how, turn.Base, turn.Behind)
 	}
 	b, ok := pullBrief(p)
 	if !ok {

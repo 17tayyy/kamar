@@ -22,6 +22,7 @@ import {
   GitPullRequestClosed,
   Link2,
   ListChecks,
+  ListOrdered,
   Loader,
   MessageCircleQuestionMark,
   MonitorCheck,
@@ -76,7 +77,7 @@ import { link, navigate, query, useAddress } from "~/router";
 import { tabOf, taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { pullIn } from "~/work/pull";
+import { pullIn, turnText } from "~/work/pull";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const TaskSession = lazy(() => import("~/components/work/TaskSession"));
@@ -1243,6 +1244,14 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
         return (
           <Band {...band} icon={GitPullRequestClosed} title={t("task.next.closed", { n: pull.number })}>
             {askChanges}
+          </Band>
+        );
+      const turn = pr?.waits_turn || task.waits_turn;
+      if (turn)
+        return (
+          <Band {...band} icon={ListOrdered} title={t("task.next.turn", { n: pull.number })} what={turnText(turn)}>
+            {askChanges}
+            {activity && pr && <PullActions path={pull.path} a={activity} base={pr.base} turn={turn} />}
           </Band>
         );
       return (

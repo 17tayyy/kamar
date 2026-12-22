@@ -4,7 +4,7 @@ import { Select } from "~/components/work/Select";
 import { act as tell } from "~/data/act";
 import { api } from "~/data/api";
 import type { Change } from "~/data/live";
-import type { PullLine } from "~/data/work";
+import type { PullLine, WaitsTurn } from "~/data/work";
 import { ago } from "~/work/format";
 import { pullPath } from "~/work/review";
 import { t } from "~/i18n";
@@ -147,7 +147,8 @@ const mergeHints: Record<string, string> = {
 };
 
 // Actions are what the user can do on the pull request now, in a row, or one under the other in a narrow panel.
-export function PullActions({ path, a, base, stacked }: { path: string; a?: Activity; base: string; stacked?: boolean }) {
+// One that waits for its turn to catch up with its base can be asked to merge all the same, which puts it next.
+export function PullActions({ path, a, base, stacked, turn }: { path: string; a?: Activity; base: string; stacked?: boolean; turn?: WaitsTurn }) {
   const [method, setMethod] = useState(() => {
     try {
       return localStorage.getItem("kamar:merge-method") || "squash";
@@ -174,7 +175,7 @@ export function PullActions({ path, a, base, stacked }: { path: string; a?: Acti
     await act(path, action, extra, done);
     setBusy(false);
   };
-  const hint = st.state === "open" ? mergeHints[st.draft ? "draft" : st.mergeable_state] : "";
+  const hint = st.state === "open" && !turn ? mergeHints[st.draft ? "draft" : st.mergeable_state] : "";
   return (
     <div className={cn("flex", stacked ? "flex-col items-stretch gap-2" : "flex-row items-center gap-2.5 max-md:flex-wrap")}>
       {hint && (
@@ -226,9 +227,9 @@ export function PullActions({ path, a, base, stacked }: { path: string; a?: Acti
         ) : (
           <Button
             variant="outline"
-            disabled={busy || st.mergeable_state === "dirty"}
+            disabled={busy || (st.mergeable_state === "dirty" && !turn)}
             onClick={() => act(path, "automerge", { method }, t("pull.autoSet"))}
-            title={t("pull.autoHint")}
+            title={t(turn ? "pull.turn.first" : "pull.autoHint")}
           >
             <Timer size={13} /> {t("pull.auto")}
           </Button>

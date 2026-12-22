@@ -8,6 +8,7 @@ import {
   GitMerge,
   Hand,
   History,
+  ListOrdered,
   ListChecks,
   LoaderCircle,
   MessageSquare,
@@ -38,6 +39,7 @@ import { cn } from "~/lib/utils";
 import { link, navigate, query, useAddress } from "~/router";
 import { briefOf, plain, pullLines, pullOpens, pullParts, told as toldOf, type PullPart } from "~/work/fold";
 import { ago, at } from "~/work/format";
+import { turnText } from "~/work/pull";
 
 const textLink = "text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground";
 const card = "rounded-xl border bg-card";
@@ -237,9 +239,9 @@ function AskBrief({ p, path, stale }: { p: PullView; path: string; stale: boolea
   );
 }
 
-function Banner({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+function Banner({ icon: Icon, quiet, children }: { icon: LucideIcon; quiet?: boolean; children: ReactNode }) {
   return (
-    <div className="mb-4 flex items-center gap-2.5 rounded-lg bg-warning/10 px-3 py-2 text-warning-foreground text-xs wrap-anywhere">
+    <div className={cn("mb-4 flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs wrap-anywhere", quiet ? "bg-muted" : "bg-warning/10 text-warning-foreground")}>
       <Icon className="size-3.5 shrink-0" /> <span className="min-w-0">{children}</span>
     </div>
   );
@@ -418,6 +420,11 @@ export function PullPage({ repo, number }: { repo: string; number: string }) {
           <div className="min-w-0 px-12 pt-8.5 pb-18 max-lg:px-8 max-lg:pb-8 max-md:px-4 max-md:pt-5.5">
             <div className="mx-auto max-w-190">
               <h1 className="mb-4 font-medium text-xl leading-[1.3] wrap-anywhere">{p.title}</h1>
+              {p.waits_turn && (
+                <Banner icon={ListOrdered} quiet>
+                  {turnText(p.waits_turn)}
+                </Banner>
+              )}
               {p.brief_status === "stale" && b && <Banner icon={History}>{t("pull.staleBanner", { sha: b.read_commit.slice(0, 7) })}</Banner>}
               {(p.brief_status === "ask" || p.brief_asked || p.brief_status === "failed") && <AskBrief p={p} path={here} stale={!!b} />}
               {p.brief_status === "failed" && b && <Banner icon={TriangleAlert}>{t("pull.failedBanner", { why: p.brief?.error || "", sha: b.read_commit.slice(0, 7) })}</Banner>}
@@ -543,7 +550,7 @@ function Side({ p, repo, path, activity }: { p: PullView; repo: string; path: st
           {waiting && (
             <div className="mt-2.5">
               {activity ? (
-                <PullActions a={activity} base={p.base} path={path} stacked />
+                <PullActions a={activity} base={p.base} path={path} stacked turn={p.waits_turn} />
               ) : (
                 <a className={cn(buttonVariants(), "w-full")} href={p.url} rel="noreferrer" target="_blank">
                   <ExternalLink /> {t("pull.onGitHub")}
