@@ -700,6 +700,9 @@ func (s *Store) Abandon(why string, alive func(pid int) bool) (int, error) {
 	return len(gone), nil
 }
 
+// Waited is how long all that asked the database has waited for its one connection since it was opened.
+func (s *Store) Waited() time.Duration { return s.db.Stats().WaitDuration }
+
 // Get returns a task by its id, or by the start of it when only one task's id starts so.
 func (s *Store) Get(id string) (Task, error) {
 	rows, err := s.db.Query(`SELECT `+columns+` FROM tasks WHERE id LIKE ? ESCAPE '\' LIMIT 2`, likePrefix(id))

@@ -110,20 +110,57 @@ func (d *desk) runs(t *testing.T, st *store.Store, tasks ...store.Task) {
 }
 
 func TestATaskWhoseAnswerIsLostIsHandedAgain(t *testing.T) {
-	s, st, url, token := server(t)
-	var readied atomic.Int32
-	s.NotesFor = func(ctx context.Context, _ store.Task) memory.Work {
-		if readied.Add(1) == 1 {
-			// The desk stops waiting while its first task is readied.
-			<-ctx.Done()
+	s, st, _, token := server(t)
+	h := s.Handler()
+	var claims atomic.Int32
+	var lost atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/worker/claim" || claims.Add(1) != 1 {
+			h.ServeHTTP(w, r)
+			return
 		}
-		return memory.Work{}
-	}
-	d := newDesk(t, url, token, 1, 500*time.Millisecond)
+		// The desk stops waiting before the first answer gets there.
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		lost.Store(strings.Contains(rec.Body.String(), "Make it"))
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	d := newDesk(t, srv.URL, token, 1, 500*time.Millisecond)
 	task, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
 	d.runs(t, st, task)
-	if n := readied.Load(); n < 2 {
-		t.Errorf("the task was readied %d times, so no answer was lost", n)
+	if !lost.Load() {
+		t.Error("the answer that was lost carried no task")
+	}
+}
+
+// A task that takes several times what the desk waits for an answer to ready is readied once, and handed once it is.
+func TestATaskSlowerToReadyThanItsComputerWaitsIsReadiedOnce(t *testing.T) {
+	for name, wait := range map[string]time.Duration{"the desk stops waiting": 0, "kamar answers before": 100 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			s, st, url, token := server(t)
+			s.ReadyWait = wait
+			var mu sync.Mutex
+			readied := map[string]int{}
+			s.NotesFor = func(_ context.Context, task store.Task) memory.Work {
+				mu.Lock()
+				readied[task.Text]++
+				mu.Unlock()
+				time.Sleep(1200 * time.Millisecond)
+				return memory.Work{}
+			}
+			d := newDesk(t, url, token, 1, 400*time.Millisecond)
+			first, _ := st.Add(store.Task{Source: d.src, Text: "Make it", Machine: "desk"})
+			second, _ := st.Add(store.Task{Source: d.src, Text: "Make another", Machine: "desk"})
+			d.runs(t, st, first, second)
+			if readied["Make it"] != 1 || readied["Make another"] != 1 {
+				t.Errorf("the tasks were readied %v times, want once each", readied)
+			}
+			timedOut := slices.ContainsFunc(d.said, func(l string) bool { return strings.Contains(l, "Client.Timeout") })
+			if timedOut != (wait == 0) {
+				t.Errorf("the desk stopped waiting for an answer: %t\n%s", timedOut, strings.Join(d.said, "\n"))
+			}
+		})
 	}
 }
 
@@ -229,16 +266,17 @@ func TestARequestWhoseComputerLeftIsHandedNothingMore(t *testing.T) {
 			s, st, _, token := server(t)
 			ctx, leave := context.WithCancel(context.Background())
 			defer leave()
-			left := func(ctx context.Context) {
+			answered := make(chan struct{})
+			left := func(seen <-chan struct{}) {
 				leave()
-				<-ctx.Done()
+				<-seen
 			}
 			if tc.handed > 0 {
-				s.NotesFor = func(ctx context.Context, _ store.Task) memory.Work { left(ctx); return memory.Work{} }
+				s.NotesFor = func(context.Context, store.Task) memory.Work { left(answered); return memory.Work{} }
 			} else {
-				s.Stale = func(ctx context.Context, _ store.Task) bool { left(ctx); return false }
+				s.Stale = func(ctx context.Context, _ store.Task) bool { left(ctx.Done()); return false }
 			}
-			h, answered := s.Handler(), make(chan struct{})
+			h := s.Handler()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				defer close(answered)
 				h.ServeHTTP(w, r)
