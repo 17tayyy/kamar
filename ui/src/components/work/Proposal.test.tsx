@@ -56,3 +56,17 @@ test("a proposal turned down comes back when the user undoes it", async () => {
   await wait(6000);
   expect(button("Not now")).toBeDefined();
 });
+
+test("an issue shows the note that goes with it", async () => {
+  const issue: Proposal = {
+    ...proposal,
+    id: "p2",
+    items: [{ kind: "issue", title: "Mark a message sent once it is", body: "It is marked when queued.", team: "OPS", note: "Look at the provider." }],
+  };
+  await act(async () => root.render(<ProposalCard proposal={issue} />));
+  expect(document.body.textContent).toContain("Mark a message sent once it is");
+  expect(document.body.textContent).toContain("Your agents get a note that works around it until the issue is closed.");
+  expect(document.body.textContent).not.toContain("Look at the provider.");
+  await press("See the note");
+  expect(document.body.textContent).toContain("Look at the provider.");
+});

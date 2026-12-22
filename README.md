@@ -384,9 +384,17 @@ notify:
   has one change waiting at most, the newest, whatever proposed it. `kamar proposals --all` lists
   what waits for the reviewer too, to decide by hand; `review_notes: false` in kamar.yaml has
   everything wait for you.
-- A task learns whether it went well or failed, at most `learn_notes` (3) notes. Before kamar
-  keeps one, the task's agent weighs it against the 5 notes of the brain the search finds
-  closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
+- A note only reminds of a mistake, so a task that ends offers a fix first. A mistake agents
+  repeat becomes a task that adds a check: a lint, a test, a hook or a rule of `REVIEW.md`. So
+  does a note that a finding of the reviewer repeats, once for each note. A defect of the
+  repository's own code becomes an issue of Linear, in the repository's team, with the note that
+  works around it. Both wait for you, and nothing is created before. When you approve the issue,
+  its note is kept with the issue in its `sources` and a line that says it goes when the issue
+  closes; when you turn it down, the reviewer judges the note as any other. In a repository with
+  no Linear team the reviewer judges that note as the rest, with the fix in its why.
+- A task learns whether it went well or failed, at most `learn_notes` (3) notes for what no
+  check covers. Before kamar keeps one, the task's agent weighs it against the 5 notes of the
+  brain the search finds closest to it: a new note, a change to one of them, those merged into one, or nothing. Every
   way a note is written (kept on its own, a computer's push, a new note in the app) passes the
   checks your agents' notes get: tags in use, links that reach a note, no note on the same
   subject, `sources` for a pitfall, a decision or a reference, and no state (what is under way,

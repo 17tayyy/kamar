@@ -133,6 +133,24 @@ func TestAFindingThatRepeatsANoteProposesItsCheckOnce(t *testing.T) {
 	}
 }
 
+func TestAPreferenceOfTheUsersHasItsCheckProposedInEachRepository(t *testing.T) {
+	s, _, _ := withDefects(t, "")
+	web := "https://github.com/acme/web.git"
+	c := s.Config.Get()
+	c.Repos = append(c.Repos, config.Repo{Source: web})
+	s.Config = config.Fixed(c)
+	putNote(t, s.Store, "me/no-mocks.md", "---\nname: no-mocks\ndescription: The user wants no mocks\nkind: preference\nscope: global\n---\n\nReal services.\n")
+	report := `{"Received":{"block":["me/no-mocks.md"]},"Rounds":[{"Number":1,"Review":{"findings":[{"file":"a_test.go","severity":"major","problem":"It mocks the store","note":"no-mocks"}]}}]}`
+	ends(t, s, report)
+	ends(t, s, report)
+	other, _ := s.Store.Add(store.Task{Source: web, Text: "Test the page"})
+	endsAgain(t, s, other.ID, report)
+	ps, _ := s.Store.Proposals("", true, 10)
+	if len(ps) != 2 || ps[0].Items[0].Repo == ps[1].Items[0].Repo {
+		t.Errorf("the checks proposed: %+v", ps)
+	}
+}
+
 func TestADefectOfTheCodeProposesItsIssueAndTheNoteIsNotKeptAlone(t *testing.T) {
 	for _, c := range []struct{ name, note, verdict, title string }{
 		{"its agent says so", sentIsQueued, keepSent, sentTitle},

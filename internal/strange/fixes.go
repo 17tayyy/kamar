@@ -259,7 +259,7 @@ func (s *Strange) settledWithIssue(task, proposal string, it store.Item, path, w
 
 // Checks proposes, once a task ended, the tasks that turn into a check the mistakes its agent says agents repeat and the
 // notes its reviewer's findings repeated: a note that did not keep the mistake from happening again needs more than a
-// note. Each is proposed once, a note's for all the tasks that repeat it; none starts before the user approves it.
+// note. Each is proposed once, a note's for all the tasks that repeat it; none is made before the user approves it.
 func (s *Strange) Checks(ctx context.Context, id string) {
 	cfg := s.Config.Get()
 	t, err := s.Store.Get(id)
@@ -287,17 +287,18 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	}
 	var items []store.Item
 	var keys []string
+	name := s.repoName(ctx, t.Source)
 	add := func(key, text, path string) {
 		if slices.Contains(proposed, key) || slices.Contains(keys, key) {
 			return
 		}
 		if path != "" {
-			if fixes, err := s.Store.FixesOf(path); err != nil || len(fixes) > 0 || slices.ContainsFunc(items, func(it store.Item) bool { return it.Path == path }) {
+			if fixes, err := s.Store.FixesOf(checkKey(path, name)); err != nil || len(fixes) > 0 || slices.ContainsFunc(items, func(it store.Item) bool { return it.Path == path }) {
 				return
 			}
 		}
 		shelf, _ := memory.ShelfOf(path)
-		items = append(items, store.Item{Kind: store.ItemTask, Target: t.ID, Repo: s.repoName(ctx, t.Source), Source: t.Source, Task: text, PR: true, Path: path, Shelf: shelf})
+		items = append(items, store.Item{Kind: store.ItemTask, Target: t.ID, Repo: name, Source: t.Source, Task: text, PR: true, Path: path, Shelf: shelf})
 		keys = append(keys, key)
 	}
 	var received []string
@@ -317,8 +318,8 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 		if err != nil {
 			continue
 		}
-		name, description := NoteHead(store.Item{Note: string(f.Content)})
-		add("check:"+m.Path, s.checkOf(t, name, description, m), m.Path)
+		called, description := NoteHead(store.Item{Note: string(f.Content)})
+		add("check:"+m.Path, s.checkOf(t, called, description, m), m.Path)
 	}
 	if len(items) == 0 {
 		return
@@ -335,12 +336,21 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	err = s.Store.AddFixes(t.ID, keys...)
 	for _, it := range items {
 		if it.Path != "" && err == nil {
-			err = s.Store.AddFixes(it.Path, p.ID)
+			err = s.Store.AddFixes(checkKey(it.Path, name), p.ID)
 		}
 	}
 	if err != nil {
 		log.Printf("keeping what task %s proposed: %v", t.ID, err)
 	}
+}
+
+// checkKey names a note among those whose check was proposed: a project's once, and one of the user's, which holds in all
+// their projects, once for each repository.
+func checkKey(path, repo string) string {
+	if shelf, _ := memory.ShelfOf(path); shelf == "me" {
+		return path + "@" + repo
+	}
+	return path
 }
 
 // checkOf is the task that turns into a check a note of the brain that a finding of a task's reviewer repeated.

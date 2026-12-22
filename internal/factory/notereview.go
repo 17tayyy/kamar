@@ -32,7 +32,7 @@ Otherwise drop it, with the first reason that fits:
 - estado: it tells how work stands (what is under way, not deployed or merged yet, the next steps, a plan for a date), which lives in the issue tracker, git and kamar, never in the brain.
 - defecto: all of the above holds, so it would be kept, but what it warns of is a defect of this repository's own code, which a note only teaches to step around: data that says what is not so, an endpoint that accepts what it then drops, a read that writes. Say in issue the one that fixes it, with a title and a short body: what is wrong, where, and what would be right. A limit of something outside the repository, such as a library or a service, and what was decided on purpose are no defect: keep those notes.
 
-A note with a defect says so already, with the issue its author proposes: judge the note as any other, and give in issue a better one when you can.
+A note with a defect says so already, with the issue its author proposes: when the note holds and it is one, answer defecto, with that issue or a better one.
 
 A note with action update or merge is a new version of the note of the brain at its target, which it supersedes the notes of when it merges them: judge it as that note's new text, and drop it as ya-en-cerebro only when that note already says all of it.
 

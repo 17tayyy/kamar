@@ -8,6 +8,11 @@ brain has go on a proposal that the same reviewer settles within a minute, while
 the queue: none of it reaches the Inbox, the notices, the daily summary or `status`. What it approves is a change of the
 brain's history by `reviewer` that Historial undoes. With `review_notes: false` all of it waits for the user on a card.
 
+A fix comes before a note, and always waits for the user on a card, `review_notes` on or off: the task of a check for a
+mistake agents repeat or for a note a finding of the reviewer repeats, and the issue for a defect of the code when the
+repository has a Linear team, with the note that works around it. Approving the issue writes the note with
+`linear:<ID>` in its `sources`; turning it down leaves the note to the reviewer.
+
 ## Sub-features
 
 - The setting: Settings, "Learn from each task" and, under it, "Keep what tasks learn without asking you" (`review_notes` in
@@ -69,6 +74,8 @@ Preconditions: a fresh `$V launch` (its kamar.yaml has `learn: false`) and `$V d
 
 - The double proposes notes only for a task whose text says `[learn]` or `[learn-preference]`, and judges them the same way every time: it
   proves kamar's path from the learn run to the brain, not what a real reviewer would judge.
+- The double proposes no check and no defect. To see one, edit the launch's copy of it, `$RUN/bin/claude`, to add `checks`
+  to the learn answer, or `defect` with a `title` and a `body` to one of its notes.
 - The shelf is the one remotes.yaml ties to the demo's GitHub name, or, when none does, one named after the
   repository's project, `demo`, which kamar then ties in remotes.yaml.
 - `learn: false` in the launch's kamar.yaml leaves every task without notes: turn it on first.
