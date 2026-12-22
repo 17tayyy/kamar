@@ -128,10 +128,23 @@ export async function disable() {
   if (sub) await forget(sub);
 }
 
+// keep has kamar send here again when this device takes notifications and kamar no longer knows it: kamar forgets a device
+// that was removed, and one its push service says is gone, and the browser keeps its subscription.
+async function keep() {
+  const sub = await subscription();
+  pushing = !!sub;
+  if (!sub || Notification.permission !== "granted") return;
+  const { key, subscriptions } = await api<{ key?: string; subscriptions: { endpoint: string }[] }>("/push");
+  if (!key || subscriptions.some((s) => s.endpoint === sub.endpoint)) return;
+  pushing = false;
+  await forget(sub);
+  await enable(key);
+}
+
 const looking = () => document.visibilityState === "visible" && document.hasFocus();
 
 // startNotices tells kamar whether the user is looking at it here, so that the other devices keep quiet then. It also
-// takes this device off the app's old address.
+// takes this device off the app's old address, and has kamar know it still takes notifications.
 export function startNotices() {
   let last: boolean | undefined;
   const tell = (visible: boolean) =>
@@ -159,8 +172,7 @@ export function startNotices() {
   say();
   leaveOldAddress()
     .catch(() => {})
-    .then(subscription)
-    .then((s) => (pushing = !!s))
+    .then(keep)
     .catch(() => {});
   return () => {
     document.removeEventListener("visibilitychange", say);
