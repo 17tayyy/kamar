@@ -1152,7 +1152,7 @@ function Feed({ task }: { task: TaskView }) {
                   )
                 }
               >
-                {r.review.approved ? t("activity.approved") : t("activity.changesAsked")}
+                {t(r.review.problem ? "activity.noVerdict" : r.review.approved ? "activity.approved" : "activity.changesAsked")}
                 {rounds.length > 1 && <span className="text-muted-foreground"> · {t("review.round", { n: r.number })}</span>}
               </Line>
             )}

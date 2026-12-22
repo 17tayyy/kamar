@@ -13,6 +13,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/agent"
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 func TestATasksAgentWorksWithClaudeCodesDefaultToolsButPush(t *testing.T) {
@@ -362,5 +363,23 @@ func TestTheReviewerTriesTheChangeInItsTurn(t *testing.T) {
 	i := slices.Index(went, "--resume")
 	if i < 0 || went[i+1] != "rev-6" || !slices.Equal(slices.Delete(slices.Clone(went), i, i+2), asked) {
 		t.Errorf("it went on with:\n%q\nafter:\n%q", went, asked)
+	}
+}
+
+// A review its reviewer did not finish is empty, and blocks nothing: it says it has no verdict, not that it approved.
+func TestAReviewWithNoVerdictSaysWhy(t *testing.T) {
+	for want, v := range map[string]Review{
+		"the reviewer did not finish": {},
+		"it ended without one":        {Invalid: "it ended without one"},
+		reason.ReviewerChanged.Text(): {Tampered: true, Summary: "Fine."},
+	} {
+		if got := v.Problem(); got != want {
+			t.Errorf("the problem of %+v = %q, want %q", v, got, want)
+		}
+	}
+	for _, v := range []Review{{Summary: "Fine."}, {Findings: []Finding{{File: "a.go", Severity: "major", Problem: "a nil map"}}}} {
+		if got := v.Problem(); got != "" {
+			t.Errorf("the problem of %+v = %q, with a verdict", v, got)
+		}
 	}
 }

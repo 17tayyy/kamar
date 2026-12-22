@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 )
 
@@ -97,6 +98,21 @@ type Review struct {
 // blocks.
 func (v Review) Approved() bool {
 	return !v.Tampered && v.Invalid == "" && !slices.ContainsFunc(v.Findings, Finding.Blocks)
+}
+
+// Problem is why the review has no verdict to go by, or nothing when it has one: its reviewer changed files, gave none
+// kamar could read, or did not finish, which stops the task too and leaves the review empty. An empty one blocks
+// nothing, so Approved alone would have it read as approved.
+func (v Review) Problem() string {
+	switch {
+	case v.Tampered:
+		return reason.ReviewerChanged.Text()
+	case v.Invalid != "":
+		return v.Invalid
+	case v.Summary == "" && len(v.Findings) == 0:
+		return reason.ReviewerFailed.Text()
+	}
+	return ""
 }
 
 const reviewSchema = `{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{` +

@@ -25,3 +25,11 @@ func TestATaskWhoseBranchWasNotPushedSaysSo(t *testing.T) {
 		t.Errorf("kamar task says:\n%s", out.String())
 	}
 }
+
+func TestAReportWhoseReviewerDidNotFinishIsNeitherApprovedNorDone(t *testing.T) {
+	var out strings.Builder
+	report(&out, factory.Report{Rounds: []factory.Round{{Review: &factory.Review{}}}, Commits: []string{"add w1.txt"}})
+	if s := out.String(); !strings.Contains(s, "review: no verdict: the reviewer did not finish") || !strings.HasSuffix(s, "not done: the reviewer did not finish\n") {
+		t.Errorf("the report says:\n%s", s)
+	}
+}

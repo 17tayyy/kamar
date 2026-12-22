@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/17tayyy/kamar/internal/metrics"
-	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -248,10 +247,7 @@ func (s *Server) short(ctx context.Context, t store.Task) shortView {
 		v.Gates = append(v.Gates, gv)
 	}
 	if rev := last.Review; rev != nil {
-		v.Verdict = &reviewView{Approved: rev.Approved(), Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Invalid}
-		if rev.Tampered {
-			v.Verdict.Problem = reason.ReviewerChanged.Text()
-		}
+		v.Verdict = &reviewView{Approved: rev.Approved() && rev.Problem() == "", Summary: rev.Summary, Findings: rev.Findings, Problem: rev.Problem()}
 	}
 	return v
 }

@@ -104,8 +104,8 @@ func report(out io.Writer, r factory.Report) {
 			switch {
 			case v.Tampered:
 				fmt.Fprintln(out, "  review: the reviewer changed files, and kamar undid them")
-			case v.Invalid != "":
-				fmt.Fprintln(out, "  review: no verdict: "+v.Invalid)
+			case v.Problem() != "":
+				fmt.Fprintln(out, "  review: no verdict: "+v.Problem())
 			case v.Approved():
 				fmt.Fprintln(out, "  review: approved. "+v.Summary)
 			default:
@@ -142,7 +142,9 @@ func report(out io.Writer, r factory.Report) {
 	if l := r.Last().Log; l != "" {
 		fmt.Fprintln(out, "events: "+filepath.Dir(l))
 	}
-	switch {
+	switch v := r.Last().Review; {
+	case r.Done() && v != nil && v.Problem() != "":
+		fmt.Fprintln(out, "not done: "+v.Problem())
 	case r.Done():
 		fmt.Fprintln(out, "done")
 	case r.NeedsHuman && r.Why != "":

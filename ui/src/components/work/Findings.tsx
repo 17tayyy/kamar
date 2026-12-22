@@ -38,7 +38,7 @@ export function countText(findings: Finding[]): string {
 export function verdictText(r: NonNullable<Round["review"]>, report = false): string {
   const open = stillOpen(r.findings).length;
   const dropped = (r.findings?.length || 0) - open;
-  let says = t("activity.changesAsked");
+  let says = t(r.problem ? "activity.noVerdict" : "activity.changesAsked");
   if (r.approved && open) says = tn(report ? "review.reportMinors" : "review.minors", open);
   else if (r.approved && dropped) says = t(report ? "review.reportNoneOpen" : "review.noneOpen");
   else if (r.approved) says = t(report ? "review.reportClean" : "review.clean");

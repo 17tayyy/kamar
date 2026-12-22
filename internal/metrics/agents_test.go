@@ -92,6 +92,12 @@ func TestWhatEachAgentCostAddsUpToTheWeek(t *testing.T) {
 	}
 }
 
+func TestAReviewThatDidNotFinishGaveNoVerdict(t *testing.T) {
+	if got, said := reviewVerdict(&factory.Review{}); got != "no_verdict" || said != "the reviewer did not finish" {
+		t.Errorf("verdict = %q, %q", got, said)
+	}
+}
+
 func TestAFindingASecondReadingDidNotConfirmIsNoMinor(t *testing.T) {
 	dropped := factory.Finding{File: "a.go", Severity: "minor", Problem: "a nil map", Was: "blocker", Unconfirmed: "a.go:3 checks it"}
 	typo := factory.Finding{File: "a.go", Severity: "minor", Problem: "a typo"}

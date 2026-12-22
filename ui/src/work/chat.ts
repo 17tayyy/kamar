@@ -540,7 +540,7 @@ export function roundEnd(r: Round | undefined, running: boolean): RoundEnd {
   if (r.cut) return "cut";
   if (r.agent_stopped) return "stopped";
   if (r.agent_asked) return "asked";
-  if (r.review) return r.review.approved ? "approved" : "changes";
+  if (r.review && !r.review.problem) return r.review.approved ? "approved" : "changes";
   if (r.gates?.some((g) => !g.passed && !g.flaky)) return "failed";
   return "ended";
 }

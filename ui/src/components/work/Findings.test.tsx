@@ -39,4 +39,5 @@ test("what the reviewer made of a change counts apart the findings a second read
   expect(says(true, [dropped])).toBe("approved the change with no open findings · 1 not confirmed");
   expect(says(true, [dropped, minor, dropped], true)).toBe("approved the report with 1 minor finding · 2 not confirmed");
   expect(says(false, [{ ...minor, severity: "major" }, dropped])).toBe("asked for changes · 1 not confirmed");
+  expect(verdictText({ approved: false, summary: "", problem: "the reviewer did not finish" })).toBe("gave no verdict");
 });
