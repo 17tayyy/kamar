@@ -508,6 +508,10 @@ func (s *Server) alerts(ctx context.Context) ([]store.Alert, error) {
 		} else if a.Repo != "" && !s.inScope(ctx, "", a.Repo) {
 			continue
 		}
+		if a.Kind == store.AlertNotesReviewer && s.Project != "" {
+			// Its error names notes of any project, and the user's own.
+			a.Why = ""
+		}
 		out = append(out, a)
 	}
 	return out, nil

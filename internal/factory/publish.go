@@ -311,10 +311,11 @@ var blankRuns = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 // kamarHeading says whether a line is the heading of one of the sections of a pull request kamar writes from the
 // task's report, which change from one round to the next: the task, below the agent's description, under a heading no
 // template for pull requests would have, whether it needs a person, what its agent says and verified, what it chose
-// not to fix, its review, its checks, and what kamar found in the branch before pushing it and in its tests.
+// not to fix, the shortcuts it declares, its review, its checks, and what kamar found in the branch before pushing it
+// and in its tests.
 func kamarHeading(line string) bool {
 	for _, w := range []prWords{english, spanish} {
-		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt, w.weakened} {
+		for _, h := range []string{w.task, w.needsHuman, w.agentSays, w.verified, w.notFixed, w.review, w.checks, w.lookAt, w.shortcuts, w.weakened} {
 			if line == "## "+h {
 				return true
 			}
@@ -376,7 +377,7 @@ func publicTitle(r Report) string {
 }
 
 // publicBody is the text of a task's pull request on a public repository: the description its agent wrote for anyone
-// to read and, below it, each check by its name and whether it passed.
+// to read and, below it, the shortcuts its agent declares and each check by its name and whether it passed.
 func publicBody(r Report) string {
 	var b strings.Builder
 	d := strings.TrimSpace(r.Description)
@@ -388,7 +389,7 @@ func publicBody(r Report) string {
 	if d != "" {
 		b.WriteString(d + "\n")
 	}
-	for _, part := range []string{lookAt(r.Scan, english), weakenedSection(r.Weakened, english)} {
+	for _, part := range []string{lookAt(r.Scan, english), weakenedSection(r.Weakened, english), shortcutsSection(r, english)} {
 		if part == "" {
 			continue
 		}
@@ -435,6 +436,8 @@ type prWords struct {
 	stillOpen, stillOpenAfter string
 	// lookAt heads what kamar found in the branch before pushing it, and ci, dependencies and urls name each kind.
 	lookAt, ci, dependencies, urls string
+	// shortcuts heads what the agent says it took as shortcuts.
+	shortcuts string
 	// weakened heads the tests the change weakens, and deleted, removed, fewer and skips name each kind.
 	weakened, deleted, removed, fewer, skips, unread string
 }
@@ -447,6 +450,7 @@ var english = prWords{"Needs a human", "What the agent says", "Review", "No find
 	"Still open: the reviewer approved the change with these minor findings.",
 	"Still open after %s at the minor findings: the reviewer approved the change with these.",
 	"Before merging, look at", "CI it changes", "What it adds to the dependencies", "URLs it adds",
+	"Shortcuts the agent declares",
 	"Tests it weakens", "Test files it deletes", "Tests it removes", "Tests left with fewer assertions",
 	"Skips it adds, or tests it runs alone", "kamar could not read its tests"}
 
@@ -458,6 +462,7 @@ var spanish = prWords{"Necesita a una persona", "Lo que dice el agente", "Revisi
 	"Siguen abiertos: el revisor aprobó el cambio con estos hallazgos menores.",
 	"Siguen abiertos tras %s con los hallazgos menores: el revisor aprobó el cambio con estos.",
 	"Antes de mergear, mira", "Lo que cambia del CI", "Lo que añade a las dependencias", "Las URLs que añade",
+	"Atajos que declara el agente",
 	"Tests que debilita", "Ficheros de test que borra", "Tests que quita", "Tests con menos aserciones",
 	"Tests que salta, o que corre solos", "kamar no pudo leer sus tests"}
 
@@ -509,6 +514,9 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 	if last.Verified != "" {
 		summary = withoutVerified(summary)
 	}
+	if last.Shortcuts != "" {
+		summary = withoutShortcuts(summary)
+	}
 	verified, minors := r.Verified()
 	if slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors }) {
 		summary = withoutNotFixed(summary)
@@ -522,6 +530,7 @@ func prBody(r Report, t Task, language, address string, pages []PageLink) string
 			b.WriteString("\n" + w.afterMinors + " " + nested(minors) + "\n")
 		}
 	}
+	b.WriteString(shortcutsSection(r, w))
 	if left := stillLeft(r.Rounds); len(left) > 0 {
 		b.WriteString("\n## " + w.notFixed + "\n\n")
 		for _, l := range left {
@@ -675,6 +684,36 @@ func withoutVerified(summary string) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+// withoutShortcuts is an agent's summary without its "Shortcuts:" lines, and the list below one that says nothing else,
+// which the pull request says on their own.
+func withoutShortcuts(summary string) string {
+	var kept []string
+	lines := strings.Split(summary, "\n")
+	for i := 0; i < len(lines); i++ {
+		said, ok := shortcutsLine(lines[i])
+		if !ok {
+			kept = append(kept, lines[i])
+			continue
+		}
+		if said == "" {
+			if items, end := listAfter(lines, i+1); len(items) > 0 {
+				i = end - 1
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
+// shortcutsSection is the section of a pull request with the shortcuts the agent says it took, as of the last round
+// that said it, in the words w; it is empty when it says it took none, and starts with a blank line otherwise.
+func shortcutsSection(r Report, w prWords) string {
+	said := r.Shortcuts()
+	if said == "" {
+		return ""
+	}
+	return "\n## " + w.shortcuts + "\n\n" + nested(said) + "\n"
 }
 
 // lookAt is the section of a pull request that says, for whoever reviews it, what kamar found in the branch before

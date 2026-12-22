@@ -248,6 +248,9 @@ type Round struct {
 	Asked   string        `json:",omitempty"`
 	// Verified is what the agent says it ran to try its change end to end, and what it saw.
 	Verified string `json:",omitempty"`
+	// Shortcuts is what the agent says it took as shortcuts: special cases for one particular case, tests it changed
+	// or removed and why, and what it did not try; "none" when it says it took none.
+	Shortcuts string `json:",omitempty"`
 	// Tried says the agent had a turn to try its change end to end, Trial is that run, and Evidence is what it left to
 	// show it, with what kamar removed from it and why in Dropped, and what it moved out of a subfolder or renamed, and as
 	// what, in Flattened.
@@ -436,6 +439,20 @@ func (r Report) Verified() (verified, minors string) {
 	return verified, strings.Join(said, "\n")
 }
 
+// Shortcuts is what the agent says it took as shortcuts, as of the last round that said it, or nothing when it says
+// it took none.
+func (r Report) Shortcuts() string {
+	for i := len(r.Rounds) - 1; i >= 0; i-- {
+		if said := r.Rounds[i].Shortcuts; said != "" {
+			if noShortcuts(said) {
+				return ""
+			}
+			return said
+		}
+	}
+	return ""
+}
+
 // Proven is the round whose evidence map stands for the change as of the task's last round: that round, or, when it is
 // one at the minor findings, which neither give a map nor have one checked, the round the reviewer approved.
 func (r Report) Proven() Round {
@@ -588,7 +605,8 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	// again is what the user said to go on with a task that starts again: once Claude Code runs, or after its computer
 	// went off before it said how it went.
 	var again string
-	// movedNote is what the agent of a task that goes on on another computer is told besides the task.
+	// movedNote is what the agent of a task that goes on on another computer, or that starts as a new one would where
+	// it had run, is told besides the task.
 	var movedNote string
 	// extra counts the rounds outside the limit: those at the minor findings of an approved change, which minors says
 	// comes next, minorsRun counts in this run and minorsHad says the task had, in it or before, and the one that fixes
@@ -702,9 +720,15 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if t.Prior == nil {
 		// One that ran before and never said how it went starts as a new one would, without what it left here.
 		again, t.Reply = strings.TrimSpace(t.Reply), ""
+		// What a run that could not say how it went did stays in a branch of its own, which its agent is told of.
+		aside, aerr := f.setWorkAside(ctx, t, r.ID)
+		if aerr != nil {
+			return r, aerr
+		}
+		movedNote = asideNote(aside)
 		// It may have worked in a worktree of its own or in one that was ready.
 		_, serr := os.Stat(filepath.Join(f.Data, "worktrees", r.ID))
-		if serr == nil || again != "" || len(takenBy(f.Data, r.ID)) > 0 {
+		if serr == nil || again != "" || len(aside) > 0 || len(takenBy(f.Data, r.ID)) > 0 {
 			if err = f.dropWorktree(ctx, t.Source, r.ID); err != nil {
 				return r, err
 			}
@@ -894,8 +918,10 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if perr != nil {
 			return r, perr
 		}
-		if n+extra == 1 && startsHere {
+		if n+extra == 1 {
 			prompt += movedNote
+		}
+		if n+extra == 1 && startsHere {
 			if round.Told = r.NewAgent.told(); round.Told != "" {
 				heardMu.Lock()
 				said = append(said, round.Told)
@@ -912,6 +938,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 		if earlier := minorFindings(r.Rounds); len(earlier) > 0 {
 			// Those of earlier rounds at them too: only what the agent still leaves of them reaches the pull request.
 			prompt += minorsReminder(earlier)
+		}
+		if said := r.Shortcuts(); said != "" && !t.ReportOnly {
+			prompt += shortcutsReminder(said)
 		}
 		evidence, eerr := newEvidenceDir(f.Data, r.ID, round.Number)
 		if eerr != nil {
@@ -1036,6 +1065,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			round.Agent.Text, work = workOf(round.Agent.Text)
 		}
 		round.Verified = verifiedOf(round.Agent.Text)
+		round.Shortcuts = shortcutsOf(round.Agent.Text)
 		if t.ReportOnly && !round.Agent.IsError {
 			round.Agent.Text, r.Issues = issuesOf(round.Agent.Text)
 			r.Written = strings.TrimSpace(round.Agent.Text)
@@ -1749,10 +1779,15 @@ func (f Factory) commitLeftovers(ctx context.Context, w repo.Worktree, t Task) (
 	if err != nil || !dirty {
 		return false, err
 	}
-	if t.public {
-		return true, w.CommitAll(ctx, f.Identity, publicLeftoversSubject)
+	return true, w.CommitAll(ctx, f.Identity, leftoversMessage(t, t.public))
+}
+
+// leftoversMessage is the message of a commit kamar makes of what an agent of the task left uncommitted.
+func leftoversMessage(t Task, public bool) string {
+	if public {
+		return publicLeftoversSubject
 	}
-	return true, w.CommitAll(ctx, f.Identity, leftoversSubject+"\n\nTask: "+firstLine(t.Text))
+	return leftoversSubject + "\n\nTask: " + firstLine(t.Text)
 }
 
 // minorFindings are the minor findings that went back to the agent in the task's rounds at them, each once, or none.

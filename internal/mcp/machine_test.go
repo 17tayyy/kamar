@@ -230,11 +230,14 @@ func TestATaskThatSaidNothingGoesOnOnlyOnceMoved(t *testing.T) {
 	}
 	s.Store.SetMachine(d.ID, "desk", 1)
 	task, _ := s.Store.Add(store.Task{Source: src, Text: "Work", Machine: "desk"})
-	if _, ok, err := s.Store.ClaimFor("desk", d.ID); !ok || err != nil {
-		t.Fatalf("desk took nothing: %v", err)
-	}
-	if n, err := s.Store.Lapse(-time.Minute); n != 1 || err != nil {
-		t.Fatalf("Lapse = %d, %v", n, err)
+	// Its computer goes off twice before its agent starts: kamar has it start anew there only once.
+	for range 2 {
+		if _, ok, err := s.Store.ClaimFor("desk", d.ID); !ok || err != nil {
+			t.Fatalf("the desk took nothing: %v", err)
+		}
+		if n, err := s.Store.Lapse(-time.Minute); n != 1 || err != nil {
+			t.Fatalf("Lapse = %d, %v", n, err)
+		}
 	}
 	canGoOn := func() bool {
 		t.Helper()
