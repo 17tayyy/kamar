@@ -455,9 +455,9 @@ and guards go with `automations`, and pages with `pages`.
     notices `Server.releaseNews` (`internal/api/releasenews.go`) sends on the day of the week, or when too many pull
     requests wait or for too long.
   - No brief is used, not even one written before, and no notice tells of a high risk. With the risks of some pull
-    requests and not of others, the list would look whole. What shipped is told without them too: `listReleases`
-    (`internal/mcp/tools.go`) and `kamar releases` (`newReleasesCmd`, `cmd/kamar/watch.go`) give today what each pull
-    request does and why, from its brief, and then only its title.
+    requests and not of others, the list would look whole. What shipped is told without them too: `Server.releaseView`
+    (`internal/mcp/tools.go`), for `list_releases` and `what_happened`, and `kamar releases` (`newReleasesCmd`,
+    `cmd/kamar/watch.go`) give today what each pull request does and why, from its brief, and then only its title.
   - kamar says so. `get_next_release`, the `next_releases` of `what_happened` and every notice of a next release say
     that nobody looked at its risks because `briefs` is off, and not an empty list, which reads as no risks. Settings
     says it as the user turns `briefs` off with `releases` on, and kamar as it starts with a kamar.yaml written by hand.
@@ -562,11 +562,11 @@ Each is one task, in this order. None depends on the steps of the first plan.
    no notes, no notice of a release goes out, and a schedule that was due makes no task, neither then nor all at once
    when the module comes back. And, with `releases` on and `briefs` off, a release that just went out in a private
    repository gets its notes on the first pass, from the titles and descriptions of its pull requests and with no run of
-   a brief; that of a public one, or of one with `briefs: ask`, gets none until that route is called. And, with both
-   that way and a pull request of the next release whose brief, written before, has a high risk: no notice goes out for
-   it; the notice of the week, `get_next_release` and `next_releases` say that nobody looked at the risks, give nothing
-   of that brief and keep the whole checklist; Settings says so as `briefs` is turned off; and once it is back, that
-   risk is told, once.
+   a brief; that of a public one, or of one with `briefs: ask`, gets none until that route is called. And, still with
+   `briefs` off, when a pull request of the next release has a brief from before with a high risk: no notice goes out
+   for it; the notice of the week, `get_next_release` and `next_releases` say that nobody looked at the risks, give
+   nothing of that brief and keep the whole checklist; Settings says so as `briefs` is turned off; and once it is back,
+   that risk is told, once.
 8. **Write the plugin and the skills by the modules, and leave out `desktop_app`.** `writePlugin`
    (`cmd/kamar/plugin.go`) leaves out the mod with `claude_code_mod` off and the skill `maintain-brain` with `brain`
    off. The version it gives the plugin is today the plugin's own and kamar's, and `pluginStale`
