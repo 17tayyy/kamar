@@ -104,8 +104,15 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	p.State = state
 	written := map[string]bool{}
 	withIssue := map[int]withNote{}
+	left := s.leftToReviewer(p)
+	var unjudged []store.Item
 	for i := range p.Items {
 		it := &p.Items[i]
+		if left[i] {
+			unjudged = append(unjudged, *it)
+			it.Outcome = "left to the reviewer of the notes"
+			continue
+		}
 		if it.Kept = slices.Contains(keep, i+1); !it.Kept {
 			continue
 		}
@@ -134,9 +141,11 @@ func (s *Strange) Decide(ctx context.Context, id string, keep []int, start bool)
 	if err := s.Store.SetItems(p.ID, p.Items); err != nil {
 		return p, err
 	}
-	s.decidedLearned(p)
+	if len(unjudged) == 0 {
+		s.decidedLearned(p)
+	}
 	s.decidedIssues(p.Items, withIssue)
-	s.notesOfIssues(ctx, p, withIssue)
+	s.notesOfIssues(ctx, p, withIssue, unjudged)
 	return p, nil
 }
 

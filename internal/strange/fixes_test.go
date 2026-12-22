@@ -376,7 +376,7 @@ func TestADefectTheReviewerFindsInANoteThatWaitsProposesItsIssue(t *testing.T) {
 	if it.Kind != store.ItemIssue || it.Title != reviewTitle || it.Team != "OPS" || it.Note == "" || inBrain(s, sentPath) {
 		t.Errorf("the issue proposed: %+v", it)
 	}
-	if old, _ := s.Store.GetProposal(was.ID); old.State != store.Superseded || !strings.Contains(old.Items[0].Outcome, p.ID) {
+	if old, _ := s.Store.GetProposal(was.ID); old.State != store.Superseded || old.ReplacedBy != p.ID {
 		t.Errorf("the note that waited alone = %+v", old)
 	}
 	if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || n.Proposal != p.ID {

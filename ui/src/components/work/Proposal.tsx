@@ -91,12 +91,13 @@ export function ProposalCard({ proposal, onDecided }: { proposal: Proposal; onDe
   const allTasks = p.items.every((it) => it.kind === "task");
 
   const notes = proposal.items.flatMap((it, i) => (it.kind === "note" ? [i + 1] : []));
-  const kept = keep.filter((n) => !notes.includes(n));
+  // The last items, its notes, may have been settled by their reviewer since the card was drawn.
+  const kept = keep.filter((n) => n <= proposal.items.length && !notes.includes(n));
   const hasTasks = p.items.some((it, i) => it.kind === "task" && keep.includes(i + 1));
 
   async function approve(start: boolean) {
     setDecided({ ...proposal, state: "approved", items: proposal.items.map((it, i) => ({ ...it, kept: keep.includes(i + 1) })) });
-    const took = await act(async () => setDecided(await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep, start })), {
+    const took = await act(async () => setDecided(await api<Proposal>(`/proposals/${proposal.id}/decide`, { keep: keep.filter((n) => n <= proposal.items.length), start })), {
       says: allTasks ? tn(start ? "toast.queued" : "toast.backlog", kept.length) : t("toast.approved"),
       sub: p.why,
     });

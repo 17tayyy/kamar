@@ -168,8 +168,9 @@ func (s *Strange) linkShelf(ctx context.Context, source, shelf string) {
 // unless the reviewer found the note not worth keeping, or no defect in it. With no team, or when the user decided on
 // that issue before, it is judged as the rest, with the fix in its why. The issue of a defect the brain has a note on
 // already goes with that note, unless it has an issue, and that of one whose note does not pass the checks, alone.
-// A task has one proposal waiting at most: a new one takes the place of the one before, with the notes of both, the
-// newer text of those named the same. What came of each note is kept, for the task's page.
+// A task has one proposal waiting at most, with its notes, its issues and its checks: a new one takes the place of the
+// one before, with the items of both, the newer text of the notes named the same. What came of each note is kept, for
+// the task's page.
 func (s *Strange) Learned(ctx context.Context, id string) {
 	t, err := s.Store.Get(id)
 	if err != nil || len(t.Report) == 0 {
@@ -384,16 +385,19 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 	if wrote && !known {
 		s.linkShelf(ctx, t.Source, project)
 	}
-	proposal, withIssues := s.proposeLearned(ctx, t, items, project, known || wrote), s.proposeIssues(t, issues, issueKeys)
+	proposal := s.proposeLearned(ctx, t, items, issues, project, known || wrote)
+	if proposal != "" {
+		if err := s.Store.AddFixes(t.ID, issueKeys...); err != nil {
+			log.Printf("keeping what task %s proposed: %v", t.ID, err)
+		}
+	}
 	for i := range outcomes {
 		if outcomes[i].Outcome == store.NoteWaiting {
 			outcomes[i].Proposal = proposal
-			if outcomes[i].Reason == memory.Defect {
-				outcomes[i].Proposal = withIssues
-			}
 		}
 	}
 	if len(outcomes) > 0 {
+		before, _ = s.Store.LearnedOf(t.ID)
 		if err := s.Store.SetLearned(t.ID, mergeLearned(before, outcomes)); err != nil {
 			log.Printf("keeping what came of the notes task %s learned: %v", t.ID, err)
 		}
@@ -431,37 +435,115 @@ func (s *Strange) rewrite(it *store.Item, ln *store.LearnedNote, p string, conte
 	}
 }
 
-// proposeLearned proposes the notes a task learned that wait for the user, on the task's one proposal, and returns its
-// id, empty when it proposed none. Unless linked, it ties the task's repository to project in remotes.yaml.
-func (s *Strange) proposeLearned(ctx context.Context, t store.Task, items []store.Item, project string, linked bool) string {
-	if len(items) == 0 {
+// proposeLearned proposes the notes a task learned that wait and the issues of the defects it ran into, on the task's
+// one proposal, and returns its id, empty when it proposed none. Unless linked, the notes tie the task's repository to
+// project in remotes.yaml.
+func (s *Strange) proposeLearned(ctx context.Context, t store.Task, notes, issues []store.Item, project string, linked bool) string {
+	if len(notes)+len(issues) == 0 {
 		s.dropKept(t.ID)
 		return ""
 	}
-	why := fmt.Sprintf("What task %s (%s) learned, to keep in your brain.", t.ID, clip(firstLine(t.Text), 80))
-	if s.speaksSpanish() {
-		why = fmt.Sprintf("Lo que aprendió el trabajo %s (%s), para guardarlo en tu cerebro.", t.ID, clip(firstLine(t.Text), 80))
+	made := s.proposeFor(t, slices.Concat(issues, notes))
+	if made != "" && len(notes) > 0 && !linked {
+		s.linkShelf(ctx, t.Source, project)
 	}
+	return made
+}
+
+// proposeFor puts items on the one proposal of a task that waits, with what waits on it already, and returns its id, ""
+// when it could not. It is a new proposal, which supersedes the one before: nobody approves by its number an item they
+// did not see. The notes go last, so that no other item changes its number when the reviewer of the notes settles them.
+func (s *Strange) proposeFor(t store.Task, items []store.Item) string {
+	var err error
 	for range 3 {
-		pending, err := s.Store.PendingOf(t.ID)
-		if err != nil {
-			return ""
+		var pending []store.Proposal
+		if pending, err = s.Store.PendingOf(t.ID); err != nil {
+			break
 		}
-		p := store.Proposal{Task: t.ID, Why: why, Items: onePerNote(s.carry(items, pending))}
-		made, err := s.Store.ReplacePending(p, ids(pending))
-		if err == nil && !linked {
-			s.linkShelf(ctx, t.Source, project)
-		}
-		if err == nil {
+		all := onePerNote(s.carry(items, pending))
+		slices.SortStableFunc(all, func(a, b store.Item) int { return notesLast(a) - notesLast(b) })
+		var made store.Proposal
+		if made, err = s.Store.ReplacePending(store.Proposal{Task: t.ID, Why: s.whyOf(t, all), Items: all}, ids(pending)); err == nil {
+			s.waitOn(t.ID, ids(pending), made.ID)
 			s.supersede(made)
 			s.reviewSoon()
 			return made.ID
 		}
 		if !errors.Is(err, store.ErrStale) {
-			return ""
+			break
 		}
 	}
+	log.Printf("proposing what task %s leaves: %v", t.ID, err)
 	return ""
+}
+
+func notesLast(it store.Item) int {
+	if it.Kind == store.ItemNote {
+		return 1
+	}
+	return 0
+}
+
+// whyOf is the reason of a task's one proposal: what the items on it are, but the notes that wait with others for the
+// reviewer of the notes, which are not the user's to decide.
+func (s *Strange) whyOf(t store.Task, items []store.Item) string {
+	var issues, with, checks, notes bool
+	for _, it := range items {
+		switch it.Kind {
+		case store.ItemIssue:
+			issues, with = true, with || it.Note != ""
+		case store.ItemTask:
+			checks = true
+		case store.ItemNote:
+			notes = true
+		}
+	}
+	learned, brain := "What task %s (%s) learned", ", to keep in your brain."
+	issue, closes := "an issue for each defect of the code it ran into", ", with the note that works around it until it is closed"
+	check, note := "checks so that what happened to it does not happen again", "notes to keep in your brain"
+	if s.speaksSpanish() {
+		learned, brain = "Lo que aprendió el trabajo %s (%s)", ", para guardarlo en tu cerebro."
+		issue, closes = "una issue para cada defecto del código con el que se topó", ", con la nota que lo esquiva hasta que se cierre"
+		check, note = "checks para que no se repita lo que le pasó", "notas para guardar en tu cerebro"
+	}
+	learned = fmt.Sprintf(learned, t.ID, clip(firstLine(t.Text), 80))
+	if !issues && !checks {
+		return learned + brain
+	}
+	var says []string
+	if issues {
+		if with {
+			issue += closes
+		}
+		says = append(says, issue)
+	}
+	if checks {
+		says = append(says, check)
+	}
+	if notes && !s.Config.Get().ReviewsNotes() {
+		says = append(says, note)
+	}
+	return learned + ": " + strings.Join(says, "; ") + "."
+}
+
+// waitOn has the notes a task learned that wait on one of the proposals before wait on now, which took their place.
+func (s *Strange) waitOn(task string, before []string, now string) {
+	notes, err := s.Store.LearnedOf(task)
+	if err != nil {
+		return
+	}
+	changed := false
+	for i, n := range notes {
+		if n.Outcome == store.NoteWaiting && slices.Contains(before, n.Proposal) {
+			notes[i].Proposal, changed = now, true
+		}
+	}
+	if !changed {
+		return
+	}
+	if err := s.Store.SetLearned(task, notes); err != nil {
+		log.Printf("keeping where the notes task %s learned wait: %v", task, err)
+	}
 }
 
 // dropKept takes out of a task's proposals that wait the new notes the brain has now, as one kamar kept on its own
@@ -635,8 +717,11 @@ func (s *Strange) carry(items []store.Item, older []store.Proposal) []store.Item
 	return out
 }
 
-// itemKey is what makes two items the same: a note's path, or its shelf and name.
+// itemKey is what makes two items the same: a note's path, or its shelf and name, and an issue's title with its note's.
 func itemKey(it store.Item) string {
+	if it.Kind == store.ItemIssue {
+		return strings.Join([]string{it.Kind, it.Target, it.Repo, it.Title, notePath(noteOf(it))}, "\x00")
+	}
 	if it.Kind != store.ItemNote {
 		return strings.Join([]string{it.Kind, it.Target, it.Repo, it.Task}, "\x00")
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -791,6 +792,7 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 		return 0, nil
 	}
 	got, jerr := s.judge(ctx, asked, from)
+	s.withIssues(got, from)
 	settled := map[string]store.Item{}
 	byProposal := map[string][]judged{}
 	for i, j := range got {
@@ -807,9 +809,6 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 				log.Printf("the reviewer of the notes drops the change to %s of the proposal %s: %s", notePath(asked[i][0]), from[i].ID, j.why)
 				s.reviewerDropped(errors.Unwrap(jerr))
 			}
-		}
-		if j.issue != nil && !s.withIssue(&j, from[i].Task) {
-			continue
 		}
 		if !j.judged {
 			continue
@@ -846,6 +845,49 @@ func (s *Strange) ReviewWaiting(ctx context.Context, max int) (int, error) {
 	return len(asked), errors.Join(jerr, s.saveBrainCheck(bc))
 }
 
+// withIssues proposes the issue of each change of got that the reviewer says works around a defect, those of the proposals
+// from by its index. The proposal of its task is then another, with the changes that wait on it: from and got name it, and
+// so do the failures kept. A change whose issue could not be proposed goes on waiting.
+func (s *Strange) withIssues(got []judged, from []store.Proposal) {
+	for i := range got {
+		if got[i].issue == nil {
+			continue
+		}
+		if !s.withIssue(&got[i], from[i].Task) {
+			got[i].judged = false
+			continue
+		}
+		now := got[i].proposal
+		if now == "" {
+			continue
+		}
+		was := map[string]bool{}
+		for k := range from {
+			if from[k].Task != from[i].Task {
+				continue
+			}
+			was[from[k].ID], from[k].ID = true, now
+			if got[k].proposal != "" {
+				got[k].proposal = now
+			}
+		}
+		for k, f := range maps.Clone(s.failed) {
+			if id, rest, _ := strings.Cut(k, "\x00"); was[id] {
+				delete(s.failed, k)
+				s.failed[now+"\x00"+rest] = f
+			}
+		}
+	}
+	for _, j := range got {
+		if j.proposal == "" {
+			continue
+		}
+		for i := range j.items {
+			j.items[i].Outcome = "goes with the issue that fixes what it works around, on proposal " + j.proposal
+		}
+	}
+}
+
 // withIssue proposes to the user the issue of a change the reviewer of the notes says works around a defect, with the
 // note, which waits no more on its own, and says whether it could. A note that waits already with an issue is dropped.
 func (s *Strange) withIssue(j *judged, task string) bool {
@@ -858,13 +900,8 @@ func (s *Strange) withIssue(j *judged, task string) bool {
 	if err != nil {
 		return false
 	}
-	if j.proposal = s.proposeIssues(t, []store.Item{*j.issue}, nil); j.proposal == "" {
-		return false
-	}
-	for i := range j.items {
-		j.items[i].Outcome = "goes with the issue that fixes what it works around, on proposal " + j.proposal
-	}
-	return true
+	j.proposal = s.proposeFor(t, []store.Item{*j.issue})
+	return j.proposal != ""
 }
 
 // reviewSoon has KeepReviewed look at what waits now rather than on its next round.
@@ -946,7 +983,7 @@ func (s *Strange) reviewedLearned(task string, done []judged) {
 		at := notePath(was)
 		shelf, _ := memory.ShelfOf(at)
 		for i, n := range notes {
-			if n.Outcome != store.NoteWaiting || !(n.Path != "" && n.Path == at || n.Name == stem && n.Shelf == shelf) {
+			if n.Outcome != store.NoteWaiting || n.Reason == memory.Defect || !(n.Path != "" && n.Path == at || n.Name == stem && n.Shelf == shelf) {
 				continue
 			}
 			notes[i].Outcome, notes[i].Reason, notes[i].Why, notes[i].Proposal, changed = store.NoteDropped, j.reason, j.why, "", true

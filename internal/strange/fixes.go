@@ -63,32 +63,6 @@ func proposedBefore(fixes []string, key string, fix *memory.Fix) bool {
 	})
 }
 
-// proposeIssues proposes the issues that fix what a task's notes work around, and returns the proposal's id, or "" when
-// it could not. It keeps their keys, for the task to propose each once, however often it ends.
-func (s *Strange) proposeIssues(t store.Task, items []store.Item, keys []string) string {
-	if len(items) == 0 {
-		return ""
-	}
-	why, with := "Defects of the code task %s (%s) ran into: an issue for each", ", with the note that works around it until it is closed"
-	if s.speaksSpanish() {
-		why, with = "Defectos del código con los que se topó el trabajo %s (%s): una issue para cada uno", ", con la nota que lo esquiva hasta que se cierre"
-	}
-	why = fmt.Sprintf(why, t.ID, clip(firstLine(t.Text), 80))
-	if slices.ContainsFunc(items, func(it store.Item) bool { return it.Note != "" }) {
-		why += with
-	}
-	why += "."
-	p, err := s.Store.Propose(store.Proposal{Why: why, Items: items})
-	if err != nil {
-		log.Printf("proposing the issues of task %s: %v", t.ID, err)
-		return ""
-	}
-	if err := s.Store.AddFixes(t.ID, keys...); err != nil {
-		log.Printf("keeping what task %s proposed: %v", t.ID, err)
-	}
-	return p.ID
-}
-
 // defectOf is the issue for the defect a verdict says a note works around, made from the note when it gives none.
 func defectOf(issue *memory.Fix, why, description string) memory.Fix {
 	if issue = issue.Clean(); issue != nil {
@@ -219,10 +193,17 @@ type withNote struct {
 // notesOfIssues settles the notes that went with the issues of a proposal the user decided, those whose issue was made
 // by its index. The notes of the rest, whose issue the user turned down or Linear did not take, go to the reviewer of the
 // notes, as any other a task learned, one for each note of the brain with what all of them change in it. One that changes
-// nothing in the brain, as when the brain had the note, is left as it is.
-func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[int]withNote) {
+// nothing in the brain, as when the brain had the note, is left as it is. unjudged are the notes of the proposal that go
+// with none, which wait for that reviewer too.
+func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[int]withNote, unjudged []store.Item) {
 	var t store.Task
 	var left []store.Item
+	for _, it := range unjudged {
+		if n := s.onLatest(it); n.Note != "" {
+			it = n
+		}
+		left = s.together(left, it)
+	}
 	type settled struct {
 		was        store.Item
 		path, into string
@@ -252,8 +233,15 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 		}
 		all = append(all, settled{noteOf(it), n.path, n.note.Path, waits})
 	}
-	if len(all) == 0 {
+	if len(all)+len(left) == 0 {
 		return
+	}
+	if t.ID == "" {
+		var err error
+		if t, err = s.Store.Get(p.Task); err != nil {
+			log.Printf("leaving the notes of proposal %s to their reviewer: %v", p.ID, err)
+			return
+		}
 	}
 	project, known := s.shelfFor(ctx, t.Source)
 	if !known && slices.ContainsFunc(all, func(n settled) bool { return n.path != "" }) {
@@ -261,7 +249,7 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 	}
 	waits := ""
 	if len(left) > 0 {
-		waits = s.proposeLearned(ctx, t, left, project, known)
+		waits = s.proposeLearned(ctx, t, left, nil, project, known)
 	}
 	for _, n := range all {
 		on := ""
@@ -270,6 +258,24 @@ func (s *Strange) notesOfIssues(ctx context.Context, p store.Proposal, made map[
 		}
 		s.settledWithIssue(t.ID, p.ID, n.was, n.path, n.into, on)
 	}
+	if waits != "" {
+		s.waitOn(t.ID, []string{p.ID}, waits)
+	}
+}
+
+// leftToReviewer are the notes on a task's proposal, by index, that the user does not decide though they decide the rest:
+// those that go with no issue, while the reviewer of the notes settles what tasks learn.
+func (s *Strange) leftToReviewer(p store.Proposal) map[int]bool {
+	left := map[int]bool{}
+	if p.Task == "" || p.Brain() || !s.Config.Get().ReviewsNotes() {
+		return left
+	}
+	for i, it := range p.Items {
+		if it.Kind == store.ItemNote {
+			left[i] = true
+		}
+	}
+	return left
 }
 
 // changes says whether a note's item leaves the brain otherwise than it is.
@@ -305,7 +311,7 @@ func (s *Strange) settledWithIssue(task, proposal string, was store.Item, path, 
 	name, _ := NoteHead(was)
 	stem, _ := memory.Stem(name)
 	i := slices.IndexFunc(notes, func(n store.LearnedNote) bool {
-		return n.Outcome == store.NoteWaiting && n.Proposal == proposal && (n.Path != "" && n.Path == was.Path || n.Name == stem)
+		return n.Outcome == store.NoteWaiting && n.Reason == memory.Defect && n.Proposal == proposal && (n.Path != "" && n.Path == was.Path || n.Name == stem)
 	})
 	if i < 0 {
 		return
@@ -333,7 +339,7 @@ const inBrainAlready = "ya-en-cerebro"
 // Checks proposes, once a task ended, the tasks that turn into a check the mistakes its agent says agents repeat and the
 // notes its reviewer's findings repeated: a note that did not keep the mistake from happening again needs more than a
 // note. Each is proposed once, a note's for all the tasks that repeat it, and one its agent says unless another like it
-// waits, is under way or was turned down; none is made before the user approves it.
+// waits, is under way or was turned down; none is made before the user approves it. They go on the task's one proposal.
 func (s *Strange) Checks(ctx context.Context, id string) {
 	cfg := s.Config.Get()
 	t, err := s.Store.Get(id)
@@ -400,19 +406,14 @@ func (s *Strange) Checks(ctx context.Context, id string) {
 	if len(items) == 0 {
 		return
 	}
-	why := fmt.Sprintf("Checks so that what happened to task %s (%s) does not happen again.", t.ID, clip(firstLine(t.Text), 80))
-	if s.speaksSpanish() {
-		why = fmt.Sprintf("Checks para que no se repita lo que le pasó al trabajo %s (%s).", t.ID, clip(firstLine(t.Text), 80))
-	}
-	p, err := s.Store.Propose(store.Proposal{Why: why, Items: items})
-	if err != nil {
-		log.Printf("proposing the checks of task %s: %v", t.ID, err)
+	p := s.proposeFor(t, items)
+	if p == "" {
 		return
 	}
 	err = s.Store.AddFixes(t.ID, keys...)
 	for _, it := range items {
 		if it.Path != "" && err == nil {
-			err = s.Store.AddFixes(checkKey(it.Path, name), p.ID)
+			err = s.Store.AddFixes(checkKey(it.Path, name), p)
 		}
 	}
 	if err != nil {

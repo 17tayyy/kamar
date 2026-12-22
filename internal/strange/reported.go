@@ -62,7 +62,7 @@ func (s *Strange) Reported(ctx context.Context, id string) {
 	}
 }
 
-// issuesWaiting are the pending proposals of the issues of a task's report, not those that carry a note it learned.
+// issuesWaiting are the pending proposals of the issues of a task's report, not the one of what it learned.
 func (s *Strange) issuesWaiting(task string) []string {
 	ps, err := s.Store.Proposals("", true, 1000)
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *Strange) issuesWaiting(task string) []string {
 	}
 	var ids []string
 	for _, p := range ps {
-		if slices.ContainsFunc(p.Items, func(it store.Item) bool { return it.Kind == store.ItemIssue && it.Target == task && it.Note == "" }) {
+		if p.Task == "" && slices.ContainsFunc(p.Items, func(it store.Item) bool { return it.Kind == store.ItemIssue && it.Target == task && it.Note == "" }) {
 			ids = append(ids, p.ID)
 		}
 	}
