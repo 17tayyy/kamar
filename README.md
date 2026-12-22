@@ -446,6 +446,9 @@ What it does not:
 - Your own Claude Code sessions and the app's conversations get every secret as it is.
 - A worktree whose setup wrote the value to a file before the secret had hosts still has it.
 
+An MCP server that names such a secret as `${NAME}` gets the marker too, so the secret's hosts have
+to include the server's.
+
 In a task with such a secret, every HTTPS request but those to Claude itself goes through the
 proxy, with a certificate authority made for that task: curl, Git, Go, Node.js, Python, Deno and
 Cargo trust it through their variables. A program that only trusts its own list of authorities, as
