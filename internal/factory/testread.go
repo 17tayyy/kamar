@@ -20,10 +20,6 @@ type testFunc struct {
 // uncounted is how many cases a table has when its file does not say it.
 const uncounted = math.MaxInt
 
-// testSkip is a skip of a file of tests, or what runs some alone: the line it is in, what it does, whatever its text,
-// and the test it is of, or "" when it is of several or of a function they call.
-type testSkip struct{ language, file, line, mark, test string }
-
 // testSpan is where a test is in its file: its decorators start at top and it at start, and what it does is between
 // body and end.
 type testSpan struct {
@@ -68,22 +64,15 @@ var (
 	// The matchers of expect, such as expect.any, are no assertion of their own.
 	jsAssert = regexp.MustCompile(`\bexpect(?:TypeOf|\.(?:soft|poll|element|fail|unreachable|assertions|hasAssertions))?\s*(?:<[^()]*>)?\(|` +
 		`\bassert(?:\.\w+)*\(|\.should\b|\bt\.(?:is|not|deepEqual|true|false|throws|equal|ok)\(`)
-	word      = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
-	loopWord  = regexp.MustCompile(`^\s(?:async\s+)?for\s`)
-	jsWord    = regexp.MustCompile(`^\.\s*(\w+)`)
-	jsRegexp  = regexp.MustCompile(`(?:^|[(,=:\[!&|?{;+\-*%>~^]|\b(?:return|typeof|case|in|of|do|else|void|delete|await|yield))\s*$`)
-	skipCalls = map[string]*regexp.Regexp{
-		"python": regexp.MustCompile(`(\bmark\.(?:skip|skipif|xfail)\b|\bpytest\.(?:skip|xfail|importorskip)\(|` +
-			`\bunittest\.(?:skip|skipIf|skipUnless|expectedFailure|SkipTest)\b|@(?:skip|skipIf|skipUnless|expectedFailure)\b|\bself\.skipTest\()`),
-		"js": regexp.MustCompile(`(?:^|[^\w.$])((?:it|test|describe|context|suite)(?:\.\w+)*\.(?:skip|only|todo|fails|failing|fixme|skipIf|runIf)\b|` +
-			`(?:xit|xtest|xdescribe|xcontext)(?:\.\w+)*\s*[("]|(?:fit|ftest|fdescribe|fcontext)(?:\.\w+)*\s*\(\s*"|(?:this|ctx|t)\.skip\()`),
-		"java": regexp.MustCompile(`(@(?:Disabled\w*|Ignore)\b)`),
-	}
+	word     = regexp.MustCompile(`^[A-Za-z_$][\w$]*`)
+	loopWord = regexp.MustCompile(`^\s(?:async\s+)?for\s`)
+	jsWord   = regexp.MustCompile(`^\.\s*(\w+)`)
+	jsRegexp = regexp.MustCompile(`(?:^|[(,=:\[!&|?{;+\-*%>~^]|\b(?:return|typeof|case|in|of|do|else|void|delete|await|yield))\s*$`)
 )
 
 // jsModifiers are what may come between it or test and its title, and jsCalled those of them that take arguments first.
 var (
-	jsModifiers = []string{"skip", "only", "todo", "fails", "failing", "fixme", "concurrent", "sequential", "serial", "each", "for", "skipIf", "runIf"}
+	jsModifiers = []string{"skip", "only", "todo", "fails", "failing", "fixme", "concurrent", "sequential", "serial", "parallel", "each", "for", "skipIf", "runIf"}
 	jsCalled    = []string{"each", "for", "skipIf", "runIf"}
 )
 
@@ -97,8 +86,8 @@ func goCalls(code, method string, re *regexp.Regexp, names ...string) *regexp.Re
 	return regexp.MustCompile(`(\b(?:` + strings.Join(names, "|") + `)\.` + method + `\()`)
 }
 
-// readTests are the tests of a file in language l and its skips. Of Java, kamar reads only the skips.
-func readTests(l, file, text string) ([]testFunc, []testSkip) {
+// readTests are the tests of a file in language l, its skips and what they may be of. Of Java, kamar reads no test.
+func readTests(l, file, text string) ([]testFunc, []testSkip, []testScope) {
 	code := codeOf(l, text)
 	var spans []testSpan
 	var assert *regexp.Regexp
@@ -131,7 +120,12 @@ func readTests(l, file, text string) ([]testFunc, []testSkip) {
 		}
 		out = append(out, f)
 	}
-	return out, skipsOf(l, file, text, code, spans)
+	scopes := scopesOf(l, file, text, code, spans)
+	of := []testScope{{file, scopeFile, ""}}
+	for _, s := range scopes {
+		of = append(of, s.testScope)
+	}
+	return out, skipsOf(l, file, text, code, scopes), of
 }
 
 func goSpans(code string) []testSpan {
@@ -214,46 +208,58 @@ func pySpans(code string) []testSpan {
 	var out []testSpan
 	last, outer := 0, 0
 	for _, m := range pyTest.FindAllStringSubmatchIndex(code, -1) {
-		s := testSpan{name: code[m[4]:m[5]], top: m[0], start: m[0], body: closing(code, m[1]-1), end: len(code)}
-		indent, depth := m[3]-m[2], 0
+		s := testSpan{name: code[m[4]:m[5]], top: m[0], start: m[0], body: closing(code, m[1]-1)}
+		indent := m[3] - m[2]
 		if len(out) > 0 && s.start < out[len(out)-1].end && indent > outer {
 			// A function inside a test is part of it, whatever its name.
 			continue
 		}
 		outer = indent
-	lines:
-		for i := s.body; i < len(code); i++ {
-			switch code[i] {
-			case '(', '[', '{':
-				depth++
-			case ')', ']', '}':
-				depth--
-			case '\n':
-				if code[i-1] == '\\' {
-					continue
-				}
-				line, _, _ := strings.Cut(code[i+1:], "\n")
-				if depth <= 0 && strings.TrimSpace(line) != "" && len(line)-len(strings.TrimLeft(line, " \t")) <= indent {
-					s.end = i + 1
-					break lines
-				}
-			}
-		}
-		// Its decorators come after the def or the class before it, as deep as its own def.
-		from := min(last, m[0])
-		if ds := pyDef.FindAllStringIndex(code[from:m[0]], -1); ds != nil {
-			from += ds[len(ds)-1][1]
-		}
-		if at := strings.Index(code[from:m[0]], "\n"+code[m[2]:m[3]]+"@"); at >= 0 {
-			s.top = from + at + 1
-		} else if from == 0 && strings.HasPrefix(code, "@") {
-			s.top = 0
-		}
+		s.end = pyEnd(code, s.body, indent)
+		s.top = pyTop(code, last, m[0], code[m[2]:m[3]])
 		s.table, s.cases = pyCases(code, s.top, s.start)
 		last = m[1]
 		out = append(out, s)
 	}
 	return out
+}
+
+// pyEnd is where the block of Python whose first line goes on at body ends: at the next line no deeper than indent.
+func pyEnd(code string, body, indent int) int {
+	depth := 0
+	for i := body; i < len(code); i++ {
+		switch code[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case '\n':
+			if code[i-1] == '\\' {
+				continue
+			}
+			line, _, _ := strings.Cut(code[i+1:], "\n")
+			if depth <= 0 && strings.TrimSpace(line) != "" && len(line)-len(strings.TrimLeft(line, " \t")) <= indent {
+				return i + 1
+			}
+		}
+	}
+	return len(code)
+}
+
+// pyTop is where the decorators of the def or the class at start begin: after the def or the class before it, which is
+// past last, and as deep as itself.
+func pyTop(code string, last, start int, indent string) int {
+	from := min(last, start)
+	if ds := pyDef.FindAllStringIndex(code[from:start], -1); ds != nil {
+		from += ds[len(ds)-1][1]
+	}
+	if at := strings.Index(code[from:start], "\n"+indent+"@"); at >= 0 {
+		return from + at + 1
+	}
+	if from == 0 && strings.HasPrefix(code, "@") {
+		return 0
+	}
+	return start
 }
 
 // pyCases says whether the decorators between top and start give a test parameters, and how many cases they make.
@@ -421,8 +427,10 @@ func jsSpan(text, code string, start, at int) (testSpan, bool) {
 				return s, true
 			}
 			// A title that is no text is one only for a test with a body: any function may be called it or test.
+			// Before a text it is the condition of the skip that Playwright takes inside a test.
 			s.name = strings.Join(strings.Fields(s.name), " ")
-			return s, more && !focused && s.name != ""
+			reason := more && strings.HasPrefix(strings.TrimLeft(code[title+1:], " \t\r\n"), `"`)
+			return s, more && !reason && !focused && s.name != ""
 		default:
 			return s, false
 		}
@@ -463,56 +471,6 @@ func closing(code string, open int) int {
 		}
 	}
 	return len(code)
-}
-
-// skipsOf are the skips of a file in language l whose tests are at spans, each with its line as it reads without spaces
-// around.
-func skipsOf(l, file, text, code string, spans []testSpan) []testSkip {
-	re := skipCalls[l]
-	if l == "go" {
-		re = goCalls(code, `(?:Skip|Skipf|SkipNow)`, goParam, "t")
-	}
-	if re == nil {
-		return nil
-	}
-	var out []testSkip
-	for _, m := range re.FindAllStringSubmatchIndex(code, -1) {
-		start := strings.LastIndexByte(text[:m[2]], '\n') + 1
-		s := testSkip{language: l, file: file, line: clip(strings.TrimSpace(text[start:lineEnd(text, m[2])]), 120), mark: skipMark(l, code[m[2]:m[3]])}
-		if i := slices.IndexFunc(spans, func(t testSpan) bool { return t.top <= m[2] && m[2] < t.end }); i >= 0 {
-			s.test = spans[i].name
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
-// skipMark is what a skip does, by the call or the decorator that makes it: skipping, whether under a condition or not,
-// a test or a group of them. Two ways to write the same have the same mark.
-func skipMark(l, call string) string {
-	call = strings.Trim(call, "@(\" \t\n")
-	switch l {
-	case "go":
-		return "skip"
-	case "python":
-		return strings.TrimPrefix(call, "unittest.")
-	case "js":
-		first, _, _ := strings.Cut(call, ".")
-		does := call[strings.LastIndexByte(call, '.')+1:]
-		switch {
-		case strings.HasPrefix(first, "x"):
-			does = "skip"
-		case strings.HasPrefix(first, "f"):
-			does = "only"
-		}
-		switch strings.TrimLeft(first, "xf") {
-		case "it", "test":
-			return "test." + does
-		case "describe", "context", "suite":
-			return "group." + does
-		}
-	}
-	return call
 }
 
 // codeOf is the text of a file in language l with its comments blank and each of its strings, and regular expressions,

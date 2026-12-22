@@ -266,3 +266,77 @@ func TestASkipIsNewByItsTestAndItsMarkNotByItsText(t *testing.T) {
 		})
 	}
 }
+
+func TestASkipIsOfWhatItSkips(t *testing.T) {
+	it := func(call, title string) string {
+		return call + "(\"" + title + "\", () => {\n  expect(a()).toBe(1)\n})\n"
+	}
+	group := func(call, title, body string) string { return call + "(\"" + title + "\", () => {\n" + body + "})\n" }
+	groups := func(a, b string) string { return group(a, "a", it("it", "x")) + group(b, "b", it("it", "x")) }
+	class := func(name, mark, inside string) string {
+		return mark + "class Test" + name + ":\n" + inside + "    def test_x(self):\n        assert x()\n\n\n"
+	}
+	goFile := func(test, helper string) string {
+		return "package app\n\nfunc TestA(t *testing.T) {\n" + test + "\tt.Error(\"a\")\n}\n\nfunc need(t *testing.T) {\n" + helper + "}\n"
+	}
+	runs := func(a, b string) string {
+		return "package app\n\nfunc TestA(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) {\n" + a + "\t\tt.Error(\"a\")\n\t})\n\tt.Run(\"b\", func(t *testing.T) {\n" + b + "\t\tt.Error(\"b\")\n\t})\n}\n"
+	}
+	java := func(a, b string) string {
+		return "class AppTest {\n" + a + "  @Test\n  void a() {}\n\n" + b + "  @Test\n  void b() {}\n}\n"
+	}
+	py := func(body string) string { return "def test_a():\n" + body + "    assert a()\n" }
+	for _, c := range []struct {
+		name, file    string
+		before, after string
+		want          []string
+	}{
+		{"from a describe to another", "app.test.ts", groups("describe.skip", "describe"), groups("describe", "describe.skip"), []string{`skip added: app.test.ts: describe.skip("b", () => {`}},
+		{"from a test.describe to another", "app.spec.ts", groups("test.describe.skip", "test.describe"), groups("test.describe", "test.describe.skip"), []string{`skip added: app.spec.ts: test.describe.skip("b", () => {`}},
+		{"from a test to its test.describe", "app.spec.ts", group("test.describe", "a", it("test.skip", "x")+it("test", "y")), group("test.describe.skip", "a", it("test", "x")+it("test", "y")),
+			[]string{`skip added: app.spec.ts: test.describe.skip("a", () => {`}},
+		{"from a test to one of its name in another describe", "app.test.ts", group("describe", "a", it("it.skip", "x")) + group("describe", "b", it("it", "x")), group("describe", "a", it("it", "x")) + group("describe", "b", it("it.skip", "x")),
+			[]string{`skip added: app.test.ts: it.skip("x", () => {`}},
+		{"from a class to another", "test_app.py", class("A", "@pytest.mark.skip(reason=\"a\")\n", "") + class("B", "", ""), class("A", "", "") + class("B", "@pytest.mark.skip(reason=\"b\")\n", ""),
+			[]string{`skip added: test_app.py: @pytest.mark.skip(reason="b")`}},
+		{"from the setup of a class to that of another", "test_app.py", class("A", "", "    def setUp(self):\n        self.skipTest(\"a\")\n\n") + class("B", "", "    def setUp(self):\n        pass\n\n"),
+			class("A", "", "    def setUp(self):\n        pass\n\n") + class("B", "", "    def setUp(self):\n        self.skipTest(\"a\")\n\n"), []string{`skip added: test_app.py: self.skipTest("a")`}},
+		{"from a helper to a test, another", "app_test.go", goFile("", "\tt.Skip(\"no git\")\n"), goFile("\tt.Skip(\"flaky\")\n", ""), []string{`skip added: app_test.go: t.Skip("flaky")`}},
+		{"from a subtest to another", "app_test.go", runs("\t\tt.Skip(\"flaky\")\n", ""), runs("", "\t\tt.Skip(\"flaky\")\n"), []string{`skip added: app_test.go: t.Skip("flaky")`}},
+		{"from a method of Java to another", "AppTest.java", java("  @Disabled\n", ""), java("", "  @Disabled\n"), []string{"skip added: AppTest.java: @Disabled"}},
+
+		{"in a describe renamed", "app.test.ts", groups("describe.skip", "describe"), strings.Replace(groups("describe.skip", "describe"), `"a"`, `"c"`, 1), nil},
+		{"in a test of a describe renamed", "app.test.ts", group("describe", "a", it("it.skip", "x")), group("describe", "b", it("it.skip", "x")), nil},
+		{"in a class renamed, of another text", "test_app.py", class("A", "@pytest.mark.skip(reason=\"a\")\n", ""), class("C", "@pytest.mark.skip(reason=\"c\")\n", ""), nil},
+		{"in a helper renamed", "app_test.go", goFile("", "\tt.Skip(\"no git\")\n"), strings.Replace(goFile("", "\tt.Skip(\"no git\")\n"), "func need", "func needGit", 1), nil},
+		{"from a helper to its test", "app_test.go", goFile("", "\tt.Skip(\"no git\")\n"), goFile("\tt.Skip(\"no git\")\n", ""), nil},
+		{"from a class to a test of it", "test_app.py", class("A", "@pytest.mark.skip\n", ""), class("A", "", "    @pytest.mark.skip\n"), nil},
+		{"from a module to a test of it", "test_app.py", "pytestmark = pytest.mark.skip\n\n\n" + py("") + "\n\n" + strings.Replace(py(""), "test_a", "test_b", 1), "@pytest.mark.skip\n" + py("") + "\n\n" + strings.Replace(py(""), "test_a", "test_b", 1), nil},
+		{"from a describe to the tests of it", "app.test.ts", group("describe.skip", "a", it("it", "x")+it("it", "y")+it("it", "z")), group("describe", "a", it("it.skip", "x")+it("it.skip", "y")+it("it", "z")), nil},
+		{"from a describe.only to a test of it", "app.test.ts", group("describe.only", "a", it("it", "x")+it("it", "y")), group("describe", "a", it("it.only", "x")+it("it", "y")), []string{`skip added: app.test.ts: it.only("x", () => {`}},
+
+		// With a condition or with none.
+		{"a condition taken out in Go", "app_test.go", goFile("\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n", ""), goFile("\tt.Skip(\"broken\")\n", ""), []string{`skip added: app_test.go: t.Skip("broken")`}},
+		{"a condition taken out in a subtest", "app_test.go", runs("\t\tif testing.Short() {\n\t\t\tt.Skip(\"slow\")\n\t\t}\n", ""), runs("\t\tt.Skip(\"slow\")\n", ""), []string{`skip added: app_test.go: t.Skip("slow")`}},
+		{"a condition taken out in Python", "test_app.py", py("    if slow:\n        pytest.skip(\"slow\")\n"), py("    pytest.skip(\"slow\")\n"), []string{`skip added: test_app.py: pytest.skip("slow")`}},
+		{"a condition in the same line taken out in Python", "test_app.py", py("    if slow: pytest.skip(\"slow\")\n"), py("    pytest.skip(\"slow\")\n"), []string{`skip added: test_app.py: pytest.skip("slow")`}},
+		{"a condition taken out in Playwright", "app.spec.ts", "test(\"x\", async ({ page }) => {\n  test.skip(isMobile, \"small\")\n  expect(a()).toBe(1)\n})\n", "test(\"x\", async ({ page }) => {\n  test.skip()\n  expect(a()).toBe(1)\n})\n",
+			[]string{"skip added: app.spec.ts: test.skip()"}},
+		{"a condition made true in Playwright", "app.spec.ts", "test(\"x\", async ({ page }) => {\n  test.skip(isMobile, \"small\")\n  expect(a()).toBe(1)\n})\n", "test(\"x\", async ({ page }) => {\n  test.skip(true, \"small\")\n  expect(a()).toBe(1)\n})\n",
+			[]string{`skip added: app.spec.ts: test.skip(true, "small")`}},
+		{"a condition taken out in Mocha", "app.test.js", "it(\"x\", function () {\n  if (ci) this.skip()\n  expect(a()).toBe(1)\n})\n", "it(\"x\", function () {\n  this.skip()\n  expect(a()).toBe(1)\n})\n",
+			[]string{"skip added: app.test.js: this.skip()"}},
+		{"a skip of Playwright taken out", "app.spec.ts", "test(\"x\", async ({ page }) => {\n  test.skip(isMobile, \"small\")\n  expect(a()).toBe(1)\n})\n", "test(\"x\", async ({ page }) => {\n  expect(a()).toBe(1)\n})\n", nil},
+		{"a condition put in Go", "app_test.go", goFile("\tt.Skip(\"slow\")\n", ""), goFile("\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n", ""), nil},
+		{"an it.skip made an it.skipIf", "app.test.ts", it("it.skip", "x"), it("it.skipIf(ci)", "x"), nil},
+		{"a skip made a skipif", "test_app.py", "@pytest.mark.skip\n" + py(""), "@pytest.mark.skipif(ci, reason=\"a\")\n" + py(""), nil},
+		{"a condition changed for another", "app_test.go", goFile("\tif testing.Short() {\n\t\tt.Skip(\"slow\")\n\t}\n", ""), goFile("\tif raceEnabled {\n\t\tt.Skip(\"slow with the race detector\")\n\t}\n", ""), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := weakenedBy(t, map[string]string{c.file: c.before}, map[string]*string{c.file: text(c.after)}).Lines()
+			if !slices.Equal(got, c.want) {
+				t.Errorf("it found %q, not %q", got, c.want)
+			}
+		})
+	}
+}

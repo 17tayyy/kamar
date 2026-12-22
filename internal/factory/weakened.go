@@ -134,6 +134,7 @@ func weakenedIn(changes []testChange) *Weakened {
 	var w Weakened
 	var before, after []testFunc
 	var skipsBefore, skipsAfter []testSkip
+	had, has := map[testScope]bool{}, map[testScope]bool{}
 	for _, c := range changes {
 		if l := testLanguage(c.Old); l != "" {
 			// A test of a file renamed is where the file is now.
@@ -141,20 +142,26 @@ func weakenedIn(changes []testChange) *Weakened {
 			if c.New != "" {
 				file = c.New
 			}
-			tests, skips := readTests(l, file, c.Before)
+			tests, skips, scopes := readTests(l, file, c.Before)
 			before, skipsBefore = append(before, tests...), append(skipsBefore, skips...)
+			for _, s := range scopes {
+				had[s] = true
+			}
 		}
 		if l := testLanguage(c.New); l != "" {
-			tests, skips := readTests(l, c.New, c.After)
+			tests, skips, scopes := readTests(l, c.New, c.After)
 			after, skipsAfter = append(after, tests...), append(skipsAfter, skips...)
+			for _, s := range scopes {
+				has[s] = true
+			}
 		}
 	}
 	fewer, gone, added, moved := pairNamed(before, after)
 	for _, f := range fewer {
 		addOnce(&w.Fewer, f)
 	}
-	for _, s := range newSkips(skipsBefore, skipsAfter, before, after, moved) {
-		addOnce(&w.Skips, s.file+": "+s.line)
+	for _, s := range newSkips(skipsBefore, skipsAfter, had, has, moved) {
+		addOnce(&w.Skips, s.of.file+": "+s.line)
 	}
 	sum := func(fs []testFunc) int {
 		n := 0
@@ -259,45 +266,6 @@ func weakenedIn(changes []testChange) *Weakened {
 	w.Fewer, w.More.Fewer = cutList(w.Fewer)
 	w.Skips, w.More.Skips = cutList(w.Skips)
 	return &w
-}
-
-// newSkips are the skips after a change that were not there before it. One was when its file had it, in the same test or
-// in one renamed, or when it came with a test moved from a file that did: the same line, or else one that does the same
-// with another text.
-func newSkips(before, after []testSkip, testsBefore, testsAfter []testFunc, moved map[move]bool) []testSkip {
-	type place struct{ file, test string }
-	had, has := map[place]bool{}, map[place]bool{}
-	for _, t := range testsBefore {
-		had[place{t.file, t.name}] = true
-	}
-	for _, t := range testsAfter {
-		has[place{t.file, t.name}] = true
-	}
-	// A skip of no test alone may be the one of any, as when a helper takes it.
-	sameTest := func(b, a testSkip) bool {
-		return b.test == a.test || b.test == "" || a.test == "" || !has[place{b.file, b.test}] && !had[place{a.file, a.test}]
-	}
-	for _, same := range []func(b, a testSkip) bool{
-		func(b, a testSkip) bool {
-			return b.file == a.file && b.test == a.test && b.line == a.line && b.mark == a.mark
-		},
-		func(b, a testSkip) bool { return b.file == a.file && b.test == a.test && b.mark == a.mark },
-		func(b, a testSkip) bool { return b.file == a.file && b.line == a.line && b.mark == a.mark },
-		func(b, a testSkip) bool { return b.file == a.file && b.mark == a.mark },
-		func(b, a testSkip) bool { return moved[move{b.file, a.file}] && b.line == a.line && b.mark == a.mark },
-		func(b, a testSkip) bool { return moved[move{b.file, a.file}] && b.mark == a.mark },
-		// Of Java, whose tests kamar does not read, any file will do.
-		func(b, a testSkip) bool { return b.language == "java" && a.language == "java" && b.line == a.line },
-	} {
-		after = slices.DeleteFunc(slices.Clone(after), func(a testSkip) bool {
-			i := slices.IndexFunc(before, func(b testSkip) bool { return same(b, a) && sameTest(b, a) })
-			if i >= 0 {
-				before = slices.Delete(slices.Clone(before), i, i+1)
-			}
-			return i >= 0
-		})
-	}
-	return after
 }
 
 // pairNamed pairs the tests a change had before it with those of their name after it, and gives those left with fewer
