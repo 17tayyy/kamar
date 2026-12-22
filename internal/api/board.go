@@ -83,7 +83,7 @@ type boardWork struct {
 	Additions int        `json:"additions"`
 	Deletions int        `json:"deletions"`
 	// Doing is the last tool its agent used, as the agent events of the stream say those that come after; none while no
-	// agent works, as when its gates run.
+	// agent works, as when its worktree is made ready or its gates run.
 	Doing *part `json:"doing,omitempty"`
 	// Waits is what one in the queue waits for, one of queue's Waits, or nothing when it is about to start; Until is when
 	// the plan lets it go on, for one that runs too.
@@ -373,10 +373,7 @@ func (b boardReads) working(look queue.Look, all []store.Task) ([]boardWork, err
 		c.Since, c.Until = moment(t.Started), moment(r.PlanWait)
 		if b.Data != "" {
 			phase, round, log := mcp.Phase(b.Data, t.ID)
-			c.Phase = phase
-			if phase != factory.StepSetup && phase != factory.StepGates {
-				c.Doing = doingNow(log)
-			}
+			c.Phase, c.Doing = phase, doingNow(log)
 			if round > 0 {
 				c.Round = round
 			}

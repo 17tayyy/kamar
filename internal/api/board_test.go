@@ -158,6 +158,21 @@ func TestTheBoardSaysWhatEachTaskUnderWayDoesOrWaitsFor(t *testing.T) {
 	use := func(tool, input string) string {
 		return `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + tool + `","input":` + input + `}]}}` + "\n"
 	}
+	if err := os.Remove(filepath.Join(runs, "review-2.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	planned := use("Read", `{"file_path":"plan.md"}`)
+	log("plan-1", planned)
+	if c := k.board("").Working[0]; c.Phase != factory.StepSetup || c.Doing == nil || c.Doing.Tool != "Read" || c.Doing.Detail != "plan.md" {
+		t.Errorf("while an agent plans it says %q, %+v", c.Phase, c.Doing)
+	}
+	log("plan-1", planned+`{"type":"result","subtype":"success"}`+"\n")
+	if c := k.board("").Working[0]; c.Phase != factory.StepSetup || c.Doing != nil {
+		t.Errorf("once it planned, with its worktree made ready, it says %q, %+v", c.Phase, c.Doing)
+	}
+	if err := os.Remove(filepath.Join(runs, "plan-1.jsonl")); err != nil {
+		t.Fatal(err)
+	}
 	used := use("Bash", `{"command":"go test ./..."}`) + use("Edit", `{"file_path":"a.go"}`) +
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"` + strings.Repeat("x", 200<<10) + `"}]}}` + "\n" +
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"On it."}]}}` + "\n"

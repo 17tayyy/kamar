@@ -181,7 +181,7 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 }
 
 // doingNow is the last tool the agent of a run used, as an agent event says it, read from the end of the run's log; nil
-// before the first, or when what came after is longer than any tool's answer.
+// before the first, once the run gave its result, or when what came after is longer than any tool's answer.
 func doingNow(log string) *part {
 	f, err := os.Open(log)
 	if err != nil {
@@ -202,7 +202,7 @@ func doingNow(log string) *part {
 			lines = lines[1:]
 		}
 		for _, line := range slices.Backward(lines) {
-			if !bytes.Contains(line, []byte(`"tool_use"`)) {
+			if !bytes.Contains(line, []byte(`"tool_use"`)) && !bytes.Contains(line, []byte(`"type":"result"`)) {
 				continue
 			}
 			var head struct {
@@ -210,6 +210,9 @@ func doingNow(log string) *part {
 			}
 			if json.Unmarshal(line, &head) != nil {
 				continue
+			}
+			if head.Type == "result" {
+				return nil
 			}
 			for _, p := range slices.Backward(parts(agent.Event{Type: head.Type, Raw: line})) {
 				if p.Kind == "tool" {
