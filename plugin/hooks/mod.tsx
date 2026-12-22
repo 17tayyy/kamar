@@ -9,7 +9,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { KamarCounts } from '../types'
-import { cardOf, followCards, kamarTool, short } from './cards'
+import { cardOf, followCards, short, under } from './cards'
+import type { Shown } from './cards'
 import { PANE, drawPanel, followPanel, isOpen, openPanel, pokePanel, rememberProject } from './panel'
 import { chooseWords, lang } from './words'
 import type { Words } from './words'
@@ -135,7 +136,7 @@ export const register: Register = (on, options) => {
       void followCards($).catch(() => {})
     }
     if (panel && attended) {
-      await $.command.register({ name: 'kamar', description: "Open or close kamar's panel" })
+      await $.command.register({ name: 'kamar', description: lang.words.command })
       await rememberProject($, e.cwd)
       void followPanel($).catch(() => {})
       void openPanel($).catch(() => {})
@@ -175,36 +176,33 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'kamar' }, async $ => {
     const open = await isOpen($)
     await openPanel($, !open)
-    return { text: open ? "kamar's panel closed." : "kamar's panel opened." }
+    return { text: open ? lang.words.closed : lang.words.opened }
   })
 
   on('ui.render', { component: 'Pane', requestId: 'kamar' }, async ($, e) => drawPanel($, $.ui.resolve(e), e.props.placement, e.surface))
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    const at = cards ? kamarTool(e.props.tool) : null
-    if (!at || e.props.isRunning || e.props.isErrored || e.props.isInterrupted) {
+    if (!cards) {
       return next(e)
     }
     const ui = $.ui.resolve(e)
-    const shown = await cardOf($, at, e.props.input, e.props.output, e.props.onScreen !== null, ui, e.surface)
-    if (!shown) {
+    const shown = await cardOf($, e.props, e.props.onScreen !== null, ui, e.surface)
+    return shown ? under(ui, e.surface, await next(e), [shown]) : next(e)
+  })
+
+  // Unfolded, each call of the group has a row of its own, a ToolUse, with its card.
+  on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    if (!cards || e.props.isExpanded) {
       return next(e)
     }
-    const row = await next(e)
-    const { Box } = ui
-    if (e.surface === 'mobile' && shown.card) {
-      return (
-        <Box flexDirection="column" gap="sm" borderStyle="round">
-          {row}
-          {shown.body}
-        </Box>
-      )
+    const ui = $.ui.resolve(e)
+    const shown: Shown[] = []
+    for (const [i, call] of e.props.calls.entries()) {
+      const one = await cardOf($, call, e.props.onScreen !== null, ui, e.surface, call.tool_use_id ?? String(i))
+      if (one) {
+        shown.push(one)
+      }
     }
-    return (
-      <Box flexDirection="column" gap="xs">
-        {row}
-        {shown.body}
-      </Box>
-    )
+    return shown.length > 0 ? under(ui, e.surface, await next(e), shown) : next(e)
   })
 }
