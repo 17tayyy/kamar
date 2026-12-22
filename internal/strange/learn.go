@@ -268,6 +268,13 @@ func (s *Strange) Learned(ctx context.Context, id string) {
 		n, _ := note.Parse(content)
 		says := note.State(n)
 		change := false
+		if withIssue && judged && !v.Keep && v.Reason == inBrainAlready {
+			// The brain has the note, as its reviewer says: the defect still needs its issue.
+			if _, similar, _ := b.Vet(shelf, content); l.Target == "" && len(similar) > 0 {
+				l.Target = similar[0]
+			}
+			l.Action, l.Why = memory.None, v.Why
+		}
 		switch {
 		case l.Action == memory.None:
 			ln.Outcome, ln.Reason, ln.Why, ln.Path = store.NoteDropped, inBrainAlready, l.Why, l.Target

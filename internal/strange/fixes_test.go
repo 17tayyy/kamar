@@ -625,6 +625,18 @@ func TestADefectTheBrainHasANoteOnProposesItsIssue(t *testing.T) {
 			t.Errorf("another defect of the note proposed %+v", it)
 		}
 	})
+	t.Run("as the reviewer says", func(t *testing.T) {
+		s, _, _ := withDefects(t, "OPS")
+		content := strings.NewReplacer("log-notes", "messages-sent", "What the log of the messages says", "A message marked sent was only queued").Replace(logNote)
+		putNote(t, s.Store, "projects/api/messages-sent.md", content)
+		task := ends(t, s, learnedReport(sentIsQueued, `{"name":"sent-is-queued","keep":false,"reason":"ya-en-cerebro","why":"messages-sent says it."}`))
+		if _, it := pendingOne(t, s); it.Kind != store.ItemIssue || it.Title != sentTitle || it.Path != "projects/api/messages-sent.md" || it.Note != content {
+			t.Errorf("the issue proposed: %+v", it)
+		}
+		if n := learnedOf(t, s, task.ID)["sent-is-queued"]; n.Outcome != store.NoteWaiting || n.Reason != memory.Defect || n.Why != "messages-sent says it." || inBrain(s, sentPath) {
+			t.Errorf("what came of the note = %+v", n)
+		}
+	})
 	t.Run("with an issue already", func(t *testing.T) {
 		s, _, _ := withDefects(t, "OPS")
 		putNote(t, s.Store, logPath, strings.Replace(logNote, "'file:api/log.go'", "'file:api/log.go', 'linear:OPS-9'", 1))
