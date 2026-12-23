@@ -380,6 +380,19 @@ test("going through the decisions of a pull request, a number picks and the last
   ]);
 });
 
+test("a comment kamar drafted gives way to the next once it is dropped", async () => {
+  const drafted = { ...decision("d1", 2), answer: { choice: "change", draft: "Rather a week", by_kamar: true } };
+  const pq = { ...questions, questions: [drafted] };
+  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: pq } as unknown as BoardWait;
+  answers["/board"] = { ...board, waiting: [decided, board.waiting[0], board.waiting[3]] };
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: pq };
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  await click([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Drop it"));
+  await settle(20);
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/9/decisions/d1/draft", body: { action: "drop" } }]);
+  expect(panel()?.dataset.work).toBe("w1");
+});
+
 test("a pull request whose decisions are settled still waits to be merged, and one opened to look at stays", async () => {
   const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: { ...questions, questions: [decision("d1", 1)] } } as unknown as BoardWait;
   answers["/board"] = { ...board, waiting: [decided, board.waiting[3]] };

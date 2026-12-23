@@ -184,11 +184,12 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
 
   const behind = placed?.column === "issues" && placed.card.starts === "after" ? placed.card.after : undefined;
   const deeds = work ? deedsOf(work, !!behind) : [];
-  // Once the last decision of a pull request is settled, what waits next takes its place; opened to look at, it stays.
+  // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
   const settled = (talked = false) => {
-    if (!reviewing || shown.current !== id) return;
+    const kinds = waiting.flatMap((p) => (workOf(p) === id && p.column === "waiting" ? [p.card.kind] : []));
+    if (!kinds.includes("decisions") || shown.current !== id) return;
     if (talked) decided.current.add(id);
-    pass(!talked && waiting.some((p) => workOf(p) === id && p.column === "waiting" && p.card.kind !== "decisions"));
+    pass(!talked && kinds.some((kind) => kind !== "decisions"));
   };
   const choose = (q: PullQuestion, i: number) => {
     const o = choicesOf(work!.decisions!, q)[i];

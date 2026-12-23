@@ -24,7 +24,7 @@ import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { workAddress, type Work } from "~/data/whole";
-import type { EvidenceFile, PullQuestion, PullQuestions, Risk as BriefRisk, Round, TaskView } from "~/data/work";
+import { drafted, type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
@@ -129,10 +129,12 @@ export type Choose = (q: PullQuestion, i: number) => void;
 function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: () => void }) {
   const next = nextOf(pq);
   const open = unsettled(pq);
+  // What kamar decided or drafted is settled once no other of them waits.
+  const after = (q: PullQuestion) => () => pq.questions.some((x) => x !== q && (open.includes(x) || drafted(x.answer))) || settled();
   return (
     <div className="flex flex-col gap-4.5">
       {pq.questions.map((q) =>
-        open.includes(q) ? <Decision choose={choose} key={q.id} keys={q === next} pq={pq} q={q} /> : <PullDecide key={q.id} pq={pq} q={q} settled={settled} />,
+        open.includes(q) ? <Decision choose={choose} key={q.id} keys={q === next} pq={pq} q={q} /> : <PullDecide key={q.id} pq={pq} q={q} settled={after(q)} />,
       )}
     </div>
   );
