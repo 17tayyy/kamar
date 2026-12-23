@@ -5,7 +5,7 @@ import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
-import { lasting } from "~/data/drafts";
+import { draftOf, lasting, useDraftsUnder } from "~/data/drafts";
 import { removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
@@ -339,6 +339,14 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     placed?.column === "issues" ? placed.card : { title: issue.title, issue: ref, kind: "kamar", repo: issue.repo, project: issue.project, starts: "person" };
   const isDefinedNow = isDefined(def);
 
+  // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
+  const drafts = useDraftsUnder(draft(""));
+  const strays = (part: string, list: unknown[]) => {
+    const mine = new Set(["new", ...named(list).map((x) => x.name)].map((name) => draft(`${part}:${name}`)));
+    const says = list.map((x) => (typeof x === "string" ? x : part === "decided" ? (x as Decided).what : JSON.stringify(x)));
+    return isOpen ? drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k) && !says.includes(draftOf(k))) : [];
+  };
+
   const lines = (key: "what" | "out", name: string) => {
     const list = lists[key];
     if (!list.length && !isOpen) return null;
@@ -356,6 +364,9 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
               <Markdown className={said} text={x} />
             </Editable>
           </Bullet>
+        ))}
+        {strays(key, list).map((k) => (
+          <Editable draft={k} key={k} name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" />
         ))}
         {isOpen && (
           <Add draft={draft(key + ":new")} name={name}>
@@ -390,6 +401,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
               </Bullet>
             ),
         )}
+        {by === "person" && strays("decided", all).map((k) => <Editable draft={k} key={k} name={name} onSave={(what) => define({ decided: [...all, { what, by }] })} value="" />)}
         {by === "person" && isOpen && (
           <Add draft={draft("decided:new")} name={t("own.decided")}>
             {(now) => <Editable draft={draft("decided:new")} name={t("own.decided")} onSave={(what) => define({ decided: [...all, { what, by: "person" }] })} value="" {...now} />}
@@ -471,6 +483,9 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
                 </EditablePoint>
               </div>
             </div>
+          ))}
+          {strays("done", lists.done_when).map((k) => (
+            <EditablePoint draft={k} key={k} onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
           ))}
           {isOpen && (
             <Add draft={draft("done:new")} name={t("own.doneWhen")}>

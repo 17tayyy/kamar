@@ -87,6 +87,27 @@ function recover() {
 }
 recover();
 
+// useDraftsUnder are the lasting drafts whose keys start so, as they are kept.
+export function useDraftsUnder(start: string): string[] {
+  const all = useSyncExternalStore(
+    (w) => {
+      watchers.add(w);
+      return () => watchers.delete(w);
+    },
+    () => {
+      try {
+        return Object.keys(localStorage)
+          .filter((k) => k.startsWith(start))
+          .sort()
+          .join("\0");
+      } catch {
+        return "";
+      }
+    },
+  );
+  return all ? all.split("\0") : [];
+}
+
 export function useDraft(key: string): string {
   return useSyncExternalStore(
     (w) => {

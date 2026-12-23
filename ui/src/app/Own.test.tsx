@@ -883,3 +883,29 @@ test("whether an issue starts by itself and what it goes behind change at a pres
   expect(picks("Starts").textContent).toContain("By itself");
   expect(alerts()).toContain("it is not open");
 });
+
+test("what is not saved of a point that was written anew elsewhere is still there, to be added", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  await open(at);
+  // Passing to another field saves the first, which kamar does not take.
+  refuse = "no room";
+  await click(button("Edit: What changes", panel()!));
+  await type(panel()!.querySelector("textarea"), "A coupon has a last day and an hour.");
+  await click(button("Edit: Done when", panel()!));
+  await type(panel()!.querySelector('textarea[aria-label="How it is checked"]'), "two tests");
+  await close();
+  refuse = "";
+  sent = [];
+  const now = { ...issue.own!.definition, what: ["A coupon ends."], done_when: [{ point: "It is refused", proof: "a test" }] };
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, own: { ...issue.own!, definition: now } };
+  await open(at);
+  const part = (name: string) => panel()!.querySelector(`[data-part="${name}"]`)!;
+  expect(part("What changes").textContent).toContain("A coupon ends.");
+  expect(part("What changes").querySelector("textarea")!.value).toBe("A coupon has a last day and an hour.");
+  expect(part("Done when").querySelectorAll("textarea")[1].value).toBe("two tests");
+  await click(button("Save", part("What changes")));
+  await settle();
+  expect(sent).toEqual([{ path: "/issues/SHO-4", body: { definition: { ...now, what: ["A coupon ends.", "A coupon has a last day and an hour."] } } }]);
+  await click(button("Leave it as it was", part("Done when")));
+  expect(part("Done when").querySelector("textarea")).toBeNull();
+});

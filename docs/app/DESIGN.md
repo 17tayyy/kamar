@@ -189,7 +189,9 @@ again.
   by itself, what it goes behind and the idea it comes from. Its foot starts it.
 - All of it is edited where it is read: a press opens the text as a field, and leaving the field saves it. What kamar does
   not take comes back to its field, marked "Not saved yet".
-- What the user writes stays on the device until kamar has it, also with the app closed.
+- What the user writes and the captures they give stay on the device until kamar has them, also with the app closed while
+  they were on their way. What was not taken is where it was written, marked, and is sent again or left with a press.
+- Undoing something taken out brings back only that, beside what was written since.
 - An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. One
   that has its task opens as that task's work.
 - A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
