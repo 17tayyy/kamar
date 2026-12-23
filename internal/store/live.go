@@ -16,9 +16,46 @@ func (s *Store) LiveChanges(id string, changes json.RawMessage) error {
 			stamp(time.Now()), id, Running)
 		return affected(res, err, fmt.Errorf("task %s is not running, or sent no changes yet", id))
 	}
-	res, err := s.db.Exec(`INSERT INTO live_changes (task, data, at) SELECT id, ?, ? FROM tasks WHERE id = ? AND state = ?
-		ON CONFLICT (task) DO UPDATE SET data = excluded.data, at = excluded.at`, string(changes), stamp(time.Now()), id, Running)
+	n := linesOf(changes)
+	res, err := s.db.Exec(`INSERT INTO live_changes (task, data, at, additions, deletions) SELECT id, ?, ?, ?, ? FROM tasks WHERE id = ? AND state = ?
+		ON CONFLICT (task) DO UPDATE SET data = excluded.data, at = excluded.at, additions = excluded.additions, deletions = excluded.deletions`,
+		string(changes), stamp(time.Now()), n.Additions, n.Deletions, id, Running)
 	return affected(res, err, fmt.Errorf("task %s is not running", id))
+}
+
+// Lines are how many lines a change adds and removes.
+type Lines struct{ Additions, Deletions int }
+
+// linesOf are the lines of what a run says its worktree changes.
+func linesOf(changes json.RawMessage) Lines {
+	var c struct{ Files []Lines }
+	_ = json.Unmarshal(changes, &c)
+	var n Lines
+	for _, f := range c.Files {
+		n.Additions += f.Additions
+		n.Deletions += f.Deletions
+	}
+	return n
+}
+
+// LiveLines are the lines the worktree of each running task changes, by its id, as its run last said; a task whose run
+// has said nothing yet has none.
+func (s *Store) LiveLines() (map[string]Lines, error) {
+	rows, err := s.read.Query(`SELECT task, additions, deletions FROM live_changes`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Lines{}
+	for rows.Next() {
+		var id string
+		var n Lines
+		if err := rows.Scan(&id, &n.Additions, &n.Deletions); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 // LiveChangesOf is what a task's worktree changed when its run last said, and when its run last looked, by this

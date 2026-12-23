@@ -82,6 +82,7 @@ func TestTheListsOfTasksDoNotReadTheReports(t *testing.T) {
 		"List":          func() (Task, error) { return one(s.List(10)) },
 		"TasksOfChat":   func() (Task, error) { return one(s.TasksOfChat("c1")) },
 		"Happening":     func() (Task, error) { return one(s.Happening(time.Time{}, 10)) },
+		"OnBoard":       func() (Task, error) { return one(s.OnBoard(time.Time{})) },
 		"FinishedSince": func() (Task, error) { return one(s.FinishedSince(time.Time{})) },
 		"Glance":        func() (Task, error) { return s.Glance(task.ID) },
 		"ForIssue":      func() (Task, error) { got, _, err := s.ForIssue("ENG-1"); return got, err },
@@ -203,5 +204,45 @@ func TestTheTasksOfBeforeTheOutlinesKeepTheirReportsAndOrder(t *testing.T) {
 	must(t, s.read.QueryRow(`SELECT rowid, moved_at, edited FROM tasks WHERE id = 'a'`).Scan(&row, &moved, &edited))
 	if row != 3 || moved != "m" || edited != "e" {
 		t.Errorf("the row of before is %d with %q and %q", row, moved, edited)
+	}
+}
+
+func TestTheOutlineAndTheLiveChangesKeepTheLines(t *testing.T) {
+	const report = `{"Changes":[{"path":"a.go","additions":5,"deletions":1,"patch":"At length."},{"path":"b.go","additions":2}]}`
+	const live = `{"files":[{"path":"a.go","additions":30,"deletions":4,"patch":"At length."},{"path":"b.go","additions":1}]}`
+	at := slices.IndexFunc(migrations, func(m migration) bool { return m.name == "202612221916-alter-live-changes-lines" })
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "kamar.db"))
+	must(t, err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	must(t, applyMigrations(db, migrations[:at]))
+	_, err = db.Exec(`INSERT INTO tasks (id, source, text, state, created_at, report) VALUES ('before', '/src/demo', 'x', 'running', '2026-12-01T00:00:00Z', ?)`, report)
+	must(t, err)
+	_, err = db.Exec(`INSERT INTO live_changes (task, data, at) VALUES ('before', ?, '2026-12-01T00:00:00Z'), ('broken', '{', '')`, live)
+	must(t, err)
+	must(t, applyMigrations(db, migrations))
+	s := &Store{db: db, read: db}
+	after, err := s.Add(Task{Source: "/src/demo", Text: "y"})
+	must(t, err)
+	must(t, s.Start(after.ID))
+	must(t, s.Progress(after.ID, json.RawMessage(report)))
+	must(t, s.LiveChanges(after.ID, json.RawMessage(live)))
+	lines, err := s.LiveLines()
+	must(t, err)
+	for _, id := range []string{"before", after.ID} {
+		task, err := s.Glance(id)
+		must(t, err)
+		var o struct{ Changes []Lines }
+		if err := json.Unmarshal(task.Outline, &o); err != nil || !slices.Equal(o.Changes, []Lines{{7, 1}}) || strings.Contains(string(task.Outline), "At length") {
+			t.Errorf("the outline of %s is %s, %v", id, task.Outline, err)
+		}
+		if lines[id] != (Lines{31, 4}) {
+			t.Errorf("the live lines of %s are %+v", id, lines[id])
+		}
+	}
+	// What its run says next takes the place of what it said.
+	must(t, s.LiveChanges(after.ID, json.RawMessage(`{"files":[]}`)))
+	if lines, err = s.LiveLines(); err != nil || lines[after.ID] != (Lines{}) {
+		t.Errorf("with nothing changed they are %+v, %v", lines[after.ID], err)
 	}
 }

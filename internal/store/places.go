@@ -67,6 +67,12 @@ func (p Place) Takes(source string) bool { return p.Repos == nil || slices.Conta
 // serves kamar, and a task that waits for a computer is better than one that fails there.
 func (p Place) TakesAny(source string) bool { return p.AnyToo && p.Takes(source) }
 
+// Follows says whether it can go on with a task that ranOn, as MachineKey names it, has the worktree of, empty for one
+// that never ran, and that anew starts with a new agent.
+func (p Place) Follows(ranOn string, anew bool) bool {
+	return !p.Stays || !anew && (ranOn == "" || ranOn == p.Name)
+}
+
 // Free says whether it can start a task now.
 func (p Place) Free() bool { return p.On && p.Running < p.Slots }
 
@@ -300,7 +306,7 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		if slices.Contains(busy, q.id) {
 			continue
 		}
-		follows := func(p Place) bool { return !p.Stays || !q.anew && (q.ranOn == "" || q.ranOn == p.Name) }
+		follows := func(p Place) bool { return p.Follows(q.ranOn, q.anew) }
 		if at >= 0 && (!places[at].Takes(q.source) || !follows(places[at])) {
 			continue
 		}
