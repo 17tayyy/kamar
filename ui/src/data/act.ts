@@ -95,8 +95,24 @@ export function answered(id: string): Change {
   return onTasks([id], (t) => ({ ...t, state: "queued", question: undefined, secret: undefined, decision: undefined }));
 }
 
-// moved is the backlog with a task in another place: first, one place down, last, or just before another.
-export function moved(id: string, to: "top" | "down" | "bottom" | { before: string }): Change {
+// Place is where a task of the backlog goes: first, last, or just before another.
+export type Place = "top" | "bottom" | { before: string };
+
+// below is the place just under the task that follows id in a list, or none for the last of it. The backlog may have
+// issues of kamar's own in between, which a list of tasks does not show there: one place down would only pass one of them.
+export function below(id: string, list: { id: string }[]): Place | undefined {
+  const next = list.findIndex((t) => t.id === id) + 1;
+  if (!next || next === list.length) return;
+  return next + 1 < list.length ? { before: list[next + 1].id } : "bottom";
+}
+
+// place puts a task of the backlog somewhere else in it.
+export function place(id: string, to: Place) {
+  return act(() => api(`/tasks/${id}/start-mode`, typeof to === "string" ? { move: to } : to), { change: moved(id, to) });
+}
+
+// moved is the backlog with a task in another place.
+export function moved(id: string, to: Place): Change {
   return (path, data) => {
     if (path.split("?")[0] === "/board") return withOrder(data as Board, (list) => placed(list, (i) => i.task || "", id, to));
     if (path.split("?")[0] === "/autostart") {
@@ -110,12 +126,12 @@ export function moved(id: string, to: "top" | "down" | "bottom" | { before: stri
   };
 }
 
-function placed<T>(list: T[], idOf: (x: T) => string, id: string, to: "top" | "down" | "bottom" | { before: string }): T[] {
+function placed<T>(list: T[], idOf: (x: T) => string, id: string, to: Place): T[] {
   const from = list.findIndex((x) => idOf(x) === id);
   if (from < 0) return list;
   const rest = list.filter((_, i) => i !== from);
   const before = typeof to === "object" ? rest.findIndex((x) => idOf(x) === to.before) : -1;
-  const at = to === "top" ? 0 : to === "down" ? from + 1 : before >= 0 ? before : rest.length;
+  const at = to === "top" ? 0 : before >= 0 ? before : rest.length;
   return [...rest.slice(0, at), list[from], ...rest.slice(at)];
 }
 

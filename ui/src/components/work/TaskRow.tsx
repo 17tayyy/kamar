@@ -1,6 +1,5 @@
 import { ArrowDown, ArrowUpToLine, Copy, ExternalLink, GitPullRequest, Link2, Monitor, Play, RotateCcw, Square, Trash2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "~/data/api";
 import type { Outlook, TaskLine } from "~/data/work";
 import { useAgentParts } from "~/work/agents";
 import { at, clock, shortRepo, stopText, whyText } from "~/work/format";
@@ -17,7 +16,7 @@ import { PullIcon, StatusIcon, Tag } from "~/components/work/Status";
 import { openStart, StartChips } from "~/components/work/StartPanel";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
-import { act, deleteTasks, duplicateTask, moved, startTask } from "~/data/act";
+import { deleteTasks, duplicateTask, place, startTask, type Place } from "~/data/act";
 import { Button } from "~/components/ui/button";
 import { listRow } from "~/lib/listKeys";
 import { cn } from "~/lib/utils";
@@ -25,13 +24,13 @@ import { pullIn } from "~/work/pull";
 
 const ended = (s: string) => ["done", "not_done", "needs_human", "failed", "cancelled"].includes(s);
 
-// TaskItems are what a task can do, on a right click on it wherever it is listed.
-export function TaskItems({ task, close }: { task: TaskLine; close: () => void }) {
+// TaskItems are what a task can do, on a right click on it wherever it is listed; down is the place under the next task of the
+// backlog there, if any.
+export function TaskItems({ task, down, close }: { task: TaskLine; down?: Place; close: () => void }) {
   const run = (what: () => unknown) => () => {
     close();
     what();
   };
-  const move = (to: "top" | "down") => run(() => act(() => api(`/tasks/${task.id}/start-mode`, { move: to }), { change: moved(task.id, to) }));
   const pr = pullIn(task.pr);
   const removable = !["queued", "running", "waiting", "stopping"].includes(task.state);
   return (
@@ -61,12 +60,14 @@ export function TaskItems({ task, close }: { task: TaskLine; close: () => void }
           >
             <Zap size={13} /> {t("start.open")}
           </button>
-          <button role="menuitem" onClick={move("top")}>
+          <button role="menuitem" onClick={run(() => place(task.id, "top"))}>
             <ArrowUpToLine size={13} /> {t("start.top")}
           </button>
-          <button role="menuitem" onClick={move("down")}>
-            <ArrowDown size={13} /> {t("start.down")}
-          </button>
+          {down && (
+            <button role="menuitem" onClick={run(() => place(task.id, down))}>
+              <ArrowDown size={13} /> {t("start.down")}
+            </button>
+          )}
         </>
       )}
       {movable(task) && (
@@ -143,7 +144,7 @@ export function useTick(on: boolean) {
 
 // TaskRow is a task in a list: where it stands, what it asked for and, while it runs, what its agent does now and
 // for how long.
-export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; live?: boolean; verb?: string; sel?: Selection; outlook?: Outlook }) {
+export function TaskRow({ task, live, verb, sel, outlook, down }: { task: TaskLine; live?: boolean; verb?: string; sel?: Selection; outlook?: Outlook; down?: Place }) {
   const parts = useAgentParts(task.id);
   const running = task.state === "running";
   const last = live && running ? [...parts].reverse().find((p) => p.kind === "tool" || p.text) : undefined;
@@ -162,7 +163,7 @@ export function TaskRow({ task, live, verb, sel, outlook }: { task: TaskLine; li
       )}
       {...listRow}
       {...link("/tasks/" + task.id)}
-      {...contextMenu((close) => <TaskItems task={task} close={close} />)}
+      {...contextMenu((close) => <TaskItems task={task} down={down} close={close} />)}
     >
       {verb && <span className="flex-none min-w-14.5 text-xs font-medium max-md:hidden max-md:text-warning-foreground text-warning-foreground mt-0.5">{verb}</span>}
       <Pick id={task.id} sel={sel}>

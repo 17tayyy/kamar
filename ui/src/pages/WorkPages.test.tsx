@@ -115,6 +115,54 @@ test("J and K go over the tasks of the board and of the list, and no longer once
   expect(document.activeElement).toBe(document.body);
 });
 
+test("a task moved down stays under the next one, with an issue of kamar's own between them", async () => {
+  const { ContextMenuHost } = await import("~/components/work/ContextMenu");
+  for (const view of ["board", "list"]) {
+    localStorage.setItem("kamar.tasks.view", view);
+    // The one order of what waits, as kamar keeps it: BLO-1 is an issue.
+    let order = ["a", "BLO-1", "b", "c"];
+    const sent: unknown[] = [];
+    const ofTasks = () => order.filter((x) => x !== "BLO-1");
+    answers = (path, body) => {
+      if (path.endsWith("/start-mode")) {
+        sent.push(body);
+        const id = path.split("/")[2];
+        const from = order.indexOf(id);
+        order = order.filter((x) => x !== id);
+        order.splice(body.before ? order.indexOf(body.before) : { top: 0, down: from + 1, bottom: order.length }[body.move as "top"], 0, id);
+        return {};
+      }
+      if (path.startsWith("/autostart")) return { tasks: ofTasks().map((id) => ({ task: id })) };
+      return path.includes("state=active") ? ofTasks().map((id) => task(id, "backlog", { position: order.indexOf(id) + 1 })) : work(path);
+    };
+    await show(
+      <>
+        <pages.TasksPage />
+        <ContextMenuHost />
+      </>,
+    );
+    const shown = () => [...document.querySelectorAll('[data-group="backlog"] a[href^="/tasks/"]')].map((a) => a.getAttribute("href")!.slice(7));
+    const items = async (id: string) => {
+      await act(async () => void document.querySelector(`a[href="/tasks/${id}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+      return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    };
+    const down = async (id: string) => {
+      const item = (await items(id)).find((x) => x.textContent?.trim() === "Move down")!;
+      await act(async () => item.click());
+      const once = shown();
+      await again();
+      expect(shown()).toEqual(once);
+      return once;
+    };
+    expect(shown()).toEqual(["a", "b", "c"]);
+    expect(await down("a")).toEqual(["b", "a", "c"]);
+    expect(await down("a")).toEqual(["b", "c", "a"]);
+    expect(sent).toEqual([{ before: "c" }, { move: "bottom" }]);
+    expect((await items("a")).map((x) => x.textContent?.trim())).not.toContain("Move down");
+    await show(null);
+  }
+});
+
 test("a failure in passing leaves the work and a task's page as they were, and says so", async () => {
   answers = work;
   await show(<pages.TasksPage />);

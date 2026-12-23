@@ -4,13 +4,13 @@ import { useWork } from "~/data/tasks";
 import { openNewTask } from "~/components/work/NewTask";
 import { ChevronDown, ChevronsRight, GitPullRequest, List, ListFilter, Play, Plus, Search, Square, SquareKanban, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, useData } from "~/data/api";
+import { useData } from "~/data/api";
 import { type AutostartLook, type Machine, type Outlook, type Status, type TaskLine, type TaskState } from "~/data/work";
 import { Select } from "~/components/work/Select";
 import { More } from "~/components/work/More";
 import { IssueCard, IssueDialog, IssueRow, sourceName, type IssueLine, type IssuesData } from "~/components/work/Issue";
 import { SelectionBar, useSelection } from "~/components/work/Selection";
-import { act, begin, deleteTasks, moved, onTasks } from "~/data/act";
+import { act, begin, below, deleteTasks, onTasks, place, type Place } from "~/data/act";
 import { scoped, useProject } from "~/work/project";
 import { Empty } from "~/components/work/Empty";
 import { Skeleton } from "~/components/work/Skeleton";
@@ -220,11 +220,10 @@ function RepoMark({ repo }: { repo: string }) {
 
 // moveBefore puts a task of the backlog just before another, as the user drops it there.
 function moveBefore(id: string, before?: string) {
-  if (id === before) return;
-  act(() => api(`/tasks/${id}/start-mode`, before ? { before } : { move: "bottom" }), { change: moved(id, before ? { before } : "bottom") });
+  if (id !== before) place(id, before ? { before } : "bottom");
 }
 
-function Card({ task, outlook, drag }: { task: TaskLine; outlook?: Outlook; drag?: boolean }) {
+function Card({ task, outlook, drag, down }: { task: TaskLine; outlook?: Outlook; drag?: boolean; down?: Place }) {
   const github = task.issue?.includes("#");
   const [over, setOver] = useState(false);
   const dnd = drag
@@ -257,7 +256,7 @@ function Card({ task, outlook, drag }: { task: TaskLine; outlook?: Outlook; drag
       )}
       {...listRow}
       {...link("/tasks/" + task.id)}
-      {...contextMenu((close) => <TaskItems task={task} close={close} />)}
+      {...contextMenu((close) => <TaskItems task={task} down={down} close={close} />)}
       {...dnd}
     >
       <div className="flex items-center gap-[7px] mb-2 text-muted-foreground text-xs tabular-nums [&_svg]:w-3 [&_svg]:h-3">
@@ -362,6 +361,7 @@ export function TasksPage() {
   const inOrder = (g: (typeof groups)[number]) =>
     g.key === "backlog" ? shown.filter(g.has).sort((a, b) => (order.get(a.id) ?? a.position ?? 0) - (order.get(b.id) ?? b.position ?? 0)) : shown.filter(g.has);
   const listed = groups.flatMap(inOrder);
+  const backlog = listed.filter((x) => x.state === "backlog");
   const sel = useSelection(view === "list" ? listed.map((x) => x.id) : []);
   const picked = listed.filter((x) => sel.has(x.id));
   const stoppable = picked.filter((x) => ["backlog", "queued", "running", "waiting", "needs_human"].includes(x.state));
@@ -428,7 +428,7 @@ export function TasksPage() {
             : {})}
         >
           {items.slice(0, cut).map((x) => (
-            <Card key={x.id} task={x} outlook={outlooks.get(x.id)} drag={key === "backlog" && x.state === "backlog"} />
+            <Card key={x.id} task={x} outlook={outlooks.get(x.id)} drag={key === "backlog" && x.state === "backlog"} down={below(x.id, backlog)} />
           ))}
           {waiting.slice(0, Math.max(0, cut - items.length)).map((i) => (
             <IssueCard key={i.kind + i.ref} issue={i} onOpen={() => setOpen(i)} />
@@ -574,7 +574,7 @@ export function TasksPage() {
                       {g.title()} <span className="text-muted-foreground tabular-nums font-medium">{in_.length + waiting.length}</span>
                     </div>
                     {in_.map((x) => (
-                      <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} outlook={outlooks.get(x.id)} />
+                      <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} outlook={outlooks.get(x.id)} down={below(x.id, backlog)} />
                     ))}
                     {waiting.map((i) => (
                       <IssueRow key={i.kind + i.ref} issue={i} onOpen={() => setOpen(i)} />
