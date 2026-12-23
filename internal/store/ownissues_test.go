@@ -3,9 +3,11 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -412,5 +414,81 @@ func TestATaskAskedAgainTakesTheIssueOnlyFromOneThatEnded(t *testing.T) {
 	copied, err = s.Add(s.Again(task))
 	if got, _ := s.GetOwnIssue(i.Ref); err != nil || copied.OwnIssue != i.Ref || got.Task != copied.ID || got.State != IssueRunning {
 		t.Errorf("the copy of a task that failed is of %q, and the issue has %s, %s: %v", copied.OwnIssue, got.Task, got.State, err)
+	}
+}
+
+func TestAnIssueWhoseTaskGoesOnMeanwhileNeverGetsAnother(t *testing.T) {
+	s, _ := open(t)
+	i, task := started(t, s, true)
+	must(t, s.Finish(task.ID, Cancelled, nil, ""))
+	read, err := s.GetOwnIssue(i.Ref)
+	must(t, err)
+	if read.State != IssueOpen {
+		t.Fatalf("with its task cancelled the issue is %s", read.State)
+	}
+	must(t, s.Answer(task.ID, "go on"))
+	if _, err := s.StartOwnIssue(read, Task{Source: i.Source, Text: "x"}); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), task.ID) {
+		t.Errorf("starting it as it was read, with its task going on since = %v", err)
+	}
+	if all, _ := s.List(10); len(all) != 1 {
+		t.Errorf("the issue has %d tasks", len(all))
+	}
+	if got, _ := s.GetOwnIssue(i.Ref); got.Task != task.ID || got.State != IssueRunning {
+		t.Errorf("the issue is %s, of %s", got.State, got.Task)
+	}
+}
+
+func TestAnIssueIsNotDroppedWhileItsTaskGoesOn(t *testing.T) {
+	s, _ := open(t)
+	for range 25 {
+		i, task := started(t, s, true)
+		must(t, s.Finish(task.ID, Cancelled, nil, ""))
+		var dropped, went error
+		var both sync.WaitGroup
+		both.Go(func() { dropped = s.DropOwnIssue(i.Ref) })
+		both.Go(func() { went = s.Answer(task.ID, "go on") })
+		both.Wait()
+		if (dropped == nil) == (went == nil) {
+			t.Fatalf("dropping it = %v, and its task going on = %v: want just one", dropped, went)
+		}
+	}
+}
+
+func TestAnIssueFollowsThePullRequestOfATaskThatWasRemoved(t *testing.T) {
+	s, _ := open(t)
+	for k, merged := range []bool{true, false} {
+		i, task := started(t, s, true)
+		must(t, s.Finish(task.ID, Done, nil, ""))
+		p := github.Pull{Number: 7 + k, State: "open", URL: fmt.Sprintf("https://github.com/acme/api/pull/%d", 7+k)}
+		must(t, s.SetPR(task.ID, p.Number, p.URL))
+		must(t, s.SavePull(Pull{Repo: "acme/api", TaskID: task.ID, Pull: p}))
+		must(t, s.Delete(task.ID))
+		now, err := s.GetOwnIssue(i.Ref)
+		if err != nil || now.State != IssueRunning {
+			t.Fatalf("with its task removed and the pull request open the issue is %s, %v", now.State, err)
+		}
+		if _, err := s.StartOwnIssue(now, Task{Source: i.Source, Text: "x"}); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), p.URL) {
+			t.Errorf("starting it again = %v, want its pull request named", err)
+		}
+		if err := s.DropOwnIssue(i.Ref); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), p.URL) {
+			t.Errorf("dropping it = %v, want its pull request named", err)
+		}
+		if p.State = "closed"; merged {
+			at := time.Now()
+			p.Merged = &at
+		}
+		must(t, s.SavePull(Pull{Repo: "acme/api", TaskID: task.ID, Pull: p}))
+		if want, got := map[bool]IssueState{true: IssueDone, false: IssueOpen}[merged], issueState(t, s, i.Ref); got != want {
+			t.Errorf("once the pull request closes, merged %v, the issue is %s, want %s", merged, got, want)
+		}
+	}
+	// One started again has nothing left of the pull request that closed.
+	i, _ := s.GetOwnIssue("BLO-2")
+	next, err := s.StartOwnIssue(i, Task{Source: i.Source, Text: "x"})
+	must(t, err)
+	must(t, s.Finish(next.ID, Failed, nil, "it broke"))
+	must(t, s.Delete(next.ID))
+	if got := issueState(t, s, i.Ref); got != IssueOpen {
+		t.Errorf("with its second task removed the issue is %s", got)
 	}
 }

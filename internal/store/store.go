@@ -1258,28 +1258,28 @@ func (s *Store) SetPlanned(id, text string) error {
 	return affected(res, err, fmt.Errorf("task %s is not running", id))
 }
 
-// Delete removes a task that does not run nor wait to run. The issue of kamar's own it did stays done.
+// Delete removes a task that does not run nor wait to run. The issue of kamar's own it did stays done, or goes on by the
+// pull request the task leaves open.
 func (s *Store) Delete(id string) error {
-	t, err := s.Glance(id)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return err
 	}
-	if t.ID == id && t.OwnIssue != "" {
-		if i, err := s.GetOwnIssue(t.OwnIssue); err == nil && i.Task == id && i.State == IssueDone {
-			if _, err := s.db.Exec(`UPDATE own_issues SET done_at = ? WHERE ref = ?`, stamp(time.Now()), i.Ref); err != nil {
-				return err
-			}
-		}
+	defer tx.Rollback()
+	if err := leaveIssue(tx, id); err != nil {
+		return err
 	}
-	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
+	res, err := tx.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
+	if _, err := tx.Exec(`DELETE FROM live_changes WHERE task = ?`, id); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id)
-	return err
+	if _, err := tx.Exec(`DELETE FROM follows WHERE kind IN (?, ?) AND target = ?`, FollowTask, FollowSkip, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // TaskMessage is what the user said to a task's agent while it worked, and when it reached the agent, if it did.

@@ -13,7 +13,8 @@ CREATE TABLE ideas (
 	edited     TEXT NOT NULL
 );
 -- position is on the same scale as that of the tasks of the backlog: both make one order. task is the one that carries
--- the issue out, or the last that did; how the issue stands comes from it.
+-- the issue out, or the last that did; how the issue stands comes from it. pr_url and pr_number are that task's pull
+-- request, kept once the task is removed, for the issue to follow it still.
 CREATE TABLE own_issues (
 	ref         TEXT PRIMARY KEY,
 	title       TEXT NOT NULL,
@@ -32,6 +33,8 @@ CREATE TABLE own_issues (
 	position    INTEGER NOT NULL DEFAULT 0,
 	demoted     TEXT NOT NULL DEFAULT '',
 	task        TEXT NOT NULL DEFAULT '',
+	pr_url      TEXT NOT NULL DEFAULT '',
+	pr_number   INTEGER NOT NULL DEFAULT 0,
 	done_at     TEXT NOT NULL DEFAULT '',
 	dropped_at  TEXT NOT NULL DEFAULT '',
 	created_at  TEXT NOT NULL,

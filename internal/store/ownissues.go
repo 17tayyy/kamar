@@ -55,6 +55,8 @@ type OwnIssue struct {
 	Created time.Time
 	Edited  time.Time
 	edited  string
+	// left is the address of the pull request of its task once that was removed.
+	left string
 }
 
 // Definition is what an issue asks, in the sections of the task the planner writes.
@@ -141,14 +143,20 @@ func (s *Store) IsOwn(ref string) bool {
 	return err == nil
 }
 
-// The pull request is that of the task's address, .../owner/name/pull/12, found by the key of its table.
+// The pull request is that of the task or, once it was removed, the one it left. Its address, .../owner/name/pull/12, gives
+// the key of its table.
+const (
+	itsURL    = `coalesce(t.pr_url, i.pr_url)`
+	itsNumber = `coalesce(t.pr_number, i.pr_number)`
+)
+
 const ownIssues = `SELECT i.ref, i.title, i.text, i.files, i.project, i.source, i.priority, i.labels, i.idea, i.definition, i.start_mode, i.after_items, i.machine,
 		i.placed, i.position, i.demoted, i.task, i.done_at, i.dropped_at, i.created_at, i.edited,
-		coalesce(t.state, ''), coalesce(t.wants_pr, 0), coalesce(t.pr_url, ''), coalesce(json_extract(p.pull, '$.merged'), '') != '',
+		coalesce(t.state, ''), coalesce(t.wants_pr, 0), ` + itsURL + `, t.id IS NULL, coalesce(json_extract(p.pull, '$.merged'), '') != '',
 		coalesce(json_extract(p.pull, '$.state'), '')
 	FROM own_issues i LEFT JOIN tasks t ON i.task != '' AND t.id = i.task
-	LEFT JOIN pulls p ON t.pr_url != '' AND p.number = t.pr_number AND p.repo = replace(substr(substr(t.pr_url, instr(t.pr_url, '://') + 3),
-		instr(substr(t.pr_url, instr(t.pr_url, '://') + 3), '/') + 1), '/pull/' || t.pr_number, '')`
+	LEFT JOIN pulls p ON ` + itsURL + ` != '' AND p.number = ` + itsNumber + ` AND p.repo = replace(substr(substr(` + itsURL + `, instr(` + itsURL + `, '://') + 3),
+		instr(substr(` + itsURL + `, instr(` + itsURL + `, '://') + 3), '/') + 1), '/pull/' || ` + itsNumber + `, '')`
 
 const inOrder = ` ORDER BY i.position, i.created_at, i.rowid`
 
@@ -156,9 +164,9 @@ func scanOwnIssue(row scanner) (OwnIssue, error) {
 	var i OwnIssue
 	var files, labels, definition, after, demoted, done, dropped, created, prURL, prState string
 	var task State
-	var wantsPR, merged bool
+	var wantsPR, gone, merged bool
 	err := row.Scan(&i.Ref, &i.Title, &i.Text, &files, &i.Project, &i.Source, &i.Priority, &labels, &i.Idea, &definition, &i.Start, &after, &i.Machine,
-		&i.Placed, &i.Position, &demoted, &i.Task, &done, &dropped, &created, &i.edited, &task, &wantsPR, &prURL, &merged, &prState)
+		&i.Placed, &i.Position, &demoted, &i.Task, &done, &dropped, &created, &i.edited, &task, &wantsPR, &prURL, &gone, &merged, &prState)
 	if err != nil {
 		return i, err
 	}
@@ -170,6 +178,9 @@ func scanOwnIssue(row scanner) (OwnIssue, error) {
 		if json.Unmarshal([]byte(demoted), &d) == nil {
 			i.Demoted = &d
 		}
+	}
+	if gone {
+		i.left = prURL
 	}
 	i.Dropped, i.Created, i.Edited = parse(dropped), parse(created), parse(i.edited)
 	switch {
@@ -183,10 +194,16 @@ func scanOwnIssue(row scanner) (OwnIssue, error) {
 	return i, nil
 }
 
-// stateByTask is how an issue stands by its task, whose pull request did not merge: task is empty when it has none.
+// stateByTask is how an issue stands by its task, whose pull request did not merge: task is empty when it has none, or no
+// longer.
 func stateByTask(task State, wantsPR, hasPR, closed bool) IssueState {
 	switch task {
-	case "", Cancelled:
+	case "":
+		// Its task, if it had one, was removed: only the pull request it left says more.
+		if !hasPR {
+			return IssueOpen
+		}
+	case Cancelled:
 		return IssueOpen
 	case Done:
 		if !hasPR && !wantsPR {
@@ -305,26 +322,57 @@ func (s *Store) EditOwnIssue(i OwnIssue) error {
 	if err := s.checkOwn(&i); err != nil {
 		return err
 	}
-	now, err := s.GetOwnIssue(i.Ref)
+	return s.whileOpen(i.Ref, func(tx *sql.Tx, now OwnIssue) error {
+		if now.State != IssueOpen {
+			return issueIs(now, "only an open issue can be edited")
+		}
+		_, err := tx.Exec(`UPDATE own_issues SET title = ?, text = ?, files = ?, project = ?, source = ?, priority = ?, labels = ?, definition = ?, start_mode = ?, after_items = ?,
+		machine = ?, placed = ?, demoted = CASE WHEN start_mode = ? AND after_items = ? THEN demoted ELSE '' END, edited = ? WHERE ref = ?`,
+			i.Title, i.Text, asJSON(i.Files), i.Project, i.Source, i.Priority, asJSON(i.Labels), definitionJSON(i.Definition), i.Start, idList(i.After), i.Machine, i.Placed,
+			i.Start, idList(i.After), exactly(time.Now()), i.Ref)
+		return err
+	})
+}
+
+// whileOpen changes an issue by how it stands in the same transaction, for nothing, such as its task going on once more, to
+// come in between.
+func (s *Store) whileOpen(ref string, change func(tx *sql.Tx, now OwnIssue) error) error {
+	name, ok := OwnRef(ref)
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNoIssue, ref)
+	}
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	if now.State != IssueOpen {
-		return issueIs(now, "only an open issue can be edited")
+	defer tx.Rollback()
+	now, err := ownIssueIn(tx, name)
+	if err != nil {
+		return err
 	}
-	res, err := s.db.Exec(`UPDATE own_issues SET title = ?, text = ?, files = ?, project = ?, source = ?, priority = ?, labels = ?, definition = ?, start_mode = ?, after_items = ?,
-		machine = ?, placed = ?, demoted = CASE WHEN start_mode = ? AND after_items = ? THEN demoted ELSE '' END, edited = ? WHERE ref = ? AND task = ? AND dropped_at = ''`,
-		i.Title, i.Text, asJSON(i.Files), i.Project, i.Source, i.Priority, asJSON(i.Labels), definitionJSON(i.Definition), i.Start, idList(i.After), i.Machine, i.Placed,
-		i.Start, idList(i.After), exactly(time.Now()), i.Ref, now.Task)
-	return affected(res, err, fmt.Errorf("%w: %s changed meanwhile", ErrState, i.Ref))
+	if err := change(tx, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ownIssueIn is the issue called ref as it stands in a transaction.
+func ownIssueIn(tx *sql.Tx, ref string) (OwnIssue, error) {
+	i, err := scanOwnIssue(tx.QueryRow(ownIssues+` WHERE i.ref = ?`, ref))
+	if errors.Is(err, sql.ErrNoRows) {
+		return i, fmt.Errorf("%w: %s", ErrNoIssue, ref)
+	}
+	return i, err
 }
 
 // issueIs is why nothing can be done to an issue as it stands.
 func issueIs(i OwnIssue, why string) error {
-	switch i.State {
-	case IssueRunning:
+	switch {
+	case i.State == IssueRunning && i.left != "":
+		return fmt.Errorf("%w: %s has a pull request open, %s, of a task that was removed, and %s", ErrState, i.Ref, i.left, why)
+	case i.State == IssueRunning:
 		return fmt.Errorf("%w: the task %s carries %s out, and %s", ErrState, i.Task, i.Ref, why)
-	case IssueDone, IssueDropped:
+	case i.State != IssueOpen:
 		return fmt.Errorf("%w: %s is %s, and %s", ErrState, i.Ref, i.State, why)
 	}
 	return fmt.Errorf("%w: %s is open, and %s", ErrState, i.Ref, why)
@@ -332,19 +380,19 @@ func issueIs(i OwnIssue, why string) error {
 
 // DropOwnIssue puts an open issue aside. One whose task goes on, or can, is not: its task is cancelled first.
 func (s *Store) DropOwnIssue(ref string) error {
-	i, err := s.GetOwnIssue(ref)
-	if err != nil {
+	return s.whileOpen(ref, func(tx *sql.Tx, i OwnIssue) error {
+		switch {
+		case i.State == IssueRunning && i.left != "":
+			return issueIs(i, "it can be dropped once that closes")
+		case i.State == IssueRunning:
+			return issueIs(i, "it can be dropped once that task is cancelled")
+		case i.State != IssueOpen:
+			return issueIs(i, "only an open issue can be dropped")
+		}
+		now := time.Now()
+		_, err := tx.Exec(`UPDATE own_issues SET dropped_at = ?, edited = ? WHERE ref = ?`, stamp(now), exactly(now), i.Ref)
 		return err
-	}
-	switch i.State {
-	case IssueRunning:
-		return issueIs(i, "it can be dropped once that task is cancelled")
-	case IssueDone, IssueDropped:
-		return issueIs(i, "only an open issue can be dropped")
-	}
-	now := time.Now()
-	res, err := s.db.Exec(`UPDATE own_issues SET dropped_at = ?, edited = ? WHERE ref = ? AND task = ? AND dropped_at = ''`, stamp(now), exactly(now), i.Ref, i.Task)
-	return affected(res, err, fmt.Errorf("%w: %s changed meanwhile", ErrState, i.Ref))
+	})
 }
 
 // RestoreOwnIssue takes a dropped issue back, behind the ones of its priority as a new one.
@@ -382,17 +430,27 @@ func (s *Store) StartOwnIssue(i OwnIssue, t Task) (Task, error) {
 	}
 	t.OwnIssue, t.State, t.Start, t.After, t.Files = i.Ref, Queued, Manual, nil, i.Files
 	return s.insert(t, func(tx *sql.Tx, id string) error {
-		res, err := tx.Exec(`UPDATE own_issues SET task = ?, start_mode = ?, demoted = '' WHERE ref = ? AND task = ? AND edited = ? AND dropped_at = ''`,
-			id, Manual, i.Ref, i.Task, i.edited)
-		return affected(res, err, fmt.Errorf("%w: %s changed or started meanwhile", ErrState, i.Ref))
+		now, err := ownIssueIn(tx, i.Ref)
+		if err != nil {
+			return err
+		}
+		// The task it had, cancelled when it was read, may go on once more.
+		if now.State != IssueOpen {
+			return issueIs(now, "only an open issue starts")
+		}
+		if now.Task != i.Task || now.edited != i.edited {
+			return fmt.Errorf("%w: %s changed meanwhile", ErrState, i.Ref)
+		}
+		_, err = tx.Exec(`UPDATE own_issues SET task = ?, start_mode = ?, demoted = '' WHERE ref = ?`, id, Manual, i.Ref)
+		return err
 	})
 }
 
 // takeOver has the task id, made again of one that carried the issue ref out or going on once more, be the one that does, unless
 // another one goes on with it, and says whether it is.
 func takeOver(tx *sql.Tx, ref, id string) (bool, error) {
-	i, err := scanOwnIssue(tx.QueryRow(ownIssues+` WHERE i.ref = ?`, ref))
-	if errors.Is(err, sql.ErrNoRows) {
+	i, err := ownIssueIn(tx, ref)
+	if errors.Is(err, ErrNoIssue) {
 		return false, nil
 	}
 	if err != nil {
@@ -401,10 +459,13 @@ func takeOver(tx *sql.Tx, ref, id string) (bool, error) {
 	if i.State == IssueDropped {
 		return false, nil
 	}
-	if i.Task == id {
+	if i.Task == id && i.State != IssueOpen {
 		return true, nil
 	}
 	if i.State == IssueRunning {
+		if i.left != "" {
+			return false, nil
+		}
 		var over bool
 		if err := tx.QueryRow(`SELECT state IN (?, ?, ?) AND pr_url = '' FROM tasks WHERE id = ?`, NeedsHuman, NotDone, Failed, i.Task).Scan(&over); err != nil || !over {
 			return false, err
@@ -414,6 +475,37 @@ func takeOver(tx *sql.Tx, ref, id string) (bool, error) {
 	}
 	_, err = tx.Exec(`UPDATE own_issues SET task = ?, start_mode = ? WHERE ref = ?`, id, Manual, ref)
 	return true, err
+}
+
+// leaveIssue keeps in the issue of a task about to be removed what it still needs of it: that it did it, and its pull
+// request.
+func leaveIssue(tx *sql.Tx, id string) error {
+	var ref, url string
+	var number int
+	err := tx.QueryRow(`SELECT own_issue, coalesce(pr_url, ''), coalesce(pr_number, 0) FROM tasks WHERE id = ?`, id).Scan(&ref, &url, &number)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && ref == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	i, err := ownIssueIn(tx, ref)
+	if errors.Is(err, ErrNoIssue) || err == nil && i.Task != id {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// A cancelled task leaves nothing: its issue is open again whatever its pull request.
+	if i.State == IssueOpen {
+		url, number = "", 0
+	}
+	done := ""
+	if i.State == IssueDone {
+		done = stamp(time.Now())
+	}
+	_, err = tx.Exec(`UPDATE own_issues SET pr_url = ?, pr_number = ?, done_at = ? WHERE ref = ?`, url, number, done, i.Ref)
+	return err
 }
 
 // DemoteOwnIssue is Demote for an issue of kamar's own.

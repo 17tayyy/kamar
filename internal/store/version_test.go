@@ -28,7 +28,7 @@ var unversioned = map[string]string{
 	"guard_runs":    "seq guard at repo key subject detail who url task incident cause issue seen data tasked_at",
 	"task_replies":  "seq task after by at round",
 	"ideas":         "id text files project origin session created_at",
-	"own_issues":    "ref title text files project source priority labels idea definition after_items machine placed done_at created_at",
+	"own_issues":    "ref title text files project source priority labels idea definition after_items machine placed pr_url pr_number done_at created_at",
 }
 
 // apart are the tables Version does not look at, written down as they were: whether everything that changes each one
