@@ -14,6 +14,7 @@ screen on a phone. It comes whole from `GET /api/board`, opens with what the dev
 - `board-menu`: right click, or a long press on a phone, with only what can be done with that card.
 - `board-phone`: opens on Finished, with what waits on top; a swipe or a tab goes to another column.
 - `board-yesterday`: under Finished, «N finished yesterday» opens `/tasks#done`.
+- `board-inbox`: the inbox of before is at `/inbox`, and its views at `/?view=…` lead there.
 
 ## How to get to it (user POV)
 
@@ -44,8 +45,13 @@ Preconditions:
   ```
 
   Then `$V api GET /tasks/$A` and `$H` show the answer reached kamar, and `$B` that it started. The seeded `asks` and
-  `needs_human` then fail with `the task's worktree is gone` and come to Finished as «Did not work out».
+  `needs_human` then fail with `the task's worktree is gone` and come to Finished as «Did not work out», with no «Try
+  again» in their menu: `"rclick=[data-card=\"$H\"]" "wait=[data-does=open]" "gone=[data-does=again]"`.
 - **The menu.** `"rclick=[data-card=\"$B\"]" "wait=[data-does=start]" "gone=[data-does=stop]" press=Escape`.
+- **A press anywhere.** `"click=[data-card=\"$H\"]" "url=/tasks/$H"` presses the middle of the card, over what it says
+  under its title; only its buttons, options and field are apart.
+- **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
+  "url=/inbox"` stays in it.
 - **The list.** `'click=role=button[name="List"]' "wait=[data-board=list]" sleep=200 shot=list "click=[data-project=<name>]"`.
 - **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `"wait=[data-tab=ended][aria-selected=true]" shot=ended
   "swipe=[data-board=phone]::right" "wait=[data-tab=waiting][aria-selected=true]" "click=[data-tab=issues]"
