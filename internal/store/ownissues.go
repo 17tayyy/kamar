@@ -484,6 +484,12 @@ func waitingInOrder(tx queries, ranks map[string]int) ([]waits, error) {
 	return out, nil
 }
 
+// PlaceOf is where a task of the backlog or an open issue is in the one order of both, from 0, or -1 when it does not wait.
+func (s *Store) PlaceOf(key string) (int, error) {
+	all, err := waitingInOrder(s.read, nil)
+	return slices.IndexFunc(all, func(w waits) bool { return w.key == key }), err
+}
+
 func setOrder(tx *sql.Tx, all []waits, first int) error {
 	for i, w := range all {
 		if w.at == first+i {

@@ -757,11 +757,25 @@ func TestMeasureBoard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for i := range 40 {
+		if _, err := k.s.Store.AddIdea(store.Idea{Text: fmt.Sprintf("Idea %d. ", i) + strings.Repeat("In detail. ", 50), Origin: store.FromApp}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 60 {
+		o := store.OwnIssue{Title: fmt.Sprintf("Own %d", i), Text: strings.Repeat("In detail. ", 200), Project: "api", Source: listSource, Priority: i % 5}
+		if i%3 == 0 {
+			o.After = []string{"00000001"}
+		}
+		if _, err := k.s.Store.AddOwnIssue(o, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	v := k.board("")
 	if d := v.Working[0].Doing; d == nil || d.Tool != "Edit" {
 		t.Errorf("a running one does %+v", d)
 	}
-	t.Logf("500 tasks with reports of %d KB: %d issues, %d under way, %d waiting, %d ended, %d yesterday", len(report)>>10, len(v.Issues), len(v.Working),
+	t.Logf("500 tasks with reports of %d KB: %d ideas, %d issues, %d under way, %d waiting, %d ended, %d yesterday", len(report)>>10, len(v.Ideas), len(v.Issues), len(v.Working),
 		len(v.Waiting), len(v.Ended), v.EndedYesterday)
 	var took []time.Duration
 	for range 30 {

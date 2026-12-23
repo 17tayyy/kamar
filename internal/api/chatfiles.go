@@ -73,10 +73,14 @@ func (s *Server) attachmentsDir(id string) string {
 
 // keepFiles keeps a copy of the files attached to a message of the conversation id, and says how its events name them.
 func (s *Server) keepFiles(id string, files []chat.Attachment) ([]chat.File, error) {
+	return keepIn(s.attachmentsDir(id), files)
+}
+
+// keepIn keeps files in dir, each by a name of its own.
+func keepIn(dir string, files []chat.Attachment) ([]chat.File, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
-	dir := s.attachmentsDir(id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -98,19 +102,24 @@ func (s *Server) chatFile(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, err)
 		return
 	}
+	serveKept(w, r, s.attachmentsDir(id), fid, fmt.Errorf("conversation %s has no such file", id))
+}
+
+// serveKept gives the file keepIn kept in dir as fid, or missing when there is none.
+func serveKept(w http.ResponseWriter, r *http.Request, dir, fid string, missing error) {
 	if fid == "" || fid != filepath.Base(fid) || strings.HasPrefix(fid, ".") {
 		fail(w, http.StatusBadRequest, errors.New("no such file"))
 		return
 	}
-	f, err := os.Open(filepath.Join(s.attachmentsDir(id), fid))
+	f, err := os.Open(filepath.Join(dir, fid))
 	if err != nil {
-		fail(w, http.StatusNotFound, fmt.Errorf("conversation %s has no such file", id))
+		fail(w, http.StatusNotFound, missing)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		fail(w, http.StatusNotFound, fmt.Errorf("conversation %s has no such file", id))
+		fail(w, http.StatusNotFound, missing)
 		return
 	}
 	head := make([]byte, 512)

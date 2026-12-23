@@ -74,7 +74,7 @@ computer's own kamar's instead.`,
 				if t.PRNumber > 0 {
 					pr = fmt.Sprintf("#%d", t.PRNumber)
 				}
-				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.Issue, t.Text, pr})
+				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.IssueRef(), t.Text, pr})
 			}
 			return listTasks(out, rows)
 		},
@@ -499,8 +499,8 @@ func describe(out io.Writer, t store.Task) {
 		base = "its default branch"
 	}
 	fmt.Fprintf(out, "repo: %s, from %s\n", t.Source, base)
-	if t.Issue != "" {
-		fmt.Fprintln(out, "issue: "+t.Issue)
+	if t.IssueRef() != "" {
+		fmt.Fprintln(out, "issue: "+t.IssueRef())
 	}
 	when := "queued " + t.Created.Local().Format("Mon 2 Jan 15:04")
 	if !t.Started.IsZero() {

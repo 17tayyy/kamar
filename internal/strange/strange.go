@@ -152,7 +152,12 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 		if start {
 			state = store.Queued
 		}
-		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: it.Issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
+		issue := it.Issue
+		if s.Store.IsOwn(issue) {
+			// It would pass for Linear's: an issue of kamar's own makes its task itself.
+			issue = ""
+		}
+		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
 			Machine: s.Store.HomeOf(s.Config.Get().Machine, r.Source), Placed: true, State: state})
 		if err != nil {
 			return "not made: " + err.Error(), ""

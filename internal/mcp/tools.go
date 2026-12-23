@@ -461,7 +461,8 @@ var tools = []tool{
 		Title: "List the open issues",
 		Description: "The open issues of kamar's repositories, the most recently updated first: on GitHub, all of them; " +
 			"in Linear, of the teams kamar.yaml ties to the repositories, those assigned to the user or to nobody (the ones " +
-			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user. " +
+			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user; and " +
+			"those kept in kamar itself, whose kind is kamar: the user starts those from the app, not with add_task. " +
 			"Each with its reference (ENG-123 or owner/name#12), title, an excerpt of its body, state, labels, priority, " +
 			"who created it (creator) and who it is assigned to, the repository it belongs to, and the kamar task it " +
 			"already has, if any. Read them to choose what to hand to kamar; read the one you are going to hand whole with " +
@@ -622,7 +623,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	r, ok := outline(t)
-	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
+	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
@@ -1310,7 +1311,7 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			continue
 		}
 		if len(words) > 0 {
-			text := strings.ToLower(t.ID + " " + t.Text + " " + t.Issue)
+			text := strings.ToLower(t.ID + " " + t.Text + " " + t.IssueRef())
 			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
 				continue
 			}
@@ -1663,6 +1664,9 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	if a.Issue != "" && !issueRef.MatchString(a.Issue) {
 		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
+	}
+	if s.Store.IsOwn(a.Issue) {
+		return nil, fmt.Errorf("%s is an issue of kamar's own, not of Linear: it makes its task itself once the user starts it from the app", a.Issue)
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
@@ -3528,7 +3532,6 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		// The reference already says where the issue is and whether it is GitHub's or Linear's, and the state's name
 		// what its kind says: the web wants them, a session reading many issues does not; nor the address of each,
 		// which comes with the issue read whole.
-		delete(i, "kind")
 		delete(i, "where")
 		delete(i, "state_type")
 		out = append(out, i)
