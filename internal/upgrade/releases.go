@@ -33,8 +33,8 @@ const (
 // programName is the name of the kamar of a platform in a release.
 var programName = regexp.MustCompile(`^kamar-(linux|darwin)-(amd64|arm64)$`)
 
-// isRelease says whether version is a release's, such as v1.2.0, and not that of a build of a commit.
-func isRelease(version string) bool { return semver.IsValid(version) }
+// IsRelease says whether version is a release's, such as v1.2.0, and not that of a build of a commit.
+func IsRelease(version string) bool { return semver.IsValid(version) }
 
 // Channel is what kamar updates itself from: what update.channel says or, left out, where the kamar that runs came
 // from. One from a release takes the releases. A build of main, a kamar that updated itself to one, or an
@@ -55,7 +55,7 @@ func channel(s config.Update, version string, st State) string {
 	switch {
 	case s.Channel != "":
 		return s.Channel
-	case s.Branch == "" && isRelease(version) && (installed == "" || isRelease(installed)):
+	case s.Branch == "" && IsRelease(version) && (installed == "" || IsRelease(installed)):
 		return config.UpdateReleases
 	}
 	return config.UpdateMain
@@ -70,7 +70,7 @@ func (u *Updater) newestRelease(ctx context.Context, c github.Client, r github.R
 	}
 	var found []*Candidate
 	for _, rel := range rels {
-		if !strings.HasPrefix(rel.Tag, "v") || !isRelease(rel.Tag) || rel.Draft || rel.Prerelease || semver.Prerelease(rel.Tag) != "" {
+		if !strings.HasPrefix(rel.Tag, "v") || !IsRelease(rel.Tag) || rel.Draft || rel.Prerelease || semver.Prerelease(rel.Tag) != "" {
 			continue
 		}
 		b := &Candidate{Version: rel.Tag, repo: r, files: map[string]github.Asset{}}
@@ -88,7 +88,7 @@ func (u *Updater) newestRelease(ctx context.Context, c github.Client, r github.R
 	}
 	slices.SortStableFunc(found, func(a, b *Candidate) int { return semver.Compare(b.Version, a.Version) })
 	for _, b := range found {
-		if isRelease(u.commit()) {
+		if IsRelease(u.commit()) {
 			if semver.Compare(b.Version, u.commit()) <= 0 {
 				return nil, nil
 			}
@@ -113,39 +113,7 @@ func (u *Updater) newestRelease(ctx context.Context, c github.Client, r github.R
 // stageRelease downloads the release c into dir, as a build's zip unpacks: this system's kamar, and in dist/ those of
 // the other systems, for the user's computers. It downloads no program before the signature of SHA256SUMS holds.
 func (u *Updater) stageRelease(ctx context.Context, c *Candidate, dir string) error {
-	small := func(name string) ([]byte, error) {
-		var b bytes.Buffer
-		err := u.withClient(ctx, c, func(client github.Client) error {
-			b.Reset()
-			return client.DownloadAsset(ctx, c.files[name], &b, maxSums)
-		})
-		return b.Bytes(), err
-	}
-	sums, err := small(sumsName)
-	if err != nil {
-		return err
-	}
-	signature, err := small(signatureName)
-	if err != nil {
-		return err
-	}
-	trusted := u.trusted
-	if trusted == nil {
-		trusted = u.sigstore
-	}
-	t, err := trusted(ctx)
-	if err != nil {
-		return err
-	}
-	if err := checkSignature(t, c.repo.String(), c.Version, sums, signature); err != nil {
-		return err
-	}
-	// The signature of a release.yml that ran on main does not say the version: the first line of SHA256SUMS does.
-	first, rest, _ := strings.Cut(string(sums), "\n")
-	if strings.TrimRight(first, "\r") != "# kamar "+c.Version {
-		return fmt.Errorf("%w: its SHA256SUMS was signed for another version: its first line is %q, not \"# kamar %s\"", errBad, first, c.Version)
-	}
-	want, err := parseSums(strings.NewReader(rest))
+	want, err := u.releaseSums(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -165,6 +133,44 @@ func (u *Updater) stageRelease(ctx context.Context, c *Candidate, dir string) er
 		}
 	}
 	return nil
+}
+
+// releaseSums are the sums of the files of the release c, by name, once the signature of its SHA256SUMS holds and it
+// says it is of c's version.
+func (u *Updater) releaseSums(ctx context.Context, c *Candidate) (map[string]string, error) {
+	small := func(name string) ([]byte, error) {
+		var b bytes.Buffer
+		err := u.withClient(ctx, c, func(client github.Client) error {
+			b.Reset()
+			return client.DownloadAsset(ctx, c.files[name], &b, maxSums)
+		})
+		return b.Bytes(), err
+	}
+	sums, err := small(sumsName)
+	if err != nil {
+		return nil, err
+	}
+	signature, err := small(signatureName)
+	if err != nil {
+		return nil, err
+	}
+	trusted := u.trusted
+	if trusted == nil {
+		trusted = u.sigstore
+	}
+	t, err := trusted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkSignature(t, c.repo.String(), c.Version, sums, signature); err != nil {
+		return nil, err
+	}
+	// The signature of a release.yml that ran on main does not say the version: the first line of SHA256SUMS does.
+	first, rest, _ := strings.Cut(string(sums), "\n")
+	if strings.TrimRight(first, "\r") != "# kamar "+c.Version {
+		return nil, fmt.Errorf("%w: its SHA256SUMS was signed for another version: its first line is %q, not \"# kamar %s\"", errBad, first, c.Version)
+	}
+	return parseSums(strings.NewReader(rest))
 }
 
 func (u *Updater) downloadProgram(ctx context.Context, c *Candidate, name, sum, to string) error {

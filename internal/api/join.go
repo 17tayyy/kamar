@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/access"
+	"github.com/17tayyy/kamar/internal/upgrade"
 )
 
 // Another computer of the user's, such as a Mac, joins kamar with one command: the app asks for it, and the command
@@ -156,23 +157,41 @@ case "$(uname -m)" in
   arm64|aarch64) arch=arm64 ;;
   *) echo "kamar: kamar does not run on a $(uname -m) processor" >&2; exit 1 ;;
 esac
-bin="$HOME/.local/bin"
+# As install.sh, it goes in KAMAR_INSTALL_DIR when it is set.
+bin="${KAMAR_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$bin"
 echo "kamar: fetching kamar for $os/$arch"
-curl -fsSL%s "$server/api/join/$code/kamar?platform=$os/$arch" -o "$bin/kamar.new"
-chmod 755 "$bin/kamar.new"
-mv "$bin/kamar.new" "$bin/kamar"
+new="$bin/.kamar.new"
+trap 'rm -f "$new"' EXIT
+status=$(curl -sSL%s -o "$new" -w '%%{http_code}' "$server/api/join/$code/kamar?platform=$os/$arch") || {
+  echo "kamar: could not bring kamar from $server; nothing was installed" >&2
+  exit 1
+}
+if [ "$status" != 200 ]; then
+  # kamar's server says why in a line of its own; what stands in front of it, such as a proxy, answers with a page.
+  case "$(head -n 1 "$new" | cut -c 1-7)" in
+    "kamar: ") head -n 1 "$new" >&2 ;;
+    *) echo "kamar: $server answered $status instead of kamar" >&2 ;;
+  esac
+  echo "kamar: nothing was installed" >&2
+  exit 1
+fi
+chmod 755 "$new"
+mv "$new" "$bin/kamar"
 KAMAR_ACCESS_ID=%s KAMAR_ACCESS_SECRET=%s "$bin/kamar" worker join "$server" "$code"
 `, shellQuote(s.publicBase(r)), shellQuote(code), headers, shellQuote(accessID), shellQuote(accessSecret))
 }
 
-// joinBinary gives the new computer the kamar for its system and processor, while its code works.
+// joinBinary gives the new computer the kamar for its system and processor, while its code works, or says why not in a
+// line that the script shows as it comes.
 func (s *Server) joinBinary(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.joining.get(r.PathValue("code"), false); !ok {
-		fail(w, http.StatusGone, errors.New("this command no longer works: ask for a new one in kamar"))
+		http.Error(w, "kamar: this command no longer works: ask for a new one in kamar, Settings, Computers", http.StatusGone)
 		return
 	}
-	s.serveKamar(w, r.URL.Query().Get("platform"))
+	if status, err := s.serveKamar(w, r); err != nil {
+		http.Error(w, "kamar: "+strings.ReplaceAll(err.Error(), "\n", " "), status)
+	}
 }
 
 // joinConfig connects the new computer, once: it gets its own token, as a computer of the user's, and the code ends.
@@ -205,9 +224,18 @@ var platformName = regexp.MustCompile(`^(linux|darwin)/(amd64|arm64)$`)
 // deploy brings next to it.
 func (s *Server) distDir() string { return filepath.Join(s.Data, "dist") }
 
-// platforms are the systems kamar's server has kamar for: its own and the ones in its dist folder.
+// platforms are the systems kamar's server has kamar for: its own, the ones in its dist folder and, when it is of a
+// release it can bring them from, every one of the release.
 func (s *Server) platforms() []string {
 	out := []string{platform}
+	if s.Program != nil && upgrade.IsRelease(s.Version) {
+		for _, p := range upgrade.Platforms {
+			if p != platform {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
 	entries, _ := os.ReadDir(s.distDir())
 	for _, e := range entries {
 		if p, ok := strings.CutPrefix(e.Name(), "kamar-"); ok {
@@ -226,36 +254,42 @@ type kamarFile struct {
 
 var kamarSums sync.Map
 
-// serveKamar sends kamar for a platform, this kamar's own program when it is this one's, with its version and digest.
-func (s *Server) serveKamar(w http.ResponseWriter, p string) {
+// serveKamar sends the kamar for the platform r asks for, this kamar's own program when it is this one's, with its
+// version and digest. When it has none to send, it writes nothing and returns why, with the status to answer.
+func (s *Server) serveKamar(w http.ResponseWriter, r *http.Request) (int, error) {
+	p := r.URL.Query().Get("platform")
 	path := ""
-	if p == "" || p == platform {
-		exe, err := os.Executable()
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+	var err error
+	switch {
+	case p == "" || p == platform:
+		if path, err = os.Executable(); err != nil {
+			return http.StatusInternalServerError, err
 		}
-		path, p = exe, platform
-	} else if platformName.MatchString(p) {
+		p = platform
+	case !platformName.MatchString(p):
+		return http.StatusBadRequest, fmt.Errorf("kamar runs on linux or darwin, amd64 or arm64, not %q", p)
+	case s.Program != nil:
+		if path, err = s.Program(r.Context(), p); err != nil {
+			if none := (upgrade.NoProgram{}); errors.As(err, &none) {
+				return http.StatusNotFound, err
+			}
+			// Not 502, which a proxy such as Cloudflare's answers with a page of its own.
+			return http.StatusInternalServerError, err
+		}
+	default:
 		path = filepath.Join(s.distDir(), "kamar-"+strings.Replace(p, "/", "-", 1))
-	} else {
-		fail(w, http.StatusBadRequest, fmt.Errorf("kamar runs on linux or darwin, amd64 or arm64, not %q", p))
-		return
 	}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		fail(w, http.StatusNotFound, fmt.Errorf("kamar's server has no kamar for %s", p))
-		return
+		return http.StatusNotFound, fmt.Errorf("kamar's server has no kamar for %s", p)
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return http.StatusInternalServerError, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return http.StatusInternalServerError, err
 	}
 	sum := ""
 	if k, ok := kamarSums.Load(path); ok && k.(kamarFile).mod.Equal(info.ModTime()) {
@@ -263,14 +297,12 @@ func (s *Server) serveKamar(w http.ResponseWriter, p string) {
 	} else {
 		h := sha256.New()
 		if _, err := io.Copy(h, f); err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+			return http.StatusInternalServerError, err
 		}
 		sum = hex.EncodeToString(h.Sum(nil))
 		kamarSums.Store(path, kamarFile{sum: sum, mod: info.ModTime()})
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+			return http.StatusInternalServerError, err
 		}
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -280,6 +312,7 @@ func (s *Server) serveKamar(w http.ResponseWriter, p string) {
 	w.Header().Set("X-Kamar-Platform", p)
 	w.Header().Set("X-Kamar-Sha256", sum)
 	_, _ = io.Copy(w, f)
+	return http.StatusOK, nil
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

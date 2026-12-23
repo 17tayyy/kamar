@@ -70,6 +70,9 @@ type Server struct {
 	Version string
 	// Update, when set, says what version runs and how kamar's updates of itself went.
 	Update func() upgrade.Status
+	// Program, when set, finds the kamar of this version for a system kamar's server does not run on; without it, only
+	// the dist folder has them.
+	Program func(ctx context.Context, platform string) (string, error)
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
 	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.

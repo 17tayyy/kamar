@@ -1265,9 +1265,12 @@ func writePrivate(path string, data []byte) error {
 const platform = runtime.GOOS + "/" + runtime.GOARCH
 
 // workerBinary gives a computer the kamar for its platform, this kamar's own program when it runs the same one: kamar
-// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder, so that none needs updating by hand.
+// on Linux serves it to kamar in WSL, and kamar for macOS from its dist folder or its release, so that none needs updating
+// by hand.
 func (s *Server) workerBinary(w http.ResponseWriter, r *http.Request) {
-	s.serveKamar(w, r.URL.Query().Get("platform"))
+	if status, err := s.serveKamar(w, r); err != nil {
+		fail(w, status, err)
+	}
 }
 
 // workGitHub is a fresh GitHub token for the repository of a task the computer that asks runs, which it asks for
