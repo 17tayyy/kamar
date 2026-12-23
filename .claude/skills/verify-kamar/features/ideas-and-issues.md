@@ -3,7 +3,7 @@
 kamar keeps the ideas the user notes, with their captures, and issues of its own, for the projects whose issues are not
 in Linear. An issue has a definition and no task until it starts, by hand or on its own; its task then runs with the
 definition and the captures, and the issue is done once its pull request gets in. There are no screens for them yet:
-they go through the API.
+they go through the API and, from a session, through the MCP tools.
 
 ## Sub-features
 
@@ -13,6 +13,8 @@ they go through the API.
 - `issue-start` makes its task, whose agent opens the captures, outside the repository.
 - `issue-order` orders the issues and the tasks of the backlog in one list, and what starts on its own follows it.
 - `issue-source` shows them beside GitHub's and Linear's in the board, `list_issues` and the search, and one whole.
+- `session-tools` does all of it from a session, by MCP: `add_idea`, `list_ideas`, `edit_idea`, `drop_idea`, `create_issue`,
+  `get_issue`, `edit_issue`, `order_issue`, `drop_issue` and `start_issue`. There an issue needs its whole definition.
 - `issue-in-linear` refuses ideas and issues of a project with a team of Linear, and says where they go.
 
 ## How to get to it (user POV)
@@ -55,7 +57,18 @@ Preconditions:
 - **A clash with Linear.** `$V linear issue DEM-3 "Of Linear" "theirs"` when kamar has a DEM-3: `/issues/one?ref=DEM-3` gives kamar's and
   `&kind=linear` that of Linear, and `/issues/take` with `"kind":"linear"` starts that one. The board and `/issues` have both, a minute
   later, once that of Linear has `"assignee": "Verify"` and no label in `$RUN/linear/issues.json`.
-- **In Linear.** With the team in kamar.yaml, `POST /issues` for the demo answers 409 with `"goes_in":"linear"`.
+- **From a session.** `$V mcp` calls the tools as a session of the server and `$V mcp --worker` as one of another computer, whose
+  `kamar mcp` sends the captures. Put a PNG in `$RUN/tmp/card.png`, and then, each answer giving what the next one needs:
+  1. `$V mcp --worker --session s1 idea add_idea '{"text":"Sell gift cards in the shop","captures":["'$RUN'/tmp/card.png"]}'` gives the
+     idea `I`, with no project. The same text again is refused, naming `I`; `edit_idea` with `add` adds to it; `list_ideas` has one.
+  2. `create_issue` with `{"idea":"<I>","title":"Sell gift cards","repo":"demo","start":true}` creates nothing and names the five parts it
+     lacks. With `why`, `what`, `done_when` (`point` and `proof`), `out` and `decided` (`what` and `by`) too, it gives the reference
+     and its `task`, and `list_ideas` has none. Without `start`, `start_issue` with the `ref` starts it.
+  3. `get_task` with the task: its text has every part of the definition, and the evidence `double-captures-<n>.txt` the sha256 of the PNG.
+     `$V mcp --worker --session s1 follows following '{}'` has the task.
+  4. A capture that is a text file, or a path there is not, is refused on the computer of the session, and nothing is kept.
+- **In Linear.** With the team in kamar.yaml, `POST /issues` for the demo answers 409 with `"goes_in":"linear"`, and `add_idea` and
+  `create_issue` with `"project":"demo"` say that it goes in Linear.
 
 ## Gotchas
 
