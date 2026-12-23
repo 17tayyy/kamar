@@ -34,9 +34,13 @@ function Shown({ name, open, remove, children }: { name: string; open?: () => vo
   const icon =
     "grid size-6 cursor-pointer place-items-center rounded-app-badge text-app-mut opacity-0 hover:bg-app-hov hover:text-app-fg focus-visible:opacity-100 group-hover/shown:opacity-100 [&>svg]:size-3.25";
   return (
-    <div className="group/shown relative -mx-1.5 cursor-text rounded-app-badge px-1.5 pe-13 hover:bg-app-hov phone:pe-10" data-shown={name} onClick={press}>
+    <div
+      className={cn("group/shown relative -mx-1.5 cursor-text rounded-app-badge px-1.5 hover:bg-app-hov", remove && "pointer-coarse:pe-10 phone:pe-10")}
+      data-shown={name}
+      onClick={press}
+    >
       {children}
-      <span className="absolute end-0.5 top-0 flex">
+      <span className="absolute end-0.5 top-0 flex rounded-app-badge group-hover/shown:bg-app-soft">
         <button aria-label={t("own.edit", { name })} className={cn(icon, "phone:hidden", focus)} onClick={open} title={t("own.edit", { name })} type="button">
           <Pencil />
         </button>

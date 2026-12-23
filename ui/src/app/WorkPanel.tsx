@@ -443,7 +443,7 @@ function Head({ work, placed, wide }: { work?: Work; placed?: Placed; wide: bool
   const since = task?.ended ?? pull?.created;
   return (
     <>
-      <h2 className={cn("mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere", wide ? "text-[22px]" : "text-lg")}>{title}</h2>
+      <h2 className={cn(wide ? "text-[22px]" : "text-lg", "mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere")}>{title}</h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
         {pull && (
           <span className="flex items-center gap-1.25">

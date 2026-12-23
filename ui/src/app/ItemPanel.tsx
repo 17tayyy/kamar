@@ -55,7 +55,7 @@ export function ItemPanel(props: ItemProps) {
   if (!view)
     return (
       <Sheet full={full}>
-        <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{placed?.card.title}</h2>
+        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{placed?.card.title}</h2>
       </Sheet>
     );
   if (item.is === "idea") return <Idea {...props} idea={view as IdeaView} />;
@@ -248,17 +248,17 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
         onSave={isOpen ? (text) => editIdea(idea.id, { text }) : undefined}
         value={idea.text}
       >
-        <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{title}</h2>
+        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{title}</h2>
+        <Meta>
+          <span className="flex items-center gap-1.25">
+            <From />
+            {t(`own.from.${idea.from}`)}
+          </span>
+          <span>{ago(idea.created)}</span>
+          {idea.state === "dropped" && <span className="font-medium text-app-fg2">{t("own.isDropped")}</span>}
+        </Meta>
         {rest && <Markdown className={cn(said, "mb-3")} text={rest} />}
       </Editable>
-      <Meta>
-        <span className="flex items-center gap-1.25">
-          <From />
-          {t(`own.from.${idea.from}`)}
-        </span>
-        <span>{ago(idea.created)}</span>
-        {idea.state === "dropped" && <span className="font-medium text-app-fg2">{t("own.isDropped")}</span>}
-      </Meta>
       <Shots add={isOpen ? add : undefined} files={idea.files} phone={phone} remove={isOpen ? (c) => dropCapture(item, c, title) : undefined} />
     </Sheet>
   );
@@ -383,7 +383,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         onSave={can((title: string) => save({ title }))}
         value={issue.title}
       >
-        <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{issue.title}</h2>
+        <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{issue.title}</h2>
       </Editable>
       <Meta>
         <Ref card={{ title: "", issue: ref, issue_kind: "kamar" }} />
@@ -738,7 +738,7 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
         </dl>
       }
     >
-      <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{issue.title}</h2>
+      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{issue.title}</h2>
       <Meta>
         <Ref card={{ title: "", issue: issue.ref, issue_kind: issue.kind }} />
         {issue.url && (
@@ -788,7 +788,7 @@ function Wait({ placed, full }: { placed?: Placed; full: boolean }) {
       }
       full={full}
     >
-      <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{card.title}</h2>
+      <h2 className={cn("mb-1.75", full ? "text-[22px]" : "text-lg", headline)}>{card.title}</h2>
       <Meta>
         <span>{t(`board.${kind}`)}</span>
         {card.repo && card.repo !== card.title && <span>{card.repo}</span>}
