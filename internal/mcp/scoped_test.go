@@ -10,7 +10,7 @@ import (
 
 // The server for one project's work is given all the whole one is: a field added to Server has to be put in scoped.
 func TestTheServerOfAProjectHasAllTheWholeOneHas(t *testing.T) {
-	s := &Server{Session: "s", InChat: true, Task: "t", Version: "v", Data: "d", Started: time.Now(), PublishWait: time.Second}
+	s := &Server{Session: "s", InChat: true, Task: "t", Version: "v", Data: "d", Started: time.Now(), PublishWait: time.Second, Own: struct{ Own }{}}
 	v := reflect.ValueOf(s).Elem()
 	for _, f := range reflect.VisibleFields(v.Type()) {
 		if x := v.FieldByIndex(f.Index); f.IsExported() && x.IsZero() {

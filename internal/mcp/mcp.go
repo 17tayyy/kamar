@@ -145,6 +145,8 @@ type Server struct {
 	// Issues, when set, are the open issues of kamar's repositories, of a project's when one is named; the one whose
 	// reference is whole comes with all its body.
 	Issues func(ctx context.Context, project, whole string) (any, error)
+	// Own, when set, keeps the ideas and the issues of kamar's own.
+	Own Own
 	// Session is the agent's session this server answers, when it serves only one; WithSession names it for each
 	// request instead. Serve knows a session that names none by one of its connection's own.
 	Session string
@@ -405,7 +407,7 @@ func (s *Server) offered(ctx context.Context) []tool {
 
 // sessionTools are the tools that act as a session, and take the agent's own id for it in session.
 var sessionTools = []string{"status", "list_tasks", "add_task", "follow", "unfollow", "following", "investigate_error",
-	"get_next_release", "take_release", "drop_release", "check_release_item", "publish_page"}
+	"get_next_release", "take_release", "drop_release", "check_release_item", "publish_page", "add_idea", "create_issue", "start_issue"}
 
 var sessionOnce sync.Once
 
@@ -494,7 +496,7 @@ func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (a
 
 // scoped is the server for one project's work.
 func (s *Server) scoped(project string) *Server {
-	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, Issues: s.Issues,
+	return &Server{Store: s.Store, Config: s.Config, Publish: s.Publish, Version: s.Version, Project: project, Issues: s.Issues, Own: s.Own,
 		Session: s.Session, InChat: s.InChat, Task: s.Task, Watching: s.Watching, GitHub: s.GitHub, Data: s.Data, Address: s.Address,
 		Decide: s.Decide, PullQuestions: s.PullQuestions, AnswerPull: s.AnswerPull, DecideAllAlone: s.DecideAllAlone, Pause: s.Pause,
 		Update: s.Update, Started: s.Started, Accounts: s.Accounts, Reach: s.Reach, Detect: s.Detect, Errors: s.Errors,
