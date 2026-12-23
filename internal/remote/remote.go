@@ -330,6 +330,26 @@ func (c Client) TaskOverlaps(ctx context.Context, task string, public bool) ([]f
 	return out.Overlaps, err
 }
 
+// TaskCapture reads a capture of a task from the server.
+func (c Client) TaskCapture(ctx context.Context, task, id string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/tasks/"+url.PathEscape(task)+"/captures/"+url.PathEscape(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	c.sign(req)
+	hc := c.client()
+	hc.Timeout = 5 * time.Minute
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, fmt.Errorf("the server answered %s", res.Status)
+	}
+	return res.Body, nil
+}
+
 // Download writes the server's own kamar to path, checked against the sum the server gives, and returns its version.
 func (c Client) Download(ctx context.Context, path string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Server, "/")+"/api/worker/kamar?platform="+

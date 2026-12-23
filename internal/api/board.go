@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -22,6 +23,10 @@ import (
 // boardView is the board of kamar's app whole, by its columns, for one request to paint it. Each thing is in one column
 // alone, but for a task that goes on, or did not make it, with its pull request open, which waits apart.
 type boardView struct {
+	// Ideas are the ones that wait to be made an issue or dropped, in their order.
+	Ideas []boardIdea `json:"ideas"`
+	// Issues are the tasks of the backlog and the open issues of kamar's own, in the order they start in, and then the open
+	// ones of GitHub and Linear with no task.
 	Issues  []boardIssue `json:"issues"`
 	Working []boardWork  `json:"working"`
 	Waiting []boardWait  `json:"waiting"`
@@ -53,9 +58,25 @@ const (
 	startsAfter  = "after"
 )
 
+// boardIdea is an open idea.
+type boardIdea struct {
+	ID      string    `json:"id"`
+	Text    string    `json:"text"`
+	Project string    `json:"project,omitempty"`
+	Files   int       `json:"files,omitempty"`
+	From    string    `json:"from"`
+	Session string    `json:"session,omitempty"`
+	At      time.Time `json:"at"`
+}
+
 // boardIssue is a task of the backlog, or an open issue with no task yet.
 type boardIssue struct {
 	boardCard
+	// Kind is the source its issue is in: kamar, github or linear, or none for a task of no issue.
+	Kind string `json:"kind,omitempty"`
+	// Defined says one of kamar's own has a definition, and Files how many captures it has.
+	Defined       bool     `json:"defined,omitempty"`
+	Files         int      `json:"files,omitempty"`
 	URL           string   `json:"url,omitempty"`
 	Labels        []string `json:"labels,omitempty"`
 	Priority      int      `json:"priority,omitempty"`
@@ -68,8 +89,10 @@ type boardIssue struct {
 	Until *time.Time `json:"until,omitempty"`
 }
 
+// boardRef is a task, or an issue of kamar's own by its reference.
 type boardRef struct {
-	Task  string `json:"task"`
+	Task  string `json:"task,omitempty"`
+	Issue string `json:"issue,omitempty"`
 	Title string `json:"title,omitempty"`
 }
 
@@ -215,6 +238,7 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if project != "" && !slices.Contains(b.cfg.ProjectNames(), project) {
 		return boardView{}, fmt.Errorf("%w: %q", errNoProject, project)
 	}
+	s.followProjects()
 	for _, rp := range b.cfg.ReposOf(project) {
 		b.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
 	}
@@ -241,12 +265,22 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	}
 	var v boardView
 	// What waits goes first: the other columns leave it out.
-	if v.Waiting, err = b.waiting(all); err != nil {
+	var issues openList
+	var noIdeas error
+	var reads sync.WaitGroup
+	reads.Go(func() { issues = s.openIssues(ctx, project, onTheBoard, s.last) })
+	reads.Go(func() { v.Ideas, noIdeas = b.ideas() })
+	waiting, err := b.waiting(all)
+	reads.Wait()
+	if err != nil {
 		return v, err
 	}
-	issues := s.openIssues(ctx, project, "", s.last)
+	if noIdeas != nil {
+		return v, noIdeas
+	}
+	v.Waiting = waiting
 	v.GitHub, v.Linear = issues.github, issues.linear
-	if v.Issues, err = b.issues(look, issues.issues); err != nil {
+	if v.Issues, err = b.issues(look, issues); err != nil {
 		return v, err
 	}
 	if v.Working, err = b.working(look, all); err != nil {
@@ -277,31 +311,65 @@ func (b boardReads) has(name string) bool {
 
 func (b boardReads) card(t store.Task) boardCard {
 	name := b.Tools.RepoOf(b.ctx, t.Source)
-	return boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.Issue,
+	return boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.IssueRef(),
 		Machine: store.MachineKey(t.Machine)}
 }
 
-func (b boardReads) issues(look queue.Look, open []issueView) ([]boardIssue, error) {
+// ideas are the open ideas of the board's project.
+func (b boardReads) ideas() ([]boardIdea, error) {
+	all, err := b.Store.OpenIdeas()
+	if err != nil {
+		return nil, err
+	}
+	out := []boardIdea{}
+	for _, i := range all {
+		if b.project == "" || i.Project == b.project {
+			out = append(out, boardIdea{ID: i.ID, Text: clip(i.Text, ideaTextMost), Project: i.Project, Files: len(i.Files), From: i.Origin, Session: i.Session, At: i.Created})
+		}
+	}
+	return out, nil
+}
+
+// ideaTextMost is how much of an idea's text the board gives.
+const ideaTextMost = 400
+
+// refs name what a card goes after.
+func (b boardReads) refs(after []string, own map[string]store.OwnIssue) []boardRef {
+	var out []boardRef
+	for _, id := range after {
+		if ref, ok := store.OwnRef(id); ok {
+			out = append(out, boardRef{Issue: ref, Title: own[ref].Title})
+		} else {
+			out = append(out, boardRef{Task: id, Title: b.titleOf(id)})
+		}
+	}
+	return out
+}
+
+func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error) {
+	open := list.issues
 	out := []boardIssue{}
 	outlooks := map[string]queue.Outlook{}
 	place := map[string]int{}
 	for i, o := range look.Tasks {
-		outlooks[o.Task], place[o.Task] = o, i
+		outlooks[o.Task], place[o.Task] = o, look.Tasks[i].Position
 	}
 	refs := map[string]issueView{}
 	for _, i := range open {
 		refs[strings.ToLower(i.Ref)] = i
+	}
+	inProjects(b.cfg, look.Own)
+	own := make(map[string]store.OwnIssue, len(look.Own))
+	for _, i := range look.Own {
+		own[i.Ref] = i
 	}
 	for _, t := range b.tasks {
 		o, ok := outlooks[t.ID]
 		if t.State != store.Backlog || !ok || b.waits[t.ID] {
 			continue
 		}
-		c := boardIssue{boardCard: b.card(t), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until)}
+		c := boardIssue{boardCard: b.card(t), Kind: kindOf(t), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
 		c.Machine = store.MachineKey(o.Machine)
-		for _, id := range o.After {
-			c.After = append(c.After, boardRef{Task: id, Title: b.titleOf(id)})
-		}
 		if o.Waits == queue.WaitsAfter {
 			c.Starts = startsAfter
 		} else if b.autostart().StartsAlone(t) {
@@ -312,7 +380,29 @@ func (b boardReads) issues(look queue.Look, open []issueView) ([]boardIssue, err
 		}
 		out = append(out, c)
 	}
-	slices.SortStableFunc(out, func(x, y boardIssue) int { return place[x.Task] - place[y.Task] })
+	for _, o := range look.Issues {
+		i, ok := own[o.Issue]
+		if !ok || b.project != "" && i.Project != b.project {
+			continue
+		}
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: b.repoOf(b.ctx, i.Source), Project: i.Project, Issue: i.Ref, Machine: store.MachineKey(o.Machine)}, Kind: kindOwn,
+			Defined: !i.Definition.Empty(), Files: len(i.Files), Labels: i.Labels, Priority: i.Priority, PriorityLabel: priorityLabel(i.Priority), Starts: startsPerson,
+			Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
+		if o.Waits == queue.WaitsAfter {
+			c.Starts = startsAfter
+		} else if b.autostart().IssueStartsAlone(i) {
+			c.Starts = startsAlone
+		}
+		place[i.Ref] = o.Position
+		out = append(out, c)
+	}
+	at := func(c boardIssue) int {
+		if c.Task != "" {
+			return place[c.Task]
+		}
+		return place[c.Issue]
+	}
+	slices.SortStableFunc(out, func(x, y boardIssue) int { return at(x) - at(y) })
 	taken, err := b.Store.IssuesWithTask()
 	if err != nil {
 		return nil, err
@@ -321,7 +411,7 @@ func (b boardReads) issues(look queue.Look, open []issueView) ([]boardIssue, err
 		if taken[strings.ToLower(i.Ref)] {
 			continue
 		}
-		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref}, Starts: startsPerson}
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref}, Kind: i.Kind, Starts: startsPerson}
 		c.of(i)
 		out = append(out, c)
 	}
@@ -553,7 +643,7 @@ func (b boardReads) pull(c *boardWait, read pullRead) {
 	c.Pull = &boardPull{Pull: read.Pull, Number: p.Pull.Number, URL: p.Pull.URL, Author: p.Pull.Author, State: read.State, Additions: read.Additions,
 		Deletions: read.Deletions, Risk: riskOf(p)}
 	if t, ok := b.byID[p.TaskID]; ok {
-		c.Issue, c.Machine, c.Pull.Rounds = t.Issue, store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
+		c.Issue, c.Machine, c.Pull.Rounds = t.IssueRef(), store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
 		c.Pull.Image = b.image(t.ID, c.Pull.Rounds)
 	}
 }

@@ -5,7 +5,7 @@ import { both, lineOf, ofProject, oneLess, taken, withOrder, withTasks } from ".
 const board: Board = {
   issues: [
     { task: "a", title: "A", repo: "acme/shop", project: "shop", machine: "server", starts: "alone" },
-    { title: "B", repo: "acme/blog", project: "blog", issue: "acme/blog#5", starts: "person" },
+    { title: "B", repo: "acme/blog", project: "blog", issue: "acme/blog#5", kind: "github", starts: "person" },
   ],
   working: [{ task: "c", title: "C", project: "shop", machine: "desk", state: "running", phase: "work", additions: 4, deletions: 1 }],
   waiting: [
@@ -45,11 +45,20 @@ test("a pull request that waits is not moved with the task that opened it", () =
 });
 
 test("an issue with no task starts under its reference, once", () => {
-  const next = taken("acme/blog#5")("/board", board) as Board;
+  const its = { issue: "acme/blog#5", kind: "github" } as const;
+  const next = taken(its)("/board", board) as Board;
   expect(ids(next.issues)).toEqual(["a"]);
   expect(next.working.at(-1)).toMatchObject({ issue: "acme/blog#5", state: "queued" });
-  expect(taken("acme/blog#5")("/board", next)).toBe(next);
-  expect(taken("acme/blog#5")("/tasks", board)).toBe(board);
+  expect(taken(its)("/board", next)).toBe(next);
+  expect(taken(its)("/tasks", board)).toBe(board);
+});
+
+test("an issue of Linear starts, and not the one of kamar called the same", () => {
+  const own = { title: "Of kamar", issue: "BLO-1", kind: "kamar", starts: "person" } as const;
+  const linear = { title: "Of Linear", issue: "BLO-1", kind: "linear", starts: "person" } as const;
+  const next = taken(linear)("/board", { ...board, issues: [own, linear] }) as Board;
+  expect(next.issues).toEqual([own]);
+  expect(next.working.at(-1)).toMatchObject({ title: "Of Linear", issue: "BLO-1" });
 });
 
 test("the count of what waits goes down by one and never under none", () => {

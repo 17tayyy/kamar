@@ -620,6 +620,7 @@ func (w *Worker) exec(ctx context.Context, ct ClaimedTask) queue.Exec {
 		overlaps, _ := w.Client.TaskOverlaps(octx, id, public)
 		return overlaps
 	}
+	exec.CaptureFor = w.Client.TaskCapture
 	exec.GitHubIssuesFor = func(string) bool { return ct.GitHubIssues }
 	if token != "" {
 		// The server's tokens may last less than the task, so each use asks for a fresh one.

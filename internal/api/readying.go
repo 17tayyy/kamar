@@ -111,7 +111,7 @@ func (s *Server) readied(ctx context.Context, t store.Task, wait time.Duration) 
 
 // askedOf is what of a task what its agents read is made from: once it changed, the task is readied anew.
 func askedOf(t store.Task) string {
-	asked, _ := json.Marshal([]any{t.Source, t.Base, t.Text, t.Issue, t.IssueRead, t.Plan, t.Reply, t.Gates, t.ReportOnly, t.Chat})
+	asked, _ := json.Marshal([]any{t.Source, t.Base, t.Text, t.Issue, t.IssueRead, t.Plan, t.Reply, t.Gates, t.ReportOnly, t.Chat, t.OwnIssue, t.Files})
 	return string(asked)
 }
 

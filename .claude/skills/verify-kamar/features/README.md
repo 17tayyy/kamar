@@ -84,6 +84,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
   its search, noting an idea and its tabs on a phone, to compare with the mockup in `docs/app/`.
 - [The new app's board](./new-board.md): its four columns and its list, an issue started by dragging it, a question
   answered, undone and answered again, one that did not work out resumed, its menu, and how fast it opens and scrolls.
+- [Ideas and issues of kamar's own](./ideas-and-issues.md): an idea with a capture that becomes an issue, is defined and
+  started, on its own or by hand, until its pull request gets in; their one order, dropping them, and Linear's beside.
 - [A work beside the board](./new-work.md): a task with its pull request, or someone else's, with its tabs, what can be
   done with it by its state, and going through what waits one at a time.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with

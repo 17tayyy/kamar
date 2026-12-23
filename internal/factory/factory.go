@@ -31,6 +31,7 @@ import (
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/secretproxy"
+	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -116,6 +117,14 @@ type Task struct {
 	// worktree and its agent's session: with Prior, it goes on here from its published branch, with a new agent.
 	Machine string
 	Moved   bool
+	// OwnIssue is the issue of kamar's own the task carries out, which its pull request names, but not in public, and Captures
+	// the files that came with it, which OpenCapture reads by their ids for its agent to open.
+	OwnIssue    string
+	Captures    []store.Capture
+	OpenCapture func(id string) (io.ReadCloser, error)
+	// captureDir is where this run has the captures, and captureNames what they are called there.
+	captureDir   string
+	captureNames []string
 	// hook tells the task's agent the notes of its brain on each file it reads or changes.
 	hook fileHook
 	// planWait, when set, has a run the plan's limit stopped wait for the plan and go on.
@@ -590,7 +599,7 @@ var (
 // when they stay the same from run to run.
 func workSpec(t Task, session, evidence string) agent.Spec {
 	s := agent.Spec{Tools: implementTools, Allowed: implementTools, Denied: noPush, Writable: []string{skillsDir}, Resume: session,
-		Trusted: true, Env: []string{EvidenceEnv + "=" + evidence}, Dirs: []string{evidence}}
+		Trusted: true, Env: []string{EvidenceEnv + "=" + evidence}, Dirs: t.withCaptures([]string{evidence})}
 	if len(t.Hosted) > 0 {
 		s.Denied = slices.Concat(noPush, noSecrets)
 	}
@@ -914,6 +923,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, nil
 		}
 	}
+	if t, err = f.placeCaptures(t, r.ID); err != nil {
+		return r, err
+	}
 	t.hook = f.fileHookFor(t, r.ID, r.Worktree)
 	t.public = r.Public
 	minorsHad = slices.ContainsFunc(r.Rounds, func(rd Round) bool { return rd.Minors })
@@ -1033,7 +1045,7 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 			return r, perr
 		}
 		if n+extra == 1 {
-			prompt += movedNote
+			prompt += movedNote + t.capturesNote()
 		}
 		if t.publicIssues() {
 			prompt += publicIssuesNote
