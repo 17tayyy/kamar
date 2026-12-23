@@ -63,7 +63,7 @@ func (w *joinWorld) command(name, body string) {
 
 // systemd puts the double of systemctl, which finds kamar worker's unit at fragment and says its process is main.
 func (w *joinWorld) systemd(fragment, main string) {
-	w.command("systemctl", `case "$*" in *FragmentPath*) echo '`+fragment+`' ;; *MainPID*) echo '`+main+`' ;; esac`)
+	w.command("systemctl", `case "$*" in *show-environment*) echo "HOME=$HOME" ;; *FragmentPath*) echo '`+fragment+`' ;; *MainPID*) echo '`+main+`' ;; esac`)
 	w.command("loginctl", "")
 }
 
@@ -152,6 +152,9 @@ func TestJoiningSaysHowToStartKamarWorker(t *testing.T) {
 			}
 			w.systemd(other, "0")
 		}, "systemd does not read "},
+		"systemd is of another home folder": {func(w *joinWorld) {
+			w.command("systemctl", "echo HOME=/home/another")
+		}, "systemd reads its services in /home/another/.config, not in "},
 		"one runs already": {func(w *joinWorld) {
 			w.systemd(w.unit(), "0")
 			if err := (workerState{PID: os.Getpid()}).save(); err != nil {
@@ -166,7 +169,11 @@ func TestJoiningSaysHowToStartKamarWorker(t *testing.T) {
 			if !strings.Contains(out, c.want) || !strings.Contains(out, "\n  "+exe+" worker\n") {
 				t.Errorf("joining says %q, want %q and the command", out, c.want)
 			}
-			if asked := w.asked(); strings.Contains(asked, "enable") || strings.Contains(asked, "restart") {
+			asked := w.asked()
+			if name == "systemd is of another home folder" && strings.Contains(asked, "daemon-reload") {
+				t.Errorf("it had the systemd of another home folder read its units again:\n%s", asked)
+			}
+			if strings.Contains(asked, "enable") || strings.Contains(asked, "restart") {
 				t.Errorf("it touched a service that is not its own:\n%s", asked)
 			}
 			if _, err := os.Stat(w.unit()); err == nil {

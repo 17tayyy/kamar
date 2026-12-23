@@ -103,11 +103,16 @@ func systemdService(ctx context.Context, exe string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := systemctl(ctx, "show-environment"); err != nil {
+	env, err := systemctl(ctx, "show-environment")
+	if err != nil {
 		return "", fmt.Errorf("systemd does not run for your user: %w", err)
 	}
 	dir := cmp.Or(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(home, ".config"))
 	path := filepath.Join(dir, "systemd", "user", unitName)
+	// With another home folder than the user's, as in a trial of kamar, their systemd is not to be touched at all.
+	if at := systemdConfig(env); at != "" && filepath.Clean(at) != filepath.Clean(dir) && !sameFile(at, dir) {
+		return "", fmt.Errorf("systemd reads its services in %s, not in %s", at, dir)
+	}
 	old, err := os.ReadFile(path)
 	ours := err != nil || strings.HasPrefix(string(old), unitMark)
 	if ours {
@@ -146,6 +151,21 @@ func systemdService(ctx context.Context, exe string) (string, error) {
 		said += "\nkamar: it stops when you log out, and starts when you log in; for it to run always:\n  sudo loginctl enable-linger " + userName()
 	}
 	return said, nil
+}
+
+// systemdConfig is the configuration folder of the user's systemd, by the environment it says it has, or "" when it
+// does not say.
+func systemdConfig(env string) string {
+	vars := map[string]string{}
+	for line := range strings.Lines(env) {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			vars[k] = v
+		}
+	}
+	if vars["XDG_CONFIG_HOME"] != "" || vars["HOME"] == "" {
+		return vars["XDG_CONFIG_HOME"]
+	}
+	return filepath.Join(vars["HOME"], ".config")
 }
 
 // systemctl asks the user's systemd, also from a shell that does not say where it listens, as one of su.
