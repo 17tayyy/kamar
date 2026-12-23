@@ -127,14 +127,6 @@ func (s *Store) Pulls(repo string, openOnly bool, limit int) ([]Pull, error) {
 	return out, rows.Err()
 }
 
-// PullsToDecide returns the pull requests whose decisions may wait for the user, the most recently updated first: the
-// open ones, and those closed with a comment of an answer still to post. It reads no other, which may be hundreds.
-func (s *Store) PullsToDecide() ([]Pull, error) {
-	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE json_extract(pull, '$.state') = 'open'
-		OR EXISTS (SELECT 1 FROM pull_answers a WHERE a.repo = pulls.repo AND a.number = pulls.number AND a.draft != '' AND a.posted = '')
-		ORDER BY updated_at DESC`, scanPull)
-}
-
 // OpenPulls returns the open pull requests of a repository, by number.
 func (s *Store) OpenPulls(repo string) ([]Pull, error) {
 	return many(s.read, `SELECT `+pullColumns+` FROM pulls WHERE repo = ? AND json_extract(pull, '$.state') = 'open' ORDER BY number`, scanPull, repo)

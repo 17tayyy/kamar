@@ -145,7 +145,7 @@ func decisionsKey(pq pullQuestions) string {
 }
 
 func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) {
-	pulls, err := s.Store.PullsToDecide()
+	pulls, err := s.Store.Pulls("", false, 500)
 	if err != nil {
 		return nil, err
 	}
