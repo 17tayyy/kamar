@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Machine } from "~/data/work";
 
 // What kamar answers, by address; a number is the status of a failure.
 let answers: (path: string, sent?: any) => unknown;
@@ -647,6 +648,21 @@ test("a task another computer worked on says it waits for its new one to update 
   line = task("w1", "queued", { asked: "Task w1", machine: "laptop", placed: true });
   await again();
   expect(document.body.textContent).not.toContain("waits until kamar is updated");
+});
+
+test("a queued task whose computer is paused says it waits for it", async () => {
+  let paused: Machine["paused"] = { since: "2026-01-01T10:00:00Z", stop: true };
+  answers = (path) => {
+    if (path === "/tasks/w1") return task("w1", "queued", { asked: "Task w1", machine: "desk", placed: true });
+    if (path === "/machines") return [{ name: "desk", slots: 1, online: true, running: 0, waiting: 1, paused }];
+    return work(path);
+  };
+  await show(<pages.TaskPage id="w1" />);
+  expect(document.body.textContent).toContain("Waiting for desk, which is paused");
+  expect(document.body.textContent).toContain("Paused until you resume it");
+  paused = undefined;
+  await again();
+  expect(document.body.textContent).toContain("Waiting for a free agent");
 });
 
 test("a task any computer may run is not shown as a computer's", async () => {

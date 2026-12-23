@@ -1131,6 +1131,8 @@ function Feed({ task }: { task: TaskView }) {
 // request, ask for changes, tell it how to go on or try it again.
 function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull; activity?: Activity; pr?: PullView; facts: ReactNode }) {
   const [changes, setChanges] = useState(false);
+  const { data: machines } = useData<Machine[]>(task.state === "queued" ? "/machines" : null);
+  const paused = task.state === "queued" && machines?.find((m) => m.name === task.machine)?.paused;
 
   async function publish() {
     await act(() => api(`/tasks/${task.id}/publish`, {}), {
@@ -1180,8 +1182,8 @@ function Next({ task, pull, activity, pr, facts }: { task: TaskView; pull?: Pull
           {...band}
           icon={task.state === "queued" ? Square : Bot}
           tone={task.state === "queued" ? undefined : "yellow"}
-          title={task.state === "queued" ? t("task.next.queued") : t("task.next.running")}
-          what={task.state === "stopping" ? stopText(task) : undefined}
+          title={paused ? t("task.next.paused", { machine: task.machine || "" }) : task.state === "queued" ? t("task.next.queued") : t("task.next.running")}
+          what={paused ? (paused.until ? t("where.pausedUntil", { when: at(paused.until) }) : t("where.paused")) : task.state === "stopping" ? stopText(task) : undefined}
         >
           <Button variant="destructive-outline" disabled={task.state === "stopping"} onClick={() => stopTask(task)}>
             <Square size={12} /> {task.state === "queued" ? t("task.cancel") : t("task.stop")}
