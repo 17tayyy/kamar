@@ -103,7 +103,7 @@ func TestSaysWhyItHasNoKamarForASystem(t *testing.T) {
 		_, _, u := newReleaseRig(t)
 		_, err := u.Program(context.Background(), other)
 		var none NoProgram
-		if !errors.As(err, &none) || !strings.Contains(err.Error(), "17tayyy/kamar has no release v1.0.0") {
+		if !errors.As(err, &none) || !strings.Contains(err.Error(), "no release v1.0.0 of 17tayyy/kamar") {
 			t.Errorf("err = %v", err)
 		}
 	})

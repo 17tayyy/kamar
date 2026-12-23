@@ -74,7 +74,8 @@ func (u *Updater) releaseProgram(ctx context.Context, platform, name string) (st
 		return "", failed(err)
 	}
 	if !ok {
-		return "", NoProgram{platform, fmt.Sprintf("%s has no release %s to bring it from", r, u.Version)}
+		return "", NoProgram{platform, fmt.Sprintf("GitHub shows it no release %s of %s to bring it from: it is not published, or the "+
+			"repository is private and kamar's server has no token that reaches it", u.Version, r)}
 	}
 	b := &Candidate{Version: u.Version, repo: r, files: map[string]github.Asset{}}
 	for _, a := range rel.Assets {
