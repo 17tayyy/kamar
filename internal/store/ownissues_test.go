@@ -369,6 +369,62 @@ func TestAnIssueIsOpenAgainOnceItsTaskIsCancelled(t *testing.T) {
 	}
 }
 
+func TestAnIssueWhoseTaskDidNotWorkOutIsDroppedOnceThatIsCancelled(t *testing.T) {
+	s, _ := open(t)
+	for _, state := range []State{Failed, NotDone, NeedsHuman, Waiting} {
+		i, task := started(t, s, true)
+		must(t, s.Finish(task.ID, state, nil, "it broke"))
+		if err := s.DropOwnIssue(i.Ref); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), "once that task is cancelled") {
+			t.Errorf("dropping it with its task %s = %v", state, err)
+		}
+		if stopping, err := s.Cancel(task.ID, Stop{By: StopByUser, Reason: "not worth it"}); err != nil || stopping {
+			t.Errorf("cancelling its task, %s = %v, %v", state, stopping, err)
+		}
+		if got, _ := s.Get(task.ID); got.State != Cancelled || got.Stopped == nil || got.Stopped.Reason != "not worth it" {
+			t.Errorf("its task, %s, is now %s, stopped by %+v", state, got.State, got.Stopped)
+		}
+		now, err := s.GetOwnIssue(i.Ref)
+		if err != nil || now.State != IssueOpen || now.StartsAlone(true) {
+			t.Errorf("once its task, %s, is cancelled the issue is %s, %v", state, now.State, err)
+		}
+		now.Title = "said better"
+		must(t, s.EditOwnIssue(now))
+		must(t, s.DropOwnIssue(i.Ref))
+		if got := issueState(t, s, i.Ref); got != IssueDropped {
+			t.Errorf("dropped, the issue is %s", got)
+		}
+	}
+	plain, err := s.Add(Task{Source: "/src", Text: "of no issue"})
+	must(t, err)
+	must(t, s.Start(plain.ID))
+	must(t, s.Finish(plain.ID, Failed, nil, "it broke"))
+	if _, err := s.Cancel(plain.ID, Stop{By: StopByUser}); err == nil || !strings.Contains(err.Error(), "it has ended") {
+		t.Errorf("cancelling a failed task of no issue = %v", err)
+	}
+}
+
+func TestAnIssueWhoseTaskIsDoneSaysWhatDroppingItTakes(t *testing.T) {
+	s, _ := open(t)
+	i, task := started(t, s, true)
+	must(t, s.Finish(task.ID, Done, nil, ""))
+	if err := s.DropOwnIssue(i.Ref); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), "is removed") {
+		t.Errorf("dropping it with no pull request yet = %v", err)
+	}
+	withPull(t, s, task, "open", false)
+	if err := s.DropOwnIssue(i.Ref); !errors.Is(err, ErrState) || !strings.Contains(err.Error(), "its pull request, https://github.com/acme/api/pull/7, closes") {
+		t.Errorf("dropping it with its pull request open = %v", err)
+	}
+	if _, err := s.Cancel(task.ID, Stop{By: StopByUser}); err == nil {
+		t.Error("a done task was cancelled")
+	}
+	withPull(t, s, task, "closed", false)
+	must(t, s.DropOwnIssue(i.Ref))
+	i, task = started(t, s, true)
+	must(t, s.Finish(task.ID, Done, nil, ""))
+	must(t, s.Delete(task.ID))
+	must(t, s.DropOwnIssue(i.Ref))
+}
+
 func TestAnIssueRunsWhileItsTaskFailedAndOnceItGoesOn(t *testing.T) {
 	s, _ := open(t)
 	for _, state := range []State{Failed, NotDone, NeedsHuman, Waiting} {

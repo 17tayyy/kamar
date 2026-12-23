@@ -315,7 +315,8 @@ var tools = []tool{
 		Title: "Cancel or stop a task",
 		Description: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person or for the user's answer: " +
 			"a running task's agent is stopped within seconds, and the task ends cancelled, with what it did so far left in its worktree and branch. " +
-			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled.",
+			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled, " +
+			"but for one that failed or was not done and has an issue of kamar's own under way, which is then open again.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
 			"reason": str("Why it is stopped, in the user's words, when they said; optional."),

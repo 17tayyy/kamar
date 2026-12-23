@@ -55,8 +55,10 @@ type OwnIssue struct {
 	Created time.Time
 	Edited  time.Time
 	edited  string
-	// left is the address of the pull request of its task once that was removed.
-	left string
+	// taskState is how its task is, and pull the address of the pull request that has; left is that address once the task was
+	// removed.
+	taskState  State
+	pull, left string
 }
 
 // Definition is what an issue asks, in the sections of the task the planner writes.
@@ -179,6 +181,7 @@ func scanOwnIssue(row scanner) (OwnIssue, error) {
 			i.Demoted = &d
 		}
 	}
+	i.taskState, i.pull = task, prURL
 	if gone {
 		i.left = prURL
 	}
@@ -378,12 +381,17 @@ func issueIs(i OwnIssue, why string) error {
 	return fmt.Errorf("%w: %s is open, and %s", ErrState, i.Ref, why)
 }
 
-// DropOwnIssue puts an open issue aside. One whose task goes on, or can, is not: its task is cancelled first.
+// DropOwnIssue puts an open issue aside. One whose task goes on, or can, is not: its task is cancelled first or, once that is
+// done, its pull request closed.
 func (s *Store) DropOwnIssue(ref string) error {
 	return s.whileOpen(ref, func(tx *sql.Tx, i OwnIssue) error {
 		switch {
 		case i.State == IssueRunning && i.left != "":
 			return issueIs(i, "it can be dropped once that closes")
+		case i.State == IssueRunning && i.taskState == Done && i.pull != "":
+			return issueIs(i, "it can be dropped once its pull request, "+i.pull+", closes")
+		case i.State == IssueRunning && i.taskState == Done:
+			return issueIs(i, "it can be dropped once that task, which is done and has no pull request yet, is removed")
 		case i.State == IssueRunning:
 			return issueIs(i, "it can be dropped once that task is cancelled")
 		case i.State != IssueOpen:

@@ -259,7 +259,10 @@ func newCancelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person",
-		Args:  cobra.ExactArgs(1),
+		Long: `Take a queued task out of the queue, stop a running one, or drop one that waits for a person. One that has
+ended cannot be cancelled, but for one that failed or was not done and has an issue of kamar's own under way,
+which is then open again.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()
 			if err != nil {

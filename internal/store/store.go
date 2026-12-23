@@ -736,7 +736,8 @@ func (s *Store) SetPR(id string, number int, url string) error {
 
 // Cancel takes a queued task out of the queue, asks the kamar that runs a running one to stop it, or drops one that
 // waits for a person, as Drop does, and reports whether the task is stopping rather than cancelled already; the task
-// keeps who stopped it, now, and why. A task that has ended cannot be cancelled.
+// keeps who stopped it, now, and why. A task that has ended cannot be cancelled, but for one that did not work out and
+// still holds the issue of kamar's own it carries out, which is then open again.
 func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	at := time.Now()
 	now, stop := stamp(at), by.json(at)
@@ -749,6 +750,11 @@ func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 		return n > 0, err
 	}
 	if n, err := rows(s.drop(id, now, stop)); err != nil || n > 0 {
+		return false, err
+	}
+	res, err = s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?) AND EXISTS (SELECT 1 FROM own_issues WHERE task = tasks.id)`,
+		Cancelled, now, stop, id, Failed, NotDone)
+	if n, err := rows(res, err); err != nil || n > 0 {
 		return false, err
 	}
 	var state State
