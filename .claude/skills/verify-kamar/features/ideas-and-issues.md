@@ -39,6 +39,11 @@ Preconditions:
   that of the file sent, and the branch does not have it.
 - **To the end.** Its pull request says `Issue: DEM-1`; after `$V github check <n> tests success` kamar merges it and
   `$V api GET '/issues/one?ref=DEM-1'` says `done`. `$V github pulls` has the number, by the task in its branch.
+- **Closed without merging.** `. $RUN/state.env; curl -X PATCH -H "Authorization: Bearer $(cat $RUN/github/key)" -d '{"state":"closed"}' $GITHUB_WEB/api/v3/repos/verify-kamar-seed/demo/pulls/<n>`:
+  within seconds the issue is `open` again with `"start_mode":"manual"`, and `/start` gives it another task.
+- **A task that fails.** Copy `$RUN/github/repos/verify-kamar-seed/demo.git` to `strict.git` beside it and add it to `repos` in kamar.yaml with
+  `project: strict` and `gates: ["false"]`: its task ends in `needs_human` and the issue is still `running`. With the gate `true`,
+  `$V mcp go-on answer_task '{"id":"<T>","answer":"go on"}'` takes it to its pull request; `cancel_task` opens the issue again.
 - **On its own.** Two issues with `"start_mode":"auto"`, the second with `"after":["<the first>"]`, and
   `$V mcp on set_setting '{"key":"autostart.on","value":true}'`: the first starts, and the second only once the first is done.
 - **One order.** `$V api POST /issues/order '{"item":"DEM-2","position":0}'`, where `item` is an issue or a task of the backlog.
@@ -55,4 +60,5 @@ Preconditions:
   request of its own.
 - An issue whose task was cancelled, or whose pull request closed, is open again and by hand: it does not start on its
   own until it is told to.
-- Closing a pull request without merging it is not something the local GitHub does.
+- A cancelled task leaves its pull request open: the board still has it waiting, with the issue open beside it.
+- `$V github` lists no issues, so one of GitHub cannot be seen whole here: `internal/api` has the tests of it.
