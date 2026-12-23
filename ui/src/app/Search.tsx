@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "~/data/api";
 import type { BrainNote } from "~/data/brain";
 import type { FrameData } from "~/data/frame";
+import { pullWork, workAddress } from "~/data/whole";
 import type { Guard, PullLine, Schedule, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -39,7 +40,7 @@ interface Found {
 
 const work = (x: TaskLine): Hit => {
   const standing = taskStanding(x);
-  return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: "/tasks/" + x.id };
+  return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: workAddress(x.id) };
 };
 
 interface Auto {
@@ -85,7 +86,7 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
         text: x.title,
         kind: `${t("frame.found.pull")} ${x.pull.split("#")[1]}`,
         repo: x.pull.split("#")[0],
-        to: "/pulls/" + x.pull.replace("#", "/"),
+        to: workAddress(x.task || pullWork(x.pull)),
       })),
       ...got(notes)
         .slice(0, each)

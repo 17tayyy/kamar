@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
 import { api, changed } from "~/data/api";
 import type { FrameData } from "~/data/frame";
+import { workAddress } from "~/data/whole";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
@@ -92,7 +93,7 @@ export function Idea({ open, onClose, projects, phone, over }: Props) {
       setText("");
       setPicked("");
       onClose();
-      toast(t("frame.ideaSaved"), { sub: text.trim().split("\n")[0], open: () => navigate("/tasks/" + id) });
+      toast(t("frame.ideaSaved"), { sub: text.trim().split("\n")[0], open: () => navigate(workAddress(id)) });
       changed();
     } catch (e) {
       setError((e as Error).message);
