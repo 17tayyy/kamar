@@ -24,6 +24,69 @@ export function giveBack(key: string, text: string) {
   setDraft(key, [text, draftOf(key)].filter(Boolean).join("\n\n"));
 }
 
+// What is on its way to kamar waits on this device, apart from its box, until kamar has it.
+const onItsWay = "kamar.sending:";
+interface Sent {
+  key: string;
+  text: string;
+  // joins says that it is put before what was written since, and not left for it: they are two things and not one.
+  joins: boolean;
+}
+let sends = 0;
+
+const fields = (text: string): Record<string, string> | undefined => {
+  try {
+    const all = JSON.parse(text) as unknown;
+    return all && typeof all === "object" ? (all as Record<string, string>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+function comeBack({ key, text, joins }: Sent) {
+  const since = draftOf(key);
+  if (!since) return setDraft(key, text);
+  if (!joins) return;
+  const [a, b] = [fields(text), fields(since)];
+  // A draft of several fields joins each with its own.
+  if (a && b) setDraft(key, JSON.stringify(Object.fromEntries(Object.keys(a).map((k) => [k, [a[k], b[k]].filter(Boolean).join("\n\n")]))));
+  else giveBack(key, text);
+}
+
+// send empties a box whose text goes to kamar, and keeps it here meanwhile. What it gives is told whether kamar took it:
+// what it did not take is back in its box.
+export function send(key: string, text: string, joins = false): (took: boolean) => void {
+  const sent: Sent = { key, text, joins };
+  const at = `${onItsWay}${Date.now()}.${sends++}`;
+  store(at, JSON.stringify(sent));
+  setDraft(key, "");
+  return (took) => {
+    store(at, "");
+    if (!took) comeBack(sent);
+  };
+}
+
+// cameBack are the boxes with something that was on its way when the app closed: kamar may not have it.
+export const cameBack = new Set<string>();
+
+function recover() {
+  let all: string[] = [];
+  try {
+    all = Object.keys(localStorage).filter((k) => k.startsWith(onItsWay));
+  } catch {
+    // A browser that keeps nothing has nothing to give back.
+  }
+  // The latest first: what joins goes before it.
+  for (const at of all.sort().reverse()) {
+    const sent = fields(stored(at)) as Sent | undefined;
+    store(at, "");
+    if (!sent) continue;
+    cameBack.add(sent.key);
+    comeBack(sent);
+  }
+}
+recover();
+
 export function useDraft(key: string): string {
   return useSyncExternalStore(
     (w) => {

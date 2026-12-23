@@ -109,7 +109,24 @@ let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
 
+// disk is the little of IndexedDB the captures are kept with, which is there when the app opens again.
+function disk() {
+  const kept = new Map<string, unknown>();
+  const request = (result?: unknown) => {
+    const asked: { result?: unknown; transaction: object; onsuccess?: () => void } = { result, transaction: {} };
+    void Promise.resolve().then(() => asked.onsuccess?.());
+    return asked;
+  };
+  const store = {
+    put: (all: unknown, key: string) => request(void kept.set(key, structuredClone(all))),
+    get: (key: string) => request(structuredClone(kept.get(key))),
+    delete: (key: string) => request(void kept.delete(key)),
+  };
+  return { open: () => request({ transaction: () => ({ objectStore: () => store }), close() {} }) };
+}
+
 beforeEach(() => {
+  vi.stubGlobal("indexedDB", disk());
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   sent = [];
@@ -168,6 +185,12 @@ async function open(address = "/") {
     ),
   );
   await settle();
+}
+
+async function close() {
+  await act(async () => root!.unmount());
+  root = undefined;
+  box.remove();
 }
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
@@ -419,13 +442,11 @@ test("a link to an issue of GitHub or Linear that has its task opens its work, a
   answers[ofGitHub] = { ...github, task: { id: "t7", state: "waiting" } };
   await open("/?work=issue:github:acme/blog%2357");
   expect(location.search).toBe("?work=t7");
-  await act(async () => root!.unmount());
-  box.remove();
+  await close();
   answers[ofLinear] = { ...linear, task: { id: "t8", state: "done" } };
   await open("/?work=issue:linear:BAN-9");
   expect(location.search).toBe("?work=t8");
-  await act(async () => root!.unmount());
-  box.remove();
+  await close();
   // One whose task was cancelled can start once more.
   answers[ofLinear] = { ...linear, task: { id: "t8", state: "cancelled" } };
   await open("/?work=issue:linear:BAN-9");
@@ -568,8 +589,7 @@ test("an idea kamar does not take comes back with what was written, and stays wh
   await open();
   await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true })));
   await type($("textarea"), "Loyalty points");
-  await act(async () => root!.unmount());
-  box.remove();
+  await close();
   await open();
   await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true })));
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points");
@@ -681,4 +701,185 @@ test("an issue nobody has defined shows what was written with its lines, and ask
   expect(panel()!.textContent).toContain("Reading mode\nWith big letters");
   expect(panel()!.textContent).not.toContain("What you said");
   expect(button("Add: Decided", panel()!)).toBeDefined();
+});
+
+const key = (k: string) => act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+const paste = async (on: Element, name: string) => {
+  const files = [new File(["abc"], name, { type: "image/png" })];
+  await act(async () => void on.dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files } })));
+  await settle(30);
+};
+const captures = (within: Element) => [...within.querySelectorAll<HTMLElement>("[data-capture]")].map((c) => c.dataset.capture);
+
+test("what was on its way when the app closed is there when it opens again, with its captures", async () => {
+  await open();
+  await key("c");
+  await type($("textarea"), "Loyalty points\nOne for each euro.");
+  await click(button("blog", $('[data-panel="idea"]')!));
+  await paste($('[data-panel="idea"]')!, "points.png");
+  hang = true;
+  await click($('[data-note="idea"]'));
+  await settle(30);
+  expect(sent).toHaveLength(1);
+  // Another can be written meanwhile, in a panel with nothing of the first.
+  await key("c");
+  expect([($("textarea") as HTMLTextAreaElement).value, captures($('[data-panel="idea"]')!)]).toEqual(["", []]);
+  await type($("textarea"), "A shorter menu");
+  await close();
+  hang = false;
+  await open();
+  await settle(30);
+  expect(document.body.textContent).toContain("kamar may not have what you were noting");
+  await key("c");
+  await settle(30);
+  const note = $('[data-panel="idea"]')!;
+  expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points\nOne for each euro.\n\nA shorter menu");
+  expect(captures(note)).toEqual(["points.png"]);
+  expect(button("blog", note)?.getAttribute("aria-pressed")).toBe("true");
+  await click($('[data-note="idea"]'));
+  await settle(30);
+  expect(sent[1]).toMatchObject({ path: "/ideas", body: { project: "blog", files: [{ name: "points.png", type: "image/png", data: "YWJj" }] } });
+  // Once kamar has it, nothing of it is left here.
+  await close();
+  await open();
+  await key("c");
+  await settle(30);
+  expect([($("textarea") as HTMLTextAreaElement).value, captures($('[data-panel="idea"]')!)]).toEqual(["", []]);
+});
+
+test("captures given to an issue stay when kamar refuses them or the app closes, and are sent again", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  const left = () => panel()!.querySelector("[data-unsent]");
+  await open(at);
+  refuse = "no room";
+  await paste(panel()!.querySelector("[data-work-body]")!, "old.png");
+  expect(alerts()).toContain("no room");
+  expect(captures(left()!)).toEqual(["old.png"]);
+  refuse = "";
+  hang = true;
+  await click(button("Save", left()!));
+  await settle(30);
+  expect(left()).toBeNull();
+  await close();
+  hang = false;
+  await open(at);
+  await settle(30);
+  expect(captures(left()!)).toEqual(["old.png"]);
+  expect(left()!.textContent).toContain("Not saved yet");
+  await click(button("Save", left()!));
+  await settle(30);
+  expect(left()).toBeNull();
+  const body = { files: [{ name: "old.png", type: "image/png", data: "YWJj" }] };
+  expect(sent).toEqual([1, 2, 3].map(() => ({ path: "/issues/SHO-4", body })));
+  await close();
+  await open(at);
+  await settle(30);
+  expect(left()).toBeNull();
+});
+
+test("a text and a point on their way when the app closed come back to their fields, unless kamar took them", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  await open(at);
+  hang = true;
+  await click(button("Edit: Why", panel()!));
+  await type(panel()!.querySelector("textarea"), "Old coupons cost money.");
+  await act(async () => panel()!.querySelector("textarea")!.blur());
+  await click(button("Edit: Done when", panel()!));
+  await type(panel()!.querySelector('textarea[aria-label="How it is checked"]'), "two tests");
+  await act(async () => (document.activeElement as HTMLElement).blur());
+  await settle();
+  expect(panel()!.querySelector("[data-unsaved]")).toBeNull();
+  await close();
+  hang = false;
+  // It had taken why, and not the point.
+  const now = { ...issue.own!.definition, why: "Old coupons cost money." };
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, own: { ...issue.own!, definition: now } };
+  await open(at);
+  expect(panel()!.querySelectorAll("[data-unsaved]")).toHaveLength(1);
+  expect(panel()!.querySelector<HTMLTextAreaElement>('textarea[aria-label="How it is checked"]')!.value).toBe("two tests");
+  await click(button("Save", panel()!));
+  await settle();
+  expect(sent.at(-1)!.body).toEqual({ definition: { ...now, done_when: [{ point: "An old coupon is refused", proof: "two tests" }] } });
+});
+
+// remembers has kamar keep what an issue is told, as it does.
+function remembers() {
+  let now = { ...issue, own: { ...issue.own!, definition: { ...issue.own!.definition, what: ["One.", "Two.", "Three."] } } };
+  Object.defineProperty(answers, "/issues/one?ref=SHO-4&kind=kamar", { get: () => now, configurable: true });
+  Object.defineProperty(answers, "POST /issues/SHO-4", {
+    get: () => {
+      const { definition } = sent.at(-1)!.body as { definition?: typeof now.own.definition };
+      if (definition) now = { ...now, own: { ...now.own, definition } };
+      return now;
+    },
+  });
+  return () => now.own.definition;
+}
+
+test("undoing brings back only the point taken out, beside what was written since, and leaves", async () => {
+  const now = remembers();
+  await open("/?work=issue:kamar:SHO-4");
+  await click(button("Take out: Done when", panel()!));
+  await settle();
+  expect(now().done_when).toEqual([]);
+  await click(button("Edit: Why", panel()!));
+  await type(panel()!.querySelector("textarea"), "Old coupons cost money.");
+  await act(async () => panel()!.querySelector("textarea")!.blur());
+  await settle();
+  await click(button("Undo"));
+  await settle(200);
+  expect(now()).toEqual({ ...issue.own!.definition, what: ["One.", "Two.", "Three."], why: "Old coupons cost money." });
+  expect(button("Undo")).toBeUndefined();
+});
+
+test("what is not saved stays with its own point when one before it is taken out", async () => {
+  const now = remembers();
+  await open("/?work=issue:kamar:SHO-4");
+  const what = () => panel()!.querySelector('[data-part="What changes"]')!;
+  const edit = (i: number) => click([...what().querySelectorAll('[aria-label="Edit: What changes"]')][i]);
+  await edit(2);
+  await type(what().querySelector("textarea"), "Three, and more.");
+  refuse = "no room";
+  await act(async () => what().querySelector("textarea")!.blur());
+  await settle();
+  refuse = "";
+  await click(button("Take out: What changes", what()));
+  await settle();
+  expect(now().what).toEqual(["One.", "Three."]);
+  expect(what().querySelector("textarea")!.value).toBe("Three, and more.");
+  await click(button("Take out: What changes", what()));
+  await settle();
+  await click(button("Save", what()));
+  await settle();
+  expect(now().what).toEqual(["Three, and more."]);
+});
+
+test("whether an issue starts by itself and what it goes behind change at a press, and go back when kamar refuses it", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const picks = (name: string) => panel()!.querySelector(`[data-picks="${name}"]`)!;
+  const pick = async (name: string, value: string) => {
+    await click(picks(name));
+    await click($(`[data-pick="${value}"]`));
+    await settle();
+  };
+  hang = true;
+  await pick("Starts", "auto");
+  await pick("Goes behind", "BLO-2");
+  expect(sent).toEqual([
+    { path: "/issues/SHO-4", body: { start_mode: "auto" } },
+    { path: "/issues/SHO-4", body: { after: ["BLO-2"] } },
+  ]);
+  expect(picks("Starts").textContent).toContain("By itself");
+  expect(panel()!.querySelector('[data-after="BLO-2"]')!.textContent).toContain("Reading mode");
+  // It does not start while it waits for another.
+  expect(panel()!.querySelector('[data-deed="start"]')).toBeNull();
+  hang = false;
+  refuse = "it is not open";
+  await click(button("Take out: Reading mode", panel()!));
+  await settle();
+  expect(sent[2]).toEqual({ path: "/issues/SHO-4", body: { after: [] } });
+  expect(panel()!.querySelector('[data-after="BLO-2"]')).not.toBeNull();
+  await pick("Starts", "manual");
+  expect(picks("Starts").textContent).toContain("By itself");
+  expect(alerts()).toContain("it is not open");
 });

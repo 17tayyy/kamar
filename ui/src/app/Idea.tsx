@@ -1,8 +1,8 @@
 import { ChevronLeft, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { Attached } from "~/chat/files";
-import { giveBack, lasting, setDraft, useDraft } from "~/data/drafts";
-import { filesOf, keepFiles } from "~/data/fileDrafts";
+import { toast } from "~/components/Toast";
+import { cameBack, lasting, send as sendDraft, setDraft, useDraft } from "~/data/drafts";
+import { addFiles, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { issueWork, workAddress } from "~/data/whole";
 import { t } from "~/i18n";
@@ -70,7 +70,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   const text = useDraft(textKey);
   const picked = useDraft(projectDraft);
   const [repoPicked, setRepo] = useState("");
-  const [files, setFiles] = useState<Attached[]>([]);
+  const files = useKeptFiles(filesKey);
   // lacks says what an issue needs and an idea does not.
   const [lacks, setLacks] = useState<"" | "own.needsProject" | "own.needsRepo">("");
   const field = useRef<HTMLTextAreaElement>(null);
@@ -80,19 +80,14 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   const project = own.find((p) => p.name === (picked || shown)) ?? (own.length === 1 && picked !== none ? own[0] : undefined);
   const repo = project?.repos.length === 1 ? project.repos[0] : project?.repos.find((r) => r === repoPicked);
 
-  const hold = (all: Attached[]) => {
-    setFiles(all);
-    void keepFiles(filesKey, all);
-  };
-  const latest = useRef(files);
-  latest.current = files;
-  const add = (given: File[]) => void take(given, latest.current, (added) => hold([...latest.current, ...added]));
+  const add = (given: File[]) => void take(given, files, (added) => void addFiles(filesKey, added));
   const { over: dropping, takes } = useFiles(add);
 
   useEffect(() => {
+    if (cameBack.delete(textKey)) toast(t("own.cameBack"), { kind: "info", ms: 10_000, open: () => note("idea") });
+  }, []);
+  useEffect(() => {
     if (!open) return;
-    let left = false;
-    void filesOf(filesKey).then((kept) => !left && setFiles((now) => (now.length ? now : kept)));
     const from = document.activeElement;
     field.current?.focus();
     const key = (e: KeyboardEvent) => {
@@ -104,7 +99,6 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     };
     window.addEventListener("keydown", key, true);
     return () => {
-      left = true;
       window.removeEventListener("keydown", key, true);
       if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
     };
@@ -116,20 +110,15 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     if (what === "issue" ? !text.trim() : !text.trim() && !files.length) return;
     if (what === "issue" && (!project || (project.repos.length > 1 && !repo))) return setLacks(project ? "own.needsRepo" : "own.needsProject");
     const written = { text: text.trim(), project: project?.name ?? "", repo, files };
-    const had = picked;
-    setDraft(textKey, "");
-    setDraft(projectDraft, "");
-    hold([]);
+    const sent = [sendDraft(textKey, written.text, true), sendDraft(projectDraft, picked)];
     onClose();
-    const took = what === "idea" ? await saveIdea(written) : await createIssue(written);
+    const took = await sendFiles<boolean | string | undefined>(filesKey, files, () => (what === "idea" ? saveIdea(written) : createIssue(written)));
+    sent.forEach((settle) => settle(!!took));
     if (took) {
       // Whoever went elsewhere meanwhile stays there.
       if (typeof took === "string" && path() === "/" && !query("work")) navigate(workAddress(issueWork("kamar", took)));
       return;
     }
-    giveBack(textKey, written.text);
-    setDraft(projectDraft, had);
-    hold([...written.files, ...latest.current]);
     note(what);
   }
 
@@ -193,7 +182,17 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
           rows={5}
           value={text}
         />
-        <Captures files={files} onFiles={add} onRemove={(c) => hold(files.filter((f) => f.id !== c.id))} phone={phone} />
+        <Captures
+          files={files}
+          onFiles={add}
+          onRemove={(c) =>
+            void removeFiles(
+              filesKey,
+              files.filter((f) => f.id === c.id),
+            )
+          }
+          phone={phone}
+        />
         {own.length > 0 && (
           <Choices label={t("frame.ideaWhere")}>
             <Choice on={!project} onClick={() => setDraft(projectDraft, none)} phone={phone}>

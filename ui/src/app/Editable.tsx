@@ -1,6 +1,6 @@
 import { Pencil, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { giveBack, setDraft, useDraft } from "~/data/drafts";
+import { send, setDraft, useDraft } from "~/data/drafts";
 import type { Point } from "~/data/own";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -11,7 +11,7 @@ const small = "cursor-pointer rounded-app-badge px-1.5 font-medium hover:bg-app-
 const area = cn(field, "field-sizing-content min-h-8.5 max-h-[60dvh] phone:min-h-app-touch");
 
 // Unsaved is under what was written and kamar does not have, as when it did not take it or the app closed before.
-function Unsaved({ save, forget }: { save: () => void; forget: () => void }) {
+export function Unsaved({ save, forget }: { save: () => void; forget: () => void }) {
   return (
     <p className="flex flex-wrap items-center gap-1 pt-1 text-app-mut text-app-sm" data-unsaved="">
       <span className="me-1 text-app-amber">{t("own.unsaved")}</span>
@@ -78,10 +78,20 @@ interface EditableProps {
   children?: ReactNode;
 }
 
+// useWritten is what waits in a field; none once kamar says the same, as when it took it and the app closed before.
+function useWritten(draft: string, same: (written: string) => boolean): string {
+  const written = useDraft(draft);
+  const has = !!written && same(written);
+  useEffect(() => {
+    if (has) setDraft(draft, "");
+  }, [draft, has]);
+  return has ? "" : written;
+}
+
 // Editable is a text that is edited where it is read. Leaving its field saves it, and what kamar does not take comes
 // back to it.
 export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, adding, needed, className, children }: EditableProps) {
-  const written = useDraft(draft);
+  const written = useWritten(draft, (w) => w === value);
   const [editing, setEditing] = useState(!!adding);
   const [focused, setFocused] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -103,8 +113,9 @@ export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, 
   const save = async () => {
     const said = text.trim();
     if (said === value.trim() || (!said && needed)) return close();
+    const settle = send(draft, said, !value);
     close();
-    if (!(await onSave!(said))) giveBack(draft, said);
+    settle(await onSave!(said));
   };
   if (!onSave || (!editing && !written))
     return (
@@ -174,6 +185,8 @@ const parse = (written: string): Point | undefined => {
   }
 };
 
+const same = (a: Point | undefined, b: Point) => a?.point === b.point && a.proof === b.proof;
+
 interface PointProps {
   draft: string;
   value: Point;
@@ -186,7 +199,7 @@ interface PointProps {
 
 // EditablePoint is one of those that say when an issue is done: what has to be so and how it is checked, both needed.
 export function EditablePoint({ draft, value, onSave, onRemove, onLeave, adding, children }: PointProps) {
-  const written = parse(useDraft(draft));
+  const written = parse(useWritten(draft, (w) => same(parse(w), value)));
   const [editing, setEditing] = useState(!!adding);
   const [focused, setFocused] = useState(false);
   const [lacks, setLacks] = useState(false);
@@ -203,10 +216,11 @@ export function EditablePoint({ draft, value, onSave, onRemove, onLeave, adding,
   };
   const save = async () => {
     const said = { point: now.point.trim(), proof: now.proof.trim() };
-    if (!written || (!said.point && !said.proof) || (said.point === value.point && said.proof === value.proof)) return close();
+    if (!written || (!said.point && !said.proof) || same(said, value)) return close();
     if (!said.point || !said.proof) return setLacks(true);
+    const settle = send(draft, JSON.stringify(said), !value.point);
     close();
-    if (!(await onSave!(said))) setDraft(draft, JSON.stringify(said));
+    settle(await onSave!(said));
   };
   if (!onSave || (!editing && !written))
     return (

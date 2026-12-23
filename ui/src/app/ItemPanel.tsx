@@ -1,12 +1,12 @@
 import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Inbox, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { toast } from "~/components/Toast";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
 import { lasting } from "~/data/drafts";
+import { removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
 import { ideaWork, issueWork, workAddress, type Item } from "~/data/whole";
@@ -18,9 +18,23 @@ import { Label, Priority, Ref } from "./BoardBits";
 import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
-import { Add, Editable, EditablePoint } from "./Editable";
+import { Add, Editable, EditablePoint, Unsaved } from "./Editable";
 import { focus } from "./look";
-import { dropCapture, dropIdea, editIdea, editIssue, ideaToIssue, ownOf, placeChoices, projectChoices, repoChoices, restoreIdea, restoreIssue, type IssueEdit } from "./ownActions";
+import {
+  dropCapture,
+  dropIdea,
+  editIdea,
+  editIssue,
+  ideaToIssue,
+  ownOf,
+  placeChoices,
+  projectChoices,
+  repoChoices,
+  restoreIdea,
+  restoreIssue,
+  takeOut,
+  type IssueEdit,
+} from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 import { Datum, H3, prose } from "./WorkParts";
@@ -186,7 +200,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
   const rest = cut ? idea.text : idea.text.trim().split("\n").slice(1).join("\n").trim();
   const own = { id: idea.id, title, project: idea.project };
   const From = fromIcon[idea.from] ?? Pencil;
-  const add = (files: File[]) => void take(files, [], (added) => editIdea(idea.id, { files: added }));
+  const given = useGiven(ideaWork(idea.id), (files) => editIdea(idea.id, { files }));
   const make = async () => {
     if (busy) return;
     setBusy(true);
@@ -229,7 +243,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
         )
       }
       full={full}
-      onFiles={isOpen ? add : undefined}
+      onFiles={isOpen ? given.add : undefined}
       rail={
         <dl data-rail="">
           <Project frame={frame} name={idea.project} none pick={isOpen ? (project) => void editIdea(idea.id, { project }) : undefined} />
@@ -259,23 +273,55 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
         </Meta>
         {rest && <Markdown className={cn(said, "mb-3")} text={rest} />}
       </Editable>
-      <Shots add={isOpen ? add : undefined} files={idea.files} phone={phone} remove={isOpen ? (c) => dropCapture(item, c, title) : undefined} />
+      <Shots files={idea.files} given={isOpen ? given : undefined} phone={phone} remove={(c) => dropCapture(item, c, title)} />
     </Sheet>
   );
 }
 
-function Shots({ files, phone, add, remove }: { files: Capture[]; phone: boolean; add?: (files: File[]) => void; remove?: (c: Capture) => void }) {
-  if (!files.length && !add) return null;
+type Given = ReturnType<typeof useGiven>;
+
+// useGiven has the captures given to an idea or an issue stay on this device until kamar takes them. left are those it
+// did not take.
+function useGiven(work: string, save: (files: Attached[]) => Promise<boolean>) {
+  const left = useKeptFiles(work);
+  const send = (files: Attached[]) => void sendFiles(work, files, () => save(files));
+  return {
+    left,
+    add: (files: File[]) => void take(files, [], send),
+    again: () => send(left),
+    forget: (files: Capture[]) =>
+      void removeFiles(
+        work,
+        left.filter((f) => files.some((c) => c.id === f.id)),
+      ),
+  };
+}
+
+// Shots are the captures of an idea or an issue; given takes more, while it is open.
+function Shots({ files, phone, given, remove }: { files: Capture[]; phone: boolean; given?: Given; remove: (c: Capture) => void }) {
+  if (!files.length && !given) return null;
   return (
     <>
       <H3 more={files.length > 1 && files.length}>{t("own.captures")}</H3>
-      <Captures files={files} onFiles={add} onRemove={remove} phone={phone} />
+      {!!given?.left.length && (
+        <div className="mb-3" data-unsent="">
+          <Captures files={given.left} onRemove={(c) => given.forget([c])} phone={phone} />
+          <Unsaved forget={() => given.forget(given.left)} save={given.again} />
+        </div>
+      )}
+      <Captures files={files} onFiles={given?.add} onRemove={given && remove} phone={phone} />
     </>
   );
 }
 
 const priorities = [0, 1, 2, 3, 4] as const;
 const without = <T,>(list: T[], i: number) => list.filter((_, j) => j !== i);
+// named gives each of a list a name by what it says, and not by its place, which changes with those before it. One said
+// twice counts.
+function named<T>(list: T[]) {
+  const says = list.map((x) => JSON.stringify(x));
+  return list.map((x, i) => ({ x, i, name: says[i] + (says.slice(0, i).filter((s) => s === says[i]).length || "") }));
+}
 const instead = <T,>(list: T[], i: number, x: T) => list.map((o, j) => (j === i ? x : o));
 
 function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps & { issue: IssueView }) {
@@ -288,12 +334,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
   const def: Definition = own.definition;
   const lists = { what: def.what ?? [], done_when: def.done_when ?? [], out: def.out ?? [], decided: def.decided ?? [] };
   const define = (part: Partial<Definition>) => save({ definition: { ...def, ...part } });
-  // take away has what it takes out come back with a press.
-  const less = (part: Partial<Definition>) => {
-    void define(part);
-    toast(t("own.removed"), { kind: "info", sub: issue.title, ms: 5_000, undo: () => void save({ definition: def }) });
-  };
-  const add = (files: File[]) => void take(files, [], (files: Attached[]) => save({ files }));
+  const given = useGiven(issueWork("kamar", ref), (files) => save({ files }));
   const card: BoardIssue =
     placed?.column === "issues" ? placed.card : { title: issue.title, issue: ref, kind: "kamar", repo: issue.repo, project: issue.project, starts: "person" };
   const isDefinedNow = isDefined(def);
@@ -303,12 +344,12 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     if (!list.length && !isOpen) return null;
     return (
       <Part empty={!list.length} name={name}>
-        {list.map((x, i) => (
-          <Bullet key={i}>
+        {named(list).map(({ x, i, name: id }) => (
+          <Bullet key={id}>
             <Editable
-              draft={draft(`${key}:${i}`)}
+              draft={draft(`${key}:${id}`)}
               name={name}
-              onRemove={() => less({ [key]: without(list, i) })}
+              onRemove={() => void takeOut(issue, key, i)}
               onSave={can((said: string) => define({ [key]: said ? instead(list, i, said) : without(list, i) }))}
               value={x}
             >
@@ -332,14 +373,14 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     return (
       <div data-decided={by}>
         {some && <h4 className="mt-2.5 mb-0.5 font-medium text-app-mut text-app-sm phone:text-sm">{name}</h4>}
-        {all.map(
-          (d, i) =>
+        {named(all).map(
+          ({ x: d, i, name: id }) =>
             d.by === by && (
-              <Bullet key={i}>
+              <Bullet key={id}>
                 <Editable
-                  draft={draft(`decided:${i}`)}
+                  draft={draft(`decided:${id}`)}
                   name={name}
-                  onRemove={() => less({ decided: without(all, i) })}
+                  onRemove={() => void takeOut(issue, "decided", i)}
                   // What the user writes over is theirs from then on.
                   onSave={can((what: string) => define({ decided: what ? instead(all, i, { what, by: "person" }) : without(all, i) }))}
                   value={d.what}
@@ -371,7 +412,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         )
       }
       full={full}
-      onFiles={isOpen ? add : undefined}
+      onFiles={isOpen ? given.add : undefined}
       rail={<OwnRail board={board} frame={frame} issue={issue} save={isOpen ? save : undefined} />}
     >
       <Editable
@@ -413,15 +454,15 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
       {lines("what", t("own.what"))}
       {(lists.done_when.length > 0 || isOpen) && (
         <Part empty={!lists.done_when.length} name={t("own.doneWhen")}>
-          {lists.done_when.map((p, i) => (
-            <div className="flex items-start gap-2.25 py-0.75" data-point="" key={i}>
+          {named(lists.done_when).map(({ x: p, i, name: id }) => (
+            <div className="flex items-start gap-2.25 py-0.75" data-point="" key={id}>
               <span aria-hidden="true" className="mt-1.25">
                 <StateIcon standing={{ state: "issue", place: "issues" }} />
               </span>
               <div className="min-w-0 flex-1">
                 <EditablePoint
-                  draft={draft(`done:${i}`)}
-                  onRemove={() => less({ done_when: without(lists.done_when, i) })}
+                  draft={draft(`done:${id}`)}
+                  onRemove={() => void takeOut(issue, "done_when", i)}
                   onSave={can((p) => define({ done_when: instead(lists.done_when, i, p) }))}
                   value={p}
                 >
@@ -446,7 +487,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         </Part>
       )}
       {isDefinedNow && (own.text || isOpen) && <Said draft={draft("text")} onSave={can((text: string) => save({ text }))} text={own.text} />}
-      <Shots add={isOpen ? add : undefined} files={own.files} phone={phone} remove={isOpen ? (c) => dropCapture(item, c, issue.title) : undefined} />
+      <Shots files={own.files} given={isOpen ? given : undefined} phone={phone} remove={(c) => dropCapture(item, c, issue.title)} />
     </Sheet>
   );
 }

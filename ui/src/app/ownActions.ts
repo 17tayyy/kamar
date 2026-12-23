@@ -1,9 +1,9 @@
 import { createElement } from "react";
-import { toast } from "~/components/Toast";
+import { dismiss, toast } from "~/components/Toast";
 import { anyMachine, PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import { act, undoable } from "~/data/act";
-import { api } from "~/data/api";
+import { api, peek } from "~/data/api";
 import { both, ideaFirst, made, noted, onIdea, onOwn, ownFirst, withoutIdea, type After, type BoardIdea, type BoardIssue } from "~/data/board";
 import type { FrameData, FrameProject } from "~/data/frame";
 import type { Change } from "~/data/live";
@@ -196,6 +196,25 @@ export function editIssue(ref: string, edit: IssueEdit, projects: FrameProject[]
       })),
     ),
   });
+}
+
+// takeOut takes one out of what an issue says, at once. A press puts back only that one, in what the issue says by then:
+// more may have been written since.
+export async function takeOut(issue: IssueView, key: "what" | "done_when" | "out" | "decided", i: number) {
+  const { ref, title, own } = issue;
+  const list: unknown[] = own!.definition[key] ?? [];
+  const id = toast(t("own.removed"), {
+    kind: "info",
+    sub: title,
+    ms: 5_000,
+    undo: () => {
+      dismiss(id);
+      const now = (peek(workPath(issueWork("kamar", ref))!).data as IssueView | undefined)?.own?.definition;
+      if (now) void editIssue(ref, { definition: { ...now, [key]: ((now[key] as unknown[] | null) ?? []).toSpliced(i, 0, list[i]) } });
+    },
+  });
+  // Not taken, it is there again and there is nothing to undo.
+  if (!(await editIssue(ref, { definition: { ...own!.definition, [key]: list.toSpliced(i, 1) } }))) dismiss(id);
 }
 
 export const putOwnFirst = (issue: BoardIssue) =>
