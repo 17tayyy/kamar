@@ -56,7 +56,7 @@ const board: Board = {
         { option: 2, label: "All at once", effect: "It fills sooner" },
       ],
     },
-    { ...blog, key: "ask:w2:Which color?", kind: "question", task: "w2", title: "New colors", question: "Which color?" },
+    { ...blog, key: "ask:w2:Which color?", kind: "question", task: "w2", title: "New colors", question: "Which color?", since: ago(0) },
     { ...blog, key: "scheduled:w3", kind: "scheduled", task: "w3", title: "Weekly look at errors" },
     {
       ...shop,
@@ -214,7 +214,9 @@ test("the board shows its four columns with all a card says", async () => {
   expect(card("e2").textContent).toContain("Did not work out");
   expect(card("e2").title).toBe("It reads 100 an hour");
   expect(card("i2").title).toBe("Starts once this ends: Search with typos");
-  expect(card("e2").textContent).toContain("3");
+  expect(card("e2").querySelector("time")?.textContent).toBe("3 days");
+  expect(card("w1").querySelector("time")?.textContent).toBe("24 min");
+  expect(card("w2").querySelector("time")?.textContent).toBe("now");
 });
 
 test("a card says what its agent does as the events come, and its phase while no agent works", async () => {

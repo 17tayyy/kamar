@@ -247,9 +247,12 @@ const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit
 const unit = (of: string, unitDisplay: "short" | "long") => new Intl.NumberFormat(locale, { style: "unit", unit: of, unitDisplay });
 const units = { minute: unit("minute", "short"), hour: unit("hour", "short"), day: unit("day", "long") };
 
-// ago is how long since then, as "24 min", "3 h" and "2 days".
+const now = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "second");
+
+// ago is how long since then, as "now", "24 min", "3 h" and "2 days".
 function ago(when: string): string {
   const minutes = Math.max(0, (Date.now() - new Date(when).getTime()) / 60_000);
+  if (minutes < 0.5) return now;
   if (minutes < 59.5) return units.minute.format(Math.round(minutes));
   return minutes < 1_410 ? units.hour.format(Math.round(minutes / 60)) : units.day.format(Math.round(minutes / 1_440));
 }

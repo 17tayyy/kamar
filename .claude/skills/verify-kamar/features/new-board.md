@@ -65,10 +65,13 @@ Preconditions:
   print(json.dumps({"issues": [], "working": run, "waiting": ask, "ended": end, "ended_yesterday": 9, "github": ok, "linear": ok}))
   PY
   VK_SIZE=1440x900 $V browse board-fast answer=/board::$RUN/many.json $ON sleep=1500 \
-    "within=[data-slot=yesterday]::200" "glide=[data-scrolls=ended]::50" shot=many
+    "within=[data-slot=yesterday]::400" "within=[data-slot=yesterday]::200" "within=[data-slot=yesterday]::200" \
+    "glide=[data-scrolls=ended]::50" shot=many
   ```
 
-  «N finished yesterday» comes after the last card, so once it is there the board is whole.
+  «N finished yesterday» comes after the last card, so once it is there the board is whole. The first of the three also
+  compiles the app, which a browser does once for each version of kamar: it took from 178 to 251 ms, and the others less
+  than 175.
 - **Beside the mockup.** `VK_SIZE=1440x900` and `390x844`, `VK_SCHEME=light` and `dark`, with `VK_LOCALE=es-ES`. For the
   empty one, `answer=/board::<file>` with `{"issues": [], "working": [], "waiting": [], "ended": [], "ended_yesterday": 0,
   "github": {"state": "ok"}, "linear": {"state": "ok"}}`; for a title of two lines, a longer `title` in the file above.
