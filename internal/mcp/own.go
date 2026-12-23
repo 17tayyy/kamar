@@ -123,7 +123,7 @@ func init() {
 			Name:  "list_ideas",
 			Title: "List the ideas",
 			Description: "The user's ideas still open, in their order: each with its text, cut when it is long, its project, its captures and when it was " +
-				"noted. Look here before you note one or define an issue.",
+				"noted. Look here before you note one or define an issue: with project, note says when that project has its ideas and issues in Linear.",
 			InputSchema: object(nil, map[string]any{
 				"id":      str("Only this idea, whole."),
 				"project": str("Only those of this project."),
@@ -404,7 +404,11 @@ func listIdeas(_ context.Context, s *Server, args json.RawMessage) (any, error) 
 			out = append(out, lineOfIdea(i, false))
 		}
 	}
-	return map[string]any{"ideas": out, "total": total}, nil
+	answer := map[string]any{"ideas": out, "total": total}
+	if err := own.Keeps(project); err != nil {
+		answer["note"] = err.Error()
+	}
+	return answer, nil
 }
 
 func hasWords(text, query string) bool {

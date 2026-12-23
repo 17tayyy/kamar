@@ -40,6 +40,8 @@ Follow the four steps in order. They may stop at any of them: then what is known
 
 ### 1. Look at what there is
 
+- **Where it goes**, before anything else: `list_ideas` with the `project` says in `note` when its ideas and issues are in
+  Linear. Then define it there, not in kamar.
 - **The code**: what exists today where this goes, how it behaves, and whether it is already done, whole or in part.
 - **The brain**: what was decided about it, with `search_notes` or `kamar note search <words>`.
 - **The issues and the ideas**: `list_issues` with a few words of it in `query`, `list_ideas`, and `list_tasks` for

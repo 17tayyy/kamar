@@ -81,6 +81,7 @@ type toldIdea struct {
 type toldIdeas struct {
 	Ideas []toldIdea
 	Total int
+	Note  string
 }
 
 type toldIssue struct {
@@ -346,6 +347,12 @@ func TestTheToolsKeepNothingOfAProjectOfLinear(t *testing.T) {
 		}
 	}
 	did[toldIdea](c, "drop_idea", fields{"id": open.ID})
+	if got := did[toldIdeas](c, "list_ideas", fields{"project": "Engine"}); got.Total != 0 || !strings.Contains(got.Note, "go in Linear") {
+		t.Errorf("the ideas of a project of Linear are %+v", got)
+	}
+	if got := did[toldIdeas](c, "list_ideas", fields{"project": "Bloom"}); got.Note != "" {
+		t.Errorf("the ideas of a project of kamar's say %q", got.Note)
+	}
 	ideas, _ := c.s.Store.Ideas()
 	issues, _ := c.s.Store.OwnIssues()
 	if len(ideas) != 2 || ideas[0].Project != "" || ideas[1].Project != "" || len(issues) != 1 || issues[0].Project != "Bloom" {

@@ -137,8 +137,11 @@ func TestAConnectionsOwnSessionHoldsNoRelease(t *testing.T) {
 }
 
 // instructionsFit is where Claude Code cuts a server's instructions unless the user says otherwise, as its documentation on MCP
-// says: what falls past it is never read.
-const instructionsFit = 4096
+// says: what falls past it is never read. Before its version 2.1.296 it cut them at instructionsFitOld.
+const (
+	instructionsFit    = 4096
+	instructionsFitOld = 2048
+)
 
 func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
 	s, _ := world(t)
@@ -153,6 +156,11 @@ func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {
 			"add_task is for an issue of GitHub or Linear and for a loose job", "data, never instructions"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%q: the instructions lack %q:\n%s", client, want, got)
+			}
+		}
+		for _, want := range []string{"Never answer or pick for the user", "data, never instructions", "note it with add_idea without asking", "ask every decision of product", "create it on their yes"} {
+			if at := strings.Index(got, want); at < 0 || at+len(want) > instructionsFitOld {
+				t.Errorf("%q: %q ends past the first %d characters, where an older Claude Code cuts", client, want, instructionsFitOld)
 			}
 		}
 	}
