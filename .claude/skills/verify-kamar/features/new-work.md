@@ -19,3 +19,19 @@ A task with its pull request, or someone else's pull request, open at the right 
   `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|merge|sure|ready|changes|send|resume]`; `[data-confirm]`;
   `[data-file="<path>"]`; `[data-slot=review]`.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.
+- `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ click=[role=switch] wait=[data-board]"`.
+
+- **A pull request.** `VK_SIZE=1440x900 $V browse open-work $ON "click=[data-card=\"$P\"]" "wait=[data-work=\"$P\"]"
+  "click=[data-work-tab=proofs]" "click=[data-work-tab=changes]" "wait=[data-code]" press=f press=f
+  "click=[data-deed=changes]" "fill=[data-foot] textarea::Say it in capitals" "click=[data-deed=send]"
+  "gone=[data-panel=work]"`. The seeded task has no worktree, so it then fails with `the task's worktree is gone`: that is
+  the change reaching kamar.
+- **Going through what waits.** `$V browse review $ON "click=[data-slot=review]" "wait=[data-work=\"$A\"]" press=1
+  "gone=[data-work=\"$A\"]"`. A number answers at once, and the toast undoes it for 5 seconds.
+- **A key.** The agent double never lacks one: after launch, have the run's own copy, `$RUN/bin/claude`, answer
+  `SECRET FOR THE USER` and a name to a task that says `[secret]`, beside its branch for `[ask]`. Then
+  `"fill=input[name=secret]::demo-value" "click=[data-deed=secret]"`, and the value is in nothing under `$RUN/agent` or
+  `$RUN/logs`.
+- **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/ 'click=[aria-label="Open the sidebar"]'
+  click=[role=switch] wait=[data-board] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
+  "glide=[data-work-body]::50"`: it took 17 ms a frame.
