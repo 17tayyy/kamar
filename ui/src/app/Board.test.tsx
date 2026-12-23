@@ -81,7 +81,7 @@ const board: Board = {
   ],
   ended: [
     { ...shop, task: "e1", title: "One PDF a quarter", kind: "production", state: "done", ended: new Date().toISOString(), worked: 2280 },
-    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(4000), why: "It reads 100 an hour" },
+    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(4000), why: "It reads 100 an hour", can_go_on: true },
   ],
   ended_yesterday: 30,
   yesterday_by: { shop: 21, blog: 9 },
@@ -421,6 +421,99 @@ test("the menu has only what can be done with each card", async () => {
   expect(copied).toBe(location.origin + "/tasks/e1");
   await click(card("p1").querySelector("a"));
   expect(location.pathname).toBe("/pulls/acme/shop/214");
+});
+
+test("one whose agent cannot go on is not tried again, and its question takes only what does not reach the agent", async () => {
+  const [asks, inWords] = board.waiting;
+  const options = [
+    { option: 1, label: "Go on", does: "go_on" },
+    { option: 2, label: "The first of the list" },
+    { option: 3, label: "Cancel the task", does: "cancel" },
+  ];
+  answers["/board"] = {
+    ...board,
+    waiting: [
+      { ...asks, options, no_agent: true },
+      { ...inWords, no_agent: true },
+    ],
+    ended: [{ ...board.ended[1], can_go_on: undefined }],
+  };
+  await open();
+  expect(await menuOf("e2")).toEqual(["open", "move", "link"]);
+  const picks = [...card("w1").querySelectorAll<HTMLButtonElement>("[data-option]")];
+  expect(picks.map((b) => b.disabled)).toEqual([true, true, false]);
+  for (const id of ["w1", "w2"]) expect(card(id).textContent).toContain("Its agent cannot go on from where it was");
+  expect(card("w2").querySelector("input")).toBeNull();
+  await click(picks[0]);
+  expect(cards("waiting")).toEqual(["w1", "w2"]);
+  await click(picks[2]);
+  expect(cards("waiting")).toEqual(["w2"]);
+});
+
+test("the decisions of a pull request and the pull request itself are two cards, whatever comes in over them", async () => {
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  const pull = board.waiting[3];
+  const decisions = { ...shop, key: "decisions:acme/shop#214", kind: "decisions" as const, task: "p1", title: "Two decisions of the cart" };
+  answers["/board"] = { ...board, waiting: [decisions, pull] };
+  await open();
+  expect(cards("waiting")).toEqual(["p1", "p1"]);
+  const { apply } = await import("~/data/api");
+  await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), waiting: [board.waiting[0], decisions, pull] } : data)));
+  expect(cards("waiting")).toEqual(["w1", "p1", "p1"]);
+  expect([...column("waiting").querySelectorAll("[data-title]")].map((x) => x.textContent)).toEqual(["Who hears first?", decisions.title, pull.title]);
+  expect(said.mock.calls.filter(([what]) => String(what).includes("same key"))).toEqual([]);
+  said.mockRestore();
+});
+
+test("the link of a card covers all of it but what can be pressed by itself", async () => {
+  await open();
+  for (const el of document.querySelectorAll<HTMLElement>("[data-card]")) {
+    expect(el.querySelector("[data-title]")!.parentElement!.className).toContain("after:z-1");
+    const over = [...el.querySelectorAll<HTMLElement>("*")].filter((x) => /(^| )(relative|absolute|z-\d+)( |$)/.test(x.getAttribute("class") || ""));
+    for (const x of over) expect(x.matches("button, form") || !!x.querySelector(":scope > button")).toBe(true);
+    for (const x of el.querySelectorAll("button, input")) expect(over.some((o) => o.contains(x))).toBe(true);
+  }
+});
+
+test("the first issue of a project can go first while others are before it", async () => {
+  await open();
+  await click($('[data-project="blog"]'));
+  expect(cards("issues")).toEqual(["i2", "acme/blog#57"]);
+  expect(await menuOf("i2")).toContain("first");
+  await click(button("List"));
+  expect(await menuOf("i2")).toContain("first");
+  await click($('[data-project="shop"]'));
+  expect(await menuOf("i1")).not.toContain("first");
+});
+
+test("the inbox changes its view where it is, and its addresses of before lead to it", async () => {
+  const at = new Date().toISOString();
+  Object.assign(answers, {
+    "/status": { repos: [{ repo: "acme/shop" }], running: [], waiting_for_user: [], ended_last_day: [] },
+    "/inbox/marks": { read: [], gone: [] },
+    "/happened": { tasks_ended: [{ id: "t2", state: "failed", why: "It broke", repo: "acme/shop", task: "Dark mode", created: at, ended: at }], releases: [] },
+  });
+  for (const path of ["/pulls", "/decisions", "/chats", "/guards", "/schedules", "/suggestions", "/proposals", "/notices"]) answers[path] = [];
+  history.replaceState(null, "", "/inbox");
+  await open();
+  await settle(20);
+  const address = () => location.pathname + location.search;
+  const view = () => $('[role="tab"][aria-selected="true"]')?.textContent;
+  const tab = (words: string) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.includes(words));
+  await click(tab("Notices"));
+  expect([address(), view()?.includes("Notices"), $("[data-board]")]).toEqual(["/inbox?view=notices", true, null]);
+  expect($("main")!.textContent).toContain("Dark mode");
+  await click(tab("Merged"));
+  expect([address(), $("[data-board]")]).toEqual(["/inbox?view=alone", null]);
+
+  // What a notification opens.
+  const { navigate } = await import("~/router");
+  for (const to of ["?view=waits", "?view=notices", "?view=alone", "?type=questions", "?repo=acme%2Fshop"]) {
+    await act(async () => navigate("/"));
+    expect(document.querySelectorAll("[data-board]")).toHaveLength(1);
+    await act(async () => navigate("/" + to));
+    expect([address(), $("[data-board]")]).toEqual(["/inbox" + to, null]);
+  }
 });
 
 test("with one computer there is nowhere to move a task to", async () => {

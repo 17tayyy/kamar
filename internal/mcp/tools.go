@@ -2176,6 +2176,13 @@ func goesOn(t store.Task, r factory.Report, ok bool, prState string) bool {
 	return (ok || t.Next != "") && canGoOn(t, r, prState) == nil
 }
 
+// GoesOn says whether the agent of a task that waits for an answer or ended short can go on, as answer_task takes it, from
+// what lists have of its report.
+func GoesOn(t store.Task) bool {
+	r, ok := outline(t)
+	return goesOn(t, r, ok, "")
+}
+
 // canGoOn says why the agent of a task cannot go on with what the user says, or nothing when it can: the task ended
 // short, even cut before its first round ended, and its agent left a session and a worktree, which it goes on in on
 // the computer that has them; or its planner did not make its task yet, and makes it again with what the user says.

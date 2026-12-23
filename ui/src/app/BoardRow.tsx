@@ -24,7 +24,7 @@ import {
   WaitsSince,
 } from "./BoardBits";
 import { actionsOf } from "./boardActions";
-import { CardLink, type Setting } from "./BoardCard";
+import { CardLink, cover, type Setting } from "./BoardCard";
 import { BoardMenu } from "./BoardMenu";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
@@ -37,7 +37,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
   return (
     <article
       className={cn(
-        "relative flex min-h-10 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on",
+        "relative isolate flex min-h-10 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on",
       )}
       data-card={card.task || card.issue || ("key" in card ? card.key : "")}
       data-column={placed.column}
@@ -46,7 +46,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
     >
       <StateIcon standing={standingOf(placed)} />
       <h3 className="min-w-0 shrink truncate font-medium">
-        <CardLink className="outline-none after:absolute after:inset-0" placed={placed}>
+        <CardLink className={cover} placed={placed}>
           <span data-title="">{titleOf(placed)}</span>
         </CardLink>
       </h3>

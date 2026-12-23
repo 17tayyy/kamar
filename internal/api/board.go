@@ -105,16 +105,18 @@ type boardWait struct {
 	Key  string `json:"key"`
 	Kind string `json:"kind"`
 	// Since is when it started to wait.
-	Since       *time.Time     `json:"since,omitempty"`
-	Question    string         `json:"question,omitempty"`
-	Context     string         `json:"context,omitempty"`
-	Options     []boardOption  `json:"options,omitempty"`
-	Recommended int            `json:"recommended,omitempty"`
-	Secret      string         `json:"secret,omitempty"`
-	Pull        *boardPull     `json:"pull,omitempty"`
-	Decisions   *pullQuestions `json:"decisions,omitempty"`
-	Proposal    string         `json:"proposal,omitempty"`
-	Setup       string         `json:"setup,omitempty"`
+	Since       *time.Time    `json:"since,omitempty"`
+	Question    string        `json:"question,omitempty"`
+	Context     string        `json:"context,omitempty"`
+	Options     []boardOption `json:"options,omitempty"`
+	Recommended int           `json:"recommended,omitempty"`
+	// NoAgent says the agent of a question's task cannot go on, so only the options that do not reach it can be picked.
+	NoAgent   bool           `json:"no_agent,omitempty"`
+	Secret    string         `json:"secret,omitempty"`
+	Pull      *boardPull     `json:"pull,omitempty"`
+	Decisions *pullQuestions `json:"decisions,omitempty"`
+	Proposal  string         `json:"proposal,omitempty"`
+	Setup     string         `json:"setup,omitempty"`
 }
 
 // boardOption is an option of a question, by the number answer_task takes.
@@ -166,7 +168,9 @@ type boardEnded struct {
 	Ended   *time.Time  `json:"ended"`
 	Why     string      `json:"why,omitempty"`
 	WhyCode reason.Code `json:"why_code,omitempty"`
-	Rounds  int         `json:"rounds,omitempty"`
+	// CanGoOn says whether one that did not make it can go on with what the user says.
+	CanGoOn bool `json:"can_go_on,omitempty"`
+	Rounds  int  `json:"rounds,omitempty"`
 	// Worked is how many seconds it worked.
 	Worked int64  `json:"worked,omitempty"`
 	Pull   string `json:"pull,omitempty"`
@@ -525,6 +529,7 @@ func (b boardReads) ask(c *boardWait, id string) {
 	t := b.byID[id]
 	r := outlineOf(t)
 	c.boardCard, c.Since, c.Kind, c.Question = b.card(t), moment(t.Finished), boardQuestion, r.Question
+	c.NoAgent = !mcp.GoesOn(t)
 	if r.Secret != "" {
 		c.Kind, c.Secret = boardSecret, r.Secret
 	}
@@ -633,7 +638,7 @@ func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, map[string]
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:
 			continue
 		case t.State != store.Done:
-			c.Kind = endedFailed
+			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
 		case p.Pull.Merged != nil:
 			c.Kind, at = endedMerged, *p.Pull.Merged
 			if shipped(p) {

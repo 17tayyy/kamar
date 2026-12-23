@@ -62,6 +62,7 @@ export interface BoardWait extends BoardCard {
   context?: string;
   options?: BoardOption[];
   recommended?: number;
+  no_agent?: boolean;
   secret?: string;
   pull?: BoardPull;
   decisions?: PullQuestions;
@@ -88,6 +89,7 @@ export interface BoardEnded extends BoardCard {
   ended?: string;
   why?: string;
   why_code?: string;
+  can_go_on?: boolean;
   rounds?: number;
   worked?: number;
   pull?: string;

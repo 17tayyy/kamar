@@ -1,5 +1,5 @@
 import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
@@ -21,7 +21,7 @@ import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
-import { link, navigate, usePath } from "~/router";
+import { link, navigate, useAddress, usePath } from "~/router";
 import { usePhone } from "~/work/phone";
 import { Idea } from "./Idea";
 import { Loading } from "./Loading";
@@ -375,6 +375,7 @@ function BeforeTabs({ page, path }: { page?: AppPage; path: string }) {
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
 export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
   const path = usePath();
+  const address = useAddress();
   const phone = usePhone();
   const loaded = useKept<FrameData>("/frame", often);
   const frame = loaded.data || empty;
@@ -384,7 +385,11 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState(false);
   const page = pages.find((p) => p.has(path));
-  const whole = page?.to === path ? page.whole : undefined;
+  const moved = page?.whole?.moved?.(address);
+  const whole = page?.to === path && !moved ? page.whole : undefined;
+  useLayoutEffect(() => {
+    if (moved) navigate(moved, true);
+  }, [moved]);
 
   // The page is asked for with the frame and not after it, though it shows once both can.
   const asked = useKept<unknown>(whole?.path ?? null, often);

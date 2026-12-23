@@ -14,12 +14,16 @@ export interface AppPage {
   // has says which other addresses are of the page.
   has: (path: string) => boolean;
   // top is what the page puts in its header, on a computer.
-  whole?: { path: string; show: (data: never, frame: FrameData) => ReactNode; top?: (data: never) => ReactNode };
+  // moved is where an address opens that the page of before had with what follows its path.
+  whole?: { path: string; show: (data: never, frame: FrameData) => ReactNode; top?: (data: never) => ReactNode; moved?: (address: string) => string | undefined };
   // before are the pages of before that this one takes the place of, when they are more than one.
   before?: { to: string; label: Key }[];
 }
 
 const under = (to: string) => (path: string) => path === to || path.startsWith(to + "/");
+
+// inboxOf is where a view of the inbox opens, which was at / and which notifications and links still open there.
+const inboxOf = (address: string) => (/^\/\?(.*&)?(view|type|repo|show)=/.test(address) ? "/inbox" + address.slice(1) : undefined);
 
 // The six pages, in the bar's order, at the addresses the app of before has for the same things.
 export const appPages: AppPage[] = [
@@ -28,7 +32,12 @@ export const appPages: AppPage[] = [
     to: "/",
     icon: SquareKanban,
     has: (path) => ["/", "/review", "/inbox"].includes(path),
-    whole: { path: "/board", show: (data, frame) => createElement(BoardPage, { data, frame }), top: (data) => createElement(BoardTop, { data }) },
+    whole: {
+      path: "/board",
+      show: (data, frame) => createElement(BoardPage, { data, frame }),
+      top: (data) => createElement(BoardTop, { data }),
+      moved: inboxOf,
+    },
   },
   { name: "pulls", to: "/pulls", icon: GitPullRequest, has: under("/pulls") },
   {

@@ -1,6 +1,7 @@
 import { Check, CornerDownLeft, Ellipsis, KeyRound, Play, Square } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
+import { needsAgent } from "~/components/work/Decision";
 import type { BoardEnded, BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { t, tn } from "~/i18n";
@@ -44,11 +45,16 @@ export interface Drag {
   onDragEnd: () => void;
 }
 
-const foot = "relative flex min-h-4.5 min-w-0 items-center gap-2 text-app-mut text-app-xs phone:text-app";
+const foot = "flex min-h-4.5 min-w-0 items-center gap-2 text-app-mut text-app-xs phone:text-app";
+// over is what can be pressed by itself in a card, over the link that covers all of it.
+const over = "relative z-2";
 const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-[5px] text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
 const quickly: Partial<Record<Action["does"], typeof Play>> = { start: Play, stop: Square };
+
+// cover has the link of a card or a row take all of it, over what it says and under what can be pressed by itself.
+export const cover = "outline-none after:absolute after:inset-0 after:z-1";
 
 export function CardLink({ placed, className, children }: { placed: Placed; className?: string; children: ReactNode }) {
   const to = addressOf(placed);
@@ -72,7 +78,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   return (
     <article
       className={cn(
-        "group relative flex w-full shrink-0 flex-col gap-1.75 rounded-app-card border border-app-line px-2.75 pt-2.25 pb-2.5 hover:border-app-line2 has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on phone:gap-2.25 phone:rounded-app-main phone:px-3.25 phone:py-3 phone:text-[15px]",
+        "group relative isolate flex w-full shrink-0 flex-col gap-1.75 rounded-app-card border border-app-line px-2.75 pt-2.25 pb-2.5 hover:border-app-line2 has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on phone:gap-2.25 phone:rounded-app-main phone:px-3.25 phone:py-3 phone:text-[15px]",
         queued ? "border-dashed" : "bg-app-card shadow-app",
         drags && "active:cursor-grabbing",
       )}
@@ -107,7 +113,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
         {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
       </div>
       <h3 className="wrap-anywhere text-pretty font-medium leading-[1.4]">
-        <CardLink className="outline-none after:absolute after:inset-0" placed={placed}>
+        <CardLink className={cover} placed={placed}>
           <span data-title="">{titleOf(placed)}</span>
         </CardLink>
       </h3>
@@ -116,7 +122,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       {placed.column === "waiting" && <WaitFoot wait={placed.card} />}
       {placed.column === "ended" && <EndedFoot ended={placed.card} />}
       {!setting.phone && actions.length > 0 && (
-        <span className="absolute end-1.25 top-1.25 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app focus-within:opacity-100 group-hover:opacity-100">
+        <span className="absolute end-1.25 top-1.25 z-2 flex gap-px rounded-app-row border border-app-line bg-app-card p-px opacity-0 shadow-app focus-within:opacity-100 group-hover:opacity-100">
           {Fast && (
             <button aria-label={t(fast.label)} className={cn(quick, focus)} onClick={() => void fast.run()} title={t(fast.label)} type="button">
               <Fast />
@@ -183,7 +189,7 @@ function WorkFoot({ work }: { work: BoardWork }) {
 }
 
 const option =
-  "relative flex min-h-7.5 w-full min-w-0 cursor-pointer items-center gap-1.75 rounded-app-row border border-app-line px-2.25 py-1.25 text-start font-medium text-app-sm leading-[1.35] hover:border-app-fg hover:bg-app-soft phone:min-h-app-touch phone:px-3 phone:text-sm";
+  "flex min-h-7.5 w-full min-w-0 cursor-pointer items-center gap-1.75 rounded-app-row border border-app-line px-2.25 py-1.25 text-start font-medium text-app-sm leading-[1.35] hover:border-app-fg hover:bg-app-soft phone:min-h-app-touch phone:px-3 phone:text-sm disabled:cursor-default disabled:border-app-line disabled:bg-transparent disabled:text-app-mut";
 
 function WaitFoot({ wait }: { wait: BoardWait }) {
   const { pull } = wait;
@@ -197,7 +203,7 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
     );
   if (wait.kind === "scheduled")
     return (
-      <button className={cn(option, focus)} onClick={() => void startScheduled(wait)} type="button">
+      <button className={cn(option, over, focus)} onClick={() => void startScheduled(wait)} type="button">
         <Play className="size-3 shrink-0" />
         {t("board.menu.start")}
       </button>
@@ -243,21 +249,36 @@ function Options({ wait }: { wait: BoardWait }) {
   return (
     <div className="flex flex-col gap-1.75">
       {wait.options!.map((o) => (
-        <button className={cn(option, focus)} data-option={o.option} key={o.option} onClick={() => answerWith(wait, o)} title={o.effect} type="button">
+        <button
+          className={cn(option, over, focus)}
+          data-option={o.option}
+          disabled={wait.no_agent && needsAgent(o)}
+          key={o.option}
+          onClick={() => answerWith(wait, o)}
+          title={o.effect}
+          type="button"
+        >
           <span className="min-w-0 flex-1 wrap-anywhere">{o.label}</span>
           {o.option === wait.recommended && <span className="shrink-0 font-normal text-app-mut text-app-xs">{t("board.recommended")}</span>}
         </button>
       ))}
+      {wait.no_agent && <NoAgent />}
     </div>
   );
+}
+
+// NoAgent says why a question, or some of its options, takes no answer here.
+function NoAgent() {
+  return <p className="text-app-mut text-app-xs phone:text-app">{t("decision.cannotGoOn")}</p>;
 }
 
 // Words answers a question that gives no options.
 function Words({ wait }: { wait: BoardWait }) {
   const text = useDraft(wait.task!);
+  if (wait.no_agent) return <NoAgent />;
   return (
     <form
-      className="relative flex items-center gap-1.5"
+      className={cn(over, "flex items-center gap-1.5")}
       onSubmit={(e) => {
         e.preventDefault();
         answerText(wait);

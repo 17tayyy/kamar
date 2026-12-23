@@ -67,7 +67,7 @@ import { locale, t, tn, type Key } from "~/i18n";
 import { waitsOf, type Waiting } from "~/data/waits";
 import { applied, runSays } from "~/work/librarian";
 import { scoped, useProject } from "~/work/project";
-import { link, navigate, useAddress } from "~/router";
+import { link, navigate, path, useAddress } from "~/router";
 import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -547,13 +547,14 @@ function placeOf(path: string): Place {
   return { view, type: view === "waits" ? type : "", repo: view === "waits" ? q.get("repo") || "" : "", filter: view === "notices" ? filter : "all" };
 }
 
+// pathOf is the address of a view, at the inbox that is open: the new app has its board at /.
 function pathOf(p: Partial<Place>): string {
   const q = new URLSearchParams();
   if (p.view && p.view !== "waits") q.set("view", p.view);
   if (p.type) q.set("type", p.type);
   if (p.repo) q.set("repo", p.repo);
   if (p.filter && p.filter !== "all") q.set("show", p.filter);
-  return "/" + (q.size ? "?" + q : "");
+  return (path() === "/inbox" ? "/inbox" : "/") + (q.size ? "?" + q : "");
 }
 
 function usePlace(): Place {

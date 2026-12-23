@@ -22,7 +22,8 @@ const headed: Record<Column, Standing> = {
   ended: { state: "production", place: "done" },
 };
 
-const keyOf = ({ card }: Placed) => card.task || ("key" in card && card.key) || card.issue || ("pull" in card && String(card.pull)) || card.title;
+// A task may wait twice, as with a question and with its pull request: what waits has a key of its own.
+const keyOf = ({ card }: Placed) => ("key" in card && card.key) || card.task || card.issue || ("pull" in card && String(card.pull)) || card.title;
 const place = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed);
 const isQueued = (p: Placed) => p.column === "working" && p.card.state === "queued";
 
@@ -43,8 +44,13 @@ function useGrowing(total: number) {
   return { ref, shown, onScroll: grow };
 }
 
-function useSetting(frame: FrameData, phone: boolean): Omit<Setting, "first"> {
-  return useMemo(() => ({ computers: frame.computers.length, places: frame.projects.map((p) => p.name), phone }), [frame, phone]);
+// BoardSetting is what the cards need to know of the rest. next is the first of all the issues, whatever project is shown.
+interface BoardSetting extends Omit<Setting, "first"> {
+  next?: BoardIssue;
+}
+
+function useSetting(frame: FrameData, phone: boolean, next?: BoardIssue): BoardSetting {
+  return useMemo(() => ({ computers: frame.computers.length, places: frame.projects.map((p) => p.name), phone, next }), [frame, phone, next]);
 }
 
 function counts(board: Board) {
@@ -99,14 +105,14 @@ export function BoardPage({ data, frame }: { data: Board; frame: FrameData }) {
   const list = useStored(boardViewKey) === "list";
   const phone = usePhone();
   const board = useMemo(() => ofProject(data, project), [data, project]);
-  const setting = useSetting(frame, phone);
+  const setting = useSetting(frame, phone, data.issues[0]);
   if (phone) return <PhoneColumns board={board} setting={setting} />;
   return list ? <Listed board={board} setting={setting} /> : <Columns board={board} setting={setting} />;
 }
 
 interface Whole {
   board: Board;
-  setting: Omit<Setting, "first">;
+  setting: BoardSetting;
 }
 
 function Columns({ board, setting }: Whole) {
@@ -167,7 +173,7 @@ function ColumnBody({ board, column, setting, drag, children }: Whole & { column
   const { ref, shown, onScroll } = useGrowing(all.length);
   const cards = all.slice(0, shown);
   const queue = cards.filter(isQueued);
-  const draw = (p: Placed) => <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === board.issues[0] }} />;
+  const draw = (p: Placed) => <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === setting.next }} />;
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-1.75 overflow-y-auto overscroll-y-contain px-1.5 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2.25 phone:px-4 phone:pt-1 phone:pb-10"
@@ -333,7 +339,7 @@ function Listed({ board, setting }: Whole) {
               <span className="font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
             </h2>
             {drawn.map((p) => (
-              <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === board.issues[0] }} />
+              <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === setting.next }} />
             ))}
             <Yesterday n={yesterday} />
           </section>

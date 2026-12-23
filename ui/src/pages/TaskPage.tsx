@@ -694,7 +694,7 @@ function Written({ task }: { task: TaskView }) {
               </li>
             ))}
           </ul>
-          <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground" {...link("/")}>
+          <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground" {...link("/?view=waits")}>
             {t("report.issuesWait")}
           </a>
         </>
