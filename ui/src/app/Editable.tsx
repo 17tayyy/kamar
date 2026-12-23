@@ -156,10 +156,18 @@ export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, 
   );
 }
 
+interface AddProps {
+  name: string;
+  draft: string;
+  // had says whether what waits is there already: kamar took it, and the app closed before it knew.
+  had?: (written: string) => boolean;
+  children: (now: { adding: boolean; onLeave: () => void }) => ReactNode;
+}
+
 // Add opens a field to write one more of something, and has it open while there is something not saved in it.
-export function Add({ name, draft, children }: { name: string; draft: string; children: (now: { adding: boolean; onLeave: () => void }) => ReactNode }) {
+export function Add({ name, draft, had, children }: AddProps) {
   const [open, setOpen] = useState(false);
-  const written = useDraft(draft);
+  const written = useWritten(draft, (w) => !open && !!had?.(w));
   if (open || written) return children({ adding: open, onLeave: () => setOpen(false) });
   return (
     <button

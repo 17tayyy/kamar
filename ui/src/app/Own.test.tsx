@@ -825,6 +825,111 @@ test("a text and a point on their way when the app closed come back to their fie
   expect(sent.at(-1)!.body).toEqual({ definition: { ...now, done_when: [{ point: "An old coupon is refused", proof: "two tests" }] } });
 });
 
+test("what was added and kamar did take is not offered again when the app closed before knowing", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  await open(at);
+  hang = true;
+  const add = async (what: string, words: string) => {
+    await click(button("Add: " + what, panel()!));
+    await type(document.activeElement, words);
+    await act(async () => (document.activeElement as HTMLElement).blur());
+  };
+  await add("What", "It says so in the cart.");
+  await add("What", "It says so by mail.");
+  await add("Decided", "Nobody is told before.");
+  await paste(panel()!.querySelector("[data-work-body]")!, "old.png");
+  await paste(panel()!.querySelector("[data-work-body]")!, "new.png");
+  expect(sent).toHaveLength(5);
+  await close();
+  hang = false;
+  // It took the first point, what was decided and the first capture, and nothing else.
+  const def = issue.own!.definition;
+  const definition = { ...def, what: [...def.what!, "It says so in the cart."], decided: [...def.decided!, { what: "Nobody is told before.", by: "person" as const }] };
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, own: { ...issue.own!, definition, files: [{ id: "x1-old.png", name: "old.png", type: "image/png", size: 3 }] } };
+  await open(at);
+  await settle(30);
+  const waits = [...panel()!.querySelectorAll("[data-unsaved]")].map((u) => u.parentElement!.querySelector("textarea")?.value ?? captures(u.closest("[data-unsent]")!));
+  expect(waits).toEqual(["It says so by mail.", ["new.png"]]);
+  await close();
+  await open(at);
+  await settle(30);
+  expect(panel()!.querySelectorAll("[data-unsaved]")).toHaveLength(2);
+});
+
+test("a capture kamar did take is not offered again in an idea either", async () => {
+  await open("/?work=idea:d1");
+  hang = true;
+  await paste(panel()!.querySelector("[data-work-body]")!, "ribbon.png");
+  expect(sent).toHaveLength(1);
+  await close();
+  hang = false;
+  answers["/ideas/d1"] = { ...idea, files: [...idea.files, { id: "x2-ribbon.png", name: "ribbon.png", type: "image/png", size: 3 }] };
+  await open("/?work=idea:d1");
+  await settle(30);
+  expect(captures(panel()!)).toHaveLength(2);
+  expect(panel()!.querySelector("[data-unsent]")).toBeNull();
+});
+
+// locks are those a browser gives the pages of the app; closed frees the ones of the pages there were.
+function locks() {
+  const held = new Set<string>();
+  const waiting: { name: string; go: () => void }[] = [];
+  const free = (name: string) => {
+    held.delete(name);
+    const next = waiting.findIndex((w) => w.name === name);
+    if (next >= 0) waiting.splice(next, 1)[0].go();
+  };
+  return {
+    request: (name: string, run: () => unknown) =>
+      new Promise((done) => {
+        const go = () => {
+          held.add(name);
+          void Promise.resolve(run()).then((x) => {
+            free(name);
+            done(x);
+          });
+        };
+        if (held.has(name)) waiting.push({ name, go });
+        else go();
+      }),
+    closed: () => [...held].forEach(free),
+  };
+}
+
+test("what another tab is still sending is not given back until that tab closes", async () => {
+  const pages = locks();
+  Object.defineProperty(navigator, "locks", { value: pages, configurable: true });
+  try {
+    const at = "/?work=issue:kamar:SHO-4";
+    await open(at);
+    hang = true;
+    await click(button("Add: What", panel()!));
+    await type(document.activeElement, "Coupons on paper.");
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    await paste(panel()!.querySelector("[data-work-body]")!, "old.png");
+    await key("c");
+    await type($("textarea"), "Loyalty points");
+    await click($('[data-note="idea"]'));
+    await settle(30);
+    expect(sent).toHaveLength(3);
+    // The first tab stays, out of the page the second one is looked at in.
+    const first = root!;
+    box.remove();
+    await open(at);
+    await settle(30);
+    expect(panel()!.querySelector("[data-unsaved], [data-unsent]")).toBeNull();
+    expect(document.body.textContent).not.toContain("kamar may not have what you were noting");
+    await act(async () => first.unmount());
+    await act(async () => pages.closed());
+    await settle(30);
+    expect(document.body.textContent).toContain("kamar may not have what you were noting");
+    expect(panel()!.querySelectorAll("[data-unsaved]")).toHaveLength(2);
+    expect(captures(panel()!.querySelector("[data-unsent]")!)).toEqual(["old.png"]);
+  } finally {
+    delete (navigator as { locks?: unknown }).locks;
+  }
+});
+
 // remembers has kamar keep what an issue is told, as it does.
 function remembers() {
   let now = { ...issue, own: { ...issue.own!, definition: { ...issue.own!.definition, what: ["One.", "Two.", "Three."] } } };

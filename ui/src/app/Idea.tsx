@@ -1,7 +1,7 @@
 import { ChevronLeft, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
-import { cameBack, lasting, send as sendDraft, setDraft, useDraft } from "~/data/drafts";
+import { lasting, send as sendDraft, setDraft, useCameBack, useDraft } from "~/data/drafts";
 import { addFiles, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { issueWork, workAddress } from "~/data/whole";
@@ -83,9 +83,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   const add = (given: File[]) => void take(given, files, (added) => void addFiles(filesKey, added));
   const { over: dropping, takes } = useFiles(add);
 
-  useEffect(() => {
-    if (cameBack.delete(textKey)) toast(t("own.cameBack"), { kind: "info", ms: 10_000, open: () => note("idea") });
-  }, []);
+  useCameBack(textKey, () => toast(t("own.cameBack"), { kind: "info", ms: 10_000, open: () => note("idea") }));
   useEffect(() => {
     if (!open) return;
     const from = document.activeElement;

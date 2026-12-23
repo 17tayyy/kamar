@@ -1,12 +1,12 @@
 import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Inbox, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
 import { draftOf, lasting, useDraftsUnder } from "~/data/drafts";
-import { removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
+import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
 import { ideaWork, issueWork, workAddress, type Item } from "~/data/whole";
@@ -200,7 +200,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
   const rest = cut ? idea.text : idea.text.trim().split("\n").slice(1).join("\n").trim();
   const own = { id: idea.id, title, project: idea.project };
   const From = fromIcon[idea.from] ?? Pencil;
-  const given = useGiven(ideaWork(idea.id), (files) => editIdea(idea.id, { files }));
+  const given = useGiven(ideaWork(idea.id), idea.files, (files) => editIdea(idea.id, { files }));
   const make = async () => {
     if (busy) return;
     setBusy(true);
@@ -281,9 +281,14 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
 type Given = ReturnType<typeof useGiven>;
 
 // useGiven has the captures given to an idea or an issue stay on this device until kamar takes them. left are those it
-// did not take.
-function useGiven(work: string, save: (files: Attached[]) => Promise<boolean>) {
-  const left = useKeptFiles(work);
+// did not take, without those of before the app closed that are among its files: kamar did take them.
+function useGiven(work: string, has: Capture[], save: (files: Attached[]) => Promise<boolean>) {
+  const kept = useKeptFiles(work);
+  const taken = kept.filter((f) => isFromBefore(f) && has.some((c) => c.name === f.name && c.size === f.size));
+  const left = kept.filter((f) => !taken.includes(f));
+  useEffect(() => {
+    if (taken.length) void removeFiles(work, taken);
+  });
   const send = (files: Attached[]) => void sendFiles(work, files, () => save(files));
   return {
     left,
@@ -322,6 +327,8 @@ function named<T>(list: T[]) {
   const says = list.map((x) => JSON.stringify(x));
   return list.map((x, i) => ({ x, i, name: says[i] + (says.slice(0, i).filter((s) => s === says[i]).length || "") }));
 }
+// had is whether a draft says what is in a list already.
+const had = (list: unknown[]) => (written: string) => list.some((x) => written === (typeof x === "string" ? x : "what" in (x as object) ? (x as Decided).what : JSON.stringify(x)));
 const instead = <T,>(list: T[], i: number, x: T) => list.map((o, j) => (j === i ? x : o));
 
 function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps & { issue: IssueView }) {
@@ -334,7 +341,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
   const def: Definition = own.definition;
   const lists = { what: def.what ?? [], done_when: def.done_when ?? [], out: def.out ?? [], decided: def.decided ?? [] };
   const define = (part: Partial<Definition>) => save({ definition: { ...def, ...part } });
-  const given = useGiven(issueWork("kamar", ref), (files) => save({ files }));
+  const given = useGiven(issueWork("kamar", ref), own.files, (files) => save({ files }));
   const card: BoardIssue =
     placed?.column === "issues" ? placed.card : { title: issue.title, issue: ref, kind: "kamar", repo: issue.repo, project: issue.project, starts: "person" };
   const isDefinedNow = isDefined(def);
@@ -343,8 +350,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
   const drafts = useDraftsUnder(draft(""));
   const strays = (part: string, list: unknown[]) => {
     const mine = new Set(["new", ...named(list).map((x) => x.name)].map((name) => draft(`${part}:${name}`)));
-    const says = list.map((x) => (typeof x === "string" ? x : part === "decided" ? (x as Decided).what : JSON.stringify(x)));
-    return isOpen ? drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k) && !says.includes(draftOf(k))) : [];
+    return isOpen ? drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k) && !had(list)(draftOf(k))) : [];
   };
 
   const lines = (key: "what" | "out", name: string) => {
@@ -369,7 +375,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
           <Editable draft={k} key={k} name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" />
         ))}
         {isOpen && (
-          <Add draft={draft(key + ":new")} name={name}>
+          <Add draft={draft(key + ":new")} had={had(list)} name={name}>
             {(now) => <Editable draft={draft(key + ":new")} name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" {...now} />}
           </Add>
         )}
@@ -403,7 +409,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
         )}
         {by === "person" && strays("decided", all).map((k) => <Editable draft={k} key={k} name={name} onSave={(what) => define({ decided: [...all, { what, by }] })} value="" />)}
         {by === "person" && isOpen && (
-          <Add draft={draft("decided:new")} name={t("own.decided")}>
+          <Add draft={draft("decided:new")} had={had(all)} name={t("own.decided")}>
             {(now) => <Editable draft={draft("decided:new")} name={t("own.decided")} onSave={(what) => define({ decided: [...all, { what, by: "person" }] })} value="" {...now} />}
           </Add>
         )}
@@ -488,7 +494,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
             <EditablePoint draft={k} key={k} onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
           ))}
           {isOpen && (
-            <Add draft={draft("done:new")} name={t("own.doneWhen")}>
+            <Add draft={draft("done:new")} had={had(lists.done_when)} name={t("own.doneWhen")}>
               {(now) => <EditablePoint draft={draft("done:new")} onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} {...now} />}
             </Add>
           )}

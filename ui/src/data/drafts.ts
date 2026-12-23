@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { store, stored } from "~/lib/stored";
+import { arrive, giveBackAll, leave } from "./onItsWay";
 
 // What the user writes to a task is kept here and not in its box: the box leaves as the answer is sent, and the one that
 // comes back when kamar does not take it has what they wrote.
@@ -24,7 +25,7 @@ export function giveBack(key: string, text: string) {
   setDraft(key, [text, draftOf(key)].filter(Boolean).join("\n\n"));
 }
 
-// What is on its way to kamar waits on this device, apart from its box, until kamar has it.
+// What is on its way to kamar waits apart from its box until kamar has it.
 const onItsWay = "kamar.sending:";
 interface Sent {
   key: string;
@@ -32,7 +33,6 @@ interface Sent {
   // joins says that it is put before what was written since, and not left for it: they are two things and not one.
   joins: boolean;
 }
-let sends = 0;
 
 const fields = (text: string): Record<string, string> | undefined => {
   try {
@@ -46,6 +46,12 @@ const fields = (text: string): Record<string, string> | undefined => {
 function comeBack({ key, text, joins }: Sent) {
   const since = draftOf(key);
   if (!since) return setDraft(key, text);
+  // One more of a list waits by itself, beside the next one: kamar may have taken one of them and not the other.
+  if (key.endsWith(":new")) {
+    let n = 2;
+    while (draftOf(key + n)) n++;
+    return setDraft(key + n, text);
+  }
   if (!joins) return;
   const [a, b] = [fields(text), fields(since)];
   // A draft of several fields joins each with its own.
@@ -57,35 +63,32 @@ function comeBack({ key, text, joins }: Sent) {
 // what it did not take is back in its box.
 export function send(key: string, text: string, joins = false): (took: boolean) => void {
   const sent: Sent = { key, text, joins };
-  const at = `${onItsWay}${Date.now()}.${sends++}`;
-  store(at, JSON.stringify(sent));
+  const at = leave(onItsWay, sent);
   setDraft(key, "");
   return (took) => {
-    store(at, "");
+    arrive(at);
     if (!took) comeBack(sent);
   };
 }
 
 // cameBack are the boxes with something that was on its way when the app closed: kamar may not have it.
-export const cameBack = new Set<string>();
+const cameBack = new Set<string>();
+giveBackAll<Sent>(onItsWay, (sent) => {
+  cameBack.add(sent.key);
+  comeBack(sent);
+});
 
-function recover() {
-  let all: string[] = [];
-  try {
-    all = Object.keys(localStorage).filter((k) => k.startsWith(onItsWay));
-  } catch {
-    // A browser that keeps nothing has nothing to give back.
-  }
-  // The latest first: what joins goes before it.
-  for (const at of all.sort().reverse()) {
-    const sent = fields(stored(at)) as Sent | undefined;
-    store(at, "");
-    if (!sent) continue;
-    cameBack.add(sent.key);
-    comeBack(sent);
-  }
+// useCameBack says once that something came back to a box.
+export function useCameBack(key: string, say: () => void) {
+  const saying = useRef(say);
+  saying.current = say;
+  useEffect(() => {
+    const look = () => void (cameBack.delete(key) && saying.current());
+    look();
+    watchers.add(look);
+    return () => void watchers.delete(look);
+  }, [key]);
 }
-recover();
 
 // useDraftsUnder are the lasting drafts whose keys start so, as they are kept.
 export function useDraftsUnder(start: string): string[] {

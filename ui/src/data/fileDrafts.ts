@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Attached } from "~/chat/files";
+import { arrive, giveBackAll, leave } from "./onItsWay";
 
 // The captures of what the user writes stay on this device until kamar has them, as its text does, in IndexedDB: they do
 // not fit where the text goes. A browser without it keeps them until the page closes.
@@ -20,31 +21,36 @@ function files<T>(mode: IDBTransactionMode, ask: (s: IDBObjectStore) => IDBReque
   });
 }
 
-async function keep(key: string, all: Attached[]) {
+const watchers = new Set<() => void>();
+const read = (key: string) =>
+  files<Attached[] | undefined>("readonly", (s) => s.get(key)).then(
+    (all) => all ?? [],
+    () => [],
+  );
+// write keeps them where they are there when the app opens again. Where it cannot, they stay in memory.
+const write = (key: string, all: Attached[]) =>
+  files("readwrite", (s): IDBRequest<unknown> => (all.length ? s.put(all, key) : s.delete(key)) as IDBRequest<unknown>).catch(() => {});
+
+function keep(key: string, all: Attached[]) {
   memory.set(key, all);
   watchers.forEach((w) => w());
-  try {
-    await files("readwrite", (s): IDBRequest<unknown> => (all.length ? s.put(all, key) : s.delete(key)) as IDBRequest<unknown>);
-  } catch {
-    // They stay in memory.
-  }
+  return write(key, all);
 }
+
+// Those of before the app closed have ids of their own: the others start again with the page.
+let came = 0;
+const fromBefore = (all: Attached[]) => all.map((f) => ({ ...f, id: `kept${came++}` }));
+export const isFromBefore = (f: Attached) => f.id.startsWith("kept");
 
 async function filesOf(key: string): Promise<Attached[]> {
   if (!memory.has(key)) {
-    // The ids start again with the page, and those attached since would have the same.
-    const kept = await files<Attached[] | undefined>("readonly", (s) => s.get(key)).then(
-      (all) => (all ?? []).map((f, i) => ({ ...f, id: `kept${i}` })),
-      () => [],
-    );
+    const kept = fromBefore(await read(key));
     if (!memory.has(key)) memory.set(key, kept);
   }
   return memory.get(key)!;
 }
 
-const watchers = new Set<() => void>();
-// going are the captures on their way to kamar, each by the box it is of and its id.
-const going = new Set<string>();
+const without = (all: Attached[], gone: Attached[]) => all.filter((f) => !gone.some((g) => g.id === f.id));
 
 export async function addFiles(key: string, added: Attached[]) {
   await filesOf(key);
@@ -53,38 +59,47 @@ export async function addFiles(key: string, added: Attached[]) {
 
 export async function removeFiles(key: string, gone: Attached[]) {
   await filesOf(key);
-  await keep(
-    key,
-    memory.get(key)!.filter((f) => !gone.some((g) => g.id === f.id)),
-  );
+  await keep(key, without(memory.get(key)!, gone));
 }
 
-// sendFiles has these captures stay in their box, out of sight, until kamar takes them: a box has again those it did not
-// take, and those that were on their way when the app closed.
+// sendFiles takes these captures out of their box, and keeps them apart until kamar has them: a box has again those it
+// did not take, and those that were on their way when the app closed.
+const onTheirWay = "kamar.sendingFiles:";
 export async function sendFiles<T>(key: string, sent: Attached[], run: () => Promise<T>): Promise<T> {
   if (!sent.length) return run();
   await filesOf(key);
-  const had = memory.get(key)!;
-  sent.forEach((f) => going.add(key + f.id));
-  void keep(key, [...had, ...sent.filter((f) => !had.some((h) => h.id === f.id))]);
+  const at = leave(onTheirWay, { key });
+  memory.set(key, without(memory.get(key)!, sent));
+  watchers.forEach((w) => w());
+  const apart = write(at, sent).then(() => write(key, memory.get(key)!));
   const took = await run();
-  sent.forEach((f) => going.delete(key + f.id));
-  if (took) void removeFiles(key, sent);
-  else watchers.forEach((w) => w());
+  const back = took ? undefined : [...sent, ...memory.get(key)!];
+  if (back) memory.set(key, back);
+  watchers.forEach((w) => w());
+  void apart
+    .then(() => back && write(key, memory.get(key)!))
+    .then(() => write(at, []))
+    .then(() => arrive(at));
   return took;
 }
+giveBackAll<{ key: string }>(onTheirWay, async ({ key }, at) => {
+  const left = await read(at);
+  await filesOf(key);
+  if (left.length) await keep(key, [...fromBefore(left), ...memory.get(key)!]);
+  await write(at, []);
+});
 
 // useKeptFiles are the captures in a box, without those on their way.
 export function useKeptFiles(key: string): Attached[] {
   const [all, setAll] = useState<Attached[]>([]);
   useEffect(() => {
     let left = false;
-    const read = () => void filesOf(key).then((kept) => !left && setAll(kept.filter((f) => !going.has(key + f.id))));
-    read();
-    watchers.add(read);
+    const look = () => void filesOf(key).then((kept) => !left && setAll(kept));
+    look();
+    watchers.add(look);
     return () => {
       left = true;
-      watchers.delete(read);
+      watchers.delete(look);
     };
   }, [key]);
   return all;

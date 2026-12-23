@@ -191,6 +191,7 @@ again.
   not take comes back to its field, marked "Not saved yet".
 - What the user writes and the captures they give stay on the device until kamar has them, also with the app closed while
   they were on their way. What was not taken is where it was written, marked, and is sent again or left with a press.
+  What kamar did take is not marked, nor what another open tab is still sending.
 - Undoing something taken out brings back only that, beside what was written since.
 - An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. One
   that has its task opens as that task's work.
@@ -225,6 +226,7 @@ again.
 ## Keys
 
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
+In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
 With a work open, `J` and `K` pass to the next and the previous of its column, `F` gives it the whole page and back, and
 `1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.
