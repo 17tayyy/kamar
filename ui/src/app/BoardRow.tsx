@@ -8,6 +8,7 @@ import {
   Doing,
   EndedAs,
   EndedAt,
+  hintOf,
   Lines,
   MachineOf,
   Priority,
@@ -40,6 +41,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
       )}
       data-card={card.task || card.issue || ("key" in card ? card.key : "")}
       data-column={placed.column}
+      title={hintOf(placed)}
       {...contextMenu(actions.length ? () => <BoardMenu actions={actions} close={closeMenu} /> : null)}
     >
       <StateIcon standing={standingOf(placed)} />

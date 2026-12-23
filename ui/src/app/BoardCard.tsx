@@ -6,13 +6,13 @@ import { setDraft, useDraft } from "~/data/drafts";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
-import { whyText } from "~/work/format";
 import {
   Alone,
   Clock,
   Doing,
   EndedAs,
   EndedAt,
+  hintOf,
   Lines,
   MachineOf,
   Priority,
@@ -78,6 +78,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
       )}
       data-card={card.task || card.issue || ("key" in card ? card.key : "")}
       data-column={placed.column}
+      title={hintOf(placed)}
       {...contextMenu(actions.length ? menu : null)}
       {...(drags && {
         draggable: true,
@@ -287,7 +288,7 @@ function Words({ wait }: { wait: BoardWait }) {
 
 function EndedFoot({ ended }: { ended: BoardEnded }) {
   return (
-    <div className={foot} title={ended.kind === "failed" ? whyText(ended.why) || undefined : undefined}>
+    <div className={foot}>
       <StateIcon standing={standingOf({ column: "ended", card: ended })} />
       <EndedAs kind={ended.kind} />
       <span className="flex-1" />

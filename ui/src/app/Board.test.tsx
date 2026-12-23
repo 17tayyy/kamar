@@ -212,6 +212,8 @@ test("the board shows its four columns with all a card says", async () => {
   expect(card("p1").querySelector('[data-risk="medium"]')?.getAttribute("aria-label")).toBe("Medium risk");
   for (const words of ["In production", "38 min"]) expect(card("e1").textContent).toContain(words);
   expect(card("e2").textContent).toContain("Did not work out");
+  expect(card("e2").title).toBe("It reads 100 an hour");
+  expect(card("i2").title).toBe("Starts once this ends: Search with typos");
   expect(card("e2").textContent).toContain("3");
 });
 

@@ -22,7 +22,7 @@ import type { BoardCard, BoardEnded, BoardIssue, BoardPull, BoardWait, BoardWork
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useAgentParts } from "~/work/agents";
-import { at, clock, short, took } from "~/work/format";
+import { at, clock, short, took, whyText } from "~/work/format";
 import { behind } from "./boardActions";
 import type { Standing } from "./StateIcon";
 
@@ -157,11 +157,17 @@ export function Alone({ issue }: { issue: BoardIssue }) {
 export function StartsWhen({ issue }: { issue: BoardIssue }) {
   if (issue.starts !== "after") return null;
   return (
-    <span className={cn(bit, "min-w-0 shrink")} title={t("board.afterTitle", { title: behind(issue) })}>
+    <span className={cn(bit, "min-w-0 shrink")}>
       <ClockIcon />
       <span className="min-w-0 truncate">{t("board.after")}</span>
     </span>
   );
+}
+
+// hintOf is why a card is as it is. It goes on the whole card, since its link covers what is in it.
+export function hintOf(p: Placed): string | undefined {
+  if (p.column === "issues" && p.card.starts === "after") return t("board.afterTitle", { title: behind(p.card) });
+  return (p.column === "ended" && p.card.kind === "failed" && whyText(p.card.why)) || undefined;
 }
 
 export function QueuedFor({ work }: { work: BoardWork }) {
