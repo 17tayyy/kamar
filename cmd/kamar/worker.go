@@ -262,6 +262,9 @@ func newWorkerCmd() *cobra.Command {
 				say("it keeps no log of its own: " + lerr.Error())
 			}
 			log.Say(fmt.Sprintf("kamar worker %s starts, pid %d", release, os.Getpid()))
+			if err := rememberProgram(); err != nil {
+				say("saying where kamar is, for its plugin for Claude Code: " + err.Error())
+			}
 			if said := endedBadly(); said != "" {
 				say(said)
 			}
@@ -446,6 +449,9 @@ func newWorkerConnectCmd() *cobra.Command {
 			if err := saveWorker(old, wc); err != nil {
 				return err
 			}
+			if err := rememberProgram(); err != nil {
+				fmt.Fprintln(cmd.OutOrStdout(), "saying where kamar is, for its plugin for Claude Code:", err)
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "connected as %q; kamar worker runs the tasks meant for it\n", name)
 			return nil
 		},
@@ -475,7 +481,10 @@ func newWorkerJoinCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "join <server address> <code>",
 		Short: "Connect this computer to kamar's server with the command kamar's app gives, and bring kamar's plugin",
-		Args:  cobra.ExactArgs(2),
+		Long: "Connect this computer to kamar's server with the code of the command kamar's app gives, bring kamar's plugin\n" +
+			"for Claude Code and leave kamar worker running as a service: of your systemd on Linux and WSL, of launchd on\n" +
+			"macOS. Where there is none, it says the command that starts it.",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server, err := serverAddress(args[0])
 			if err != nil {
@@ -507,6 +516,7 @@ func newWorkerJoinCmd() *cobra.Command {
 					fmt.Fprintf(out, "kamar: %s is not in your PATH; to run kamar yourself, add it, such as with\n  echo 'export PATH=\"%s:$PATH\"' >> ~/.zprofile\n", dir, dir)
 				}
 			}
+			startWorker(cmd.Context(), out)
 			return nil
 		},
 	}

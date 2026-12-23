@@ -538,7 +538,9 @@ update Node.js, or have the program use the proxy in `HTTPS_PROXY`.
 
 ## With Codex, OpenCode or Cursor
 
-Claude Code takes kamar from its plugin (`kamar plugin install`). For another agent, used on its
+Claude Code takes kamar from its plugin (`kamar plugin install`). The plugin runs the kamar that
+installed it, or that ran `kamar worker` last, in whatever folder it is, which kamar keeps in
+`~/.local/state/kamar/program`; else the one on your `PATH`, or in `~/.local/bin`. For another agent, used on its
 own or inside an app that runs it, one command writes kamar into that agent's user
 configuration:
 
@@ -612,7 +614,13 @@ worker takes no new ones and stops once those it runs end, and only then does th
 Your computers can run tasks too, with their own Claude, clones and GitHub token, while kamar's
 server keeps everything in sync and runs the rest. On each, `kamar worker connect
 https://kamar.example.com` asks to be paired, which you approve on the server with `kamar pair`,
-and `kamar worker` runs the tasks meant for that computer. Each task says where it runs, the
+and `kamar worker` runs the tasks meant for that computer. The command that Settings, Computers
+gives does it all at once, on Linux, WSL or macOS: it brings the kamar for that system, in
+`~/.local/bin` or in `KAMAR_INSTALL_DIR`, with its plugin for Claude Code, connects the computer and
+leaves `kamar worker` running as a service, `kamar-worker.service` of your systemd or
+`dev.kamar.worker` of launchd; where it cannot, it says the command that starts it. A server that
+runs a release has the kamar of every system: it downloads the others from that same release, whose
+signature it checks, the first time one is needed, into `releases/` of its data folder. Each task says where it runs, the
 server or one of your computers, and waits for that computer while it is off; Settings says
 where new tasks go. You change it at any moment, on the task's page, with a right click on it in
 Tasks or with `set_machine`: a task that runs stops and goes back to the queue there, and one that
