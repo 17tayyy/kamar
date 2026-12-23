@@ -6,16 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 )
 
 // workerState is what kamar worker running on this computer says of itself, for the desktop app to read: its pid,
-// the tasks it runs, and whether it is stopping once they end.
+// the tasks it runs, whether it is stopping once they end, and whether it holds the lock of lockWorker.
 type workerState struct {
 	PID      int      `json:"pid"`
 	Tasks    []string `json:"tasks"`
 	Draining bool     `json:"draining"`
+	Locked   bool     `json:"locked"`
 }
 
 // workerReport is what kamar worker state and kamar worker drain print: whether kamar worker runs here, how many tasks
@@ -32,6 +34,35 @@ func workerStateFile() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "worker.json"), nil
+}
+
+func workerLockFile() (string, error) {
+	dir, err := brainStateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "worker.lock"), nil
+}
+
+// onlyWorker makes this process the kamar worker of this computer until unlock, and fails when another runs here:
+// both would claim with the same token, and the server would hand the second the tasks the first runs. locked is false
+// where there can be no lock, and why says the reason.
+func onlyWorker() (unlock func(), locked bool, why string, err error) {
+	// Whoever asks whether kamar worker runs holds the lock for a moment.
+	for try := 0; ; try++ {
+		unlock, ok, err := lockWorker()
+		switch {
+		case ok:
+			return unlock, true, "", nil
+		case err != nil:
+			return func() {}, false, err.Error(), nil
+		case try < 5:
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		s, _ := readWorkerState()
+		return nil, false, "", fmt.Errorf("kamar worker runs here already (process %d), and one is enough: two would run the same tasks", s.PID)
+	}
 }
 
 func (s workerState) save() error {
@@ -73,7 +104,8 @@ func readWorkerState() (workerState, bool) {
 	if err != nil || json.Unmarshal(data, &s) != nil || s.PID <= 0 {
 		return s, false
 	}
-	return s, alive(s.PID)
+	// Once the computer restarts, the pid of a kamar worker that was killed may be another program's: the lock is not.
+	return s, alive(s.PID) && (!s.Locked || workerLocked())
 }
 
 func (s workerState) report(running bool) workerReport {

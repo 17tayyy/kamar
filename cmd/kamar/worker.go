@@ -248,6 +248,11 @@ func newWorkerCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			unlock, locked, unlockable, err := onlyWorker()
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			out := &lockedWriter{w: cmd.OutOrStdout()}
 			log, lerr := openWorkerLog()
 			if lerr != nil {
@@ -262,6 +267,9 @@ func newWorkerCmd() *cobra.Command {
 				say("it keeps no log of its own: " + lerr.Error())
 			}
 			log.Say(fmt.Sprintf("kamar worker %s starts, pid %d", release, os.Getpid()))
+			if !locked && runtime.GOOS != "windows" {
+				say("another kamar worker could start here at the same time: " + unlockable)
+			}
 			if err := rememberProgram(); err != nil {
 				say("saying where kamar is, for its plugin for Claude Code: " + err.Error())
 			}
@@ -327,7 +335,7 @@ func newWorkerCmd() *cobra.Command {
 				Memory:   wc.Memory, MemoryState: mem.state,
 				Limit: func(memory string) { mem.set(cmd.Context(), memory) },
 				Running: func(ids []string, draining bool) {
-					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining}).save(); err != nil {
+					if err := (workerState{PID: os.Getpid(), Tasks: ids, Draining: draining, Locked: locked}).save(); err != nil {
 						say("keeping this worker's state for the desktop app: " + err.Error())
 					}
 				},
