@@ -310,6 +310,52 @@ func TestAnIssueOfSeveralRepositoriesSaysWhichBeforeItStarts(t *testing.T) {
 	}
 }
 
+func TestTheToolsFollowAProjectThatChangedItsName(t *testing.T) {
+	c := setupSession(t)
+	// With two repositories, an issue may have none yet: only the name of its project says whose it is.
+	called := func(name string) {
+		t.Helper()
+		if err := c.s.Config.Update(func(cfg *config.Config) error {
+			if len(cfg.Repos) == 2 {
+				cfg.Repos = append(cfg.Repos, config.Repo{Source: "https://github.com/acme/web.git"})
+			}
+			cfg.Repos[0].Project, cfg.Repos[2].Project = name, name
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	called("Bloom")
+	made := did[toldIssue](c, "create_issue", defined(nil))
+	idea := did[toldIdea](c, "add_idea", fields{"text": "A calendar for the gardeners", "project": "Bloom"})
+	if made.Repo != "" {
+		t.Fatalf("of a project with two repositories, it is of %s", made.Repo)
+	}
+	// The name changes ahead of each call, for no other to have caught up with it.
+	for i, x := range []struct {
+		tool string
+		in   fields
+	}{
+		{"edit_issue", fields{"ref": made.Ref, "title": "Sell gift cards by email"}},
+		{"edit_issue", fields{"ref": made.Ref, "out": []string{"Cards sent by post"}}},
+		{"get_issue", fields{"ref": made.Ref}},
+		{"edit_idea", fields{"id": idea.ID, "add": "With the dates to sow"}},
+		{"create_issue", defined(fields{"idea": idea.ID, "project": nil})},
+	} {
+		name := fmt.Sprintf("Garden %d", i+1)
+		called(name)
+		if got, err := c.call(x.tool, x.in); err != nil || !strings.Contains(got, `"project":"`+name+`"`) {
+			t.Errorf("%s once its project is called %s = %s, %v", x.tool, name, got, err)
+		}
+	}
+	// The server of the one project knows it by its new name, and what it had as its own.
+	called("Orchard")
+	c.s.Tools.Project = "Orchard"
+	if got := did[toldIssue](c, "start_issue", fields{"ref": made.Ref, "repo": "web"}); got.Repo != "acme/web" || got.Task == "" {
+		t.Errorf("started once its project is called otherwise, it is %+v", got)
+	}
+}
+
 func TestAnIssueNotDefinedInTheAppSaysWhatItLacks(t *testing.T) {
 	c := setupSession(t)
 	ref := ask[issueCard](c.kit, 200, "POST", "/api/issues", fields{"title": "Gift cards", "project": "Bloom"}).Ref

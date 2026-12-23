@@ -21,6 +21,8 @@ import (
 type Own interface {
 	// Keeps says why kamar keeps no ideas nor issues of a project, such as one whose issues are in Linear.
 	Keeps(project string) error
+	// FollowProjects has the ideas and issues follow a project that changed its name.
+	FollowProjects()
 	Ideas(all bool) ([]store.Idea, error)
 	AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, error)
 	EditIdea(id string, in IdeaChange) (store.Idea, error)
@@ -267,8 +269,11 @@ func (s *Server) keptProject(own Own, name string) (string, error) {
 	return project, own.Keeps(project)
 }
 
-// idea is the one called id, when this server reaches it.
+// idea is the one called id, when this server reaches it, of its project as it is called now.
 func (s *Server) idea(id string) (store.Idea, error) {
+	if s.Own != nil {
+		s.Own.FollowProjects()
+	}
 	i, err := s.Store.GetIdea(strings.TrimSpace(id))
 	if err == nil && s.Project != "" && i.Project != s.Project {
 		return i, fmt.Errorf("%w: %s", store.ErrNoIdea, id)
@@ -276,8 +281,11 @@ func (s *Server) idea(id string) (store.Idea, error) {
 	return i, err
 }
 
-// ownIssue is the issue called ref, when this server reaches it.
+// ownIssue is the issue called ref, when this server reaches it, of its project as it is called now.
 func (s *Server) ownIssue(ref string) (store.OwnIssue, error) {
+	if s.Own != nil {
+		s.Own.FollowProjects()
+	}
 	i, err := s.Store.GetOwnIssue(ref)
 	if errors.Is(err, store.ErrNoIssue) {
 		return i, fmt.Errorf("%w; list_issues has those of GitHub and Linear", err)

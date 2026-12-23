@@ -138,8 +138,8 @@ func inProjects(cfg config.Config, all []store.OwnIssue) {
 	}
 }
 
-// followProjects has the ideas and issues follow a project that changed its name.
-func (s *Server) followProjects() {
+// FollowProjects has the ideas and issues follow a project that changed its name.
+func (s *Server) FollowProjects() {
 	projects := map[string][]string{}
 	for _, rp := range s.Config.Get().Repos {
 		projects[rp.InProject()] = append(projects[rp.InProject()], rp.Source)
@@ -372,7 +372,7 @@ func (s *Server) AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, 
 	if err != nil {
 		return i, err
 	}
-	s.followProjects()
+	s.FollowProjects()
 	i.Text, i.Files = strings.TrimSpace(i.Text), files
 	if i, err = s.Store.AddIdea(i); err == nil {
 		err = s.know(i.Project)
@@ -385,7 +385,7 @@ func (s *Server) AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, 
 
 // Ideas are the open ideas in their order, or all of them, whatever became of each.
 func (s *Server) Ideas(all bool) ([]store.Idea, error) {
-	s.followProjects()
+	s.FollowProjects()
 	if all {
 		return s.Store.Ideas()
 	}
@@ -418,7 +418,7 @@ func (s *Server) editIdea(w http.ResponseWriter, r *http.Request) {
 
 // EditIdea changes what in says of an open idea.
 func (s *Server) EditIdea(id string, in mcp.IdeaChange) (store.Idea, error) {
-	s.followProjects()
+	s.FollowProjects()
 	i, err := s.Store.GetIdea(id)
 	if err != nil {
 		return i, err
@@ -603,7 +603,7 @@ func (s *Server) makeIssue(ctx context.Context, in mcp.IssueChange, i store.OwnI
 // AddIssue keeps an issue of kamar's own; with idea, made of that idea, with its text and captures, and called as its first
 // line unless in says.
 func (s *Server) AddIssue(ctx context.Context, idea string, in mcp.IssueChange) (store.OwnIssue, error) {
-	s.followProjects()
+	s.FollowProjects()
 	if idea == "" {
 		return s.makeIssue(ctx, in, store.OwnIssue{})
 	}
@@ -655,7 +655,7 @@ func (s *Server) editIssue(w http.ResponseWriter, r *http.Request) {
 
 // EditIssue changes what in says of an open issue of kamar's own.
 func (s *Server) EditIssue(ctx context.Context, ref string, in mcp.IssueChange) (store.OwnIssue, error) {
-	s.followProjects()
+	s.FollowProjects()
 	was, err := s.Store.GetOwnIssue(ref)
 	if err != nil {
 		return was, err
@@ -738,7 +738,7 @@ func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name stri
 // its own, on the computer on names, or its own, and for the conversation chat when one asked for it. It gives the other work
 // on the files the task is to touch; an error with a task is only of reading that.
 func (s *Server) StartIssue(ctx context.Context, ref, name string, on *string, chat string) (store.Task, []factory.Overlap, error) {
-	s.followProjects()
+	s.FollowProjects()
 	i, err := s.Store.GetOwnIssue(ref)
 	if err != nil {
 		return store.Task{}, nil, err
@@ -915,7 +915,7 @@ func (s *Server) giveIssue(w http.ResponseWriter, r *http.Request, ref string) {
 func (s *Server) Issue(ctx context.Context, ref string) (any, error) { return s.ownCardOf(ctx, ref) }
 
 func (s *Server) ownCardOf(ctx context.Context, ref string) (issueCard, error) {
-	s.followProjects()
+	s.FollowProjects()
 	i, err := s.Store.GetOwnIssue(ref)
 	if err != nil {
 		return issueCard{}, err
