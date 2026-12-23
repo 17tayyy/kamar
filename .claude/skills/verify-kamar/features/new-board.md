@@ -1,7 +1,7 @@
 # The new app's board
 
-The first page of the new app, at `/`: Issues, Running, Waits for you and Finished, side by side, as a list, or one per
-screen on a phone. It comes whole from `GET /api/board`, opens with what the device kept and changes on press.
+The first page of the new app, at `/`: Ideas, Issues, Running, Waits for you and Finished, side by side, as a list, or one
+per screen on a phone. It comes whole from `GET /api/board`, opens with what the device kept and changes on press.
 
 ## Sub-features
 
@@ -28,7 +28,7 @@ Preconditions:
 - A fresh launch with `$V doctor` all `ok` and `$V worker` running. Each journey is a new browser: it starts with
   `ON="goto=/ click=[role=switch] wait=[data-board]"`.
 - `A`, `H` and `B` are the ids of the seeded `asks`, `needs_human` and `backlog` (`$V seed`).
-- The handles: `[data-board=columns|list|phone]`, `[data-board-column=issues|working|waiting|ended]`,
+- The handles: `[data-board=columns|list|phone]`, `[data-board-column=ideas|issues|working|waiting|ended]`,
   `[data-card=<task id>]` (its reference while it has no task), `[data-option=<n>]`, `[data-does=<action>]` in the menu,
   `[data-tab=<column>]` on a phone.
 
@@ -74,7 +74,7 @@ Preconditions:
   ask = [{**of("w", i), "key": f"w{i}", "kind": "question", "since": ago(i * 9), "question": "Which word?", "recommended": 1, "options": [{"option": 1, "label": "adiós"}, {"option": 2, "label": "hasta luego"}]} for i in range(6)]
   end = [{**of("e", i), "kind": "production", "state": "done", "ended": ago(i), "worked": 1200} for i in range(30)]
   ok = {"state": "ok"}
-  print(json.dumps({"issues": [], "working": run, "waiting": ask, "ended": end, "ended_yesterday": 9, "github": ok, "linear": ok}))
+  print(json.dumps({"ideas": [], "issues": [], "working": run, "waiting": ask, "ended": end, "ended_yesterday": 9, "github": ok, "linear": ok}))
   PY
   VK_SIZE=1440x900 $V browse board-fast answer=/board::$RUN/many.json $ON sleep=1500 \
     "within=[data-slot=yesterday]::400" "within=[data-slot=yesterday]::200" "within=[data-slot=yesterday]::200" \
@@ -85,8 +85,8 @@ Preconditions:
   compiles the app, which a browser does once for each version of kamar: it took up to 251 ms. The others
   took from 100 to 175 ms, and over 200 while other builds and tests kept every core busy: look at `uptime` first.
 - **Beside the mockup.** `VK_SIZE=1440x900` and `390x844`, `VK_SCHEME=light` and `dark`, with `VK_LOCALE=es-ES`. For the
-  empty one, `answer=/board::<file>` with `{"issues": [], "working": [], "waiting": [], "ended": [], "ended_yesterday": 0,
-  "github": {"state": "ok"}, "linear": {"state": "ok"}}`; for a title of two lines, a longer `title` in the file above.
+  empty one, `answer=/board::<file>` with `{"ideas": [], "issues": [], "working": [], "waiting": [], "ended": [],
+  "ended_yesterday": 0, "github": {"state": "ok"}, "linear": {"state": "ok"}}`; for a title of two lines, a longer `title` in the file above.
 
 ## Gotchas
 

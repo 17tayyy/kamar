@@ -3,7 +3,7 @@
 kamar keeps the ideas the user notes, with their captures, and issues of its own, for the projects whose issues are not
 in Linear. An issue has a definition and no task until it starts, by hand or on its own; its task then runs with the
 definition and the captures, and the issue is done once its pull request gets in. The board of the new app has them, and
-the steps below go through the API.
+the steps below go through the API but for the last one, which walks that board.
 
 ## Sub-features
 
@@ -60,6 +60,13 @@ Preconditions:
   `&kind=linear` that of Linear, and `/issues/take` with `"kind":"linear"` starts that one. The board and `/issues` have both, a minute
   later, once that of Linear has `"assignee": "Verify"` and no label in `$RUN/linear/issues.json`.
 - **In Linear.** With the team in kamar.yaml, `POST /issues` for the demo answers 409 with `"goes_in":"linear"`.
+- **On the board.** With `DEM-1` defined and not started, and an idea `I`, in the new app (`click=[role=switch]`):
+  - `click=[data-card=DEM-1] [data-title]` opens it beside the board. `click=[data-picks="Priority"]` and `click=[data-pick="1"]`
+    set its priority; `click=[data-point] [data-shown]` opens a point of its «done when», which `Control+Enter` keeps.
+  - `drag=[data-card=DEM-1]::[data-board-column=working]` starts it. On a phone nothing is dragged: a long press has «Start».
+  - `press=c`, a text and `press=Control+Enter` keep an idea. `[data-capture]` is each capture pasted in the panel.
+  - `rclick=[data-card="<I>"]` and `click=[data-does=drop]` drop it, 5 s later; `press=/` finds it and `click=[data-restore]` brings
+    it back. `drag=[data-card="<I>"]::[data-board-column=issues]` makes it an issue.
 
 ## Gotchas
 
