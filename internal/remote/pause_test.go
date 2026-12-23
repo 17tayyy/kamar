@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,9 @@ while true; do sleep 0.05; done
 	}
 	if !strings.HasPrefix(store.PausedBack, factory.PausedBack) {
 		t.Error("the factory does not know kamar's reply for a computer that is resumed")
+	}
+	if !errors.Is(queue.ErrPaused, factory.ErrPaused) {
+		t.Error("the factory does not know the pause that ends a run, to stop what it left running")
 	}
 	stop()
 	stop = start()
