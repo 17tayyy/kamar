@@ -142,6 +142,15 @@ func TestJoiningLeavesKamarWorkerRunningAsAService(t *testing.T) {
 	})
 }
 
+func TestJoiningInWSLSaysThatWindowsTurnsItOff(t *testing.T) {
+	w := newJoinWorld(t)
+	w.systemd(w.unit(), fmt.Sprint(os.Getpid()))
+	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
+	if out := w.join(); !strings.Contains(out, "kamar worker runs now") || !strings.Contains(out, "Windows turns off soon after its last window closes") {
+		t.Errorf("joining says %q", out)
+	}
+}
+
 // On a new computer git may not know who commits, and kamar worker stops as it starts: joining says so, and not that it
 // runs.
 func TestJoiningSaysWhyKamarWorkerDoesNotStayRunning(t *testing.T) {

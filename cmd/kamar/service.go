@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/notifier"
 )
 
 // serviceVars are the variables that say where kamar and Claude Code keep their things, which a service would not have
@@ -65,6 +67,10 @@ func startWorker(ctx context.Context, out io.Writer) {
 		return
 	}
 	fmt.Fprintln(out, "kamar:", said)
+	if notifier.InWSL() {
+		fmt.Fprintln(out, "kamar: this is WSL, which Windows turns off soon after its last window closes, and kamar worker with it: "+
+			"to keep both on, choose Use this computer for tasks in Settings, Computers of kamar's app for Windows")
+	}
 }
 
 // workerUpWait is how long a kamar worker that just started has to say that it runs.
