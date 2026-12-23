@@ -5,6 +5,7 @@ import { api, apply, changed } from "./api";
 import { withOrder, withTasks, type Board } from "./board";
 import type { Change } from "./live";
 import type { AutostartLook, Status, TaskLine } from "./work";
+import type { Work } from "./whole";
 
 interface Said {
   // change is what the action does to what is on screen, shown as the user presses.
@@ -70,6 +71,7 @@ export function onTasks(ids: string[], to: (t: TaskLine) => TaskLine | undefined
     if (page === "/tasks" && Array.isArray(data)) return list(data as TaskLine[]);
     if (ids.some((id) => page === "/tasks/" + id)) return to(data as TaskLine) ?? data;
     if (page === "/board") return withTasks(data as Board, ids, to);
+    if (page.startsWith("/work/")) return onWork(data as Work, ids, to);
     if (page !== "/status") return data;
     const s = data as Status;
     const next = { ...s };
@@ -81,6 +83,11 @@ export function onTasks(ids: string[], to: (t: TaskLine) => TaskLine | undefined
     }
     return same ? data : next;
   };
+}
+
+function onWork(work: Work, ids: string[], to: (t: TaskLine) => TaskLine | undefined): Work {
+  const task = work.task && ids.includes(work.task.id) ? to(work.task) : undefined;
+  return task ? { ...work, task: task as Work["task"] } : work;
 }
 
 // answered is a task that goes on with what the user told it.

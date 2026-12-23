@@ -21,7 +21,8 @@ import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
-import { link, navigate, useAddress, usePath } from "~/router";
+import type { Board } from "~/data/board";
+import { link, navigate, query, useAddress, usePath } from "~/router";
 import { usePhone } from "~/work/phone";
 import { Idea } from "./Idea";
 import { Loading } from "./Loading";
@@ -32,6 +33,7 @@ import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
 import { usePop } from "./usePop";
 import { WholePage } from "./WholePage";
+import { WorkPanel } from "./WorkPanel";
 
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 const goBefore = () => store(newAppKey, "");
@@ -384,6 +386,15 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [pop, setPop] = useState<Pop>("");
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState(false);
+  // A work opens beside the board, by the address.
+  const work = path === "/" ? query("work") : "";
+  const reviewing = !!work && query("review") === "1";
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => setWide(reviewing), [reviewing, !work]);
+  useEffect(() => {
+    if (work) setNoting(false);
+  }, [work]);
+  const full = !!work && wide && !phone;
   const page = pages.find((p) => p.has(path));
   const moved = page?.whole?.moved?.(address);
   const whole = page?.to === path && !moved ? page.whole : undefined;
@@ -411,7 +422,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const note = () => {
     setPop("");
     // The board keeps the view and the filter it has in its address.
-    if (path !== "/") navigate("/");
+    if (path !== "/" || work) navigate("/");
     setNoting(true);
   };
   useShortcuts([
@@ -466,14 +477,27 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
           </p>
         )}
-        {!phone && parts.title && <PageTop {...parts}>{asked.data !== undefined && whole?.top?.(asked.data as never)}</PageTop>}
+        {!phone && !full && parts.title && <PageTop {...parts}>{asked.data !== undefined && whole?.top?.(asked.data as never)}</PageTop>}
         <BeforeTabs page={page} path={path} />
         <div className="relative flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
             <PageBoundary at={path}>
               <Suspense fallback={<Loading />}>{whole ? <WholePage frame={frame} key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
             </PageBoundary>
           </div>
+          {work && (
+            <WorkPanel
+              board={asked.data as Board | undefined}
+              column={query("in") || undefined}
+              frame={frame}
+              id={work}
+              phone={phone}
+              project={project}
+              reviewing={reviewing}
+              setWide={setWide}
+              wide={wide}
+            />
+          )}
           {/* A page of before has a panel of its own there, which this one covers. */}
           <Idea onClose={() => setNoting(false)} open={noting} over={!whole} phone={phone} projects={frame.projects} />
         </div>
@@ -496,7 +520,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <MoveTask />
       <StartPanel />
       <ContextMenuHost />
-      <Toaster className={phone ? "mb-app-tabs" : undefined} />
+      {/* Over the tabs of a phone, and over what can be done with the work that is open. */}
+      <Toaster className={phone ? "mb-app-tabs" : work ? "mb-14" : undefined} />
     </div>
   );
 }

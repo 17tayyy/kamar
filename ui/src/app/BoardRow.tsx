@@ -24,7 +24,7 @@ import {
   WaitsSince,
 } from "./BoardBits";
 import { actionsOf } from "./boardActions";
-import { CardLink, cover, type Setting } from "./BoardCard";
+import { CardLink, cover, type Setting, useIsOpen } from "./BoardCard";
 import { BoardMenu } from "./BoardMenu";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
@@ -33,11 +33,14 @@ import { StateIcon } from "./StateIcon";
 export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting }) {
   const { card } = placed;
   const actions = actionsOf(placed, setting);
+  const isOpen = useIsOpen(placed);
   const running = placed.column === "working" && placed.card.state !== "queued" ? placed.card : undefined;
   return (
     <article
+      aria-current={isOpen || undefined}
       className={cn(
         "relative isolate flex min-h-10 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on",
+        isOpen && "bg-app-hov",
       )}
       data-card={card.task || card.issue || ("key" in card ? card.key : "")}
       data-column={placed.column}

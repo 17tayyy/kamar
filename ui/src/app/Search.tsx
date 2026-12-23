@@ -2,13 +2,13 @@ import { Brain, Repeat, Search as SearchIcon, Settings, X, type LucideIcon } fro
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "~/data/api";
 import type { BrainNote } from "~/data/brain";
-import type { FrameData } from "~/data/frame";
+import { projectOf, type FrameData } from "~/data/frame";
+import { pullWork, workAddress } from "~/data/whole";
 import type { Guard, PullLine, Schedule, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { settingsPages } from "~/pages/SettingsPage";
 import { navigate } from "~/router";
-import { shortRepo } from "~/work/format";
 import { subText } from "~/work/guards";
 import { notePath } from "~/work/notes";
 import { Layer } from "./Layer";
@@ -39,7 +39,7 @@ interface Found {
 
 const work = (x: TaskLine): Hit => {
   const standing = taskStanding(x);
-  return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: "/tasks/" + x.id };
+  return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: workAddress(x.id) };
 };
 
 interface Auto {
@@ -85,7 +85,7 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
         text: x.title,
         kind: `${t("frame.found.pull")} ${x.pull.split("#")[1]}`,
         repo: x.pull.split("#")[0],
-        to: "/pulls/" + x.pull.replace("#", "/"),
+        to: workAddress(x.task || pullWork(x.pull)),
       })),
       ...got(notes)
         .slice(0, each)
@@ -141,7 +141,6 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
   const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q)))] : [...places.slice(0, pages.length), ...known];
   const hot = Math.min(at, hits.length - 1);
 
-  const project = (repo: string) => projects.find((p) => p.repos.includes(repo))?.name || shortRepo(repo);
   const go = (to: string) => {
     onClose();
     navigate(to);
@@ -205,7 +204,7 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
               {h.standing ? <StateIcon standing={h.standing} /> : h.icon && <h.icon className="size-4" />}
             </span>
             <span className="min-w-0 flex-1 truncate font-medium">{h.text}</span>
-            <span className="max-w-1/2 shrink-0 truncate text-app-mut text-app-sm">{h.repo ? `${project(h.repo)} · ${h.kind}` : h.kind}</span>
+            <span className="max-w-1/2 shrink-0 truncate text-app-mut text-app-sm">{h.repo ? `${projectOf(projects, h.repo)} · ${h.kind}` : h.kind}</span>
           </button>
         ))}
         {q && answered && !hits.length && !found.error && <p className="p-5.5 text-center text-app-mut">{t("frame.searchNone")}</p>}

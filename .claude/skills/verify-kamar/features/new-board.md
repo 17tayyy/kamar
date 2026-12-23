@@ -19,7 +19,7 @@ screen on a phone. It comes whole from `GET /api/board`, opens with what the dev
 ## How to get to it (user POV)
 
 - «New app» at the foot of today's sidebar, and «Board» in the bar. `docs/app/maqueta.html` is its mockup.
-- Pressing a card opens today's page of that task or pull request.
+- Pressing a card opens its [work](./new-work.md) beside the board.
 
 ## Driving it with verify-kamar
 
@@ -54,7 +54,7 @@ Preconditions:
 - **What comes in.** With the board open, a task added with `[ask]` in its text puts its question first in Waits for you,
   over the decision and the pull request #8 of the seed, which stay one card each; its field answers it in words.
 - **The menu.** `"rclick=[data-card=\"$B\"]" "wait=[data-does=start]" "gone=[data-does=stop]" press=Escape`.
-- **A press anywhere.** `"click=[data-card=\"$H\"]" "url=/tasks/$H"` presses the middle of the card, over what it says
+- **A press anywhere.** `"click=[data-card=\"$H\"]" "wait=[data-work=\"$H\"]"` presses the middle of the card, over what it says
   under its title; only its buttons, options and field are apart.
 - **The inbox.** `"goto=/?view=notices" "url=/inbox"` is what a notification opens, and `"click=[role=tab] >> nth=0"
   "url=/inbox"` stays in it.

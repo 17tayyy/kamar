@@ -349,6 +349,9 @@ test("C notes an idea, which is a task of the backlog that starts by hand", asyn
   await click(inside("Save the idea"));
   expect(sent).toEqual([{ path: "/tasks", body: { repo: "acme/theme", task: "Gift cards", start: false, start_mode: "manual" } }]);
   expect(panel()).toBeNull();
+  // What it says it saved opens as any other work does.
+  await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Open"))!);
+  expect(location.pathname + location.search).toMatch(/^\/\?work=\w+$/);
 });
 
 test("while an idea is noted the board under it takes no keys, and keeps its view and its filter", async () => {
@@ -434,7 +437,7 @@ test("/ searches tasks, pull requests, notes, what is automatic and settings, an
   expect(icons()).toEqual(["Check", "Merged", "Someone else's PR"]);
   const enter = () => act(async () => void box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   await enter();
-  expect(location.pathname).toBe("/tasks/t1");
+  expect(location.pathname + location.search).toBe("/?work=t1");
 
   // What is automatic is asked for once each time the search opens, and opens where it is changed.
   Object.assign(answers, { "/tasks": [], "/pulls": [], "/memory/notes": [] });

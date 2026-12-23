@@ -7,20 +7,16 @@ import { act, answered, moved, onTasks, sayOverlaps, startTask, undoable, type O
 import { api } from "~/data/api";
 import { both, lineOf, oneLess, taken, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
 import { draftOf, giveBack, setDraft } from "~/data/drafts";
+import { workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { navigate } from "~/router";
-import { pullPath } from "~/work/review";
 
-// addressOf is the page a card opens: that of its task or its pull request, or the issue itself where nothing of
-// kamar's has it yet.
+// addressOf is where a card opens: its work beside the board, the inbox for what is decided there, or the issue itself
+// where nothing of kamar's has it yet.
 export function addressOf(p: Placed): string | undefined {
-  if (p.column === "waiting") {
-    if (p.card.pull) return pullPath(p.card.pull.pull);
-    if (p.card.decisions) return pullPath(p.card.decisions.pull);
-    if (p.card.kind === "proposal" || p.card.kind === "setup") return "/inbox";
-  }
-  if (p.card.task) return "/tasks/" + p.card.task;
-  if (p.column === "ended" && p.card.pull) return pullPath(p.card.pull);
+  const id = workOf(p);
+  if (id) return workAddress(id, p.column);
+  if (p.column === "waiting" && (p.card.kind === "proposal" || p.card.kind === "setup")) return "/inbox";
   return p.column === "issues" || p.column === "ended" ? p.card.url : undefined;
 }
 
@@ -50,7 +46,7 @@ export function answerWith(wait: BoardWait, o: BoardOption) {
   const send = () => api(`/tasks/${id}/answer`, { option: o.option });
   // Looking at it oneself leaves the question where it is.
   if (o.does === "look") {
-    navigate("/tasks/" + id);
+    navigate(workAddress(id));
     return void act(send);
   }
   // Any other that has no agent go on ends the task, one way or another.
@@ -80,8 +76,9 @@ export function startScheduled(wait: BoardWait) {
   });
 }
 
-function tryAgain(id: string, title: string) {
-  return act(() => api(`/tasks/${id}/answer`, { answer: t("board.again") }), {
+// tryAgain has a task that did not work out go on, with what the user says to change if they say it.
+export function tryAgain(id: string, title: string, answer = t("board.again")) {
+  return act(() => api(`/tasks/${id}/answer`, { answer }), {
     change: onTasks([id], (x) => ({ ...x, state: "queued" })),
     says: t("board.againSaid"),
     sub: title,
