@@ -113,7 +113,7 @@ func startedAnew(last Reply) bool {
 // unfinished is what the cut run was to go on with, reply, when none of its rounds from the one it went on to, round as
 // Reply.Round counts it, heard it, as when it was cut before its agent started: the user's answer, or what kamar told
 // it, which the run that goes on is told again, so that it is not lost. Of a reply kamar gave as it had the task go on
-// before, it is what kamar kept in it so.
+// before, after a cut or a pause, it is what kamar kept in it so.
 func (c cutReport) unfinished(reply string, round int) string {
 	said := strings.TrimSpace(reply)
 	if said == "" {
@@ -125,7 +125,7 @@ func (c cutReport) unfinished(reply string, round int) string {
 			return ""
 		}
 	}
-	if strings.HasPrefix(said, ComputerBack) {
+	if strings.HasPrefix(said, ComputerBack) || strings.HasPrefix(said, PausedBack) {
 		_, kept, _ := strings.Cut(said, strings.TrimSpace(toldBefore))
 		return strings.TrimSpace(kept)
 	}

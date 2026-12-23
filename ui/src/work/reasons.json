@@ -49,6 +49,7 @@
     { "code": "computerGone", "part": "worker", "text": "the computer running it stopped answering" },
     { "code": "workerStopped", "part": "worker", "text": "kamar worker was stopped on {name}" },
     { "code": "workerStoppedByHand", "part": "worker", "text": "kamar worker was stopped by hand on {name}, and its tasks with it" },
+    { "code": "computerPaused", "part": "pause", "text": "its computer, {name}, was paused" },
     { "code": "updated", "as": "restarted", "part": "restart", "text": "kamar stopped while it ran: it updated itself to {version}" },
     { "code": "restarted", "part": "restart", "text": "kamar stopped while it ran", "detail": true },
     { "code": "stopped", "part": "factory", "text": "stopped on request" },

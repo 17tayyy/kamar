@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/kamar/app/pausemenu"
 	"github.com/17tayyy/kamar/app/selfupdate"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -352,6 +353,15 @@ func main() {
 	menu.Add("Open Kamar").OnClick(func(*application.Context) { show("") })
 	menu.Add("New task…").OnClick(page("newTask", true))
 	menu.Add("Pause or resume the queue").OnClick(page("togglePause", false))
+	if runtime.GOOS == "windows" {
+		here := menu.AddSubmenu("Pause this computer")
+		for _, c := range pausemenu.Choices() {
+			here.Add(c.Label).OnClick(func(*application.Context) {
+				go sayKamar(app, &s, func(m string) string { return pausemenu.Pause(m, c) })
+			})
+		}
+		menu.Add("Resume this computer").OnClick(func(*application.Context) { go sayKamar(app, &s, pausemenu.Resume) })
+	}
 	menu.AddSeparator()
 	menu.Add("Reload").OnClick(func(*application.Context) { show(home()) })
 	menu.Add("Change server…").OnClick(func(*application.Context) { show("/") })
@@ -424,6 +434,22 @@ func quit(app *application.App, within time.Duration) {
 		os.Exit(0)
 	})
 	app.Quit()
+}
+
+// sayKamar runs in this computer's kamar the line that pauses or resumes it, by its name, and shows what kamar says.
+func sayKamar(app *application.App, s *settings, line func(machine string) string) {
+	if !s.Worker || s.Machine == "" {
+		app.Dialog.Info().SetTitle("Kamar").SetMessage("This computer runs no tasks for kamar: Settings, Computers turns it on.").Show()
+		return
+	}
+	said, err := runKamar(line(s.Machine))
+	if err != nil {
+		app.Dialog.Error().SetTitle("Kamar").SetMessage(strings.TrimSpace(said + "\n" + err.Error())).Show()
+		return
+	}
+	if err := notices.SendNotification(notifications.NotificationOptions{ID: "pause", Title: "Kamar", Body: said}); err != nil {
+		log.Printf("showing a notification: %v", err)
+	}
 }
 
 // notices shows, as the app, the system notifications kamar worker hands it.

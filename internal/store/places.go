@@ -44,8 +44,10 @@ type Place struct {
 	Name string
 	// Repos are the sources of the repositories whose tasks it takes; nil takes every one.
 	Repos []string
-	// On says it takes tasks now: it is on and is not about to update kamar.
-	On      bool
+	// On says it takes tasks now: it is on, not paused, and is not about to update kamar.
+	On bool
+	// Paused says the user paused it: it starts no task, not even its own.
+	Paused  bool
 	Slots   int
 	Running int
 	// AnyToo says it runs the tasks of any computer too.
@@ -143,6 +145,10 @@ func (s *Store) Places(now time.Time) ([]Place, error) {
 			return nil, err
 		}
 		p.Stays = stays != ""
+		if _, p.Paused, err = s.MachinePaused(m.Name, now); err != nil {
+			return nil, err
+		}
+		p.On = p.On && !p.Paused
 		out = append(out, p)
 	}
 	server := Place{Name: ServerMachine, On: true, Running: running[""]}
@@ -296,6 +302,9 @@ func (s *Store) nextFor(machine string, busy []string) (id, queuedOn string, ok 
 		return "", "", false, err
 	}
 	at := slices.IndexFunc(places, func(p Place) bool { return p.Name == machine })
+	if at >= 0 && places[at].Paused {
+		return "", "", false, nil
+	}
 	for _, q := range tasks {
 		if slices.Contains(busy, q.id) {
 			continue
@@ -392,10 +401,11 @@ func (s *Store) changeMachine(id, machine string, stop bool) (stopping bool, err
 	next := MachineKey(machine)
 	switch state {
 	case Backlog, Queued:
-		// One that waited for its computer to answer again no longer does.
+		// One that waited for its computer to answer again, or to be resumed, no longer does.
 		_, err = tx.Exec(`UPDATE tasks SET machine = ?, placed = 1, next_machine = '', moved_at = ?,
-			reply = CASE WHEN substr(reply, 1, ?) = ? AND ran_on != ? THEN ? || substr(reply, ?) ELSE reply END WHERE id = ?`,
-			machine, at, len(ComputerBack), ComputerBack, next, MovedOn, len(ComputerBack)+1, id)
+			reply = CASE WHEN ran_on = ? THEN reply WHEN substr(reply, 1, ?) = ? THEN ? || substr(reply, ?)
+				WHEN substr(reply, 1, ?) = ? THEN ? || substr(reply, ?) ELSE reply END WHERE id = ?`,
+			machine, at, next, len(ComputerBack), ComputerBack, MovedOn, len(ComputerBack)+1, len(PausedBack), PausedBack, MovedOn, len(PausedBack)+1, id)
 	case Running:
 		switch {
 		case asked != "" && !moving:
@@ -484,6 +494,8 @@ func requeueMoved(db execer, id string, report json.RawMessage) (bool, error) {
 	case strings.HasPrefix(reply, ComputerBack):
 		// What kamar kept of what it was told before goes on with it.
 		reply = MovedOn + strings.TrimPrefix(reply, ComputerBack)
+	case strings.HasPrefix(reply, PausedBack):
+		reply = MovedOn + strings.TrimPrefix(reply, PausedBack)
 	case reply != "":
 		reply = MovedOn + toldBefore + reply
 	default:
