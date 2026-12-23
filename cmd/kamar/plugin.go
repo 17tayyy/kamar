@@ -127,6 +127,9 @@ func installPlugin(ctx context.Context, out io.Writer, configDir string) error {
 	if err := writePlugin(dir); err != nil {
 		return err
 	}
+	if err := rememberProgram(); err != nil {
+		return fmt.Errorf("saying where kamar is, for its plugin: %w", err)
+	}
 	claude := claudeCommand()
 	if claude == "" {
 		fmt.Fprintf(out, "kamar's plugin is in %s. Claude Code's command is not on this computer: in Claude Code, add it with\n"+

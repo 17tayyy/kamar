@@ -17,6 +17,7 @@ import (
 
 	"github.com/17tayyy/kamar/app/keeper"
 	"github.com/17tayyy/kamar/app/workerfile"
+	"github.com/17tayyy/kamar/app/wslkamar"
 )
 
 // The app can have this computer run tasks for kamar: it keeps kamar worker running in WSL, where the user's Claude,
@@ -36,8 +37,8 @@ func workerReady() string {
 	if err := wslCommand("true").Run(); err != nil {
 		return "WSL is not available on this computer"
 	}
-	if err := wslCommand(`test -x "$HOME/.local/bin/kamar"`).Run(); err != nil {
-		return "kamar is not installed in WSL, at ~/.local/bin/kamar"
+	if err := wslCommand(wslkamar.Installed).Run(); err != nil {
+		return "kamar is not installed in WSL"
 	}
 	if err := wslCommand(`command -v claude >/dev/null`).Run(); err != nil {
 		return "Claude Code is not installed in WSL: install it there and sign in with claude"
@@ -63,7 +64,7 @@ mv "$tmp" "$HOME/.local/bin/kamar"`
 // installKamar puts the server's kamar in WSL when it is not there, so that a new computer needs nothing by hand
 // but Claude Code.
 func installKamar(server, token, accessID, accessSecret string) error {
-	if wslCommand(`test -x "$HOME/.local/bin/kamar"`).Run() == nil {
+	if wslCommand(wslkamar.Installed).Run() == nil {
 		return nil
 	}
 	var conf bytes.Buffer
@@ -121,8 +122,7 @@ func (wsl) Start() (keeper.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	// With KAMAR_NOTICE_LINES the worker hands its system notifications to the app, which shows them as Kamar.
-	cmd := wslCommand(`KAMAR_NOTICE_LINES=1 exec "$HOME/.local/bin/kamar" worker`)
+	cmd := wslCommand(wslkamar.Worker)
 	lines := &notice.Writer{W: out, Show: func(n notice.Notice) {
 		if err := notices.SendNotification(notifications.NotificationOptions{ID: n.Key, Title: n.Title, Body: n.Body}); err != nil {
 			log.Printf("showing a notification: %v", err)
@@ -137,10 +137,10 @@ func (wsl) Start() (keeper.Process, error) {
 }
 
 func (wsl) State() (keeper.Report, error) {
-	return report(`exec "$HOME/.local/bin/kamar" worker state`)
+	return report(wslkamar.State)
 }
 func (wsl) Drain() (keeper.Report, error) {
-	return report(`exec "$HOME/.local/bin/kamar" worker drain`)
+	return report(wslkamar.Drain)
 }
 
 // Terminate stops kamar worker in WSL: with SIGINT, signal 2, when cancel says the user cancels its tasks, as Ctrl-C
@@ -150,7 +150,7 @@ func (wsl) Terminate(cancel bool) error {
 	if cancel {
 		sig = "2"
 	}
-	_, err := within(wslCommand(`pkill -`+sig+` -f "$HOME/.local/bin/kamar worker"; true`), 10*time.Second)
+	_, err := within(wslCommand(wslkamar.Signal(sig)), 10*time.Second)
 	return err
 }
 

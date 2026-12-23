@@ -322,9 +322,13 @@ func describeRepos(dir string, repos []folderRepo) string {
 		}
 	}
 	if len(secrets) > 0 {
+		kamar := "kamar"
+		if exe, err := programPath(); err == nil {
+			kamar = shellQuote(exe)
+		}
 		fmt.Fprintf(&b, "Secrets kamar keeps for them (%s) are not in your environment: run a command that needs them as "+
-			"`eval \"$(\"$HOME/.local/bin/kamar\" secrets env <folder>)\" && <command>`, which loads them without showing them. "+
-			"Never print, echo or log their values. ", strings.Join(secrets, "; "))
+			"`eval \"$(%s secrets env <folder>)\" && <command>`, which loads them without showing them. "+
+			"Never print, echo or log their values. ", strings.Join(secrets, "; "), kamar)
 	}
 	b.WriteString("When you need a secret a repository lacks, ask the user to add it in kamar's app or with " +
 		"`kamar secrets set` in a terminal, never in this conversation.\n")

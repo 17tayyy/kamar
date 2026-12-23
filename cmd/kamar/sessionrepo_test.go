@@ -55,7 +55,11 @@ func TestASessionAboveTheRepositoriesHearsOfEachAndToWorkInAWorktree(t *testing.
 			Secrets: map[string]string{"STRIPE_KEY": "sk_live_1"}}},
 		{Folder: "kamar", Info: remote.SessionRepo{Repo: "me/kamar", Gates: []string{"go test ./..."}}},
 	})
-	for _, want := range []string{"- api: acme/api", "- kamar: me/kamar", "worktree add .claude/worktrees/", "api: a new worktree is readied with `uv sync`",
+	exe, err := programPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`eval "$('` + exe + `' secrets env <folder>)"`, "- api: acme/api", "- kamar: me/kamar", "worktree add .claude/worktrees/", "api: a new worktree is readied with `uv sync`",
 		"  - test: `pytest`", "  - `go test ./...`", "(api: STRIPE_KEY)", `secrets env <folder>`} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the session hears %q, without %q", said, want)

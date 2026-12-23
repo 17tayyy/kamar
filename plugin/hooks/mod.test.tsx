@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { short, spanish, toast } from './mod'
+import { KAMAR, short, spanish, toast } from './mod'
 import { english, spanishWords } from './words'
 
 const BAND = {
@@ -63,7 +63,7 @@ test('a task of the session that waits shows a toast and tells Claude its line',
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
 
-  expect(seen.argv[0]).toEqual(['/home/u/.local/bin/kamar', 'feed'])
+  expect(seen.argv[0]).toEqual(['/bin/sh', '-c', KAMAR, 'kamar', 'feed'])
   expect(seen.toasts).toEqual(['Fix the pager · te pregunta algo'])
   expect(seen.told.map(t => t.text)).toEqual([waits.line])
 })
@@ -103,7 +103,7 @@ test('with notices off the feed only counts, and nothing is told', { options: { 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
 
-  expect(seen.argv[0]).toEqual(['/home/u/.local/bin/kamar', 'feed', '--counts'])
+  expect(seen.argv[0]).toEqual(['/bin/sh', '-c', KAMAR, 'kamar', 'feed', '--counts'])
   expect(seen.toasts).toEqual([])
 })
 
