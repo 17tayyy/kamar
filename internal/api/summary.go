@@ -168,7 +168,7 @@ func (s *Server) readInbox(ctx context.Context, project string, now time.Time, t
 		if !p.Pull.Open() || !known[strings.ToLower(p.Repo)] {
 			continue
 		}
-		read := pullRead{Pull: pullKeyOf(p.Repo, p.Pull.Number), State: "open"}
+		read := pullRead{Pull: pullKeyOf(p.Repo, p.Pull.Number), State: "open", task: p.TaskID}
 		if p.Pull.Draft {
 			read.State = "draft"
 		}

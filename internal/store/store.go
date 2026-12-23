@@ -132,6 +132,26 @@ func (t Task) IssueRef() string {
 	return t.Issue
 }
 
+// The sources of an issue: kamar itself, GitHub and Linear.
+const (
+	KindOwn    = "kamar"
+	KindGitHub = "github"
+	KindLinear = "linear"
+)
+
+// IssueKind is the source of the task's issue, or none without one.
+func (t Task) IssueKind() string {
+	switch {
+	case t.OwnIssue != "":
+		return KindOwn
+	case strings.Contains(t.Issue, "#"):
+		return KindGitHub
+	case t.Issue != "":
+		return KindLinear
+	}
+	return ""
+}
+
 // Again is a new task of the backlog that asks what t asks: on its repository, where t runs next, or on any computer
 // when that one no longer takes the repository. What a task asks is copied here alone; how t went, and who made it,
 // stay with t.

@@ -71,7 +71,7 @@ func TestAnIdeaBecomesAnIssueThatIsDefinedStartedAndDone(t *testing.T) {
 	if code, h, data := k.get("/api/captures/" + idea.Files[0].ID); code != 200 || h.Get("Content-Type") != "image/png" || string(data) != string(shot) {
 		t.Errorf("its capture = %d %v", code, h)
 	}
-	if v := k.board(""); len(v.Ideas) != 1 || v.Ideas[0].ID != idea.ID || v.Ideas[0].Files != 1 {
+	if v := k.board(""); len(v.Ideas) != 1 || v.Ideas[0].ID != idea.ID || v.Ideas[0].Files != 1 || v.Ideas[0].Title != "Gift cards" {
 		t.Errorf("the board's ideas are %+v", v.Ideas)
 	}
 	if code, out := k.do("POST", "/api/ideas/"+idea.ID+"/issue", `{}`); code != http.StatusConflict || !strings.Contains(out, "project") {
@@ -84,8 +84,11 @@ func TestAnIdeaBecomesAnIssueThatIsDefinedStartedAndDone(t *testing.T) {
 		len(made.Own.Files) != 1 || made.Task != nil || *made.Own.Position != 0 {
 		t.Fatalf("the issue is %+v, %+v", made, made.Own)
 	}
+	if other := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "Coupons", "project": "Bloom", "labels": []string{"prices", "shop"}}); !slices.Equal(other.Own.ProjectLabels, []string{"shop", "prices"}) {
+		t.Errorf("the labels of its project are %v", other.Own.ProjectLabels)
+	}
 	v := k.board("")
-	if c, ok := boardIssueOf(v, made.Ref); !ok || len(v.Ideas) != 0 || c.Kind != kindOwn || c.Defined || c.Files != 1 || c.Starts != startsPerson || c.Task != "" {
+	if c, ok := boardIssueOf(v, made.Ref); !ok || c.IssueKind != kindOwn || len(v.Ideas) != 0 || c.Kind != kindOwn || c.Defined || c.Files != 1 || c.Starts != startsPerson || c.Task != "" {
 		t.Errorf("the board has the issue as %+v, and the ideas %+v", c, v.Ideas)
 	}
 	definition := fields{"why": "They ask for it", "what": []string{"Sell them"}, "done_when": []fields{{"point": "One can be bought", "proof": "a test"}},
@@ -104,7 +107,7 @@ func TestAnIdeaBecomesAnIssueThatIsDefinedStartedAndDone(t *testing.T) {
 		t.Fatalf("its task is %+v, %v", task, err)
 	}
 	v = k.board("")
-	if _, ok := boardIssueOf(v, made.Ref); ok || len(v.Working) != 1 || v.Working[0].Issue != made.Ref {
+	if _, ok := boardIssueOf(v, made.Ref); ok || len(v.Working) != 1 || v.Working[0].Issue != made.Ref || v.Working[0].IssueKind != kindOwn {
 		t.Errorf("once started the board has it with the issues = %v, and at work %+v", ok, v.Working)
 	}
 	if code, _ := k.do("POST", "/api/issues/"+made.Ref+"/start", "{}"); code != http.StatusConflict {
@@ -155,6 +158,13 @@ func TestAnIdeaBecomesAnIssueThatIsDefinedStartedAndDone(t *testing.T) {
 
 func TestAProjectOfLinearKeepsNoIdeasNorIssuesInKamar(t *testing.T) {
 	k := setupBloom(t)
+	inLinear := map[string]bool{}
+	for _, p := range k.frame().Projects {
+		inLinear[p.Name] = p.Linear
+	}
+	if len(inLinear) != 2 || !inLinear["Engine"] || inLinear["Bloom"] {
+		t.Errorf("the frame says of each project whether its issues go in Linear: %v", inLinear)
+	}
 	idea := ask[ideaView](k, 200, "POST", "/api/ideas", fields{"text": "x"})
 	for path, in := range map[string]fields{"/api/ideas": {"text": "x", "project": "Engine"}, "/api/issues": {"title": "x", "project": "Engine"},
 		"/api/ideas/" + idea.ID: {"project": "Engine"}, "/api/ideas/" + idea.ID + "/issue": {"project": "Engine"}} {
