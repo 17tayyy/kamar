@@ -367,24 +367,13 @@ func main() {
 	menu.AddSeparator()
 	menu.Add("Quit Kamar").OnClick(func(*application.Context) {
 		go func() {
-			n, err := hands.Tasks()
-			if err == nil && n == 0 {
+			message, button := hands.Quitting()
+			if message == "" {
 				quit(app, 20*time.Second)
 				return
 			}
-			message := "kamar worker may be running tasks here, and cannot say. Quitting Kamar stops it, and cancels any it runs."
-			them := "them"
-			if err == nil {
-				what := "a task"
-				if n == 1 {
-					them = "it"
-				} else {
-					what = fmt.Sprintf("%d tasks", n)
-				}
-				message = "kamar worker is running " + what + " here. Quitting Kamar stops it, and cancels " + them + "."
-			}
 			d := app.Dialog.Question().SetTitle("Quit Kamar").SetMessage(message)
-			d.AddButton("Quit and cancel " + them).OnClick(func() { quit(app, 20*time.Second) })
+			d.AddButton(button).OnClick(func() { quit(app, 20*time.Second) })
 			d.SetDefaultButton(d.AddButton("Keep Kamar open").SetAsCancel())
 			d.Show()
 		}()

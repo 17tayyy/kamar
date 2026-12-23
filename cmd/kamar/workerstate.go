@@ -94,6 +94,14 @@ func forgetWorkerState() {
 	}
 }
 
+// dropWorkerState removes the state another kamar worker left, for the one that holds the lock: until it says its own,
+// the pid there may be of any program.
+func dropWorkerState() {
+	if path, err := workerStateFile(); err == nil {
+		_ = os.Remove(path)
+	}
+}
+
 // readWorkerState reads the state of the kamar worker running on this computer, and says whether one runs.
 func readWorkerState() (workerState, bool) {
 	var s workerState
@@ -107,6 +115,12 @@ func readWorkerState() (workerState, bool) {
 	}
 	// Once the computer restarts, the pid of a kamar worker that was killed may be another program's: the lock is not.
 	return s, alive(s.PID) && (!s.Locked || workerLocked())
+}
+
+// workerStarting says whether a kamar worker started here and has yet to say its state: it holds the lock already.
+func workerStarting() bool {
+	_, running := readWorkerState()
+	return !running && workerLocked()
 }
 
 func (s workerState) report(running bool) workerReport {
@@ -130,6 +144,9 @@ func newWorkerStateCmd() *cobra.Command {
 		Args:   cobra.NoArgs,
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if workerStarting() {
+				return printWorkerReport(cmd, workerReport{Running: true})
+			}
 			s, running := readWorkerState()
 			return printWorkerReport(cmd, s.report(running))
 		},
@@ -145,6 +162,9 @@ func newWorkerDrainCmd() *cobra.Command {
 		Args:   cobra.NoArgs,
 		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if workerStarting() {
+				return errors.New("kamar worker is starting, and cannot be asked to stop yet")
+			}
 			s, running := readWorkerState()
 			if !running {
 				return printWorkerReport(cmd, workerReport{})
@@ -165,8 +185,9 @@ func newWorkerDrainCmd() *cobra.Command {
 // workerLook is how often kamar worker wait looks whether kamar worker still runs.
 var workerLook = 2 * time.Second
 
-// newWorkerWaitCmd ends once kamar worker running here does, for the desktop app: Windows turns WSL off when no program
-// it started runs there, and kamar worker with it when a service runs it.
+// newWorkerWaitCmd ends once the kamar worker running here does, for the desktop app: Windows turns WSL off when no
+// program it started runs there, and kamar worker with it when a service runs it. One that a service starts in its place
+// is another, with another pid; the one that updates itself keeps its own.
 func newWorkerWaitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:    "wait",
@@ -179,12 +200,20 @@ func newWorkerWaitCmd() *cobra.Command {
 				_, _ = io.Copy(io.Discard, cmd.InOrStdin())
 				close(closed)
 			}()
-			// As kamar worker updates itself, the new one takes its lock a moment later.
-			for gone := 0; ; {
-				if _, running := readWorkerState(); running {
-					gone = 0
-				} else if gone++; gone == 2 {
+			for pid, gone := 0, 0; ; {
+				s, running := readWorkerState()
+				switch {
+				case pid != 0 && (!alive(pid) || running && s.PID != pid):
 					return nil
+				case running:
+					pid, gone = s.PID, 0
+				case workerLocked():
+					gone = 0
+				default:
+					// As kamar worker updates itself, the new one takes the lock a moment later.
+					if gone++; gone == 2 {
+						return nil
+					}
 				}
 				select {
 				case <-closed:

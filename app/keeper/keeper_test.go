@@ -3,6 +3,7 @@ package keeper
 import (
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ type worker struct {
 	// follows are the processes that follow it, and noFollow that kamar is too old for it.
 	follows  []*follow
 	noFollow bool
+	// outrun, when set, is that a service starts one while the keeper starts its own, which fails once it closes.
+	outrun chan struct{}
 }
 
 func (w *worker) Ready() string { return "" }
@@ -31,6 +34,9 @@ func (w *worker) Start() (Process, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.started++
+	if w.outrun != nil {
+		return late{w}, nil
+	}
 	w.done, w.stopped, w.draining = make(chan struct{}), false, false
 	return proc{w}, nil
 }
@@ -122,6 +128,19 @@ func (p proc) Kill() error {
 	p.w.stop()
 	return nil
 }
+
+// late is the keeper's kamar worker, which ends as it finds the one of the service.
+type late struct{ w *worker }
+
+func (l late) Wait() error {
+	<-l.w.outrun
+	l.w.mu.Lock()
+	defer l.w.mu.Unlock()
+	l.w.done, l.w.stopped = make(chan struct{}), false
+	return errors.New("exit status 1")
+}
+
+func (l late) Kill() error { return nil }
 
 // follow is a process that follows the worker, as a wsl.exe that keeps WSL on: cut, it leaves the worker running.
 type follow struct {
@@ -488,4 +507,89 @@ func TestAnOldKamarThatCannotBeFollowedIsAskedAgain(t *testing.T) {
 	w.stop()
 	w.mu.Unlock()
 	within(t, "once it ended, the app did not run kamar worker", func() bool { on, _, _, _ := k.State(); return on })
+}
+
+// As the computer starts, the app and the service start kamar worker at once. When the service's is first, the keeper's
+// ends, and WSL turns off unless the app follows the other one at once.
+func TestTheAppFollowsAKamarWorkerThatStartedBeforeItsOwn(t *testing.T) {
+	w := &worker{tasks: 1, outrun: make(chan struct{})}
+	// With the waits of the app: a minute after a short run.
+	k := &Keeper{Host: w}
+	k.Start()
+	if on, _, _, _ := k.State(); !on || w.starts() != 1 {
+		t.Fatalf("with none running yet, the app started %d", w.starts())
+	}
+	close(w.outrun)
+	within(t, "the app does not follow the one that started first", w.isFollowed)
+	if on, problem, _, _ := k.State(); on || problem != ErrAlone.Error() || w.starts() != 1 {
+		t.Errorf("the app started %d: running %v, %q", w.starts(), on, problem)
+	}
+	k.Shutdown()
+	if now, _ := w.followed(); now != 0 {
+		t.Error("the app quit, and follows it still")
+	}
+	w.left(t)
+}
+
+func TestAnUpdateWaitsForAKamarWorkerThatStartedBeforeItsOwn(t *testing.T) {
+	w := &worker{tasks: 1, outrun: make(chan struct{})}
+	k := &Keeper{Host: w}
+	k.Start()
+	updated := make(chan struct{})
+	if _, err := k.AfterDrain(func() { close(updated) }); err != nil {
+		t.Fatal(err)
+	}
+	// The ask went to the one that ends now.
+	w.mu.Lock()
+	w.draining = false
+	w.mu.Unlock()
+	close(w.outrun)
+	within(t, "the app does not follow the one that started first", w.isFollowed)
+	within(t, "the app did not ask it to end its tasks", func() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.draining })
+	select {
+	case <-updated:
+		t.Fatal("the app updated before the task ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+	w.end()
+	select {
+	case <-updated:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app did not update once the task ended")
+	}
+}
+
+func TestQuittingSaysWhatBecomesOfTheTasks(t *testing.T) {
+	const goesOn = "Quitting Kamar does not stop it, but it goes on only while WSL is on"
+	for name, c := range map[string]struct {
+		w               *worker
+		message, button string
+	}{
+		"its own":                      {&worker{tasks: 2}, "kamar worker is running 2 tasks here. Quitting Kamar stops it, and cancels them.", "Quit and cancel them"},
+		"its own, with a task":         {&worker{tasks: 1}, "kamar worker is running a task here. Quitting Kamar stops it, and cancels it.", "Quit and cancel it"},
+		"its own, that cannot say":     {&worker{noState: true}, "kamar worker may be running tasks here, and cannot say. Quitting Kamar stops it, and cancels any it runs.", "Quit and cancel them"},
+		"its own, with none":           {&worker{}, "", ""},
+		"on its own":                   {alone(2), "kamar worker is running 2 tasks here on its own, as a service or in a terminal. " + goesOn, "Quit Kamar"},
+		"on its own, with a task":      {alone(1), "kamar worker is running a task here on its own, as a service or in a terminal. " + goesOn, "Quit Kamar"},
+		"on its own, with none":        {alone(0), "", ""},
+		"on its own, and says nothing": {alone(1), "kamar worker may be running tasks here on its own, as a service or in a terminal. " + goesOn, "Quit Kamar"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := &Keeper{Host: c.w, Grace: time.Second}
+			k.Start()
+			defer k.Shutdown()
+			if strings.Contains(name, "says nothing") {
+				c.w.mu.Lock()
+				c.w.noState = true
+				c.w.mu.Unlock()
+			}
+			message, button := k.Quitting()
+			if button != c.button || !strings.HasPrefix(message, c.message) || c.message == "" && message != "" {
+				t.Errorf("the app says %q, and %q quits", message, button)
+			}
+			if strings.HasPrefix(name, "on its own") && strings.Contains(message, "cancel") {
+				t.Errorf("quitting cancels no task of it, and the app says %q", message)
+			}
+		})
+	}
 }

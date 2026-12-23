@@ -276,6 +276,9 @@ func newWorkerCmd() *cobra.Command {
 			if said := endedBadly(); said != "" {
 				say(said)
 			}
+			if locked {
+				dropWorkerState()
+			}
 			why := ""
 			defer func() {
 				if err != nil {

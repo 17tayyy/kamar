@@ -135,7 +135,7 @@ func (k *Keeper) launch() {
 	var p Process
 	problem := ""
 	if alone {
-		p, problem = &follower{host: k.Host, again: k.Again, log: k.log, stop: make(chan struct{})}, ErrAlone.Error()
+		p, problem = k.follower(), ErrAlone.Error()
 	} else if p, err = k.Host.Start(); err != nil {
 		k.problem = err.Error()
 		go k.retry(time.Minute)
@@ -145,6 +145,12 @@ func (k *Keeper) launch() {
 	k.proc, k.alone, k.exited, k.since, k.problem = p, alone, exited, time.Now(), problem
 	go func() {
 		err := p.Wait()
+		if !alone && err != nil {
+			if f := k.outrun(); f != nil {
+				alone = true
+				err = f.Wait()
+			}
+		}
 		k.mu.Lock()
 		k.proc, k.alone = nil, false
 		close(exited)
@@ -168,6 +174,35 @@ func (k *Keeper) launch() {
 		}
 		k.retry(wait)
 	}()
+}
+
+// outrun is what follows the kamar worker that made the keeper's end as it started, by starting first, as a service that
+// comes up with WSL does; nil when none runs. The keeper goes on with it at once: until it does, WSL may turn off.
+func (k *Keeper) outrun() Process {
+	if r, err := k.Host.State(); err != nil || !r.Running {
+		return nil
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !k.want {
+		return nil
+	}
+	f := k.follower()
+	k.proc, k.alone, k.since, k.problem = f, true, time.Now(), ErrAlone.Error()
+	if k.draining {
+		// The ask may have gone to the one that ended.
+		k.asked = false
+		go func() {
+			if _, err := k.drain(); err != nil {
+				k.drainLater()
+			}
+		}()
+	}
+	return f
+}
+
+func (k *Keeper) follower() *follower {
+	return &follower{host: k.Host, again: k.Again, log: k.log, stop: make(chan struct{})}
 }
 
 // pause is how long after a process that ran for ran the next one starts: again when set, or else a minute after a short
@@ -431,6 +466,35 @@ func (k *Keeper) Tasks() (int, error) {
 		return 0, err
 	}
 	return r.Tasks, nil
+}
+
+// Quitting is what to tell the user before the app quits, of the tasks kamar worker runs here, and what the button that
+// quits says; nothing when it runs none.
+func (k *Keeper) Quitting() (message, button string) {
+	n, err := k.Tasks()
+	if err == nil && n == 0 {
+		return "", ""
+	}
+	k.mu.Lock()
+	alone := k.proc != nil && k.alone
+	k.mu.Unlock()
+	what, them := tasks(n), "them"
+	if n == 1 {
+		what, them = "a task", "it"
+	}
+	switch {
+	case alone:
+		runs := "is running " + what
+		if err != nil {
+			runs = "may be running tasks"
+		}
+		return "kamar worker " + runs + " here on its own, as a service or in a terminal. Quitting Kamar does not stop it, but it goes on " +
+			"only while WSL is on: if Windows turns WSL off, as it does soon after its last window closes, what it runs is cut, " +
+			"and goes on once it is back.", "Quit Kamar"
+	case err != nil:
+		return "kamar worker may be running tasks here, and cannot say. Quitting Kamar stops it, and cancels any it runs.", "Quit and cancel them"
+	}
+	return "kamar worker is running " + what + " here. Quitting Kamar stops it, and cancels " + them + ".", "Quit and cancel " + them
 }
 
 // State is what the page shows of kamar worker here: whether it runs, what keeps it from running, and, when the
