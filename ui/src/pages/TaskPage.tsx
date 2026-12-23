@@ -25,6 +25,7 @@ import {
   Loader,
   MessageCircleQuestionMark,
   MonitorCheck,
+  MonitorPause,
   MonitorUp,
   MoreHorizontal,
   Pencil,
@@ -951,6 +952,8 @@ function Line({ icon, tone, who, children, when, more }: { icon: LucideIcon; ton
 
 // movedOn starts what kamar tells the agent of a task the user moved to another computer while it ran.
 const movedOn = "Kamar: the user moved this task to another computer";
+// pausedBack starts what it tells one that the pause of its computer stopped.
+const pausedBack = "Kamar: the user paused the computer running you";
 
 // Feed is who did what on a task and when: kamar, its agents, its reviewers and the user. The question the agent
 // waits on is in Next, so here it says only that it asked.
@@ -1007,7 +1010,12 @@ function Feed({ task }: { task: TaskView }) {
                 {t("act.moved")}
               </Line>
             )}
-            {r.user_said && !r.user_said.startsWith(movedOn) && (
+            {r.user_said?.startsWith(pausedBack) && (
+              <Line icon={MonitorPause} who="kamar" when={r.started} more={<div className="whitespace-pre-wrap">{r.user_said}</div>}>
+                {t("act.paused")}
+              </Line>
+            )}
+            {r.user_said && !r.user_said.startsWith(movedOn) && !r.user_said.startsWith(pausedBack) && (
               <Line icon={User} tone="blue" who={t("act.you")} when={r.started} more={<div className="whitespace-pre-wrap">{r.user_said}</div>}>
                 {t("act.said")}
               </Line>

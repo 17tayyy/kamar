@@ -665,6 +665,22 @@ test("a queued task whose computer is paused says it waits for it", async () => 
   expect(document.body.textContent).toContain("Waiting for a free agent");
 });
 
+test("the rounds of a task its paused computer stopped say that kamar had it go on, not the user", async () => {
+  const told = "Kamar: the user paused the computer running you before your last run finished, and it is resumed now.";
+  const rounds = [
+    { number: 1, turns: 0, cut: true },
+    { number: 2, turns: 1, user_said: told },
+  ];
+  answers = (path) => (path === "/tasks/w1" ? { ...task("w1", "done", { asked: "Task w1", machine: "desk" }), rounds } : work(path));
+  history.replaceState(null, "", "/tasks/w1?tab=rounds");
+  await show(<pages.TaskPage id="w1" />);
+  const says = document.body.textContent!;
+  expect(says).toContain("stopped it, as you paused its computer, and had it go on once it was resumed");
+  expect(says).toContain(told);
+  expect(says).not.toContain("told the agent");
+  history.replaceState(null, "", "/");
+});
+
 test("a task any computer may run is not shown as a computer's", async () => {
   localStorage.setItem("kamar.tasks.view", "list");
   answers = (path) => (path.includes("state=active") ? [task("a1", "queued", { machine: "any", placed: true })] : work(path));
