@@ -72,8 +72,10 @@ type Updater struct {
 	// programs holds one download of Program's at a time.
 	programs sync.Mutex
 
-	mu      sync.Mutex
-	said    map[string]bool
+	mu   sync.Mutex
+	said map[string]bool
+	// brought is when BringProgram last tried each system.
+	brought map[string]time.Time
 	waiting string
 	since   time.Time
 	here    map[string]int

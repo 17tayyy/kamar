@@ -231,7 +231,8 @@ func newServeCmd() *cobra.Command {
 			apps.Tools.Errors = guards
 			apps.Worktrees, apps.Publisher = f, w.Exec.Publisher
 			apps.Detector = f.DetectSetup
-			apps.Update, apps.Program = up.Status, up.Program
+			apps.Update = up.Status
+			apps.Program, apps.HasProgram, apps.BringProgram = up.Program, up.HasProgram, up.BringProgram
 			// The agents, setups and gates of the server's tasks take at most the memory kamar.yaml gives them, out of
 			// kamar serve's own.
 			mem := &memoryLimit{say: say}

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -143,16 +144,27 @@ func TestTheJoinScriptInstallsKamarWhereItIsAsked(t *testing.T) {
 	}
 }
 
-func TestAReleaseHasKamarForEverySystem(t *testing.T) {
-	k := setup(t)
-	k.s.Program = func(context.Context, string) (string, error) { return "", nil }
-	k.s.Version = "abc1234"
-	if got := k.s.platforms(); len(got) != 1 {
-		t.Errorf("a build with an empty dist folder has kamar for %v", got)
-	}
+// A computer that hears of a kamar the server does not have yet would try to update to it in vain.
+func TestTheServerSaysOnlyTheKamarItHas(t *testing.T) {
+	k, _, token := outdatedDesk(t, "")
 	k.s.Version = "v1.2.0"
-	if got := k.s.platforms(); len(got) != len(upgrade.Platforms) || got[0] != platform {
-		t.Errorf("a release has kamar for %v", got)
+	has := false
+	var brings []string
+	k.s.HasProgram = func(p string) bool { return has && p == otherPlatform }
+	k.s.BringProgram = func(p string) { brings = append(brings, p) }
+	asks := func(version string) claimAnswer {
+		return k.claim(token, strings.Replace(deskAsks(version, 1, true), `"`+platform+`"`, `"`+otherPlatform+`"`, 1))
+	}
+	if got := asks("v1.1.0"); got.Updating || slices.Contains(got.Platforms, otherPlatform) || !slices.Equal(brings, []string{otherPlatform}) {
+		t.Errorf("without its kamar, the server says it has that of %v, holds the computer %v, and brings %v", got.Platforms, got.Updating, brings)
+	}
+	has = true
+	if got := asks("v1.1.0"); !got.Updating || !slices.Contains(got.Platforms, otherPlatform) {
+		t.Errorf("with its kamar, the server says it has that of %v, holds the computer %v", got.Platforms, got.Updating)
+	}
+	has, brings = false, nil
+	if asks("v1.2.0"); len(brings) != 0 {
+		t.Errorf("for a computer that is up to date it brings %v", brings)
 	}
 }
 

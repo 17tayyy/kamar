@@ -224,13 +224,14 @@ var platformName = regexp.MustCompile(`^(linux|darwin)/(amd64|arm64)$`)
 // deploy brings next to it.
 func (s *Server) distDir() string { return filepath.Join(s.Data, "dist") }
 
-// platforms are the systems kamar's server has kamar for: its own, the ones in its dist folder and, when it is of a
-// release it can bring them from, every one of the release.
+// platforms are the systems kamar's server has the kamar of its version for: its own, the ones in its dist folder and
+// those it brought from its release. Those it could bring do not count until it does: a computer that heard of one the
+// server cannot reach would try to update in vain.
 func (s *Server) platforms() []string {
 	out := []string{platform}
-	if s.Program != nil && upgrade.IsRelease(s.Version) {
+	if s.HasProgram != nil {
 		for _, p := range upgrade.Platforms {
-			if p != platform {
+			if p != platform && s.HasProgram(p) {
 				out = append(out, p)
 			}
 		}

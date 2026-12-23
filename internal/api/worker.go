@@ -521,13 +521,20 @@ func (s *Server) holdOutdated(device, version, platform string, updates bool, bu
 	return now.Sub(since) < hold || busy <= 0, nil
 }
 
-// outdated says whether a computer that runs version of kamar on platform could run the server's instead.
+// outdated says whether a computer that runs version of kamar on platform could run the server's instead. When the
+// server has yet to bring that one from its release, it does so meanwhile, and the computer updates once it is here.
 func (s *Server) outdated(version, platform string) bool {
 	version = strings.TrimSpace(version)
 	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version {
 		return false
 	}
-	return slices.Contains(s.platforms(), platform)
+	if slices.Contains(s.platforms(), platform) {
+		return true
+	}
+	if s.BringProgram != nil {
+		s.BringProgram(platform)
+	}
+	return false
 }
 
 func (s *Server) now() time.Time {

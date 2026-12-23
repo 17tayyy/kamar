@@ -49,8 +49,9 @@ type claimAnswer struct {
 	Tasks []struct {
 		Task store.Task `json:"task"`
 	} `json:"tasks"`
-	Stop     []string `json:"stop"`
-	Updating bool     `json:"updating"`
+	Stop      []string `json:"stop"`
+	Updating  bool     `json:"updating"`
+	Platforms []string `json:"platforms"`
 }
 
 func (k *kit) claim(token, body string) claimAnswer {

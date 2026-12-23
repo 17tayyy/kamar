@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,30 +26,69 @@ func (e NoProgram) Error() string {
 // It is in the dist folder when a deploy or an update brought it there. A kamar that install.sh put here came alone:
 // Program downloads the others from the same release, checked as an update is, and keeps them for that version.
 func (u *Updater) Program(ctx context.Context, platform string) (string, error) {
-	name := "kamar-" + strings.Replace(platform, "/", "-", 1)
-	dist := filepath.Join(u.Data, "dist", name)
-	_, err := os.Stat(dist)
-	inDist := err == nil
-	if !IsRelease(u.Version) {
-		if inDist {
-			return dist, nil
-		}
-		return "", NoProgram{platform, fmt.Sprintf("it runs kamar %s, not a release to bring it from. In kamar's repository, "+
-			"make dist builds it: put it on the server as %s", u.Version, dist)}
+	if path, ok := u.programHere(platform); ok {
+		return path, nil
 	}
-	// After install.sh puts another release over one that updated itself, dist/ is still of the one before.
-	if st, err := loadState(u.Data); inDist && err == nil && (st.Installed == u.Version || st.Trying != nil && st.Trying.Version == u.Version) {
-		return dist, nil
+	name := fileOf(platform)
+	if !IsRelease(u.Version) {
+		return "", NoProgram{platform, fmt.Sprintf("it runs kamar %s, not a release to bring it from. In kamar's repository, "+
+			"make dist builds it: put it on the server as %s", u.Version, filepath.Join(u.Data, "dist", name))}
 	}
 	// Whoever asked may give up, as when its connection ends: the download goes on, for when it asks again.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), programLimit)
 	defer cancel()
-	path, err := u.releaseProgram(ctx, platform, name)
-	if err != nil && inDist {
-		u.once(fmt.Sprintf("kamar gives %s the kamar in %s, as it could not bring that of %s: %v", platform, dist, u.Version, err), false)
-		return dist, nil
+	return u.releaseProgram(ctx, platform, name)
+}
+
+// HasProgram says whether the kamar of this version for platform is here, with nothing to download.
+func (u *Updater) HasProgram(platform string) bool {
+	_, ok := u.programHere(platform)
+	return ok
+}
+
+// BringProgram has Program bring the kamar for platform meanwhile, for a computer that would update to it: once every
+// bringAgain at most, as GitHub may not be reached or have no such release.
+func (u *Updater) BringProgram(platform string) {
+	if !IsRelease(u.Version) || !slices.Contains(Platforms, platform) {
+		return
 	}
-	return path, err
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if last, ok := u.brought[platform]; ok && u.clock().Sub(last) < bringAgain {
+		return
+	}
+	if u.brought == nil {
+		u.brought = map[string]time.Time{}
+	}
+	u.brought[platform] = u.clock()
+	go func() {
+		if _, err := u.Program(context.Background(), platform); err != nil {
+			u.once("the computers on "+platform+" do not update for now: "+err.Error(), false)
+		}
+	}()
+}
+
+// bringAgain is how long BringProgram waits to try again for a system.
+const bringAgain = 30 * time.Minute
+
+func fileOf(platform string) string { return "kamar-" + strings.Replace(platform, "/", "-", 1) }
+
+// programHere is where the kamar of this version for platform is, when it is here already.
+func (u *Updater) programHere(platform string) (string, bool) {
+	name := fileOf(platform)
+	if _, err := os.Stat(filepath.Join(u.Data, "dist", name)); err == nil {
+		// After install.sh puts another release over one that updated itself, dist/ is still of the one before.
+		st, err := loadState(u.Data)
+		if !IsRelease(u.Version) || err == nil && (st.Installed == u.Version || st.Trying != nil && st.Trying.Version == u.Version) {
+			return filepath.Join(u.Data, "dist", name), true
+		}
+	}
+	if !IsRelease(u.Version) {
+		return "", false
+	}
+	path := filepath.Join(u.Data, "releases", u.Version, name)
+	_, err := os.Stat(path)
+	return path, err == nil
 }
 
 func (u *Updater) releaseProgram(ctx context.Context, platform, name string) (string, error) {

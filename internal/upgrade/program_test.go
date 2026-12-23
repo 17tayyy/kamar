@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // otherPlatform is a system the server of these tests does not run on, whose kamar dist/ of the rig lacks.
@@ -65,8 +67,8 @@ func TestAReleaseBringsTheKamarOfTheOtherSystems(t *testing.T) {
 	}
 }
 
-// dist/ counts when an update of this version brought it; one left by another version does not, unless the release
-// cannot be reached.
+// dist/ counts when an update of this version brought it; one left by another version does not, not even when the
+// release cannot be reached: the computers would take it for this version and download it again and again.
 func TestTheDistOfAnotherVersionGivesWayToTheRelease(t *testing.T) {
 	r, s, u := newReleaseRig(t)
 	const mac = "darwin/arm64"
@@ -74,11 +76,11 @@ func TestTheDistOfAnotherVersionGivesWayToTheRelease(t *testing.T) {
 		t.Skip("dist/ of the rig has the kamar of this system")
 	}
 	stale := "darwin " + oldSHA[:7]
-	if got := programOf(t, u, mac); got != stale {
-		t.Errorf("without the release, the kamar for %s = %q, want the one in dist", mac, got)
+	if path, err := u.Program(context.Background(), mac); err == nil || u.HasProgram(mac) {
+		t.Errorf("without the release, the kamar for %s = %s, %v, of another version", mac, path, u.HasProgram(mac))
 	}
 	r.gh.publish(3, "v1.0.0", false, releaseFiles(s, "v1.0.0", workflow+"tags/v1.0.0"))
-	if got := programOf(t, u, mac); got != "kamar-darwin-arm64 v1.0.0" {
+	if got := programOf(t, u, mac); got != "kamar-darwin-arm64 v1.0.0" || !u.HasProgram(mac) {
 		t.Errorf("the kamar for %s = %q, want that of the release", mac, got)
 	}
 	if err := saveState(r.data, State{Installed: "v1.0.0"}); err != nil {
@@ -87,6 +89,42 @@ func TestTheDistOfAnotherVersionGivesWayToTheRelease(t *testing.T) {
 	if got := programOf(t, u, mac); got != stale {
 		t.Errorf("the kamar for %s = %q, want the one the update to this version left in dist", mac, got)
 	}
+}
+
+func TestBringsTheKamarOfASystemMeanwhile(t *testing.T) {
+	r, s, u := newReleaseRig(t)
+	other := otherPlatform()
+	var mu sync.Mutex
+	at, said := time.Now(), 0
+	u.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
+	u.Say = func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Contains(line, "the computers on "+other+" do not update for now: ") {
+			said++
+		}
+	}
+	within := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	u.BringProgram(other)
+	within("it does not say that there is no release", func() bool { mu.Lock(); defer mu.Unlock(); return said == 1 })
+	r.gh.publish(3, "v1.0.0", false, releaseFiles(s, "v1.0.0", workflow+"tags/v1.0.0"))
+	u.BringProgram(other)
+	time.Sleep(100 * time.Millisecond)
+	if u.HasProgram(other) {
+		t.Error("it tried again at once, as it would at each claim of a computer")
+	}
+	mu.Lock()
+	at = at.Add(bringAgain)
+	mu.Unlock()
+	u.BringProgram(other)
+	within("it did not bring it later", func() bool { return u.HasProgram(other) })
 }
 
 func TestSaysWhyItHasNoKamarForASystem(t *testing.T) {

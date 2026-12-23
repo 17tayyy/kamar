@@ -73,6 +73,9 @@ type Server struct {
 	// Program, when set, finds the kamar of this version for a system kamar's server does not run on; without it, only
 	// the dist folder has them.
 	Program func(ctx context.Context, platform string) (string, error)
+	// HasProgram, set with Program, says whether that kamar is here already, and BringProgram has it brought meanwhile.
+	HasProgram   func(platform string) bool
+	BringProgram func(platform string)
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
 	Memory func() MemoryState
 	// Accounts, when set, keeps the conversations of the server itself to the Claude account its settings give them.
