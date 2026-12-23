@@ -299,6 +299,9 @@ test("going through what waits passes to the next as each is decided, and ends w
   await type(panel()!.querySelector('input[type="password"]'), "s3cret-value");
   await click(deed("secret"));
   expect(panel()?.dataset.work).toBe("w3");
+  // The board says that it still waits, as it does until kamar reads it anew: it is not offered twice.
+  await settle(300);
+  expect($("[data-at]")?.textContent).toBe("2 of 3");
   await click(deed("merge"));
   await settle(20);
   expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/7/act", body: { action: "merge", method: "squash", sha: "abc" } });

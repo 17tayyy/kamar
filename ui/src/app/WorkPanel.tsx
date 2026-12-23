@@ -95,7 +95,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const close = () => navigate("/");
 
   // Going through what waits, each one decided gives way to the next, whether the user decided it here or it left by itself.
-  // decided are those that still wait once decided, such as a pull request whose changes were asked for.
+  // decided are those kamar took, which may still wait: a pull request is there until kamar reads it again from GitHub.
   const decided = useRef(new Set<string>());
   const was = useRef(0);
   const waiting = reviewing && board ? placesOf(board, "waiting") : [];
@@ -120,8 +120,8 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
       shown.current = undefined;
     };
   }, [id]);
-  const done = (stays = false) => {
-    if (stays) decided.current.add(id);
+  const done = (taken = false) => {
+    if (taken) decided.current.add(id);
     if (shown.current !== id) return;
     if (reviewing) pass();
     else close();
@@ -374,7 +374,7 @@ interface BodyProps {
   behind?: BoardIssue["after"];
   go: (tab: Tab) => void;
   pick: (i: number) => void;
-  done: () => void;
+  done: (taken?: boolean) => void;
 }
 
 function Body({ work, tab, card, behind, go, pick, done }: BodyProps) {
@@ -390,7 +390,7 @@ function Body({ work, tab, card, behind, go, pick, done }: BodyProps) {
 // The key a task lacks is written in the panel and saved from its foot, and forgotten as it leaves: only these two hold it.
 const secretForm = "work-secret";
 
-function Key({ task, done }: { task: NonNullable<Work["task"]>; done: () => void }) {
+function Key({ task, done }: { task: NonNullable<Work["task"]>; done: (taken?: boolean) => void }) {
   const [value, setValue] = useState("");
   const busy = useRef(false);
   const save = async () => {
@@ -399,7 +399,7 @@ function Key({ task, done }: { task: NonNullable<Work["task"]>; done: () => void
     // It stays in its field until kamar has it: one it did not take is not to be pasted again.
     if (await giveSecret(task, value)) {
       setValue("");
-      done();
+      done(true);
     }
     busy.current = false;
   };
@@ -422,7 +422,7 @@ const main = cn(pressed, "bg-app-primary text-app-primary-fg hover:opacity-88");
 const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov");
 
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: boolean; done: (stays?: boolean) => void }) {
+function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: boolean; done: (taken?: boolean) => void }) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -436,13 +436,20 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
     if (await what()) then?.();
     setBusy(false);
   };
-  const doMerge = () => run(() => merge(work), done);
+  const doMerge = () =>
+    run(
+      () => merge(work),
+      () => done(true),
+    );
   const tryMerge = () =>
-    run(async () => {
-      const why = await checked(work);
-      if (why) setSure(why);
-      return why === undefined && (await merge(work));
-    }, done);
+    run(
+      async () => {
+        const why = await checked(work);
+        if (why) setSure(why);
+        return why === undefined && (await merge(work));
+      },
+      () => done(true),
+    );
   const row = cn("flex items-center gap-2 [&>button]:flex-1", full && "justify-end [&>button]:min-w-30 [&>button]:flex-none");
   const write = (hint: string, send: () => void) => ({
     "aria-label": hint,
