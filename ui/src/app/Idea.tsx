@@ -8,7 +8,7 @@ import { issueWork, workAddress } from "~/data/whole";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
-import { navigate } from "~/router";
+import { navigate, path, query } from "~/router";
 import { Captures, take, useFiles } from "./Captures";
 import { focus, iconButton, touchButton } from "./look";
 import { note, type Noting } from "./noting";
@@ -123,7 +123,8 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     onClose();
     const took = what === "idea" ? await saveIdea(written) : await createIssue(written);
     if (took) {
-      if (typeof took === "string") navigate(workAddress(issueWork("kamar", took)));
+      // Whoever went elsewhere meanwhile stays there.
+      if (typeof took === "string" && path() === "/" && !query("work")) navigate(workAddress(issueWork("kamar", took)));
       return;
     }
     giveBack(textKey, written.text);
