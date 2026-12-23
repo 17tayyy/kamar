@@ -354,10 +354,11 @@ const questions = {
   questions: [decision("d1", 2), decision("d2", 1)],
 };
 
-// asksOf9 is the board and the work of pull request 9 with these decisions.
-const asksOf9 = (pq: object) => {
-  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: pq } as unknown as BoardWait;
-  answers["/board"] = { ...board, waiting: [decided, board.waiting[0], board.waiting[3]] };
+// asksOf9 is the board and the work of pull request 9 with these decisions, on the card of the pull request while it
+// waits too.
+const asksOf9 = (pq: object, alone = false) => {
+  const decided = alone ? { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: pq } : { ...board.waiting[3], decisions: pq };
+  answers["/board"] = { ...board, waiting: [decided as unknown as BoardWait, board.waiting[0]] };
   answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: pq };
 };
 const press = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
@@ -400,7 +401,7 @@ test("two decisions of a task's pull request to change both go to kamar", async 
 
 test("a change to someone else's pull request stays until its comment is published or dropped", async () => {
   const one = { ...questions, questions: [decision("d1", 2)] };
-  asksOf9(one);
+  asksOf9(one, true);
   answers["/board"] = { ...board, waiting: (answers["/board"] as Board).waiting.slice(0, 1) };
   await open("/?work=acme/shop/9&in=waiting&review=1");
   vi.useFakeTimers();
@@ -451,14 +452,15 @@ test("the other choice of what kamar decided stays when it leaves a comment to c
 });
 
 test("a pull request whose decisions are settled still waits to be merged, and one opened to look at stays", async () => {
-  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: { ...questions, questions: [decision("d1", 1)] } } as unknown as BoardWait;
-  answers["/board"] = { ...board, waiting: [decided, board.waiting[3]] };
-  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: decided.decisions };
+  asksOf9({ ...questions, questions: [decision("d1", 1)] });
+  answers["/board"] = { ...board, waiting: (answers["/board"] as Board).waiting.slice(0, 1) };
   await open("/?work=acme/shop/9&in=waiting&review=1");
   await key("1");
   expect(panel()?.dataset.work).toBe("acme/shop/9");
   expect(document.body.textContent).not.toContain("Nothing else waits for you");
   expect(deeds()).toEqual(["merge", "changes"]);
+  // Its work waits all the same, and counts so.
+  expect($('[data-page="board"]')?.textContent).toContain("4");
   await act(async () => root!.unmount());
   box.remove();
   await open("/?work=acme/shop/9&in=waiting");

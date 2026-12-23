@@ -109,6 +109,11 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const { data, error, status } = useData<Work | IdeaView | IssueView>(path);
   const work = item ? undefined : (data as Work | undefined);
   const view = item && (data as IdeaView | IssueView | undefined);
+  // An issue that runs is its task's work by now.
+  const runs = view && "ref" in view && view.state === "running" ? view.task?.id : undefined;
+  useEffect(() => {
+    if (runs) navigate(workAddress(runs), true);
+  }, [runs]);
   const placed = placeOf(board, id, column) ?? placeOf(all, id, column);
   const [tab, setTab] = useState<Tab>("summary");
   const body = useRef<HTMLDivElement>(null);

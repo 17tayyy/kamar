@@ -483,3 +483,87 @@ test("a phone has the ideas in a tab of their own, with their button in sight", 
   await settle();
   expect(sent).toEqual([{ path: "/ideas/d1/issue", body: { project: "shop", repo: "acme/shop" } }]);
 });
+
+test("a link to an issue that runs opens the work of its task", async () => {
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, state: "running", task: { id: "t5", state: "running" } };
+  await open("/?work=issue:kamar:SHO-4");
+  expect(location.search).toBe("?work=t5");
+});
+
+test("an idea kamar does not take comes back with what was written, and stays when the app closes", async () => {
+  await open();
+  await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true })));
+  await type($("textarea"), "Loyalty points");
+  await act(async () => root!.unmount());
+  box.remove();
+  await open();
+  await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true })));
+  expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points");
+  refuse = "no room";
+  await click($('[data-note="idea"]'));
+  await settle(30);
+  expect(sent).toEqual([{ path: "/ideas", body: { text: "Loyalty points", project: "", files: [] } }]);
+  expect(cards("ideas")).toEqual(["d1", "d2"]);
+  expect(alerts()).toContain("no room");
+  expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points");
+});
+
+test("an idea is edited where it is read, and its project goes back when kamar refuses it", async () => {
+  await open("/?work=idea:d1");
+  await click(button("Edit: The idea", panel()!));
+  const field = panel()!.querySelector("textarea")!;
+  await type(field, "Gift cards with a date");
+  answers["/ideas/d1"] = { ...idea, text: "Gift cards with a date" };
+  await act(async () => field.blur());
+  await settle();
+  expect(sent).toEqual([{ path: "/ideas/d1", body: { text: "Gift cards with a date" } }]);
+  expect(card("d1").textContent).toContain("Gift cards");
+  refuse = "it is an issue by now";
+  await click(panel()!.querySelector('[data-picks="Project"]'));
+  await click($('[data-pick="blog"]'));
+  await settle();
+  expect(sent[1]).toEqual({ path: "/ideas/d1", body: { project: "blog" } });
+  expect(panel()!.querySelector('[data-picks="Project"]')!.textContent).toContain("shop");
+  expect(alerts()).toContain("it is an issue by now");
+});
+
+test("a capture taken out comes back when undone or refused, and kamar is told of those that stay", async () => {
+  await open("/?work=idea:d1");
+  vi.useFakeTimers();
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  await click(button("Take out: card.png", panel()!));
+  expect(panel()!.querySelector("[data-capture]")).toBeNull();
+  await click(button("Undo"));
+  expect(panel()!.querySelector("[data-capture]")).not.toBeNull();
+  refuse = "it is not open";
+  await click(button("Take out: card.png", panel()!));
+  await wait(5_100);
+  expect(sent).toEqual([{ path: "/ideas/d1", body: { keep: [] } }]);
+  expect(panel()!.querySelector("[data-capture]")).not.toBeNull();
+  expect(alerts()).toContain("it is not open");
+});
+
+test("a label is written and there it is, and leaves when kamar refuses it", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const labels = () => [...panel()!.querySelectorAll<HTMLElement>("[data-label]")].map((l) => l.dataset.label);
+  const field = panel()!.querySelector('input[aria-label="New label"]')!;
+  refuse = "it is not open";
+  await type(field, "checkout");
+  await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+  await settle();
+  expect(sent).toEqual([{ path: "/issues/SHO-4", body: { labels: ["prices", "checkout"] } }]);
+  expect(labels()).toEqual(["prices"]);
+  expect(alerts()).toContain("it is not open");
+});
+
+test("an issue that was discarded is brought back from where it is read", async () => {
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, state: "dropped" };
+  await open("/?work=issue:kamar:SHO-4");
+  expect(panel()!.querySelector('[data-deed="start"]')).toBeNull();
+  refuse = "its project is gone";
+  await click(panel()!.querySelector('[data-deed="restore"]'));
+  await settle();
+  expect(sent).toEqual([{ path: "/issues/SHO-4/restore", body: {} }]);
+  expect(panel()!.querySelector('[data-deed="restore"]')).not.toBeNull();
+  expect(alerts()).toContain("its project is gone");
+});
