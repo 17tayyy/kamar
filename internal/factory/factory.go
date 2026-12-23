@@ -896,9 +896,9 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 				return *t.Prior, err
 			}
 		}
-		// Kamar had it go on after its computer stopped, with nothing it was told and never heard: once its reviewer
+		// Kamar had it go on after its computer stopped, or was paused, with nothing it was told and never heard: once its reviewer
 		// approved its last round, only its pull request is left.
-		finishing = strings.HasPrefix(t.Reply, ComputerBack) && !strings.Contains(t.Reply, unfinishedBefore) && !cut && r.approvedAsIs()
+		finishing = isBack(t.Reply) && !strings.Contains(t.Reply, unfinishedBefore) && !cut && r.approvedAsIs()
 	} else if r.Worktree, r.Public, r.Setup, err = f.worktree(ctx, t, r.ID); err != nil {
 		return r, err
 	} else if progress(); t.Plan {
@@ -2136,7 +2136,7 @@ func (r Report) lastReview() Review {
 // onlyBack says what a task was told is only that its computer is back, without anything it was told before and had
 // not heard, which started a run of its own.
 func onlyBack(told string) bool {
-	return strings.HasPrefix(told, ComputerBack) && !strings.Contains(told, unfinishedBefore)
+	return isBack(told) && !strings.Contains(told, unfinishedBefore)
 }
 
 func firstLine(s string) string {

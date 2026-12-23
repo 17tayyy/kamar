@@ -126,11 +126,14 @@ func (w *Worker) Run(ctx context.Context) error {
 	// The worktrees kept ready are made while the worker is free, and stop when it stops or drains.
 	readyCtx, stopReady := context.WithCancel(ctx)
 	defer stopReady()
+	stopPreparing := func() {}
 	var readied time.Time
 	var preparing atomic.Bool
 	askReady := false
 	// held says the server hands no new tasks for now, for kamar here to update first.
 	held := false
+	// paused says the user paused this computer.
+	paused := false
 	// own is how this computer runs tasks as it was started, and set how it runs them now, as Settings may say.
 	own := store.MachineSettings{Slots: w.Slots, Memory: w.Memory}
 	set := own
@@ -201,15 +204,26 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.say("takes no new tasks until kamar here is updated to the server's version, " + c.Version + ": " + waitingFor(ids))
 		}
 		held = c.Updating
+		if now := c.Paused != nil; now != paused {
+			if paused = now; now {
+				w.say("the user paused this computer: it starts no task until it is resumed")
+				stopPreparing()
+			} else {
+				w.say("this computer is resumed: it takes tasks again")
+			}
+		}
 		idle := len(ids) == 0 && len(c.Tasks) == 0 && len(c.Publish) == 0 && publishing.Load() == 0 && len(checks) == 0 &&
 			len(c.Checks) == 0
 		if askReady {
 			readied = w.clock()
 			if c.Ready != nil && idle && !draining.Load() && !w.outdated(c) && preparing.CompareAndSwap(false, true) {
 				wg.Add(1)
+				pctx, stop := context.WithCancel(readyCtx)
+				stopPreparing = stop
 				go func(repos []factory.ReadyRepo) {
 					defer wg.Done()
 					defer preparing.Store(false)
+					defer stop()
 					f := w.Exec.Factory
 					f.OnReadyCut = func(source string, leaks []secretproxy.Leak) {
 						// Told even when the setup stopped because a task came in.
@@ -219,7 +233,7 @@ func (w *Worker) Run(ctx context.Context) error {
 							w.say("telling the server of a request cut while making a worktree ready: " + err.Error())
 						}
 					}
-					f.KeepReady(readyCtx, repos, w.Client.TellSetup, w.say)
+					f.KeepReady(pctx, repos, w.Client.TellSetup, w.say)
 				}(c.Ready)
 			}
 		}
@@ -240,7 +254,11 @@ func (w *Worker) Run(ctx context.Context) error {
 		mu.Lock()
 		for _, id := range c.Stop {
 			if cancel, ok := running[id]; ok {
-				cancel(queue.ErrStopped)
+				if slices.Contains(c.Pausing, id) {
+					cancel(queue.ErrPaused)
+				} else {
+					cancel(queue.ErrStopped)
+				}
 			}
 		}
 		for _, id := range c.StopChecks {

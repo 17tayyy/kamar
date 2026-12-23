@@ -44,6 +44,8 @@ const (
 	WaitsMachine = "machine_off"
 	// WaitsUpdate is a computer that updates kamar, and takes no new tasks until it has.
 	WaitsUpdate = "machine_updating"
+	// WaitsResume is a computer the user paused, which starts no task until it is resumed.
+	WaitsResume = "machine_paused"
 	WaitsSlot   = "slot"
 	// WaitsRepo is a computer that does not take the tasks of the repository, as Settings say.
 	WaitsRepo = "machine_repo"
@@ -70,6 +72,8 @@ type Slot struct {
 	Online  bool   `json:"online"`
 	// Updating says the computer takes no new tasks until it updates kamar.
 	Updating bool `json:"updating,omitempty"`
+	// Paused says the user paused it: it starts no task until it is resumed.
+	Paused bool `json:"paused,omitempty"`
 }
 
 // Look is where the backlog stands to start, in its order, with the slots of each computer and until when the plan
@@ -107,7 +111,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 	}
 	free := map[string]int{"": max(a.Agents, 1) - taken[""]}
 	online := map[string]bool{"": true}
-	updating := map[string]bool{}
+	updating, resting := map[string]bool{}, map[string]bool{}
 	look.Slots = append(look.Slots, Slot{Machine: "", Slots: max(a.Agents, 1), Taken: taken[""], Online: true})
 	if held, _, _, err := a.Store.ServerHeld(); err == nil && held {
 		free[""] = 0
@@ -117,13 +121,16 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			continue
 		}
 		updating[m.Name] = m.UpdatingNow(now)
+		if _, resting[m.Name], err = a.Store.MachinePaused(m.Name, now); err != nil {
+			return look, err
+		}
 		on := m.Online(now) || updating[m.Name]
 		used := taken[m.Name]
 		if chats, err := a.Store.RunningChats(m.Device); err == nil {
 			used += len(chats)
 		}
 		free[m.Name], online[m.Name] = m.Slots-used, on
-		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on, Updating: updating[m.Name]})
+		look.Slots = append(look.Slots, Slot{Machine: m.Name, Slots: m.Slots, Taken: used, Online: on, Updating: updating[m.Name], Paused: resting[m.Name]})
 	}
 	places, err := a.Store.Places(now)
 	if err != nil {
@@ -215,7 +222,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			if machine == "" && !t.Placed && a.Machine != nil {
 				machine = a.Store.HomeOf(a.Machine(), t.Source)
 			}
-			where, ok := a.where(machine, set.Fallback, online)
+			where, ok := a.where(machine, set.Fallback, online, resting)
 			o.Machine = where
 			slot := where
 			room := free[where] > 0
@@ -233,6 +240,8 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 				o.Waits = WaitsMachine
 			case where != store.AnyMachine && !takes(where, t.Source):
 				o.Waits = WaitsRepo
+			case resting[where]:
+				o.Waits = WaitsResume
 			case updating[where]:
 				o.Waits = WaitsUpdate
 			case !room:
@@ -352,15 +361,16 @@ func (a *Autostart) in(t store.Task, found bool) (in, bad bool) {
 	return false, false
 }
 
-// where is the computer a task for machine runs on, and whether it is on: its own, or the fallback while it is off.
-func (a *Autostart) where(machine, fallback string, online map[string]bool) (string, bool) {
-	if online[machine] || machine == store.AnyMachine {
+// where is the computer a task for machine runs on, and whether it is on: its own, or the fallback while it is off. A
+// task for one the user paused, on or off, waits for it, and goes to no fallback; nor is a paused one a fallback.
+func (a *Autostart) where(machine, fallback string, online, resting map[string]bool) (string, bool) {
+	if online[machine] || resting[machine] || machine == store.AnyMachine {
 		return machine, true
 	}
 	switch {
 	case fallback == config.FallbackServer:
 		return "", true
-	case fallback != "" && (online[fallback] || fallback == store.AnyMachine):
+	case fallback != "" && (online[fallback] && !resting[fallback] || fallback == store.AnyMachine):
 		return fallback, true
 	}
 	return machine, false

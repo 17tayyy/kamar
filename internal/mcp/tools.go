@@ -651,6 +651,11 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	} else if t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved() {
 		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
 		l.BackInQueue = true
+	} else if s.waitsForPause(t) {
+		l.Why = t.Machine + " is paused: it starts there once it is resumed"
+		if t.PausedInQueue() {
+			l.Why = t.Machine + " is paused, which stopped it: it goes on there, in its session, once it is resumed"
+		}
 	} else if v := s.staysWorker(t); v != "" {
 		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {
@@ -731,6 +736,8 @@ type statusView struct {
 	// Demoted are the automatic tasks of the backlog that went back to manual in the last week, as one they went after
 	// ended without getting in.
 	Demoted []taskLine `json:"demoted,omitempty"`
+	// PausedComputers are the user's computers they paused, which start no task until they are resumed.
+	PausedComputers []pausedLine `json:"paused_computers,omitempty"`
 	// Asking are the tasks scheduled tasks and guards made that wait for the user's OK to start.
 	Asking []taskLine `json:"asking_ok,omitempty"`
 	// Guarded are the times the guards went off in the last week, newest first.
@@ -1038,6 +1045,10 @@ func status(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	if paused, since, err := s.Store.Paused(); err == nil && paused {
 		v.Paused = at(since)
 		v.PausedWhy, _ = s.Store.PausedWhy()
+	}
+	var err error
+	if v.PausedComputers, err = s.pausedComputers(); err != nil {
+		return nil, err
 	}
 	if s.Update != nil {
 		if u := s.Update(); u.Waiting != "" {
@@ -1826,7 +1837,7 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	return s.taskLine(ctx, t), nil
 }
 
-// updating is what to say of a task for machine while that computer updates kamar, when it does: the task waits in its
+// updating is what to say of a task for machine while that computer is paused or updates kamar, when it does: the task waits in its
 // queue until then.
 func (s *Server) updating(machine string) string {
 	if machine == "" {
@@ -1836,12 +1847,24 @@ func (s *Server) updating(machine string) string {
 	if err != nil {
 		return ""
 	}
+	if _, paused, err := s.Store.MachinePaused(machine, s.clock()); err == nil && paused {
+		return "; " + machine + " is paused, so it starts no task: this one waits in its queue until it is resumed"
+	}
 	for _, m := range ms {
 		if m.Name == machine && m.UpdatingNow(time.Now()) {
 			return "; " + m.Name + " is updating kamar, so it takes no new tasks for now: this one waits in its queue and starts there once it is updated"
 		}
 	}
 	return ""
+}
+
+// waitsForPause says whether a queued task waits for its computer, which the user paused.
+func (s *Server) waitsForPause(t store.Task) bool {
+	if t.State != store.Queued || t.Machine == "" || t.Machine == store.AnyMachine {
+		return false
+	}
+	_, paused, err := s.Store.MachinePaused(t.Machine, s.clock())
+	return err == nil && paused
 }
 
 // staysWorker is the version of kamar on the computer a queued task moved to, when it is of before tasks changed

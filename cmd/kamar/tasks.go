@@ -651,11 +651,20 @@ func newPauseCmd(pause bool) *cobra.Command {
 		use, short = "pause", "Stop queued tasks from starting; the running ones go on"
 	}
 	var status bool
+	var machine machinePause
 	cmd := &cobra.Command{
 		Use:   use,
 		Short: short,
-		Args:  cobra.NoArgs,
+		Long: short + ".\n\nWith --machine, only for one of your computers, the others and kamar's server going on. On a computer connected\n" +
+			"to a kamar server with kamar worker connect, it goes to that server.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("machine") {
+				return machine.run(cmd, pause)
+			}
+			if machine.stop || machine.lasts != "" || machine.until != "" {
+				return errors.New("--now, --for and --until are of the pause of a computer: say which with --machine")
+			}
 			k, err := open()
 			if err != nil {
 				return err
@@ -688,8 +697,14 @@ func newPauseCmd(pause bool) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&machine.name, "machine", "", "only this computer of yours, by the name kamar gives it")
 	if pause {
+		cmd.Flags().BoolVar(&machine.stop, "now", false, "with --machine, stop the tasks it runs now, to go on where they were once it is resumed; without it they end first")
+		cmd.Flags().StringVar(&machine.lasts, "for", "", "with --machine, how long the pause lasts, such as 1h or 90m")
+		cmd.Flags().StringVar(&machine.until, "until", "", "with --machine, when the pause ends: tomorrow, at 8:00, or a time such as 18:30")
+		cmd.MarkFlagsMutuallyExclusive("for", "until")
 		cmd.Flags().BoolVar(&status, "status", false, "only say whether the queue is paused: \"paused since <time>\" or \"not paused\"")
+		cmd.MarkFlagsMutuallyExclusive("machine", "status")
 	}
 	return cmd
 }

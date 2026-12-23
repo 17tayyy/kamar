@@ -325,6 +325,8 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/machines/order", s.setMachineOrder)
 	paired("POST /api/machines/settings", s.setMachine)
 	paired("POST /api/machines/settings/forget", s.forgetMachine)
+	paired("POST /api/machines/pause", s.tool("pause_machine", body))
+	paired("POST /api/machines/resume", s.tool("resume_machine", body))
 	paired("GET /api/machines/server", s.serverMemory)
 	paired("POST /api/machines/chats", s.setChatAccount)
 	paired("POST /api/machines/chats/login", s.loginChatAccount)

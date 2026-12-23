@@ -132,6 +132,15 @@ func (e Exec) record() Record {
 // ErrStopped is how a task ends when someone asks to stop it while it runs; a cause that wraps it says who did.
 var ErrStopped = errors.New(reason.Stopped.Text())
 
+// ErrPaused is how a run ends when the user paused the computer that runs it: its round in flight is left cut, and its
+// task goes on there, in its session, once the computer is resumed.
+var ErrPaused error = paused{}
+
+type paused struct{}
+
+func (paused) Error() string   { return "its computer was paused" }
+func (paused) Unwrap() []error { return []error{ErrStopped, factory.ErrCut} }
+
 // ErrNotKept is why how a run ended was not recorded: someone did something with its task while kamar's server could not
 // hear of the run, as cancel it or move it to another computer, or the task starts anew.
 var ErrNotKept = errors.New("how the run ended was not kept")
@@ -417,7 +426,8 @@ func (p *progress) stop() {
 // publishTimeout is the most publishing a finished task, or updating its pull request, may take.
 const publishTimeout = 10 * time.Minute
 
-// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it.
+// watchStop stops the task's run, with ErrStopped, once someone asks the store to stop it, or with ErrPaused once its
+// computer is paused.
 func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCauseFunc) {
 	every := e.stopEvery
 	if every <= 0 {
@@ -430,7 +440,12 @@ func (e Exec) watchStop(ctx context.Context, id string, stop context.CancelCause
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if asked, err := e.record().StopAsked(id); err == nil && asked {
+			asked, err := e.record().StopAsked(id)
+			if errors.Is(err, ErrPaused) {
+				stop(ErrPaused)
+				return
+			}
+			if err == nil && asked {
 				stop(ErrStopped)
 				return
 			}

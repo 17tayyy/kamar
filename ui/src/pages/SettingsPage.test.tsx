@@ -1,7 +1,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Accounts, Device, Place, RepoSetting } from "~/data/work";
+import type { Accounts, Device, Machine, Place, RepoSetting } from "~/data/work";
+import { untilOf } from "./settings/PauseComputer";
 
 // kamar, as the settings see it, and what the pages sent it. refuses says which changes it does not take.
 let repos: RepoSetting[];
@@ -13,6 +14,7 @@ let problem: string | undefined;
 let places: Place[];
 let devices: Device[];
 let accounts: Accounts | undefined;
+let pause: Machine["paused"];
 let notice: number;
 let root: Root;
 let pages: typeof import("./SettingsPage") & typeof import("./PairPage") & typeof import("~/components/Toast");
@@ -79,6 +81,7 @@ function answer(path: string, body?: any): unknown {
     return [
       {
         name: "desk",
+        paused: pause,
         slots: 2,
         online: true,
         worker: true,
@@ -89,6 +92,8 @@ function answer(path: string, body?: any): unknown {
       },
       { name: "laptop", slots: 1, online: true, worker: true, running: 0, waiting: 0, chats: { signed_in: false, takes: true } },
     ];
+  if (page === "/machines/pause") return (pause = { since: new Date().toISOString(), until: body.until, stop: body.stop });
+  if (page === "/machines/resume") return (pause = undefined) || {};
   if (page === "/machines/order") return (places = body.names.map((name: string) => places.find((p) => p.name === name)));
   if (page === "/machines/repos")
     return (places = places.map((p) => (p.name === body.name ? { ...p, repos: body.repos, names: body.repos, any: p.name !== "server" || !!body.repos || !!body.any } : p)));
@@ -126,6 +131,7 @@ beforeEach(async () => {
   ];
   const at = "2030-03-04T09:00:00Z";
   accounts = undefined;
+  pause = undefined;
   notice = 7;
   devices = [
     { id: "d1", name: "Chrome · Linux", paired: at, seen: at, this: true, notified: false },
@@ -315,6 +321,37 @@ test("a computer lists its Claude accounts, and a click sends its tasks or its c
   await wait(200);
   expect(sent.at(-1)).toEqual(["/machines/accounts", { name: "desk", tasks: "auto" }]);
   expect(field("The one with the most room").getAttribute("aria-checked")).toBe("true");
+});
+
+test("a computer is paused with its tasks stopped or left to end, for a time or until it is resumed", async () => {
+  await show(<pages.SettingsPage page="computers" />);
+  const press = async (name: string) => {
+    const all = [...document.querySelectorAll<HTMLElement>("button, [role=menuitemradio]")].filter((b) => b.textContent === name);
+    await act(async () => all.at(-1)!.click());
+    await wait(200);
+  };
+  const first = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Pause")!;
+  await act(async () => first().click());
+  await press("Until I resume it");
+  await press("For 1 hour");
+  await press("Let its tasks end");
+  await press("Stop them now");
+  const before = Date.now();
+  await act(async () => document.querySelector("form")!.requestSubmit());
+  await wait(200);
+  const [path, body] = sent.at(-1)!;
+  expect([path, body.machine, body.stop]).toEqual(["/machines/pause", "desk", true]);
+  expect(Math.abs(new Date(body.until).getTime() - before - 3_600_000)).toBeLessThan(60_000);
+  expect(document.body.textContent).toContain("Paused until ");
+  await press("Resume");
+  expect(sent.at(-1)).toEqual(["/machines/resume", { machine: "desk" }]);
+  expect(document.body.textContent).not.toContain("Paused until ");
+});
+
+test("a pause until tomorrow ends at eight by this device's clock", () => {
+  const until = new Date(untilOf("tomorrow", new Date(2026, 0, 31, 18, 5))!);
+  expect([until.getMonth(), until.getDate(), until.getHours(), until.getMinutes()]).toEqual([1, 1, 8, 0]);
+  expect(untilOf("forever")).toBeUndefined();
 });
 
 test("another computer connects with the command kamar gives for its name", async () => {

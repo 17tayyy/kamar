@@ -262,7 +262,7 @@ export interface Outlook {
   auto: boolean;
   now: boolean;
   machine: string;
-  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_repo" | "slot" | "ok";
+  waits?: "manual" | "after" | "after_failed" | "off" | "paused" | "plan" | "machine_off" | "machine_updating" | "machine_paused" | "machine_repo" | "slot" | "ok";
   after?: string[];
   until?: string;
 }
@@ -300,6 +300,8 @@ export interface Machine {
   // connected only for Claude Code's sessions.
   updating?: boolean;
   worker?: boolean;
+  // paused is its pause: it starts no task until until, or until it is resumed; stop says its tasks were stopped then.
+  paused?: { since: string; until?: string; stop?: boolean };
   seen?: string;
   running: number;
   waiting: number;

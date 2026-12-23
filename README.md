@@ -164,7 +164,13 @@ notify:
   saying why. Every stopped task keeps who stopped it, when and why, kamar too when it stops
   one on its own. `kamar pause`
   keeps queued tasks from starting, and `kamar resume` lets them go on; the apps do the
-  same from the sidebar.
+  same from the sidebar. To pause only one of your computers, the others going on, use
+  `kamar pause --machine <name>`: its tasks end first, or stop at once with `--now` to free its
+  memory; `--for 1h`, `--until tomorrow` or `--until 18:30` say when it ends, or else
+  `kamar resume --machine <name>` does. What it stopped goes on there in its session, tasks for
+  any computer go to the others meanwhile and those of only that one wait for it, even with
+  `autostart.fallback`. Settings, Computers, the tray of the desktop app on that computer and the
+  MCP tools `pause_machine` and `resume_machine` do the same.
 - Work that repeats can be scheduled: each week on some days at a time, each month on a day
   at a time, or every so many hours or days, in the time zone of Settings. Each time it
   comes due kamar makes its task first in the backlog, and first in the queue once started;
