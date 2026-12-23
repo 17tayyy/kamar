@@ -23,7 +23,7 @@ import { toast } from "~/components/Toast";
 import { again, load, useData } from "~/data/api";
 import { ofProject, type Board, type BoardIssue, type BoardWork, type Column, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
-import type { FrameData } from "~/data/frame";
+import { projectOf, type FrameData } from "~/data/frame";
 import { codePath, logPath, workAddress, workOf, workPath, type Work } from "~/data/whole";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
@@ -225,6 +225,8 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
     };
   }, []);
 
+  const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
+  const named = placed?.card.project || (repo ? projectOf(frame.projects, repo) : "");
   const standing = placed ? standingOf(placed) : work?.task ? taskStanding(work.task) : work?.pull ? pullStanding(work.pull) : undefined;
   const where = placed?.column ?? (standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place]);
   const actions = placed ? actionsOf(placed, { computers: frame.computers.length, first: board?.issues[0] === placed.card }).filter((a) => a.does !== "open") : [];
@@ -351,7 +353,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
             {work && !full && now === "summary" && (
               <div className="pb-5">
                 <H3>{t("detail.data")}</H3>
-                <Rail project={placed?.card.project} state={standing && <State standing={standing} />} work={work} />
+                <Rail project={named} state={standing && <State standing={standing} />} work={work} />
               </div>
             )}
           </div>
@@ -363,7 +365,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
           {work && full && now !== "session" && (
             <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
               <H3>{t("detail.data")}</H3>
-              <Rail project={placed?.card.project} state={standing && <State standing={standing} />} work={work} />
+              <Rail project={named} state={standing && <State standing={standing} />} work={work} />
             </div>
           )}
         </div>

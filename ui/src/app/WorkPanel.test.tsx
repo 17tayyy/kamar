@@ -579,6 +579,14 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
   expect(sent.at(-1)).toEqual({ path: "/tasks/d1/answer", body: { answer: "In red" } });
 });
 
+test("one that is no longer on the board has its project's name all the same", async () => {
+  answers["/frame"] = { ...frame, projects: [{ name: "The shop", repos: ["acme/shop"], running: 0 }] };
+  await open("/?work=c1");
+  const rail = $("[data-rail]")?.textContent;
+  expect(rail).toContain("The shop");
+  expect(rail).not.toContain("acme/shop");
+});
+
 test("the changes come by file, each folded or open", async () => {
   await open("/?work=w3");
   await click($('[data-work-tab="changes"]'));

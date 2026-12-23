@@ -689,14 +689,14 @@ function Datum({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Rail is what a work is: under the rest, or at its right on the whole screen.
-export function Rail({ work: { task, pull }, project, state }: { work: Work; project?: string; state: ReactNode }) {
+export function Rail({ work: { task, pull }, project, state }: { work: Work; project: string; state: ReactNode }) {
   const branch = pull?.head || task?.branch;
   const issue = task?.issue;
   return (
     <dl data-rail="">
       <Datum label={t("detail.state")}>{state}</Datum>
       <Datum label={t("detail.project")}>
-        <span className="truncate">{project || task?.repo || pull?.pull.split("#")[0]}</span>
+        <span className="truncate">{project}</span>
       </Datum>
       {issue && (
         <Datum label={t("detail.issue")}>
