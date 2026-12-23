@@ -209,8 +209,17 @@ func TestAReferenceOfKamarsOwnIsNotTakenForOneOfLinear(t *testing.T) {
 	if code, out := k.do("POST", "/api/issues/one", "{}"); code == 200 {
 		t.Errorf("an issue called one was edited: %s", out)
 	}
-	if _, err := k.s.Tools.Call(t.Context(), "add_task", json.RawMessage(`{"repo":"acme/api","task":"x","issue":"BLM-1"}`)); err == nil || !strings.Contains(err.Error(), "kamar's own") {
-		t.Errorf("a task of it as if of Linear = %v", err)
+	if _, err := k.s.Tools.Call(t.Context(), "add_task", json.RawMessage(`{"repo":"acme/api","task":"x","issue":"BLM-1"}`)); err == nil || !strings.Contains(err.Error(), "kind linear") {
+		t.Errorf("a task of it, with no word of which = %v, want both named", err)
+	}
+	if _, err := k.s.Tools.Call(t.Context(), "add_task", json.RawMessage(`{"repo":"acme/api","task":"x","issue":"BLM-1","kind":"linear"}`)); err != nil {
+		t.Errorf("a task of the one of Linear = %v", err)
+	}
+	if of, ok, _ := k.s.Store.ForIssue("BLM-1"); !ok || of.OwnIssue != "" || of.ID == took.ID {
+		t.Errorf("the task of the one of Linear is %+v", of)
+	}
+	if now, err := k.s.Store.GetOwnIssue("BLM-1"); err != nil || now.Task != took.ID {
+		t.Errorf("and kamar's own is carried out by %s, %v", now.Task, err)
 	}
 }
 

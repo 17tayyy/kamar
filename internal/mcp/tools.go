@@ -214,6 +214,8 @@ var tools = []tool{
 				"and the user starts it when they want, from the app or with start_task."},
 			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
 				"owner/name#123. Its pull request names the issue, which links them."),
+			"kind": enum("The issue's kind, as list_issues gives it: needed only for one of Linear when kamar keeps one of its own called the same.",
+				"linear", "github"),
 			"start_mode": enum(startArg, "manual", "auto"),
 			"after":      list(afterArg),
 		}),
@@ -1649,6 +1651,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		Machine *string  `json:"machine"`
 		Start   bool     `json:"start"`
 		Issue   string   `json:"issue"`
+		Kind    string   `json:"kind"`
 		Mode    string   `json:"start_mode"`
 		After   []string `json:"after"`
 	}
@@ -1665,8 +1668,8 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	if a.Issue != "" && !issueRef.MatchString(a.Issue) {
 		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
 	}
-	if s.Store.IsOwn(a.Issue) {
-		return nil, fmt.Errorf("%s is an issue of kamar's own, not of Linear: it makes its task itself once the user starts it from the app", a.Issue)
+	if a.Kind != "linear" && s.Store.IsOwn(a.Issue) {
+		return nil, fmt.Errorf("kamar keeps an issue of its own called %s, which makes its task itself once the user starts it from the app; if you mean the one Linear calls the same, say it with kind linear", a.Issue)
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
@@ -3529,9 +3532,9 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 			}
 			delete(i, "url")
 		}
-		// The reference already says where the issue is and whether it is GitHub's or Linear's, and the state's name
-		// what its kind says: the web wants them, a session reading many issues does not; nor the address of each,
-		// which comes with the issue read whole.
+		// The reference already says where the issue is, and the state's name what its type says: the web wants them, a
+		// session reading many issues does not; nor the address of each, which comes with the issue read whole. The kind
+		// stays: one of kamar's own is called as one of Linear's.
 		delete(i, "where")
 		delete(i, "state_type")
 		out = append(out, i)

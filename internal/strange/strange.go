@@ -152,9 +152,10 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 		if start {
 			state = store.Queued
 		}
-		issue := it.Issue
+		issue, left := it.Issue, ""
 		if s.Store.IsOwn(issue) {
 			// It would pass for Linear's: an issue of kamar's own makes its task itself.
+			left = "; it does not name " + issue + ", as kamar keeps an issue of its own called so"
 			issue = ""
 		}
 		t, err := s.Store.Add(store.Task{Source: r.Source, Base: base, Text: text, Issue: issue, Gates: gates.Parse(r.Gates), WantsPR: it.PR, Proposal: proposal,
@@ -171,9 +172,9 @@ func (s *Strange) do(ctx context.Context, proposal string, it store.Item, start 
 				}
 				said += "; other work touches the files it names: " + strings.Join(lines, "; ")
 			}
-			return said, t.ID
+			return said + left, t.ID
 		}
-		return "put in the backlog as task " + t.ID + ", which the user starts when they want", t.ID
+		return "put in the backlog as task " + t.ID + ", which the user starts when they want" + left, t.ID
 	case store.ItemStop:
 		by, ok := store.StopperOf(ctx)
 		if !ok {
