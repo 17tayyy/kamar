@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,28 @@ func TestASessionGetsItsRepositorysSecretsInItsShellOnly(t *testing.T) {
 	}
 	if said := describeRepo(info, false); !strings.Contains(said, "could not get") {
 		t.Errorf("secrets that did not reach the session: %s", said)
+	}
+}
+
+func TestOnlyClaudeCodeSessionsGetKamarOnTheirPATH(t *testing.T) {
+	workerHome(t)
+	exe, err := programPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for agent, want := range map[string]string{"claude": filepath.Dir(exe), "codex": ""} {
+		envFile := filepath.Join(t.TempDir(), "hook-0.sh")
+		t.Setenv("CLAUDE_ENV_FILE", envFile)
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"hook", "session-start", "--agent", agent, "--brain", t.TempDir()})
+		cmd.SetIn(strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"s1","cwd":"/"}`))
+		cmd.SetOut(io.Discard)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if line, _ := os.ReadFile(envFile); want == "" && len(line) > 0 || !strings.Contains(string(line), want) {
+			t.Errorf("a session of %s has %q in its environment", agent, line)
+		}
 	}
 }
 

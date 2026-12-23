@@ -359,9 +359,14 @@ func TestAComputerJoinsFromAnEmptyHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	in, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "session_id": "s1", "cwd": repo, "source": "startup"})
-	start := run(string(in), "CLAUDE_PLUGIN_ROOT='"+root+"'; "+hooks.Hooks["SessionStart"][0].Hooks[0].Command)
+	envFile := filepath.Join(t.TempDir(), "hook-0.sh")
+	start := run(string(in), "export CLAUDE_ENV_FILE='"+envFile+"'; CLAUDE_PLUGIN_ROOT='"+root+"'; "+hooks.Hooks["SessionStart"][0].Hooks[0].Command)
 	t.Logf("the session hears: %s", start)
 	if !strings.Contains(start, "go test ./...") {
 		t.Errorf("the hook of the plugin did not reach kamar's server: %q", start)
+	}
+	// The plugin's skills and kamar's MCP server have the session run kamar by its name alone, such as kamar watch.
+	if found := run("", `. "$1" && . "$1" && command -v kamar && echo "$PATH"`, envFile); found != exe+"\n"+w.bin+":/usr/local/bin:/usr/bin:/bin:"+dir+"\n" {
+		t.Errorf("a command of the session finds kamar and has the PATH\n%s", found)
 	}
 }
