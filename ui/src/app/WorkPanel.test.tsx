@@ -353,10 +353,17 @@ const questions = {
   questions: [decision("d1", 2), decision("d2", 1)],
 };
 
-test("going through the decisions of a pull request, a number picks and the last one gives way to the next", async () => {
-  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: questions } as unknown as BoardWait;
+// asksOf9 is the board and the work of pull request 9 with these decisions.
+const asksOf9 = (pq: object) => {
+  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: pq } as unknown as BoardWait;
   answers["/board"] = { ...board, waiting: [decided, board.waiting[0], board.waiting[3]] };
-  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: questions };
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: pq };
+};
+const press = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+const button = (text: string) => [...panel()!.querySelectorAll("button")].find((b) => b.textContent === text);
+
+test("going through the decisions of a task's pull request, a number picks and the last one gives way to the next", async () => {
+  asksOf9({ ...questions, task: "t9" });
   await open("/?work=acme/shop/9&in=waiting&review=1");
   const options = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-decision="${id}"] [data-option]`)];
   // The recommended one is the first, whichever it is, and the numbers are of the first one to decide.
@@ -365,7 +372,6 @@ test("going through the decisions of a pull request, a number picks and the last
   expect(options("d2").map((o) => o.querySelector("kbd"))).toEqual([null, null, null]);
   await type($('[data-decision="d1"] textarea'), "It fills up");
   vi.useFakeTimers();
-  const press = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
   await press("1");
   expect(panel()?.dataset.work).toBe("acme/shop/9");
   expect(options("d1")).toHaveLength(0);
@@ -380,16 +386,66 @@ test("going through the decisions of a pull request, a number picks and the last
   ]);
 });
 
-test("a comment kamar drafted gives way to the next once it is dropped", async () => {
-  const drafted = { ...decision("d1", 2), answer: { choice: "change", draft: "Rather a week", by_kamar: true } };
-  const pq = { ...questions, questions: [drafted] };
-  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: pq } as unknown as BoardWait;
-  answers["/board"] = { ...board, waiting: [decided, board.waiting[0], board.waiting[3]] };
-  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: pq };
+test("two decisions of a task's pull request to change both go to kamar", async () => {
+  asksOf9({ ...questions, task: "t9", questions: [decision("d1", 2), decision("d2", 2)] });
   await open("/?work=acme/shop/9&in=waiting&review=1");
-  await click([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Drop it"));
+  vi.useFakeTimers();
+  await press("1");
+  await press("1");
+  expect(panel()?.dataset.work).toBe("w1");
+  await act(async () => void vi.advanceTimersByTime(5_100));
+  expect(sent).toEqual(["d1", "d2"].map((id) => ({ path: "/pulls/acme/shop/9/decisions/" + id, body: { option: 2 } })));
+});
+
+test("a change to someone else's pull request stays until its comment is published or dropped", async () => {
+  const one = { ...questions, questions: [decision("d1", 2)] };
+  asksOf9(one);
+  answers["/board"] = { ...board, waiting: (answers["/board"] as Board).waiting.slice(0, 1) };
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  vi.useFakeTimers();
+  await press("1");
+  // kamar has not drafted it yet.
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  expect(panel()?.textContent).toContain("kamar is drafting the comment");
+  expect(document.querySelectorAll("[data-board] [data-card]").length).toBeGreaterThan(0);
+  const drafted = { ...one, questions: [{ ...decision("d1", 2), answer: { choice: "change", draft: "Rather a week" } }] };
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: drafted };
+  await act(async () => void (await vi.advanceTimersByTimeAsync(9_000)));
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/9/decisions/d1", body: { option: 2 } }]);
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  expect(panel()?.textContent).not.toContain("kamar is drafting the comment");
+  expect(document.body.textContent).not.toContain("Nothing else waits for you");
+  await act(async () => button("Publish on GitHub")!.click());
+  await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/9/decisions/d1/draft", body: { action: "publish", body: "Rather a week" } });
+  expect(panel()).toBeNull();
+  expect(document.body.textContent).toContain("Nothing else waits for you");
+});
+
+test("a comment kamar drafted waits beside the last decision, and gives way to the next once it is dropped", async () => {
+  const drafted = { ...decision("d1", 2), answer: { choice: "change", draft: "Rather a week", by_kamar: true } };
+  asksOf9({ ...questions, questions: [drafted, decision("d2", 1)] });
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  await key("1");
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  await click(button("Drop it"));
   await settle(20);
   expect(sent).toEqual([{ path: "/pulls/acme/shop/9/decisions/d1/draft", body: { action: "drop" } }]);
+  expect(panel()?.dataset.work).toBe("w1");
+});
+
+test("the other choice of what kamar decided stays when it leaves a comment to check, and passes when it leaves none", async () => {
+  const kept = { ...decision("d1", 1), answer: { choice: "keep", by_kamar: true } };
+  const changed = { ...decision("d2", 2), answer: { choice: "change", draft: "Rather a week", by_kamar: true } };
+  asksOf9({ ...questions, questions: [kept] });
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  await click(button("Change it to a week"));
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  await act(async () => root!.unmount());
+  box.remove();
+  asksOf9({ ...questions, questions: [changed] });
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  await click(button("Leave it as it is"));
   expect(panel()?.dataset.work).toBe("w1");
 });
 

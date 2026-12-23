@@ -156,7 +156,8 @@ again.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.
 - A question says what the work is, what has happened and what each option does, the recommended one first. So does each
-  decision a pull request took without asking, until the user settles it.
+  decision a pull request took without asking, until the user settles it. One changed in someone else's pull request
+  leaves a comment to check, and is settled once the user publishes it or drops it.
 - A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again. The agent can also go
   on without it.
 - Merging asks first only when the risk is high or a check is red, and says which.

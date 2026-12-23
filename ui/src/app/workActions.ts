@@ -7,7 +7,7 @@ import { both, oneLess, type Board, type BoardWait } from "~/data/board";
 import { draftOf, giveBack, setDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { pullWork, type Work } from "~/data/whole";
-import type { Decision, PullQuestion, PullQuestions, TaskView } from "~/data/work";
+import { drafted, type Decision, type PullQuestion, type PullQuestions, type TaskView } from "~/data/work";
 import { t } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 
@@ -56,6 +56,20 @@ export function optionsOf(task: TaskView) {
 
 // unsettled are the decisions of a pull request that wait for the user: one they left to talk over still does.
 export const unsettled = (pq?: PullQuestions) => (pq?.questions ?? []).filter((q) => !q.answer || q.answer.choice === "talk");
+
+// drafting says whether kamar is to draft the review comment of a decision, as it does once the user has one of someone
+// else's pull request changed.
+export const drafting = (pq: PullQuestions, q: PullQuestion) => q.answer?.choice === "change" && !pq.task && !q.answer.task && !q.answer.draft;
+
+// pending are the decisions that still take something of the user: those unsettled, and those whose review comment they
+// have to publish or drop, already drafted or not.
+export const pending = (pq: PullQuestions) => pq.questions.filter((q) => unsettled(pq).includes(q) || drafted(q.answer) || drafting(pq, q));
+
+// chosen is what is left of the decisions once the user settles one, before kamar says what came of it.
+export const chosen = (pq: PullQuestions, id: string, choice: "keep" | "change" | "talk"): PullQuestions => ({
+  ...pq,
+  questions: pq.questions.map((q) => (q.id === id ? { ...q, answer: { ...q.answer, choice, draft: undefined } as PullQuestion["answer"] } : q)),
+});
 
 // nextOf is the one the numbers pick an option of: those to talk over come last.
 export const nextOf = (pq?: PullQuestions) => unsettled(pq).find((q) => !q.answer) ?? unsettled(pq)[0];
@@ -141,38 +155,35 @@ const pulled = (pull: string, state: "open" | "merged"): Change => {
 export const whyKey = (pq: PullQuestions, q: PullQuestion) => `why:${pq.pull}:${q.id}`;
 
 const settled = (pull: string, id: string, choice: "keep" | "change" | "talk"): Change => {
-  const now = (pq: PullQuestions) => ({
-    ...pq,
-    questions: pq.questions.map((q) => (q.id === id ? { ...q, answer: { ...q.answer, choice } as PullQuestion["answer"] } : q)),
-  });
   return (path, data) => {
     if (path.startsWith("/work/")) {
       const work = data as Work;
-      return work.decisions?.pull === pull ? { ...work, decisions: now(work.decisions) } : data;
+      return work.decisions?.pull === pull ? { ...work, decisions: chosen(work.decisions, id, choice) } : data;
     }
     if (path.split("?")[0] !== "/board") return data;
     const board = data as Board;
     const waiting = board.waiting.flatMap((w) => {
       if (w.kind !== "decisions" || w.decisions?.pull !== pull) return [w];
-      const decisions = now(w.decisions);
-      return unsettled(decisions).length ? [{ ...w, decisions }] : [];
+      const decisions = chosen(w.decisions, id, choice);
+      return pending(decisions).length ? [{ ...w, decisions }] : [];
     });
     return { ...board, waiting };
   };
 };
 
-// decide settles a decision of a pull request, and says whether it was the last one the user had not answered.
+// decide settles a decision of a pull request, and says whether nothing else of them waits but what the user left to
+// talk over.
 export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof choicesOf>[number]): boolean {
   const note = draftOf(whyKey(pq, q)).trim();
-  const others = unsettled(pq).filter((x) => x.id !== q.id);
+  const left = pending(chosen(pq, q.id, o.do));
   const change = settled(pq.pull, q.id, o.do);
   setDraft(whyKey(pq, q), "");
   undoable(t("pd.chose", { label: o.label }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
-    change: others.length || o.do === "talk" ? change : both(change, oneLess),
+    change: left.length ? change : both(change, oneLess),
     sub: pq.title,
     undone: () => note && giveBack(whyKey(pq, q), note),
   });
-  return !others.some((x) => !x.answer);
+  return left.every((x) => x.answer?.choice === "talk");
 }
 
 // Sure is why a merge asks first: its brief found a high risk, or some checks are red.

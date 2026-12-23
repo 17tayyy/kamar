@@ -24,7 +24,7 @@ import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { workAddress, type Work } from "~/data/whole";
-import { drafted, type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
+import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
@@ -34,7 +34,7 @@ import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
 import { focus } from "./look";
 import { SourceMark } from "./SourceMark";
-import { choicesOf, inWords, nextOf, optionsOf, unsettled, whyKey } from "./workActions";
+import { chosen, choicesOf, drafting, inWords, nextOf, optionsOf, pending, unsettled, whyKey } from "./workActions";
 
 export type Tab = "summary" | "proofs" | "rounds" | "changes" | "session";
 
@@ -129,12 +129,24 @@ export type Choose = (q: PullQuestion, i: number) => void;
 function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: () => void }) {
   const next = nextOf(pq);
   const open = unsettled(pq);
-  // What kamar decided or drafted is settled once no other of them waits.
-  const after = (q: PullQuestion) => () => pq.questions.some((x) => x !== q && (open.includes(x) || drafted(x.answer))) || settled();
+  // What kamar decided or drafted is settled once none of them waits: the other choice may leave a comment to check.
+  const after = (q: PullQuestion) => (choice?: Parameters<typeof chosen>[2]) =>
+    (choice ? pending(chosen(pq, q.id, choice)) : pending(pq).filter((x) => x !== q)).length || settled();
   return (
     <div className="flex flex-col gap-4.5">
       {pq.questions.map((q) =>
-        open.includes(q) ? <Decision choose={choose} key={q.id} keys={q === next} pq={pq} q={q} /> : <PullDecide key={q.id} pq={pq} q={q} settled={after(q)} />,
+        open.includes(q) ? (
+          <Decision choose={choose} key={q.id} keys={q === next} pq={pq} q={q} />
+        ) : (
+          <div key={q.id}>
+            <PullDecide pq={pq} q={q} settled={after(q)} />
+            {drafting(pq, q) && (
+              <p className="mt-1.5 text-app-mut text-app-sm" role="status">
+                {t("detail.drafting")}
+              </p>
+            )}
+          </div>
+        ),
       )}
     </div>
   );
