@@ -47,7 +47,7 @@ export interface Commit {
   date: string;
 }
 
-interface Line {
+export interface Line {
   op: "same" | "added" | "removed" | "hunk";
   text: string;
   left?: number;
@@ -55,7 +55,7 @@ interface Line {
 }
 
 // lines reads a unified diff's hunks into lines with the numbers they have on each side.
-function lines(patch: string): Line[] {
+export function lines(patch: string): Line[] {
   const out: Line[] = [];
   let left = 0;
   let right = 0;
@@ -253,7 +253,7 @@ const BLOCK = 40;
 const ROW = 18.6;
 const CHAR = 7.2;
 
-interface Near {
+export interface Near {
   watch: (el: Element, show: () => void) => () => void;
 }
 
@@ -275,7 +275,7 @@ function tall(texts: string[], wrap: number): number {
   return rows * ROW;
 }
 
-function makeNear(root: () => Element | null): Near | null {
+export function makeNear(root: () => Element | null): Near | null {
   if (typeof IntersectionObserver === "undefined") return null;
   const waiting = new Map<Element, () => void>();
   const idle: (cb: (d: { timeRemaining: () => number }) => void) => void =

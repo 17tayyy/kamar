@@ -1,0 +1,157 @@
+import { closesError, needsAgent } from "~/components/work/Decision";
+import { toast } from "~/components/Toast";
+import { act, answered, begin, onTasks } from "~/data/act";
+import { api, apply } from "~/data/api";
+import { both, oneLess, type Board, type BoardWait } from "~/data/board";
+import { draftOf, giveBack, setDraft } from "~/data/drafts";
+import type { Change } from "~/data/live";
+import { pullWork, type Work } from "~/data/whole";
+import type { Decision, TaskView } from "~/data/work";
+import { t } from "~/i18n";
+import { checkState, type Activity } from "~/components/work/PullActivity";
+
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "merge" | "ready" | "changes" | "resume";
+
+// asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
+export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
+
+// deedsOf are what can be done with a work as it stands, the main one first. One behind another does not start.
+export function deedsOf({ task, pull }: Work, behind = false): Deed[] {
+  const merge: Deed[] = pull?.state === "open" ? ["merge"] : pull?.state === "draft" ? ["ready"] : [];
+  if (!task) return merge.length ? [...merge, "changes"] : [];
+  switch (task.state) {
+    case "backlog":
+      return behind ? [] : ["start"];
+    case "queued":
+      return ["stop"];
+    case "running":
+      return ["tell", "stop"];
+    case "waiting":
+      if (task.secret) return ["secret"];
+      return task.decision || task.can_go_on ? ["answer"] : [];
+    case "done":
+      return merge.length && task.can_go_on ? [...merge, "changes"] : merge;
+    case "needs_human":
+    case "not_done":
+    case "failed":
+      if (asksOf(task)) return ["answer", ...merge];
+      return task.can_go_on ? [...merge, "resume"] : merge;
+    default:
+      return [];
+  }
+}
+
+// optionsOf are the options of a question, the recommended one first, which is the order their numbers follow.
+export function optionsOf(task: TaskView) {
+  const d = asksOf(task);
+  if (!d) return [];
+  const no_agent = d.no_agent || !task.can_go_on;
+  return [...d.options]
+    .sort((x, y) => Number(y.option === d.recommended) - Number(x.option === d.recommended))
+    .map((o) => ({ ...o, recommended: o.option === d.recommended, off: no_agent && needsAgent(o) }));
+}
+
+// inWords says whether a question also takes an answer of the user's own.
+export const inWords = (task: TaskView) => !!task.can_go_on && !(task.decision && closesError(task.decision));
+
+// waitOf is the question of a task as the board's card has it, for what answers that.
+export const waitOf = (task: TaskView): BoardWait => ({ key: "", kind: "question", task: task.id, title: task.task });
+
+export async function start(task: TaskView) {
+  await act(() => begin(task.id), { change: onTasks([task.id], (x) => ({ ...x, state: "queued" })) });
+}
+
+async function send(key: string, run: (text: string) => Promise<unknown>, said: { change?: Change; says: string; sub: string }) {
+  const text = draftOf(key).trim();
+  if (!text) return false;
+  setDraft(key, "");
+  const took = await act(() => run(text), said);
+  if (!took) giveBack(key, text);
+  return took;
+}
+
+export const tell = (task: TaskView) => send(task.id, (text) => api(`/tasks/${task.id}/say`, { text }), { says: t("detail.told"), sub: task.task });
+
+// giveSecret shows the task going on only once kamar has the key: before, its field would leave with what was written.
+export async function giveSecret(task: TaskView, value: string) {
+  const took = await act(() => api(`/tasks/${task.id}/secret`, { name: task.secret, value }));
+  if (!took) return false;
+  apply(both(answered(task.id), oneLess)).done();
+  toast(t("secret.saved", { name: task.secret! }), { sub: task.task });
+  return true;
+}
+
+// changesKey is where what the user wants changed waits until they send it.
+export const changesKey = ({ task, pull }: Work) => task?.id ?? "changes:" + pull!.pull;
+
+// askChanges has the agent of a task go on with what the user wants changed, and asks someone else for it on GitHub.
+export function askChanges(work: Work) {
+  const { task, pull } = work;
+  if (task)
+    return send(task.id, (answer) => api(`/tasks/${task.id}/answer`, { answer }), {
+      change: onTasks([task.id], (x) => ({ ...x, state: "queued" })),
+      says: t("detail.changesSent"),
+      sub: task.task,
+    });
+  return send(changesKey(work), (body) => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "request_changes", body }), {
+    says: t("detail.changesOnGitHub"),
+    sub: pull!.title,
+  });
+}
+
+const pulled = (pull: string, state: "open" | "merged"): Change => {
+  return (path, data) => {
+    if (path.startsWith("/work/")) {
+      const work = data as Work;
+      return work.pull?.pull === pull ? { ...work, pull: { ...work.pull, state } } : data;
+    }
+    if (path.split("?")[0] !== "/board") return data;
+    const board = data as Board;
+    const waiting = board.waiting.flatMap((w) => (w.pull?.pull !== pull ? [w] : state === "merged" ? [] : [{ ...w, pull: { ...w.pull, state } }]));
+    return { ...board, waiting };
+  };
+};
+
+// Sure is why a merge asks first: its brief found a high risk, or some checks are red.
+export interface Sure {
+  high: boolean;
+  red: string[];
+}
+
+// sureOf says why to ask before merging, if there is a reason: nothing else asks.
+export function sureOf({ task, pull }: Work, activity: Pick<Activity, "checks">): Sure | undefined {
+  const gates = task?.rounds?.findLast((r) => r.gates?.length)?.gates || [];
+  const red = [...gates.filter((g) => !g.passed && !g.skipped).map((g) => g.name), ...activity.checks.filter((c) => checkState(c) === "fail").map((c) => c.name)];
+  const high = !!pull?.brief?.risks?.some((r) => r.level === "high");
+  return high || red.length ? { high, red: [...new Set(red)] } : undefined;
+}
+
+// checked reads the checks of a pull request from GitHub as they are now, and says why to ask before merging. A merge
+// whose checks cannot be read does not go on.
+export async function checked(work: Work): Promise<Sure | undefined | false> {
+  try {
+    return sureOf(work, await api<Activity>(`/pulls/${pullWork(work.pull!.pull)}/activity`));
+  } catch (e) {
+    toast((e as Error).message, { kind: "error", sub: work.pull!.title });
+    return false;
+  }
+}
+
+function method() {
+  try {
+    return localStorage.getItem("kamar:merge-method") || "squash";
+  } catch {
+    return "squash";
+  }
+}
+
+// merge merges the commit the user saw: GitHub refuses it when another came since.
+export const merge = ({ pull }: Work) =>
+  act(() => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "merge", method: method(), sha: pull!.head_sha }), {
+    change: both(pulled(pull!.pull, "merged"), oneLess),
+    says: t("detail.merged"),
+    sub: pull!.title,
+  });
+
+export const ready = ({ pull }: Work) =>
+  act(() => api(`/pulls/${pullWork(pull!.pull)}/act`, { action: "ready" }), { change: pulled(pull!.pull, "open"), says: t("detail.readied"), sub: pull!.title });

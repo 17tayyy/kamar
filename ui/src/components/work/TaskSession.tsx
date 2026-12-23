@@ -22,7 +22,8 @@ import { Markdown } from "~/components/work/Markdown";
 import { Tag } from "~/components/work/Status";
 import { Button } from "~/components/ui/button";
 import { act, onTasks } from "~/data/act";
-import { api, useData, useEvents } from "~/data/api";
+import { api, peek, useData, useEvents } from "~/data/api";
+import { logPath } from "~/data/whole";
 import type { Round, TaskView } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -58,11 +59,16 @@ interface TaskMessage {
 // page is how many messages the session shows at first, and how many more each time.
 const page = 60;
 
-// useLog follows what the agents of a task did: what came since it read last, when kamar says the agent did something
+interface Log {
+  steps: { name: string; from: number; size: number; events: ChatEvent[] }[];
+}
+
+// useLog follows what the agents of a task did: what the app has of it already, then what came since it read last, when kamar says the agent did something
 // and, while the task runs, every few seconds.
 function useLog(id: string, running: boolean): LogStep[] | undefined {
-  const [steps, setSteps] = useState<LogStep[]>();
-  const read = useRef<LogStep[]>([]);
+  const [warm] = useState(() => (peek(logPath(id)).data as Log | undefined)?.steps);
+  const [steps, setSteps] = useState<LogStep[] | undefined>(() => warm && mergeLog([], warm));
+  const read = useRef<LogStep[]>(steps ?? []);
   const busy = useRef(false);
   const again = useRef(false);
   const load = useCallback(async () => {
@@ -73,7 +79,7 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
     busy.current = true;
     const after = read.current.map((s) => "&after=" + encodeURIComponent(s.name + ":" + s.size)).join("");
     try {
-      const r = await api<{ steps: { name: string; from: number; size: number; events: ChatEvent[] }[] }>(`/tasks/${id}/log?events=1${after}`);
+      const r = await api<Log>(logPath(id) + after);
       read.current = mergeLog(read.current, r.steps);
       setSteps(read.current);
     } catch {
@@ -102,7 +108,8 @@ function useLog(id: string, running: boolean): LogStep[] | undefined {
 
 // TaskSession is what the agents of a task did and said, round by round, and the box to talk to its agent: while it
 // runs, what the user says reaches it without stopping it; once it ended, it goes on with it.
-export default function TaskSession({ task }: { task: TaskView }) {
+// With quiet the box is left to who shows it.
+export default function TaskSession({ task, quiet }: { task: TaskView; quiet?: boolean }) {
   const running = task.state === "running" || task.state === "stopping";
   const steps = useLog(task.id, running);
   const { data: said } = useData<TaskMessage[]>(`/tasks/${task.id}/messages`);
@@ -162,7 +169,7 @@ export default function TaskSession({ task }: { task: TaskView }) {
           {steps?.length === 0 && !running && rounds === 0 && <p className="text-center text-muted-foreground text-sm">{t("task.noSession")}</p>}
         </div>
       </div>
-      <div className="shrink-0 border-t px-4 py-3">
+      <div className="shrink-0 border-t px-4 py-3" hidden={quiet}>
         <div className="mx-auto max-w-3xl">
           {running || task.can_go_on ? (
             <SayBox onSay={say} placeholder={running ? t("tc.sayRunning") : t("tc.sayGoOn")} storeKey={"kamar.say." + task.id} />

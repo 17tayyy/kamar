@@ -1,0 +1,647 @@
+import {
+  Camera,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  Eye,
+  GitBranch,
+  GitPullRequest,
+  Layers,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Undo2,
+  User,
+  Video,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Evidence } from "~/components/work/Evidence";
+import { Markdown } from "~/components/work/Markdown";
+import { PullDecisions } from "~/components/work/PullDecision";
+import { Viewer } from "~/components/work/Viewer";
+import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
+import { setDraft, useDraft } from "~/data/drafts";
+import { workAddress, type Work } from "~/data/whole";
+import type { EvidenceFile, Risk as BriefRisk, Round, TaskView } from "~/data/work";
+import { t, tn } from "~/i18n";
+import { cn } from "~/lib/utils";
+import { link } from "~/router";
+import { useAgentParts } from "~/work/agents";
+import { stopText, usd, whyText } from "~/work/format";
+import { pointed, sequence } from "~/work/viewer";
+import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
+import { focus } from "./look";
+import { SourceMark } from "./SourceMark";
+import { inWords, optionsOf } from "./workActions";
+
+export type Tab = "summary" | "proofs" | "rounds" | "changes" | "session";
+
+const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
+const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
+const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
+export const field =
+  "block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
+
+export function H3({ children, more }: { children: ReactNode; more?: ReactNode }) {
+  return (
+    <h3 className="mt-5.5 mb-2 flex items-center gap-1.75 font-semibold text-app-sm phone:text-sm">
+      {children}
+      {more && <span className="font-normal text-app-mut">{more}</span>}
+    </h3>
+  );
+}
+
+function Point({ icon: Icon, color, children, after }: { icon: LucideIcon; color?: string; children: ReactNode; after?: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2.25 py-1.25 leading-normal">
+      <Icon className={cn("mt-0.75 size-3.5 shrink-0", color || "text-app-mut")} />
+      <div className="min-w-0 flex-1">{children}</div>
+      {after}
+    </div>
+  );
+}
+
+const last = (task: TaskView | undefined, has: (r: Round) => unknown) => task?.rounds?.findLast(has);
+const evidenceURL = (task: string, round: number) => (name: string) => `/api/tasks/${encodeURIComponent(task)}/evidence/${round}/${encodeURIComponent(name)}`;
+
+const kinds: Record<EvidenceFile["kind"], LucideIcon> = { image: Camera, video: Video, log: Terminal };
+
+// tabsOf are the tabs that have something, with how much.
+export function tabsOf({ task, pull }: Work): { tab: Tab; n?: number }[] {
+  const gates = last(task, (r) => r.gates?.length)?.gates?.length || 0;
+  const proofs = last(task, (r) => r.proofs?.length)?.proofs?.length || 0;
+  const left = proofs || last(task, (r) => r.evidence?.length)?.evidence?.length || 0;
+  const rounds = task?.rounds?.filter((r) => r.gates?.length || r.review).length || 0;
+  const files = pull?.files_touched.length || 0;
+  const all: { tab: Tab; n?: number; has: unknown }[] = [
+    { tab: "summary", has: true },
+    { tab: "proofs", n: gates + left, has: gates + left },
+    { tab: "rounds", n: rounds, has: rounds },
+    { tab: "changes", n: files || undefined, has: files || task?.changes || (task?.state === "running" && task.phase !== "setup" && !task.report_only) },
+    { tab: "session", has: task?.started && task.state !== "backlog" },
+  ];
+  return all.filter((x) => x.has).map(({ tab, n }) => ({ tab, n }));
+}
+
+// Ask is a question: what the work is, what has happened and what each option does, the recommended one first.
+export function Ask({ task, pick }: { task: TaskView; pick: (n: number) => void }) {
+  const text = useDraft(task.id);
+  const options = optionsOf(task);
+  const said = task.report ? undefined : last(task, (r) => r.agent_said)?.agent_said;
+  return (
+    <>
+      {task.decision?.context && <Markdown className={prose} text={task.decision.context} />}
+      <H3>{t("detail.about")}</H3>
+      <About task={task} />
+      {said && (
+        <>
+          <H3>{t("detail.happened")}</H3>
+          <Markdown className={cn(prose, "line-clamp-5")} text={said} />
+        </>
+      )}
+      {options.length > 0 && <H3>{t("detail.pick")}</H3>}
+      {options.map((o, i) => (
+        <button
+          className={cn(
+            "mb-1.75 flex w-full cursor-pointer gap-2.5 rounded-app-card border border-app-line bg-app-card px-3 py-2.5 text-start shadow-app hover:border-app-mut disabled:cursor-default disabled:opacity-60 phone:min-h-app-touch",
+            focus,
+          )}
+          data-option={o.option}
+          disabled={o.off}
+          key={o.option}
+          onClick={() => pick(i)}
+          type="button"
+        >
+          <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">
+            {i + 1}
+          </kbd>
+          <span className="min-w-0 flex-1">
+            <span className="flex gap-2">
+              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{o.label}</span>
+              {o.recommended && <span className="shrink-0 text-app-mut text-app-xs">{t("board.recommended")}</span>}
+            </span>
+            {o.effect && <span className="mt-px block text-app-mut text-app-sm wrap-anywhere">{o.effect}</span>}
+          </span>
+        </button>
+      ))}
+      {inWords(task) ? (
+        <textarea
+          aria-label={t(options.length ? "detail.answerHint" : "detail.answerOnly")}
+          className={cn(field, "mt-3")}
+          onChange={(e) => setDraft(task.id, e.target.value)}
+          placeholder={t(options.length ? "detail.answerHint" : "detail.answerOnly")}
+          rows={2}
+          value={text}
+        />
+      ) : (
+        !task.can_go_on && <p className="mt-2 text-app-mut">{t("decision.cannotGoOn")}</p>
+      )}
+      {task.report && (
+        <>
+          <H3>{t("detail.report")}</H3>
+          <Markdown className={prose} text={task.report} />
+        </>
+      )}
+    </>
+  );
+}
+
+function About({ task }: { task: TaskView }) {
+  const more = task.asked.replace(/^#.*\n+/, "").trim();
+  return (
+    <>
+      <p className="font-medium wrap-anywhere">{task.task}</p>
+      {more && more !== task.task && <Markdown className={cn(prose, "mt-1 line-clamp-3")} text={more} />}
+    </>
+  );
+}
+
+// Secret is the field of the key a task lacks. What is written in it is kept nowhere but there until it is saved.
+export function Secret({ task, value, set }: { task: TaskView; value: string; set: (value: string) => void }) {
+  return (
+    <>
+      {task.question && task.question !== task.secret && <Markdown className={prose} text={whyText(task.question)} />}
+      <h3 className="mt-5.5 mb-2 font-mono font-semibold wrap-anywhere">{task.secret}</h3>
+      <input
+        aria-label={t("detail.secretHint")}
+        autoComplete="off"
+        className={cn(field, "font-mono phone:h-app-touch")}
+        name="secret"
+        onChange={(e) => set(e.target.value)}
+        placeholder={t("detail.secretHint")}
+        spellCheck={false}
+        type="password"
+        value={value}
+      />
+      <p className="mt-1.75 text-app-mut text-app-xs">{t("detail.secretKept", { repo: task.repo })}</p>
+      <H3>{t("detail.about")}</H3>
+      <About task={task} />
+    </>
+  );
+}
+
+function Now({ work, card, toSession }: { work: Work; card: BoardWork; toSession: () => void }) {
+  const task = work.task!;
+  const parts = useAgentParts(task.id)
+    .filter((p) => p.kind === "tool")
+    .slice(-4, -1);
+  const phase = task.phase || "setup";
+  return (
+    <>
+      <div className={box} data-now="">
+        <div className="flex items-center gap-2 px-3.5 pt-3 pb-2 text-app-sm">
+          <span className="font-medium text-app-amber">{t(`frame.phase.${phase}`)}</span>
+          {(task.round || 0) > 1 && <span className="text-app-mut">{t("board.round", { n: task.round! })}</span>}
+          <span className="flex-1" />
+          <span className="text-app-mut">
+            <Clock since={task.started} />
+          </span>
+        </div>
+        {parts.map((p, i) => (
+          <p className="truncate px-3.5 pb-1 font-mono text-app-mut text-app-xs" key={i}>
+            {p.tool} {p.detail}
+          </p>
+        ))}
+        <Doing className="h-8 border-app-line border-t px-3 text-app-sm" work={{ ...card, doing: work.doing ?? card.doing }} />
+        <button className={cn(item, "cursor-pointer text-app-mut hover:bg-app-hov hover:text-app-fg", focus)} onClick={toSession} type="button">
+          {t("detail.whole")}
+        </button>
+      </div>
+      <div className="mt-4">
+        <Steps phase={phase} />
+        <div aria-hidden="true" className="mt-1.25 grid grid-cols-5 gap-0.75 text-app-mut text-app-xs">
+          {phases.map((p) => (
+            <span className={cn("truncate", p === phase && "font-medium text-app-amber")} key={p}>
+              {t(`frame.phase.${p}`)}
+            </span>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Failed({ task }: { task: TaskView }) {
+  const text = useDraft(task.id);
+  return (
+    <>
+      <div className={cn(box, "px-3.5 py-3")} data-why="">
+        <div className="font-medium">{t("detail.why")}</div>
+        <Markdown className={cn(prose, "mt-1")} text={stopText(task) || whyText(task.why)} />
+      </div>
+      {task.can_go_on ? (
+        <>
+          <H3>{t("detail.resumeTitle")}</H3>
+          <textarea
+            aria-label={t("detail.resumeHint")}
+            className={field}
+            onChange={(e) => setDraft(task.id, e.target.value)}
+            placeholder={t("detail.resumeHint")}
+            rows={3}
+            value={text}
+          />
+        </>
+      ) : (
+        <p className="mt-3 text-app-mut">{t("detail.cannot")}</p>
+      )}
+    </>
+  );
+}
+
+function Fact({ label, to, children }: { label: string; to?: () => void; children: ReactNode }) {
+  const inside = (
+    <>
+      <span className="mb-0.5 block text-app-mut text-app-xs">{label}</span>
+      <span className="flex items-center gap-1.25 whitespace-nowrap font-medium [&_svg]:size-3.25">{children}</span>
+    </>
+  );
+  const look = "border-app-line border-s px-3 pt-2.25 pb-2.5 text-start first:border-s-0 phone:[&:nth-child(3)]:border-s-0 phone:[&:nth-child(n+3)]:border-t";
+  return to ? (
+    <button className={cn(look, "cursor-pointer hover:bg-app-hov", focus)} onClick={to} type="button">
+      {inside}
+    </button>
+  ) : (
+    <div className={look}>{inside}</div>
+  );
+}
+
+const levels = ["high", "medium", "low"] as const;
+const levelOf = (risks?: BriefRisk[]): BoardPull["risk"] => levels.find((l) => risks?.some((r) => r.level === l));
+
+function Facts({ work: { task, pull }, go }: { work: Work; go: (tab: Tab) => void }) {
+  const gates = last(task, (r) => r.gates?.length)?.gates;
+  const passed = gates?.filter((g) => g.passed || g.skipped).length || 0;
+  const reviewed = last(task, (r) => r.review);
+  const risk = levelOf(pull?.brief?.risks);
+  const files = pull?.files_touched || [];
+  return (
+    <div className="mt-3.5 mb-1 grid grid-cols-[repeat(4,auto)] overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app phone:grid-cols-2" data-facts="">
+      <Fact label={t("detail.checks")} to={gates && (() => go("proofs"))}>
+        {gates ? (
+          <>
+            {passed === gates.length ? <CircleCheck className="text-app-green" /> : <CircleX className="text-app-red" />}
+            {t("detail.checksOf", { n: passed, of: gates.length })}
+          </>
+        ) : (
+          <span className="text-app-mut">{t("detail.noChecks")}</span>
+        )}
+      </Fact>
+      <Fact label={t("detail.reviewer")} to={reviewed && (() => go("rounds"))}>
+        {!task ? (
+          <>
+            <User className="text-app-mut" />
+            {t("detail.reviewer.person")}
+          </>
+        ) : !reviewed ? (
+          <span className="text-app-mut">{t("detail.reviewer.none")}</span>
+        ) : reviewed.review!.approved ? (
+          <>
+            <ShieldCheck className="text-app-green" />
+            {reviewed.number === 1 ? t("detail.reviewer.first") : t("detail.reviewer.round", { n: reviewed.number })}
+          </>
+        ) : (
+          <>
+            <Undo2 className="text-app-amber" />
+            {t("detail.reviewer.not")}
+          </>
+        )}
+      </Fact>
+      <Fact label={t("detail.risk")}>
+        {risk && <Risk level={risk} />}
+        {t(`detail.risk.${risk || "none"}`)}
+      </Fact>
+      {pull && (
+        <Fact label={tn("detail.files", files.length)} to={files.length ? () => go("changes") : undefined}>
+          <Lines added={files.reduce((n, f) => n + f.additions, 0)} taken={files.reduce((n, f) => n + f.deletions, 0)} />
+        </Fact>
+      )}
+    </div>
+  );
+}
+
+function Looks({ task, round }: { task: string; round: Round }) {
+  const [open, setOpen] = useState<number>();
+  const media = sequence(round.evidence);
+  const url = evidenceURL(task, round.number);
+  if (!media.length) return null;
+  return (
+    <>
+      <H3>{t("detail.looks")}</H3>
+      <div className="grid grid-cols-2 gap-2">
+        {media.slice(0, 4).map((f, i) => (
+          <button
+            className={cn("overflow-hidden rounded-app-card border border-app-line bg-app-soft hover:border-app-line2", focus)}
+            key={f.name}
+            onClick={() => setOpen(i)}
+            type="button"
+          >
+            {f.kind === "video" ? (
+              <video aria-hidden="true" className="h-34.5 w-full object-cover object-top" muted playsInline preload="metadata" src={url(f.name) + "#t=0.1"} tabIndex={-1} />
+            ) : (
+              <img alt="" className="h-34.5 w-full object-cover object-top" loading="lazy" src={url(f.name)} />
+            )}
+            <span className="block truncate border-app-line border-t bg-app-card px-2.5 py-1.5 text-start text-app-mut text-app-sm">{f.name}</span>
+          </button>
+        ))}
+      </div>
+      {open !== undefined && <Viewer items={media} onClose={() => setOpen(undefined)} start={open} url={url} />}
+    </>
+  );
+}
+
+// ProofFiles are the files that show a point: a picture opens in the viewer, and a text in its own tab.
+function ProofFiles({ task, round, files }: { task: string; round: Round; files?: string[] }) {
+  const [open, setOpen] = useState<number>();
+  const left = (round.evidence || []).filter((f) => files?.includes(f.name));
+  const url = evidenceURL(task, round.number);
+  const media = pointed(sequence(round.evidence), files);
+  return (
+    <span className="flex shrink-0 gap-1">
+      {left.map((f) => {
+        const Icon = kinds[f.kind];
+        const look = cn(
+          "grid size-6 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-app-touch [&>svg]:size-3.5",
+          focus,
+        );
+        if (f.kind === "log")
+          return (
+            <a aria-label={f.name} className={look} href={url(f.name)} key={f.name} rel="noreferrer" target="_blank" title={f.name}>
+              <Icon />
+            </a>
+          );
+        return (
+          <button aria-label={f.name} className={look} key={f.name} onClick={() => setOpen(media.findIndex((m) => m.name === f.name))} title={f.name} type="button">
+            <Icon />
+          </button>
+        );
+      })}
+      {open !== undefined && open >= 0 && <Viewer items={media} onClose={() => setOpen(undefined)} start={open} url={url} />}
+    </span>
+  );
+}
+
+function Done({ task, round }: { task: TaskView; round: Round }) {
+  const proofs = round.proofs!;
+  return (
+    <>
+      <H3 more={t("detail.doneOf", { n: proofs.filter((p) => p.files?.length).length, of: proofs.length })}>{t("detail.done")}</H3>
+      {proofs.map((p) => (
+        <Point
+          after={<ProofFiles files={p.files} round={round} task={task.id} />}
+          color={p.files?.length ? "text-app-green" : undefined}
+          icon={p.files?.length ? CircleCheck : CircleMinus}
+          key={p.point}
+        >
+          <Markdown className={prose} text={p.point} />
+          {p.not_done && <p className="text-app-mut text-app-sm">{p.not_done}</p>}
+        </Point>
+      ))}
+    </>
+  );
+}
+
+function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
+  const { check = [], risks = [] } = pull.brief || {};
+  const overlaps = pull.overlaps_with || [];
+  if (!check.length && !risks.length && !overlaps.length) return null;
+  const repo = pull.pull.split("#")[0];
+  return (
+    <>
+      <H3>{t("detail.before")}</H3>
+      {check.map((c, i) => (
+        <Point icon={Eye} key={i}>
+          <Markdown className={prose} text={c} />
+        </Point>
+      ))}
+      {[...risks]
+        .sort((x, y) => levels.indexOf(x.level as "high") - levels.indexOf(y.level as "high"))
+        .map((r, i) => (
+          <div className="flex items-start gap-2.25 py-1.25 leading-normal" key={i}>
+            <span className="mt-0.75 grid w-3.5 shrink-0 justify-center">{levelOf([r]) && <Risk level={levelOf([r])!} />}</span>
+            <Markdown className={cn(prose, "min-w-0 flex-1")} text={r.what} />
+          </div>
+        ))}
+      {overlaps.map((n) => (
+        <Point color="text-app-amber" icon={Layers} key={n}>
+          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(workAddress(`${repo}/${n}`))}>
+            {t("detail.overlaps", { n })}
+          </a>
+        </Point>
+      ))}
+    </>
+  );
+}
+
+// Summary is what matters of a work where it stands.
+export function Summary({ work, card, behind, go }: { work: Work; card: BoardWork; behind?: BoardIssue["after"]; go: (tab: Tab) => void }) {
+  const { task, pull, decisions } = work;
+  const proved = last(task, (r) => r.proofs?.length);
+  const seen = last(task, (r) => sequence(r.evidence).length);
+  const asked = task?.asked.trim();
+  const ran = task && ["done", "needs_human", "not_done", "failed", "cancelled"].includes(task.state);
+  const says = pull?.brief?.summary || (!task && pull?.body) || (ran && !task.report && last(task, (r) => r.agent_said)?.agent_said);
+  return (
+    <>
+      {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
+      {task?.state === "queued" && <p className={cn(box, "px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
+      {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed task={task} />}
+      {says && <Markdown className={prose} text={says} />}
+      {pull && <Facts go={go} work={work} />}
+      {task?.report && (
+        <>
+          <H3>{t("detail.report")}</H3>
+          <Markdown className={prose} text={task.report} />
+        </>
+      )}
+      {task && seen && <Looks round={seen} task={task.id} />}
+      {task && proved && <Done round={proved} task={task} />}
+      {!!decisions?.questions.length && (
+        <>
+          <H3>
+            <Sparkles className="size-3.5 text-app-violet" />
+            {t("detail.decided")}
+          </H3>
+          <PullDecisions pq={decisions} />
+        </>
+      )}
+      {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}
+      {!!behind?.length && (
+        <>
+          <H3>{t("detail.after")}</H3>
+          {behind.map((a) => (
+            <a className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)} key={a.task} {...link(workAddress(a.task))}>
+              {a.title || a.task}
+            </a>
+          ))}
+        </>
+      )}
+      {task && !pull && asked && asked !== task.task && (
+        <>
+          <H3>{t("detail.todo")}</H3>
+          <Markdown className={prose} text={asked} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function Proofs({ task }: { task: TaskView }) {
+  const checked = last(task, (r) => r.gates?.length);
+  const proved = last(task, (r) => r.proofs?.length);
+  const left = last(task, (r) => r.evidence?.length);
+  return (
+    <div className="[&>h3:first-child]:mt-0">
+      {checked && (
+        <>
+          <H3>{t("detail.checks")}</H3>
+          <div className={box}>
+            {checked.gates!.map((g) => {
+              const says = g.skipped ? "skipped" : !g.passed ? "failed" : g.flaky ? "flaky" : "ok";
+              const Icon = { skipped: CircleMinus, failed: CircleX, flaky: CircleCheck, ok: CircleCheck }[says];
+              return (
+                <details className="border-app-line border-t first:border-t-0" key={g.name}>
+                  <summary
+                    className={cn(
+                      "flex min-h-9.5 items-center gap-2.25 px-3 py-1.75 phone:min-h-app-touch",
+                      g.output ? "cursor-pointer hover:bg-app-hov" : "pointer-events-none",
+                      focus,
+                    )}
+                  >
+                    <Icon className={cn("size-4 shrink-0", { skipped: "text-app-mut", failed: "text-app-red", flaky: "text-app-green", ok: "text-app-green" }[says])} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
+                    <span className="shrink-0 text-app-mut text-app-xs">{t(`detail.gate.${says}`)}</span>
+                  </summary>
+                  {g.output && <pre className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere bg-app-soft px-3 py-2 font-mono text-app-xs">{g.output}</pre>}
+                </details>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {proved && (
+        <>
+          <H3>{t("detail.proofs")}</H3>
+          <div className={box}>
+            {proved.proofs!.map((p) => (
+              <div className={item} key={p.point}>
+                <Markdown className={cn(prose, "min-w-0 flex-1")} text={p.point} />
+                <ProofFiles files={p.files} round={proved} task={task.id} />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {left && (
+        <>
+          <H3>{t("detail.evidence")}</H3>
+          <Evidence files={left.evidence} round={left.number} task={task.id} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Rounds({ task }: { task: TaskView }) {
+  const rounds = (task.rounds || []).filter((r) => r.gates?.length || r.review);
+  return (
+    <div className="[&>section:first-child>h3]:mt-0">
+      {rounds.toReversed().map((r) => {
+        const green = (r.gates || []).every((g) => g.passed || g.skipped);
+        const under = !r.review && task.state === "running" && r === rounds.at(-1);
+        const how = r.review ? (r.review.approved ? "approved" : "back") : under ? "under" : "short";
+        return (
+          <section key={r.number}>
+            <H3 more={t(`detail.round.${how}`)}>{t("detail.round", { n: r.number })}</H3>
+            <div className={box}>
+              {!!r.gates?.length && (
+                <div className={item}>
+                  {green ? <CircleCheck className="size-4 shrink-0 text-app-green" /> : <X className="size-4 shrink-0 text-app-red" />}
+                  <span className="min-w-0 flex-1">{t(green ? "detail.round.built" : "detail.round.broken")}</span>
+                  <span className="shrink-0 text-app-mut text-app-xs">{tn("detail.round.checks", r.gates.length)}</span>
+                </div>
+              )}
+              {r.review?.findings?.map((f, i) => (
+                <div className={cn(item, "items-start")} key={i}>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-app-badge px-1.5 py-0.5 font-medium text-app-xs",
+                      ["blocker", "major"].includes(f.severity)
+                        ? "bg-app-red-soft text-app-red"
+                        : f.severity === "minor"
+                          ? "bg-app-amber-soft text-app-amber"
+                          : "bg-app-gray-soft text-app-fg2",
+                    )}
+                  >
+                    {f.severity}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <Markdown className={prose} text={f.problem} />
+                    <p className="mt-0.5 break-all font-mono text-app-mut text-app-xs">{f.file + (f.line ? ":" + f.line : "")}</p>
+                  </div>
+                </div>
+              ))}
+              {r.review && (
+                <div className={cn(item, "items-start")}>
+                  {r.review.approved ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-app-green" /> : <Undo2 className="mt-0.5 size-4 shrink-0 text-app-amber" />}
+                  <Markdown className={cn(prose, "min-w-0 flex-1")} text={r.review.summary || t(r.review.approved ? "detail.round.fine" : "detail.round.returned")} />
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function Datum({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid min-h-7.5 grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
+      <dt className="text-app-mut">{label}</dt>
+      <dd className="flex min-w-0 items-center gap-1.5 font-medium [&_svg]:size-3.5 [&_svg]:shrink-0">{children}</dd>
+    </div>
+  );
+}
+
+// Rail is what a work is: under the rest, or at its right on the whole screen.
+export function Rail({ work: { task, pull }, project, state }: { work: Work; project?: string; state: ReactNode }) {
+  const branch = pull?.head || task?.branch;
+  const issue = task?.issue;
+  return (
+    <dl data-rail="">
+      <Datum label={t("detail.state")}>{state}</Datum>
+      <Datum label={t("detail.project")}>
+        <span className="truncate">{project || task?.repo || pull?.pull.split("#")[0]}</span>
+      </Datum>
+      {issue && (
+        <Datum label={t("detail.issue")}>
+          <SourceMark kind={issue.includes("#") ? "github" : "linear"} />
+          <span className="truncate">{issue}</span>
+        </Datum>
+      )}
+      {pull && (
+        <Datum label="PR">
+          <GitPullRequest />
+          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} href={pull.url} rel="noreferrer" target="_blank">
+            {pull.pull.split("#")[1]}
+          </a>
+        </Datum>
+      )}
+      {!task && pull && <Datum label={t("detail.author")}>{pull.author}</Datum>}
+      {branch && (
+        <Datum label={t("detail.branch")}>
+          <GitBranch />
+          <span className="truncate font-mono text-app-sm">{branch}</span>
+        </Datum>
+      )}
+      {task && (
+        <Datum label={t("detail.where")}>
+          <MachineOf always machine={task.machine || "server"} />
+        </Datum>
+      )}
+      {!!task?.cost?.usd && <Datum label={t("detail.cost")}>{usd(task.cost.usd)}</Datum>}
+    </dl>
+  );
+}

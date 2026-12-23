@@ -1,0 +1,407 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Board, BoardWait } from "~/data/board";
+import type { Work } from "~/data/whole";
+
+type Root = import("react-dom/client").Root;
+
+const frame = { projects: [{ name: "shop", repos: ["acme/shop"], running: 1 }], waiting: 4, pulls: 1, computers: [], accounts: [] };
+const shop = { repo: "acme/shop", project: "shop", machine: "server" };
+const wait = (task: string, kind: BoardWait["kind"], more: Partial<BoardWait> = {}): BoardWait => ({ ...shop, key: kind + ":" + task, kind, task, title: "Job " + task, ...more });
+const pullOf = (number: number) => ({ pull: "acme/shop#" + number, number, url: "", author: "ana", state: "open", additions: 3, deletions: 1 });
+const board: Board = {
+  issues: [
+    { ...shop, task: "i1", title: "Job i1", starts: "alone" },
+    { ...shop, task: "i2", title: "Job i2", starts: "alone" },
+  ],
+  working: [{ ...shop, task: "r1", title: "Job r1", state: "running", phase: "work", additions: 3, deletions: 1 }],
+  waiting: [
+    wait("w1", "question", { question: "Who first?" }),
+    wait("w2", "secret", { secret: "MAIL_KEY" }),
+    wait("w3", "pull", { pull: pullOf(7) }),
+    { ...shop, key: "pull:9", kind: "pull", title: "Someone's", pull: pullOf(9) },
+  ],
+  ended: [{ ...shop, task: "e1", title: "Job e1", kind: "failed", state: "failed", can_go_on: true }],
+  ended_yesterday: 0,
+  github: { state: "ok" },
+  linear: { state: "none" },
+};
+
+const base = (id: string, state: string, more = {}) => ({
+  id,
+  state,
+  task: "Job " + id,
+  asked: "Job " + id,
+  repo: "acme/shop",
+  source: "",
+  created: "",
+  wants_pr: true,
+  can_go_on: true,
+  ...more,
+});
+const pullView = (number: number, more = {}) => ({
+  ...pullOf(number),
+  title: "Pull " + number,
+  created: "2026-12-20T10:00:00Z",
+  head_sha: "abc",
+  files: 1,
+  brief_status: "fresh",
+  body: "",
+  head: "branch",
+  base: "main",
+  files_touched: [{ path: "cart.ts", status: "modified", additions: 3, deletions: 1 }],
+  brief: { summary: "It keeps the cart.", why: "", read_commit: "abc", risks: [{ level: "low", what: "It is small" }] },
+  ...more,
+});
+const round = {
+  number: 1,
+  turns: 3,
+  agent_said: "The list is made.",
+  evidence: [{ name: "cart.png", kind: "image", size: 1, url: "" }],
+  proofs: [{ point: "The cart stays", files: ["cart.png"] }],
+  gates: [{ name: "pnpm test", passed: true }],
+  review: { approved: true, summary: "Good." },
+};
+const works = {
+  i1: { task: base("i1", "backlog") },
+  i2: { task: base("i2", "backlog") },
+  r1: { task: base("r1", "running", { started: "2026-12-23T10:00:00Z", phase: "work" }), doing: { kind: "tool", tool: "Edit", detail: "cart.ts" } },
+  w1: {
+    task: base("w1", "waiting", {
+      asked: "Job w1\n\nPeople wait for a free table.",
+      rounds: [{ number: 1, turns: 1, agent_said: "The list is made." }],
+      decision: {
+        question: "Who first?",
+        context: "Two ways to tell them.",
+        recommended: 2,
+        options: [
+          { option: 1, label: "All at once", effect: "It fills sooner" },
+          { option: 2, label: "The first of the list", effect: "It is fairer" },
+        ],
+      },
+    }),
+  },
+  w2: { task: base("w2", "waiting", { secret: "MAIL_KEY", question: "To send the mail" }) },
+  w3: { task: base("w3", "done", { started: "2026-12-23T10:00:00Z", rounds: [round] }), pull: pullView(7, { task: "w3" }) },
+  "acme/shop/9": { pull: pullView(9) },
+  e1: { task: base("e1", "failed", { why: "It reads 100 an hour" }) },
+} as unknown as Record<string, Work>;
+const patch = "@@ -1,2 +1,3 @@\n same\n-const old = 1\n+const now = 2\n+const more = 3";
+
+let sent: { path: string; body: unknown }[] = [];
+let asked: string[] = [];
+let answers: Record<string, unknown> = {};
+let refuse = "";
+let phone = false;
+let root: Root | undefined;
+let box: HTMLElement;
+let act: typeof import("react").act;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  [sent, asked, refuse, phone] = [[], [], "", false];
+  answers = {
+    "/me": {},
+    "/frame": frame,
+    "/board": board,
+    "/machines": [],
+    "/pulls/acme/shop/7/activity": { checks: [] },
+    "/pulls/acme/shop/9/activity": { checks: [] },
+    "/tasks/w3/changes": { files: [{ path: "cart.ts", status: "modified", additions: 2, deletions: 1, patch }], commits: [] },
+    "/tasks/w3/log": { steps: [] },
+    "/tasks/w3/messages": [],
+    ...Object.fromEntries(Object.entries(works).map(([id, w]) => ["/work/" + id, w])),
+  };
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      close() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    if (init?.method === "POST") {
+      if (path === "/presence") return Response.json({});
+      sent.push({ path, body: JSON.parse(String(init.body)) });
+      return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json({});
+    }
+    asked.push(path);
+    const answer = answers[path] ?? answers[path.split("?")[0]];
+    return answer ? Response.json(answer) : new Promise(() => {});
+  });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  box?.remove();
+  vi.unstubAllGlobals();
+});
+
+const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+
+async function open(address = "/") {
+  history.replaceState(null, "", address);
+  vi.resetModules();
+  act = (await import("react")).act;
+  const { createRoot } = await import("react-dom/client");
+  const { NewShell } = await import("./NewShell");
+  const { TooltipProvider } = await import("~/components/ui/tooltip");
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  await act(async () =>
+    root!.render(
+      <TooltipProvider>
+        <NewShell />
+      </TooltipProvider>,
+    ),
+  );
+  await settle(20);
+}
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
+const panel = () => $('[data-panel="work"]');
+const click = async (el: Element | null | undefined) => {
+  await act(async () => (el as HTMLElement).click());
+  await settle();
+};
+const key = async (k: string, on: EventTarget = document.body) => {
+  await act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+  await settle();
+};
+const type = async (el: HTMLElement | null, text: string) => {
+  await act(async () => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, text);
+    el!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const deeds = () => [...document.querySelectorAll<HTMLElement>("[data-deed]")].map((b) => b.dataset.deed);
+const deed = (name: string) => $(`[data-deed="${name}"]`);
+const tabs = () => [...document.querySelectorAll<HTMLElement>("[data-work-tab]")].map((b) => b.dataset.workTab);
+const whole = () => asked.filter((p) => p.startsWith("/work/"));
+const loading = () => !!panel()?.querySelector('[data-slot="loading"]');
+
+test("a card opens its work with one request, beside the board, and its code and session come behind", async () => {
+  await open();
+  asked = [];
+  await click($('[data-card="w3"] a'));
+  expect(panel()?.dataset.work).toBe("w3");
+  expect($("[data-board]")).toBeTruthy();
+  // All it draws is in that one answer: the others of the column come behind it, for when the user passes to them.
+  expect(asked[0]).toBe("/work/w3");
+  expect(whole()).toEqual(["/work/w3", "/work/w2", "/work/acme/shop/9"]);
+  expect(asked.some((p) => /^\/(tasks\/w3$|pulls\/acme\/shop\/7$|pulls.*activity|pulls.*decisions)/.test(p))).toBe(false);
+  await settle(20);
+  expect(asked).toContain("/tasks/w3/changes");
+  expect(asked).toContain("/tasks/w3/log?events=1");
+  for (const words of ["Job w3", "It keeps the cart.", "1 of 1", "First time", "The cart stays", "It is small"]) expect(panel()?.textContent).toContain(words);
+  expect(tabs()).toEqual(["summary", "proofs", "rounds", "changes", "session"]);
+});
+
+test("passing to the next of the column shows no wait", async () => {
+  await open("/?work=w1&in=waiting");
+  await settle(20);
+  // From here on kamar does not answer: what is next is there already.
+  answers = {};
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })));
+  expect(panel()?.dataset.work).toBe("w2");
+  expect(loading()).toBe(false);
+  expect(panel()?.querySelector('input[type="password"]')).toBeTruthy();
+  await key("k");
+  expect(panel()?.dataset.work).toBe("w1");
+  expect(panel()?.textContent).toContain("Two ways to tell them.");
+  await key("k");
+  expect(panel()?.dataset.work).toBe("w1");
+  expect($("[data-at]")?.textContent).toBe("1 of 4");
+});
+
+test("only the tabs with something come out", async () => {
+  await open("/?work=i1");
+  expect(tabs()).toEqual([]);
+  await act(async () => (await import("~/router")).navigate("/?work=acme/shop/9"));
+  await settle();
+  expect(tabs()).toEqual(["summary", "changes"]);
+  await act(async () => (await import("~/router")).navigate("/?work=r1"));
+  await settle();
+  expect(tabs()).toEqual(["summary", "changes", "session"]);
+});
+
+test("F gives it the whole page and Escape closes it, and on a phone it takes all of it", async () => {
+  await open("/?work=w3");
+  expect(panel()?.dataset.wide).toBeUndefined();
+  await key("f");
+  expect(panel()?.dataset.wide).toBe("true");
+  expect($("[data-board]")?.closest(".hidden")).toBeTruthy();
+  await key("f");
+  expect(panel()?.dataset.wide).toBeUndefined();
+  await key("Escape");
+  expect(panel()).toBeNull();
+  await act(async () => root!.unmount());
+  box.remove();
+  phone = true;
+  await open("/?work=w3");
+  expect(panel()?.className).toContain("fixed inset-0");
+  await key("f");
+  expect(panel()?.dataset.wide).toBeUndefined();
+});
+
+test("a question says what the work is, what has happened and what each option does, and a number picks one", async () => {
+  await open("/?work=w1&in=waiting");
+  for (const words of ["Who first?", "Two ways to tell them.", "Job w1", "People wait for a free table.", "The list is made.", "It is fairer"])
+    expect(panel()?.textContent).toContain(words);
+  expect([...panel()!.querySelectorAll<HTMLElement>("[data-option]")].map((o) => o.dataset.option)).toEqual(["2", "1"]);
+  vi.useFakeTimers();
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })));
+  expect(panel()).toBeNull();
+  await act(async () => void vi.advanceTimersByTime(5_100));
+  expect(sent).toEqual([{ path: "/tasks/w1/answer", body: { option: 2 } }]);
+});
+
+test("a question is answered in words too, and the first Escape only leaves the field", async () => {
+  await open("/?work=w1&in=waiting");
+  const field = panel()!.querySelector("textarea")!;
+  field.focus();
+  await key("Escape", field);
+  expect(panel()).toBeTruthy();
+  expect((deed("answer") as HTMLButtonElement).disabled).toBe(true);
+  await type(field, "Those with children");
+  vi.useFakeTimers();
+  await act(async () => deed("answer")!.click());
+  await act(async () => void vi.advanceTimersByTime(5_100));
+  expect(sent).toEqual([{ path: "/tasks/w1/answer", body: { answer: "Those with children" } }]);
+});
+
+test("a key goes to the secrets and is nowhere else, and one kamar refuses stays in its field", async () => {
+  await open("/?work=w2&in=waiting");
+  const field = () => panel()?.querySelector<HTMLInputElement>('input[type="password"]');
+  refuse = "the vault is closed";
+  await type(field()!, "s3cret-value");
+  await click(deed("secret"));
+  expect(field()?.value).toBe("s3cret-value");
+  refuse = "";
+  await click(deed("secret"));
+  expect(sent.at(-1)).toEqual({ path: "/tasks/w2/secret", body: { name: "MAIL_KEY", value: "s3cret-value" } });
+  expect(panel()).toBeNull();
+  expect(document.body.innerHTML).not.toContain("s3cret-value");
+  expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain("s3cret-value");
+});
+
+test("going through what waits passes to the next as each is decided, and ends when none is left", async () => {
+  await open();
+  await click($('[data-slot="review"]'));
+  expect(panel()?.dataset.work).toBe("w1");
+  expect(panel()?.dataset.wide).toBe("true");
+  await key("1");
+  expect(panel()?.dataset.work).toBe("w2");
+  await type(panel()!.querySelector('input[type="password"]'), "s3cret-value");
+  await click(deed("secret"));
+  expect(panel()?.dataset.work).toBe("w3");
+  await click(deed("merge"));
+  await settle(20);
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/7/act", body: { action: "merge", method: "squash", sha: "abc" } });
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  await click(deed("changes"));
+  await type($("[data-foot] textarea"), "Fewer colors");
+  await click(deed("send"));
+  await settle(20);
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/9/act", body: { action: "request_changes", body: "Fewer colors" } });
+  expect(panel()).toBeNull();
+  expect(document.body.textContent).toContain("Nothing else waits for you");
+});
+
+test("a merge asks first when a check is red, and only then", async () => {
+  answers["/pulls/acme/shop/7/activity"] = { checks: [{ name: "ci", status: "completed", conclusion: "failure" }] };
+  await open("/?work=w3&in=waiting");
+  await click(deed("merge"));
+  await settle(20);
+  expect(sent).toEqual([]);
+  expect($("[data-confirm]")?.textContent).toContain("Checks in red: ci.");
+  await click(deed("sure"));
+  expect(sent).toHaveLength(1);
+  expect(panel()).toBeNull();
+});
+
+test("a merge whose checks GitHub does not give stops there", async () => {
+  await open("/?work=w3&in=waiting");
+  const answered = fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url.endsWith("/activity") ? Promise.resolve(Response.json({ error: "GitHub is down" }, { status: 502 })) : answered(url, init),
+  );
+  await click(deed("merge"));
+  await settle(20);
+  expect(sent).toEqual([]);
+  expect(document.body.textContent).toContain("GitHub is down");
+});
+
+test("each state has its deeds at the foot, and they go to kamar", async () => {
+  const { navigate } = await (async () => {
+    await open("/?work=i1");
+    return import("~/router");
+  })();
+  const to = async (id: string) => {
+    await act(async () => navigate("/?work=" + id));
+    await settle();
+  };
+  expect(deeds()).toEqual(["start"]);
+  await click(deed("start"));
+  expect(sent.at(-1)?.path).toBe("/tasks/i1/start");
+  await to("r1");
+  expect(deeds()).toEqual(["tell", "stop"]);
+  await type($("[data-foot] textarea"), "Mind the sizes");
+  await click(deed("tell"));
+  expect(sent.at(-1)).toEqual({ path: "/tasks/r1/say", body: { text: "Mind the sizes" } });
+  await click(deed("stop"));
+  expect($('[role="dialog"]')).toBeTruthy();
+  await key("Escape");
+  await to("w3");
+  expect(deeds()).toEqual(["merge", "changes"]);
+  await click(deed("changes"));
+  await type($("[data-foot] textarea"), "Another color");
+  await click(deed("send"));
+  expect(sent.at(-1)).toEqual({ path: "/tasks/w3/answer", body: { answer: "Another color" } });
+  await to("e1");
+  expect(deeds()).toEqual(["resume"]);
+  expect(panel()?.textContent).toContain("It reads 100 an hour");
+  await click(deed("resume"));
+  expect(sent.at(-1)?.path).toBe("/tasks/e1/answer");
+});
+
+test("the changes come by file, each folded or open", async () => {
+  await open("/?work=w3");
+  await click($('[data-work-tab="changes"]'));
+  await settle(20);
+  const file = () => $('[data-file="cart.ts"]')!;
+  expect([...file().querySelectorAll<HTMLElement>("[data-op]")].map((l) => l.dataset.op)).toEqual(["same", "removed", "added", "added"]);
+  await click(file().querySelector("button"));
+  expect(file().querySelectorAll("[data-op]")).toHaveLength(0);
+});
+
+test("a long change draws only what is near, and the rest as it comes into sight", async () => {
+  const seen: { el: Element; show: (es: { isIntersecting: boolean; target: Element }[]) => void }[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(private show: (es: { isIntersecting: boolean; target: Element }[]) => void) {}
+      observe(el: Element) {
+        seen.push({ el, show: this.show });
+      }
+      unobserve() {}
+    },
+  );
+  vi.stubGlobal("requestIdleCallback", () => 0);
+  const lines = Array.from({ length: 125 }, (_, i) => `+const line${i} = ${i};`).join("\n");
+  const files = Array.from({ length: 40 }, (_, i) => ({ path: `src/file${i}.ts`, status: "added", additions: 125, deletions: 0, patch: `@@ -0,0 +1,125 @@\n${lines}` }));
+  answers["/tasks/w3/changes"] = { files, commits: [] };
+  await open("/?work=w3");
+  await click($('[data-work-tab="changes"]'));
+  await settle(20);
+  expect(document.querySelectorAll("[data-file]")).toHaveLength(40);
+  expect(document.querySelectorAll("[data-op]")).toHaveLength(0);
+  expect(seen).toHaveLength(160);
+  await act(async () => seen[0].show([{ isIntersecting: true, target: seen[0].el }]));
+  await settle(20);
+  expect(document.querySelectorAll("[data-op]")).toHaveLength(39);
+});
