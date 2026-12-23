@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -342,8 +343,11 @@ func (c Client) query(ctx context.Context, query string, vars map[string]any, ou
 	return json.Unmarshal(envelope.Data, out)
 }
 
+// reference is a word that may name an issue, as ENG-12 does, or its number alone.
+var reference = regexp.MustCompile(`^(?:([A-Za-z][A-Za-z0-9]*)-|#)?([0-9]{1,9})$`)
+
 // Open returns the open issues of the teams, or the ones assigned to the key's owner when no team is given, the
-// most recently updated first; with a term, only those whose title contains it.
+// most recently updated first; with a term, only those with each of its words in their title or as their reference.
 func (c Client) Open(ctx context.Context, teams []string, term string, first int) ([]Issue, error) {
 	filter := []string{`state: {type: {nin: ["completed", "canceled", "duplicate"]}}`}
 	vars := map[string]any{"first": first}
@@ -355,10 +359,31 @@ func (c Client) Open(ctx context.Context, teams []string, term string, first int
 	} else {
 		filter = append(filter, "assignee: {isMe: {eq: true}}")
 	}
-	if term != "" {
-		filter = append(filter, "title: {containsIgnoreCase: $term}")
-		vars["term"] = term
-		params = append(params, "$term: String!")
+	var words []string
+	for i, word := range strings.Fields(term) {
+		n := ""
+		if i > 0 {
+			n = strconv.Itoa(i + 1)
+		}
+		vars["term"+n] = word
+		params = append(params, "$term"+n+": String!")
+		has := "{title: {containsIgnoreCase: $term" + n + "}}"
+		if m := reference.FindStringSubmatch(word); m != nil {
+			number, _ := strconv.Atoi(m[2])
+			vars["number"+n] = number
+			params = append(params, "$number"+n+": Float!")
+			is := "number: {eq: $number" + n + "}"
+			if m[1] != "" {
+				vars["team"+n] = m[1]
+				params = append(params, "$team"+n+": String!")
+				is += ", team: {key: {eqIgnoreCase: $team" + n + "}}"
+			}
+			has = "{or: [" + has + ", {" + is + "}]}"
+		}
+		words = append(words, has)
+	}
+	if len(words) > 0 {
+		filter = append(filter, "and: ["+strings.Join(words, ", ")+"]")
 	}
 	query := "query(" + strings.Join(params, ", ") + ") {\n  issues(first: $first, orderBy: updatedAt, filter: {" + strings.Join(filter, ", ") +
 		"}) {\n    nodes { " + issueFields + " }\n  }\n}"
