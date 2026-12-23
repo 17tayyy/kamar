@@ -176,7 +176,7 @@ func init() {
 		tool{
 			Name:  "get_issue",
 			Title: "Read an issue of kamar's own",
-			Description: "An issue kept in kamar, whole: its definition, its captures, the idea it comes from, its place, its state, its task, and, in missing, " +
+			Description: "An issue kept in kamar, whole: its definition, its captures, the idea it comes from, its place, from 1, its state, its task, and, in missing, " +
 				"what its definition still lacks. For one of GitHub or Linear, use list_issues with full_body.",
 			InputSchema: object([]string{"ref"}, map[string]any{"ref": str(ownArg)}),
 			Annotations: readOnly,
@@ -720,6 +720,12 @@ func (s *Server) issueWhole(ctx context.Context, ref string) (any, error) {
 	}
 	// Its definition says the same by its parts.
 	delete(out, "body")
+	// The apps count its place from 0, and order_issue from 1.
+	if card, _ := out["own"].(map[string]any); card != nil {
+		if at, ok := card["position"].(float64); ok {
+			card["position"] = at + 1
+		}
+	}
 	if lacks := missing(i.Definition); i.State == store.IssueOpen && len(lacks) > 0 {
 		out["missing"] = lacks
 	}

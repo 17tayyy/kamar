@@ -244,6 +244,9 @@ func TestASessionCreatesReadsEditsOrdersAndDropsIssues(t *testing.T) {
 			// The one below fills the place it leaves.
 			t.Errorf("moved with %v it is at %d, want %d", x.to, at.Position, x.want)
 		}
+		if at := did[toldIssue](c, "get_issue", fields{"ref": second.Ref}).Own.Position; at == nil || *at != x.want {
+			t.Errorf("moved with %v, get_issue does not say it is at %d, as order_issue does", x.to, x.want)
+		}
 	}
 	c.refused("order_issue", fields{"ref": "BLM-1"}, "say its place")
 	c.refused("order_issue", fields{"ref": "BLM-1", "before": "BLM-1"}, "BLM-1")
