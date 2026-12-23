@@ -31,10 +31,12 @@ type Autostart struct {
 	Overlaps func(id string) []factory.Overlap
 	// IssueTask, when set, is the task that carries an issue of kamar's own out, as kamar.yaml has its repository now.
 	IssueTask func(store.OwnIssue) (store.Task, error)
-	Every     time.Duration
-	Say       func(string)
-	now       func() time.Time
-	wait      func(ctx context.Context, d time.Duration)
+	// HasRepo, when set, says whether a repository, by its source, is still one of kamar's: an issue of another cannot start.
+	HasRepo func(source string) bool
+	Every   time.Duration
+	Say     func(string)
+	now     func() time.Time
+	wait    func(ctx context.Context, d time.Duration)
 }
 
 // Why a task of the backlog does not start now.
@@ -51,7 +53,7 @@ const (
 	WaitsSlot   = "slot"
 	// WaitsRepo is a computer that does not take the tasks of the repository, as Settings say.
 	WaitsRepo = "machine_repo"
-	// WaitsNoRepo is an issue nobody said the repository of.
+	// WaitsNoRepo is an issue nobody said the repository of, or of one that is no longer kamar's.
 	WaitsNoRepo = "no_repo"
 	WaitsOK     = "ok"
 )
@@ -313,9 +315,10 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			o.Waits = WaitsManual
 		case len(o.After) > 0:
 			o.Waits = WaitsAfter
-		case w.source == "":
+		case w.issue != nil && !a.hasRepo(*w.issue):
 			o.Waits = WaitsNoRepo
 		}
+		slot := ""
 		if o.Waits == "" {
 			machine := w.machine
 			if machine == "" && !w.placed && a.Machine != nil {
@@ -323,7 +326,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			}
 			where, ok := a.where(machine, set.Fallback, online)
 			o.Machine = where
-			slot := where
+			slot = where
 			room := free[where] > 0
 			if where == store.AnyMachine {
 				slot, room, ok = first(w.source)
@@ -352,6 +355,7 @@ func (a *Autostart) pass(now time.Time, dry bool) (Look, error) {
 			if id, err := a.begin(w, o.Machine); err != nil {
 				a.say("starting %s on its own: %v", w.name(), err)
 				o.Now = false
+				free[slot]++
 			} else {
 				a.say("%s starts on its own on %s: %s%s", w.name(), machineName(o.Machine), w.title, a.overlaps(id))
 			}
@@ -422,12 +426,17 @@ func (a *Autostart) alone(set config.Autostart, t store.Task, known map[string]b
 	return known[t.ID]
 }
 
+// hasRepo says whether an issue has a repository for its task to start in.
+func (a *Autostart) hasRepo(i store.OwnIssue) bool {
+	return i.Source != "" && (a.HasRepo == nil || a.HasRepo(i.Source))
+}
+
 func (a *Autostart) issueAlone(set config.Autostart, i store.OwnIssue, known map[string]bool) bool {
 	if v, ok := known[i.Ref]; ok {
 		return v
 	}
 	known[i.Ref] = false
-	if i.State != store.IssueOpen || i.Source == "" || !i.StartsAlone(set.Manual) {
+	if i.State != store.IssueOpen || !a.hasRepo(i) || !i.StartsAlone(set.Manual) {
 		return false
 	}
 	known[i.Ref] = a.getIn(set, i.After, known)

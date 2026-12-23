@@ -117,6 +117,13 @@ func (s *Server) ownIssues() ([]store.OwnIssue, error) {
 	return all, nil
 }
 
+// inItsProject has an issue be of the project its repository is of now, which may have moved to another.
+func (s *Server) inItsProject(i *store.OwnIssue) {
+	if p := s.Config.Get().ProjectOf(i.Source); p != "" {
+		i.Project = p
+	}
+}
+
 func inProjects(cfg config.Config, all []store.OwnIssue) {
 	projects := map[string]string{}
 	for _, rp := range cfg.Repos {
@@ -483,8 +490,10 @@ func (s *Server) into(ctx context.Context, in issueIn, i store.OwnIssue) (store.
 		name = *in.Repo
 	}
 	var err error
-	if i.Source, err = s.ownRepo(ctx, i.Project, name); err != nil {
-		return i, err
+	if in.Repo != nil || name == "" {
+		if i.Source, err = s.ownRepo(ctx, i.Project, name); err != nil {
+			return i, err
+		}
 	}
 	if in.Priority != nil {
 		i.Priority = *in.Priority
@@ -626,6 +635,7 @@ func (s *Server) editIssue(w http.ResponseWriter, r *http.Request) {
 		ownFail(w, err)
 		return
 	}
+	s.inItsProject(&was)
 	i, err := s.into(r.Context(), in, was)
 	if err == nil {
 		if err = s.Store.EditOwnIssue(i); err == nil {
@@ -699,6 +709,7 @@ func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name stri
 		ownFail(w, err)
 		return
 	}
+	s.inItsProject(&i)
 	if name != "" {
 		source, err := s.ownRepo(ctx, i.Project, name)
 		if err != nil {
@@ -736,6 +747,11 @@ func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name stri
 	overlaps, oerr := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t)
 	sayOverlaps(out, overlaps, oerr)
 	reply(w, http.StatusOK, out)
+}
+
+// HasRepo says whether a repository, by its source, is one of kamar's.
+func (s *Server) HasRepo(source string) bool {
+	return slices.ContainsFunc(s.Config.Get().Repos, func(rp config.Repo) bool { return rp.Source == source })
 }
 
 // IssueTask is the task that carries an issue of kamar's own out, as kamar.yaml has its repository now: with a pull
@@ -862,9 +878,7 @@ func (s *Server) giveIssue(w http.ResponseWriter, r *http.Request, ref string) {
 		ownFail(w, err)
 		return
 	}
-	if p := s.Config.Get().ProjectOf(i.Source); p != "" {
-		i.Project = p
-	}
+	s.inItsProject(&i)
 	own := ownCard{Text: i.Text, Files: captures(i.Files), Definition: i.Definition, StartMode: i.Start, After: []boardRef{}, Demoted: i.Demoted, Created: i.Created}
 	if i.Placed {
 		own.Machine = store.MachineKey(i.Machine)

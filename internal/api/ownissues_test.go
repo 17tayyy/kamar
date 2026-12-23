@@ -15,6 +15,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/queue"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -352,4 +353,32 @@ func TestIdeasAndIssuesFollowAProjectThatChangesItsName(t *testing.T) {
 		t.Errorf("the next issue is %s", next.Ref)
 	}
 	ask[struct{ ID string }](k, 200, "POST", "/api/issues/"+made.Ref+"/start", nil)
+}
+
+func TestAnIssueGoesWithItsRepositoryToAnotherProject(t *testing.T) {
+	k := setupBloom(t)
+	repos := func(change func(rs []config.Repo) []config.Repo) {
+		t.Helper()
+		if err := k.s.Config.Update(func(c *config.Config) error { c.Repos = change(c.Repos); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Bloom has two, so that it goes on once one of them moves.
+	repos(func(rs []config.Repo) []config.Repo {
+		return append(rs, config.Repo{Source: "https://github.com/acme/web.git", Project: "Bloom"})
+	})
+	var refs []string
+	for _, title := range []string{"first", "second"} {
+		refs = append(refs, ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": title, "project": "Bloom", "repo": "acme/api"}).Ref)
+	}
+	repos(func(rs []config.Repo) []config.Repo { rs[0].Project = "Garden"; return rs })
+	if got := ask[issueCard](k, 200, "POST", "/api/issues/"+refs[0], fields{"title": "renamed"}); got.Title != "renamed" || got.Project != "Garden" || got.Repo != "acme/api" {
+		t.Errorf("edited once its repository moved it is %+v", got.issueView)
+	}
+	ask[struct{ ID string }](k, 200, "POST", "/api/issues/take", fields{"ref": refs[0], "repo": "acme/api", "start": true})
+	repos(func(rs []config.Repo) []config.Repo { return rs[1:] })
+	ask[issueCard](k, 200, "POST", "/api/issues/"+refs[1], fields{"start_mode": "auto"})
+	if c, ok := boardIssueOf(k.board(""), refs[1]); !ok || c.Waits != queue.WaitsNoRepo || c.Starts != startsPerson {
+		t.Errorf("with its repository gone from kamar the board has it as %+v", c)
+	}
 }

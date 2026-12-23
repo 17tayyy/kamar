@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -215,5 +216,38 @@ func TestAnIssueWithNoRepositoryWaitsForOne(t *testing.T) {
 	}
 	if look := pass(t, a, time.Now()); look.Issues[0].Waits != WaitsNoRepo || a.IssueStartsAlone(i) || queued(t, s) != "" {
 		t.Errorf("it stands %+v", look.Issues[0])
+	}
+}
+
+func TestAnIssueThatCannotStartLeavesItsSlotToTheNext(t *testing.T) {
+	for what, cannot := range map[string]func(a *Autostart){
+		"its repository is no longer kamar's": func(a *Autostart) { a.HasRepo = func(source string) bool { return source != "/gone" } },
+		"its task could not be made": func(a *Autostart) {
+			a.IssueTask = func(i store.OwnIssue) (store.Task, error) {
+				if i.Source == "/gone" {
+					return store.Task{}, errors.New("no such repository")
+				}
+				return store.Task{Source: i.Source, Text: i.Title}, nil
+			}
+		},
+	} {
+		s, a := autostart(t, &config.Autostart{On: true})
+		a.Agents = 1
+		cannot(a)
+		gone, err := s.AddOwnIssue(store.OwnIssue{Title: "gone", Project: "Bloom", Source: "/gone", Start: store.Auto}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := openIssue(t, s, "next", store.Auto)
+		look := pass(t, a, time.Now())
+		if got := queued(t, s); got != "next" || issueOf(t, s, next.Ref).State != store.IssueRunning {
+			t.Errorf("%s: the queue has %q, want the one behind", what, got)
+		}
+		if look.Issues[0].Now || issueOf(t, s, gone.Ref).State != store.IssueOpen {
+			t.Errorf("%s: it stands %+v", what, look.Issues[0])
+		}
+		if a.HasRepo != nil && (look.Issues[0].Waits != WaitsNoRepo || a.IssueStartsAlone(gone)) {
+			t.Errorf("%s: it stands %+v, want it to wait for a repository", what, look.Issues[0])
+		}
 	}
 }

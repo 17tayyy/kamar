@@ -26,7 +26,7 @@ func (s *Server) autostart() *queue.Autostart {
 	if s.Config != nil {
 		a.Settings = func() config.Autostart { return s.Config.Get().Autostart }
 		a.Machine = func() string { return s.Config.Get().Machine }
-		a.IssueTask = s.IssueTask
+		a.IssueTask, a.HasRepo = s.IssueTask, s.HasRepo
 	}
 	return a
 }
