@@ -1,7 +1,7 @@
 {
   "name": "kamar",
-  "description": "kamar in Claude Code: hand work to kamar's agents and follow it (its tasks, pull requests and releases) as Strange, from any session; wong's brain as Claude Code's memory, synced with kamar's server, true to its sources and brought note by note as each message needs it; and recipes to prove each change in the real app and turn repeated mistakes into rules.",
-  "version": "1.13.0",
+  "description": "kamar in Claude Code: hand work to kamar's agents and follow it (its tasks, pull requests and releases) as Strange, from any session; note ideas and define issues with the user while the idea is fresh; wong's brain as Claude Code's memory, synced with kamar's server, true to its sources and brought note by note as each message needs it; and recipes to prove each change in the real app and turn repeated mistakes into rules.",
+  "version": "1.14.0",
   "author": {
     "name": "17tayyy"
   },

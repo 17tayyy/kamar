@@ -202,7 +202,8 @@ var tools = []tool{
 			"not the conversation: what to change, why, and how to tell it is done. Before adding it, ask the user the " +
 			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
 			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
-			"its agent follows. Only when the user asked for this work: each task runs agents on their Claude plan.",
+			"its agent follows. For an issue of GitHub or Linear and for a loose job: what is defined with the user in a project whose " +
+			"issues are not in Linear goes in create_issue. Only when the user asked for this work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
@@ -293,8 +294,8 @@ var tools = []tool{
 			"after":      list(afterArg + " Give it to change them; an empty list goes after none."),
 			"position":   integer("Its new place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too; leave it out to keep its place."),
 			"move":       enum("Move it in the backlog: to the top, one place up, one place down, or to the bottom.", "top", "up", "down", "bottom"),
-			"before":     str("Move it in the backlog just before this other task of the backlog, by its id."),
-			"below":      str("Move it in the backlog just below this other task of the backlog, by its id; it does not wait for it, as with after."),
+			"before":     str("Move it in the backlog just before this other task of the backlog, by its id, or open issue of kamar's own, by its reference."),
+			"below":      str("Move it in the backlog just below this other task or issue; it does not wait for it, as with after."),
 		}),
 		Annotations: idempotent,
 		run:         setStart,
@@ -358,7 +359,8 @@ var tools = []tool{
 			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
 			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
 			"pass them on: never pick for the user, not even the recommended option. A decision kamar answered alone " +
-			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says.",
+			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says. The setting " +
+			"pull_decisions.mode says whether kamar answers alone or asks the user: name it when they want that otherwise.",
 		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),
@@ -467,7 +469,7 @@ var tools = []tool{
 		Description: "The open issues of kamar's repositories, the most recently updated first: on GitHub, all of them; " +
 			"in Linear, of the teams kamar.yaml ties to the repositories, those assigned to the user or to nobody (the ones " +
 			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user; and " +
-			"those kept in kamar itself, whose kind is kamar: the user starts those from the app, not with add_task. " +
+			"those kept in kamar itself, whose kind is kamar: read those whole with get_issue and start them with start_issue, not with add_task. " +
 			"Each with its reference (ENG-123 or owner/name#12), title, an excerpt of its body, state, labels, priority, " +
 			"who created it (creator) and who it is assigned to, the repository it belongs to, and the kamar task it " +
 			"already has, if any. Read them to choose what to hand to kamar; read the one you are going to hand whole with " +
@@ -1672,7 +1674,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
 	}
 	if a.Kind != "linear" && s.Store.IsOwn(a.Issue) {
-		return nil, fmt.Errorf("kamar keeps an issue of its own called %s, which makes its task itself once the user starts it from the app; if you mean the one Linear calls the same, say it with kind linear", a.Issue)
+		return nil, fmt.Errorf("kamar keeps an issue of its own called %s, which start_issue starts; if you mean the one Linear calls the same, say it with kind linear", a.Issue)
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
@@ -1738,10 +1740,11 @@ func (s *Server) warned(ctx context.Context, t store.Task, of func(*store.Store,
 	if err != nil || len(overlaps) == 0 {
 		return out
 	}
-	out["overlaps"] = overlaps
-	out["warning"] = "other work touches the files this task names or changed already: tell the user, who may rather have it go after that"
+	out["overlaps"], out["warning"] = overlaps, overlapsWarning
 	return out
 }
+
+const overlapsWarning = "other work touches the files this task names or changed already: tell the user, who may rather have it go after that"
 
 func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
@@ -1778,19 +1781,16 @@ func startTask(ctx context.Context, s *Server, args json.RawMessage) (any, error
 
 func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error) {
 	var a struct {
-		ID       string    `json:"id"`
-		Mode     *string   `json:"start_mode"`
-		After    *[]string `json:"after"`
-		Position *int      `json:"position"`
-		Move     string    `json:"move"`
-		Before   string    `json:"before"`
-		Below    string    `json:"below"`
+		ID    string    `json:"id"`
+		Mode  *string   `json:"start_mode"`
+		After *[]string `json:"after"`
+		place
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
 	if a.Before != "" && a.Below != "" {
-		return nil, errors.New("say the task it goes before or the one it goes below, not both")
+		return nil, errBothSides
 	}
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
@@ -1816,48 +1816,69 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 			return nil, err
 		}
 	}
-	beside := cmp.Or(a.Before, a.Below)
-	if a.Move != "" || beside != "" {
-		// Its place is among all that waits, the issues of kamar's own too.
-		at, err := s.Store.PlaceOf(t.ID)
-		if err != nil {
-			return nil, err
-		}
-		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": math.MaxInt - 1}
-		to, ok := place[a.Move]
-		if beside != "" {
-			other, err := s.Store.Get(beside)
-			if err != nil {
-				return nil, err
-			}
-			if to, err = s.Store.PlaceOf(other.ID); err != nil {
-				return nil, err
-			}
-			if to < 0 || other.ID == t.ID {
-				return nil, fmt.Errorf("task %s is not in the backlog", other.ID)
-			}
-			// Taking it from ahead of the other leaves that one place up.
-			if ok = true; at < to {
-				to--
-			}
-			if a.Below != "" {
-				to++
-			}
-		}
-		if !ok {
-			return nil, fmt.Errorf("move %q: say top, up, down or bottom", a.Move)
-		}
-		a.Position = new(to + 1)
-	}
-	if a.Position != nil {
-		if err := s.Store.Move(t.ID, *a.Position-1); err != nil {
-			return nil, err
-		}
+	if _, err := s.move(t.ID, a.place); err != nil {
+		return nil, err
 	}
 	if t, err = s.Store.Get(t.ID); err != nil {
 		return nil, err
 	}
 	return s.taskLine(ctx, t), nil
+}
+
+// place is where a call moves what waits to start: a task of the backlog or an open issue of kamar's own.
+type place struct {
+	Position *int   `json:"position"`
+	Move     string `json:"move"`
+	Before   string `json:"before"`
+	Below    string `json:"below"`
+}
+
+var errBothSides = errors.New("say the one it goes before or the one it goes below, not both")
+
+// move puts key, a task by its id or an issue by its reference, where to says among all that waits, and says whether to says a place.
+func (s *Server) move(key string, to place) (bool, error) {
+	if to.Before != "" && to.Below != "" {
+		return false, errBothSides
+	}
+	beside := cmp.Or(to.Before, to.Below)
+	if to.Move != "" || beside != "" {
+		at, err := s.Store.PlaceOf(key)
+		if err != nil {
+			return false, err
+		}
+		index, ok := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": math.MaxInt - 1}[to.Move]
+		if beside != "" {
+			other, isOwn := store.OwnRef(beside)
+			if !isOwn {
+				t, err := s.Store.Get(beside)
+				if err != nil {
+					return false, err
+				}
+				other = t.ID
+			}
+			if index, err = s.Store.PlaceOf(other); err != nil {
+				return false, err
+			}
+			if index < 0 || other == key {
+				return false, fmt.Errorf("%s is not in the backlog, or is the one to move", other)
+			}
+			// Taking it from ahead of the other leaves that one place up.
+			if ok = true; at < index {
+				index--
+			}
+			if to.Below != "" {
+				index++
+			}
+		}
+		if !ok {
+			return false, fmt.Errorf("move %q: say top, up, down or bottom", to.Move)
+		}
+		to.Position = new(index + 1)
+	}
+	if to.Position == nil {
+		return false, nil
+	}
+	return true, s.Store.Move(key, *to.Position-1)
 }
 
 // updating is what to say of a task for machine while that computer updates kamar, when it does: the task waits in its

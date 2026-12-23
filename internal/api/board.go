@@ -238,7 +238,7 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if project != "" && !slices.Contains(b.cfg.ProjectNames(), project) {
 		return boardView{}, fmt.Errorf("%w: %q", errNoProject, project)
 	}
-	s.followProjects()
+	s.FollowProjects()
 	for _, rp := range b.cfg.ReposOf(project) {
 		b.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
 	}
