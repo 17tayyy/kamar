@@ -96,6 +96,10 @@ func TestATaskOfTheBacklogMovesAmongTheIssuesOfKamarToo(t *testing.T) {
 		{fmt.Sprintf(`{"id":%q,"move":"up"}`, b.ID), "B A issue"},
 		{fmt.Sprintf(`{"id":%q,"move":"bottom"}`, b.ID), "A issue B"},
 		{fmt.Sprintf(`{"id":%q,"before":%q}`, a.ID, b.ID), "issue A B"},
+		{fmt.Sprintf(`{"id":%q,"below":%q}`, a.ID, b.ID), "issue B A"},
+		{fmt.Sprintf(`{"id":%q,"move":"top"}`, a.ID), "A issue B"},
+		{fmt.Sprintf(`{"id":%q,"below":%q}`, b.ID, a.ID), "A B issue"},
+		{fmt.Sprintf(`{"id":%q,"below":%q}`, b.ID, a.ID), "A B issue"},
 	} {
 		callOK(t, s, "set_start", step.args, &struct{}{})
 		if got := order(); got != step.want {
@@ -104,5 +108,14 @@ func TestATaskOfTheBacklogMovesAmongTheIssuesOfKamarToo(t *testing.T) {
 	}
 	if text, failed := call(t, s, "set_start", fmt.Sprintf(`{"id":%q,"before":%q}`, a.ID, a.ID)); !failed || !strings.Contains(text, "not in the backlog") {
 		t.Errorf("a task before itself: %q", text)
+	}
+	if text, failed := call(t, s, "set_start", fmt.Sprintf(`{"id":%q,"below":%q}`, a.ID, a.ID)); !failed || !strings.Contains(text, "not in the backlog") {
+		t.Errorf("a task below itself: %q", text)
+	}
+	if text, failed := call(t, s, "set_start", fmt.Sprintf(`{"id":%q,"before":%q,"below":%q}`, a.ID, b.ID, b.ID)); !failed || !strings.Contains(text, "not both") {
+		t.Errorf("a task before and below another: %q", text)
+	}
+	if got := order(); got != "A B issue" {
+		t.Errorf("once refused the order is %s", got)
 	}
 }

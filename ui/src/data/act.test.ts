@@ -125,9 +125,10 @@ test("a task of the backlog moves to where the user leaves it", () => {
   expect(order(below("b", backlog)!)).toBe("acb");
   expect(order("bottom")).toBe("acb");
   expect(order({ before: "a" })).toBe("bac");
+  expect(order({ below: "a" })).toBe("abc");
 });
 
 test("one place down is under the next task of the list, and the last has none", () => {
   const list = ["a", "b", "c"].map((id) => ({ id }));
-  expect(["a", "b", "c", "d"].map((id) => below(id, list))).toEqual([{ before: "c" }, "bottom", undefined, undefined]);
+  expect(["a", "b", "c", "d"].map((id) => below(id, list))).toEqual([{ below: "b" }, { below: "c" }, undefined, undefined]);
 });

@@ -115,25 +115,29 @@ test("J and K go over the tasks of the board and of the list, and no longer once
   expect(document.activeElement).toBe(document.body);
 });
 
-test("a task moved down stays under the next one, with an issue of kamar's own between them", async () => {
+test("a task moved down stays just under the next one shown, whatever the backlog has that the page does not show", async () => {
   const { ContextMenuHost } = await import("~/components/work/ContextMenu");
   for (const view of ["board", "list"]) {
     localStorage.setItem("kamar.tasks.view", view);
-    // The one order of what waits, as kamar keeps it: BLO-1 is an issue.
-    let order = ["a", "BLO-1", "b", "c"];
+    // The one order of what waits, as kamar keeps it: BLO-1 is an issue, and x and y are tasks of another project.
+    let order = ["a", "BLO-1", "b", "x", "c", "y"];
     const sent: unknown[] = [];
-    const ofTasks = () => order.filter((x) => x !== "BLO-1");
+    const ofTasks = () => order.filter((id) => id !== "BLO-1");
     answers = (path, body) => {
       if (path.endsWith("/start-mode")) {
         sent.push(body);
         const id = path.split("/")[2];
         const from = order.indexOf(id);
         order = order.filter((x) => x !== id);
-        order.splice(body.before ? order.indexOf(body.before) : { top: 0, down: from + 1, bottom: order.length }[body.move as "top"], 0, id);
+        order.splice(
+          body.below ? order.indexOf(body.below) + 1 : body.before ? order.indexOf(body.before) : { top: 0, down: from + 1, bottom: order.length }[body.move as "top"],
+          0,
+          id,
+        );
         return {};
       }
       if (path.startsWith("/autostart")) return { tasks: ofTasks().map((id) => ({ task: id })) };
-      return path.includes("state=active") ? ofTasks().map((id) => task(id, "backlog", { position: order.indexOf(id) + 1 })) : work(path);
+      return path.includes("state=active") ? ["a", "b", "c"].map((id) => task(id, "backlog", { position: order.indexOf(id) + 1 })) : work(path);
     };
     await show(
       <>
@@ -156,8 +160,10 @@ test("a task moved down stays under the next one, with an issue of kamar's own b
     };
     expect(shown()).toEqual(["a", "b", "c"]);
     expect(await down("a")).toEqual(["b", "a", "c"]);
+    expect(order).toEqual(["BLO-1", "b", "a", "x", "c", "y"]);
     expect(await down("a")).toEqual(["b", "c", "a"]);
-    expect(sent).toEqual([{ before: "c" }, { move: "bottom" }]);
+    expect(order).toEqual(["BLO-1", "b", "x", "c", "a", "y"]);
+    expect(sent).toEqual([{ below: "b" }, { below: "c" }]);
     expect((await items("a")).map((x) => x.textContent?.trim())).not.toContain("Move down");
     await show(null);
   }

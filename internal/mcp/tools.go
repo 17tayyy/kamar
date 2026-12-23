@@ -294,6 +294,7 @@ var tools = []tool{
 			"position":   integer("Its new place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too; leave it out to keep its place."),
 			"move":       enum("Move it in the backlog: to the top, one place up, one place down, or to the bottom.", "top", "up", "down", "bottom"),
 			"before":     str("Move it in the backlog just before this other task of the backlog, by its id."),
+			"below":      str("Move it in the backlog just below this other task of the backlog, by its id; it does not wait for it, as with after."),
 		}),
 		Annotations: idempotent,
 		run:         setStart,
@@ -1783,9 +1784,13 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		Position *int      `json:"position"`
 		Move     string    `json:"move"`
 		Before   string    `json:"before"`
+		Below    string    `json:"below"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	if a.Before != "" && a.Below != "" {
+		return nil, errors.New("say the task it goes before or the one it goes below, not both")
 	}
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
@@ -1811,7 +1816,8 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 			return nil, err
 		}
 	}
-	if a.Move != "" || a.Before != "" {
+	beside := cmp.Or(a.Before, a.Below)
+	if a.Move != "" || beside != "" {
 		// Its place is among all that waits, the issues of kamar's own too.
 		at, err := s.Store.PlaceOf(t.ID)
 		if err != nil {
@@ -1819,20 +1825,23 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		}
 		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": math.MaxInt - 1}
 		to, ok := place[a.Move]
-		if a.Before != "" {
-			before, err := s.Store.Get(a.Before)
+		if beside != "" {
+			other, err := s.Store.Get(beside)
 			if err != nil {
 				return nil, err
 			}
-			if to, err = s.Store.PlaceOf(before.ID); err != nil {
+			if to, err = s.Store.PlaceOf(other.ID); err != nil {
 				return nil, err
 			}
-			if to < 0 || before.ID == t.ID {
-				return nil, fmt.Errorf("task %s is not in the backlog", before.ID)
+			if to < 0 || other.ID == t.ID {
+				return nil, fmt.Errorf("task %s is not in the backlog", other.ID)
 			}
 			// Taking it from ahead of the other leaves that one place up.
 			if ok = true; at < to {
 				to--
+			}
+			if a.Below != "" {
+				to++
 			}
 		}
 		if !ok {
