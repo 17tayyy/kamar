@@ -320,6 +320,38 @@ func TestATaskThatDidNotMakeItIsWithWhatEndedUntilItGoesOnOrIsDropped(t *testing
 	}
 }
 
+// What the board says can go on is what answering it takes.
+func TestTheBoardSaysWhichTasksCanGoOn(t *testing.T) {
+	k := setupLists(t)
+	at := time.Now().Add(-time.Hour)
+	goes := factory.Report{Worktree: repo.Worktree{Dir: "/w/1"}, Rounds: []factory.Round{{Number: 1, Agent: agent.Result{SessionID: "s1"}}}}
+	lost, noSession := goes, goes
+	lost.Lost, noSession.Rounds = "its worktree is gone", nil
+	reports := []factory.Report{goes, lost, noSession, {Why: "it never started"}}
+	for i, r := range reports {
+		k.addRaw(fmt.Sprintf("0000000%d", i+1), store.Failed, reportJSON(t, r), at, nil)
+		r.Question = "Which way?"
+		k.addRaw(fmt.Sprintf("0000001%d", i+1), store.Waiting, reportJSON(t, r), at, nil)
+	}
+	k.addRaw("00000005", store.Failed, "", at, nil)
+	v := k.board("")
+	can := map[string]bool{}
+	for _, c := range v.Ended {
+		can[c.Task] = c.CanGoOn
+	}
+	for _, c := range v.Waiting {
+		can[c.Task] = !c.NoAgent
+	}
+	if len(can) != 9 || !can["00000001"] || !can["00000011"] {
+		t.Fatalf("what can go on is %v", can)
+	}
+	for id, says := range can {
+		if code, body := k.do("POST", "/api/tasks/"+id+"/answer", `{"answer":"go on"}`); (code == http.StatusOK) != says {
+			t.Errorf("the board says %s can go on: %v, and answering it gives %d %s", id, says, code, body)
+		}
+	}
+}
+
 func TestTheBoardLeavesOutConversationsAndProposalsOfNotesAlone(t *testing.T) {
 	k := setupLists(t)
 	k.chatThatAsks()
@@ -448,6 +480,13 @@ func TestTheBoardShowsWhatEndedTodayWhereTheUserIs(t *testing.T) {
 	}
 	if v.EndedYesterday != 2 {
 		t.Errorf("%d ended yesterday, not 2", v.EndedYesterday)
+	}
+	by := 0
+	for _, n := range v.YesterdayBy {
+		by += n
+	}
+	if of := v.Ended[1].Project; by != 2 || v.YesterdayBy[of] != 2 {
+		t.Errorf("by project, %v ended yesterday, not 2 in %q", v.YesterdayBy, of)
 	}
 }
 

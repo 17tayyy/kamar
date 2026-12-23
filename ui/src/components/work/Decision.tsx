@@ -14,7 +14,7 @@ import { cn } from "~/lib/utils";
 type Option = Decision["options"][number];
 
 // needsAgent says whether an option reaches the agent.
-const needsAgent = (o: Option) => !o.does || o.does === "go_on";
+export const needsAgent = (o: { does?: string }) => !o.does || o.does === "go_on";
 
 const closingDoes: string[] = ["fix", "comment", "resolve", "resolve_next", "silence", "nothing"];
 

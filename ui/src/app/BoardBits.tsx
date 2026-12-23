@@ -1,0 +1,277 @@
+import {
+  BookOpen,
+  Bot,
+  Clock as ClockIcon,
+  Cog,
+  Eye,
+  FilePenLine,
+  FlaskConical,
+  Globe,
+  LoaderCircle,
+  Search,
+  ShieldCheck,
+  Terminal,
+  Timer,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
+import { useTick } from "~/components/work/TaskRow";
+import type { BoardCard, BoardEnded, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
+import { locale, t, type Key } from "~/i18n";
+import { cn } from "~/lib/utils";
+import { useAgentParts } from "~/work/agents";
+import { at, clock, took, whyText } from "~/work/format";
+import { behind } from "./boardActions";
+import { SourceMark } from "./SourceMark";
+import type { Standing } from "./StateIcon";
+
+// The small things a card says, the same in the columns and in the list.
+
+const bit = "inline-flex shrink-0 items-center gap-1 whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0";
+
+export const phases = ["setup", "work", "gates", "try", "review"] as const;
+export type Phase = (typeof phases)[number];
+
+// standingOf is the icon of a card.
+export function standingOf(p: Placed): Standing {
+  switch (p.column) {
+    case "issues":
+      return { state: "issue", place: "issues" };
+    case "working":
+      return p.card.state === "queued" ? { state: "queued", place: "running" } : { state: "running", place: "running", phase: p.card.phase || "setup" };
+    case "waiting":
+      if (p.card.kind === "pull") return { state: p.card.task ? "review" : "other", place: "waiting" };
+      return { state: p.card.kind === "secret" ? "key" : "asks", place: "waiting" };
+    case "ended":
+      return { state: p.card.kind === "closed" ? "failed" : p.card.kind, place: "done" };
+  }
+}
+
+// titleOf is what a card says: a question, or a key that is missing, before the task it is of.
+export function titleOf(p: Placed): string {
+  if (p.column !== "waiting") return p.card.title;
+  if (p.card.kind === "question") return p.card.question || p.card.title;
+  return p.card.kind === "secret" ? t("board.secret", { name: p.card.secret || "" }) : p.card.title;
+}
+
+export function Ref({ card }: { card: BoardCard & { pull?: BoardPull | string } }) {
+  const [, github] = /#(\d+)$/.exec(card.issue || "") || [];
+  if (card.issue)
+    return (
+      <span className={cn(bit, "min-w-0 tabular-nums")} data-ref="">
+        <SourceMark kind={github ? "github" : "linear"} />
+        {github ? "#" + github : card.issue}
+      </span>
+    );
+  const pull = typeof card.pull === "string" ? card.pull.split("#")[1] : card.pull?.number;
+  return pull ? <span className="shrink-0 tabular-nums">PR {pull}</span> : null;
+}
+
+const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
+
+// MachineOf is a computer: with its name in a row, only as its icon where bare says so, and in a card if it fits.
+export function MachineOf({ machine, always, bare }: { machine?: string; always?: boolean; bare?: boolean }) {
+  if (!machine) return null;
+  const name = placeName(placeOf(machine));
+  return (
+    <span className={cn(bit, "min-w-0 shrink")} title={t("board.runsOn", { name })}>
+      <PlaceIcon machine={placeOf(machine)} size={12} />
+      <span className={cn("min-w-0 truncate", bare ? "sr-only" : !always && "@max-[268px]:sr-only")}>{name}</span>
+    </span>
+  );
+}
+
+export function Lines({ added, taken }: { added: number; taken: number }) {
+  if (!added && !taken) return null;
+  return (
+    <span className={cn(bit, "tabular-nums")} title={t("board.lines")}>
+      <span className="text-app-green">+{added}</span>
+      <span className="text-app-red">−{taken}</span>
+    </span>
+  );
+}
+
+// Clock is how long something runs, second by second, and only it is drawn again.
+export function Clock({ since }: { since?: string }) {
+  useTick(!!since);
+  return since ? <span className="shrink-0 tabular-nums">{clock(since)}</span> : null;
+}
+
+const heights = ["h-1", "h-1.75", "h-2.5"];
+
+export function Risk({ level }: { level: NonNullable<BoardPull["risk"]> }) {
+  const n = { low: 1, medium: 2, high: 3 }[level];
+  const color = { low: "bg-app-chart-green", medium: "bg-app-on", high: "bg-app-chart-red" }[level];
+  return (
+    <span aria-label={t(`board.risk.${level}`)} className="inline-flex h-2.75 shrink-0 items-end gap-0.5" data-risk={level} role="img" title={t(`board.risk.${level}`)}>
+      {heights.map((h, i) => (
+        <i className={cn("w-0.75 rounded-[1px]", h, i < n ? color : "bg-app-track")} key={h} />
+      ))}
+    </span>
+  );
+}
+
+// Linear's priorities go from 1, urgent, to 4, low.
+export function Priority({ issue }: { issue: BoardIssue }) {
+  if (!issue.priority) return null;
+  const n = issue.priority <= 2 ? 3 : issue.priority === 3 ? 2 : 1;
+  const says = t("board.priority", { name: issue.priority_label || String(issue.priority) });
+  return (
+    <span aria-label={says} className="inline-flex h-2.75 shrink-0 items-end gap-0.5" role="img" title={says}>
+      {heights.map((h, i) => (
+        <i className={cn("w-0.75 rounded-[1px] bg-current", h, i >= n && "opacity-30")} key={h} />
+      ))}
+    </span>
+  );
+}
+
+export function Rounds({ n }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <span className={bit} title={t("board.roundsHint")}>
+      <ShieldCheck className={n === 1 ? "text-app-green" : undefined} />
+      {n === 1 ? t("board.firstTime") : t("board.rounds", { n })}
+    </span>
+  );
+}
+
+export function Took({ seconds }: { seconds?: number }) {
+  if (!seconds) return null;
+  return (
+    <span className={cn(bit, "tabular-nums")} title={t("board.took")}>
+      <Timer />
+      {took(seconds)}
+    </span>
+  );
+}
+
+export function Alone({ issue }: { issue: BoardIssue }) {
+  if (issue.starts !== "alone") return null;
+  return (
+    <span aria-label={t("board.alone")} className={bit} role="img" title={t("board.alone")}>
+      <Zap />
+    </span>
+  );
+}
+
+export function StartsWhen({ issue }: { issue: BoardIssue }) {
+  if (issue.starts !== "after") return null;
+  return (
+    <span className={cn(bit, "min-w-0 shrink")}>
+      <ClockIcon />
+      <span className="min-w-0 truncate">{t("board.after")}</span>
+    </span>
+  );
+}
+
+// hintOf is why a card is as it is. It goes on the whole card, since its link covers what is in it.
+export function hintOf(p: Placed): string | undefined {
+  if (p.column === "issues" && p.card.starts === "after") return t("board.afterTitle", { title: behind(p.card) });
+  return (p.column === "ended" && p.card.kind === "failed" && whyText(p.card.why)) || undefined;
+}
+
+export function QueuedFor({ work }: { work: BoardWork }) {
+  const waits = work.waits && waitsKnown.has(work.waits) ? (`board.queued.${work.waits}` as Key) : "board.queued.start";
+  return <span className="min-w-0 truncate">{t(waits, { name: placeName(placeOf(work.machine)) })}</span>;
+}
+const waitsKnown = new Set(["slot", "plan", "paused", "machine_off", "machine_updating", "machine_repo"]);
+
+const tools: Record<string, [LucideIcon, Key]> = {
+  Read: [Eye, "board.tool.read"],
+  NotebookRead: [Eye, "board.tool.read"],
+  Edit: [FilePenLine, "board.tool.edit"],
+  MultiEdit: [FilePenLine, "board.tool.edit"],
+  NotebookEdit: [FilePenLine, "board.tool.edit"],
+  Write: [FilePenLine, "board.tool.write"],
+  Bash: [Terminal, "board.tool.run"],
+  Grep: [Search, "board.tool.search"],
+  Glob: [Search, "board.tool.search"],
+  WebFetch: [Globe, "board.tool.web"],
+  WebSearch: [Globe, "board.tool.web"],
+  Skill: [BookOpen, "board.tool.read"],
+  Task: [Bot, "board.tool.agent"],
+  Agent: [Bot, "board.tool.agent"],
+};
+const phaseIcons: Record<Phase, LucideIcon> = { setup: LoaderCircle, work: Cog, gates: FlaskConical, try: Terminal, review: ShieldCheck };
+
+// Doing is what a task does now: the last tool its agent used, from the events, or from the board until one comes. While
+// no agent works, as with the checks, it is its phase.
+export function Doing({ work, className }: { work: BoardWork; className?: string }) {
+  const parts = useAgentParts(work.task || "");
+  const phase = work.phase || "setup";
+  const last = phase === "gates" ? undefined : (parts.findLast((p) => p.kind === "tool") ?? work.doing);
+  const [Icon, verb] = (last?.tool && tools[last.tool]) || [last ? Cog : phaseIcons[phase], undefined];
+  const says = verb ? t(verb) : (last?.tool ?? t(`board.doing.${phase}`));
+  const idle = work.state === "stopping" ? t("board.stopping") : work.until ? t("board.planWait", { at: at(work.until) }) : "";
+  return (
+    <span className={cn("flex min-w-0 items-center overflow-hidden", className)} data-doing="">
+      <span className="flex min-w-0 animate-app-up items-center gap-1.5 motion-reduce:animate-none" key={idle || says + (last?.detail || "")}>
+        <Icon className="size-3 shrink-0 text-app-on" />
+        <span className="shrink-0 font-medium">{idle || says}</span>
+        {!idle && last?.detail && <span className="min-w-0 truncate font-mono text-app-mut">{last.detail}</span>}
+      </span>
+    </span>
+  );
+}
+
+export function Steps({ phase = "setup" }: { phase?: Phase }) {
+  const now = phases.indexOf(phase);
+  const says = t("board.phaseOf", { n: now + 1, phase: t(`frame.phase.${phase}`) });
+  return (
+    <span aria-label={says} className="grid grid-cols-5 gap-0.75" data-steps={now + 1} role="img" title={says}>
+      {phases.map((p, i) => (
+        <i className={cn("block h-0.75 overflow-hidden rounded-full", i <= now ? "bg-app-on-dim" : "bg-app-track")} key={p}>
+          {i === now && <i className="block h-full w-[45%] animate-app-run rounded-full bg-app-on motion-reduce:w-full motion-reduce:animate-none" />}
+        </i>
+      ))}
+    </span>
+  );
+}
+
+const colors: Record<BoardEnded["kind"], string> = {
+  failed: "text-app-red",
+  closed: "text-app-red",
+  report: "text-app-blue",
+  production: "text-app-violet",
+  merged: "text-app-violet",
+  done: "text-app-green",
+};
+
+export function EndedAs({ kind }: { kind: BoardEnded["kind"] }) {
+  const says: Key = kind === "closed" || kind === "merged" ? `board.${kind}` : `frame.state.${kind}`;
+  return <span className={cn("min-w-0 truncate font-medium", colors[kind])}>{t(says)}</span>;
+}
+
+const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+const unit = (of: string, unitDisplay: "short" | "long") => new Intl.NumberFormat(locale, { style: "unit", unit: of, unitDisplay });
+const units = { minute: unit("minute", "short"), hour: unit("hour", "short"), day: unit("day", "long") };
+
+const now = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "second");
+
+// ago is how long since then, as "now", "24 min", "3 h" and "2 days".
+function ago(when: string): string {
+  const minutes = Math.max(0, (Date.now() - new Date(when).getTime()) / 60_000);
+  if (minutes < 0.5) return now;
+  if (minutes < 59.5) return units.minute.format(Math.round(minutes));
+  return minutes < 1_410 ? units.hour.format(Math.round(minutes / 60)) : units.day.format(Math.round(minutes / 1_440));
+}
+
+// EndedAt is the hour of what ended today, and how long ago for the rest.
+export function EndedAt({ when }: { when?: string }) {
+  if (!when) return null;
+  const d = new Date(when);
+  return (
+    <time className="shrink-0 tabular-nums" dateTime={when} title={at(when)}>
+      {d.toDateString() === new Date().toDateString() ? time.format(d) : ago(when)}
+    </time>
+  );
+}
+
+export function WaitsSince({ wait }: { wait: BoardWait }) {
+  return wait.since ? (
+    <time className="shrink-0 tabular-nums" dateTime={wait.since} title={at(wait.since)}>
+      {ago(wait.since)}
+    </time>
+  ) : null;
+}

@@ -22,6 +22,12 @@ const set = (v: Open) => {
 
 export const closeMenu = () => set(null);
 
+// openMenu opens a menu under a button, for who does not right-click or long-press.
+export function openMenu(button: HTMLElement, render: Render) {
+  const at = button.getBoundingClientRect();
+  set({ x: at.left, y: at.bottom + 4, render, el: button });
+}
+
 // press is the long press under way on a touch screen, and swallow says the click that ends it opened a menu
 // instead of following the link.
 let press: { x: number; y: number; timer: number } | null = null;

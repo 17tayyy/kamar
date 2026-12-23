@@ -82,5 +82,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   addresses it still opens.
 - [The new app's frame](./new-app.md): the app that takes its place, behind a switch: its bar, the plan at its foot,
   its search, noting an idea and its tabs on a phone, to compare with the mockup in `docs/app/`.
+- [The new app's board](./new-board.md): its four columns and its list, an issue started by dragging it, a question
+  answered, undone and answered again, one that did not work out resumed, its menu, and how fast it opens and scrolls.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

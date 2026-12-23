@@ -46,6 +46,7 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `app-primary-fg` | `#fff` | `#18181b` | Its text |
 | `app-veil` | `rgb(24 24 27 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
 | `app-mark` | `#e8743b` | `#e8743b` | The quarter of kamar's mark |
+| `app-linear` | `#5e6ad2` | `#5e6ad2` | Linear's mark, beside the reference of its issues |
 | `app-shadow` | `rgb(0 0 0 / 13%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
 | `app-shadow-soft` | `rgb(0 0 0 / 4.5%)` | `rgb(0 0 0 / 35%)` | The shadow of a card |
 
@@ -132,6 +133,17 @@ The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone.
 `square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
 plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
 again.
+
+## The board
+
+- Four columns: Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work out
+  until the user resumes it or drops it.
+- The cards of the four are the same, and a row of the list says the same as its card.
+- What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
+  answer can be undone for 5 s.
+- A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
+- A long column draws more as the user goes down it, with no button.
+- On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
 
 ## The plan
 

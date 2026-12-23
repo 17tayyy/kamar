@@ -103,6 +103,7 @@
   --color-app-red-soft: var(--app-red-soft);
   --color-app-gray-soft: var(--app-gray-soft);
   --color-app-on: var(--app-on);
+  --color-app-linear: var(--app-linear);
   --color-app-on-dim: var(--app-on-dim);
   --color-app-meter: var(--app-meter);
   --color-app-chart: var(--app-chart);
@@ -151,6 +152,8 @@
   --animate-app-pulse: app-pulse 1.8s infinite;
   --animate-app-load: app-load 1.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
   --animate-app-late: app-late 200ms ease 150ms both;
+  --animate-app-run: app-run 1.9s ease-in-out infinite;
+  --animate-app-up: app-up 280ms ease;
 
   @keyframes app-pop {
     from {
@@ -166,6 +169,20 @@
   @keyframes app-load {
     to {
       transform: rotate(1turn);
+    }
+  }
+  @keyframes app-run {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+  @keyframes app-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
     }
   }
   @keyframes app-late {
@@ -435,6 +452,7 @@
   --app-primary-fg: #fff;
   --app-veil: rgb(24 24 27 / 28%);
   --app-mark: #e8743b;
+  --app-linear: #5e6ad2;
   --app-shadow: rgb(0 0 0 / 13%);
   --app-shadow-soft: rgb(0 0 0 / 4.5%);
 

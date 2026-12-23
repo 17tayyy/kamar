@@ -1,3 +1,4 @@
+import { en as boardEn, es as boardEs } from "./strings/board";
 import { en as brainEn, es as brainEs } from "./strings/brain";
 import { en as connectionsEn, es as connectionsEs } from "./strings/connections";
 import { en as frameEn, es as frameEs } from "./strings/frame";
@@ -14,6 +15,7 @@ const en = {
   ...workEn,
   ...brainEn,
   ...connectionsEn,
+  ...boardEn,
   ...frameEn,
   ...performanceEn,
   ...pullsEn,
@@ -279,6 +281,7 @@ const es: Record<Key, string> = {
   ...workEs,
   ...brainEs,
   ...connectionsEs,
+  ...boardEs,
   ...frameEs,
   ...performanceEs,
   ...pullsEs,

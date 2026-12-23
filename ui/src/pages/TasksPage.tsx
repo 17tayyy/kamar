@@ -21,7 +21,7 @@ import { stopTasks } from "~/components/work/StopTask";
 import { Topbar } from "~/components/work/Topbar";
 import { at, short, shortRepo, stopText, whyText } from "~/work/format";
 import { t, tn } from "~/i18n";
-import { link } from "~/router";
+import { link, useHash } from "~/router";
 import { contextMenu } from "~/components/work/ContextMenu";
 import { StartChips } from "~/components/work/StartPanel";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -368,6 +368,12 @@ export function TasksPage() {
   const startable = picked.filter((x) => x.state === "backlog");
   const removable = picked.filter((x) => !["queued", "running", "waiting", "stopping"].includes(x.state));
   const filtered = !!(q || repo);
+  // The board of the new app leads to what ended, as /tasks#done.
+  const asked = useHash().slice(1);
+  const loaded = !!tasks;
+  useEffect(() => {
+    if (loaded && asked) document.querySelector(`[data-group="${CSS.escape(asked)}"]`)?.scrollIntoView?.({ block: "start", inline: "start" });
+  }, [loaded, asked]);
   function choose(v: "list" | "board") {
     setView(v);
     try {
@@ -391,6 +397,7 @@ export function TasksPage() {
     return (
       <section
         className="flex flex-col flex-1 min-w-58 max-w-85 max-h-full max-md:flex-none max-md:w-[84vw] max-md:max-w-80 max-md:min-w-0 max-md:[scroll-snap-align:start]"
+        data-group={key}
         key={key}
         aria-label={g.title()}
       >
@@ -561,7 +568,7 @@ export function TasksPage() {
                 const waiting = g.key === "backlog" ? issues : [];
                 if (in_.length === 0 && waiting.length === 0) return null;
                 return (
-                  <div key={g.key}>
+                  <div data-group={g.key} key={g.key}>
                     <div className="sticky top-0 z-[2] flex items-center gap-2 py-0 bg-background [background-image:linear-gradient(var(--muted),var(--muted))] shadow-[0_0_0_4px_var(--card)] font-medium max-md:ml-1 max-md:mr-1 h-9 m-0 px-5 rounded-none border-b text-sm first:mt-0">
                       <GroupIcon icon={g.icon} />
                       {g.title()} <span className="text-muted-foreground tabular-nums font-medium">{in_.length + waiting.length}</span>

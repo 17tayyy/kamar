@@ -13,7 +13,7 @@ export function path(): string {
 // own are the addresses this app has a page for; the others are of no page of kamar's, such as what its API serves.
 const own = [
   /^\/$/,
-  /^\/(tasks|pulls|pages|review|schedules|guards|settings|chat)$/,
+  /^\/(tasks|pulls|pages|review|inbox|schedules|guards|settings|chat)$/,
   /^\/(tasks|chat|pages)\/[^/]+$/,
   /^\/pulls\/[^/]+\/[^/]+\/\d+$/,
   /^\/settings\/[^/]+$/,
