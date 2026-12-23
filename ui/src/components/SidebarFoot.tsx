@@ -62,11 +62,16 @@ export function SidebarFoot({ computers, plan, chatPlans = [], path }: { compute
             <li className="flex items-center gap-2 text-xs" data-computer={c.name} key={c.name}>
               <span
                 aria-hidden="true"
-                className={cn("size-1.5 shrink-0 rounded-full", !c.online ? "border border-sidebar-muted-foreground/60" : c.running ? "bg-info" : "bg-success")}
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full",
+                  !c.online ? "border border-sidebar-muted-foreground/60" : c.running ? "bg-info" : c.paused ? "bg-warning" : "bg-success",
+                )}
               />
               <span className={cn("min-w-0 flex-1 truncate", c.online ? "text-sidebar-foreground/85" : "text-sidebar-muted-foreground")}>{c.name || t("computers.server")}</span>
               <span className="shrink-0 text-sidebar-muted-foreground tabular-nums">
-                {c.running ? t(c.running === 1 ? "computers.running.one" : "computers.running", { n: c.running }) : t(c.online ? "computers.idle" : "computers.offline")}
+                {c.running
+                  ? t(c.running === 1 ? "computers.running.one" : "computers.running", { n: c.running })
+                  : t(c.paused ? "computers.paused" : c.online ? "computers.idle" : "computers.offline")}
               </span>
             </li>
           ))}
