@@ -25,7 +25,8 @@ export function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[
   if (task) return <TaskPage id={task} key={task} />;
   const pull = /^\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path);
   if (pull) return <PullPage key={path} number={pull[2]} repo={pull[1]} />;
-  if (path === "/") return <NowPage />;
+  // The new app has its board at / and opens there what only the inbox shows.
+  if (path === "/" || path === "/inbox") return <NowPage />;
   if (path === reviewPath) return <ReviewPage />;
   if (path === "/pulls") return <PullsPage />;
   if (path === "/pages") return <PagesPage />;

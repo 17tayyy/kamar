@@ -28,6 +28,8 @@ type boardView struct {
 	Ended   []boardEnded `json:"ended"`
 	// EndedYesterday counts what ended the day before and is not in Ended.
 	EndedYesterday int `json:"ended_yesterday"`
+	// YesterdayBy is EndedYesterday by project, for an app that filters the board itself.
+	YesterdayBy map[string]int `json:"yesterday_by,omitempty"`
 	// GitHub and Linear say how the last reading of their issues went: ok, error, reading while kamar reads them for the
 	// first time, or none.
 	GitHub sourceState `json:"github"`
@@ -103,16 +105,18 @@ type boardWait struct {
 	Key  string `json:"key"`
 	Kind string `json:"kind"`
 	// Since is when it started to wait.
-	Since       *time.Time     `json:"since,omitempty"`
-	Question    string         `json:"question,omitempty"`
-	Context     string         `json:"context,omitempty"`
-	Options     []boardOption  `json:"options,omitempty"`
-	Recommended int            `json:"recommended,omitempty"`
-	Secret      string         `json:"secret,omitempty"`
-	Pull        *boardPull     `json:"pull,omitempty"`
-	Decisions   *pullQuestions `json:"decisions,omitempty"`
-	Proposal    string         `json:"proposal,omitempty"`
-	Setup       string         `json:"setup,omitempty"`
+	Since       *time.Time    `json:"since,omitempty"`
+	Question    string        `json:"question,omitempty"`
+	Context     string        `json:"context,omitempty"`
+	Options     []boardOption `json:"options,omitempty"`
+	Recommended int           `json:"recommended,omitempty"`
+	// NoAgent says the agent of a question's task cannot go on, so only the options that do not reach it can be picked.
+	NoAgent   bool           `json:"no_agent,omitempty"`
+	Secret    string         `json:"secret,omitempty"`
+	Pull      *boardPull     `json:"pull,omitempty"`
+	Decisions *pullQuestions `json:"decisions,omitempty"`
+	Proposal  string         `json:"proposal,omitempty"`
+	Setup     string         `json:"setup,omitempty"`
 }
 
 // boardOption is an option of a question, by the number answer_task takes.
@@ -164,7 +168,9 @@ type boardEnded struct {
 	Ended   *time.Time  `json:"ended"`
 	Why     string      `json:"why,omitempty"`
 	WhyCode reason.Code `json:"why_code,omitempty"`
-	Rounds  int         `json:"rounds,omitempty"`
+	// CanGoOn says whether one that did not make it can go on with what the user says.
+	CanGoOn bool `json:"can_go_on,omitempty"`
+	Rounds  int  `json:"rounds,omitempty"`
 	// Worked is how many seconds it worked.
 	Worked int64  `json:"worked,omitempty"`
 	Pull   string `json:"pull,omitempty"`
@@ -246,7 +252,10 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if v.Working, err = b.working(look, all); err != nil {
 		return v, err
 	}
-	v.Ended, v.EndedYesterday, err = b.ended(today, yesterday)
+	v.Ended, v.YesterdayBy, err = b.ended(today, yesterday)
+	for _, n := range v.YesterdayBy {
+		v.EndedYesterday += n
+	}
 	return v, err
 }
 
@@ -520,6 +529,7 @@ func (b boardReads) ask(c *boardWait, id string) {
 	t := b.byID[id]
 	r := outlineOf(t)
 	c.boardCard, c.Since, c.Kind, c.Question = b.card(t), moment(t.Finished), boardQuestion, r.Question
+	c.NoAgent = !mcp.GoesOn(t)
 	if r.Secret != "" {
 		c.Kind, c.Secret = boardSecret, r.Secret
 	}
@@ -571,9 +581,10 @@ func (b boardReads) image(id string, rounds int) *boardImage {
 	return nil
 }
 
-// ended is what ended today, the latest first, with the tasks that did not make it, and how many things ended yesterday.
+// ended is what ended today, the latest first, with the tasks that did not make it, and how many things ended yesterday
+// in each project.
 // What went in with a pull request ended when that merged.
-func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, int, error) {
+func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, map[string]int, error) {
 	tasks := slices.Clone(b.tasks)
 	for _, p := range b.pulls {
 		if p.Pull.Merged == nil || p.Pull.Merged.Before(yesterday) || p.TaskID == "" {
@@ -586,21 +597,21 @@ func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, int, error)
 		if t, err := b.Store.Glance(p.TaskID); err == nil {
 			tasks = append(tasks, t)
 		} else if !errors.Is(err, store.ErrNotFound) {
-			return nil, 0, err
+			return nil, nil, err
 		}
 	}
 	shipped, err := b.shipped(yesterday)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	out, before := []boardEnded{}, 0
+	out, before := []boardEnded{}, map[string]int{}
 	add := func(c boardEnded, at time.Time) {
 		c.Ended = moment(at)
 		switch {
 		case c.Kind == endedFailed || !at.Before(today):
 			out = append(out, c)
 		case !at.Before(yesterday):
-			before++
+			before[c.Project]++
 		}
 	}
 	for _, t := range tasks {
@@ -619,7 +630,7 @@ func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, int, error)
 			c.Pull, c.URL = pullKeyOf(name.String(), t.PRNumber), t.PRURL
 			if p, ok = b.byKey[c.Pull]; !ok && t.State == store.Done {
 				if p, err = b.Store.GetPull(name.String(), t.PRNumber); err != nil && !errors.Is(err, store.ErrNotFound) {
-					return nil, 0, err
+					return nil, nil, err
 				}
 			}
 		}
@@ -627,7 +638,7 @@ func (b boardReads) ended(today, yesterday time.Time) ([]boardEnded, int, error)
 		case t.State != store.Done && !b.has(card.Repo), t.State == store.Done && b.waits[t.ID]:
 			continue
 		case t.State != store.Done:
-			c.Kind = endedFailed
+			c.Kind, c.CanGoOn = endedFailed, mcp.GoesOn(t)
 		case p.Pull.Merged != nil:
 			c.Kind, at = endedMerged, *p.Pull.Merged
 			if shipped(p) {

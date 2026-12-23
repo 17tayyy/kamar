@@ -1,0 +1,28 @@
+import { ArrowUpToLine, ExternalLink, Link2, Monitor, Play, RotateCcw, Square, type LucideIcon } from "lucide-react";
+import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
+import type { Action, Does } from "./boardActions";
+
+const icons: Record<Does, LucideIcon> = { open: ExternalLink, start: Play, first: ArrowUpToLine, again: RotateCcw, move: Monitor, link: Link2, stop: Square };
+
+// BoardMenu is what can be done with a card or a row, and nothing else.
+export function BoardMenu({ actions, close }: { actions: Action[]; close: () => void }) {
+  return actions.map((a) => {
+    const Icon = icons[a.does];
+    return (
+      <button
+        className={cn("whitespace-nowrap phone:h-app-touch", a.does === "stop" && "text-app-red [&_svg]:text-app-red!")}
+        data-does={a.does}
+        key={a.does}
+        onClick={() => {
+          close();
+          void a.run();
+        }}
+        role="menuitem"
+        type="button"
+      >
+        <Icon size={14} /> {t(a.label)}
+      </button>
+    );
+  });
+}

@@ -7,6 +7,9 @@ import type { Wait } from "~/pages/NowPage";
 // reviewPath is the page of the review, which Now opens, and anything else that wants the user to go over what waits.
 export const reviewPath = "/review";
 
+// inboxPath opens what waits in the inbox, in today's app and in the new one, where / alone is the board.
+export const inboxPath = "/?view=waits";
+
 // decide, publish and drop are the options of a question about a decision of a pull request, and of the review comment
 // that waits for the user's OK, which the page makes of the inbox's own rows.
 export type Does = "merge" | "changes" | "answer" | "reply" | "approve" | "reject" | "apply" | "prepare" | "split" | "look" | "later" | "decide" | "publish" | "drop";

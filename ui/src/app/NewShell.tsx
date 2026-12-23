@@ -1,5 +1,5 @@
 import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
@@ -21,7 +21,7 @@ import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
-import { link, navigate, usePath } from "~/router";
+import { link, navigate, useAddress, usePath } from "~/router";
 import { usePhone } from "~/work/phone";
 import { Idea } from "./Idea";
 import { Loading } from "./Loading";
@@ -185,7 +185,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
 }
 
 // PageTop heads a page of the new app, with the project it is filtered by.
-function PageTop({ frame, project, title }: Pick<Parts, "frame" | "project" | "title">) {
+function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "project" | "title"> & { children?: ReactNode }) {
   return (
     <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-4.5 pe-3">
       <h1 className="font-semibold text-app">{title}</h1>
@@ -205,6 +205,7 @@ function PageTop({ frame, project, title }: Pick<Parts, "frame" | "project" | "t
           <X className="size-2.75 shrink-0" />
         </button>
       )}
+      {children}
     </header>
   );
 }
@@ -374,6 +375,7 @@ function BeforeTabs({ page, path }: { page?: AppPage; path: string }) {
 // comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
 export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
   const path = usePath();
+  const address = useAddress();
   const phone = usePhone();
   const loaded = useKept<FrameData>("/frame", often);
   const frame = loaded.data || empty;
@@ -383,7 +385,11 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState(false);
   const page = pages.find((p) => p.has(path));
-  const whole = page?.to === path ? page.whole : undefined;
+  const moved = page?.whole?.moved?.(address);
+  const whole = page?.to === path && !moved ? page.whole : undefined;
+  useLayoutEffect(() => {
+    if (moved) navigate(moved, true);
+  }, [moved]);
 
   // The page is asked for with the frame and not after it, though it shows once both can.
   const asked = useKept<unknown>(whole?.path ?? null, often);
@@ -460,12 +466,12 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
           </p>
         )}
-        {!phone && parts.title && <PageTop {...parts} />}
+        {!phone && parts.title && <PageTop {...parts}>{asked.data !== undefined && whole?.top?.(asked.data as never)}</PageTop>}
         <BeforeTabs page={page} path={path} />
         <div className="relative flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
             <PageBoundary at={path}>
-              <Suspense fallback={<Loading />}>{whole ? <WholePage key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
+              <Suspense fallback={<Loading />}>{whole ? <WholePage frame={frame} key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
             </PageBoundary>
           </div>
           {/* A page of before has a panel of its own there, which this one covers. */}

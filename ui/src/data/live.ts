@@ -112,6 +112,7 @@ export class Live {
   // take applies an event of kamar's.
   take(e: LiveEvent) {
     if (e.type === "changed") this.changed();
+    else if (e.type === "board") this.boardMoved();
     else if (e.type === "chat") this.tool(e.data as { id?: string; tool?: string } | undefined);
   }
 
@@ -120,6 +121,15 @@ export class Live {
     for (const [path, list] of this.lists) {
       list.stale = true;
       if (now) list.asked = -Infinity;
+      this.plan(path, list);
+    }
+  }
+
+  // boardMoved marks as old only the board, which moves every few seconds while something runs.
+  private boardMoved() {
+    for (const [path, list] of this.lists) {
+      if (path.split("?")[0] !== "/board") continue;
+      list.stale = true;
       this.plan(path, list);
     }
   }
