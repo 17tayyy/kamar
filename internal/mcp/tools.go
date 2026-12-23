@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -290,7 +291,7 @@ var tools = []tool{
 			"id":         str(taskArg),
 			"start_mode": enum(startArg, "manual", "auto"),
 			"after":      list(afterArg + " Give it to change them; an empty list goes after none."),
-			"position":   integer("Its new place in the backlog, from 1 for the first; leave it out to keep its place."),
+			"position":   integer("Its new place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too; leave it out to keep its place."),
 			"move":       enum("Move it in the backlog: to the top, one place up, one place down, or to the bottom.", "top", "up", "down", "bottom"),
 			"before":     str("Move it in the backlog just before this other task of the backlog, by its id."),
 		}),
@@ -1811,28 +1812,27 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		}
 	}
 	if a.Move != "" || a.Before != "" {
-		backlog, err := s.Store.Backlog()
+		// Its place is among all that waits, the issues of kamar's own too.
+		at, err := s.Store.PlaceOf(t.ID)
 		if err != nil {
 			return nil, err
 		}
-		var others []string
-		at := 0
-		for _, b := range backlog {
-			if b.ID == t.ID {
-				at = len(others)
-			} else {
-				others = append(others, b.ID)
-			}
-		}
-		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": len(others)}
+		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": math.MaxInt - 1}
 		to, ok := place[a.Move]
 		if a.Before != "" {
 			before, err := s.Store.Get(a.Before)
 			if err != nil {
 				return nil, err
 			}
-			if to, ok = slices.Index(others, before.ID), true; to < 0 {
+			if to, err = s.Store.PlaceOf(before.ID); err != nil {
+				return nil, err
+			}
+			if to < 0 || before.ID == t.ID {
 				return nil, fmt.Errorf("task %s is not in the backlog", before.ID)
+			}
+			// Taking it from ahead of the other leaves that one place up.
+			if ok = true; at < to {
+				to--
 			}
 		}
 		if !ok {

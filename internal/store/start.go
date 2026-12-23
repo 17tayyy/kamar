@@ -149,24 +149,6 @@ func (s *Store) Backlog() ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY position, created_at, rowid`, scanLine, Backlog)
 }
 
-// Move puts a task of the backlog at index among its tasks, from 0; one past the end puts it last, behind the issues of
-// kamar's own that wait there too.
-func (s *Store) Move(id string, index int) error {
-	return s.moveWaiting(id, func(rest []waits) int {
-		tasks := 0
-		for i, w := range rest {
-			if w.issue {
-				continue
-			}
-			if tasks == max(index, 0) {
-				return i
-			}
-			tasks++
-		}
-		return len(rest)
-	})
-}
-
 // Demote has an automatic task of the backlog wait for the user again, as manual, because a task it goes after ended
 // without getting in, and reports whether it did.
 func (s *Store) Demote(id string, d Demotion) (bool, error) {

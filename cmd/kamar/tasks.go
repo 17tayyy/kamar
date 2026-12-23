@@ -486,7 +486,7 @@ computer's own kamar's.`,
 	cmd.Flags().BoolVar(&manual, "manual", false, "leave it for you to start")
 	cmd.Flags().StringSliceVar(&after, "after", nil, "the tasks it goes after, by id, instead of the ones it had")
 	cmd.Flags().BoolVar(&none, "no-after", false, "have it go after no task")
-	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first")
+	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too")
 	cmd.Flags().BoolVar(&local, "local", false, "change a task of this computer's kamar, even when it is connected to a server")
 	return cmd
 }

@@ -213,22 +213,21 @@ func TestTheTasksOfTheBacklogAndTheIssuesAreInOneOrder(t *testing.T) {
 		t.Errorf("each behind those of its priority, they are %s", got)
 	}
 	add("three")
-	must(t, s.MoveWaiting("blo-1", 0))
-	must(t, s.MoveWaiting(two.ID, 1))
+	must(t, s.Move("blo-1", 0))
+	must(t, s.Move(two.ID, 1))
 	if got := waitingOrder(t, s); got != "BLO-1 two BLO-3 BLO-5 BLO-2 BLO-4 one three" {
 		t.Errorf("once moved they are %s", got)
 	}
-	// Move counts only the tasks, as those who call it do.
 	must(t, s.Move(one.ID, 0))
-	if got := waitingOrder(t, s); got != "BLO-1 one two BLO-3 BLO-5 BLO-2 BLO-4 three" {
-		t.Errorf("with a task moved among the tasks they are %s", got)
+	if got := waitingOrder(t, s); got != "one BLO-1 two BLO-3 BLO-5 BLO-2 BLO-4 three" {
+		t.Errorf("with a task put first, ahead of the issues too, they are %s", got)
 	}
 	must(t, s.DropOwnIssue("BLO-3"))
 	must(t, s.RestoreOwnIssue("BLO-3", map[string]int{one.ID: 1}))
-	if got := waitingOrder(t, s); got != "BLO-1 one BLO-3 two BLO-5 BLO-2 BLO-4 three" {
+	if got := waitingOrder(t, s); got != "one BLO-3 BLO-1 two BLO-5 BLO-2 BLO-4 three" {
 		t.Errorf("one taken back goes behind the urgent task: %s", got)
 	}
-	if err := s.MoveWaiting("BLO-9", 0); err == nil {
+	if err := s.Move("BLO-9", 0); err == nil {
 		t.Error("an issue there is not was moved")
 	}
 }

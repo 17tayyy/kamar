@@ -692,7 +692,7 @@ func (s *Server) orderIssues(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("say in item the task or the issue to move, and in position its place among those that wait, from 0"))
 		return
 	}
-	if err := s.Store.MoveWaiting(in.Item, *in.Position); err != nil {
+	if err := s.Store.Move(in.Item, *in.Position); err != nil {
 		ownFail(w, err)
 		return
 	}

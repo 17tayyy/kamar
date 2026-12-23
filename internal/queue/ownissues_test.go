@@ -64,7 +64,7 @@ func TestTasksAndIssuesStartInTheirOneOrderAsSlotsAllow(t *testing.T) {
 	first := openIssue(t, s, "issue one", store.Auto)
 	backlogTask(t, s, "task two", store.Auto)
 	openIssue(t, s, "issue two", store.Auto)
-	if err := s.MoveWaiting(first.Ref, 0); err != nil {
+	if err := s.Move(first.Ref, 0); err != nil {
 		t.Fatal(err)
 	}
 	look := pass(t, a, time.Now())
@@ -76,6 +76,26 @@ func TestTasksAndIssuesStartInTheirOneOrderAsSlotsAllow(t *testing.T) {
 	}
 	if i := issueOf(t, s, first.Ref); i.State != store.IssueRunning || stateOf(t, s, i.Task).OwnIssue != first.Ref {
 		t.Errorf("the first issue is %+v", i)
+	}
+}
+
+func TestATaskPutFirstStartsAheadOfTheIssuesThatWere(t *testing.T) {
+	set := &config.Autostart{On: true}
+	s, a := autostart(t, set)
+	issue := openIssue(t, s, "issue one", store.Auto)
+	task := backlogTask(t, s, "task one", store.Auto)
+	if err := s.Move(issue.Ref, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Move(task.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	look := pass(t, a, time.Now())
+	if got := queued(t, s); got != "task one" {
+		t.Errorf("with one slot the queue has %q", got)
+	}
+	if len(look.Issues) != 1 || look.Issues[0].Position != 1 || look.Issues[0].Waits != WaitsSlot {
+		t.Errorf("the issue behind it stands %+v", look.Issues)
 	}
 }
 

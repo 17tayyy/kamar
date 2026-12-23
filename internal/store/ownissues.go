@@ -636,13 +636,9 @@ func placeByPriority(tx *sql.Tx, ref string, priority int, ranks map[string]int)
 	return setOrder(tx, slices.Insert(all, same+1, mine), first)
 }
 
-// MoveWaiting puts what waits to start, a task of the backlog by its id or an open issue by its reference, at index of
-// the one order of both, from 0; one past the end puts it last.
-func (s *Store) MoveWaiting(key string, index int) error {
-	return s.moveWaiting(key, func([]waits) int { return index })
-}
-
-func (s *Store) moveWaiting(key string, to func(rest []waits) int) error {
+// Move puts what waits to start, a task of the backlog by its id or an open issue by its reference, at index of the one
+// order of both, from 0; one past the end puts it last.
+func (s *Store) Move(key string, index int) error {
 	if ref, ok := OwnRef(key); ok {
 		key = ref
 	}
@@ -661,7 +657,7 @@ func (s *Store) moveWaiting(key string, to func(rest []waits) int) error {
 	}
 	first, moved := all[0].at, all[at]
 	all = slices.Delete(all, at, at+1)
-	all = slices.Insert(all, min(max(to(all), 0), len(all)), moved)
+	all = slices.Insert(all, min(max(index, 0), len(all)), moved)
 	if err := setOrder(tx, all, first); err != nil {
 		return err
 	}
