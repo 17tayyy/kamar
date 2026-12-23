@@ -282,7 +282,7 @@ export const en = {
   "where.connectNoteAccess": "Paste it in that computer's terminal. It works once, for 30 minutes, and carries your computers' Access key: do not share it.",
   "where.connectOther": "Connect another computer",
   "where.connectOtherDesc":
-    "A Mac or a Linux computer, or another user on one: a command to paste in its terminal installs kamar there, connects it and brings kamar's plugin for Claude Code. On Windows, use the desktop app.",
+    "A Mac or a Linux computer, or another user on one: a command to paste in its terminal installs kamar there, connects it, brings kamar's plugin for Claude Code and leaves it running. On Windows, use the desktop app.",
   "where.connectStart": "Connect…",
   "where.noTasks": "Takes no tasks, only Claude Code's sessions · last used {when}",
   "where.offSince": "Off · last seen {when}",
@@ -588,7 +588,7 @@ export const es: Record<keyof typeof en, string> = {
   "where.connectNoteAccess": "Pégalo en la terminal de ese ordenador. Sirve una vez, durante 30 minutos, y lleva la clave de Access de tus ordenadores: no lo compartas.",
   "where.connectOther": "Conectar otro ordenador",
   "where.connectOtherDesc":
-    "Un Mac o un ordenador con Linux, u otro usuario en uno: un comando para pegar en su terminal instala Kamar allí, lo conecta y pone el plugin de Kamar en Claude Code. En Windows, usa la app de escritorio.",
+    "Un Mac o un ordenador con Linux, u otro usuario en uno: un comando para pegar en su terminal instala Kamar allí, lo conecta, pone el plugin de Kamar en Claude Code y lo deja en marcha. En Windows, usa la app de escritorio.",
   "where.connectStart": "Conectar…",
   "where.noTasks": "No coge trabajos, solo sesiones de Claude Code · usado {when}",
   "where.offSince": "Apagado · visto por última vez {when}",
