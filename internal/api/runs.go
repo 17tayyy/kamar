@@ -180,6 +180,53 @@ func (s *Server) taskLog(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"task": t.ID, "steps": steps})
 }
 
+// doingNow is the last tool the agent of a run used, as an agent event says it, read from the end of the run's log; nil
+// before the first, once the run gave its result, or when what came after is longer than any tool's answer.
+func doingNow(log string) *part {
+	f, err := os.Open(log)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	for _, most := range []int64{64 << 10, 1 << 20} {
+		from := max(info.Size()-most, 0)
+		b := make([]byte, info.Size()-from)
+		n, _ := f.ReadAt(b, from)
+		lines := bytes.Split(b[:n], []byte("\n"))
+		if from > 0 {
+			// It starts halfway through a line.
+			lines = lines[1:]
+		}
+		for _, line := range slices.Backward(lines) {
+			if !bytes.Contains(line, []byte(`"tool_use"`)) && !bytes.Contains(line, []byte(`"type":"result"`)) {
+				continue
+			}
+			var head struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(line, &head) != nil {
+				continue
+			}
+			if head.Type == "result" {
+				return nil
+			}
+			for _, p := range slices.Backward(parts(agent.Event{Type: head.Type, Raw: line})) {
+				if p.Kind == "tool" {
+					return &p
+				}
+			}
+		}
+		if from == 0 {
+			return nil
+		}
+	}
+	return nil
+}
+
 // primeReader has rd read what it needs of the lines of a log before the part read now: the calls to Skill, and the
 // latest line, which may be the result of the call whose instructions come first in the part.
 func primeReader(rd *chat.Reader, before io.Reader) {

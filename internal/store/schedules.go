@@ -245,11 +245,6 @@ func (s *Store) Asking() ([]Task, error) {
 	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? AND start_mode = ? ORDER BY created_at, rowid`, scanLine, Backlog, Ask)
 }
 
-// WaitingForUser returns the tasks stopped at a question or a secret only the user has, the oldest first.
-func (s *Store) WaitingForUser() ([]Task, error) {
-	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE state = ? ORDER BY created_at, rowid`, scanLine, Waiting)
-}
-
 func stampOrNone(t time.Time) string {
 	if t.IsZero() {
 		return ""

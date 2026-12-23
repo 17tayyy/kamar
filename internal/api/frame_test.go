@@ -77,15 +77,26 @@ func TestTheFrameCountsWhatWaitsOnTheBoard(t *testing.T) {
 	if n := k.s.waitingCount(context.Background()); n != v.Waiting+2 {
 		t.Errorf("the summary counts %d and the frame %d", n, v.Waiting)
 	}
-	keys, err := k.s.boardKeys(context.Background())
-	if key := "ask:" + asks.ID + ":A or B?"; err != nil || !slices.Contains(keys, key) {
-		t.Errorf("keys = %v, %v, want %s among them", keys, err, key)
+	// The board shows the very things the frame counts.
+	keys := func() (keys []string) {
+		code, body := k.do("GET", "/api/board", "")
+		var b boardView
+		if err := json.Unmarshal([]byte(body), &b); code != http.StatusOK || err != nil {
+			t.Fatalf("board = %d %s", code, body)
+		}
+		for _, w := range b.Waiting {
+			keys = append(keys, w.Key)
+		}
+		return keys
+	}
+	if got, key := keys(), "ask:"+asks.ID+":A or B?"; len(got) != v.Waiting || !slices.Contains(got, key) {
+		t.Errorf("the board has %v, want the %d of the frame, %s among them", got, v.Waiting, key)
 	}
 	if code, body := k.do("POST", "/api/inbox/marks", `{"gone":["ask:`+asks.ID+`:A or B?"]}`); code != http.StatusOK {
 		t.Fatalf("marking: %d %s", code, body)
 	}
-	if v := k.frame(); v.Waiting != 3 {
-		t.Errorf("with the question taken off, waiting = %d", v.Waiting)
+	if v := k.frame(); v.Waiting != 3 || len(keys()) != 3 {
+		t.Errorf("with the question taken off, waiting = %d and the board has %v", v.Waiting, keys())
 	}
 }
 

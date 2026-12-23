@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -95,12 +96,8 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if s.Tools == nil {
 		return 0
 	}
-	var in inboxReads
-	if err := s.callInto(ctx, "status", `{"whole":true}`, &in.Status); err != nil {
-		log.Printf("summary: %v", err)
-		return 0
-	}
-	if err := s.callInto(ctx, "list_pulls", `{"state":"open","limit":500}`, &in.Open); err != nil {
+	in, err := s.inboxNow(ctx, s.now())
+	if err != nil {
 		log.Printf("summary: %v", err)
 		return 0
 	}
@@ -108,34 +105,84 @@ func (s *Server) waitingCount(ctx context.Context) int {
 	if err != nil {
 		log.Printf("summary: %v", err)
 	}
-	in.Suggestions = s.setupsRead(ctx)
-	in.Chats = s.chatsWaiting()
-	if decided, err := s.decisionsWaiting(ctx); err == nil {
-		in.Decisions = decided
-	}
-	n := 0
-	for _, k := range in.keys() {
-		if !slices.Contains(marks.Gone, k) {
-			n++
-		}
-	}
-	return n
+	return len(in.left(marks.Gone))
 }
 
-// setupsRead are the setups proposed for the repositories.
-func (s *Server) setupsRead(ctx context.Context) []setupRead {
-	if s.Config == nil {
-		return nil
+func (s *Server) inboxNow(ctx context.Context, now time.Time) (inboxReads, error) {
+	tasks, err := s.Store.OnBoard(now.Add(-24 * time.Hour))
+	if err != nil {
+		return inboxReads{}, err
 	}
-	var out []setupRead
-	for _, rp := range s.Config.Get().Repos {
+	pulls, err := s.Store.PullsSince(now, 5000)
+	if err != nil {
+		return inboxReads{}, err
+	}
+	return s.readInbox(ctx, "", now, tasks, pulls)
+}
+
+// readInbox is what may wait for the user, of a project when one is named, out of the tasks of Store.OnBoard, the oldest
+// first, and the pull requests of Store.PullsSince. It is what the tools and the routes the app's inbox reads give, less
+// all that counting does not need.
+func (s *Server) readInbox(ctx context.Context, project string, now time.Time, tasks []store.Task, pulls []store.Pull) (inboxReads, error) {
+	var in inboxReads
+	known := map[string]bool{}
+	var cfg config.Config
+	if s.Config != nil {
+		cfg = s.Config.Get()
+	}
+	for _, rp := range cfg.ReposOf(project) {
+		name := s.Tools.RepoOf(ctx, rp.Source)
+		known[strings.ToLower(name)] = true
+		in.Status.Repos = append(in.Status.Repos, repoRead{name})
 		if sg, ok := s.suggestionOf(rp.Source); ok {
 			at, _ := json.Marshal(sg.At)
-			out = append(out, setupRead{Repo: s.repoName(ctx, rp.Source), Source: rp.Source, State: sg.State,
-				Blocked: sg.Blocked, At: strings.Trim(string(at), `"`)})
+			in.Suggestions = append(in.Suggestions, setupRead{Repo: name, Source: rp.Source, State: sg.State, Blocked: sg.Blocked, At: strings.Trim(string(at), `"`)})
 		}
 	}
-	return out
+	for _, t := range slices.Backward(tasks) {
+		read := taskRead{ID: t.ID, Repo: s.Tools.RepoOf(ctx, t.Source), State: string(t.State)}
+		switch {
+		case t.State == store.Waiting:
+			r := outlineOf(t)
+			read.Question, read.Secret = r.Question, r.Secret
+			in.Status.Waiting = append(in.Status.Waiting, read)
+		case t.State == store.Backlog && t.Start == store.Ask:
+			in.Status.Asking = append(in.Status.Asking, read)
+		case t.State == store.NeedsHuman && now.Sub(t.Finished) < 24*time.Hour:
+			read.Ended = t.Finished.Local().Format(time.RFC3339)
+			in.Status.Ended = append(in.Status.Ended, read)
+		}
+	}
+	proposals, err := s.Tools.ProposalsWaiting(ctx, project)
+	if err != nil {
+		return in, err
+	}
+	for _, p := range proposals {
+		read := proposalRead{ID: p.ID, why: p.Why, at: p.Created}
+		for _, it := range p.Items {
+			read.Items = append(read.Items, itemRead{Kind: it.Kind, repo: it.Repo, task: it.Task})
+		}
+		in.Status.Proposals = append(in.Status.Proposals, read)
+	}
+	for _, p := range pulls {
+		if !p.Pull.Open() || !known[strings.ToLower(p.Repo)] {
+			continue
+		}
+		read := pullRead{Pull: pullKeyOf(p.Repo, p.Pull.Number), State: "open"}
+		if p.Pull.Draft {
+			read.State = "draft"
+		}
+		for _, f := range p.Files {
+			read.Additions += f.Additions
+			read.Deletions += f.Deletions
+		}
+		in.Open = append(in.Open, read)
+	}
+	in.Chats = s.chatsWaiting()
+	if decided, err := s.decisionsOf(ctx, pulls, true); err == nil {
+		in.Decisions = decided
+	}
+	return in, nil
 }
 
 // chatsWaiting are the conversations that ask the user something, each with the first thing it asks.
@@ -154,19 +201,6 @@ func (s *Server) chatsWaiting() []chatRead {
 		}
 	}
 	return out
-}
-
-// callInto calls one of kamar's tools and reads its answer into out.
-func (s *Server) callInto(ctx context.Context, tool, args string, out any) error {
-	got, err := s.Tools.Call(ctx, tool, json.RawMessage(args))
-	if err != nil {
-		return err
-	}
-	raw, err := json.Marshal(got)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, out)
 }
 
 // summaryNotice is the summary as a device shows it, in its language.

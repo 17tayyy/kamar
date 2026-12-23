@@ -222,6 +222,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
 	tick := time.NewTicker(every)
@@ -251,6 +252,7 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			s.Hub.Publish(Event{Type: "changed"})
 			s.lookForNews(ctx)
 		}
+		board = s.hearBoard(board)
 	}
 }
 
@@ -274,6 +276,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/frame", s.frame)
 	// The app reads the status whole: the status tool gives it in short to a Claude Code session.
 	paired("GET /api/status", s.tool("status", whole(query("project"))))
+	paired("GET /api/board", s.getBoard)
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project", "whole")))
 	paired("GET /api/metrics", s.tool("get_metrics", query("weeks", "repo", "project", "tasks", "agents", "brain")))
 	paired("GET /api/tasks", s.tool("list_tasks", query("state", "repo", "limit", "project", "q", "after")))

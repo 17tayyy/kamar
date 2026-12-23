@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,14 +149,20 @@ func (s *Server) decisionsWaiting(ctx context.Context) ([]pullQuestions, error) 
 	if err != nil {
 		return nil, err
 	}
-	return s.decisionsOf(ctx, pulls)
+	return s.decisionsOf(ctx, pulls, false)
 }
 
-// decisionsOf are the decisions that wait for the user of these pull requests.
-func (s *Server) decisionsOf(ctx context.Context, pulls []store.Pull) ([]pullQuestions, error) {
+// decisionsOf are those of decisionsWaiting among pulls and, when more says so, among the closed ones pulls lacks that
+// have a review comment waiting.
+func (s *Server) decisionsOf(ctx context.Context, pulls []store.Pull, more bool) ([]pullQuestions, error) {
 	answers, err := s.Store.PullAnswers("", 0)
 	if err != nil {
 		return nil, err
+	}
+	if more {
+		if pulls, err = s.withDrafts(pulls, answers); err != nil {
+			return nil, err
+		}
 	}
 	public := s.publicFor(ctx)
 	out := []pullQuestions{}
@@ -178,6 +185,32 @@ func (s *Server) decisionsOf(ctx context.Context, pulls []store.Pull) ([]pullQue
 		pq.Updated = later(pq.Updated, p.Pull.Updated)
 		out = append(out, pq)
 	}
+	return out, nil
+}
+
+// withDrafts are pulls and those they lack with a review comment that waits for the user's OK, the latest updated first.
+func (s *Server) withDrafts(pulls []store.Pull, answers map[string]map[string]store.PullAnswer) ([]store.Pull, error) {
+	has := map[string]bool{}
+	for _, p := range pulls {
+		has[pullKeyOf(p.Repo, p.Pull.Number)] = true
+	}
+	out := slices.Clone(pulls)
+	for key, of := range answers {
+		for _, a := range of {
+			if has[key] || !a.Drafted() {
+				continue
+			}
+			has[key] = true
+			p, err := s.Store.GetPull(a.Repo, a.Number)
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b store.Pull) int { return b.Pull.Updated.Compare(a.Pull.Updated) })
 	return out, nil
 }
 

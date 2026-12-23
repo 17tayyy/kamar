@@ -11,10 +11,10 @@ import (
 )
 
 // keep answers what key last read from somewhere slow, kept in kamar's store, and reads it again in the background
-// once it is older than fresh, telling the apps when it changed. Only when kamar never read it does the caller wait.
+// once it is older than fresh, telling the apps when it changed. Only when kamar never read it, or never could, does the caller wait.
 func (s *Server) keep(ctx context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error) {
 	c, ok, err := s.Store.Cached(key)
-	if err != nil || !ok {
+	if err != nil || !ok || c.Error != "" && len(c.Value) == 0 {
 		c = s.reread(ctx, key, read)
 	} else if time.Since(c.At) > fresh {
 		s.rereadLater(key, read)
@@ -25,7 +25,33 @@ func (s *Server) keep(ctx context.Context, key string, fresh time.Duration, read
 	return c.Value, nil
 }
 
-// reread reads key from its source and keeps it; a failure keeps what was read before, with the failure.
+// errReading marks what kamar never read yet and reads now.
+var errReading = errors.New("kamar reads it for the first time")
+
+// last is keep for who cannot wait: it answers errReading when kamar never read key, and reads it in the background. When
+// that fails it answers why, and tries again once that is older than fresh.
+func (s *Server) last(_ context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error) {
+	c, ok, err := s.Store.Cached(key)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || time.Since(c.At) > fresh {
+		s.rereadLater(key, read)
+	}
+	switch {
+	case !ok:
+		return nil, errReading
+	case c.Error != "" && len(c.Value) == 0:
+		return nil, errors.New(c.Error)
+	}
+	return c.Value, nil
+}
+
+// reader is keep or last.
+type reader func(ctx context.Context, key string, fresh time.Duration, read func(context.Context) ([]byte, error)) ([]byte, error)
+
+// reread reads key from its source and keeps it; a failure, running out of time too, keeps what was read before, with the
+// failure. Only a read that its caller left tells nothing.
 func (s *Server) reread(ctx context.Context, key string, read func(context.Context) ([]byte, error)) store.Cached {
 	old, _, _ := s.Store.Cached(key)
 	v, err := read(ctx)
@@ -33,7 +59,11 @@ func (s *Server) reread(ctx context.Context, key string, read func(context.Conte
 	if err != nil {
 		now.Value, now.Error = old.Value, err.Error()
 	}
-	if ctx.Err() == nil {
+	if now.Value == nil {
+		// The store takes no null.
+		now.Value = []byte{}
+	}
+	if !errors.Is(ctx.Err(), context.Canceled) {
 		if err := s.Store.SetCached(key, now); err != nil {
 			log.Printf("keeping %s: %v", key, err)
 		}

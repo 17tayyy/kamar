@@ -2,16 +2,12 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/store"
-	"github.com/17tayyy/kamar/internal/strange"
 )
 
 // frameView is all that the app draws around its pages, in one answer.
@@ -83,13 +79,13 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 			}
 		}
 	}
-	keys, err := s.boardKeys(ctx)
+	waits, err := s.boardWaits(ctx)
 	if err != nil {
 		return v, err
 	}
-	v.Waiting = len(keys)
-	for _, k := range keys {
-		if strings.HasPrefix(k, "pull:") {
+	v.Waiting = len(waits)
+	for _, w := range waits {
+		if w.kind == waitPull {
 			v.Pulls++
 		}
 	}
@@ -126,81 +122,21 @@ func (s *Server) repoName(ctx context.Context, source string) string {
 	return s.Tools.RepoOf(ctx, source)
 }
 
-// boardKeys are the keys of what waits for the user on the board: what inboxReads counts, but for the conversations and
-// the tasks that did not work out, which the board shows without asking for anything, and less what the user took off.
-// It reads the store and not the status tool, which also gathers what the frame does not draw.
-func (s *Server) boardKeys(ctx context.Context) ([]string, error) {
+// boardWaits is what waits for the user on the board: what waitingCount counts, but for the conversations and the tasks
+// that did not work out, which the board shows without asking for anything.
+func (s *Server) boardWaits(ctx context.Context) ([]wait, error) {
 	if s.Config == nil || s.Tools == nil {
 		return nil, nil
 	}
-	var in inboxReads
-	line := func(t store.Task) taskRead {
-		l := taskRead{ID: t.ID, Repo: s.repoName(ctx, t.Source), State: string(t.State)}
-		var asks struct {
-			Question string `json:"question"`
-			Secret   string `json:"secret"`
-		}
-		if json.Unmarshal(t.Outline, &asks) == nil {
-			l.Question, l.Secret = asks.Question, asks.Secret
-		}
-		return l
-	}
-	waiting, err := s.Store.WaitingForUser()
+	in, err := s.inboxNow(ctx, s.now())
 	if err != nil {
-		return nil, err
-	}
-	for _, t := range waiting {
-		in.Status.Waiting = append(in.Status.Waiting, line(t))
-	}
-	asking, err := s.Store.Asking()
-	if err != nil {
-		return nil, err
-	}
-	for _, t := range asking {
-		in.Status.Asking = append(in.Status.Asking, line(t))
-	}
-	c := s.Config.Get()
-	for _, rp := range c.Repos {
-		in.Status.Repos = append(in.Status.Repos, repoRead{Repo: s.repoName(ctx, rp.Source)})
-	}
-	proposals, err := s.Store.Proposals("", true, 100000)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range proposals {
-		if !strange.WaitsForUser(c, p) {
-			continue
-		}
-		read := proposalRead{ID: p.ID}
-		for _, it := range p.Items {
-			read.Items = append(read.Items, itemRead{Kind: it.Kind})
-		}
-		in.Status.Proposals = append(in.Status.Proposals, read)
-	}
-	pulls, err := s.Store.PullsToDecide()
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range pulls {
-		if !p.Pull.Open() {
-			continue
-		}
-		read := pullRead{Pull: fmt.Sprintf("%s#%d", p.Repo, p.Pull.Number), State: mcp.PullState(p.Pull)}
-		for _, f := range p.Files {
-			read.Additions += f.Additions
-			read.Deletions += f.Deletions
-		}
-		in.Open = append(in.Open, read)
-	}
-	in.Suggestions = s.setupsRead(ctx)
-	if in.Decisions, err = s.decisionsOf(ctx, pulls); err != nil {
 		return nil, err
 	}
 	marks, err := s.Store.Marks()
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(in.keys(), func(k string) bool { return slices.Contains(marks.Gone, k) }), nil
+	return slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat }), nil
 }
 
 // frameAccounts are the Claude accounts the computers are signed in to, each once, those of the tasks first. Before any
