@@ -10,7 +10,12 @@ export interface Attached extends Sending {
   preview?: string;
 }
 
+// The ids start with the page that read the file: what waits on the device is also seen by other tabs and later pages.
+const page = "f" + Date.now().toString(36) + Math.random().toString(36).slice(2) + ".";
 let next = 0;
+
+// ofThisPage says whether this page read a file, and not another tab or one from before.
+export const ofThisPage = (file: { id: string }) => file.id.startsWith(page);
 
 // nameOf is the name a file goes with: a pasted image has none of its own, and two with the same get a number.
 export function nameOf(file: { name: string; type: string }, taken: string[]): string {
@@ -49,7 +54,7 @@ export async function attach(files: File[], has: Attached[], limit = maxFiles): 
     try {
       const data = await base64(file);
       size += file.size;
-      added.push({ id: "f" + next++, name, type: file.type, size: file.size, data, preview: file.type.startsWith("image/") ? `data:${file.type};base64,${data}` : undefined });
+      added.push({ id: page + next++, name, type: file.type, size: file.size, data, preview: file.type.startsWith("image/") ? `data:${file.type};base64,${data}` : undefined });
     } catch {
       // A folder dropped on the box comes as a file that cannot be read.
       left.push(name);

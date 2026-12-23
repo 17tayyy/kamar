@@ -36,18 +36,27 @@ function written(start: string): string[] {
   }
 }
 
-// giveBackAll hands to back each thing that a page now closed left on its way.
+// giveBackAll hands to back each thing that a page now closed left on its way, and later what other tabs leave when they
+// close.
 export function giveBackAll<T>(start: string, back: (what: T, at: string) => void | Promise<void>) {
-  for (const page of new Set(written(start).map(pageOf))) {
+  const waits = new Set<string>();
+  const wait = (page: string) => {
+    if (waits.has(page)) return;
+    waits.add(page);
     const all = async () => {
+      waits.delete(page);
       for (const at of written(start).filter((k) => pageOf(k) === page)) {
-        const waits = back(JSON.parse(stored(at)) as T, at);
+        const taking = back(JSON.parse(stored(at)) as T, at);
         // Without a wait, all that needs none is back before the app is drawn.
-        if (waits) await waits;
+        if (taking) await taking;
         arrive(at);
       }
     };
     if (navigator.locks) void navigator.locks.request(lockOf(page), all);
     else void all();
-  }
+  };
+  new Set(written(start).map(pageOf)).forEach(wait);
+  window.addEventListener("storage", (e) => {
+    if (navigator.locks && e.newValue && e.key?.startsWith(start)) wait(pageOf(e.key));
+  });
 }

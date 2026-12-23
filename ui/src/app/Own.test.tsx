@@ -930,6 +930,61 @@ test("what another tab is still sending is not given back until that tab closes"
   }
 });
 
+// tell has the tabs hear of what another one wrote, which a browser does by itself.
+const tell = async (start: string, newValue = "1") => {
+  const key = Object.keys(localStorage).find((k) => k.startsWith(start)) ?? start;
+  await act(async () => void window.dispatchEvent(new StorageEvent("storage", { key, newValue })));
+  await settle(30);
+};
+
+test("a tab hears of the captures another one keeps, and does not take them away with its own", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  const left = (within: Element) => captures(within.querySelector("[data-unsent]")!);
+  refuse = "no room";
+  await open(at);
+  await paste(panel()!.querySelector("[data-work-body]")!, "one.png");
+  const [first, there] = [root!, box];
+  box.remove();
+  try {
+    await open(at);
+    await settle(30);
+    expect(left(panel()!)).toEqual(["one.png"]);
+    await paste(panel()!.querySelector("[data-work-body]")!, "two.png");
+    // The first has not heard of it.
+    expect(left(there)).toEqual(["one.png"]);
+    await paste(there.querySelector("[data-work-body]")!, "three.png");
+    expect(left(there).sort()).toEqual(["one.png", "three.png", "two.png"]);
+    await tell("kamar.files:issue:kamar:SHO-4");
+    expect(left(panel()!).sort()).toEqual(["one.png", "three.png", "two.png"]);
+  } finally {
+    await act(async () => first.unmount());
+  }
+});
+
+test("what a tab was sending is given back in another that was open before", async () => {
+  const pages = locks();
+  Object.defineProperty(navigator, "locks", { value: pages, configurable: true });
+  try {
+    const at = "/?work=issue:kamar:SHO-4";
+    await open(at);
+    const [first, there] = [root!, box];
+    box.remove();
+    await open(at);
+    hang = true;
+    await paste(there.querySelector("[data-work-body]")!, "old.png");
+    await tell("kamar.sendingFiles:");
+    expect(panel()!.querySelector("[data-unsent]")).toBeNull();
+    await act(async () => first.unmount());
+    await act(async () => pages.closed());
+    await settle(30);
+    // Any of the tabs may be the one that gives it back, and the others hear of it.
+    await tell("kamar.files:issue:kamar:SHO-4");
+    expect(captures(panel()!.querySelector("[data-unsent]")!)).toEqual(["old.png"]);
+  } finally {
+    delete (navigator as { locks?: unknown }).locks;
+  }
+});
+
 // remembers has kamar keep what an issue is told, as it does.
 function remembers() {
   let now = { ...issue, own: { ...issue.own!, definition: { ...issue.own!.definition, what: ["One.", "Two.", "Three."] } } };

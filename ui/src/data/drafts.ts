@@ -6,6 +6,8 @@ import { arrive, giveBackAll, leave } from "./onItsWay";
 // comes back when kamar does not take it has what they wrote.
 const drafts = new Map<string, string>();
 const watchers = new Set<() => void>();
+// Another tab may write in the same boxes, or give back what a third one left.
+window.addEventListener("storage", () => watchers.forEach((w) => w()));
 
 // lasting is the key of a draft that stays on this device when the app closes.
 const prefix = "kamar.draft:";
