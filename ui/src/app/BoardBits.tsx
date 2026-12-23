@@ -15,15 +15,15 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { SourceMark } from "~/components/work/Issue";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { useTick } from "~/components/work/TaskRow";
 import type { BoardCard, BoardEnded, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
-import { t, type Key } from "~/i18n";
+import { locale, t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useAgentParts } from "~/work/agents";
-import { at, clock, short, took, whyText } from "~/work/format";
+import { at, clock, took, whyText } from "~/work/format";
 import { behind } from "./boardActions";
+import { SourceMark } from "./SourceMark";
 import type { Standing } from "./StateIcon";
 
 // The small things a card says, the same in the columns and in the list.
@@ -70,13 +70,14 @@ export function Ref({ card }: { card: BoardCard & { pull?: BoardPull | string } 
 
 const placeOf = (machine?: string) => (machine === "server" ? "" : machine || "");
 
-export function MachineOf({ machine, always }: { machine?: string; always?: boolean }) {
+// MachineOf is a computer: with its name in a row, only as its icon where bare says so, and in a card if it fits.
+export function MachineOf({ machine, always, bare }: { machine?: string; always?: boolean; bare?: boolean }) {
   if (!machine) return null;
   const name = placeName(placeOf(machine));
   return (
     <span className={cn(bit, "min-w-0 shrink")} title={t("board.runsOn", { name })}>
       <PlaceIcon machine={placeOf(machine)} size={12} />
-      <span className={cn("min-w-0 truncate", !always && "@max-[268px]:sr-only")}>{name}</span>
+      <span className={cn("min-w-0 truncate", bare ? "sr-only" : !always && "@max-[268px]:sr-only")}>{name}</span>
     </span>
   );
 }
@@ -242,7 +243,16 @@ export function EndedAs({ kind }: { kind: BoardEnded["kind"] }) {
   return <span className={cn("min-w-0 truncate font-medium", colors[kind])}>{t(says)}</span>;
 }
 
-const time = new Intl.DateTimeFormat(document.documentElement.lang, { hour: "numeric", minute: "2-digit" });
+const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+const unit = (of: string, unitDisplay: "short" | "long") => new Intl.NumberFormat(locale, { style: "unit", unit: of, unitDisplay });
+const units = { minute: unit("minute", "short"), hour: unit("hour", "short"), day: unit("day", "long") };
+
+// ago is how long since then, as "24 min", "3 h" and "2 days".
+function ago(when: string): string {
+  const minutes = Math.max(0, (Date.now() - new Date(when).getTime()) / 60_000);
+  if (minutes < 59.5) return units.minute.format(Math.round(minutes));
+  return minutes < 1_410 ? units.hour.format(Math.round(minutes / 60)) : units.day.format(Math.round(minutes / 1_440));
+}
 
 // EndedAt is the hour of what ended today, and how long ago for the rest.
 export function EndedAt({ when }: { when?: string }) {
@@ -250,7 +260,7 @@ export function EndedAt({ when }: { when?: string }) {
   const d = new Date(when);
   return (
     <time className="shrink-0 tabular-nums" dateTime={when} title={at(when)}>
-      {d.toDateString() === new Date().toDateString() ? time.format(d) : short(when)}
+      {d.toDateString() === new Date().toDateString() ? time.format(d) : ago(when)}
     </time>
   );
 }
@@ -258,7 +268,7 @@ export function EndedAt({ when }: { when?: string }) {
 export function WaitsSince({ wait }: { wait: BoardWait }) {
   return wait.since ? (
     <time className="shrink-0 tabular-nums" dateTime={wait.since} title={at(wait.since)}>
-      {short(wait.since)}
+      {ago(wait.since)}
     </time>
   ) : null;
 }

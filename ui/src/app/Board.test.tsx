@@ -207,7 +207,7 @@ test("the board shows its four columns with all a card says", async () => {
   expect(card("q1").textContent).toContain("Waits for a slot on desk");
   expect(card("w1").textContent).toContain("Who hears first?");
   expect(card("w1").textContent).toContain("recommended");
-  for (const words of ["2 rounds", "+240", "−20", "PR 214"]) expect(card("p1").textContent).toContain(words);
+  for (const words of ["2 rounds", "+240", "−20"]) expect(card("p1").textContent).toContain(words);
   expect(card("p1").querySelector("img")?.getAttribute("src")).toBe("/api/tasks/p1/evidence/2/cart.png");
   expect(card("p1").querySelector('[data-risk="medium"]')?.getAttribute("aria-label")).toBe("Medium risk");
   for (const words of ["In production", "38 min"]) expect(card("e1").textContent).toContain(words);

@@ -103,6 +103,7 @@
   --color-app-red-soft: var(--app-red-soft);
   --color-app-gray-soft: var(--app-gray-soft);
   --color-app-on: var(--app-on);
+  --color-app-linear: var(--app-linear);
   --color-app-on-dim: var(--app-on-dim);
   --color-app-meter: var(--app-meter);
   --color-app-chart: var(--app-chart);
@@ -451,6 +452,7 @@
   --app-primary-fg: #fff;
   --app-veil: rgb(24 24 27 / 28%);
   --app-mark: #e8743b;
+  --app-linear: #5e6ad2;
   --app-shadow: rgb(0 0 0 / 13%);
   --app-shadow-soft: rgb(0 0 0 / 4.5%);
 

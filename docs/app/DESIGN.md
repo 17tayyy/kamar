@@ -46,6 +46,7 @@ before keeps its own. A new value goes in both places; a test holds the colors b
 | `app-primary-fg` | `#fff` | `#18181b` | Its text |
 | `app-veil` | `rgb(24 24 27 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
 | `app-mark` | `#e8743b` | `#e8743b` | The quarter of kamar's mark |
+| `app-linear` | `#5e6ad2` | `#5e6ad2` | Linear's mark, beside the reference of its issues |
 | `app-shadow` | `rgb(0 0 0 / 13%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
 | `app-shadow-soft` | `rgb(0 0 0 / 4.5%)` | `rgb(0 0 0 / 35%)` | The shadow of a card |
 

@@ -1,4 +1,4 @@
-import { ArrowRight, LayoutList, SquareKanban, TriangleAlert } from "lucide-react";
+import { ArrowRight, ListChecks, SquareKanban, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Board, BoardIssue, Column, Placed } from "~/data/board";
 import { ofProject } from "~/data/board";
@@ -63,7 +63,7 @@ export function BoardTop({ data }: { data: Board }) {
   const { working, waiting } = counts(ofProject(data, project));
   const views = [
     { on: !list, to: "", label: t("board.columns"), icon: SquareKanban },
-    { on: list, to: "list", label: t("board.list"), icon: LayoutList },
+    { on: list, to: "list", label: t("board.list"), icon: ListChecks },
   ];
   return (
     <>
@@ -258,12 +258,12 @@ function PhoneColumns({ board, setting }: Whole) {
   const waiting = place(board, "waiting");
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-board="phone">
-      <div className="flex shrink-0 gap-1.5 overflow-x-auto px-4 pb-1.5 [scrollbar-width:none]" ref={tabs} role="tablist">
+      <div className="-mt-1.25 flex shrink-0 gap-1.5 overflow-x-auto px-4 pb-1.25 [scrollbar-width:none]" ref={tabs} role="tablist">
         {columns.map((c) => (
           <button
             aria-selected={column === c}
             className={cn(
-              "flex h-app-touch shrink-0 cursor-pointer items-center gap-1.5 rounded-app-card bg-app-soft px-3 font-medium text-app-fg2 text-app aria-selected:bg-app-primary aria-selected:text-app-primary-fg",
+              "group grid h-app-touch shrink-0 cursor-pointer items-center rounded-app-card font-medium text-[13.5px] text-app-fg2 aria-selected:text-app-primary-fg",
               focus,
             )}
             data-tab={c}
@@ -275,8 +275,10 @@ function PhoneColumns({ board, setting }: Whole) {
             role="tab"
             type="button"
           >
-            {t(`board.${c}`)}
-            {n[c] > 0 && <span className="tabular-nums opacity-60">{n[c]}</span>}
+            <span className="flex h-8.5 items-center gap-1.5 rounded-app-card bg-app-soft px-3 group-aria-selected:bg-app-primary">
+              {t(`board.${c}`)}
+              {n[c] > 0 && <span className="tabular-nums opacity-60">{n[c]}</span>}
+            </span>
           </button>
         ))}
       </div>
@@ -286,7 +288,7 @@ function PhoneColumns({ board, setting }: Whole) {
             <ColumnBody board={board} column={c} setting={setting}>
               {c === "ended" && waiting.length > 0 && (
                 <>
-                  <h2 className="shrink-0 px-0.5 font-semibold text-[15px]">{tn("board.waits", waiting.length)}</h2>
+                  <h2 className="shrink-0 px-0.5 font-semibold text-[15px]">{tn("board.waitsHead", waiting.length)}</h2>
                   {waiting.map((p) => (
                     <Card key={keyOf(p)} placed={p} setting={{ ...setting, first: false }} />
                   ))}

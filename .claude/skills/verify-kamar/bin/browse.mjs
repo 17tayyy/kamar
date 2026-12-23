@@ -102,8 +102,16 @@ for (const step of steps) {
           const look = () => (document.querySelector(sel) ? (window.verifySeen = performance.now()) : requestAnimationFrame(look));
           look();
         }, what);
+        // kamar's answers wait until it is drawn: only what the device kept can draw it.
+        let drawn;
+        const isDrawn = new Promise((done) => (drawn = done));
+        const ofKamar = (u) => u.pathname.startsWith("/api/");
+        const held = (route) => isDrawn.then(() => route.fallback()).catch(() => {});
+        await page.route(ofKamar, held);
         await page.reload({ waitUntil: "domcontentloaded" });
-        const took = Math.round(await (await page.waitForFunction(() => window.verifySeen)).jsonValue());
+        const seen = await page.waitForFunction(() => window.verifySeen).finally(drawn);
+        const took = Math.round(await seen.jsonValue());
+        await page.unroute(ofKamar, held);
         saw = ` (${took} ms)`;
         if (took > Number(value)) throw new Error(`${what} took ${took} ms, over ${value}`);
         break;

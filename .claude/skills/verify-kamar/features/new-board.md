@@ -38,7 +38,7 @@ Preconditions:
   $V browse board $ON sleep=400 shot=before \
     "drag=[data-card=\"$B\"]::[data-board-column=working]" "gone=[data-board-column=issues] [data-card=\"$B\"]" shot=started \
     "click=[data-card=\"$A\"] [data-option=\"2\"]" "gone=[data-board-column=waiting] [data-card=\"$A\"]" shot=answered \
-    'click=role=button[name="Undo"]' "wait=[data-board-column=waiting] [data-card=\"$A\"]" shot=undone \
+    'click=button:has-text("Undo")' "wait=[data-board-column=waiting] [data-card=\"$A\"]" shot=undone \
     "click=[data-card=\"$A\"] [data-option=\"1\"]" "gone=[data-board-column=waiting] [data-card=\"$A\"]" sleep=6000 \
     "rclick=[data-card=\"$H\"]" shot=menu "click=[data-does=again]" sleep=1500 shot=after
   ```
@@ -76,6 +76,7 @@ Preconditions:
 ## Gotchas
 
 - `answer` is for looks and speed alone: what is pressed over it goes to the isolated kamar, which knows none of it.
+- Run the journeys in `VK_SCHEME=dark` one at a time: with another at once in the same browser, its pages come out light.
 - An answer is sent 5 s after the press: read the task in the API after `sleep=6000`.
 - The agent double ends in less than a second. For a card that stays in Running, write `400` in `$RUN/plan-frees-in` and
   add a task with `[plan-limit]` in its text.

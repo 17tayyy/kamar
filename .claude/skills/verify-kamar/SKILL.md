@@ -122,7 +122,7 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `drag=<selector>::<selector>` | drags the first onto the second, with the mouse |
 | `swipe=<selector>::left` / `::right` | passes a finger across it; needs `VK_TOUCH=1` |
 | `answer=<path>::<file>` | from here on, that path of the API answers the JSON of the file, such as `/board::/tmp/empty.json`; only for the looks of data the seed has not |
-| `within=<CSS selector>::<ms>` | opens the page again and fails if the element takes longer to be drawn; says how long it took |
+| `within=<CSS selector>::<ms>` | opens the page again with what the device kept, the API's answers held until then, and fails if the element takes longer to be drawn; says how long it took |
 | `glide=<selector>::<ms>` | scrolls it down for 2 s and fails if a frame takes longer; says the middle and the longest |
 | `fill=<selector>::<text>` | types into a field |
 | `press=<key>` | presses a key, such as `Escape` or `Control+Enter` |

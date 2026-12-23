@@ -215,8 +215,7 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
       {pull.image && <Shot url={pull.image.url} />}
       <div className={foot}>
         {wait.task ? <Rounds n={pull.rounds} /> : <span className="min-w-0 truncate">{pull.author}</span>}
-        <span className="shrink-0 tabular-nums">{wait.issue && `PR ${pull.number}`}</span>
-        <span className="flex-1" />
+        {!wait.task && <span className="flex-1" />}
         <Lines added={pull.additions} taken={pull.deletions} />
         {pull.risk && <Risk level={pull.risk} />}
       </div>
@@ -293,7 +292,7 @@ function EndedFoot({ ended }: { ended: BoardEnded }) {
       <EndedAs kind={ended.kind} />
       <span className="flex-1" />
       <Took seconds={ended.worked} />
-      <MachineOf machine={ended.machine} />
+      <MachineOf bare machine={ended.machine} />
     </div>
   );
 }
