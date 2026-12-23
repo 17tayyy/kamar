@@ -161,19 +161,25 @@ func (k *Keeper) launch() {
 			then()
 			return
 		}
-		wait := k.Again
-		if wait <= 0 {
-			wait = 5 * time.Second
-			if ran < 30*time.Second {
-				wait = time.Minute
-			}
-		}
+		wait := pause(k.Again, ran)
 		// The one that ran on its own ended: the keeper's takes its place, before WSL turns off.
 		if alone && err == nil {
 			wait = min(wait, time.Second)
 		}
 		k.retry(wait)
 	}()
+}
+
+// pause is how long after a process that ran for ran the next one starts: again when set, or else a minute after a short
+// run and 5s after any other.
+func pause(again, ran time.Duration) time.Duration {
+	switch {
+	case again > 0:
+		return again
+	case ran < 30*time.Second:
+		return time.Minute
+	}
+	return 5 * time.Second
 }
 
 // follower is the kamar worker that runs on its own, as a process: Wait returns once it ends, and Kill leaves it running
@@ -191,11 +197,8 @@ type follower struct {
 var errLeft = errors.New("the kamar worker that runs on its own is no longer followed")
 
 func (f *follower) Wait() error {
-	again := f.again
-	if again <= 0 {
-		again = time.Minute
-	}
 	for {
+		since := time.Now()
 		err := f.follow()
 		if err == nil || errors.Is(err, errLeft) {
 			return err
@@ -208,7 +211,7 @@ func (f *follower) Wait() error {
 		select {
 		case <-f.stop:
 			return errLeft
-		case <-time.After(again):
+		case <-time.After(pause(f.again, time.Since(since))):
 		}
 	}
 }
