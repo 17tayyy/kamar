@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/config"
@@ -61,9 +63,15 @@ func (w *joinWorld) command(name, body string) {
 	}
 }
 
-// systemd puts the double of systemctl, which finds kamar worker's unit at fragment and says its process is main.
+// systemd puts the double of systemctl, which finds kamar worker's unit at fragment, says its process is main and, to
+// start it, has main say that it runs.
 func (w *joinWorld) systemd(fragment, main string) {
-	w.command("systemctl", `case "$*" in *show-environment*) echo "HOME=$HOME" ;; *FragmentPath*) echo '`+fragment+`' ;; *MainPID*) echo '`+main+`' ;; esac`)
+	w.starts(fragment, main, `printf '{"pid":`+main+`}' >"$HOME/.local/state/kamar/worker.json"`)
+}
+
+// starts is systemd with what the double does to start kamar worker.
+func (w *joinWorld) starts(fragment, main, start string) {
+	w.command("systemctl", `case "$*" in *show-environment*) echo "HOME=$HOME" ;; *FragmentPath*) echo '`+fragment+`' ;; *MainPID*) echo '`+main+`' ;; *" restart "*) `+start+` ;; esac`)
 	w.command("loginctl", "")
 }
 
@@ -86,7 +94,7 @@ func (w *joinWorld) asked() string {
 
 func TestJoiningLeavesKamarWorkerRunningAsAService(t *testing.T) {
 	w := newJoinWorld(t)
-	w.systemd(w.unit(), "0")
+	w.systemd(w.unit(), fmt.Sprint(os.Getpid()))
 	out := w.join()
 	if !strings.Contains(out, "kamar worker runs now and each time this computer starts") || strings.Contains(out, "enable-linger") {
 		t.Errorf("joining says %q", out)
@@ -132,6 +140,30 @@ func TestJoiningLeavesKamarWorkerRunningAsAService(t *testing.T) {
 			t.Errorf("the unit is now %s", got)
 		}
 	})
+}
+
+// On a new computer git may not know who commits, and kamar worker stops as it starts: joining says so, and not that it
+// runs.
+func TestJoiningSaysWhyKamarWorkerDoesNotStayRunning(t *testing.T) {
+	was := workerUpWait
+	defer func() { workerUpWait = was }()
+	w := newJoinWorld(t)
+	log := filepath.Join(w.home, ".local", "state", "kamar", "worker.log")
+	if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(log, []byte("2026-01-01 00:00:00 kamar worker stops, pid 3: of before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.starts(w.unit(), "0", `echo '2026-01-02 00:00:00 kamar worker stops, pid 7: git has no user.name: set it' >>'`+log+`'`)
+	if out := w.join(); !strings.Contains(out, "does not stay running: git has no user.name: set it\n") || !strings.Contains(out, " doctor\n") || strings.Contains(out, "runs now") {
+		t.Errorf("joining says %q", out)
+	}
+	workerUpWait = 300 * time.Millisecond
+	w.starts(w.unit(), "0", ":")
+	if out := w.join(); !strings.Contains(out, "it has not said that it runs") || strings.Contains(out, "of before") {
+		t.Errorf("joining says %q", out)
+	}
 }
 
 // Where no service can be, or another kamar worker runs, joining says the command that starts it, by its whole path.
@@ -285,7 +317,7 @@ func TestAComputerJoinsFromAnEmptyHome(t *testing.T) {
 	}
 
 	w := &joinWorld{t: t, home: t.TempDir(), bin: t.TempDir()}
-	w.systemd(w.unit(), "0")
+	w.systemd(w.unit(), fmt.Sprint(os.Getpid()))
 	dir := filepath.Join(t.TempDir(), "my tools")
 	run := func(stdin, line string, args ...string) string {
 		t.Helper()

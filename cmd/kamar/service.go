@@ -53,12 +53,56 @@ func startWorker(ctx context.Context, out io.Writer) {
 		fmt.Fprintf(out, "kamar: kamar worker runs here already, on its own (process %d): stop it and start it again for it to use this connection, with\n  %s worker\n", s.PID, byHand)
 		return
 	}
+	logged := workerLogSize()
 	said, err := workerService(ctx, exe)
 	if err != nil {
 		fmt.Fprintf(out, "kamar: kamar worker is not running: it could not be made a service here (%v). Start it with\n  %s worker\n", err, byHand)
 		return
 	}
+	if why := workerStopped(ctx, logged); why != "" {
+		fmt.Fprintf(out, "kamar: kamar worker is a service of this computer now, but it does not stay running: %s\n"+
+			"kamar: once that is fixed it starts on its own, within a minute. What it needs, and where its log is, says\n  %s doctor\n", why, byHand)
+		return
+	}
 	fmt.Fprintln(out, "kamar:", said)
+}
+
+// workerUpWait is how long a kamar worker that just started has to say that it runs.
+var workerUpWait = 10 * time.Second
+
+func workerLogSize() int64 {
+	if path, err := workerLogFile(); err == nil {
+		if st, err := os.Stat(path); err == nil {
+			return st.Size()
+		}
+	}
+	return 0
+}
+
+// workerStopped waits for the kamar worker a service just started to run, and says why it does not, as on a new
+// computer where git does not know who commits: by its log, past the first logged bytes. It returns "" when it runs.
+func workerStopped(ctx context.Context, logged int64) string {
+	path, err := workerLogFile()
+	if err != nil {
+		return err.Error()
+	}
+	for end := time.Now().Add(workerUpWait); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+		if _, running := readWorkerState(); running {
+			return ""
+		}
+		log, _ := os.ReadFile(path)
+		if int64(len(log)) >= logged {
+			log = log[logged:]
+		}
+		for line := range strings.Lines(string(log)) {
+			if _, stops, ok := strings.Cut(line, " kamar worker stops, pid "); ok {
+				if _, why, ok := strings.Cut(strings.TrimSpace(stops), ": "); ok {
+					return why
+				}
+			}
+		}
+	}
+	return "it has not said that it runs, in " + workerUpWait.String()
 }
 
 // unitName is the systemd user service that runs kamar worker.
