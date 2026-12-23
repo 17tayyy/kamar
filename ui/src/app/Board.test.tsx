@@ -1,0 +1,503 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Board } from "~/data/board";
+
+type Root = import("react-dom/client").Root;
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const frame = {
+  projects: [
+    { name: "shop", repos: ["acme/shop"], running: 1 },
+    { name: "blog", repos: ["acme/blog"], running: 0 },
+  ],
+  waiting: 4,
+  pulls: 1,
+  computers: [
+    { name: "", online: true, slots: 2, running: 1 },
+    { name: "desk", online: true, slots: 3, running: 0 },
+  ],
+  accounts: [],
+};
+const shop = { repo: "acme/shop", project: "shop", machine: "server" };
+const blog = { repo: "acme/blog", project: "blog", machine: "desk" };
+const board: Board = {
+  issues: [
+    { ...shop, task: "i1", title: "Coupons that expire", issue: "SHO-4", priority: 2, priority_label: "High", labels: ["prices"], starts: "alone" },
+    { ...blog, task: "i2", title: "Reading mode", starts: "after", after: [{ task: "r1", title: "Search with typos" }] },
+    { ...blog, title: "A search box", issue: "acme/blog#57", url: "https://github.com/acme/blog/issues/57", starts: "person" },
+  ],
+  working: [
+    {
+      ...shop,
+      task: "r1",
+      title: "Search with typos",
+      issue: "SHO-2",
+      state: "running",
+      phase: "work",
+      round: 2,
+      since: ago(18),
+      additions: 140,
+      deletions: 9,
+      doing: { kind: "tool", tool: "Edit", detail: "search/like.ts" },
+    },
+    { ...blog, task: "q1", title: "Sizes in gray", state: "queued", waits: "slot", additions: 0, deletions: 0 },
+  ],
+  waiting: [
+    {
+      ...shop,
+      key: "ask:w1:Who first?",
+      kind: "question",
+      task: "w1",
+      title: "Waiting list",
+      question: "Who hears first?",
+      recommended: 1,
+      since: ago(24),
+      options: [
+        { option: 1, label: "The first of the list" },
+        { option: 2, label: "All at once", effect: "It fills sooner" },
+      ],
+    },
+    { ...blog, key: "ask:w2:Which color?", kind: "question", task: "w2", title: "New colors", question: "Which color?" },
+    { ...blog, key: "scheduled:w3", kind: "scheduled", task: "w3", title: "Weekly look at errors" },
+    {
+      ...shop,
+      key: "pull:acme/shop#214",
+      kind: "pull",
+      task: "p1",
+      title: "The cart stays between devices",
+      issue: "SHO-1",
+      pull: {
+        pull: "acme/shop#214",
+        number: 214,
+        url: "https://github.com/acme/shop/pull/214",
+        author: "ana",
+        state: "open",
+        additions: 240,
+        deletions: 20,
+        rounds: 2,
+        risk: "medium",
+        image: { round: 2, name: "cart.png", url: "/api/tasks/p1/evidence/2/cart.png" },
+      },
+    },
+  ],
+  ended: [
+    { ...shop, task: "e1", title: "One PDF a quarter", kind: "production", state: "done", ended: new Date().toISOString(), worked: 2280 },
+    { ...blog, task: "e2", title: "Stock from the warehouse", kind: "failed", state: "needs_human", ended: ago(4000), why: "It reads 100 an hour" },
+  ],
+  ended_yesterday: 30,
+  yesterday_by: { shop: 21, blog: 9 },
+  github: { state: "ok" },
+  linear: { state: "none" },
+};
+
+let sent: { path: string; body: unknown }[] = [];
+let answers: Record<string, unknown> = {};
+let refuse = "";
+let held: Promise<void> | undefined;
+let phone = false;
+let root: Root | undefined;
+let box: HTMLElement;
+let act: typeof import("react").act;
+let copied = "";
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  sent = [];
+  refuse = "";
+  held = undefined;
+  phone = false;
+  copied = "";
+  answers = { "/me": {}, "/frame": frame, "/board": board, "/machines": [{ name: "desk", slots: 3, online: true }], "/machines/places": [] };
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      close() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    if (init?.method === "POST") {
+      if (path === "/presence") return Response.json({});
+      sent.push({ path, body: JSON.parse(String(init.body)) });
+      await held;
+      return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json({ id: "t9" });
+    }
+    return Response.json(answers[path] ?? answers[path.split("?")[0]] ?? (path.startsWith("/tasks/") ? { id: path.slice(7), state: "running", task: "" } : []));
+  });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void (copied = text) } });
+  history.replaceState(null, "", "/");
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  box?.remove();
+  vi.unstubAllGlobals();
+});
+
+const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+
+async function open() {
+  vi.resetModules();
+  act = (await import("react")).act;
+  const { createRoot } = await import("react-dom/client");
+  const { NewShell } = await import("./NewShell");
+  const { TooltipProvider } = await import("~/components/ui/tooltip");
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  await act(async () =>
+    root!.render(
+      <TooltipProvider>
+        <NewShell />
+      </TooltipProvider>,
+    ),
+  );
+  await settle();
+}
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
+const column = (name: string) => $(`[data-board-column="${name}"]`)!;
+const cards = (name: string) => [...column(name).querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card);
+const card = (id: string) => $(`[data-card="${id}"]`)!;
+const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
+const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button")].findLast((b) => (b.getAttribute("aria-label") || b.textContent || "").includes(words));
+const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent).join(" ");
+const menuOf = async (id: string) => {
+  await act(async () => void card(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  return [...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does);
+};
+const choose = async (id: string, does: string) => {
+  await menuOf(id);
+  await click($(`[data-does="${does}"]`));
+};
+// drag takes a card to a column, as the browser tells of it, and says whether the column took it.
+async function drag(id: string, to: string) {
+  const over = (type: string) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { setData() {}, effectAllowed: "" } });
+  await act(async () => void card(id).dispatchEvent(over("dragstart")));
+  let took = false;
+  await act(async () => void (took = !column(to).dispatchEvent(over("dragover"))));
+  if (took) await act(async () => void column(to).dispatchEvent(over("drop")));
+  await act(async () => void document.querySelector(`[data-card="${id}"]`)?.dispatchEvent(over("dragend")));
+  return took;
+}
+// hold keeps kamar from answering what is sent until the function it gives is called.
+function hold() {
+  let answer = () => {};
+  held = new Promise((done) => (answer = done));
+  return () => act(async () => answer());
+}
+
+test("the board shows its four columns with all a card says", async () => {
+  await open();
+  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["issues", "working", "waiting", "ended"]);
+  expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
+  expect(cards("working")).toEqual(["r1", "q1"]);
+  expect(cards("waiting")).toEqual(["w1", "w2", "w3", "p1"]);
+  expect(cards("ended")).toEqual(["e1", "e2"]);
+  expect($('[data-slot="board-summary"]')?.textContent).toBe("1 running · 4 wait for you");
+  for (const words of ["SHO-4", "Coupons that expire", "prices", "Ready"]) expect(card("i1").textContent).toContain(words);
+  expect(card("i2").textContent).toContain("Behind another");
+  expect(card("acme/blog#57").textContent).toContain("#57");
+  for (const words of ["shop", "SHO-2", "18:0", "Edits", "search/like.ts", "Build", "round 2", "+140", "−9", "Server"]) expect(card("r1").textContent).toContain(words);
+  expect(card("r1").querySelector("[data-steps]")?.getAttribute("aria-label")).toBe("Phase 2 of 5: Build");
+  expect(card("q1").textContent).toContain("Waits for a slot on desk");
+  expect(card("w1").textContent).toContain("Who hears first?");
+  expect(card("w1").textContent).toContain("recommended");
+  for (const words of ["2 rounds", "+240", "−20", "PR 214"]) expect(card("p1").textContent).toContain(words);
+  expect(card("p1").querySelector("img")?.getAttribute("src")).toBe("/api/tasks/p1/evidence/2/cart.png");
+  expect(card("p1").querySelector('[data-risk="medium"]')?.getAttribute("aria-label")).toBe("Medium risk");
+  for (const words of ["In production", "38 min"]) expect(card("e1").textContent).toContain(words);
+  expect(card("e2").textContent).toContain("Did not work out");
+  expect(card("e2").textContent).toContain("3");
+});
+
+test("a card says what its agent does as the events come, and its phase while no agent works", async () => {
+  await open();
+  const { takeAgentEvent } = await import("~/work/agents");
+  await act(async () => takeAgentEvent({ type: "agent", data: { task: "r1", kind: "tool", tool: "Bash", detail: "pnpm test" } }));
+  expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Runspnpm test");
+  const { apply } = await import("~/data/api");
+  await act(async () => void apply((path, data) => (path === "/board" ? { ...(data as Board), working: [{ ...board.working[0], phase: "gates" }] } : data)));
+  expect(card("r1").querySelector("[data-doing]")?.textContent).toBe("Running the checks");
+});
+
+test("the list says the same, and the project of the bar filters both", async () => {
+  await open();
+  await click(button("List"));
+  expect($("[data-board]")?.dataset.board).toBe("list");
+  expect([...document.querySelectorAll("[data-card]")]).toHaveLength(11);
+  for (const words of ["Search with typos", "Edits", "SHO-2", "Build", "round 2", "+140", "Server"]) expect(card("r1").textContent).toContain(words);
+  expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
+  await click($('[data-project="shop"]'));
+  expect([...document.querySelectorAll<HTMLElement>("[data-card]")].map((c) => c.dataset.card)).toEqual(["e1", "w1", "p1", "r1", "i1"]);
+  await click(button("Columns"));
+  expect(cards("issues")).toEqual(["i1"]);
+  expect($('[data-slot="yesterday"]')?.textContent).toBe("21 finished yesterday");
+});
+
+test("an issue dragged to Running starts at once, and goes back with the reason when kamar refuses it", async () => {
+  await open();
+  const answer = hold();
+  expect(await drag("i1", "working")).toBe(true);
+  expect(cards("issues")).toEqual(["i2", "acme/blog#57"]);
+  expect(cards("working")).toEqual(["r1", "q1", "i1"]);
+  expect(sent).toEqual([{ path: "/tasks/i1/start", body: {} }]);
+  refuse = "the plan is over";
+  await answer();
+  await settle();
+  expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
+  expect(cards("working")).toEqual(["r1", "q1"]);
+  expect(alerts()).toContain("the plan is over");
+});
+
+test("an issue behind another does not move, and says what it goes after", async () => {
+  await open();
+  expect(await drag("i2", "working")).toBe(true);
+  expect(sent).toEqual([]);
+  expect(cards("issues")).toContain("i2");
+  expect(document.body.textContent).toContain("It starts once this is in: Search with typos");
+  expect(await menuOf("i2")).not.toContain("start");
+  expect(await drag("i1", "ended")).toBe(false);
+});
+
+test("an issue with no task yet starts from its menu, or stays when kamar refuses it", async () => {
+  await open();
+  const answer = hold();
+  await choose("acme/blog#57", "start");
+  expect(cards("working")).toEqual(["r1", "q1", "acme/blog#57"]);
+  expect(sent).toEqual([{ path: "/issues/take", body: { ref: "acme/blog#57", repo: "acme/blog", start: true } }]);
+  refuse = "the issue is closed";
+  await answer();
+  await settle();
+  expect(cards("issues")).toContain("acme/blog#57");
+  expect(alerts()).toContain("the issue is closed");
+});
+
+test("a question answered leaves its column at once, comes back when undone, and is sent once there is no undoing it", async () => {
+  await open();
+  vi.useFakeTimers();
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  await click(card("w1").querySelector('[data-option="2"]'));
+  expect(cards("waiting")).toEqual(["w2", "w3", "p1"]);
+  expect(cards("working")).toEqual(["r1", "q1", "w1"]);
+  expect($('[data-page="board"]')?.textContent).toContain("3");
+  await click(button("Undo"));
+  await wait(6_000);
+  expect(cards("waiting")).toEqual(["w1", "w2", "w3", "p1"]);
+  expect($('[data-page="board"]')?.textContent).toContain("4");
+  expect(sent).toEqual([]);
+
+  await click(card("w1").querySelector('[data-option="1"]'));
+  await wait(4_000);
+  expect(sent).toEqual([]);
+  answers["/board"] = { ...board, waiting: board.waiting.slice(1) };
+  await wait(2_000);
+  expect(sent).toEqual([{ path: "/tasks/w1/answer", body: { option: 1 } }]);
+  expect(cards("waiting")).toEqual(["w2", "w3", "p1"]);
+});
+
+test("a question kamar does not take the answer of comes back, with what was written", async () => {
+  await open();
+  vi.useFakeTimers();
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  refuse = "the task is gone";
+  await click(card("w1").querySelector('[data-option="1"]'));
+  await wait(5_100);
+  expect(sent).toHaveLength(1);
+  expect(cards("waiting")).toContain("w1");
+  expect(alerts()).toContain("the task is gone");
+
+  const { setDraft } = await import("~/data/drafts");
+  await act(async () => setDraft("w2", "Blue"));
+  await act(async () => card("w2").querySelector("form")!.requestSubmit());
+  expect(cards("waiting")).not.toContain("w2");
+  await wait(5_100);
+  expect(sent[1]).toEqual({ path: "/tasks/w2/answer", body: { answer: "Blue" } });
+  expect(card("w2").querySelector("input")?.value).toBe("Blue");
+});
+
+test("a task that asks whether to start starts from its card, or comes back", async () => {
+  await open();
+  const answer = hold();
+  await click(card("w3").querySelector("button"));
+  expect(cards("working")).toContain("w3");
+  expect(sent).toEqual([{ path: "/tasks/w3/start", body: {} }]);
+  refuse = "no room";
+  await answer();
+  await settle();
+  expect(cards("waiting")).toContain("w3");
+  expect(alerts()).toContain("no room");
+});
+
+test("one that did not work out goes on at once, or stays with the reason", async () => {
+  await open();
+  const answer = hold();
+  await choose("e2", "again");
+  expect(cards("ended")).toEqual(["e1"]);
+  expect(cards("working")).toEqual(["r1", "q1", "e2"]);
+  expect(sent[0].path).toBe("/tasks/e2/answer");
+  expect((sent[0].body as { answer: string }).answer).toContain("Try it again");
+  refuse = "its worktree is gone";
+  await answer();
+  await settle();
+  expect(cards("ended")).toEqual(["e1", "e2"]);
+  expect(alerts()).toContain("its worktree is gone");
+});
+
+test("an issue put first goes to the top, or back to its place", async () => {
+  await open();
+  const answer = hold();
+  await choose("i2", "first");
+  expect(cards("issues")).toEqual(["i2", "i1", "acme/blog#57"]);
+  expect(sent).toEqual([{ path: "/tasks/i2/start-mode", body: { move: "top" } }]);
+  refuse = "it already started";
+  await answer();
+  await settle();
+  expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
+  expect(alerts()).toContain("it already started");
+});
+
+test("stopping a task and taking one out of the queue show at once, or go back", async () => {
+  await open();
+  let answer = hold();
+  await choose("r1", "stop");
+  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].at(-1));
+  expect(sent).toEqual([{ path: "/tasks/r1/cancel", body: { reason: "" } }]);
+  expect(card("r1").textContent).toContain("Stopping");
+  refuse = "it just ended";
+  await answer();
+  await settle();
+  expect(card("r1").textContent).toContain("search/like.ts");
+  expect(alerts()).toContain("it just ended");
+
+  refuse = "";
+  answer = hold();
+  await choose("q1", "stop");
+  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].at(-1));
+  expect(sent[1].path).toBe("/tasks/q1/cancel");
+  expect(cards("working")).toEqual(["r1"]);
+  refuse = "it just started";
+  await answer();
+  await settle();
+  expect(cards("working")).toEqual(["r1", "q1"]);
+});
+
+test("a task moved to another computer says it at once, or goes back", async () => {
+  answers["/tasks/q1"] = { id: "q1", state: "queued", task: "Sizes in gray", repo: "acme/blog", machine: "desk" };
+  await open();
+  const answer = hold();
+  await choose("q1", "move");
+  await settle();
+  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="option"]')].find((o) => o.textContent?.includes("Server")));
+  await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].at(-1));
+  expect(sent).toEqual([{ path: "/tasks/q1/machine", body: { machine: "server", stop: false } }]);
+  expect(card("q1").textContent).toContain("Waits for a slot on Server");
+  refuse = "it takes no such repository";
+  await answer();
+  await settle();
+  expect(card("q1").textContent).toContain("Waits for a slot on desk");
+  expect(alerts()).toContain("it takes no such repository");
+});
+
+test("the menu has only what can be done with each card", async () => {
+  await open();
+  expect(await menuOf("i1")).toEqual(["open", "start", "move", "link"]);
+  expect(await menuOf("i2")).toEqual(["open", "first", "move", "link"]);
+  expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
+  expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
+  expect(await menuOf("p1")).toEqual(["open", "link"]);
+  expect(await menuOf("e1")).toEqual(["open", "link"]);
+  expect(await menuOf("e2")).toEqual(["open", "again", "move", "link"]);
+  await choose("e1", "link");
+  await settle();
+  expect(copied).toBe(location.origin + "/tasks/e1");
+  await click(card("p1").querySelector("a"));
+  expect(location.pathname).toBe("/pulls/acme/shop/214");
+});
+
+test("with one computer there is nowhere to move a task to", async () => {
+  answers["/frame"] = { ...frame, computers: frame.computers.slice(0, 1) };
+  await open();
+  expect(await menuOf("r1")).toEqual(["open", "link", "stop"]);
+});
+
+test("what finished yesterday leads to the tasks that ended", async () => {
+  await open();
+  expect($('[data-slot="yesterday"]')?.textContent).toBe("30 finished yesterday");
+  await click($('[data-slot="yesterday"]'));
+  expect(location.pathname + location.hash).toBe("/tasks#done");
+});
+
+test("a phone has a column per screen and opens on what ended, under what waits", async () => {
+  phone = true;
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+  await open();
+  expect($("[data-board]")?.dataset.board).toBe("phone");
+  expect($('[aria-selected="true"]')?.dataset.tab).toBe("ended");
+  const scroller = column("ended").parentElement!;
+  expect(scroller.scrollLeft).toBe(3 * 390);
+  expect(cards("ended")).toEqual(["w1", "w2", "w3", "p1", "e1", "e2"]);
+  expect(column("ended").textContent).toContain("4 wait for you");
+  scroller.scrollLeft = 390;
+  await act(async () => void scroller.dispatchEvent(new Event("scroll", { bubbles: true })));
+  await settle(80);
+  expect($('[aria-selected="true"]')?.dataset.tab).toBe("working");
+  await click($('[data-tab="issues"]'));
+  expect($('[aria-selected="true"]')?.dataset.tab).toBe("issues");
+  width.mockRestore();
+});
+
+test("a long press opens the menu on a phone", async () => {
+  phone = true;
+  await open();
+  vi.useFakeTimers();
+  const touch = Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
+  await act(async () => void card("e2").dispatchEvent(touch));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+  expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does)).toEqual(["open", "again", "move", "link"]);
+});
+
+test("a long column draws more as the user goes down it, with no button", async () => {
+  answers["/board"] = { ...board, ended: Array.from({ length: 130 }, (_, i) => ({ ...board.ended[0], task: "n" + i })) };
+  const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(4_000);
+  await open();
+  expect(cards("ended")).toHaveLength(40);
+  expect($('[data-slot="yesterday"]')).toBeNull();
+  const scroller = $('[data-scrolls="ended"]')!;
+  for (const n of [80, 120, 130]) {
+    scroller.scrollTop = 3_500;
+    // What it adds makes it longer, so its end is out of sight again.
+    await act(async () => {
+      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+      scroller.scrollTop = 0;
+    });
+    expect(cards("ended")).toHaveLength(n);
+  }
+  expect($('[data-slot="yesterday"]')).not.toBeNull();
+  height.mockRestore();
+});
+
+test("an empty board says so in each column, and why the issues could not be read", async () => {
+  answers["/board"] = { issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "error", problem: "bad token" }, linear: { state: "none" } };
+  await open();
+  for (const [name, words] of Object.entries({ issues: "No issues", working: "Nothing running", waiting: "Nothing waits for you", ended: "Nothing has finished today" }))
+    expect(column(name).textContent).toContain(words);
+  expect(column("issues").textContent).toContain("The issues of GitHub could not be read: bad token");
+});
+
+test("the board opens whole with what the device kept, before kamar answers", async () => {
+  const many = <T,>(n: number, of: T, id: string) => Array.from({ length: n }, (_, i) => ({ ...of, task: id + i, key: id + i }));
+  answers["/board"] = { ...board, working: many(6, board.working[0], "r"), waiting: many(6, board.waiting[0], "w"), ended: many(30, board.ended[0], "e") };
+  await open();
+  await settle(700);
+  await act(async () => root!.unmount());
+  box.remove();
+  const kept = Object.keys(localStorage).filter((key) => key.startsWith("kamar.kept:"));
+  expect(kept.some((key) => key.includes("/board"))).toBe(true);
+
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  await open();
+  expect([cards("working"), cards("waiting"), cards("ended")].map((c) => c.length)).toEqual([6, 6, 30]);
+});
