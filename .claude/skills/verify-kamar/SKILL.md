@@ -119,6 +119,11 @@ Steps run in order and stop at the first that fails, which leaves `<journey>-fai
 | `click=<selector>` | clicks the first match |
 | `rclick=<selector>` | right-clicks it, to open its context menu |
 | `longpress=<selector>` | touches it for 0.7 s, as a long press on a phone; needs `VK_TOUCH=1` |
+| `drag=<selector>::<selector>` | drags the first onto the second, with the mouse |
+| `swipe=<selector>::left` / `::right` | passes a finger across it; needs `VK_TOUCH=1` |
+| `answer=<path>::<file>` | from here on, that path of the API answers the JSON of the file, such as `/board::/tmp/empty.json`; only for the looks of data the seed has not |
+| `within=<CSS selector>::<ms>` | opens the page again and fails if the element takes longer to be drawn; says how long it took |
+| `glide=<selector>::<ms>` | scrolls it down for 2 s and fails if a frame takes longer; says the middle and the longest |
 | `fill=<selector>::<text>` | types into a field |
 | `press=<key>` | presses a key, such as `Escape` or `Control+Enter` |
 | `expect=<selector>::<text>[::<seconds>]` | waits up to 10 s, or the seconds given, for the element's text to contain the text, else fails |

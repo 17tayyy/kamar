@@ -133,6 +133,17 @@ The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone.
 plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
 again.
 
+## The board
+
+- Four columns: Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work out
+  until the user resumes it or drops it.
+- The cards of the four are the same, and a row of the list says the same as its card.
+- What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
+  answer can be undone for 5 s.
+- A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
+- A long column draws more as the user goes down it, with no button.
+- On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.

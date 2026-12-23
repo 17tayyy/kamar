@@ -65,6 +65,23 @@ const work = (path: string) => {
   return path.startsWith("/autostart") ? { tasks: [] } : [];
 };
 
+test("an address that names a group of tasks opens on it", async () => {
+  answers = work;
+  vi.stubGlobal("CSS", { escape: (text: string) => text });
+  const seen: (string | undefined)[] = [];
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+    seen.push(this.dataset.group);
+  };
+  for (const view of ["board", "list"]) {
+    localStorage.setItem("kamar.tasks.view", view);
+    history.replaceState(null, "", "/tasks#done");
+    await show(<pages.TasksPage key={view} />);
+  }
+  expect(seen).toEqual(["done", "done"]);
+  history.replaceState(null, "", "/");
+  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+});
+
 test("an old task that waits for the user is in its column from the start, and stays when the page opens again", async () => {
   answers = work;
   await show(<pages.TasksPage />);

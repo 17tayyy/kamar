@@ -1,0 +1,82 @@
+# The new app's board
+
+The first page of the new app, at `/`: Issues, Running, Waits for you and Finished, side by side, as a list, or one per
+screen on a phone. It comes whole from `GET /api/board`, opens with what the device kept and changes on press.
+
+## Sub-features
+
+- `board-cards`: what each card says: project, reference, clock, what its agent does, phases, round, lines, computer, and
+  the image, the risk and the rounds of a pull request.
+- `board-list`: the same in rows, with «List» at the top; the project of the bar filters both.
+- `board-start`: an issue dragged to Running, or «Start it» in its menu, starts; one behind another stays and says why.
+- `board-answer`: an option on the card answers, with 5 s to undo it; a question with no options has a field.
+- `board-again`: one that did not work out goes on from its menu, and leaves Finished.
+- `board-menu`: right click, or a long press on a phone, with only what can be done with that card.
+- `board-phone`: opens on Finished, with what waits on top; a swipe or a tab goes to another column.
+- `board-yesterday`: under Finished, «N finished yesterday» opens `/tasks#done`.
+
+## How to get to it (user POV)
+
+- «New app» at the foot of today's sidebar, and «Board» in the bar. `docs/app/maqueta.html` is its mockup.
+- Pressing a card opens today's page of that task or pull request.
+
+## Driving it with verify-kamar
+
+Preconditions:
+
+- A fresh launch with `$V doctor` all `ok` and `$V worker` running. Each journey is a new browser: it starts with
+  `ON="goto=/ click=[role=switch] wait=[data-board]"`.
+- `A`, `H` and `B` are the ids of the seeded `asks`, `needs_human` and `backlog` (`$V seed`).
+- The handles: `[data-board=columns|list|phone]`, `[data-board-column=issues|working|waiting|ended]`,
+  `[data-card=<task id>]` (its reference while it has no task), `[data-option=<n>]`, `[data-does=<action>]` in the menu,
+  `[data-tab=<column>]` on a phone.
+
+- **The whole walk.** One journey: it starts an issue by dragging it, answers a question, undoes it, answers it again and
+  resumes one that did not work out.
+
+  ```sh
+  $V browse board $ON sleep=400 shot=before \
+    "drag=[data-card=\"$B\"]::[data-board-column=working]" "gone=[data-board-column=issues] [data-card=\"$B\"]" shot=started \
+    "click=[data-card=\"$A\"] [data-option=\"2\"]" "gone=[data-board-column=waiting] [data-card=\"$A\"]" shot=answered \
+    'click=role=button[name="Undo"]' "wait=[data-board-column=waiting] [data-card=\"$A\"]" shot=undone \
+    "click=[data-card=\"$A\"] [data-option=\"1\"]" "gone=[data-board-column=waiting] [data-card=\"$A\"]" sleep=6000 \
+    "rclick=[data-card=\"$H\"]" shot=menu "click=[data-does=again]" sleep=1500 shot=after
+  ```
+
+  Then `$V api GET /tasks/$A` and `$H` show the answer reached kamar, and `$B` that it started. The seeded `asks` and
+  `needs_human` then fail with `the task's worktree is gone` and come to Finished as «Did not work out».
+- **The menu.** `"rclick=[data-card=\"$B\"]" "wait=[data-does=start]" "gone=[data-does=stop]" press=Escape`.
+- **The list.** `'click=role=button[name="List"]' "wait=[data-board=list]" sleep=200 shot=list "click=[data-project=<name>]"`.
+- **The phone.** With `VK_SIZE=390x844 VK_TOUCH=1`: `"wait=[data-tab=ended][aria-selected=true]" shot=ended
+  "swipe=[data-board=phone]::right" "wait=[data-tab=waiting][aria-selected=true]" "click=[data-tab=issues]"
+  "wait=[data-tab=issues][aria-selected=true]" "longpress=[data-board-column=issues] [data-card]" "wait=[data-does]" shot=menu`.
+- **How fast it is.** 6 that run, 6 that wait and 30 that ended, opened with what the device kept:
+
+  ```sh
+  python3 -I - > $RUN/many.json <<'PY'
+  import json, datetime
+  now = datetime.datetime.now(datetime.timezone.utc)
+  ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
+  of = lambda n, i: {"task": f"{n}{i}", "title": f"Greet in the language number {i}", "repo": "acme/shop", "project": "shop", "issue": f"SHO-{i}", "machine": "server"}
+  run = [{**of("r", i), "state": "running", "phase": "work", "round": 1, "since": ago(i * 7), "additions": 40 * i, "deletions": i, "doing": {"kind": "tool", "tool": "Edit", "detail": "greet.sh"}} for i in range(6)]
+  ask = [{**of("w", i), "key": f"w{i}", "kind": "question", "since": ago(i * 9), "question": "Which word?", "recommended": 1, "options": [{"option": 1, "label": "adiós"}, {"option": 2, "label": "hasta luego"}]} for i in range(6)]
+  end = [{**of("e", i), "kind": "production", "state": "done", "ended": ago(i), "worked": 1200} for i in range(30)]
+  ok = {"state": "ok"}
+  print(json.dumps({"issues": [], "working": run, "waiting": ask, "ended": end, "ended_yesterday": 9, "github": ok, "linear": ok}))
+  PY
+  VK_SIZE=1440x900 $V browse board-fast answer=/board::$RUN/many.json $ON sleep=1500 \
+    "within=[data-slot=yesterday]::200" "glide=[data-scrolls=ended]::50" shot=many
+  ```
+
+  «N finished yesterday» comes after the last card, so once it is there the board is whole.
+- **Beside the mockup.** `VK_SIZE=1440x900` and `390x844`, `VK_SCHEME=light` and `dark`, with `VK_LOCALE=es-ES`. For the
+  empty one, `answer=/board::<file>` with `{"issues": [], "working": [], "waiting": [], "ended": [], "ended_yesterday": 0,
+  "github": {"state": "ok"}, "linear": {"state": "ok"}}`; for a title of two lines, a longer `title` in the file above.
+
+## Gotchas
+
+- `answer` is for looks and speed alone: what is pressed over it goes to the isolated kamar, which knows none of it.
+- An answer is sent 5 s after the press: read the task in the API after `sleep=6000`.
+- The agent double ends in less than a second. For a card that stays in Running, write `400` in `$RUN/plan-frees-in` and
+  add a task with `[plan-limit]` in its text.
+- A finished task of another day is not on the board, unless it did not work out.

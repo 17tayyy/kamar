@@ -369,11 +369,11 @@ export function TasksPage() {
   const removable = picked.filter((x) => !["queued", "running", "waiting", "stopping"].includes(x.state));
   const filtered = !!(q || repo);
   // The board of the new app leads to what ended, as /tasks#done.
-  const at = useHash().slice(1);
+  const asked = useHash().slice(1);
   const loaded = !!tasks;
   useEffect(() => {
-    if (loaded && at) document.querySelector(`[data-group="${CSS.escape(at)}"]`)?.scrollIntoView?.({ block: "start", inline: "start" });
-  }, [loaded, at]);
+    if (loaded && asked) document.querySelector(`[data-group="${CSS.escape(asked)}"]`)?.scrollIntoView?.({ block: "start", inline: "start" });
+  }, [loaded, asked]);
   function choose(v: "list" | "board") {
     setView(v);
     try {

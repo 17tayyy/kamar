@@ -123,7 +123,9 @@ beforeEach(() => {
       await held;
       return refuse ? Response.json({ error: refuse }, { status: 400 }) : Response.json({ id: "t9" });
     }
-    return Response.json(answers[path] ?? answers[path.split("?")[0]] ?? (path.startsWith("/tasks/") ? { id: path.slice(7), state: "running", task: "" } : []));
+    const answer = answers[path] ?? answers[path.split("?")[0]] ?? (path.startsWith("/tasks/") && { id: path.slice(7), state: "running", task: "" });
+    // The pages of before that a card opens are not what is tried here: they wait for theirs.
+    return answer ? Response.json(answer) : new Promise(() => {});
   });
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void (copied = text) } });
   history.replaceState(null, "", "/");
