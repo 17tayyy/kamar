@@ -526,7 +526,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
   return (
     <>
       {(task?.state === "running" || task?.state === "stopping") && <Now card={card} toSession={() => go("session")} work={work} />}
-      {task?.state === "queued" && <p className={cn(box, "px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
+      {task?.state === "queued" && <p className={cn(box, "mb-3.5 px-3.5 py-3 text-app-mut")}>{t("detail.queued")}</p>}
       {task && ["needs_human", "not_done", "failed", "cancelled"].includes(task.state) && <Failed task={task} />}
       {says && <Markdown className={prose} text={says} />}
       {pull && <Facts go={go} work={work} />}
