@@ -1,8 +1,8 @@
-import { Check, CornerDownLeft, Ellipsis, KeyRound, Play, Square } from "lucide-react";
+import { Check, CircleDot, CornerDownLeft, Ellipsis, KeyRound, Play, Square } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
 import { needsAgent } from "~/components/work/Decision";
-import type { BoardEnded, BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
+import type { BoardEnded, BoardIdea, BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
@@ -14,9 +14,14 @@ import {
   Doing,
   EndedAs,
   EndedAt,
+  Files,
+  From,
   hintOf,
+  isUndefined,
+  Label,
   Lines,
   MachineOf,
+  NotedAt,
   Priority,
   QueuedFor,
   Ref,
@@ -27,6 +32,7 @@ import {
   Steps,
   titleOf,
   Took,
+  Undefined,
   WaitsSince,
 } from "./BoardBits";
 import { actionsOf, addressOf, answerText, answerWith, isAway, startScheduled, type Action, type Around } from "./boardActions";
@@ -42,7 +48,7 @@ export interface Setting extends Around {
 }
 
 export interface Drag {
-  onDragStart: (issue: BoardIssue) => void;
+  onDragStart: (placed: Placed) => void;
   onDragEnd: () => void;
 }
 
@@ -52,7 +58,7 @@ const over = "relative z-2";
 const quick = "grid h-5.5 w-6 cursor-pointer place-items-center rounded-[5px] text-app-mut hover:bg-app-hov hover:text-app-fg [&>svg]:size-3.25";
 
 // The one thing done most with a card has its own button beside that of the menu, under the pointer.
-const quickly: Partial<Record<Action["does"], typeof Play>> = { start: Play, stop: Square };
+const quickly: Partial<Record<Action["does"], typeof Play>> = { issue: CircleDot, start: Play, stop: Square };
 
 // cover has the link of a card or a row take all of it, over what it says and under what can be pressed by itself.
 export const cover = "outline-none after:absolute after:inset-0 after:z-1";
@@ -66,6 +72,9 @@ export function CardLink({ placed, className, children }: { placed: Placed; clas
     </a>
   );
 }
+
+// nameOf is what the page calls a card by.
+export const nameOf = ({ card }: Placed) => card.task || ("issue" in card && card.issue) || ("id" in card && card.id) || ("key" in card && card.key) || "";
 
 // useIsOpen says whether the work of a card is the one open beside the board.
 export const useIsOpen = (placed: Placed) => {
@@ -82,7 +91,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   const Fast = fast && quickly[fast.does]!;
   const queued = placed.column === "working" && placed.card.state === "queued";
   // A long press on a phone opens the menu, and there a drag would take it.
-  const drags = placed.column === "issues" && !!drag && !setting.phone;
+  const drags = (placed.column === "ideas" || placed.column === "issues") && actions.length > 0 && !!drag && !setting.phone;
   return (
     <article
       aria-current={isOpen || undefined}
@@ -92,7 +101,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
         drags && "active:cursor-grabbing",
         isOpen && "border-app-fg ring-1 ring-app-fg hover:border-app-fg",
       )}
-      data-card={card.task || card.issue || ("key" in card ? card.key : "")}
+      data-card={nameOf(placed)}
       data-column={placed.column}
       title={hintOf(placed)}
       {...contextMenu(actions.length ? menu : null)}
@@ -100,8 +109,8 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
         draggable: true,
         onDragStart: (e: DragEvent) => {
           e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", card.title);
-          drag.onDragStart(placed.card as BoardIssue);
+          e.dataTransfer.setData("text/plain", titleOf(placed));
+          drag.onDragStart(placed);
         },
         onDragEnd: drag.onDragEnd,
       })}
@@ -113,11 +122,12 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
             <span className="sr-only">{card.project}</span>
           </span>
         )}
-        <Ref card={card} />
+        {placed.column === "ideas" ? <From idea={placed.card} /> : <Ref card={placed.card} />}
         <span className="flex-1" />
+        {placed.column === "ideas" && <NotedAt idea={placed.card} />}
         {placed.column === "issues" && <Alone issue={placed.card} />}
         {placed.column === "issues" && <Priority issue={placed.card} />}
-        {queued && <MachineOf machine={card.machine} />}
+        {queued && <MachineOf machine={placed.card.machine} />}
         {placed.column === "working" && !queued && <Clock since={placed.card.since} />}
         {placed.column === "waiting" && <WaitsSince wait={placed.card} />}
         {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
@@ -127,6 +137,7 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
           <span data-title="">{titleOf(placed)}</span>
         </CardLink>
       </h3>
+      {placed.column === "ideas" && <IdeaFoot idea={placed.card} phone={setting.phone} make={actions.find((a) => a.does === "issue")} />}
       {placed.column === "issues" && <IssueFoot issue={placed.card} />}
       {placed.column === "working" && <WorkFoot work={placed.card} />}
       {placed.column === "waiting" && <WaitFoot wait={placed.card} />}
@@ -154,11 +165,32 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   );
 }
 
+function IdeaFoot({ idea, phone, make }: { idea: BoardIdea; phone: boolean; make?: Action }) {
+  if (!idea.files && !(phone && make)) return null;
+  return (
+    <div className={foot}>
+      <Files n={idea.files} />
+      <span className="flex-1" />
+      {phone && make && (
+        <button
+          className={cn(over, "h-app-touch shrink-0 cursor-pointer rounded-app-row border border-app-line px-3 font-medium text-app-fg text-sm", focus)}
+          onClick={() => void make.run()}
+          type="button"
+        >
+          {t(make.label)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function IssueFoot({ issue }: { issue: BoardIssue }) {
   return (
     <div className={foot}>
       {issue.starts === "after" ? (
         <StartsWhen issue={issue} />
+      ) : isUndefined(issue) ? (
+        <Undefined issue={issue} />
       ) : (
         <span className="flex shrink-0 items-center gap-1 font-medium text-app-green">
           <Check className="size-3" />
@@ -166,9 +198,10 @@ function IssueFoot({ issue }: { issue: BoardIssue }) {
         </span>
       )}
       <span className="flex-1" />
+      <Files n={issue.files} />
       {issue.labels?.[0] && (
-        <span className="min-w-0 truncate rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2" title={issue.labels.join(", ")}>
-          {issue.labels[0]}
+        <span className="flex min-w-0" title={issue.labels.join(", ")}>
+          <Label name={issue.labels[0]} />
         </span>
       )}
     </div>
@@ -235,6 +268,7 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
         <Lines added={pull.additions} taken={pull.deletions} />
         {pull.risk && <Risk level={pull.risk} />}
       </div>
+      {wait.decisions && <p className={foot}>{tn("board.decisions", wait.decisions.questions.length, { number: wait.decisions.number })}</p>}
     </>
   );
 }

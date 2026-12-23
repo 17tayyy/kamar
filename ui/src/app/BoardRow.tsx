@@ -8,9 +8,13 @@ import {
   Doing,
   EndedAs,
   EndedAt,
+  Files,
+  From,
   hintOf,
+  Label,
   Lines,
   MachineOf,
+  NotedAt,
   Priority,
   QueuedFor,
   Ref,
@@ -21,10 +25,11 @@ import {
   Steps,
   titleOf,
   Took,
+  Undefined,
   WaitsSince,
 } from "./BoardBits";
 import { actionsOf } from "./boardActions";
-import { CardLink, cover, type Setting, useIsOpen } from "./BoardCard";
+import { CardLink, cover, nameOf, type Setting, useIsOpen } from "./BoardCard";
 import { BoardMenu } from "./BoardMenu";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
@@ -42,7 +47,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
         "relative isolate flex min-h-10 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on",
         isOpen && "bg-app-hov",
       )}
-      data-card={card.task || card.issue || ("key" in card ? card.key : "")}
+      data-card={nameOf(placed)}
       data-column={placed.column}
       title={hintOf(placed)}
       {...contextMenu(actions.length ? () => <BoardMenu actions={actions} close={closeMenu} /> : null)}
@@ -56,10 +61,17 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
       {running && <Doing className="min-w-0 flex-1 text-app-mut text-app-sm @max-[760px]:hidden" work={running} />}
       <span className="flex-1" />
       <span className="flex shrink-0 items-center gap-3.5 text-app-mut text-app-sm">
+        {placed.column === "ideas" && <Files n={placed.card.files} />}
         {placed.column === "issues" && (
           <>
+            <Undefined issue={placed.card} />
             <StartsWhen issue={placed.card} />
-            {placed.card.labels?.[0] && <span className="max-w-30 truncate @max-[760px]:hidden">{placed.card.labels[0]}</span>}
+            <Files n={placed.card.files} />
+            {placed.card.labels?.[0] && (
+              <span className="flex max-w-30 @max-[760px]:hidden">
+                <Label name={placed.card.labels[0]} />
+              </span>
+            )}
             <Alone issue={placed.card} />
             <Priority issue={placed.card} />
           </>
@@ -88,10 +100,8 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
             <Took seconds={placed.card.worked} />
           </>
         )}
-        <span className="@max-[760px]:hidden">
-          <Ref card={card} />
-        </span>
-        <MachineOf always machine={card.machine} />
+        <span className="@max-[760px]:hidden">{placed.column === "ideas" ? <From idea={placed.card} /> : <Ref card={placed.card} />}</span>
+        {placed.column !== "ideas" && <MachineOf always machine={placed.card.machine} />}
         {card.project && (
           <span className="shrink-0" title={card.project}>
             <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
@@ -99,6 +109,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
           </span>
         )}
         <span className="flex min-w-11.5 justify-end">
+          {placed.column === "ideas" && <NotedAt idea={placed.card} />}
           {running && <Clock since={running.since} />}
           {placed.column === "waiting" && <WaitsSince wait={placed.card} />}
           {placed.column === "ended" && <EndedAt when={placed.card.ended} />}

@@ -1,6 +1,6 @@
-import { ArrowRight, ListChecks, SquareKanban, TriangleAlert } from "lucide-react";
+import { ArrowRight, ListChecks, Plus, SquareKanban, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Board, BoardIssue, Column, Placed } from "~/data/board";
+import type { Board, Column, Placed } from "~/data/board";
 import { ofProject } from "~/data/board";
 import type { FrameData } from "~/data/frame";
 import { t, tn } from "~/i18n";
@@ -11,12 +11,15 @@ import { usePhone } from "~/work/phone";
 import { Card, type Drag, type Setting } from "./BoardCard";
 import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
-import { focus } from "./look";
+import { focus, iconButton } from "./look";
+import { note, type Noting } from "./noting";
+import { ideaToIssue } from "./ownActions";
 import { StateIcon, type Standing } from "./StateIcon";
 import { firstWait } from "./WorkPanel";
 
-const columns: Column[] = ["issues", "working", "waiting", "ended"];
+const columns: Column[] = ["ideas", "issues", "working", "waiting", "ended"];
 const headed: Record<Column, Standing> = {
+  ideas: { state: "idea", place: "ideas" },
   issues: { state: "issue", place: "issues" },
   working: { state: "running", place: "running", phase: "gates" },
   waiting: { state: "review", place: "waiting" },
@@ -25,7 +28,12 @@ const headed: Record<Column, Standing> = {
 
 // A task may wait twice, as with a question and with its pull request: what waits has a key of its own.
 const keyOf = ({ card }: Placed) =>
-  ("key" in card && card.key) || card.task || (card.issue && ("kind" in card ? card.kind + " " : "") + card.issue) || ("pull" in card && String(card.pull)) || card.title;
+  ("key" in card && card.key) ||
+  ("from" in card && card.id) ||
+  card.task ||
+  ("issue" in card && card.issue && ("kind" in card ? card.kind + " " : "") + card.issue) ||
+  ("pull" in card && String(card.pull)) ||
+  String(card.title);
 const place = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed);
 const isQueued = (p: Placed) => p.column === "working" && p.card.state === "queued";
 
@@ -46,17 +54,19 @@ function useGrowing(total: number) {
   return { ref, shown, onScroll: grow };
 }
 
-// BoardSetting is what the cards need to know of the rest. next is the first of all the issues, whatever project is shown.
+// BoardSetting is what the cards need to know of the rest. next are the first of all the ideas and of all the issues,
+// whatever project is shown.
 interface BoardSetting extends Omit<Setting, "first"> {
-  next?: BoardIssue;
+  next: unknown[];
 }
 
-function useSetting(frame: FrameData, phone: boolean, next?: BoardIssue): BoardSetting {
-  return useMemo(() => ({ computers: frame.computers.length, places: frame.projects.map((p) => p.name), phone, next }), [frame, phone, next]);
+function useSetting(frame: FrameData, phone: boolean, { ideas, issues }: Board): BoardSetting {
+  return useMemo(() => ({ frame, places: frame.projects.map((p) => p.name), phone, next: [ideas[0], issues[0]] }), [frame, phone, ideas, issues]);
 }
 
 function counts(board: Board) {
   return {
+    ideas: board.ideas.length,
     issues: board.issues.length,
     working: board.working.filter((w) => w.state !== "queued").length,
     waiting: board.waiting.length,
@@ -107,7 +117,7 @@ export function BoardPage({ data, frame }: { data: Board; frame: FrameData }) {
   const list = useStored(boardViewKey) === "list";
   const phone = usePhone();
   const board = useMemo(() => ofProject(data, project), [data, project]);
-  const setting = useSetting(frame, phone, data.issues[0]);
+  const setting = useSetting(frame, phone, data);
   if (phone) return <PhoneColumns board={board} setting={setting} />;
   return list ? <Listed board={board} setting={setting} /> : <Columns board={board} setting={setting} />;
 }
@@ -118,7 +128,7 @@ interface Whole {
 }
 
 function Columns({ board, setting }: Whole) {
-  const [dragged, setDragged] = useState<BoardIssue>();
+  const [dragged, setDragged] = useState<Placed>();
   const [over, setOver] = useState(false);
   const drag: Drag = {
     onDragStart: setDragged,
@@ -132,7 +142,13 @@ function Columns({ board, setting }: Whole) {
     <div className="flex min-h-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden px-2 pt-1.5 [scrollbar-width:thin]" data-board="columns">
       {columns.map((column) => {
         // One that goes after another is taken here too, to say why it does not start.
-        const takes = column === "working" && !!dragged;
+        const drop =
+          dragged?.column === "ideas" && column === "issues"
+            ? () => ideaToIssue(dragged.card, setting.frame.projects)
+            : dragged?.column === "issues" && column === "working"
+              ? () => startIssue(dragged.card, setting.frame.projects)
+              : undefined;
+        const takes = !!drop;
         return (
           <section
             aria-label={t(`board.${column}`)}
@@ -151,7 +167,7 @@ function Columns({ board, setting }: Whole) {
               onDrop: (e: React.DragEvent) => {
                 e.preventDefault();
                 drag.onDragEnd();
-                void startIssue(dragged!);
+                void drop();
               },
             })}
           >
@@ -163,6 +179,7 @@ function Columns({ board, setting }: Whole) {
               {n[column] > 0 && <span className="text-app-mut text-app-sm tabular-nums">{n[column]}</span>}
               <span className="flex-1" />
               {column === "waiting" && <Review board={board} />}
+              <NoteOne column={column} />
             </header>
             <ColumnBody board={board} column={column} drag={drag} setting={setting} />
           </section>
@@ -177,7 +194,7 @@ function ColumnBody({ board, column, setting, drag, children }: Whole & { column
   const { ref, shown, onScroll } = useGrowing(all.length);
   const cards = all.slice(0, shown);
   const queue = cards.filter(isQueued);
-  const draw = (p: Placed) => <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === setting.next }} />;
+  const draw = (p: Placed) => <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />;
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-1.75 overflow-y-auto overscroll-y-contain px-1.5 pt-0.5 pb-6 text-app [scrollbar-width:none] phone:gap-2.25 phone:px-4 phone:pt-1 phone:pb-10"
@@ -198,6 +215,22 @@ function ColumnBody({ board, column, setting, drag, children }: Whole & { column
       {queue.map(draw)}
       {column === "ended" && cards.length === all.length && <Yesterday n={board.ended_yesterday} />}
     </div>
+  );
+}
+
+const notes: Partial<Record<Column, { what: Noting; label: "frame.idea" | "own.newIssue" }>> = {
+  ideas: { what: "idea", label: "frame.idea" },
+  issues: { what: "issue", label: "own.newIssue" },
+};
+
+// NoteOne writes one more down in the column it is of.
+function NoteOne({ column }: { column: Column }) {
+  const one = notes[column];
+  if (!one) return null;
+  return (
+    <button aria-label={t(one.label)} className={cn(iconButton, focus)} onClick={() => note(one.what)} title={t(one.label)} type="button">
+      <Plus />
+    </button>
   );
 }
 
@@ -363,9 +396,10 @@ function Listed({ board, setting }: Whole) {
               {t(`board.${column}`)}
               <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
               {column === "waiting" && <Review board={board} />}
+              <NoteOne column={column} />
             </h2>
             {drawn.map((p) => (
-              <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === setting.next }} />
+              <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: setting.next.includes(p.card) }} />
             ))}
             <Yesterday n={yesterday} />
           </section>

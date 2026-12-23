@@ -1,14 +1,18 @@
 import { ChevronLeft, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { toast } from "~/components/Toast";
-import { api, changed } from "~/data/api";
+import type { Attached } from "~/chat/files";
+import { giveBack, lasting, setDraft, useDraft } from "~/data/drafts";
+import { filesOf, keepFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
-import { workAddress } from "~/data/whole";
+import { issueWork, workAddress } from "~/data/whole";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
+import { Captures, take, useFiles } from "./Captures";
 import { focus, iconButton, touchButton } from "./look";
+import { note, type Noting } from "./noting";
+import { createIssue, ownOf, saveIdea } from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
 
 function Choice({ on, phone, onClick, children }: { on: boolean; phone: boolean; onClick: () => void; children: ReactNode }) {
@@ -43,7 +47,8 @@ function Choices({ label, children }: { label: string; children: ReactNode }) {
 }
 
 interface Props {
-  open: boolean;
+  // noting is what the panel was opened for, which is what its first button does; empty while it is closed.
+  noting: Noting | "";
   onClose: () => void;
   projects: FrameData["projects"];
   phone: boolean;
@@ -51,23 +56,43 @@ interface Props {
   over: boolean;
 }
 
-// Idea writes one down, in a panel at the right of the page: until kamar keeps ideas of their own, a task of the backlog
-// that waits for the user to start it. What is written stays while it is closed.
-export function Idea({ open, onClose, projects, phone, over }: Props) {
+// What is written stays on this device until kamar has it, also with the panel or the app closed.
+const textKey = lasting("note");
+const projectDraft = lasting("note:project");
+const filesKey = "note";
+// none is that the user chose no project, which is not the same as not having chosen.
+const none = "-";
+
+// Idea writes down an idea, or an issue at once, in a panel at the right of the page.
+export function Idea({ noting, onClose, projects, phone, over }: Props) {
+  const open = !!noting;
   const shown = useStored(projectKey);
-  const [text, setText] = useState("");
-  const [picked, setPicked] = useState("");
+  const text = useDraft(textKey);
+  const picked = useDraft(projectDraft);
   const [repoPicked, setRepo] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [files, setFiles] = useState<Attached[]>([]);
+  // lacks says what an issue needs and an idea does not.
+  const [lacks, setLacks] = useState<"" | "own.needsProject" | "own.needsRepo">("");
   const field = useRef<HTMLTextAreaElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  const project = projects.find((p) => p.name === (picked || shown)) || projects[0];
-  const repo = project?.repos.includes(repoPicked) ? repoPicked : project?.repos[0];
+  const own = ownOf(projects);
+  const project = own.find((p) => p.name === (picked || shown)) ?? (own.length === 1 && picked !== none ? own[0] : undefined);
+  const repo = project?.repos.length === 1 ? project.repos[0] : project?.repos.find((r) => r === repoPicked);
+
+  const hold = (all: Attached[]) => {
+    setFiles(all);
+    void keepFiles(filesKey, all);
+  };
+  const latest = useRef(files);
+  latest.current = files;
+  const add = (given: File[]) => void take(given, latest.current, (added) => hold([...latest.current, ...added]));
+  const { over: dropping, takes } = useFiles(add);
 
   useEffect(() => {
     if (!open) return;
+    let left = false;
+    void filesOf(filesKey).then((kept) => !left && setFiles((now) => (now.length ? now : kept)));
     const from = document.activeElement;
     field.current?.focus();
     const key = (e: KeyboardEvent) => {
@@ -79,38 +104,64 @@ export function Idea({ open, onClose, projects, phone, over }: Props) {
     };
     window.addEventListener("keydown", key, true);
     return () => {
+      left = true;
       window.removeEventListener("keydown", key, true);
       if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
     };
   }, [open]);
+  useEffect(() => setLacks(""), [project, repo, noting]);
 
-  async function save() {
-    if (!text.trim() || !repo || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const { id } = await api<{ id: string }>("/tasks", { repo, task: text.trim(), start: false, start_mode: "manual" });
-      setText("");
-      setPicked("");
-      onClose();
-      toast(t("frame.ideaSaved"), { sub: text.trim().split("\n")[0], open: () => navigate(workAddress(id)) });
-      changed();
-    } catch (e) {
-      setError((e as Error).message);
+  // send closes the panel at once, and opens it again with all that was written when kamar does not take it.
+  async function send(what: Noting) {
+    if (what === "issue" ? !text.trim() : !text.trim() && !files.length) return;
+    if (what === "issue" && (!project || (project.repos.length > 1 && !repo))) return setLacks(project ? "own.needsRepo" : "own.needsProject");
+    const written = { text: text.trim(), project: project?.name ?? "", repo, files };
+    const had = picked;
+    setDraft(textKey, "");
+    setDraft(projectDraft, "");
+    hold([]);
+    onClose();
+    const took = what === "idea" ? await saveIdea(written) : await createIssue(written);
+    if (took) {
+      if (typeof took === "string") navigate(workAddress(issueWork("kamar", took)));
+      return;
     }
-    setBusy(false);
+    giveBack(textKey, written.text);
+    setDraft(projectDraft, had);
+    hold([...written.files, ...latest.current]);
+    note(what);
   }
 
   if (!open) return null;
+  const title = t(noting === "issue" ? "own.newIssue" : "frame.idea");
+  const canSave = !!text.trim() || files.length > 0;
+  const button = (what: Noting) => (
+    <button
+      className={cn(
+        "min-w-0 flex-1 cursor-pointer truncate rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42",
+        what === noting ? "order-first bg-app-primary text-app-primary-fg hover:opacity-88" : "border border-app-line bg-app-card hover:bg-app-hov",
+        phone ? "h-app-touch text-app-touch" : "h-8",
+        focus,
+      )}
+      data-note={what}
+      disabled={what === "idea" ? !canSave : !text.trim()}
+      onClick={() => void send(what)}
+      type="button"
+    >
+      {t(what === "idea" ? "frame.ideaSave" : "own.createIssue")}
+    </button>
+  );
   return (
     <aside
-      aria-label={t("frame.idea")}
+      aria-label={title}
       className={cn(
         "flex flex-col bg-app-bg text-app text-app-fg",
         phone ? "fixed inset-0 z-40" : "w-app-aside shrink-0 border-app-line border-s",
         over && !phone && "absolute inset-y-0 end-0 z-30 shadow-app-pop",
+        dropping && "outline outline-app-on -outline-offset-2",
       )}
       data-panel="idea"
+      {...takes}
     >
       <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : "h-app-top gap-0.5 ps-5 pe-2.5")}>
         {phone && (
@@ -118,7 +169,7 @@ export function Idea({ open, onClose, projects, phone, over }: Props) {
             <ChevronLeft />
           </button>
         )}
-        <h2 className="min-w-0 flex-1 truncate font-medium text-app-mut phone:text-sm">{t("frame.idea")}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-medium text-app-mut phone:text-sm">{title}</h2>
         {!phone && (
           <button aria-label={t("common.close")} className={cn(iconButton, focus)} onClick={onClose} title={t("common.close") + "  Esc"} type="button">
             <X />
@@ -127,32 +178,35 @@ export function Idea({ open, onClose, projects, phone, over }: Props) {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2.5 pb-2.5 phone:px-4 phone:pt-2 phone:pb-6.5">
         <textarea
-          aria-label={t("frame.idea")}
+          aria-label={title}
           className={cn(
-            "block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 outline-none placeholder:text-app-mut focus:border-app-mut",
+            "mb-2.5 block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 outline-none placeholder:text-app-mut focus:border-app-mut",
             phone && "text-base",
           )}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setDraft(textKey, e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(noting || "idea");
           }}
-          placeholder={t("frame.ideaHint")}
+          placeholder={t(noting === "issue" ? "own.newIssueHint" : "frame.ideaHint")}
           ref={field}
           rows={5}
           value={text}
         />
-        {!project && <p className="mt-3 text-app-mut">{t("frame.ideaNoRepos")}</p>}
-        {projects.length > 1 && (
+        <Captures files={files} onFiles={add} onRemove={(c) => hold(files.filter((f) => f.id !== c.id))} phone={phone} />
+        {own.length > 0 && (
           <Choices label={t("frame.ideaWhere")}>
-            {projects.map((p, i) => (
-              <Choice key={p.name} on={p === project} onClick={() => setPicked(p.name)} phone={phone}>
-                <ProjectMark at={i} name={p.name} />
+            <Choice on={!project} onClick={() => setDraft(projectDraft, none)} phone={phone}>
+              {t("own.noProject")}
+            </Choice>
+            {own.map((p) => (
+              <Choice key={p.name} on={p === project} onClick={() => setDraft(projectDraft, p.name)} phone={phone}>
+                <ProjectMark at={projects.indexOf(p)} name={p.name} />
                 <span className="truncate">{p.name}</span>
               </Choice>
             ))}
           </Choices>
         )}
-        {project && project.repos.length > 1 && (
+        {project && project.repos.length > 1 && (noting === "issue" || lacks === "own.needsRepo") && (
           <Choices label={t("frame.ideaRepo")}>
             {project.repos.map((r) => (
               <Choice key={r} on={r === repo} onClick={() => setRepo(r)} phone={phone}>
@@ -161,25 +215,15 @@ export function Idea({ open, onClose, projects, phone, over }: Props) {
             ))}
           </Choices>
         )}
-        {error && (
-          <p className="mt-3 wrap-anywhere text-app-red" role="alert">
-            {t("frame.ideaFailed", { why: error })}
+        {lacks && (
+          <p className="mt-3 text-app-red" role="alert">
+            {t(own.length ? lacks : "own.noProjects")}
           </p>
         )}
       </div>
-      <footer className="flex shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]">
-        <button
-          className={cn(
-            "flex-1 cursor-pointer rounded-app-row bg-app-primary px-3 font-medium text-app-primary-fg hover:opacity-88 disabled:cursor-default disabled:opacity-42",
-            phone ? "h-app-touch text-app-touch" : "h-8",
-            focus,
-          )}
-          disabled={!text.trim() || !repo || busy}
-          onClick={() => void save()}
-          type="button"
-        >
-          {t("frame.ideaSave")}
-        </button>
+      <footer className="flex shrink-0 gap-2 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]">
+        {button("idea")}
+        {button("issue")}
       </footer>
     </aside>
   );

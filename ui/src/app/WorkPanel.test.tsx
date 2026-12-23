@@ -9,6 +9,7 @@ const shop = { repo: "acme/shop", project: "shop", machine: "server" };
 const wait = (task: string, kind: BoardWait["kind"], more: Partial<BoardWait> = {}): BoardWait => ({ ...shop, key: kind + ":" + task, kind, task, title: "Job " + task, ...more });
 const pullOf = (number: number) => ({ pull: "acme/shop#" + number, number, url: "", author: "ana", state: "open", additions: 3, deletions: 1 });
 const board: Board = {
+  ideas: [],
   issues: [
     { ...shop, task: "i1", title: "Job i1", starts: "alone" },
     { ...shop, task: "i2", title: "Job i2", starts: "alone" },

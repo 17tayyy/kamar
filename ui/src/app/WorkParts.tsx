@@ -23,7 +23,7 @@ import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
-import { workAddress, type Work } from "~/data/whole";
+import { issueWork, workAddress, type Work } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -33,14 +33,14 @@ import { stopText, usd, whyText } from "~/work/format";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
 import { focus } from "./look";
-import { SourceMark } from "./SourceMark";
+import { SourceMark, sourceOf } from "./SourceMark";
 import { chosen, choicesOf, drafting, inWords, nextOf, optionsOf, pending, unsettled, whyKey } from "./workActions";
 
 export type Tab = "summary" | "proofs" | "rounds" | "changes" | "session";
 
 const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
-const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
+export const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
 export const field =
   "block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
 
@@ -554,8 +554,12 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
         <>
           <H3>{t("detail.after")}</H3>
           {behind.map((a) => (
-            <a className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)} key={a.task} {...link(workAddress(a.task))}>
-              {a.title || a.task}
+            <a
+              className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)}
+              key={a.issue ?? a.task}
+              {...link(workAddress(a.issue ? issueWork("kamar", a.issue) : a.task!))}
+            >
+              {a.title || a.issue || a.task}
             </a>
           ))}
         </>
@@ -679,7 +683,7 @@ export function Rounds({ task }: { task: TaskView }) {
   );
 }
 
-function Datum({ label, children }: { label: string; children: ReactNode }) {
+export function Datum({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid min-h-7.5 grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
       <dt className="text-app-mut">{label}</dt>
@@ -700,7 +704,7 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
       </Datum>
       {issue && (
         <Datum label={t("detail.issue")}>
-          <SourceMark kind={issue.includes("#") ? "github" : "linear"} />
+          <SourceMark kind={sourceOf(issue, task.issue_kind)} />
           <span className="truncate">{issue}</span>
         </Datum>
       )}

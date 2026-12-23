@@ -1,0 +1,799 @@
+import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Inbox, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { toast } from "~/components/Toast";
+import { closeMenu, openMenu } from "~/components/work/ContextMenu";
+import { Markdown } from "~/components/work/Markdown";
+import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
+import type { Attached } from "~/chat/files";
+import type { After, Board, BoardIssue, Placed } from "~/data/board";
+import { lasting } from "~/data/drafts";
+import type { FrameData } from "~/data/frame";
+import { firstLine, isDefined, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
+import { ideaWork, issueWork, workAddress, type Item } from "~/data/whole";
+import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
+import { link } from "~/router";
+import { ago } from "~/work/format";
+import { Label, Priority, Ref } from "./BoardBits";
+import { behind, startIssue } from "./boardActions";
+import { Captures, take, useFiles } from "./Captures";
+import type { Choice } from "./Choose";
+import { Add, Editable, EditablePoint } from "./Editable";
+import { focus } from "./look";
+import { dropCapture, dropIdea, editIdea, editIssue, ideaToIssue, ownOf, placeChoices, projectChoices, repoChoices, restoreIdea, restoreIssue, type IssueEdit } from "./ownActions";
+import { ProjectMark } from "./ProjectMark";
+import { StateIcon } from "./StateIcon";
+import { Datum, H3, prose } from "./WorkParts";
+
+const pressed =
+  "flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:text-app-touch [&>svg]:size-3.5";
+const main = cn(pressed, "flex-1 bg-app-primary text-app-primary-fg hover:opacity-88", focus);
+const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov", focus);
+const headline = "text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere";
+const said = cn(prose, "py-0.5");
+
+export interface ItemProps {
+  item: Item;
+  // view is all kamar has of it, and placed its card, which is there before.
+  view?: IdeaView | IssueView;
+  placed?: Placed;
+  board?: Board;
+  frame: FrameData;
+  full: boolean;
+  phone: boolean;
+  // open shows another work in its place, and done leaves it.
+  open: (work: string) => void;
+  done: () => void;
+}
+
+// ItemPanel is what is open beside the board and is no work yet: an idea, an issue with no task, or something that is
+// decided in the inbox.
+export function ItemPanel(props: ItemProps) {
+  const { item, view, placed, full } = props;
+  if (item.is === "wait") return <Wait full={full} placed={placed} />;
+  if (!view)
+    return (
+      <Sheet full={full}>
+        <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{placed?.card.title}</h2>
+      </Sheet>
+    );
+  if (item.is === "idea") return <Idea {...props} idea={view as IdeaView} />;
+  const issue = view as IssueView;
+  return issue.own ? <Own {...props} issue={issue} /> : <Theirs {...props} issue={issue} />;
+}
+
+interface SheetProps {
+  full: boolean;
+  rail?: ReactNode;
+  foot?: ReactNode;
+  onFiles?: (files: File[]) => void;
+  children: ReactNode;
+}
+
+function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
+  const { over, takes } = useFiles(onFiles);
+  return (
+    <>
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]",
+          full && "items-start",
+          over && "bg-app-soft outline outline-app-line2 -outline-offset-4",
+        )}
+        data-work-body=""
+        {...takes}
+      >
+        <div className={cn("min-w-0 flex-1 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
+          {children}
+          {rail && !full && (
+            <div className="pb-5">
+              <H3>{t("detail.data")}</H3>
+              {rail}
+            </div>
+          )}
+        </div>
+        {rail && full && (
+          <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
+            <H3>{t("detail.data")}</H3>
+            {rail}
+          </div>
+        )}
+      </div>
+      {foot && (
+        <footer className="shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]" data-foot="">
+          <div className={cn("flex items-center gap-2", full && "justify-end [&>*]:min-w-30 [&>*]:flex-none")}>{foot}</div>
+        </footer>
+      )}
+    </>
+  );
+}
+
+const Meta = ({ children }: { children: ReactNode }) => (
+  <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm [&_svg]:size-3.25">{children}</div>
+);
+
+// Pick is a value of the rail that a press changes for one of a few.
+function Pick({ name, now, choices, pick, children }: { name: string; now?: string; choices: Choice[]; pick?: (value: string) => void; children: ReactNode }) {
+  if (!pick || !choices.length) return <>{children}</>;
+  const menu = () =>
+    choices.map((c) => (
+      <button
+        aria-checked={c.value === now}
+        className="phone:h-app-touch"
+        data-pick={c.value}
+        key={c.value}
+        onClick={() => {
+          closeMenu();
+          if (c.value !== now) pick(c.value);
+        }}
+        role="menuitem"
+        type="button"
+      >
+        {c.mark}
+        <span className="min-w-0 max-w-72 flex-1 truncate">{c.label}</span>
+        {c.value === now && <Check size={14} />}
+      </button>
+    ));
+  return (
+    <button
+      aria-haspopup="menu"
+      aria-label={t("own.edit", { name })}
+      className={cn("-mx-1.75 flex min-h-6.5 min-w-0 cursor-pointer items-center gap-1.5 rounded-app-badge px-1.75 hover:bg-app-hov phone:min-h-app-touch", focus)}
+      data-picks={name}
+      onClick={(e) => openMenu(e.currentTarget, menu)}
+      type="button"
+    >
+      {children}
+    </button>
+  );
+}
+
+const Mut = ({ children }: { children: ReactNode }) => <span className="font-normal text-app-mut">{children}</span>;
+
+function Project({ name, frame, pick, none }: { name?: string; frame: FrameData; pick?: (name: string) => void; none?: boolean }) {
+  const choices = projectChoices(frame.projects, ownOf(frame.projects));
+  if (none) choices.unshift({ value: "", label: t("own.noProject"), mark: <ProjectMark at={0} name="" /> });
+  return (
+    <Datum label={t("detail.project")}>
+      <Pick choices={choices} name={t("detail.project")} now={name ?? ""} pick={pick}>
+        {name ? (
+          <>
+            <ProjectMark
+              at={Math.max(
+                0,
+                frame.projects.findIndex((p) => p.name === name),
+              )}
+              name={name}
+            />
+            <span className="truncate">{name}</span>
+          </>
+        ) : (
+          <Mut>{t("own.noProject")}</Mut>
+        )}
+      </Pick>
+    </Datum>
+  );
+}
+
+export const fromIcon = { app: Pencil, session: Terminal };
+
+function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea: IdeaView }) {
+  const [busy, setBusy] = useState(false);
+  const isOpen = idea.state === "open";
+  const title = firstLine(idea.text) || idea.files[0]?.name || "";
+  const cut = title.endsWith("…");
+  const rest = cut ? idea.text : idea.text.trim().split("\n").slice(1).join("\n").trim();
+  const own = { id: idea.id, title, project: idea.project };
+  const From = fromIcon[idea.from] ?? Pencil;
+  const add = (files: File[]) => void take(files, [], (added) => editIdea(idea.id, { files: added }));
+  const make = async () => {
+    if (busy) return;
+    setBusy(true);
+    const ref = await ideaToIssue(own, frame.projects);
+    setBusy(false);
+    if (ref) open(issueWork("kamar", ref));
+  };
+  return (
+    <Sheet
+      foot={
+        idea.state === "dropped" ? (
+          <button className={main} data-deed="restore" onClick={() => void restoreIdea(own)} type="button">
+            <Undo2 />
+            {t("own.restore")}
+          </button>
+        ) : idea.state === "issue" ? (
+          idea.issue && (
+            <a className={main} data-deed="open" {...link(workAddress(issueWork("kamar", idea.issue)))}>
+              {t("own.openIssue")}
+            </a>
+          )
+        ) : (
+          <>
+            <button className={main} data-deed="issue" disabled={busy} onClick={() => void make()} type="button">
+              {t("own.isIssue")}
+            </button>
+            <button
+              className={plain}
+              data-deed="drop"
+              onClick={() => {
+                dropIdea(own);
+                done();
+              }}
+              type="button"
+            >
+              <Trash2 />
+              {t("own.drop")}
+            </button>
+          </>
+        )
+      }
+      full={full}
+      onFiles={isOpen ? add : undefined}
+      rail={
+        <dl data-rail="">
+          <Project frame={frame} name={idea.project} none pick={isOpen ? (project) => void editIdea(idea.id, { project }) : undefined} />
+          <Datum label={t("own.origin")}>
+            <From />
+            {t(`own.from.${idea.from}`)}
+          </Datum>
+          <Datum label={t("own.written")}>{ago(idea.created)}</Datum>
+        </dl>
+      }
+    >
+      <Editable
+        draft={lasting(`idea:${idea.id}`)}
+        name={t("own.ideaText")}
+        needed={!idea.files.length}
+        onSave={isOpen ? (text) => editIdea(idea.id, { text }) : undefined}
+        value={idea.text}
+      >
+        <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{title}</h2>
+        {rest && <Markdown className={cn(said, "mb-3")} text={rest} />}
+      </Editable>
+      <Meta>
+        <span className="flex items-center gap-1.25">
+          <From />
+          {t(`own.from.${idea.from}`)}
+        </span>
+        <span>{ago(idea.created)}</span>
+        {idea.state === "dropped" && <span className="font-medium text-app-fg2">{t("own.isDropped")}</span>}
+      </Meta>
+      <Shots add={isOpen ? add : undefined} files={idea.files} phone={phone} remove={isOpen ? (c) => dropCapture(item, c, title) : undefined} />
+    </Sheet>
+  );
+}
+
+function Shots({ files, phone, add, remove }: { files: Capture[]; phone: boolean; add?: (files: File[]) => void; remove?: (c: Capture) => void }) {
+  if (!files.length && !add) return null;
+  return (
+    <>
+      <H3 more={files.length > 1 && files.length}>{t("own.captures")}</H3>
+      <Captures files={files} onFiles={add} onRemove={remove} phone={phone} />
+    </>
+  );
+}
+
+const priorities = [0, 1, 2, 3, 4] as const;
+const without = <T,>(list: T[], i: number) => list.filter((_, j) => j !== i);
+const instead = <T,>(list: T[], i: number, x: T) => list.map((o, j) => (j === i ? x : o));
+
+function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps & { issue: IssueView }) {
+  const own = issue.own!;
+  const { ref } = issue;
+  const isOpen = issue.state === "open";
+  const save = (edit: IssueEdit) => editIssue(ref, edit, frame.projects);
+  const can = <A extends unknown[]>(does: (...a: A) => Promise<boolean>) => (isOpen ? does : undefined);
+  const draft = (part: string) => lasting(`issue:${ref}:${part}`);
+  const def: Definition = own.definition;
+  const lists = { what: def.what ?? [], done_when: def.done_when ?? [], out: def.out ?? [], decided: def.decided ?? [] };
+  const define = (part: Partial<Definition>) => save({ definition: { ...def, ...part } });
+  // take away has what it takes out come back with a press.
+  const less = (part: Partial<Definition>) => {
+    void define(part);
+    toast(t("own.removed"), { kind: "info", sub: issue.title, ms: 5_000, undo: () => void save({ definition: def }) });
+  };
+  const add = (files: File[]) => void take(files, [], (files: Attached[]) => save({ files }));
+  const card: BoardIssue =
+    placed?.column === "issues" ? placed.card : { title: issue.title, issue: ref, kind: "kamar", repo: issue.repo, project: issue.project, starts: "person" };
+  const isDefinedNow = isDefined(def);
+
+  const lines = (key: "what" | "out", name: string) => {
+    const list = lists[key];
+    if (!list.length && !isOpen) return null;
+    return (
+      <Part empty={!list.length} name={name}>
+        {list.map((x, i) => (
+          <Bullet key={i}>
+            <Editable
+              draft={draft(`${key}:${i}`)}
+              name={name}
+              onRemove={() => less({ [key]: without(list, i) })}
+              onSave={can((said: string) => define({ [key]: said ? instead(list, i, said) : without(list, i) }))}
+              value={x}
+            >
+              <Markdown className={said} text={x} />
+            </Editable>
+          </Bullet>
+        ))}
+        {isOpen && (
+          <Add draft={draft(key + ":new")} name={name}>
+            {(now) => <Editable draft={draft(key + ":new")} name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" {...now} />}
+          </Add>
+        )}
+      </Part>
+    );
+  };
+  const decided = (by: Decided["by"]) => {
+    const all = lists.decided;
+    const name = t(`own.by.${by}`);
+    const some = all.some((d) => d.by === by);
+    if (!some && (by === "agent" || !isOpen)) return null;
+    return (
+      <div data-decided={by}>
+        <h4 className="mt-2.5 mb-0.5 font-medium text-app-mut text-app-sm phone:text-sm">{name}</h4>
+        {all.map(
+          (d, i) =>
+            d.by === by && (
+              <Bullet key={i}>
+                <Editable
+                  draft={draft(`decided:${i}`)}
+                  name={name}
+                  onRemove={() => less({ decided: without(all, i) })}
+                  // What the user writes over is theirs from then on.
+                  onSave={can((what: string) => define({ decided: what ? instead(all, i, { what, by: "person" }) : without(all, i) }))}
+                  value={d.what}
+                >
+                  <Markdown className={said} text={d.what} />
+                </Editable>
+              </Bullet>
+            ),
+        )}
+        {by === "person" && isOpen && (
+          <Add draft={draft("decided:new")} name={t("own.decided")}>
+            {(now) => <Editable draft={draft("decided:new")} name={t("own.decided")} onSave={(what) => define({ decided: [...all, { what, by: "person" }] })} value="" {...now} />}
+          </Add>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Sheet
+      foot={
+        issue.state === "dropped" ? (
+          <button className={main} data-deed="restore" onClick={() => void restoreIssue({ issue: ref, title: issue.title, project: issue.project })} type="button">
+            <Undo2 />
+            {t("own.restore")}
+          </button>
+        ) : (
+          isOpen && <Start card={card} frame={frame} open={open} />
+        )
+      }
+      full={full}
+      onFiles={isOpen ? add : undefined}
+      rail={<OwnRail board={board} frame={frame} issue={issue} save={isOpen ? save : undefined} />}
+    >
+      <Editable
+        className={cn("font-semibold", full ? "text-[22px]" : "text-lg")}
+        draft={draft("title")}
+        line
+        name={t("own.title")}
+        needed
+        onSave={can((title: string) => save({ title }))}
+        value={issue.title}
+      >
+        <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{issue.title}</h2>
+      </Editable>
+      <Meta>
+        <Ref card={{ title: "", issue: ref, issue_kind: "kamar" }} />
+        {card.starts === "after" && !!card.after?.length && (
+          <span className="flex min-w-0 items-center gap-1.25">
+            <ClockIcon className="shrink-0" />
+            <span className="min-w-0 wrap-anywhere">{t("board.afterTitle", { title: behind(card) })}</span>
+          </span>
+        )}
+        {issue.state === "dropped" && <span className="font-medium text-app-fg2">{t("own.isDropped")}</span>}
+      </Meta>
+      {!isDefinedNow && isOpen && <p className="mb-1 rounded-app-card bg-app-soft px-3.5 py-2.5 text-app-mut">{t("own.undefinedNote")}</p>}
+      {!isDefinedNow && <Said draft={draft("text")} onSave={can((text: string) => save({ text }))} text={own.text} />}
+      {(def.why || isOpen) && (
+        <Part empty={!def.why} name={t("own.why")}>
+          {def.why ? (
+            <Editable draft={draft("why")} name={t("own.why")} onSave={can((why: string) => define({ why }))} value={def.why}>
+              <Markdown className={said} text={def.why} />
+            </Editable>
+          ) : (
+            <Add draft={draft("why")} name={t("own.why")}>
+              {(now) => <Editable draft={draft("why")} name={t("own.why")} onSave={(why) => define({ why })} value="" {...now} />}
+            </Add>
+          )}
+        </Part>
+      )}
+      {lines("what", t("own.what"))}
+      {(lists.done_when.length > 0 || isOpen) && (
+        <Part empty={!lists.done_when.length} name={t("own.doneWhen")}>
+          {lists.done_when.map((p, i) => (
+            <div className="flex items-start gap-2.25 py-0.75" data-point="" key={i}>
+              <span aria-hidden="true" className="mt-1.25">
+                <StateIcon standing={{ state: "issue", place: "issues" }} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <EditablePoint
+                  draft={draft(`done:${i}`)}
+                  onRemove={() => less({ done_when: without(lists.done_when, i) })}
+                  onSave={can((p) => define({ done_when: instead(lists.done_when, i, p) }))}
+                  value={p}
+                >
+                  <Markdown className={said} text={p.point} />
+                  <p className="wrap-anywhere text-app-mut text-app-sm phone:text-sm">{t("own.proofOf", { proof: p.proof })}</p>
+                </EditablePoint>
+              </div>
+            </div>
+          ))}
+          {isOpen && (
+            <Add draft={draft("done:new")} name={t("own.doneWhen")}>
+              {(now) => <EditablePoint draft={draft("done:new")} onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} {...now} />}
+            </Add>
+          )}
+        </Part>
+      )}
+      {lines("out", t("own.out"))}
+      {(lists.decided.length > 0 || isOpen) && (
+        <Part empty={!lists.decided.length} name={t("own.decided")}>
+          {decided("person")}
+          {decided("agent")}
+        </Part>
+      )}
+      {isDefinedNow && (own.text || isOpen) && <Said draft={draft("text")} onSave={can((text: string) => save({ text }))} text={own.text} />}
+      <Shots add={isOpen ? add : undefined} files={own.files} phone={phone} remove={isOpen ? (c) => dropCapture(item, c, issue.title) : undefined} />
+    </Sheet>
+  );
+}
+
+// Part is a section of an issue. An empty one says so in a quieter head.
+function Part({ name, empty, children }: { name: string; empty: boolean; children: ReactNode }) {
+  return (
+    <section
+      className={cn(empty && "flex flex-wrap items-center gap-x-3 [&>[data-editing]]:w-full [&>h3]:mt-1.5 [&>h3]:mb-1 [&>h3]:font-medium [&>h3]:text-app-mut")}
+      data-part={name}
+    >
+      <H3>{name}</H3>
+      {children}
+    </section>
+  );
+}
+
+const Bullet = ({ children }: { children: ReactNode }) => (
+  <div className="flex items-start gap-2.25 py-0.75">
+    <span aria-hidden="true" className="mx-1.25 mt-2.5 size-1 shrink-0 rounded-full bg-app-mut" />
+    <div className="min-w-0 flex-1">{children}</div>
+  </div>
+);
+
+function Said({ text, draft, onSave }: { text: string; draft: string; onSave?: (text: string) => Promise<boolean> }) {
+  if (!text && !onSave) return null;
+  return (
+    <Part empty={!text} name={t("own.text")}>
+      {text ? (
+        <Editable draft={draft} name={t("own.text")} onSave={onSave} value={text}>
+          <Markdown className={said} text={text} />
+        </Editable>
+      ) : (
+        <Add draft={draft} name={t("own.text")}>
+          {(now) => <Editable draft={draft} name={t("own.text")} onSave={onSave} value="" {...now} />}
+        </Add>
+      )}
+    </Part>
+  );
+}
+
+// Start is the foot of an issue: starting it, or what it waits for.
+function Start({ card, frame, open }: { card: BoardIssue; frame: FrameData; open: (work: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (card.starts === "after")
+    return (
+      <p className="flex min-w-0 items-center gap-1.75 text-app-mut">
+        <ClockIcon className="size-3.5 shrink-0" />
+        <span className="min-w-0 wrap-anywhere">{t("board.behind", { title: behind(card) })}</span>
+      </p>
+    );
+  const start = async () => {
+    if (busy) return;
+    setBusy(true);
+    const task = await startIssue(card, frame.projects);
+    setBusy(false);
+    if (task) open(task);
+  };
+  return (
+    <button className={main} data-deed="start" disabled={busy} onClick={() => void start()} type="button">
+      <Play />
+      {t("detail.start")}
+    </button>
+  );
+}
+
+// nameOf is what an issue goes behind, a task or another issue, by the id kamar knows it by.
+const nameOf = (a: After) => a.issue ?? a.task ?? "";
+
+function OwnRail({ issue, board, frame, save }: { issue: IssueView; board?: Board; frame: FrameData; save?: (edit: IssueEdit) => Promise<boolean> }) {
+  const own = issue.own!;
+  const change = <T,>(edit: (value: T) => IssueEdit) => save && ((value: T) => void save(edit(value)));
+  const repos = frame.projects.find((p) => p.name === issue.project)?.repos ?? [];
+  // It goes behind what is not done yet: an issue of kamar's own, or a task.
+  const before: After[] = [
+    ...(board?.issues ?? []).flatMap((i): After[] =>
+      i.task ? [{ task: i.task, title: i.title }] : i.kind === "kamar" && i.issue && i.issue !== issue.ref ? [{ issue: i.issue, title: i.title }] : [],
+    ),
+    ...(board?.working ?? []).flatMap((w): After[] => (w.task ? [{ task: w.task, title: w.title }] : [])),
+  ].filter((a: After) => !own.after.some((o) => nameOf(o) === nameOf(a)));
+  return (
+    <dl data-rail="">
+      <Datum label={t("own.priority")}>
+        <Pick
+          choices={priorities.map((n) => ({ value: String(n), label: t(`own.priority.${n}`), mark: n ? <Priority issue={{ priority: n }} /> : <span className="w-3.25" /> }))}
+          name={t("own.priority")}
+          now={String(issue.priority ?? 0)}
+          pick={change((n: string) => ({ priority: Number(n) }))}
+        >
+          {issue.priority ? (
+            <>
+              <Priority issue={issue} />
+              {t(`own.priority.${issue.priority as 1}`)}
+            </>
+          ) : (
+            <Mut>{t("own.priority.0")}</Mut>
+          )}
+        </Pick>
+      </Datum>
+      <Datum label={t("own.labels")}>
+        <Labels known={own.project_labels ?? []} labels={issue.labels ?? []} onChange={change((labels: string[]) => ({ labels }))} />
+      </Datum>
+      <Project frame={frame} name={issue.project} pick={change((project: string) => ({ project }))} />
+      {repos.length > 1 && (
+        <Datum label={t("own.repo")}>
+          <Pick choices={repoChoices(repos)} name={t("own.repo")} now={issue.repo} pick={change((repo: string) => ({ repo }))}>
+            {issue.repo ? <span className="truncate">{issue.repo}</span> : <Mut>{t("own.noRepo")}</Mut>}
+          </Pick>
+        </Datum>
+      )}
+      <Datum label={t("own.computer")}>
+        <Pick
+          choices={[{ value: "", label: t("own.computerAny") }, ...placeChoices(frame.computers)]}
+          name={t("own.computer")}
+          now={own.machine}
+          pick={change((machine: string) => ({ machine }))}
+        >
+          {own.machine ? (
+            <>
+              <PlaceIcon machine={own.machine === "server" ? "" : own.machine} size={14} />
+              <span className="truncate">{placeName(own.machine)}</span>
+            </>
+          ) : (
+            <Mut>{t("own.computerAny")}</Mut>
+          )}
+        </Pick>
+      </Datum>
+      <Datum label={t("own.starts")}>
+        <Pick
+          choices={(["manual", "auto"] as const).map((value) => ({ value, label: t(`own.starts.${value}`), mark: value === "auto" ? <Zap size={14} /> : <Hand size={14} /> }))}
+          name={t("own.starts")}
+          now={own.start_mode}
+          pick={change((start_mode: string) => ({ start_mode: start_mode as "manual" | "auto" }))}
+        >
+          {own.start_mode === "auto" ? <Zap /> : <Hand />}
+          {t(`own.starts.${own.start_mode === "auto" ? "auto" : "manual"}`)}
+        </Pick>
+      </Datum>
+      <Datum label={t("own.after")}>
+        <span className="flex min-w-0 flex-col items-start py-1">
+          {own.after.map((a) => (
+            <span className="flex max-w-full items-center gap-1" data-after={nameOf(a)} key={nameOf(a)}>
+              <a
+                className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)}
+                {...link(workAddress(a.issue ? issueWork("kamar", a.issue) : a.task!))}
+              >
+                {a.title || nameOf(a)}
+              </a>
+              {save && (
+                <button
+                  aria-label={t("own.remove", { name: a.title || nameOf(a) })}
+                  className={cn("grid size-6 shrink-0 cursor-pointer place-items-center rounded-app-badge text-app-mut hover:bg-app-hov phone:size-app-touch", focus)}
+                  onClick={() => void save({ after: own.after.filter((o) => o !== a) })}
+                  type="button"
+                >
+                  <X />
+                </button>
+              )}
+            </span>
+          ))}
+          <Pick
+            choices={before.map((a) => ({ value: nameOf(a), label: a.title || nameOf(a) }))}
+            name={t("own.after")}
+            pick={change((id: string) => ({ after: [...own.after, before.find((a) => nameOf(a) === id)!] }))}
+          >
+            {own.after.length ? save && before.length > 0 && <Plus className="text-app-mut" /> : <Mut>{t("own.nothing")}</Mut>}
+          </Pick>
+        </span>
+      </Datum>
+      {own.idea && (
+        <Datum label={t("own.idea")}>
+          <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} data-idea={own.idea.id} {...link(workAddress(ideaWork(own.idea.id)))}>
+            {firstLine(own.idea.text) || t("own.ideaText")}
+          </a>
+        </Datum>
+      )}
+      <Datum label={t("own.written")}>{ago(own.created)}</Datum>
+    </dl>
+  );
+}
+
+// Labels are written and there they are; those its project uses are a press away.
+function Labels({ labels, known, onChange }: { labels: string[]; known: string[]; onChange?: (labels: string[]) => void }) {
+  const [text, setText] = useState("");
+  const [writing, setWriting] = useState(false);
+  if (!onChange)
+    return labels.length ? (
+      <span className="flex flex-wrap gap-1 py-1">
+        {labels.map((l) => (
+          <Label key={l} name={l} />
+        ))}
+      </span>
+    ) : (
+      <Mut>{t("own.nothing")}</Mut>
+    );
+  const add = (name: string) => {
+    const label = name.trim();
+    setText("");
+    if (label && !labels.some((l) => l.toLowerCase() === label.toLowerCase())) onChange([...labels, label]);
+  };
+  const near = known.filter((l) => !labels.includes(l) && l.toLowerCase().includes(text.trim().toLowerCase())).slice(0, 6);
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-1.5 py-1">
+      <span className="flex flex-wrap items-center gap-1">
+        {labels.map((l) => (
+          <Label key={l} name={l}>
+            <button
+              aria-label={t("own.remove", { name: l })}
+              className={cn("-me-1 grid size-4.5 cursor-pointer place-items-center rounded-[4px] text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-8", focus)}
+              onClick={() => onChange(labels.filter((o) => o !== l))}
+              type="button"
+            >
+              <X className="size-3!" />
+            </button>
+          </Label>
+        ))}
+        <input
+          aria-label={t("own.label")}
+          className="h-6.5 w-28 min-w-0 rounded-app-badge bg-transparent px-1.5 font-normal outline-none placeholder:text-app-mut hover:bg-app-hov focus:bg-app-hov phone:h-app-touch phone:text-base"
+          onBlur={() => {
+            setWriting(false);
+            add(text);
+          }}
+          onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value.slice(0, -1)) : setText(e.target.value))}
+          onFocus={() => setWriting(true)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            add(text);
+          }}
+          placeholder={t("own.label")}
+          value={text}
+        />
+      </span>
+      {writing && near.length > 0 && (
+        <span className="flex flex-wrap gap-1" data-labels="known">
+          {near.map((l) => (
+            <button
+              className={cn("cursor-pointer rounded-app-badge opacity-80 hover:opacity-100 phone:py-1.5", focus)}
+              key={l}
+              // It takes the press before the field loses the focus, which would add what was half written.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                add(l);
+              }}
+              onClick={(e) => e.detail === 0 && add(l)}
+              type="button"
+            >
+              <Label name={l} />
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const sources = { github: "GitHub", linear: "Linear", kamar: "kamar" };
+
+// Theirs is an issue of GitHub or Linear, which is read here and changed there.
+function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: IssueView }) {
+  const source = sources[issue.kind];
+  const card: BoardIssue =
+    placed?.column === "issues" ? placed.card : { title: issue.title, issue: issue.ref, kind: issue.kind, repo: issue.repo, project: issue.project, starts: "person" };
+  const repos = issue.repo ? undefined : <Mut>{t("own.noRepo")}</Mut>;
+  return (
+    <Sheet
+      foot={<Start card={card} frame={frame} open={open} />}
+      full={full}
+      rail={
+        <dl data-rail="">
+          {!!issue.priority && (
+            <Datum label={t("own.priority")}>
+              <Priority issue={issue} />
+              {t(`own.priority.${issue.priority as 1}`)}
+            </Datum>
+          )}
+          {!!issue.labels?.length && (
+            <Datum label={t("own.labels")}>
+              <Labels known={[]} labels={issue.labels} />
+            </Datum>
+          )}
+          {issue.project && <Project frame={frame} name={issue.project} />}
+          <Datum label={t("own.repo")}>
+            <FolderGit2 />
+            {repos ?? <span className="truncate">{issue.repo}</span>}
+          </Datum>
+          {issue.creator && <Datum label={t("detail.author")}>{issue.creator}</Datum>}
+        </dl>
+      }
+    >
+      <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{issue.title}</h2>
+      <Meta>
+        <Ref card={{ title: "", issue: issue.ref, issue_kind: issue.kind }} />
+        {issue.url && (
+          <a
+            className={cn("flex items-center gap-1 underline decoration-app-line2 underline-offset-3 hover:text-app-fg", focus)}
+            data-slot="source"
+            href={issue.url}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {t("own.openIn", { source })}
+            <ArrowUpRight />
+          </a>
+        )}
+        {issue.updated && <span>{ago(issue.updated)}</span>}
+      </Meta>
+      {issue.body && <Markdown className={prose} text={issue.body} />}
+      {!!issue.comments?.length && (
+        <>
+          <H3 more={issue.comments.length}>{t("own.comments")}</H3>
+          {issue.comments.map((c, i) => (
+            <div className="border-app-line border-t py-2.5 first-of-type:border-t-0" key={i}>
+              <p className="mb-1 text-app-mut text-app-sm">
+                <span className="font-medium text-app-fg2">{c.author}</span> · {ago(c.at)}
+              </p>
+              <Markdown className={prose} text={c.body} />
+            </div>
+          ))}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+// Wait is a proposal or a setup, which are read and decided in the inbox.
+function Wait({ placed, full }: { placed?: Placed; full: boolean }) {
+  if (placed?.column !== "waiting") return <Sheet full={full}>{null}</Sheet>;
+  const { card } = placed;
+  const kind = card.kind === "setup" ? "setup" : "proposal";
+  return (
+    <Sheet
+      foot={
+        <a className={main} data-deed="inbox" {...link("/inbox?view=waits")}>
+          <Inbox />
+          {t("own.wait.open")}
+        </a>
+      }
+      full={full}
+    >
+      <h2 className={cn(headline, "mb-1.75", full ? "text-[22px]" : "text-lg")}>{card.title}</h2>
+      <Meta>
+        <span>{t(`board.${kind}`)}</span>
+        {card.repo && card.repo !== card.title && <span>{card.repo}</span>}
+        {card.since && <span>{ago(card.since)}</span>}
+      </Meta>
+      <p className={prose}>{t(`own.wait.${kind}`)}</p>
+    </Sheet>
+  );
+}

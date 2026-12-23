@@ -24,7 +24,8 @@ import { again, load, useData } from "~/data/api";
 import { ofProject, type Board, type BoardIssue, type BoardWork, type Column, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
-import { codePath, logPath, workAddress, workOf, workPath, type Work } from "~/data/whole";
+import type { IdeaView, IssueView } from "~/data/own";
+import { codePath, itemOf, logPath, workAddress, workOf, workPath, type Work } from "~/data/whole";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
@@ -32,12 +33,13 @@ import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 import { ago } from "~/work/format";
 import { Clock, Lines, MachineOf, Ref, standingOf, titleOf } from "./BoardBits";
-import { actionsOf, answerText, answerWith, tryAgain } from "./boardActions";
+import { actionsOf, answerText, answerWith, tryAgain, type Action } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
 import { Code } from "./Code";
+import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { focus, iconButton, touchButton } from "./look";
-import { pullStanding, StateIcon, taskStanding } from "./StateIcon";
+import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 import {
   askChanges,
   asksOf,
@@ -65,7 +67,8 @@ import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Cho
 const session = () => import("~/components/work/TaskSession");
 const TaskSession = lazy(session);
 
-const order: Column[] = ["waiting", "working", "issues", "ended"];
+const order: Column[] = ["waiting", "working", "issues", "ideas", "ended"];
+const itemStanding: Record<string, Standing | undefined> = { idea: { state: "idea", place: "ideas" }, issue: { state: "issue", place: "issues" } };
 const placesOf = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed).filter(workOf);
 
 // placeOf is the card of a work: in the column it was opened from, or else in the one it is now.
@@ -101,7 +104,11 @@ interface Props {
 // one answer, with its code and its session asked for behind it.
 export function WorkPanel({ id, column, reviewing, board: all, project, frame, phone, wide, setWide }: Props) {
   const board = useMemo(() => all && ofProject(all, project), [all, project]);
-  const { data: work, error, status } = useData<Work>(workPath(id));
+  const item = useMemo(() => itemOf(id), [id]);
+  const path = workPath(id);
+  const { data, error, status } = useData<Work | IdeaView | IssueView>(path);
+  const work = item ? undefined : (data as Work | undefined);
+  const view = item && (data as IdeaView | IssueView | undefined);
   const placed = placeOf(board, id, column) ?? placeOf(all, id, column);
   const [tab, setTab] = useState<Tab>("summary");
   const body = useRef<HTMLDivElement>(null);
@@ -130,7 +137,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
     const to = left(here < 0 ? was.current : here + 1) ?? left(0);
     if (to) return open(to);
     if (more) return;
-    toast(t("detail.reviewed"), board!.waiting.length > waiting.length ? { sub: t("detail.reviewedRest"), open: () => navigate("/inbox") } : {});
+    toast(t("detail.reviewed"));
     close();
   };
   const gone = reviewing && !!board && here < 0;
@@ -165,10 +172,10 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
     card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card?.scrollIntoView?.({ block: "nearest" });
   }, [id, wide, phone, drawnBoard]);
-  const near = [beside[at - 1], beside[at + 1]].map((p) => (p && at >= 0 ? workPath(workOf(p)!) : "")).join(" ");
+  const near = [beside[at - 1], beside[at + 1]].map((p) => (p && at >= 0 && workPath(workOf(p)!)) || "").join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
-  const drawn = !!work;
+  const drawn = !!data || path === null;
   // Those beside it come first, so that passing to them shows no wait; then its code and its session.
   useEffect(() => {
     if (!drawn) return;
@@ -187,14 +194,15 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const deeds = work ? deedsOf(work, !!behind) : [];
   // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
   const settled = (talked = false) => {
-    const kinds = waiting.flatMap((p) => (workOf(p) === id && p.column === "waiting" ? [p.card.kind] : []));
-    if (!kinds.includes("decisions") || shown.current !== id) return;
+    const waits = waiting.flatMap((p) => (workOf(p) === id && p.column === "waiting" ? [p.card] : []));
+    if (!waits.some((w) => w.decisions) || shown.current !== id) return;
     if (talked) decided.current.add(id);
-    pass(!talked && kinds.some((kind) => kind !== "decisions"));
+    pass(!talked && waits.some((w) => w.kind !== "decisions"));
   };
   const choose = (q: PullQuestion, i: number) => {
     const o = choicesOf(work!.decisions!, q)[i];
-    if (o && decide(work!.decisions!, q, o)) settled(o.do === "talk");
+    const alone = !all?.waiting.some((card) => card.kind !== "decisions" && workOf({ column: "waiting", card }) === id);
+    if (o && decide(work!.decisions!, q, o, alone)) settled(o.do === "talk");
   };
   const tabs = work ? tabsOf(work) : [];
   const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
@@ -227,9 +235,24 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = placed?.card.project || (repo ? projectOf(frame.projects, repo) : "");
-  const standing = placed ? standingOf(placed) : work?.task ? taskStanding(work.task) : work?.pull ? pullStanding(work.pull) : undefined;
-  const where = placed?.column ?? (standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place]);
-  const actions = placed ? actionsOf(placed, { computers: frame.computers.length, first: board?.issues[0] === placed.card }).filter((a) => a.does !== "open") : [];
+  const standing = placed ? standingOf(placed) : work?.task ? taskStanding(work.task) : work?.pull ? pullStanding(work.pull) : item && itemStanding[item.is];
+  const where = placed?.column ?? (standing && ({ ideas: "ideas", issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place]);
+  const openWork = (to: string) => navigate(workAddress(to), true);
+  // What an idea or an issue becomes opens in its place, and one dropped leaves it.
+  const follows = (a: Action): Action => ({
+    ...a,
+    run: async () => {
+      const to = await a.run();
+      if (shown.current !== id) return;
+      if (a.does === "drop") done();
+      else if (item && typeof to === "string") openWork(to);
+    },
+  });
+  const actions = placed
+    ? actionsOf(placed, { frame, first: !!all && (all.issues[0] === placed.card || all.ideas[0] === placed.card) })
+        .filter((a) => a.does !== "open")
+        .map(follows)
+    : [];
   const full = wide && !phone;
   const button = cn(phone ? touchButton : iconButton, "disabled:cursor-default disabled:opacity-35", focus);
   return (
@@ -310,8 +333,10 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
           </>
         )}
       </header>
-      {!work && error ? (
-        <Failed gone={status === 404} path={workPath(id)} why={error} />
+      {!data && error ? (
+        <Failed gone={status === 404} path={path!} why={error} />
+      ) : item && (view || placed) ? (
+        <ItemPanel board={all} done={() => done()} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} view={view} />
       ) : !work && !placed ? (
         <Loading />
       ) : (
@@ -421,7 +446,7 @@ function Head({ work, placed, wide }: { work?: Work; placed?: Placed; wide: bool
             PR {pull.pull.split("#")[1]}
           </span>
         )}
-        {task?.issue && <Ref card={{ title: "", issue: task.issue }} />}
+        {task?.issue && <Ref card={{ title: "", issue: task.issue, issue_kind: task.issue_kind }} />}
         {!task && pull && <span>{pull.author}</span>}
         {task && <MachineOf always machine={task.machine || "server"} />}
         {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}
@@ -435,7 +460,7 @@ interface BodyProps {
   work: Work;
   tab: Tab;
   card: BoardWork;
-  // behind are the tasks it starts after.
+  // behind are the works it starts after.
   behind?: BoardIssue["after"];
   go: (tab: Tab) => void;
   pick: (i: number) => void;

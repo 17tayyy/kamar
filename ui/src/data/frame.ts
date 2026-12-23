@@ -1,9 +1,17 @@
 import { shortRepo } from "~/work/format";
 
+export interface FrameProject {
+  name: string;
+  repos: string[];
+  running: number;
+  // linear says its ideas and issues go in Linear, and not in kamar.
+  linear?: boolean;
+}
+
 // What the frame of the new app draws, as GET /frame answers it.
 export interface FrameData {
-  projects: { name: string; repos: string[]; running: number }[];
-  // waiting is how many things wait for the user, and pulls how many of them are pull requests.
+  projects: FrameProject[];
+  // waiting is how many works wait for the user, and pulls how many of them with a pull request.
   waiting: number;
   pulls: number;
   computers: FrameComputer[];

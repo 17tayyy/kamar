@@ -3,6 +3,7 @@ import type { Board } from "./board";
 import { both, lineOf, ofProject, oneLess, taken, withOrder, withTasks } from "./board";
 
 const board: Board = {
+  ideas: [],
   issues: [
     { task: "a", title: "A", repo: "acme/shop", project: "shop", machine: "server", starts: "alone" },
     { title: "B", repo: "acme/blog", project: "blog", issue: "acme/blog#5", kind: "github", starts: "person" },
