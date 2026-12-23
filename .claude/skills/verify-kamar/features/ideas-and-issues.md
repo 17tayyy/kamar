@@ -46,11 +46,15 @@ Preconditions:
   `$V mcp go-on answer_task '{"id":"<T>","answer":"go on"}'` takes it to its pull request; `cancel_task` opens the issue again.
 - **On its own.** Two issues with `"start_mode":"auto"`, the second with `"after":["<the first>"]`, and
   `$V mcp on set_setting '{"key":"autostart.on","value":true}'`: the first starts, and the second only once the first is done.
-- **One order.** `$V api POST /issues/order '{"item":"DEM-2","position":0}'`, where `item` is an issue or a task of the backlog.
+- **One order.** `$V api POST /issues/order '{"item":"DEM-2","position":0}'`, where `item` is an issue or a task of the backlog. A task
+  put first with `$V api POST /tasks/<T>/start-mode '{"move":"top"}'` goes ahead of the issues too, on the board and to start.
+- **Dropped with a task that failed.** With `base: nowhere` in the repository of `strict`, the task ends `failed`: `/drop` answers
+  409 until `$V api POST /tasks/<T>/cancel '{}'`. With the task `done`, 409 until its pull request closes.
 - **Dropped.** `$V api POST /issues/DEM-2/drop '{}'` takes it off the board; `$V api GET '/search?q=<a word>'` has it as `dropped`, and `/restore`
   brings it back. The same goes for `/ideas/$I`.
 - **A clash with Linear.** `$V linear issue DEM-3 "Of Linear" "theirs"` when kamar has a DEM-3: `/issues/one?ref=DEM-3` gives kamar's and
-  `&kind=linear` that of Linear.
+  `&kind=linear` that of Linear, and `/issues/take` with `"kind":"linear"` starts that one. The board and `/issues` have both, a minute
+  later, once that of Linear has `"assignee": "Verify"` and no label in `$RUN/linear/issues.json`.
 - **In Linear.** With the team in kamar.yaml, `POST /issues` for the demo answers 409 with `"goes_in":"linear"`.
 
 ## Gotchas
