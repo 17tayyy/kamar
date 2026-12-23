@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -122,5 +123,28 @@ func TestTheAppPausesAComputerAndTheListSaysSo(t *testing.T) {
 	}
 	if ms := list(); ms["desk"] != nil {
 		t.Errorf("resumed, the desk says %+v", ms["desk"])
+	}
+}
+
+// Nothing is written as the time of a pause is over, and the apps hear of it all the same.
+func TestTheAppsHearThatAPauseEndedByItself(t *testing.T) {
+	k := setup(t)
+	k.pair()
+	d, _, err := k.s.Store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(1500 * time.Millisecond)
+	if _, err := k.s.Store.PauseMachine("desk", store.MachinePause{Until: until}); err != nil {
+		t.Fatal(err)
+	}
+	next := k.openStream("/api/events")
+	go k.s.watch(k.s.ctx, 20*time.Millisecond)
+	next(func(e Event) bool { return e.Type == "changed" && !time.Now().Before(until) })
+	if _, list := k.do("GET", "/api/machines", ""); strings.Contains(list, `"paused"`) {
+		t.Errorf("the computers are %s", list)
 	}
 }

@@ -646,16 +646,18 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 	if t.State == store.Backlog {
 		l.Position = t.Position
 	}
+	l.BackInQueue = t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved()
 	if t.State == store.Done {
 		l.Why = t.Error
-	} else if t.State == store.Queued && strings.HasPrefix(t.Reply, store.ComputerBack) && !t.Moved() {
-		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
-		l.BackInQueue = true
 	} else if s.waitsForPause(t) {
 		l.Why = t.Machine + " is paused: it starts there once it is resumed"
 		if t.PausedInQueue() {
 			l.Why = t.Machine + " is paused, which stopped it: it goes on there, in its session, once it is resumed"
+		} else if l.BackInQueue {
+			l.Why = t.Machine + ", which stopped answering while it ran it, is paused: it goes on there, in its session, once it is resumed"
 		}
+	} else if l.BackInQueue {
+		l.Why = "the computer running it, " + t.Machine + ", stopped answering: it goes on in its session once that computer answers again"
 	} else if v := s.staysWorker(t); v != "" {
 		l.Why = "kamar on " + t.Machine + " (" + v + ") is too old to go on with a task another computer worked on: it waits until kamar is updated there"
 	} else {

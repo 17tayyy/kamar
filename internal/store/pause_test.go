@@ -243,3 +243,30 @@ func TestATaskThatStartsAsItsComputerIsPausedStopsToo(t *testing.T) {
 		t.Errorf("StopPaused = %d, %v", n, err)
 	}
 }
+
+func TestAPauseWhoseTimeIsOverIsForgottenOnceAndNoOther(t *testing.T) {
+	s, _ := open(t)
+	computers(t, s, "desk", "laptop", "shelf")
+	pauseOf(t, s, "desk", MachinePause{Until: time.Now().Add(time.Hour)})
+	pauseOf(t, s, "laptop", MachinePause{Until: time.Now().Add(3 * time.Hour)})
+	pauseOf(t, s, "shelf", MachinePause{})
+	before, _ := s.Version()
+	if n, err := s.EndPauses(time.Now()); n != 0 || err != nil {
+		t.Fatalf("with none over, EndPauses = %d, %v", n, err)
+	}
+	later := time.Now().Add(2 * time.Hour)
+	if n, err := s.EndPauses(later); n != 1 || err != nil {
+		t.Fatalf("EndPauses = %d, %v", n, err)
+	}
+	if after, _ := s.Version(); after == before {
+		t.Error("the version stays the same")
+	}
+	if n, err := s.EndPauses(later); n != 0 || err != nil {
+		t.Errorf("again, EndPauses = %d, %v", n, err)
+	}
+	for name, want := range map[string]bool{"desk": false, "laptop": true, "shelf": true} {
+		if _, paused, err := s.MachinePaused(name, time.Now()); paused != want || err != nil {
+			t.Errorf("%s is paused: %v, %v", name, paused, err)
+		}
+	}
+}

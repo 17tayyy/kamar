@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +57,38 @@ func TestPauseAndResumeOneComputerFromTheCommandLine(t *testing.T) {
 	}
 	if paused, _, _ := k.store.Paused(); paused {
 		t.Error("pause --now with no computer paused the whole queue")
+	}
+}
+
+// Typed on the server, whose clock may be another, the hour is the user's.
+func TestAPauseTypedOnTheServerEndsByTheUsersClock(t *testing.T) {
+	t.Setenv("KAMAR_DATA", t.TempDir())
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "kamar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kamar", "kamar.yaml"), []byte("strange:\n  zone: Pacific/Kiritimati\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k, err := open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	d, _, err := k.store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := execute(t, "pause", "--machine", "desk", "--until", "18:30"); err != nil || !strings.Contains(out, " 18:30: ") {
+		t.Errorf("pause = %q, %v", out, err)
+	}
+	there := time.FixedZone("there", 14*60*60)
+	if p, _, _ := k.store.MachinePaused("desk", time.Now()); p.Until.In(there).Format("15:04") != "18:30" {
+		t.Errorf("paused until %s", p.Until.In(there))
 	}
 }
 
