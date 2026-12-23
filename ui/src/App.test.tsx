@@ -59,3 +59,19 @@ test("a conversation that does not start has its page, its row in the sidebar an
   await new Promise((done) => setTimeout(done, 50));
   box.remove();
 });
+
+test("the address of a work of the new app opens its page in the app of before", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.startsWith("/api/status")) return Response.json({ running: [], waiting_for_user: [], ended_last_day: [], repos: [] });
+    if (url.startsWith("/api/tasks/")) return Response.json({ error: "no such task" }, { status: 404 });
+    return Response.json(url === "/api/me" || url === "/api/inbox/marks" ? {} : []);
+  });
+  navigate("/?work=a1&in=waiting");
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  await act(async () => root.render(<App />));
+  expect(location.pathname + location.search).toBe("/tasks/a1");
+  act(() => root.unmount());
+  box.remove();
+});
