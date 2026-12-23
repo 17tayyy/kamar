@@ -296,7 +296,7 @@ function Failed({ task }: { task: TaskView }) {
           <H3>{t("detail.resumeTitle")}</H3>
           <textarea
             aria-label={t("detail.resumeHint")}
-            className={field}
+            className={cn(field, "mb-3.5")}
             onChange={(e) => setDraft(task.id, e.target.value)}
             placeholder={t("detail.resumeHint")}
             rows={3}
@@ -304,7 +304,7 @@ function Failed({ task }: { task: TaskView }) {
           />
         </>
       ) : (
-        <p className="mt-3 text-app-mut">{t("detail.cannot")}</p>
+        <p className="my-3 text-app-mut">{t("detail.cannot")}</p>
       )}
     </>
   );
