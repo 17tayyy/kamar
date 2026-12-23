@@ -92,6 +92,12 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   const queued = placed.column === "working" && placed.card.state === "queued";
   // A long press on a phone opens the menu, and there a drag would take it.
   const drags = (placed.column === "ideas" || placed.column === "issues") && actions.length > 0 && !!drag && !setting.phone;
+  const mark = card.project && (
+    <span className="shrink-0" title={card.project}>
+      <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
+      <span className="sr-only">{card.project}</span>
+    </span>
+  );
   return (
     <article
       aria-current={isOpen || undefined}
@@ -115,29 +121,25 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
         onDragEnd: drag.onDragEnd,
       })}
     >
-      <div className="flex h-4 min-w-0 items-center gap-1.5 text-app-mut text-app-xs phone:h-4.5 phone:text-app">
-        {card.project && (
-          <span className="shrink-0" title={card.project}>
-            <ProjectMark at={Math.max(0, setting.places.indexOf(card.project))} name={card.project} />
-            <span className="sr-only">{card.project}</span>
-          </span>
-        )}
-        {placed.column === "ideas" ? <From idea={placed.card} /> : <Ref card={placed.card} />}
-        <span className="flex-1" />
-        {placed.column === "ideas" && <NotedAt idea={placed.card} />}
-        {placed.column === "issues" && <Alone issue={placed.card} />}
-        {placed.column === "issues" && <Priority issue={placed.card} />}
-        {queued && <MachineOf machine={placed.card.machine} />}
-        {placed.column === "working" && !queued && <Clock since={placed.card.since} />}
-        {placed.column === "waiting" && <WaitsSince wait={placed.card} />}
-        {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
-      </div>
+      {placed.column !== "ideas" && (
+        <div className="flex h-4 min-w-0 items-center gap-1.5 text-app-mut text-app-xs phone:h-4.5 phone:text-app">
+          {mark}
+          <Ref card={placed.card} />
+          <span className="flex-1" />
+          {placed.column === "issues" && <Alone issue={placed.card} />}
+          {placed.column === "issues" && <Priority issue={placed.card} />}
+          {queued && <MachineOf machine={placed.card.machine} />}
+          {placed.column === "working" && !queued && <Clock since={placed.card.since} />}
+          {placed.column === "waiting" && <WaitsSince wait={placed.card} />}
+          {placed.column === "ended" && <EndedAt when={placed.card.ended} />}
+        </div>
+      )}
       <h3 className="wrap-anywhere text-pretty font-medium leading-[1.4]">
         <CardLink className={cover} placed={placed}>
           <span data-title="">{titleOf(placed)}</span>
         </CardLink>
       </h3>
-      {placed.column === "ideas" && <IdeaFoot idea={placed.card} phone={setting.phone} make={actions.find((a) => a.does === "issue")} />}
+      {placed.column === "ideas" && <IdeaFoot idea={placed.card} mark={mark} />}
       {placed.column === "issues" && <IssueFoot issue={placed.card} />}
       {placed.column === "working" && <WorkFoot work={placed.card} />}
       {placed.column === "waiting" && <WaitFoot wait={placed.card} />}
@@ -165,21 +167,14 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   );
 }
 
-function IdeaFoot({ idea, phone, make }: { idea: BoardIdea; phone: boolean; make?: Action }) {
-  if (!idea.files && !(phone && make)) return null;
+function IdeaFoot({ idea, mark }: { idea: BoardIdea; mark: ReactNode }) {
   return (
     <div className={foot}>
+      <From idea={idea} />
       <Files n={idea.files} />
       <span className="flex-1" />
-      {phone && make && (
-        <button
-          className={cn(over, "h-app-touch shrink-0 cursor-pointer rounded-app-row border border-app-line px-3 font-medium text-app-fg text-sm", focus)}
-          onClick={() => void make.run()}
-          type="button"
-        >
-          {t(make.label)}
-        </button>
-      )}
+      {mark}
+      <NotedAt idea={idea} />
     </div>
   );
 }

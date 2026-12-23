@@ -206,7 +206,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
             ))}
           </Choices>
         )}
-        {project && project.repos.length > 1 && (noting === "issue" || lacks === "own.needsRepo") && (
+        {project && project.repos.length > 1 && (noting === "issue" || lacks === "own.needsRepo" || !!repo) && (
           <Choices label={t("frame.ideaRepo")}>
             {project.repos.map((r) => (
               <Choice key={r} on={r === repo} onClick={() => setRepo(r)} phone={phone}>

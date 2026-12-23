@@ -99,6 +99,7 @@ const issue: IssueView = {
 };
 
 let sent: { path: string; body: unknown }[] = [];
+let asked: string[] = [];
 let answers: Record<string, unknown> = {};
 let refuse = "";
 let phone = false;
@@ -110,6 +111,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   sent = [];
+  asked = [];
   refuse = "";
   phone = false;
   answers = { "/me": {}, "/frame": frame, "/board": board, "/ideas/d1": idea, "/issues/one?ref=SHO-4&kind=kamar": issue };
@@ -128,6 +130,7 @@ beforeEach(() => {
       if (refuse) return Response.json({ error: refuse }, { status: 400 });
       return Response.json(answers["POST " + path] ?? {});
     }
+    asked.push(path);
     const answer = answers[path] ?? answers[path.split("?")[0]];
     return answer ? Response.json(answer) : new Promise(() => {});
   });
@@ -475,11 +478,16 @@ test("the search finds ideas and issues, also those dropped, and brings them bac
   expect(location.search).toContain("work=issue:kamar:SHO-4");
 });
 
-test("a phone has the ideas in a tab of their own, with their button in sight", async () => {
+test("a phone has the ideas in a tab of their own, whose menu opens with a long press", async () => {
   phone = true;
   await open();
   expect([...document.querySelectorAll<HTMLElement>("[data-tab]")].map((x) => x.dataset.tab)).toEqual(["ideas", "issues", "working", "waiting", "ended"]);
-  await click(button("Make it an issue", card("d1")));
+  vi.useFakeTimers();
+  const touch = Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
+  await act(async () => void card("d1").dispatchEvent(touch));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+  vi.useRealTimers();
+  await click($('[data-does="issue"]'));
   await settle();
   expect(sent).toEqual([{ path: "/ideas/d1/issue", body: { project: "shop", repo: "acme/shop" } }]);
 });
@@ -566,4 +574,36 @@ test("an issue that was discarded is brought back from where it is read", async 
   expect(sent).toEqual([{ path: "/issues/SHO-4/restore", body: {} }]);
   expect(panel()!.querySelector('[data-deed="restore"]')).not.toBeNull();
   expect(alerts()).toContain("its project is gone");
+});
+
+test("the board comes whole in one request, and so does each idea and each issue", async () => {
+  await open();
+  const of = (words: RegExp) => asked.filter((p) => words.test(p));
+  expect(of(/^\/(board|ideas|issues|captures)/)).toEqual(["/board"]);
+  asked = [];
+  await click(card("SHO-4").querySelector("a"));
+  await settle();
+  expect(panel()!.textContent).toContain("Old coupons still work.");
+  // The one beside it is asked for behind it, to pass to it with no wait.
+  expect(of(/SHO-4/)).toEqual(["/issues/one?ref=SHO-4&kind=kamar"]);
+  expect(asked.every((p) => p.startsWith("/issues/one?ref="))).toBe(true);
+  await click(card("proposal:x1").querySelector("a"));
+  await settle();
+  expect(of(/x1/)).toEqual([]);
+});
+
+test("creating an issue from the panel of ideas asks for the repository, which stays in sight once chosen", async () => {
+  await open();
+  await click(button("Note an idea", column("ideas")));
+  await type($("textarea"), "Reading time");
+  const note = $('[data-panel="idea"]')!;
+  await click(button("blog", note));
+  expect(note.textContent).not.toContain("acme/theme");
+  await click($('[data-note="issue"]'));
+  expect(note.textContent).toContain("more than one repository");
+  await click(button("acme/theme", note));
+  expect(button("acme/theme", note)?.getAttribute("aria-pressed")).toBe("true");
+  await click($('[data-note="issue"]'));
+  await settle(30);
+  expect(sent).toEqual([{ path: "/issues", body: { title: "Reading time", text: "Reading time", project: "blog", repo: "acme/theme", files: [] } }]);
 });
