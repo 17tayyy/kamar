@@ -128,9 +128,10 @@ test("after the events come back, every list is asked for at once", async () => 
 test("what changes only the board asks for nothing else", async () => {
   const { live, asked } = kamar({ "/board": {}, "/frame": {} });
   live.watch("/board", 2_000, () => {});
+  live.watch("/work/a1", 2_000, () => {});
   live.watch("/frame", 2_000, () => {});
   await vi.advanceTimersByTimeAsync(0);
   live.take({ type: "board" });
   await vi.advanceTimersByTimeAsync(10_000);
-  expect([asked("/board"), asked("/frame")]).toEqual([2, 1]);
+  expect([asked("/board"), asked("/work/a1"), asked("/frame")]).toEqual([2, 2, 1]);
 });

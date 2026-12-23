@@ -418,9 +418,9 @@ test("the menu has only what can be done with each card", async () => {
   expect(await menuOf("e2")).toEqual(["open", "again", "move", "link"]);
   await choose("e1", "link");
   await settle();
-  expect(copied).toBe(location.origin + "/tasks/e1");
+  expect(copied).toBe(location.origin + "/?work=e1&in=ended");
   await click(card("p1").querySelector("a"));
-  expect(location.pathname).toBe("/pulls/acme/shop/214");
+  expect(location.pathname + location.search).toBe("/?work=p1&in=waiting");
 });
 
 test("one whose agent cannot go on is not tried again, and its question takes only what does not reach the agent", async () => {

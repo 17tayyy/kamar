@@ -1,5 +1,5 @@
 import { PanelLeft, PlugZap, WifiOff } from "lucide-react";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
 import { PageBoundary } from "./components/PageBoundary";
@@ -25,7 +25,8 @@ import { cn } from "./lib/utils";
 import { ChatPage, Page } from "./pages/Page";
 import { PairPage } from "./pages/PairPage";
 import { Message } from "./pages/Message";
-import { navigate, usePath } from "./router";
+import { navigate, useAddress, usePath } from "./router";
+import { pageOf } from "./data/whole";
 import { sections } from "./sections";
 import { newAppKey, useStored } from "./lib/stored";
 import { NewShell } from "./app/NewShell";
@@ -33,6 +34,11 @@ import { Loading } from "./app/Loading";
 
 function Shell() {
   const path = usePath();
+  // A work the new app opens beside its board has a page of its own here.
+  const page = pageOf(useAddress());
+  useLayoutEffect(() => {
+    if (page) navigate(page, true);
+  }, [page]);
   const sidebar = useSidebar();
   const connected = useConnected();
   useAround(path, sidebar.counts.now || 0, !!useLive<Status>("/status", often).data?.queue_paused_since);

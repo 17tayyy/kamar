@@ -13,6 +13,7 @@ import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
 import { focus } from "./look";
 import { StateIcon, type Standing } from "./StateIcon";
+import { firstWait } from "./WorkPanel";
 
 const columns: Column[] = ["issues", "working", "waiting", "ended"];
 const headed: Record<Column, Standing> = {
@@ -159,6 +160,8 @@ function Columns({ board, setting }: Whole) {
               </span>
               <h2 className="font-semibold text-app">{t(`board.${column}`)}</h2>
               {n[column] > 0 && <span className="text-app-mut text-app-sm tabular-nums">{n[column]}</span>}
+              <span className="flex-1" />
+              {column === "waiting" && <Review board={board} />}
             </header>
             <ColumnBody board={board} column={column} drag={drag} setting={setting} />
           </section>
@@ -194,6 +197,24 @@ function ColumnBody({ board, column, setting, drag, children }: Whole & { column
       {queue.map(draw)}
       {column === "ended" && cards.length === all.length && <Yesterday n={board.ended_yesterday} />}
     </div>
+  );
+}
+
+// Review goes through what waits, one at a time.
+function Review({ board }: { board: Board }) {
+  const first = firstWait(board);
+  if (!first) return null;
+  return (
+    <a
+      className={cn(
+        "flex h-6 shrink-0 items-center rounded-app-badge px-2 font-medium text-app-fg2 text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch phone:border phone:border-app-line phone:px-3 phone:text-sm",
+        focus,
+      )}
+      data-slot="review"
+      {...link(first)}
+    >
+      {t("detail.review")}
+    </a>
   );
 }
 
@@ -294,7 +315,10 @@ function PhoneColumns({ board, setting }: Whole) {
             <ColumnBody board={board} column={c} setting={setting}>
               {c === "ended" && waiting.length > 0 && (
                 <>
-                  <h2 className="shrink-0 px-0.5 font-semibold text-[15px]">{tn("board.waitsHead", waiting.length)}</h2>
+                  <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
+                    <h2 className="font-semibold text-[15px]">{tn("board.waitsHead", waiting.length)}</h2>
+                    <Review board={board} />
+                  </div>
                   {waiting.map((p) => (
                     <Card key={keyOf(p)} placed={p} setting={{ ...setting, first: false }} />
                   ))}
@@ -336,7 +360,8 @@ function Listed({ board, setting }: Whole) {
                 <StateIcon standing={headed[column]} />
               </span>
               {t(`board.${column}`)}
-              <span className="font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
+              <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
+              {column === "waiting" && <Review board={board} />}
             </h2>
             {drawn.map((p) => (
               <BoardRow key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === setting.next }} />

@@ -145,6 +145,25 @@ again.
 - A long column draws more as the user goes down it, with no button.
 - On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
 
+## A work
+
+- A task and its pull request are one work, which opens at the right of the board, `app-aside` wide, at `/?work=` with
+  its id, or with `owner/name/number` for someone else's pull request. `F` gives it the whole page; a phone always does.
+  Its card is outlined in `app-fg` and its column comes into sight.
+- It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
+  its column, so that passing to them shows no wait.
+- Its tabs are Summary, Proofs, Rounds, Changes and Session, and only those with something come out.
+- What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
+  not there, not even turned off.
+- A question says what the work is, what has happened and what each option does, the recommended one first. So does each
+  decision a pull request took without asking, until the user settles it. One changed in someone else's pull request
+  leaves a comment to check, and is settled once the user publishes it or drops it.
+- A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again. The agent can also go
+  on without it.
+- Merging asks first only when the risk is high or a check is red, and says which.
+- "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
+- A line of code wraps. A long change is drawn in blocks as they come near.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -173,3 +192,6 @@ again.
 ## Keys
 
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
+
+With a work open, `J` and `K` pass to the next and the previous of its column, `F` gives it the whole page and back, and
+`1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.

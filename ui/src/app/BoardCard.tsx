@@ -4,9 +4,10 @@ import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu"
 import { needsAgent } from "~/components/work/Decision";
 import type { BoardEnded, BoardIssue, BoardWait, BoardWork, Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
+import { workOf } from "~/data/whole";
 import { t, tn } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { link } from "~/router";
+import { link, useQuery } from "~/router";
 import {
   Alone,
   Clock,
@@ -66,8 +67,15 @@ export function CardLink({ placed, className, children }: { placed: Placed; clas
   );
 }
 
+// useIsOpen says whether the work of a card is the one open beside the board.
+export const useIsOpen = (placed: Placed) => {
+  const work = workOf(placed);
+  return useQuery("work") === work && !!work;
+};
+
 export function Card({ placed, setting, drag }: { placed: Placed; setting: Setting; drag?: Drag }) {
   const { card } = placed;
+  const isOpen = useIsOpen(placed);
   const actions = actionsOf(placed, setting);
   const menu = () => <BoardMenu actions={actions} close={closeMenu} />;
   const fast = actions.find((a) => quickly[a.does] && placed.column !== "waiting");
@@ -77,10 +85,12 @@ export function Card({ placed, setting, drag }: { placed: Placed; setting: Setti
   const drags = placed.column === "issues" && !!drag && !setting.phone;
   return (
     <article
+      aria-current={isOpen || undefined}
       className={cn(
         "group relative isolate flex w-full shrink-0 flex-col gap-1.75 rounded-app-card border border-app-line px-2.75 pt-2.25 pb-2.5 hover:border-app-line2 has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-app-on phone:gap-2.25 phone:rounded-app-main phone:px-3.25 phone:py-3 phone:text-[15px]",
         queued ? "border-dashed" : "bg-app-card shadow-app",
         drags && "active:cursor-grabbing",
+        isOpen && "border-app-fg ring-1 ring-app-fg hover:border-app-fg",
       )}
       data-card={card.task || card.issue || ("key" in card ? card.key : "")}
       data-column={placed.column}

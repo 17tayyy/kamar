@@ -77,6 +77,11 @@ export function useAddress(): string {
   return useSyncExternalStore(watch, () => path() + location.search);
 }
 
+// useQuery is one of the values of the address's query, and wakes only those it changes for.
+export function useQuery(name: string): string {
+  return useSyncExternalStore(watch, () => query(name));
+}
+
 // useHash is what the address points at within its page.
 export function useHash(): string {
   return useSyncExternalStore(watch, () => location.hash);

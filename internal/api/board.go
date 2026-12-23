@@ -360,14 +360,8 @@ func (b boardReads) working(look queue.Look, all []store.Task) ([]boardWork, err
 		}
 		r := outlineOf(t)
 		c := boardWork{boardCard: b.card(t), State: string(t.State), Round: len(r.Rounds), Since: moment(t.Created)}
-		if n, ok := live[t.ID]; ok {
-			c.Additions, c.Deletions = n.Additions, n.Deletions
-		} else {
-			for _, f := range r.Changes {
-				c.Additions += f.Additions
-				c.Deletions += f.Deletions
-			}
-		}
+		n := changedBy(live, t, r)
+		c.Additions, c.Deletions = n.Additions, n.Deletions
 		if t.State == store.Queued {
 			c.Waits = waits[t.ID]
 			if c.Waits == queue.WaitsPlan {
@@ -390,6 +384,18 @@ func (b boardReads) working(look queue.Look, all []store.Task) ([]boardWork, err
 		running = append(running, c)
 	}
 	return append(running, queued...), nil
+}
+
+// changedBy are the lines a task that goes on changes: what its run last said, or else what its rounds left.
+func changedBy(live map[string]store.Lines, t store.Task, r factory.Report) store.Lines {
+	n, ok := live[t.ID]
+	if !ok {
+		for _, f := range r.Changes {
+			n.Additions += f.Additions
+			n.Deletions += f.Deletions
+		}
+	}
+	return n
 }
 
 // inQueueOrder are tasks, the oldest first, as the queue takes them: those of scheduled tasks and guards go ahead.

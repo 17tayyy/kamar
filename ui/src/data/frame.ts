@@ -1,3 +1,5 @@
+import { shortRepo } from "~/work/format";
+
 // What the frame of the new app draws, as GET /frame answers it.
 export interface FrameData {
   projects: { name: string; repos: string[]; running: number }[];
@@ -30,6 +32,9 @@ export interface FrameAccount {
     stale?: boolean;
   };
 }
+
+// projectOf is the name of the project a repository is in, or its own when it is in none.
+export const projectOf = (projects: FrameData["projects"], repo: string) => projects.find((p) => p.repos.includes(repo))?.name || shortRepo(repo);
 
 const hour = 3_600_000;
 export const fiveHours = 5 * hour;
