@@ -16,7 +16,7 @@ A task with its pull request, or someone else's pull request, open at the right 
 
 - It opens as the board does, with the new app on: see [the board](./new-board.md).
 - The handles: `[data-panel=work]`, with `data-work` and `data-wide`; `[data-work-tab=summary|proofs|rounds|changes|session]`;
-  `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|merge|sure|ready|changes|send|resume]`; `[data-confirm]`;
+  `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|ready|changes|send|resume]`; `[data-decision=<id>]`; `[data-confirm]`;
   `[data-file="<path>"]`; `[data-slot=review]`.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.
 - `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ click=[role=switch] wait=[data-board]"`.
@@ -32,6 +32,12 @@ A task with its pull request, or someone else's pull request, open at the right 
   `SECRET FOR THE USER` and a name to a task that says `[secret]`, beside its branch for `[ask]`. Then
   `"fill=input[name=secret]::demo-value" "click=[data-deed=secret]"`, and the value is in nothing under `$RUN/agent` or
   `$RUN/logs`.
+- **A decision of a pull request.** kamar settles those of the seeded #8 alone at launch, so only the comment it drafted
+  waits. To have them ask, delete the rows of `pull_answers` in the run's `$RUN/server/data/kamar.db`, with the server up.
+  Then, at `/?work=verify-kamar-seed/demo/8&in=waiting&review=1`, `1` settles the first and another `1` the second, which
+  gives way to the next: `"press=1" "press=1" "gone=[data-work=\"verify-kamar-seed/demo/8\"]"`.
+- **A running task.** With `400` in `$RUN/plan-frees-in`, one with `[plan-limit]` in its text has no Changes for its first
+  seconds and has them once it changed a line. `"click=[data-deed=stop]"`, and once stopped it has `[data-deed=resume]`.
 - **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/ 'click=[aria-label="Open the sidebar"]'
   click=[role=switch] wait=[data-board] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
   "glide=[data-work-body]::50"`: it took 17 ms a frame.
