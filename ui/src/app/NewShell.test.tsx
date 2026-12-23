@@ -350,7 +350,7 @@ test("C notes an idea, which is a task of the backlog that starts by hand", asyn
   expect(sent).toEqual([{ path: "/tasks", body: { repo: "acme/theme", task: "Gift cards", start: false, start_mode: "manual" } }]);
   expect(panel()).toBeNull();
   // What it says it saved opens as any other work does.
-  await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Open")));
+  await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Open"))!);
   expect(location.pathname + location.search).toMatch(/^\/\?work=\w+$/);
 });
 
