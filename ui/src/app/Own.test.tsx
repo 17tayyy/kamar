@@ -102,6 +102,8 @@ let sent: { path: string; body: unknown }[] = [];
 let asked: string[] = [];
 let answers: Record<string, unknown> = {};
 let refuse = "";
+// hang has kamar take what it is sent and never say so.
+let hang = false;
 let phone = false;
 let root: Root | undefined;
 let box: HTMLElement;
@@ -113,6 +115,7 @@ beforeEach(() => {
   sent = [];
   asked = [];
   refuse = "";
+  hang = false;
   phone = false;
   answers = { "/me": {}, "/frame": frame, "/board": board, "/ideas/d1": idea, "/issues/one?ref=SHO-4&kind=kamar": issue };
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
@@ -127,6 +130,7 @@ beforeEach(() => {
     if (init?.method === "POST") {
       if (path === "/presence") return Response.json({});
       sent.push({ path, body: JSON.parse(String(init.body)) });
+      if (hang) return new Promise(() => {});
       if (refuse) return Response.json({ error: refuse }, { status: 400 });
       return Response.json(answers["POST " + path] ?? {});
     }
@@ -406,6 +410,45 @@ test("an issue of GitHub opens here, with its text and the way to its place", as
   expect(panel()!.querySelector('[data-deed="start"]')).not.toBeNull();
 });
 
+const github: IssueView = { kind: "github", ref: "acme/blog#57", title: "A search box", body: "People ask for it.", state: "open", repo: "acme/blog", project: "blog" };
+const linear: IssueView = { kind: "linear", ref: "BAN-9", title: "Late fees", body: "They add up.", state: "Todo", repo: "acme/blog", project: "blog" };
+const ofGitHub = "/issues/one?ref=acme%2Fblog%2357&kind=github";
+const ofLinear = "/issues/one?ref=BAN-9&kind=linear";
+
+test("a link to an issue of GitHub or Linear that has its task opens its work, and is not started again", async () => {
+  answers[ofGitHub] = { ...github, task: { id: "t7", state: "waiting" } };
+  await open("/?work=issue:github:acme/blog%2357");
+  expect(location.search).toBe("?work=t7");
+  await act(async () => root!.unmount());
+  box.remove();
+  answers[ofLinear] = { ...linear, task: { id: "t8", state: "done" } };
+  await open("/?work=issue:linear:BAN-9");
+  expect(location.search).toBe("?work=t8");
+  await act(async () => root!.unmount());
+  box.remove();
+  // One whose task was cancelled can start once more.
+  answers[ofLinear] = { ...linear, task: { id: "t8", state: "cancelled" } };
+  await open("/?work=issue:linear:BAN-9");
+  expect(location.search).toBe("?work=issue:linear:BAN-9");
+  expect(panel()!.querySelector('[data-deed="start"]')).not.toBeNull();
+});
+
+test("an issue dragged to Running while it is open leaves no way to start it twice, and has it back when kamar refuses it", async () => {
+  answers[ofGitHub] = github;
+  await open("/?work=issue:github:acme/blog%2357");
+  const starts = () => panel()!.querySelector('[data-deed="start"]');
+  expect(starts()).not.toBeNull();
+  refuse = "the plan is over";
+  await drag("acme/blog#57", "working");
+  expect(alerts()).toContain("the plan is over");
+  expect(starts()).not.toBeNull();
+  refuse = "";
+  hang = true;
+  await drag("acme/blog#57", "working");
+  expect(starts()).toBeNull();
+  expect(sent).toHaveLength(2);
+});
+
 test("a proposal opens too, and says what it is and where it is decided", async () => {
   await open();
   await click(card("proposal:x1").querySelector("a"));
@@ -476,6 +519,29 @@ test("the search finds ideas and issues, also those dropped, and brings them bac
   expect([hits()[0], $("[data-restore]")]).toEqual(["Gift wrapIdea", null]);
   await click(document.querySelectorAll('[role="option"]')[1]);
   expect(location.search).toContain("work=issue:kamar:SHO-4");
+});
+
+test("the search finds the issues of GitHub and Linear too, each as its task when it has one, and says who did not answer", async () => {
+  const found = (kind: string, ref: string, title: string) => ({ items: [{ kind, ref, title, state: "open" }] });
+  answers["/search?kind=issue&q=box"] = { items: [...found("issue", "acme/blog#57", "A search box").items, ...found("issue", "acme/blog#58", "A box taken").items] };
+  answers["/search?kind=linear&q=box"] = found("linear", "BAN-9", "Box the fees");
+  Object.assign(answers, { "/search": { items: [] }, "/pulls": [], "/memory/notes": [], "/schedules": [], "/guards": [] });
+  answers["/tasks"] = [{ id: "t9", state: "running", repo: "acme/blog", task: "A box taken", issue: "acme/blog#58", issue_kind: "github" }];
+  await open();
+  const look = async (words: string) => {
+    await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })));
+    await type($('[role="combobox"]'), words);
+    await settle(200);
+  };
+  await look("box");
+  const hits = [...document.querySelectorAll('[role="option"]')];
+  expect(hits.slice(0, 3).map((o) => o.textContent)).toEqual(["A box takenblog · Running", "A search boxIssue acme/blog#57", "Box the feesIssue BAN-9"]);
+  await click(hits[2]);
+  expect(location.search).toBe("?work=issue:linear:BAN-9");
+  answers["/tasks"] = [];
+  answers["/search?kind=linear&q=fees"] = { items: [], errors: { linear: "Linear is away" } };
+  await look("fees");
+  expect(alerts()).toContain("Linear is away");
 });
 
 test("a phone has the ideas in a tab of their own, whose menu opens with a long press", async () => {

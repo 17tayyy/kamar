@@ -411,8 +411,8 @@ test("a task moved to another computer says it at once, or goes back", async () 
 test("the menu has only what can be done with each card", async () => {
   await open();
   expect(await menuOf("i1")).toEqual(["open", "start", "move", "link"]);
-  // One of no issue can be dropped; that of an issue elsewhere would be back with it.
-  expect(await menuOf("i2")).toEqual(["open", "first", "move", "link", "drop"]);
+  // A task is not discarded from here: it could not be brought back.
+  expect(await menuOf("i2")).toEqual(["open", "first", "move", "link"]);
   expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
   expect(await menuOf("p1")).toEqual(["open", "link"]);

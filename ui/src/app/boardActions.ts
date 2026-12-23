@@ -3,7 +3,7 @@ import { copyLink } from "~/components/work/Menu";
 import { movable, moveTask } from "~/components/work/MoveTask";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
-import { act, answered, begin, deleteTasks, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
+import { act, answered, begin, moved, onTasks, sayOverlaps, undoable, type Overlap } from "~/data/act";
 import { api } from "~/data/api";
 import { answeredOne, both, lineOf, taken, type BoardIssue, type BoardOption, type BoardWait, type Placed } from "~/data/board";
 import { draftOf, giveBack, setDraft } from "~/data/drafts";
@@ -11,7 +11,7 @@ import type { FrameData, FrameProject } from "~/data/frame";
 import { issueWork, workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { navigate } from "~/router";
-import { dropIdea, dropIssue, ideaToIssue, moveOwn, putIdeaFirst, putOwnFirst, repoFor } from "./ownActions";
+import { dropIdea, dropIssue, ideaToIssue, moveOwn, putIdeaFirst, putOwnFirst, repoFor, started } from "./ownActions";
 
 // addressOf is where a card opens: beside the board, or the pull request itself where nothing of kamar's has it.
 export function addressOf(p: Placed): string | undefined {
@@ -48,7 +48,7 @@ export async function startIssue(issue: BoardIssue, projects: FrameProject[]): P
       task = took.id;
       sayOverlaps(took);
     },
-    { change: taken(issue) },
+    { change: kind ? both(taken(issue), started(kind, ref)) : taken(issue) },
   );
   return task;
 }
@@ -157,7 +157,5 @@ export function actionsOf(p: Placed, { frame, first }: Around): Action[] {
     out.push({ does: "stop", label: line.state === "queued" ? "board.menu.unqueue" : "board.menu.stop", run: () => stopTask(line) });
   if (p.column === "ideas") out.push({ does: "drop", label: "own.drop", run: () => dropIdea(p.card) });
   if (own) out.push({ does: "drop", label: "own.drop", run: () => dropIssue(own) });
-  // One of an issue elsewhere is not dropped: its issue would be back in its place.
-  if (p.column === "issues" && line && !p.card.issue) out.push({ does: "drop", label: "own.drop", run: () => deleteTasks([line.id], t("own.dropped")) });
   return out;
 }

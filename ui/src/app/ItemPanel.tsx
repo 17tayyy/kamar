@@ -8,7 +8,7 @@ import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
 import { lasting } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
-import { firstLine, isDefined, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
+import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
 import { ideaWork, issueWork, workAddress, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -714,7 +714,7 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
   const repos = issue.repo ? undefined : <Mut>{t("own.noRepo")}</Mut>;
   return (
     <Sheet
-      foot={<Start card={card} frame={frame} open={open} />}
+      foot={!taskOf(issue) && <Start card={card} frame={frame} open={open} />}
       full={full}
       rail={
         <dl data-rail="">

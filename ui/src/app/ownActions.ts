@@ -8,7 +8,7 @@ import { both, ideaFirst, made, noted, onIdea, onOwn, ownFirst, withoutIdea, typ
 import type { FrameData, FrameProject } from "~/data/frame";
 import type { Change } from "~/data/live";
 import { firstLine, isDefined, type Capture, type Definition, type IdeaView, type IssueView } from "~/data/own";
-import { ideaWork, issueWork, workPath, type Item } from "~/data/whole";
+import { ideaWork, issueWork, workPath, type IssueKind, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { choose, type Choice } from "./Choose";
 import { ProjectMark } from "./ProjectMark";
@@ -65,6 +65,10 @@ const onView =
 
 const onIdeaView = (id: string, to: (idea: IdeaView) => IdeaView) => onView(ideaWork(id), to);
 const onIssueView = (ref: string, to: (issue: IssueView) => IssueView) => onView(issueWork("kamar", ref), to);
+
+// started is an issue open whole whose task is on its way: it is not started twice.
+export const started = (kind: IssueKind, ref: string) =>
+  onView<IssueView>(issueWork(kind, ref), (v) => ({ ...v, state: kind === "kamar" ? "running" : v.state, task: { id: "", state: "queued" } }));
 
 type Filed = { keep?: string[]; files?: Attached[] };
 

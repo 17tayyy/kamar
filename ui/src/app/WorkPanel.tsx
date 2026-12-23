@@ -24,7 +24,7 @@ import { again, load, useData } from "~/data/api";
 import { ofProject, type Board, type BoardIssue, type BoardWork, type Column, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
-import type { IdeaView, IssueView } from "~/data/own";
+import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { codePath, itemOf, logPath, workAddress, workOf, workPath, type Work } from "~/data/whole";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
@@ -109,8 +109,8 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const { data, error, status } = useData<Work | IdeaView | IssueView>(path);
   const work = item ? undefined : (data as Work | undefined);
   const view = item && (data as IdeaView | IssueView | undefined);
-  // An issue that runs is its task's work by now.
-  const runs = view && "ref" in view && view.state === "running" ? view.task?.id : undefined;
+  // An issue with a task is that task's work by now, wherever it lives.
+  const runs = view && "ref" in view ? taskOf(view)?.id : undefined;
   useEffect(() => {
     if (runs) navigate(workAddress(runs), true);
   }, [runs]);

@@ -150,7 +150,8 @@ again.
 - An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
   project of an idea with none or the repository of a project with several, it asks in a window with the choices, and
   with only one there it does not ask.
-- Discarding asks nothing first: it can be undone for 5 s, and what was discarded is found and brought back in the search.
+- Discarding is for ideas and issues of kamar's own. It asks nothing first: it can be undone for 5 s, and what was
+  discarded is found and brought back in the search. A task is not discarded here, for it could not be brought back.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
@@ -189,7 +190,8 @@ again.
 - All of it is edited where it is read: a press opens the text as a field, and leaving the field saves it. What kamar does
   not take comes back to its field, marked "Not saved yet".
 - What the user writes stays on the device until kamar has it, also with the app closed.
-- An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start.
+- An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. One
+  that has its task opens as that task's work.
 - A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
 - A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
 

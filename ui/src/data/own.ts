@@ -78,6 +78,9 @@ export interface IssueView {
   own?: OwnIssue;
 }
 
+// taskOf is the task that carries an issue out, which its issue is by now; none when it was cancelled, or has yet to start.
+export const taskOf = ({ own, state, task }: IssueView) => ((own ? state === "running" : task?.state !== "cancelled") && task ? task : undefined);
+
 export const isDefined = (d: Definition) => !!d.why || [d.what, d.done_when, d.out, d.decided].some((list) => list?.length);
 
 // firstLine is what an idea or an issue is called until somebody says, as kamar takes it from its text.
