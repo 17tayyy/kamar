@@ -24,7 +24,8 @@ const headed: Record<Column, Standing> = {
 };
 
 // A task may wait twice, as with a question and with its pull request: what waits has a key of its own.
-const keyOf = ({ card }: Placed) => ("key" in card && card.key) || card.task || card.issue || ("pull" in card && String(card.pull)) || card.title;
+const keyOf = ({ card }: Placed) =>
+  ("key" in card && card.key) || card.task || (card.issue && ("kind" in card ? card.kind + " " : "") + card.issue) || ("pull" in card && String(card.pull)) || card.title;
 const place = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed);
 const isQueued = (p: Placed) => p.column === "working" && p.card.state === "queued";
 

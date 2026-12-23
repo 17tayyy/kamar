@@ -34,8 +34,8 @@ export function startIssue(issue: BoardIssue) {
   if (issue.starts === "after") return toast(t("board.behind", { title: behind(issue) }), { kind: "info", ms: 6_000, sub: issue.title });
   const line = lineOf({ column: "issues", card: issue });
   if (line) return startTask(line);
-  const { issue: ref = "", repo = "" } = issue;
-  return act(async () => sayOverlaps(await api<{ overlaps?: Overlap[] }>("/issues/take", { ref, repo, start: true })), { change: taken(ref) });
+  const { issue: ref = "", kind, repo = "" } = issue;
+  return act(async () => sayOverlaps(await api<{ overlaps?: Overlap[] }>("/issues/take", { ref, kind, repo, start: true })), { change: taken(issue) });
 }
 
 export const behind = (issue: BoardIssue) => (issue.after || []).map((a) => a.title || a.task).join(", ");

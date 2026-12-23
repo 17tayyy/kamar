@@ -431,7 +431,7 @@ export function TasksPage() {
             <Card key={x.id} task={x} outlook={outlooks.get(x.id)} drag={key === "backlog" && x.state === "backlog"} />
           ))}
           {waiting.slice(0, Math.max(0, cut - items.length)).map((i) => (
-            <IssueCard key={i.ref} issue={i} onOpen={() => setOpen(i)} />
+            <IssueCard key={i.kind + i.ref} issue={i} onOpen={() => setOpen(i)} />
           ))}
           {total > cut && (
             <button
@@ -577,7 +577,7 @@ export function TasksPage() {
                       <TaskRow key={x.id} task={x} live={g.key === "running"} sel={sel} outlook={outlooks.get(x.id)} />
                     ))}
                     {waiting.map((i) => (
-                      <IssueRow key={i.ref} issue={i} onOpen={() => setOpen(i)} />
+                      <IssueRow key={i.kind + i.ref} issue={i} onOpen={() => setOpen(i)} />
                     ))}
                   </div>
                 );

@@ -25,6 +25,8 @@ export interface BoardCard {
 }
 
 export interface BoardIssue extends BoardCard {
+  // kind is the source of its issue, none for a task of no issue: a reference may read the same in kamar and in Linear.
+  kind?: "kamar" | "github" | "linear";
   url?: string;
   labels?: string[];
   priority?: number;
@@ -174,11 +176,11 @@ export function withOrder(board: Board, order: (issues: BoardIssue[]) => BoardIs
 }
 
 // taken is an issue with no task yet that starts: kamar makes its task.
-export function taken(ref: string): Change {
+export function taken({ issue: ref, kind }: Pick<BoardIssue, "issue" | "kind">): Change {
   return (path, data) => {
     if (path.split("?")[0] !== "/board") return data;
     const board = data as Board;
-    const issue = board.issues.find((i) => i.issue === ref && !i.task);
+    const issue = board.issues.find((i) => i.issue === ref && i.kind === kind && !i.task);
     if (!issue) return data;
     return { ...board, issues: board.issues.filter((i) => i !== issue), working: [...board.working, queued(issue)] };
   };

@@ -206,6 +206,10 @@ func TestAReferenceOfKamarsOwnIsNotTakenForOneOfLinear(t *testing.T) {
 	if _, ok, _ := k.s.Store.ForIssue("BLM-1"); ok {
 		t.Error("its task passes for that of the issue of Linear")
 	}
+	theirs := ask[struct{ ID string }](k, 200, "POST", "/api/issues/take", fields{"ref": "BLM-1", "kind": "linear", "repo": "acme/api"})
+	if task, err := k.s.Store.Get(theirs.ID); err != nil || task.Issue != "BLM-1" || task.OwnIssue != "" || !strings.Contains(task.Text, "Of Linear") {
+		t.Errorf("that of Linear, taken by its kind, is %+v, %v", task, err)
+	}
 	if code, out := k.do("POST", "/api/issues/one", "{}"); code == 200 {
 		t.Errorf("an issue called one was edited: %s", out)
 	}
