@@ -70,8 +70,8 @@ Preconditions:
   ```
 
   «N finished yesterday» comes after the last card, so once it is there the board is whole. The first of the three also
-  compiles the app, which a browser does once for each version of kamar: it took from 178 to 251 ms, and the others less
-  than 175.
+  compiles the app, which a browser does once for each version of kamar: it took up to 251 ms. The others
+  took from 100 to 175 ms, and over 200 while other builds and tests kept every core busy: look at `uptime` first.
 - **Beside the mockup.** `VK_SIZE=1440x900` and `390x844`, `VK_SCHEME=light` and `dark`, with `VK_LOCALE=es-ES`. For the
   empty one, `answer=/board::<file>` with `{"issues": [], "working": [], "waiting": [], "ended": [], "ended_yesterday": 0,
   "github": {"state": "ok"}, "linear": {"state": "ok"}}`; for a title of two lines, a longer `title` in the file above.
