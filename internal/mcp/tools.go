@@ -359,7 +359,8 @@ var tools = []tool{
 			"review comment that goes to GitHub only once the user says so in kamar. Show the decision's options as they " +
 			"are, the recommended one first and marked so. Only the user's own choice and words, when they ask you to " +
 			"pass them on: never pick for the user, not even the recommended option. A decision kamar answered alone " +
-			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says.",
+			"with the recommended option (by_kamar) may still be answered otherwise once, as the user says. The setting " +
+			"pull_decisions.mode says whether kamar answers alone or asks the user: name it when they want that otherwise.",
 		InputSchema: object([]string{"number", "id", "option"}, map[string]any{
 			"repo":   str(repoArg + " It may be left out when kamar follows one repository."),
 			"number": integer("The pull request's number."),

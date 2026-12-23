@@ -136,7 +136,8 @@ func TestAConnectionsOwnSessionHoldsNoRelease(t *testing.T) {
 	}
 }
 
-// Claude Code cuts a server's instructions near 4,096 characters, and what falls past them is never read.
+// instructionsFit is where Claude Code cuts a server's instructions unless the user says otherwise, as its documentation on MCP
+// says: what falls past it is never read.
 const instructionsFit = 4096
 
 func TestEveryAgentIsToldHowToNoteIdeasAndDefineIssues(t *testing.T) {

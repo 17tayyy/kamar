@@ -71,7 +71,7 @@ Before you propose a task or start an issue, weigh it against a separate session
 
 Only once the user asked for it or agreed to what you showed: add_schedule for work that repeats, add_guard for what kamar does when something happens, set_setting, add_repo and edit_repo. ` +
 	`Never answer or pick for the user: show the question of a task, or a decision of a pull request, as it is, the recommended option first and marked so, and pass ` +
-	`their answer with answer_task or answer_pull_decision; answer_task also tells a running task something. The decisions with by_kamar kamar took alone: tell the user, and pass on any change. ` +
+	`their answer with answer_task or answer_pull_decision; answer_task also tells a running task something. The decisions with by_kamar kamar took alone, as the setting pull_decisions says: tell the user, and pass on any change. ` +
 	`Each session hears of the tasks it queued or follows (follow, unfollow). In a conversation of kamar's app, show opens a task, a pull request, a task's changes or a section of the app, ` +
 	`or draws a visual of yours. `
 

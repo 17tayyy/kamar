@@ -193,7 +193,9 @@ func TestAnIssueIsCreatedOnlyWithItsWholeDefinition(t *testing.T) {
 		in["idea"], in["start"] = idea.ID, true
 		c.refused("create_issue", in, "not created", x.lacks)
 	}
-	c.refused("create_issue", fields{"idea": idea.ID}, "title", "why", "what", "done_when", "out", "decided", "stays an idea")
+	c.refused("create_issue", fields{"idea": idea.ID}, "title", "project", "why", "what", "done_when", "out", "decided", "stays an idea", "add what is known to the idea "+idea.ID+" with edit_idea")
+	// With no idea, nothing of what was said is kept yet.
+	c.refused("create_issue", defined(fields{"why": nil}), "why", "note what is known with add_idea", "nothing of this call is kept")
 	if all, err := c.s.Store.OwnIssues(); err != nil || len(all) != 0 {
 		t.Errorf("a definition that lacks a part made %+v, %v", all, err)
 	}
@@ -329,9 +331,24 @@ func TestTheToolsKeepNothingOfAProjectOfLinear(t *testing.T) {
 		c.refused(tool, in, "go in Linear", "BLO")
 	}
 	c.refused("create_issue", defined(fields{"project": nil, "repo": "acme/engine"}), "go in Linear")
+	// It says so before it asks for anything: what it lacks is not to be settled with the user for nothing.
+	open := did[toldIdea](c, "add_idea", fields{"text": "Quieter engine for the night"})
+	for tool, in := range map[string]fields{"create_issue": {"title": "Louder", "project": "Engine"}, "edit_issue": {"ref": made.Ref, "project": "Engine", "out": []string{}},
+		"add_idea": {"text": open.Text, "project": "Engine", "captures": []string{"/no/such.png"}}, "edit_idea": {"id": idea.ID, "project": "Engine", "captures": []string{"/no/such.png"}}} {
+		out, err := c.call(tool, in)
+		if err == nil || !strings.Contains(err.Error(), "go in Linear") || strings.Contains(err.Error(), "lacks") {
+			t.Errorf("%s %v of a project of Linear = %s, %v", tool, in, out, err)
+		}
+	}
+	for _, in := range []fields{{"repo": "acme/engine"}, {"repo": "acme/engine", "idea": idea.ID, "start": true}} {
+		if out, err := c.call("create_issue", in); err == nil || !strings.Contains(err.Error(), "go in Linear") || strings.Contains(err.Error(), "lacks") {
+			t.Errorf("create_issue %v, half defined, of a project of Linear = %s, %v", in, out, err)
+		}
+	}
+	did[toldIdea](c, "drop_idea", fields{"id": open.ID})
 	ideas, _ := c.s.Store.Ideas()
 	issues, _ := c.s.Store.OwnIssues()
-	if len(ideas) != 1 || ideas[0].Project != "" || len(issues) != 1 || issues[0].Project != "Bloom" {
+	if len(ideas) != 2 || ideas[0].Project != "" || ideas[1].Project != "" || len(issues) != 1 || issues[0].Project != "Bloom" {
 		t.Errorf("kamar keeps %+v and %+v", ideas, issues)
 	}
 }

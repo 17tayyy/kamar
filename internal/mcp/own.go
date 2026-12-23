@@ -19,6 +19,8 @@ import (
 
 // Own keeps the ideas and the issues of kamar's own for the tools as it does for the apps.
 type Own interface {
+	// Keeps says why kamar keeps no ideas nor issues of a project, such as one whose issues are in Linear.
+	Keeps(project string) error
 	Ideas(all bool) ([]store.Idea, error)
 	AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, error)
 	EditIdea(id string, in IdeaChange) (store.Idea, error)
@@ -256,6 +258,15 @@ func (s *Server) ownProject(name string) (string, error) {
 	return "", fmt.Errorf("kamar has no project named %q; its projects are %s", name, strings.Join(names, ", "))
 }
 
+// keptProject is ownProject for what kamar is to keep: one whose issues are in Linear is refused before anything else is asked.
+func (s *Server) keptProject(own Own, name string) (string, error) {
+	project, err := s.ownProject(name)
+	if err != nil {
+		return "", err
+	}
+	return project, own.Keeps(project)
+}
+
 // idea is the one called id, when this server reaches it.
 func (s *Server) idea(id string) (store.Idea, error) {
 	i, err := s.Store.GetIdea(strings.TrimSpace(id))
@@ -327,6 +338,9 @@ func addIdea(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	project, err := s.ownProject(a.Project)
 	if err != nil {
 		return nil, fmt.Errorf("%w; leave project out when it is not clear", err)
+	}
+	if err := own.Keeps(project); err != nil {
+		return nil, err
 	}
 	if !a.Apart {
 		open, err := own.Ideas(false)
@@ -434,7 +448,7 @@ func editIdea(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 	if a.Project != nil {
 		project := ""
 		if *a.Project != "" {
-			if project, err = s.ownProject(*a.Project); err != nil {
+			if project, err = s.keptProject(own, *a.Project); err != nil {
 				return nil, err
 			}
 		}
@@ -533,7 +547,7 @@ func (a issueArgs) define(d store.Definition) (store.Definition, bool) {
 	return d, given
 }
 
-// change is what the call says of an issue but its definition, with its project and its repository checked.
+// change is what the call says of an issue but its definition and its captures, with its project and its repository checked.
 func (a issueArgs) change(ctx context.Context, s *Server) (IssueChange, error) {
 	in := IssueChange{Title: a.Title, Priority: a.Priority, Labels: a.Labels, StartMode: a.StartMode, After: a.After, Machine: a.Machine}
 	if a.Project != nil && strings.TrimSpace(*a.Project) != "" {
@@ -554,9 +568,7 @@ func (a issueArgs) change(ctx context.Context, s *Server) (IssueChange, error) {
 		}
 		in.Project, in.Repo = &project, &r.Source
 	}
-	var err error
-	in.Files, err = a.files(ctx)
-	return in, err
+	return in, nil
 }
 
 // missing are the parts a definition lacks for an agent to carry the issue out without asking, each with what to say in it.
@@ -620,20 +632,10 @@ func createIssue(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	if err != nil {
 		return nil, err
 	}
-	lacks := []string{}
-	if a.Title == nil || strings.TrimSpace(*a.Title) == "" {
-		lacks = append(lacks, "title: what it does, in one line")
-	}
-	d, _ := a.define(store.Definition{})
-	if lacks = append(lacks, missing(d)...); len(lacks) > 0 {
-		return nil, fmt.Errorf("not created, because its definition is not whole. It lacks: %s. Settle with the user what only they can decide; until then it stays an idea",
-			strings.Join(lacks, "; "))
-	}
 	in, err := a.change(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	in.Definition = &d
 	project := s.Project
 	if a.Idea != "" {
 		i, err := s.idea(a.Idea)
@@ -645,12 +647,31 @@ func createIssue(ctx context.Context, s *Server, args json.RawMessage) (any, err
 	if in.Project != nil {
 		project = *in.Project
 	}
-	if project == "" {
-		return nil, fmt.Errorf("an issue is of a project: say which in project or in repo; kamar's are %s", strings.Join(s.Config.Get().ProjectNames(), ", "))
+	// Ahead of what it lacks, for nobody to define with the user an issue kamar does not keep.
+	if err := own.Keeps(project); err != nil {
+		return nil, err
 	}
-	in.Project = &project
-	if repos := s.Config.Get().ReposOf(project); a.Start && in.Repo == nil && len(repos) > 1 {
-		return nil, fmt.Errorf("to start it, say in repo which one of %s it is for: %s", project, strings.Join(s.namesOf(ctx, repos), ", "))
+	lacks := []string{}
+	if a.Title == nil || strings.TrimSpace(*a.Title) == "" {
+		lacks = append(lacks, "title: what it does, in one line")
+	}
+	if project == "" {
+		lacks = append(lacks, "project: say which in project or in repo; kamar's are "+strings.Join(s.Config.Get().ProjectNames(), ", "))
+	} else if repos := s.Config.Get().ReposOf(project); a.Start && in.Repo == nil && len(repos) > 1 {
+		lacks = append(lacks, fmt.Sprintf("repo: which one of %s it is for, to start it: %s", project, strings.Join(s.namesOf(ctx, repos), ", ")))
+	}
+	d, _ := a.define(store.Definition{})
+	if lacks = append(lacks, missing(d)...); len(lacks) > 0 {
+		keep := "note what is known with add_idea, for nothing of this call is kept"
+		if a.Idea != "" {
+			keep = "add what is known to the idea " + a.Idea + " with edit_idea, for nothing of this call is kept"
+		}
+		return nil, fmt.Errorf("not created, because it is not whole. It lacks: %s. Settle with the user what only they can decide. Until it is whole it stays an idea: %s",
+			strings.Join(lacks, "; "), keep)
+	}
+	in.Project, in.Definition = &project, &d
+	if in.Files, err = a.files(ctx); err != nil {
+		return nil, err
 	}
 	i, err := own.AddIssue(ctx, a.Idea, in)
 	if err != nil {
@@ -749,12 +770,22 @@ func editIssue(ctx context.Context, s *Server, args json.RawMessage) (any, error
 	if err != nil {
 		return nil, err
 	}
+	in, err := a.change(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	project := cmp.Or(s.Config.Get().ProjectOf(i.Source), i.Project)
+	if in.Project != nil {
+		project = *in.Project
+	}
+	if err := own.Keeps(project); err != nil {
+		return nil, err
+	}
 	d, defines := a.define(i.Definition)
 	if lacks := missing(d); defines && len(lacks) > 0 {
 		return nil, fmt.Errorf("not changed, because its definition would not be whole. It lacks: %s", strings.Join(lacks, "; "))
 	}
-	in, err := a.change(ctx, s)
-	if err != nil {
+	if in.Files, err = a.files(ctx); err != nil {
 		return nil, err
 	}
 	if defines {

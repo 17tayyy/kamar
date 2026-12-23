@@ -174,8 +174,8 @@ func (e inLinear) Error() string {
 	return fmt.Sprintf("the ideas and the issues of %s go in Linear, in its team %s, not in kamar", e.project, e.team)
 }
 
-// ownProject says whether a project may have ideas and issues in kamar.
-func (s *Server) ownProject(project string) error {
+// Keeps says why kamar keeps no ideas nor issues of a project, such as one whose issues are in Linear, or nothing when it does.
+func (s *Server) Keeps(project string) error {
 	if project == "" {
 		return nil
 	}
@@ -365,7 +365,7 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 
 // AddIdea notes an idea down with its captures.
 func (s *Server) AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, error) {
-	if err := s.ownProject(i.Project); err != nil {
+	if err := s.Keeps(i.Project); err != nil {
 		return i, err
 	}
 	files, err := s.keepCaptures(nil, captures)
@@ -427,7 +427,7 @@ func (s *Server) EditIdea(id string, in mcp.IdeaChange) (store.Idea, error) {
 		i.Text = strings.TrimSpace(*in.Text)
 	}
 	if in.Project != nil {
-		if err := s.ownProject(*in.Project); err != nil {
+		if err := s.Keeps(*in.Project); err != nil {
 			return i, err
 		}
 		i.Project = *in.Project
@@ -494,7 +494,7 @@ func (s *Server) into(ctx context.Context, in mcp.IssueChange, i store.OwnIssue)
 	if i.Project == "" {
 		return i, errors.New("an issue is of a project: say which")
 	}
-	if err := s.ownProject(i.Project); err != nil {
+	if err := s.Keeps(i.Project); err != nil {
 		return i, err
 	}
 	if in.Repo != nil {
