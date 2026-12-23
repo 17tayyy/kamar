@@ -275,7 +275,7 @@ test("Escape leaves the review, though the app listens for it too, and is left t
   expect(location.pathname).toBe("/review");
   await show(<Shell dialog={false} />);
   await key("Escape");
-  expect(location.pathname).toBe("/");
+  expect(location.pathname + location.search).toBe("/?view=waits");
 });
 
 test("the review says what each thing of it is, also a task that waits for an OK to start", async () => {

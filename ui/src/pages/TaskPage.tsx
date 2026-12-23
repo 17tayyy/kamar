@@ -73,6 +73,7 @@ import { at, clock, lasted, shortRepo, stopText, usd, whyText } from "~/work/for
 import { proofCount, proven } from "~/work/fold";
 import { t, tn } from "~/i18n";
 import { link, navigate, query, useAddress } from "~/router";
+import { inboxPath } from "~/work/review";
 import { tabOf, taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -694,7 +695,7 @@ function Written({ task }: { task: TaskView }) {
               </li>
             ))}
           </ul>
-          <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground" {...link("/?view=waits")}>
+          <a className="text-foreground underline decoration-foreground/24 underline-offset-3 hover:decoration-foreground" {...link(inboxPath)}>
             {t("report.issuesWait")}
           </a>
         </>

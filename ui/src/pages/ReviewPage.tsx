@@ -15,6 +15,7 @@ import { useInbox, type InboxData, type Wait } from "~/pages/NowPage";
 import { ago, shortRepo } from "~/work/format";
 import {
   draftOnly,
+  inboxPath,
   itemOf,
   needsText,
   noticeOf,
@@ -311,7 +312,7 @@ export function ReviewPage() {
     if (e.key === "Escape") {
       e.preventDefault();
       if (writing) setWriting(undefined);
-      else navigate("/");
+      else navigate(inboxPath);
       return;
     }
     if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
@@ -347,7 +348,7 @@ export function ReviewPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-13 flex-none items-center gap-3 border-b ps-5 pe-3.5 max-md:h-12 max-md:gap-2 max-md:border-b-0 max-md:px-2">
-        <Button aria-label={t("inboxReview.exit")} className="md:hidden" onClick={() => navigate("/")} size="icon" variant="ghost-muted">
+        <Button aria-label={t("inboxReview.exit")} className="md:hidden" onClick={() => navigate(inboxPath)} size="icon" variant="ghost-muted">
           <X />
         </Button>
         <ListChecks className="size-4 shrink-0 text-muted-foreground max-md:hidden" />
@@ -377,7 +378,7 @@ export function ReviewPage() {
             <RotateCcw size={12} /> {t("inboxReview.redo")}
           </button>
         </span>
-        <Button className="max-md:hidden" onClick={() => navigate("/")} variant="outline">
+        <Button className="max-md:hidden" onClick={() => navigate(inboxPath)} variant="outline">
           {t("inboxReview.exit")} <Kbd k="Esc" />
         </Button>
       </header>
@@ -422,7 +423,7 @@ export function ReviewPage() {
               </div>
             ))}
           {!!answer?.left && (
-            <a className="px-2.5 py-1.5 text-muted-foreground text-xs hover:text-foreground" {...link("/")}>
+            <a className="px-2.5 py-1.5 text-muted-foreground text-xs hover:text-foreground" {...link(inboxPath)}>
               {t("inboxReview.leftN", { n: answer.left })}
             </a>
           )}
@@ -457,7 +458,7 @@ export function ReviewPage() {
               <div className={cn(card, "items-start pt-6")}>
                 <CircleCheck className="size-5.5 text-success-foreground" />
                 <h2 className="font-medium text-lg">{t("inboxReview.empty")}</h2>
-                <a className={buttonVariants({ variant: "outline" })} {...link("/")}>
+                <a className={buttonVariants({ variant: "outline" })} {...link(inboxPath)}>
                   {t("inboxReview.back")}
                 </a>
               </div>
@@ -777,7 +778,7 @@ function Finished({ queue, kept, waits, now }: { queue: ReviewDecision[]; kept: 
           <span className="text-muted-foreground text-xs">{t("inboxReview.draftOnPull")}</span>
         </a>
       ))}
-      <a className={buttonVariants()} {...link("/")}>
+      <a className={buttonVariants()} {...link(inboxPath)}>
         {t("inboxReview.back")}
       </a>
     </article>
