@@ -27,7 +27,8 @@ type frameProject struct {
 	Running int      `json:"running"`
 }
 
-// frameComputer is kamar's server, with no name, or one of the user's computers. Slots is 0 when kamar does not know.
+// frameComputer is kamar's server, with no name, or one of the user's computers. Slots is 0 when kamar does not know, and
+// Running is how many are taken.
 type frameComputer struct {
 	Name    string `json:"name"`
 	Online  bool   `json:"online"`
@@ -93,7 +94,17 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 	if err != nil {
 		return v, err
 	}
-	on := func(name string) (n int) {
+	now := s.now()
+	// What takes a slot is what the queue counts: a computer's conversations too, and not only its tasks.
+	places, err := s.Store.Places(now)
+	if err != nil {
+		return v, err
+	}
+	taken := func(name string) (n int) {
+		key := store.MachineKey(name)
+		if i := slices.IndexFunc(places, func(p store.Place) bool { return p.Name == key }); i >= 0 {
+			return places[i].Running
+		}
 		for _, t := range running {
 			if t.Machine == name {
 				n++
@@ -101,10 +112,9 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		}
 		return n
 	}
-	v.Computers = append(v.Computers, frameComputer{Online: true, Slots: s.Slots, Running: on("")})
-	now := s.now()
+	v.Computers = append(v.Computers, frameComputer{Online: true, Slots: s.Slots, Running: taken("")})
 	for _, m := range machines {
-		if n := on(m.Name); m.Worker() || n > 0 {
+		if n := taken(m.Name); m.Worker() || n > 0 {
 			v.Computers = append(v.Computers, frameComputer{Name: m.Name, Online: m.Online(now), Slots: m.Slots, Running: n})
 		}
 	}

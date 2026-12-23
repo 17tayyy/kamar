@@ -114,13 +114,26 @@ func TestTheFrameHasTheProjectsAndTheComputersWithWhatRuns(t *testing.T) {
 			k.s.Store.Start(task.ID)
 		}
 	}
-	k.worker("desk", 3).pollAccounts()
+	desk := k.worker("desk", 3)
+	desk.pollAccounts()
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/blog", Text: "x", Machine: "desk"})
+	k.s.Store.Start(task.ID)
+	// A conversation takes a slot of its computer, and one that is over does not.
+	for _, runs := range []bool{true, false} {
+		c, err := k.s.Store.AddChat(store.ClaudeChat{Permission: "auto", Machine: "desk", Device: desk.device.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SetChatRunning(c.ID, runs); err != nil {
+			t.Fatal(err)
+		}
+	}
 	v := k.frame()
 	if len(v.Projects) != 2 || v.Projects[0].Name != "shop" || v.Projects[0].Running != 2 || len(v.Projects[0].Repos) != 2 ||
-		v.Projects[1].Name != "blog" || v.Projects[1].Running != 0 {
+		v.Projects[1].Name != "blog" || v.Projects[1].Running != 1 {
 		t.Errorf("projects = %+v", v.Projects)
 	}
-	if len(v.Computers) != 2 || v.Computers[0] != (frameComputer{Online: true, Slots: 2, Running: 2}) || v.Computers[1].Name != "desk" || v.Computers[1].Slots != 3 {
+	if len(v.Computers) != 2 || v.Computers[0] != (frameComputer{Online: true, Slots: 2, Running: 2}) || v.Computers[1] != (frameComputer{Name: "desk", Online: true, Slots: 3, Running: 2}) {
 		t.Errorf("computers = %+v", v.Computers)
 	}
 }
