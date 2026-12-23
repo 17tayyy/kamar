@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"slices"
@@ -24,10 +25,11 @@ import (
 	"github.com/17tayyy/kamar/internal/watch"
 )
 
-// The issues page lists what the user might hand to kamar: the open issues of the project's repositories on GitHub,
-// and the open issues in Linear assigned to them or, in the teams of kamar.yaml, to nobody, each with its task, if it has one; and it makes a task of one.
+// The issues page lists what the user might hand to kamar: the issues kept in kamar itself, the open ones of the project's
+// repositories on GitHub, and the open issues in Linear assigned to them or, in the teams of kamar.yaml, to nobody, each with its task, if it has one; and it makes a task of one.
 
 type issueView struct {
+	// Kind is the source the issue is in: kamar, github or linear.
 	Kind      string `json:"kind"`
 	Ref       string `json:"ref"`
 	Title     string `json:"title"`
@@ -146,6 +148,9 @@ func (s *Server) Issues(ctx context.Context, project, whole string) (any, error)
 func (s *Server) issueList(ctx context.Context, project, whole string) map[string]any {
 	l := s.openIssues(ctx, project, whole, s.keep)
 	for k := range l.issues {
+		if l.issues[k].Kind == kindOwn {
+			continue
+		}
 		if t, ok, err := s.Store.ForIssue(l.issues[k].Ref); err == nil && ok {
 			l.issues[k].Task = &issueTask{ID: t.ID, State: t.State}
 		}
@@ -160,9 +165,16 @@ type openList struct {
 	repos          []string
 }
 
-// openIssues are the issues of issueList without their tasks, each source read with keep.
+// onTheBoard as whole has openIssues leave out what the board has no use for or already has: the bodies and the issues
+// of kamar's own.
+const onTheBoard = "\x00board"
+
+// openIssues are the issues of issueList, each source read with keep, without the tasks of those of GitHub and Linear.
 func (s *Server) openIssues(ctx context.Context, project, whole string, keep reader) openList {
 	body := func(ref, text string) string {
+		if whole == onTheBoard {
+			return ""
+		}
 		if whole != "" && strings.EqualFold(ref, strings.TrimSpace(whole)) {
 			return text
 		}
@@ -221,7 +233,7 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 			for _, i := range rd.issues {
 				gr := names[rd.r.Source]
 				ref := fmt.Sprintf("%s#%d", gr, i.Number)
-				out = append(out, issueView{Kind: "github", Ref: ref, Title: i.Title, Body: body(ref, i.Body),
+				out = append(out, issueView{Kind: kindGitHub, Ref: ref, Title: i.Title, Body: body(ref, i.Body),
 					State: i.State, URL: i.URL, Where: gr, Creator: i.Author, Assignee: strings.Join(i.Assignees, ", "),
 					Labels: i.Labels, Updated: i.Updated, Repo: names[rd.r.Source]})
 			}
@@ -254,17 +266,15 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 					}
 				}
 			}
-			taker := &intake.Linear{Config: s.Config}
+			taker := linearTaker(s.Config)
 			for _, i := range issues {
 				// Within a project, an issue shows when one of its repositories takes the issue's team, or when
 				// kamar.yaml ties no team to any repository, and kamar cannot tell.
 				if project != "" && len(mapped) > 0 && !here[strings.ToUpper(i.Team)] {
 					continue
 				}
-				v := issueView{Kind: "linear", Ref: i.Identifier, Title: i.Title, Body: body(i.Identifier, i.Description), State: i.State,
-					StateType: i.StateType, URL: i.URL, Where: i.Team, Creator: i.Creator, Assignee: i.Assignee, Labels: i.Labels, Priority: i.Priority,
-					PriorityLabel: i.PriorityLabel, Updated: i.Updated, Handed: cfg.Linear.Label != "" && i.HasLabel(cfg.Linear.Label)}
-				v.Project = i.Project
+				v := linearView(i, cfg)
+				v.Body = body(i.Identifier, i.Description)
 				if rp := taker.RepoFor(i); rp != nil {
 					v.Repo = repoName(ctx, rp.Source)
 				} else if len(repos) == 1 {
@@ -275,15 +285,42 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 		}
 	}
 
+	if whole == onTheBoard {
+		return openList{issues: out, github: gh, linear: ln, repos: shown}
+	}
+	own, err := s.ownIssues()
+	if err != nil {
+		log.Printf("reading the issues of kamar's own: %v", err)
+	}
+	for _, i := range own {
+		if i.State != store.IssueOpen && i.State != store.IssueRunning || project != "" && i.Project != project {
+			continue
+		}
+		v := s.ownView(ctx, i)
+		v.Body = body(i.Ref, v.Body)
+		out = append(out, v)
+	}
+
 	slices.SortStableFunc(out, func(a, b issueView) int { return b.Updated.Compare(a.Updated) })
 	return openList{issues: out, github: gh, linear: ln, repos: shown}
+}
+
+func linearTaker(cfg *config.Live) *intake.Linear { return &intake.Linear{Config: cfg} }
+
+// linearView is an issue of Linear without its body and its repository.
+func linearView(i linear.Issue, cfg config.Config) issueView {
+	return issueView{Kind: kindLinear, Ref: i.Identifier, Title: i.Title, State: i.State, StateType: i.StateType, URL: i.URL, Where: i.Team, Project: i.Project, Creator: i.Creator,
+		Assignee: i.Assignee, Labels: i.Labels, Priority: i.Priority, PriorityLabel: i.PriorityLabel, Updated: i.Updated,
+		Handed: cfg.Linear.Label != "" && i.HasLabel(cfg.Linear.Label)}
 }
 
 // takeIssue makes a task of an issue, on the repository the user picked or the one the issue belongs to: queued when
 // they start it, or else in the backlog. The task's pull request names the issue, which links it there.
 func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Ref     string  `json:"ref"`
+		Ref string `json:"ref"`
+		// Kind says the source of a reference that reads the same in two: without it, one of kamar's own goes first.
+		Kind    string  `json:"kind"`
 		Repo    string  `json:"repo"`
 		Start   bool    `json:"start"`
 		Machine *string `json:"machine"`
@@ -293,6 +330,14 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Ref = strings.TrimSpace(in.Ref)
+	if in.Kind == kindOwn || in.Kind == "" && s.Store.IsOwn(in.Ref) {
+		if !in.Start {
+			fail(w, http.StatusBadRequest, fmt.Errorf("%s is kept in kamar, and has no task until it starts", in.Ref))
+			return
+		}
+		s.startOwn(w, r, in.Ref, in.Repo, in.Machine)
+		return
+	}
 	machine, chosen := s.Config.Get().Machine, false
 	if in.Machine != nil && s.Tools != nil {
 		m, err := s.Tools.Machine(*in.Machine)

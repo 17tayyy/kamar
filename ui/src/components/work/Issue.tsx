@@ -188,7 +188,7 @@ export function IssueDialog({ issue, repos, onClose }: { issue: IssueLine; repos
     setBusy(true);
     setError(undefined);
     try {
-      const got = await api<{ id: string; overlaps?: Overlap[] }>("/issues/take", { ref: issue.ref, repo, start: true, machine: machine || "server" });
+      const got = await api<{ id: string; overlaps?: Overlap[] }>("/issues/take", { ref: issue.ref, kind: issue.kind, repo, start: true, machine: machine || "server" });
       toast(t("toast.taskQueued"), { sub: issue.title });
       sayOverlaps(got);
       onClose();

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -73,6 +76,8 @@ type Exec struct {
 	// GitHubIssuesFor, when set, says whether the issues of a task's repository come from GitHub, where those its report
 	// proposes are created.
 	GitHubIssuesFor func(source string) bool
+	// CaptureFor, when set, reads a capture of a task by its id; without it, it is read from kamar's data here.
+	CaptureFor func(ctx context.Context, task, id string) (io.ReadCloser, error)
 	// Live, when set, is how often a running task's worktree is read for what it changes over its base, which is
 	// recorded when it changed, and the most bytes of diffs that carries; none when every is 0.
 	Live      func() (every time.Duration, limit int)
@@ -222,6 +227,13 @@ func (e Exec) job(ctx context.Context, t store.Task) job {
 	}
 	if e.DecisionsFor != nil {
 		ft.Decisions = e.DecisionsFor(ctx, t)
+	}
+	if e.CaptureFor != nil {
+		ft.OpenCapture = func(id string) (io.ReadCloser, error) { return e.CaptureFor(ctx, t.ID, id) }
+	} else if len(t.Files) > 0 {
+		ft.OpenCapture = func(id string) (io.ReadCloser, error) {
+			return os.Open(filepath.Join(store.CapturesDir(e.Factory.Data), filepath.Base(id)))
+		}
 	}
 	j.task = ft
 	return j
@@ -513,7 +525,7 @@ func (e Exec) publish(ctx context.Context, t store.Task, r factory.Report) (gith
 func TaskOf(t store.Task, s config.TaskSettings) factory.Task {
 	return factory.Task{ID: t.ID, Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, Plan: t.Plan,
 		ReportOnly: t.ReportOnly, Investigates: t.ReportOnly && t.Investigates != nil, Machine: store.MachineKey(t.Machine), Moved: t.Moved(),
-		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public}
+		Setup: s.Setup, Verify: s.Verify, MCP: s.MCP, NoFixes: s.NoFixes, MarkedPublic: s.Public, OwnIssue: t.OwnIssue, Captures: t.Files}
 }
 
 func (e Exec) settings(source string) config.TaskSettings {

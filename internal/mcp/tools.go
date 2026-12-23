@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -214,6 +215,8 @@ var tools = []tool{
 				"and the user starts it when they want, from the app or with start_task."},
 			"issue": str("For a task made from an issue: its Linear identifier, such as ENG-123, or the GitHub issue as " +
 				"owner/name#123. Its pull request names the issue, which links them."),
+			"kind": enum("The issue's kind, as list_issues gives it: needed only for one of Linear when kamar keeps one of its own called the same.",
+				"linear", "github"),
 			"start_mode": enum(startArg, "manual", "auto"),
 			"after":      list(afterArg),
 		}),
@@ -288,9 +291,10 @@ var tools = []tool{
 			"id":         str(taskArg),
 			"start_mode": enum(startArg, "manual", "auto"),
 			"after":      list(afterArg + " Give it to change them; an empty list goes after none."),
-			"position":   integer("Its new place in the backlog, from 1 for the first; leave it out to keep its place."),
+			"position":   integer("Its new place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too; leave it out to keep its place."),
 			"move":       enum("Move it in the backlog: to the top, one place up, one place down, or to the bottom.", "top", "up", "down", "bottom"),
 			"before":     str("Move it in the backlog just before this other task of the backlog, by its id."),
+			"below":      str("Move it in the backlog just below this other task of the backlog, by its id; it does not wait for it, as with after."),
 		}),
 		Annotations: idempotent,
 		run:         setStart,
@@ -313,7 +317,8 @@ var tools = []tool{
 		Title: "Cancel or stop a task",
 		Description: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person or for the user's answer: " +
 			"a running task's agent is stopped within seconds, and the task ends cancelled, with what it did so far left in its worktree and branch. " +
-			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled.",
+			"The task keeps who stopped it, when, and the reason, if given. A task that has ended cannot be cancelled, " +
+			"but for one that failed or was not done and has an issue of kamar's own under way, which is then open again.",
 		InputSchema: object([]string{"id"}, map[string]any{
 			"id":     str(taskArg),
 			"reason": str("Why it is stopped, in the user's words, when they said; optional."),
@@ -461,7 +466,8 @@ var tools = []tool{
 		Title: "List the open issues",
 		Description: "The open issues of kamar's repositories, the most recently updated first: on GitHub, all of them; " +
 			"in Linear, of the teams kamar.yaml ties to the repositories, those assigned to the user or to nobody (the ones " +
-			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user. " +
+			"assigned to someone else are that person's), or, when kamar.yaml ties no team, those assigned to the user; and " +
+			"those kept in kamar itself, whose kind is kamar: the user starts those from the app, not with add_task. " +
 			"Each with its reference (ENG-123 or owner/name#12), title, an excerpt of its body, state, labels, priority, " +
 			"who created it (creator) and who it is assigned to, the repository it belongs to, and the kamar task it " +
 			"already has, if any. Read them to choose what to hand to kamar; read the one you are going to hand whole with " +
@@ -622,7 +628,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	r, ok := outline(t)
-	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.Issue, Task: clip(firstLine(t.Text), 120),
+	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,
@@ -1310,7 +1316,7 @@ func listTasks(ctx context.Context, s *Server, args json.RawMessage) (any, error
 			continue
 		}
 		if len(words) > 0 {
-			text := strings.ToLower(t.ID + " " + t.Text + " " + t.Issue)
+			text := strings.ToLower(t.ID + " " + t.Text + " " + t.IssueRef())
 			if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
 				continue
 			}
@@ -1648,6 +1654,7 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 		Machine *string  `json:"machine"`
 		Start   bool     `json:"start"`
 		Issue   string   `json:"issue"`
+		Kind    string   `json:"kind"`
 		Mode    string   `json:"start_mode"`
 		After   []string `json:"after"`
 	}
@@ -1663,6 +1670,9 @@ func addTask(ctx context.Context, s *Server, args json.RawMessage) (any, error) 
 	}
 	if a.Issue != "" && !issueRef.MatchString(a.Issue) {
 		return nil, fmt.Errorf("issue is a Linear identifier, such as ENG-123, or a GitHub issue as owner/name#123, not %q", a.Issue)
+	}
+	if a.Kind != "linear" && s.Store.IsOwn(a.Issue) {
+		return nil, fmt.Errorf("kamar keeps an issue of its own called %s, which makes its task itself once the user starts it from the app; if you mean the one Linear calls the same, say it with kind linear", a.Issue)
 	}
 	machine := s.Config.Get().Machine
 	if a.Machine != nil {
@@ -1774,9 +1784,13 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 		Position *int      `json:"position"`
 		Move     string    `json:"move"`
 		Before   string    `json:"before"`
+		Below    string    `json:"below"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
+	}
+	if a.Before != "" && a.Below != "" {
+		return nil, errors.New("say the task it goes before or the one it goes below, not both")
 	}
 	t, err := s.Store.Get(a.ID)
 	if err != nil {
@@ -1802,29 +1816,32 @@ func setStart(ctx context.Context, s *Server, args json.RawMessage) (any, error)
 			return nil, err
 		}
 	}
-	if a.Move != "" || a.Before != "" {
-		backlog, err := s.Store.Backlog()
+	beside := cmp.Or(a.Before, a.Below)
+	if a.Move != "" || beside != "" {
+		// Its place is among all that waits, the issues of kamar's own too.
+		at, err := s.Store.PlaceOf(t.ID)
 		if err != nil {
 			return nil, err
 		}
-		var others []string
-		at := 0
-		for _, b := range backlog {
-			if b.ID == t.ID {
-				at = len(others)
-			} else {
-				others = append(others, b.ID)
-			}
-		}
-		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": len(others)}
+		place := map[string]int{"top": 0, "up": at - 1, "down": at + 1, "bottom": math.MaxInt - 1}
 		to, ok := place[a.Move]
-		if a.Before != "" {
-			before, err := s.Store.Get(a.Before)
+		if beside != "" {
+			other, err := s.Store.Get(beside)
 			if err != nil {
 				return nil, err
 			}
-			if to, ok = slices.Index(others, before.ID), true; to < 0 {
-				return nil, fmt.Errorf("task %s is not in the backlog", before.ID)
+			if to, err = s.Store.PlaceOf(other.ID); err != nil {
+				return nil, err
+			}
+			if to < 0 || other.ID == t.ID {
+				return nil, fmt.Errorf("task %s is not in the backlog", other.ID)
+			}
+			// Taking it from ahead of the other leaves that one place up.
+			if ok = true; at < to {
+				to--
+			}
+			if a.Below != "" {
+				to++
 			}
 		}
 		if !ok {
@@ -3525,10 +3542,9 @@ func listIssues(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 			}
 			delete(i, "url")
 		}
-		// The reference already says where the issue is and whether it is GitHub's or Linear's, and the state's name
-		// what its kind says: the web wants them, a session reading many issues does not; nor the address of each,
-		// which comes with the issue read whole.
-		delete(i, "kind")
+		// The reference already says where the issue is, and the state's name what its type says: the web wants them, a
+		// session reading many issues does not; nor the address of each, which comes with the issue read whole. The kind
+		// stays: one of kamar's own is called as one of Linear's.
 		delete(i, "where")
 		delete(i, "state_type")
 		out = append(out, i)

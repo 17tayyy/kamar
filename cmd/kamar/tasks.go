@@ -74,7 +74,7 @@ computer's own kamar's instead.`,
 				if t.PRNumber > 0 {
 					pr = fmt.Sprintf("#%d", t.PRNumber)
 				}
-				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.Issue, t.Text, pr})
+				rows = append(rows, taskRow{t.ID, string(t.State), t.Created, repo.Name(t.Source), t.IssueRef(), t.Text, pr})
 			}
 			return listTasks(out, rows)
 		},
@@ -259,7 +259,10 @@ func newCancelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Take a queued task out of the queue, stop a running one, or drop one that waits for a person",
-		Args:  cobra.ExactArgs(1),
+		Long: `Take a queued task out of the queue, stop a running one, or drop one that waits for a person. One that has
+ended cannot be cancelled, but for one that failed or was not done and has an issue of kamar's own under way,
+which is then open again.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := open()
 			if err != nil {
@@ -483,7 +486,7 @@ computer's own kamar's.`,
 	cmd.Flags().BoolVar(&manual, "manual", false, "leave it for you to start")
 	cmd.Flags().StringSliceVar(&after, "after", nil, "the tasks it goes after, by id, instead of the ones it had")
 	cmd.Flags().BoolVar(&none, "no-after", false, "have it go after no task")
-	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first")
+	cmd.Flags().IntVar(&position, "position", 1, "its place in the backlog, from 1 for the first, counting the issues of kamar's own that wait there too")
 	cmd.Flags().BoolVar(&local, "local", false, "change a task of this computer's kamar, even when it is connected to a server")
 	return cmd
 }
@@ -499,8 +502,8 @@ func describe(out io.Writer, t store.Task) {
 		base = "its default branch"
 	}
 	fmt.Fprintf(out, "repo: %s, from %s\n", t.Source, base)
-	if t.Issue != "" {
-		fmt.Fprintln(out, "issue: "+t.Issue)
+	if t.IssueRef() != "" {
+		fmt.Fprintln(out, "issue: "+t.IssueRef())
 	}
 	when := "queued " + t.Created.Local().Format("Mon 2 Jan 15:04")
 	if !t.Started.IsZero() {

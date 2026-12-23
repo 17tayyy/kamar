@@ -26,6 +26,8 @@ type Candidate struct {
 	At    *time.Time `json:"at,omitempty"`
 	// source is the repository a candidate belongs to, when its reference does not say.
 	source string
+	// project is the one an idea or an issue of kamar's own is of.
+	project string
 }
 
 // repoOf is the repository a candidate belongs to, as its reference names it, or its source; empty for none.
@@ -65,6 +67,9 @@ func (s *Server) inProject(ctx context.Context, project string) func(Candidate) 
 		}
 	}
 	return func(c Candidate) bool {
+		if c.project != "" {
+			return c.project == project
+		}
 		name := c.repoOf()
 		return name == "" || names[strings.ToLower(name)]
 	}
@@ -74,10 +79,10 @@ func (s *Server) inProject(ctx context.Context, project string) func(Candidate) 
 type readier interface{ Ready() bool }
 
 // kinds are the kinds of things to attach, in the order the picker shows them.
-var kinds = []string{"pull", "task", "issue", "linear", "branch", "release"}
+var kinds = []string{"pull", "task", kindOwn, "idea", "issue", "linear", "branch", "release"}
 
 func (s *Server) sources() map[string]Source {
-	all := map[string]Source{"pull": pulls{s}, "task": tasks{s}, "release": releases{s}}
+	all := map[string]Source{"pull": pulls{s}, "task": tasks{s}, "release": releases{s}, kindOwn: ownIssues{s}, "idea": ideas{s}}
 	for k, src := range s.Sources {
 		if r, ok := src.(readier); ok && !r.Ready() {
 			continue
@@ -87,7 +92,7 @@ func (s *Server) sources() map[string]Source {
 	return all
 }
 
-// candidates lists what can be attached: of one kind, or a few of each with kind "all".
+// candidates is the search over what a conversation can take: of one kind, or a few of each with kind "all".
 func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 	kind, q := r.URL.Query().Get("kind"), strings.TrimSpace(r.URL.Query().Get("q"))
 	keep := s.inProject(r.Context(), r.URL.Query().Get("project"))
@@ -247,7 +252,7 @@ func (t tasks) List(ctx context.Context, q string) ([]Candidate, error) {
 	var out []Candidate
 	for _, x := range list {
 		title, _, _ := strings.Cut(strings.TrimSpace(x.Text), "\n")
-		if matches(q, x.ID, x.Text, x.Issue, x.Source) {
+		if matches(q, x.ID, x.Text, x.IssueRef(), x.Source) {
 			at := x.Created
 			out = append(out, Candidate{Kind: "task", Ref: x.ID, Title: clip(title, 120), Sub: x.ID + " · " + repo.Name(x.Source), State: string(x.State), At: &at, source: x.Source})
 		}

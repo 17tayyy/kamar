@@ -1,0 +1,68 @@
+# Ideas and issues of kamar's own
+
+kamar keeps the ideas the user notes, with their captures, and issues of its own, for the projects whose issues are not
+in Linear. An issue has a definition and no task until it starts, by hand or on its own; its task then runs with the
+definition and the captures, and the issue is done once its pull request gets in. There are no screens for them yet:
+they go through the API.
+
+## Sub-features
+
+- `idea` notes an idea with captures, edits it, orders it, drops it and takes it back.
+- `idea-to-issue` makes an issue of an idea with a project, and refuses one without.
+- `issue-define` keeps why, what changes, when it is done, what is out and what is decided, and by whom.
+- `issue-start` makes its task, whose agent opens the captures, outside the repository.
+- `issue-order` orders the issues and the tasks of the backlog in one list, and what starts on its own follows it.
+- `issue-source` shows them beside GitHub's and Linear's in the board, `list_issues` and the search, and one whole.
+- `issue-in-linear` refuses ideas and issues of a project with a team of Linear, and says where they go.
+
+## How to get to it (user POV)
+
+- `GET /api/board` has the open ideas and the issues; `GET /api/issues/one?ref=DEM-1` has one whole, of any source, with
+  `&kind=linear` for one of Linear called the same.
+- `list_issues` in a session, and `kamar tasks`, which shows the issue of each task.
+
+## Driving it with verify-kamar
+
+Preconditions:
+
+- `$V launch --github`, then `$V doctor` and `$V worker`. With `--linear` too, for a clash of names, the demo has the team
+  DEMO: take its `linear: {team: DEMO}` line out of `$RUN/server/home/.config/kamar/kamar.yaml`, which kamar reads again by itself.
+
+- **Note an idea.** `$V api POST /ideas '{"text":"Gift cards","files":[{"name":"card.png","type":"image/png","data":"<base64>"}]}'`
+  gives its `id` `I`, and `$V api GET /board` has it in `ideas` with `"files": 1`.
+- **Make it an issue.** `$V api POST /ideas/$I/issue '{"project":"demo","machine":"verify-worker"}'` gives `DEM-1`; the board has it in
+  `issues`, with `"kind":"kamar"` and no `task`, and no longer in `ideas`. Without the project it answers 409.
+- **Define it.** `$V api POST /issues/DEM-1 '{"definition":{"why":"…","what":["…"],"done_when":[{"point":"…","proof":"…"}],"decided":[{"what":"…","by":"person"}]}}'`:
+  the board says `"defined": true`.
+- **Start it.** `$V api POST /issues/DEM-1/start '{}'` gives its task `T`, and the board has it in `working`. The double keeps what it
+  read of the captures in `$RUN/agent/captures-<n>` and in the evidence of the task, `double-captures-<n>.txt`: the sha256 is
+  that of the file sent, and the branch does not have it.
+- **To the end.** Its pull request says `Issue: DEM-1`; after `$V github check <n> tests success` kamar merges it and
+  `$V api GET '/issues/one?ref=DEM-1'` says `done`. `$V github pulls` has the number, by the task in its branch.
+- **Closed without merging.** `. $RUN/state.env; curl -X PATCH -H "Authorization: Bearer $(cat $RUN/github/key)" -d '{"state":"closed"}' $GITHUB_WEB/api/v3/repos/verify-kamar-seed/demo/pulls/<n>`:
+  within seconds the issue is `open` again with `"start_mode":"manual"`, and `/start` gives it another task.
+- **A task that fails.** Copy `$RUN/github/repos/verify-kamar-seed/demo.git` to `strict.git` beside it and add it to `repos` in kamar.yaml with
+  `project: strict` and `gates: ["false"]`: its task ends in `needs_human` and the issue is still `running`. With the gate `true`,
+  `$V mcp go-on answer_task '{"id":"<T>","answer":"go on"}'` takes it to its pull request; `cancel_task` opens the issue again.
+- **On its own.** Two issues with `"start_mode":"auto"`, the second with `"after":["<the first>"]`, and
+  `$V mcp on set_setting '{"key":"autostart.on","value":true}'`: the first starts, and the second only once the first is done.
+- **One order.** `$V api POST /issues/order '{"item":"DEM-2","position":0}'`, where `item` is an issue or a task of the backlog. A task
+  put first with `$V api POST /tasks/<T>/start-mode '{"move":"top"}'` goes ahead of the issues too, on the board and to start.
+- **Dropped with a task that failed.** With `base: nowhere` in the repository of `strict`, the task ends `failed`: `/drop` answers
+  409 until `$V api POST /tasks/<T>/cancel '{}'`. With the task `done`, 409 until its pull request closes.
+- **Dropped.** `$V api POST /issues/DEM-2/drop '{}'` takes it off the board; `$V api GET '/search?q=<a word>'` has it as `dropped`, and `/restore`
+  brings it back. The same goes for `/ideas/$I`.
+- **A clash with Linear.** `$V linear issue DEM-3 "Of Linear" "theirs"` when kamar has a DEM-3: `/issues/one?ref=DEM-3` gives kamar's and
+  `&kind=linear` that of Linear, and `/issues/take` with `"kind":"linear"` starts that one. The board and `/issues` have both, a minute
+  later, once that of Linear has `"assignee": "Verify"` and no label in `$RUN/linear/issues.json`.
+- **In Linear.** With the team in kamar.yaml, `POST /issues` for the demo answers 409 with `"goes_in":"linear"`.
+
+## Gotchas
+
+- `$V api` hides the body of an answer that is an error: `curl` without `-f`, with the token of `$RUN/state.env`, shows it.
+- With `autostart.on`, the seed's guard of the CI of main may have a task in the backlog that starts too, and opens a pull
+  request of its own.
+- An issue whose task was cancelled, or whose pull request closed, is open again and by hand: it does not start on its
+  own until it is told to.
+- A cancelled task leaves its pull request open: the board still has it waiting, with the issue open beside it.
+- `$V github` lists no issues, so one of GitHub cannot be seen whole here: `internal/api` has the tests of it.

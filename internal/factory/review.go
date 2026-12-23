@@ -173,7 +173,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		given += "\nThe agent did not say how it tried the change beyond the checks. When the change could break something the " +
 			"checks do not reach, say so as a finding.\n"
 	}
-	given += shortcutsPrompt(round.Shortcuts)
+	given += shortcutsPrompt(round.Shortcuts) + t.capturesNote()
 	var dirs []string
 	dir := EvidenceDir(f.Data, id, n)
 	if round.Tried {
@@ -190,7 +190,7 @@ func (f Factory) review(ctx context.Context, t Task, id string, w repo.Worktree,
 		v.Decisions = append(v.Decisions, d.Name)
 	}
 	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, n), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: t.withCaptures(dirs),
 		Trusted: true,
 	}, w)
 	tampered, rerr := undoChanges(ctx, w, head)

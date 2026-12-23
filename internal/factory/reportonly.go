@@ -284,7 +284,7 @@ func (f Factory) reviewReport(ctx context.Context, t Task, id string, r Report, 
 	prompt += extra + f.writeIn("Write the summary and the findings in %s.")
 	var v Review
 	v.Agent, v.Log, err = f.run(ctx, t, id, runName(RunReview, round.Number), agent.Spec{
-		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: dirs,
+		Prompt: prompt, Tools: reviewTools, Allowed: reviewAllowed, Denied: readDenied, Schema: reviewSchema, Dirs: t.withCaptures(dirs),
 		Trusted: true,
 	}, w)
 	tampered := func() (bool, error) {

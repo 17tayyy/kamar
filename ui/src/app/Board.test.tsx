@@ -23,7 +23,7 @@ const board: Board = {
   issues: [
     { ...shop, task: "i1", title: "Coupons that expire", issue: "SHO-4", priority: 2, priority_label: "High", labels: ["prices"], starts: "alone" },
     { ...blog, task: "i2", title: "Reading mode", starts: "after", after: [{ task: "r1", title: "Search with typos" }] },
-    { ...blog, title: "A search box", issue: "acme/blog#57", url: "https://github.com/acme/blog/issues/57", starts: "person" },
+    { ...blog, title: "A search box", issue: "acme/blog#57", kind: "github", url: "https://github.com/acme/blog/issues/57", starts: "person" },
   ],
   working: [
     {
@@ -273,7 +273,7 @@ test("an issue with no task yet starts from its menu, or stays when kamar refuse
   const answer = hold();
   await choose("acme/blog#57", "start");
   expect(cards("working")).toEqual(["r1", "q1", "acme/blog#57"]);
-  expect(sent).toEqual([{ path: "/issues/take", body: { ref: "acme/blog#57", repo: "acme/blog", start: true } }]);
+  expect(sent).toEqual([{ path: "/issues/take", body: { ref: "acme/blog#57", kind: "github", repo: "acme/blog", start: true } }]);
   refuse = "the issue is closed";
   await answer();
   await settle();

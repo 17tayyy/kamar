@@ -9,7 +9,7 @@ const { api, live, said } = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => ({ api, apply: (c: import("./live").Change) => live.now.apply(c), changed: () => live.now.changed(true) }));
 vi.mock("~/components/Toast", () => ({ toast: (text: string, o: { kind?: string; undo?: () => void } = {}) => said.push({ text, ...o }), dismiss: () => {} }));
-const { act, deleteTasks, duplicateTask, moved, onTasks, sayOverlaps, startTask } = await import("./act");
+const { act, below, deleteTasks, duplicateTask, moved, onTasks, sayOverlaps, startTask } = await import("./act");
 
 const task = (id: string, state: string, more = {}) => ({ id, state, ...more }) as TaskLine;
 let server: TaskLine[];
@@ -122,7 +122,13 @@ test("a task of the backlog moves to where the user leaves it", () => {
       .map((t) => t.id)
       .join("");
   expect(order("top")).toBe("bac");
-  expect(order("down")).toBe("acb");
+  expect(order(below("b", backlog)!)).toBe("acb");
   expect(order("bottom")).toBe("acb");
   expect(order({ before: "a" })).toBe("bac");
+  expect(order({ below: "a" })).toBe("abc");
+});
+
+test("one place down is under the next task of the list, and the last has none", () => {
+  const list = ["a", "b", "c"].map((id) => ({ id }));
+  expect(["a", "b", "c", "d"].map((id) => below(id, list))).toEqual([{ below: "b" }, { below: "c" }, undefined, undefined]);
 });
