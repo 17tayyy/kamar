@@ -167,7 +167,13 @@ func (k *Keeper) launch() {
 			then()
 			return
 		}
-		wait := pause(k.Again, ran)
+		wait := k.Again
+		if wait <= 0 {
+			wait = 5 * time.Second
+			if ran < 30*time.Second {
+				wait = time.Minute
+			}
+		}
 		// The one that ran on its own ended: the keeper's takes its place, before WSL turns off.
 		if alone && err == nil {
 			wait = min(wait, time.Second)
@@ -205,18 +211,6 @@ func (k *Keeper) follower() *follower {
 	return &follower{host: k.Host, again: k.Again, log: k.log, stop: make(chan struct{})}
 }
 
-// pause is how long after a process that ran for ran the next one starts: again when set, or else a minute after a short
-// run and 5s after any other.
-func pause(again, ran time.Duration) time.Duration {
-	switch {
-	case again > 0:
-		return again
-	case ran < 30*time.Second:
-		return time.Minute
-	}
-	return 5 * time.Second
-}
-
 // follower is the kamar worker that runs on its own, as a process: Wait returns once it ends, and Kill leaves it running
 // and stops following it.
 type follower struct {
@@ -232,8 +226,12 @@ type follower struct {
 var errLeft = errors.New("the kamar worker that runs on its own is no longer followed")
 
 func (f *follower) Wait() error {
+	// Soon enough for WSL not to turn off meanwhile, also with an old kamar that cannot follow it.
+	again, said := f.again, ""
+	if again <= 0 {
+		again = 5 * time.Second
+	}
 	for {
-		since := time.Now()
 		err := f.follow()
 		if err == nil || errors.Is(err, errLeft) {
 			return err
@@ -242,11 +240,14 @@ func (f *follower) Wait() error {
 		if r, serr := f.host.State(); serr == nil && !r.Running {
 			return nil
 		}
-		f.log("following the kamar worker that runs on its own: %v", err)
+		if err.Error() != said {
+			said = err.Error()
+			f.log("following the kamar worker that runs on its own: %v", err)
+		}
 		select {
 		case <-f.stop:
 			return errLeft
-		case <-time.After(pause(f.again, time.Since(since))):
+		case <-time.After(again):
 		}
 	}
 }
