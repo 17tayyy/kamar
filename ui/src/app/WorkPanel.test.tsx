@@ -229,6 +229,18 @@ test("only the tabs with something come out", async () => {
   expect(tabs()).toEqual(["summary", "changes", "session"]);
 });
 
+test("its tabs change where scrolling gives a promise", async () => {
+  Element.prototype.scrollTo = (() => Promise.resolve()) as unknown as Element["scrollTo"];
+  try {
+    await open("/?work=w3");
+    await click($('[data-work-tab="proofs"]'));
+    await click($('[data-work-tab="rounds"]'));
+    expect(panel()?.textContent).toContain("Good.");
+  } finally {
+    delete (Element.prototype as Partial<Element>).scrollTo;
+  }
+});
+
 test("F gives it the whole page and Escape closes it, and on a phone it takes all of it", async () => {
   await open("/?work=w3");
   expect(panel()?.dataset.wide).toBeUndefined();

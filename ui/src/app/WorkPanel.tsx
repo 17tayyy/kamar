@@ -128,7 +128,10 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   };
 
   useEffect(() => setTab("summary"), [id]);
-  useEffect(() => body.current?.scrollTo?.(0, 0), [id, tab]);
+  // In braces: a browser whose scrollTo gives a promise would have React take it for the effect's cleanup.
+  useEffect(() => {
+    body.current?.scrollTo?.(0, 0);
+  }, [id, tab]);
   const near = [beside[at - 1], beside[at + 1]].map((p) => (p && at >= 0 ? workPath(workOf(p)!) : "")).join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
