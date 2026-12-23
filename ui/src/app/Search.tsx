@@ -253,15 +253,16 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
             {h.restore && (
               <button
                 className={cn(
-                  "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-app-row border border-app-line px-2.25 font-medium text-app-sm hover:bg-app-hov phone:h-app-touch phone:text-sm [&>svg]:size-3.25",
+                  "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-app-row border border-app-line px-2.25 font-medium text-app-sm hover:bg-app-hov phone:h-app-touch phone:w-app-touch phone:justify-center phone:px-0 [&>svg]:size-3.25 phone:[&>svg]:size-4.5",
                   focus,
                 )}
+                aria-label={`${t("own.restore")}: ${h.text}`}
                 data-restore={h.key}
                 onClick={() => void bring(h)}
                 type="button"
               >
                 <Undo2 />
-                {t("own.restore")}
+                {!phone && t("own.restore")}
               </button>
             )}
           </div>

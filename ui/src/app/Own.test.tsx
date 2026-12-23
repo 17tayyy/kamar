@@ -607,3 +607,12 @@ test("creating an issue from the panel of ideas asks for the repository, which s
   await settle(30);
   expect(sent).toEqual([{ path: "/issues", body: { title: "Reading time", text: "Reading time", project: "blog", repo: "acme/theme", files: [] } }]);
 });
+
+test("an issue nobody has defined shows what was written with its lines, and asks for nothing that is not there", async () => {
+  const bare = { why: "", what: null, done_when: null, out: null, decided: null };
+  answers["/issues/one?ref=BLO-2&kind=kamar"] = { ...issue, ref: "BLO-2", title: "Reading mode", own: { ...issue.own!, text: "Reading mode\nWith big letters", definition: bare } };
+  await open("/?work=issue:kamar:BLO-2");
+  expect(panel()!.textContent).toContain("Reading mode\nWith big letters");
+  expect(panel()!.textContent).not.toContain("What you said");
+  expect(button("Add: Decided", panel()!)).toBeDefined();
+});

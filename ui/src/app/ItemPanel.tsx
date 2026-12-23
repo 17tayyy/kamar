@@ -30,7 +30,8 @@ const pressed =
 const main = cn(pressed, "flex-1 bg-app-primary text-app-primary-fg hover:opacity-88", focus);
 const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov", focus);
 const headline = "text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere";
-const said = cn(prose, "py-0.5");
+// A line the user broke stays broken: what they write is no Markdown of theirs.
+const said = cn(prose, "py-0.5 [&_p]:whitespace-pre-line");
 
 export interface ItemProps {
   item: Item;
@@ -330,7 +331,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     if (!some && (by === "agent" || !isOpen)) return null;
     return (
       <div data-decided={by}>
-        <h4 className="mt-2.5 mb-0.5 font-medium text-app-mut text-app-sm phone:text-sm">{name}</h4>
+        {some && <h4 className="mt-2.5 mb-0.5 font-medium text-app-mut text-app-sm phone:text-sm">{name}</h4>}
         {all.map(
           (d, i) =>
             d.by === by && (
@@ -425,7 +426,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
                   value={p}
                 >
                   <Markdown className={said} text={p.point} />
-                  <p className="wrap-anywhere text-app-mut text-app-sm phone:text-sm">{t("own.proofOf", { proof: p.proof })}</p>
+                  <Markdown className="wrap-anywhere text-app-mut text-app-sm phone:text-sm" text={t("own.proofOf", { proof: p.proof })} />
                 </EditablePoint>
               </div>
             </div>
