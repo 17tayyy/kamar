@@ -619,6 +619,10 @@ func prBody(r Report, t Task, language, address string, pages []PageLink, overla
 		!(withTask && trailerOf(task) != "") {
 		b.WriteString("\nFixes " + issue + "\n")
 	}
+	if t.OwnIssue != "" {
+		// Nothing outside kamar closes it.
+		b.WriteString("\nIssue: " + t.OwnIssue + "\n")
+	}
 	if withTask {
 		b.WriteString("\n## " + w.task + "\n\n" + nested(task) + "\n")
 	}
