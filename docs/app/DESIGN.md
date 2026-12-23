@@ -99,7 +99,8 @@ Motion is short: 120 ms for what opens. What repeats says that something runs. W
 
 What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
 marked. "Note an idea" goes to the board and opens there. The panel takes its room from the page, but it covers a page of
-before, which has a panel of its own there. On a phone it takes the whole screen, with an arrow to go back.
+before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
+phone it takes the whole screen, with an arrow to go back.
 
 ## State icons
 

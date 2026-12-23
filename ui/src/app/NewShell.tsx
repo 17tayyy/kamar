@@ -404,7 +404,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   };
   const note = () => {
     setPop("");
-    navigate("/");
+    // The board keeps the view and the filter it has in its address.
+    if (path !== "/") navigate("/");
     setNoting(true);
   };
   useShortcuts([

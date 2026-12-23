@@ -120,7 +120,8 @@ async function open(app: "frame" | "all" = "frame") {
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
 const click = (el: Element | null) => act(async () => (el as HTMLElement).click());
 const key = (k: string) => act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
-const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button, a")].find((b) => (b.getAttribute("aria-label") || b.textContent || "").includes(words))!;
+const button = (words: string, within = "body") =>
+  [...document.querySelector(within)!.querySelectorAll<HTMLElement>("button, a")].find((b) => (b.getAttribute("aria-label") || b.textContent || "").includes(words))!;
 
 test("a new page asks for one thing besides the frame, and opens the next time with what the device kept", async () => {
   let answer = () => {};
@@ -348,6 +349,48 @@ test("C notes an idea, which is a task of the backlog that starts by hand", asyn
   await click(inside("Save the idea"));
   expect(sent).toEqual([{ path: "/tasks", body: { repo: "acme/theme", task: "Gift cards", start: false, start_mode: "manual" } }]);
   expect(panel()).toBeNull();
+});
+
+test("while an idea is noted the board under it takes no keys, and keeps its view and its filter", async () => {
+  const at = new Date().toISOString();
+  const line = { pull: "acme/shop#7", title: "Fix the login", author: "ann", state: "open", created: at, head_sha: "abc", files: 1, additions: 2, deletions: 1 };
+  const questions = [{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }];
+  Object.assign(answers, {
+    "/status": { repos: [{ repo: "acme/shop" }], running: [], waiting_for_user: [], ended_last_day: [] },
+    "/inbox/marks": { read: [], gone: [] },
+    "/happened": { tasks_ended: [{ id: "t2", state: "failed", why: "It broke", repo: "acme/shop", task: "Dark mode", created: at, ended: at }], releases: [] },
+    "/pulls?state=open&limit=500": [line],
+    "/pulls/acme/shop/7": { ...line, body: "", files_touched: [] },
+    "/pulls/acme/shop/7/activity": { checks: [] },
+    "/chats": [{ id: "c1", title: "Colours", state: "waiting", asks: { request: "r1", tool: "AskUserQuestion", at, permission: { id: "r1", input: { questions } } } }],
+  });
+  const press = (k: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+  const does = [
+    ["/?repo=acme%2Fshop", "pull:", "mm", "/pulls/acme/shop/7/act"],
+    ["/?view=notices", "notice:end:t2", "e", "/inbox/marks"],
+    ["/?type=questions", "chat:", "1", "/chats/c1/permissions/r1"],
+  ];
+  history.replaceState(null, "", "/");
+  await open();
+  for (const [address, row, keys, path] of does) {
+    sent = [];
+    history.replaceState(null, "", address);
+    await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
+    await settle();
+    await click($(`[data-ib^="${row}"]`));
+    await press("c");
+    expect(location.pathname + location.search).toBe(address);
+    // The focus leaves the text for a project, and then for nothing.
+    button("blog", '[data-panel="idea"]').focus();
+    for (const k of keys) await press(k);
+    (document.activeElement as HTMLElement).blur();
+    for (const k of keys) await press(k);
+    expect(sent).toEqual([]);
+    await press("Escape");
+    expect($('[data-panel="idea"]')).toBeNull();
+    for (const k of keys) await press(k);
+    expect(sent.map((s) => s.path)).toEqual([path]);
+  }
 });
 
 test("/ searches tasks, pull requests, notes, what is automatic and settings, and Enter opens the first", async () => {
