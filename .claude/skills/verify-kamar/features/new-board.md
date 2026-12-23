@@ -47,6 +47,12 @@ Preconditions:
   Then `$V api GET /tasks/$A` and `$H` show the answer reached kamar, and `$B` that it started. The seeded `asks` and
   `needs_human` then fail with `the task's worktree is gone` and come to Finished as «Did not work out», with no «Try
   again» in their menu: `"rclick=[data-card=\"$H\"]" "wait=[data-does=open]" "gone=[data-does=again]"`.
+- **One that goes on for real.** `$V mcp gate-fails edit_repo '{"repo":"demo","gates":["test=false"]}'` and a task added with
+  `"start":true` leave one in Finished whose checks still fail, `F`, with its worktree. Put the gate back with
+  `"gates":["test=sh test.sh"]`, then `"rclick=[data-card=\"$F\"]" "click=[data-does=again]"
+  "expect=[data-board-column=ended] [data-card=\"$F\"]::Done::15"`.
+- **What comes in.** With the board open, a task added with `[ask]` in its text puts its question first in Waits for you,
+  over the decision and the pull request #8 of the seed, which stay one card each; its field answers it in words.
 - **The menu.** `"rclick=[data-card=\"$B\"]" "wait=[data-does=start]" "gone=[data-does=stop]" press=Escape`.
 - **A press anywhere.** `"click=[data-card=\"$H\"]" "url=/tasks/$H"` presses the middle of the card, over what it says
   under its title; only its buttons, options and field are apart.
