@@ -67,6 +67,9 @@ Preconditions:
   - `press=c`, a text and `press=Control+Enter` keep an idea. `[data-capture]` is each capture pasted in the panel.
   - `rclick=[data-card="<I>"]` and `click=[data-does=drop]` drop it, 5 s later; `press=/` finds it and `click=[data-restore]` brings
     it back. `drag=[data-card="<I>"]::[data-board-column=issues]` makes it an issue.
+  - The search finds an issue of Linear by its reference, such as `demo-41`, and by words of its title in any order.
+  - A point added while its answer never comes, with the app opened again, is in the issue once and is not marked as not
+    saved. In a second tab it is not marked either while the first one, still open, has it on its way.
 
 ## Gotchas
 
