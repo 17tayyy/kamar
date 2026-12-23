@@ -55,6 +55,10 @@ func (e Busy) Error() string {
 	return fmt.Sprintf("kamar worker is running %d tasks here: stopping it now cancels them", e.Tasks)
 }
 
+// ErrAlone is why the keeper does not start kamar worker, nor stops it: one runs here that it did not start, such as the
+// service that kamar worker join leaves. Two would run the same tasks.
+var ErrAlone = errors.New("kamar worker already runs here on its own, without the app, as a service or in a terminal")
+
 // Keeper runs kamar worker on Host, starting it again a while after it stops, until Stop.
 type Keeper struct {
 	Host Host
@@ -91,11 +95,39 @@ func (k *Keeper) Start() {
 	}
 }
 
-// launch starts kamar worker once; the lock is held.
+// Renew is Start once this computer's connection changed: a kamar worker that runs here on its own still has the one of
+// before, so it stops once its tasks end, and whoever starts it again, or else the keeper, runs it with the new one.
+func (k *Keeper) Renew() {
+	if k.alone() {
+		if _, err := k.Host.Drain(); err != nil {
+			k.log("asking the kamar worker that runs on its own to stop once its tasks end: %v", err)
+		}
+	}
+	k.Start()
+}
+
+// alone says whether a kamar worker runs here that the keeper did not start.
+func (k *Keeper) alone() bool {
+	k.mu.Lock()
+	own := k.proc != nil
+	k.mu.Unlock()
+	if own {
+		return false
+	}
+	r, err := k.Host.State()
+	return err == nil && r.Running
+}
+
+// launch starts kamar worker once, unless one runs here on its own; the lock is held.
 func (k *Keeper) launch() {
 	if why := k.Host.Ready(); why != "" {
 		k.problem = why
 		go k.retry(time.Minute)
+		return
+	}
+	if r, err := k.Host.State(); err == nil && r.Running {
+		k.problem = ErrAlone.Error()
+		k.retryAlone()
 		return
 	}
 	p, err := k.Host.Start()
@@ -133,6 +165,15 @@ func (k *Keeper) launch() {
 		}
 		k.retry(wait)
 	}()
+}
+
+// retryAlone looks again later whether the kamar worker that runs on its own still does.
+func (k *Keeper) retryAlone() {
+	again := k.Again
+	if again <= 0 {
+		again = time.Minute
+	}
+	go k.retry(again)
 }
 
 func (k *Keeper) retry(after time.Duration) {
@@ -222,8 +263,15 @@ func (k *Keeper) remaining() int {
 }
 
 // Stop stops kamar worker and keeps it stopped, as the user asks. Unless forced, it does not when kamar worker runs
-// tasks, and says how many with Busy; forced, it stops it at once and the tasks end cancelled, as the user said.
+// tasks, and says how many with Busy; forced, it stops it at once and the tasks end cancelled, as the user said. One
+// that runs on its own goes on, as whoever started it would start it again, and Stop says so with ErrAlone.
 func (k *Keeper) Stop(force bool) error {
+	if k.alone() {
+		k.mu.Lock()
+		k.want, k.problem = false, ""
+		k.mu.Unlock()
+		return ErrAlone
+	}
 	if !force {
 		n, err := k.Tasks()
 		if err != nil {

@@ -39,7 +39,7 @@ func (w *worker) State() (Report, error) {
 	if w.noState {
 		return Report{}, errors.New(`unknown command "state" for "kamar worker"`)
 	}
-	return Report{Running: !w.stopped, Tasks: w.tasks, Draining: w.draining}, nil
+	return Report{Running: w.done != nil && !w.stopped, Tasks: w.tasks, Draining: w.draining}, nil
 }
 
 func (w *worker) Drain() (Report, error) {
@@ -293,5 +293,64 @@ func TestShutdownKillsAWorkerThatDoesNotStop(t *testing.T) {
 	k.Shutdown()
 	if on, _, _, _ := k.State(); on || !slices.Contains(w.said(), "kill") {
 		t.Errorf("a kamar worker that did not stop: running %v, %v", on, w.said())
+	}
+}
+
+// alone is a kamar worker that runs in WSL on its own, as the service that kamar worker join leaves does.
+func alone(tasks int) *worker { return &worker{tasks: tasks, done: make(chan struct{})} }
+
+func (w *worker) starts() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.started
+}
+
+func TestTheAppLeavesAKamarWorkerThatRunsOnItsOwn(t *testing.T) {
+	w := alone(1)
+	k := &Keeper{Host: w, Grace: time.Second, Again: 20 * time.Millisecond}
+	k.Start()
+	time.Sleep(100 * time.Millisecond)
+	if on, problem, _, _ := k.State(); on || problem != ErrAlone.Error() || w.starts() != 0 {
+		t.Fatalf("with one running, the app started %d: running %v, %q", w.starts(), on, problem)
+	}
+	updated := make(chan struct{})
+	if n, err := k.AfterDrain(func() { close(updated) }); err != nil || n != 0 {
+		t.Fatalf("AfterDrain = %d, %v", n, err)
+	}
+	select {
+	case <-updated:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app waited to update for a kamar worker that its update does not stop")
+	}
+	if err := k.Stop(true); !errors.Is(err, ErrAlone) {
+		t.Errorf("stopping it from the app = %v", err)
+	}
+	k.Shutdown()
+	for _, asked := range []string{"drain", "cancel", "terminate", "kill"} {
+		if slices.Contains(w.said(), asked) {
+			t.Errorf("the app stopped a kamar worker that is not its own: %v", w.said())
+		}
+	}
+}
+
+func TestTheAppRunsKamarWorkerOnceTheOneOnItsOwnEnds(t *testing.T) {
+	w := alone(1)
+	k := &Keeper{Host: w, Grace: time.Second, Again: 20 * time.Millisecond}
+	defer k.Shutdown()
+	// Connected again, the one that runs has the connection of before: it ends its task and stops.
+	k.Renew()
+	if !slices.Contains(w.said(), "drain") || w.starts() != 0 {
+		t.Fatalf("with a new connection, the app asked %v and started %d", w.said(), w.starts())
+	}
+	w.end()
+	deadline := time.Now().Add(5 * time.Second)
+	for on, _, _, _ := k.State(); !on; on, _, _, _ = k.State() {
+		if time.Now().After(deadline) {
+			t.Fatal("once it ended, the app did not run kamar worker")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, problem, _, _ := k.State(); problem != "" || w.starts() != 1 {
+		t.Errorf("the app started kamar worker %d times: %q", w.starts(), problem)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -72,11 +73,20 @@ func handleWorker(raw string, s *settings, w *keeper.Keeper) (workerState, error
 			if err == nil {
 				s.Worker, s.Machine = true, m.Machine
 				err = s.save()
-				go w.Start()
+				go w.Renew()
 			}
 		}
 	case "disable":
-		if err = w.Stop(m.Force); err != nil {
+		if err = w.Stop(m.Force); errors.Is(err, keeper.ErrAlone) {
+			s.Worker = false
+			if serr := s.save(); serr != nil {
+				err = serr
+				break
+			}
+			err = fmt.Errorf("%w: it runs tasks until you stop it there, in WSL, with systemctl --user disable --now kamar-worker when it is a service", err)
+			break
+		}
+		if err != nil {
 			var b keeper.Busy
 			if errors.As(err, &b) {
 				busy = b.Tasks
