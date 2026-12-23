@@ -540,7 +540,8 @@ update Node.js, or have the program use the proxy in `HTTPS_PROXY`.
 
 Claude Code takes kamar from its plugin (`kamar plugin install`). The plugin runs the kamar that
 installed it, or that ran `kamar worker` last, in whatever folder it is, which kamar keeps in
-`~/.local/state/kamar/program`; else the one on your `PATH`, or in `~/.local/bin`. For another agent, used on its
+`~/.local/state/kamar/program`; else the one on your `PATH`, or in `~/.local/bin`. It also puts that
+kamar's folder at the end of the `PATH` of each session's commands. For another agent, used on its
 own or inside an app that runs it, one command writes kamar into that agent's user
 configuration:
 
@@ -618,9 +619,12 @@ and `kamar worker` runs the tasks meant for that computer. The command that Sett
 gives does it all at once, on Linux, WSL or macOS: it brings the kamar for that system, in
 `~/.local/bin` or in `KAMAR_INSTALL_DIR`, with its plugin for Claude Code, connects the computer and
 leaves `kamar worker` running as a service, `kamar-worker.service` of your systemd or
-`dev.kamar.worker` of launchd; where it cannot, it says the command that starts it. A server that
+`dev.kamar.worker` of launchd; where it cannot, it says the command that starts it. Only one
+`kamar worker` runs on a computer at a time: the desktop app leaves the one that already runs in
+WSL, and starts its own once that one ends. A server that
 runs a release has the kamar of every system: it downloads the others from that same release, whose
-signature it checks, the first time one is needed, into `releases/` of its data folder. Each task says where it runs, the
+signature it checks, the first time one is needed, into `releases/` of its data folder. When it
+cannot, it says why, and your computers of that system stay on the kamar they have. Each task says where it runs, the
 server or one of your computers, and waits for that computer while it is off; Settings says
 where new tasks go. You change it at any moment, on the task's page, with a right click on it in
 Tasks or with `set_machine`: a task that runs stops and goes back to the queue there, and one that
