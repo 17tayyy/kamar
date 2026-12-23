@@ -191,6 +191,7 @@ test("a card opens its work with one request, beside the board, and its code and
   await click($('[data-card="w3"] a'));
   expect(panel()?.dataset.work).toBe("w3");
   expect($("[data-board]")).toBeTruthy();
+  expect([...document.querySelectorAll<HTMLElement>("[data-card][aria-current=true]")].map((c) => c.dataset.card)).toEqual(["w3"]);
   // All it draws is in that one answer: the others of the column come behind it, for when the user passes to them.
   expect(asked[0]).toBe("/work/w3");
   expect(whole()).toEqual(["/work/w3", "/work/w2", "/work/acme/shop/9"]);

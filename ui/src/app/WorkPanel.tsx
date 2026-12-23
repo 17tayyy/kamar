@@ -132,6 +132,14 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   useEffect(() => {
     body.current?.scrollTo?.(0, 0);
   }, [id, tab]);
+  // The board makes room for the panel: the card of what is open comes back into sight.
+  const drawnBoard = !!board;
+  useEffect(() => {
+    if (wide || phone || !drawnBoard) return;
+    const card = document.querySelector('[data-board] [aria-current="true"]');
+    card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    card?.scrollIntoView?.({ block: "nearest" });
+  }, [id, wide, phone, drawnBoard]);
   const near = [beside[at - 1], beside[at + 1]].map((p) => (p && at >= 0 ? workPath(workOf(p)!) : "")).join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
