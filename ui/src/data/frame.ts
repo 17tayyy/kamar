@@ -1,0 +1,45 @@
+// What the frame of the new app draws, as GET /frame answers it.
+export interface FrameData {
+  projects: { name: string; repos: string[]; running: number }[];
+  // waiting is how many things wait for the user, and pulls how many of them are pull requests.
+  waiting: number;
+  pulls: number;
+  computers: FrameComputer[];
+  accounts: FrameAccount[];
+  paused?: boolean;
+}
+
+export interface FrameComputer {
+  // name is empty for kamar's server, and slots 0 when kamar does not know them.
+  name: string;
+  online: boolean;
+  slots: number;
+  running: number;
+}
+
+export interface FrameAccount {
+  name: string;
+  email?: string;
+  tasks?: boolean;
+  chats?: boolean;
+  usage?: {
+    five_hour_used_percent: number;
+    five_hour_resets?: string;
+    week_used_percent: number;
+    week_resets?: string;
+    stale?: boolean;
+  };
+}
+
+const hour = 3_600_000;
+export const fiveHours = 5 * hour;
+export const week = 7 * 24 * hour;
+
+// passed is how much of a window of the plan is gone, in percent, or nothing when kamar does not know when it renews.
+export function passed(resets: string | undefined, length: number, now: number): number | undefined {
+  const at = Date.parse(resets || "");
+  return Number.isNaN(at) ? undefined : Math.round(Math.min(1, Math.max(0, 1 - (at - now) / length)) * 100);
+}
+
+// warnsAt is the share of a window from which its ring and its bar change color.
+export const warnsAt = 60;

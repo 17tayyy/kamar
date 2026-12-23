@@ -1,0 +1,496 @@
+import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { KamarMark } from "~/components/KamarMark";
+import { PageBoundary } from "~/components/PageBoundary";
+import { Toaster } from "~/components/Toast";
+import { Button } from "~/components/ui/button";
+import { ContextMenuHost } from "~/components/work/ContextMenu";
+import { MoveTask } from "~/components/work/MoveTask";
+import { NewTask } from "~/components/work/NewTask";
+import { StartPanel } from "~/components/work/StartPanel";
+import { StopTask } from "~/components/work/StopTask";
+import { again, often, seldom, useConnected, useLive } from "~/data/api";
+import type { FrameData } from "~/data/frame";
+import { useAhead, useKept } from "~/data/kept";
+import type { Loaded } from "~/data/live";
+import type { Chat, Status } from "~/data/types";
+import { useAround } from "~/data/useAround";
+import { t, tn } from "~/i18n";
+import { useShortcuts } from "~/lib/keyboard";
+import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
+import { cn } from "~/lib/utils";
+import { Message } from "~/pages/Message";
+import { Page } from "~/pages/Page";
+import { link, navigate, usePath } from "~/router";
+import { usePhone } from "~/work/phone";
+import { Idea } from "./Idea";
+import { Loading } from "./Loading";
+import { badge, focus, iconButton, popRow, row, touchButton } from "./look";
+import { appPages, tabs, type AppPage } from "./pages";
+import { accountName, Plan, Ring } from "./Plan";
+import { ProjectMark } from "./ProjectMark";
+import { Search } from "./Search";
+import { usePop } from "./usePop";
+import { WholePage } from "./WholePage";
+
+const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
+const goBefore = () => store(newAppKey, "");
+
+type Pop = "" | "plan" | "more" | "projects";
+
+const noChats: Loaded<Chat[]> = {};
+
+// Before is a page of before inside the new frame, which loads as it always did. Only a conversation needs their list.
+function Before({ path }: { path: string }) {
+  return path === "/chat" || path.startsWith("/chat/") ? <WithChats path={path} /> : <Page chats={noChats} path={path} repos={[]} />;
+}
+
+function WithChats({ path }: { path: string }) {
+  const chats = useLive<Chat[]>("/chats?limit=100", often);
+  const { data } = useLive<Status>("/status", seldom);
+  return <Page chats={chats} path={path} repos={data?.repos || []} />;
+}
+
+function Key({ children }: { children: string }) {
+  return (
+    <kbd
+      aria-hidden="true"
+      className="grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line bg-app-card px-1 font-medium font-sans text-app-2xs text-app-mut"
+    >
+      {children}
+    </kbd>
+  );
+}
+
+function Waits({ n, className }: { n: number; className?: string }) {
+  if (!n) return null;
+  return (
+    <span className={cn(badge, className)} title={tn("frame.waiting", n)}>
+      <span aria-hidden="true">{n}</span>
+      <span className="sr-only">{tn("frame.waiting", n)}</span>
+    </span>
+  );
+}
+
+function Running({ n }: { n: number }) {
+  if (!n) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 font-medium text-app-mut text-app-xs tabular-nums" title={t("frame.running", { n })}>
+      <i aria-hidden="true" className="size-1.5 animate-app-pulse rounded-full bg-app-on motion-reduce:animate-none" />
+      <span aria-hidden="true">{n}</span>
+      <span className="sr-only">{t("frame.running", { n })}</span>
+    </span>
+  );
+}
+
+interface Parts {
+  frame: FrameData;
+  pages: AppPage[];
+  path: string;
+  project: string;
+  pop: Pop;
+  setPop: (pop: Pop) => void;
+  onSearch: () => void;
+  onIdea: () => void;
+  // noting says the panel of an idea is open.
+  noting: boolean;
+  // title is that of a page of the new app; one of before has its own.
+  title?: string;
+}
+
+const toggles = (pop: Pop, of: Pop, setPop: (pop: Pop) => void) => ({
+  "aria-expanded": pop === of,
+  "data-pop-opens": of,
+  onClick: () => setPop(pop === of ? "" : of),
+});
+
+function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, noting }: Parts) {
+  return (
+    <nav aria-label="Kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto py-3 ps-2.5 pe-2 [scrollbar-width:none]">
+        <div className="mb-2 flex h-app-row shrink-0 items-center gap-2.25 px-2 font-semibold text-sm">
+          <KamarMark className="size-4.5" />
+          kamar
+        </div>
+        <button className={cn(row, focus)} onClick={onSearch} type="button">
+          <SearchIcon />
+          <span className="min-w-0 flex-1 truncate">{t("nav.search")}</span>
+          <Key>/</Key>
+        </button>
+        <button aria-pressed={noting} className={cn(row, focus)} onClick={onIdea} type="button">
+          <Pencil />
+          <span className="min-w-0 flex-1 truncate">{t("frame.idea")}</span>
+          <Key>C</Key>
+        </button>
+        <div className="h-3 shrink-0" />
+        {pages.map((p) => (
+          <a aria-current={p.has(path) ? "page" : undefined} className={cn(row, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
+            <p.icon />
+            <span className="min-w-0 flex-1 truncate">{t(`frame.${p.name}`)}</span>
+            {p.name === "board" && <Waits n={frame.waiting} />}
+            {p.name === "pulls" && frame.pulls > 0 && (
+              <span className="shrink-0 font-medium text-app-mut text-app-xs tabular-nums" title={tn("frame.pullsWaiting", frame.pulls)}>
+                {frame.pulls}
+              </span>
+            )}
+          </a>
+        ))}
+        <h2 className="px-2 pt-4.5 pb-1.25 font-medium text-app-mut text-app-xs">{t("frame.projects")}</h2>
+        <button className={cn(row, focus)} onClick={() => store(projectKey, "")} type="button">
+          <ProjectMark at={0} name="" />
+          <span className="min-w-0 flex-1 truncate">{t("frame.all")}</span>
+        </button>
+        {frame.projects.map((p, i) => (
+          <button aria-pressed={project === p.name} className={cn(row, focus)} data-project={p.name} key={p.name} onClick={() => store(projectKey, p.name)} type="button">
+            <ProjectMark at={i} name={p.name} />
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            <Running n={p.running} />
+          </button>
+        ))}
+      </div>
+      <div className="flex shrink-0 flex-col gap-0.5 pt-1.5 pb-2 ps-2.5 pe-2">
+        <button className={cn(row, "text-app-mut", focus)} onClick={goBefore} type="button">
+          <Undo2 />
+          <span className="min-w-0 flex-1 truncate">{t("frame.before")}</span>
+        </button>
+        <div className="relative flex items-end gap-0.5">
+          {pop === "plan" && <PlanPopped frame={frame} />}
+          <button
+            aria-label={t("frame.plan")}
+            className={cn(
+              "flex min-h-7 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-app-row px-1.5 py-1 text-2xs text-app-mut hover:bg-app-hov hover:text-app-fg2 aria-expanded:bg-app-hov",
+              focus,
+            )}
+            title={t("frame.plan")}
+            type="button"
+            {...toggles(pop, "plan", setPop)}
+          >
+            {/* Two names that do not fit in a line take one each. */}
+            {frame.accounts.slice(0, 2).map((a, i) => (
+              <span className="flex min-w-0 max-w-full items-center gap-0.75" data-ring={a.email || ""} key={a.email || i}>
+                <Ring percent={a.usage?.week_used_percent} />
+                <span className="min-w-0 truncate">{accountName(a)}</span>
+                <span className="shrink-0 whitespace-nowrap text-app-fg2 tabular-nums">{a.usage ? `${a.usage.week_used_percent} %` : "–"}</span>
+              </span>
+            ))}
+            {!frame.accounts.length && <span className="min-w-0 truncate">{t("computers.title")}</span>}
+          </button>
+          <a aria-label={t("nav.settings")} className={cn(iconButton, focus)} title={t("nav.settings")} {...link("/settings")}>
+            <Settings />
+          </a>
+        </div>
+      </div>
+    </nav>
+  );
+}
+
+// PageTop heads a page of the new app, with the project it is filtered by.
+function PageTop({ frame, project, title }: Pick<Parts, "frame" | "project" | "title">) {
+  return (
+    <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-4.5 pe-3">
+      <h1 className="font-semibold text-app">{title}</h1>
+      {project && (
+        <button
+          aria-label={`${project}: ${t("frame.unfilter")}`}
+          className={cn(
+            "flex h-5 min-w-0 cursor-pointer items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs hover:bg-app-hov",
+            focus,
+          )}
+          onClick={() => store(projectKey, "")}
+          title={t("frame.unfilter")}
+          type="button"
+        >
+          <ProjectMark at={frame.projects.findIndex((p) => p.name === project)} name={project} />
+          <span className="min-w-0 truncate">{project}</span>
+          <X className="size-2.75 shrink-0" />
+        </button>
+      )}
+    </header>
+  );
+}
+
+function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title }: Parts) {
+  const at = frame.projects.findIndex((p) => p.name === project);
+  return (
+    <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
+      {title ? (
+        <h1 className="min-w-0 truncate text-app-title">{title}</h1>
+      ) : (
+        <button className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 text-app-project", focus)} type="button" {...toggles(pop, "projects", setPop)}>
+          {project ? <ProjectMark at={at} name={project} /> : <KamarMark className="size-5" />}
+          <span className="min-w-0 truncate">{project || t("frame.all")}</span>
+          <ChevronDown className="size-4 shrink-0 text-app-mut" />
+        </button>
+      )}
+      <span className="flex-1" />
+      <button
+        aria-label={t("frame.plan")}
+        className={cn("flex h-app-touch min-w-app-touch shrink-0 cursor-pointer items-center justify-center gap-1.25 px-2", focus)}
+        type="button"
+        {...toggles(pop, "plan", setPop)}
+      >
+        {frame.accounts.slice(0, 2).map((a, i) => (
+          <Ring className="size-4.75" key={a.email || i} percent={a.usage?.week_used_percent} />
+        ))}
+        {!frame.accounts.length && <Timer className="size-4.75 text-app-mut" />}
+      </button>
+      <button aria-label={t("nav.search")} className={cn(touchButton, focus)} onClick={onSearch} type="button">
+        <SearchIcon />
+      </button>
+      <button aria-label={t("frame.idea")} className={cn(touchButton, focus)} onClick={onIdea} type="button">
+        <Plus />
+      </button>
+    </header>
+  );
+}
+
+const tab =
+  "relative flex h-full min-w-0 cursor-pointer flex-col items-center justify-center gap-0.75 font-medium text-2xs text-app-mut aria-[current=page]:text-app-fg aria-expanded:text-app-fg [&>svg]:size-5";
+
+function Tabs({ frame, pages, path, pop, setPop }: Parts) {
+  const under = pages.filter((p) => !tabs.includes(p.name));
+  return (
+    <nav aria-label={t("frame.pages")} className="shrink-0 border-app-line border-t bg-app-side pb-[env(safe-area-inset-bottom)]">
+      <div className="grid h-app-tabs grid-cols-5">
+        {pages
+          .filter((p) => tabs.includes(p.name))
+          .map((p) => (
+            <a aria-current={p.has(path) ? "page" : undefined} className={cn(tab, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
+              <p.icon />
+              <span className="max-w-full truncate">{t(`frame.${p.name}`)}</span>
+              {p.name === "board" && <Waits className="absolute start-[calc(50%+6px)] top-1 h-3.75 min-w-4 px-1 text-app-2xs" n={frame.waiting} />}
+            </a>
+          ))}
+        <button aria-current={under.some((p) => p.has(path)) ? "page" : undefined} className={cn(tab, focus)} type="button" {...toggles(pop, "more", setPop)}>
+          <Ellipsis />
+          {t("frame.more")}
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+function More({ pages, path, setPop }: Pick<Parts, "pages" | "path" | "setPop">) {
+  const shut = () => setPop("");
+  return (
+    <div className="p-1" onClick={(e) => (e.target as Element).closest("a") && shut()}>
+      {pages
+        .filter((p) => !tabs.includes(p.name))
+        .map((p) => (
+          <a aria-current={p.has(path) ? "page" : undefined} className={cn(popRow, focus)} data-page={p.name} key={p.name} {...link(p.to)}>
+            <p.icon />
+            {t(`frame.${p.name}`)}
+          </a>
+        ))}
+      <hr className="my-1 border-app-line" />
+      <button className={cn(popRow, focus)} onClick={() => setPop("plan")} type="button">
+        <Timer />
+        {t("frame.planShort")}
+      </button>
+      <a className={cn(popRow, focus)} {...link("/settings")}>
+        <Settings />
+        {t("nav.settings")}
+      </a>
+      <button className={cn(popRow, focus)} onClick={goBefore} type="button">
+        <Undo2 />
+        {t("frame.before")}
+      </button>
+    </div>
+  );
+}
+
+function Projects({ frame, project, setPop }: Pick<Parts, "frame" | "project" | "setPop">) {
+  return (
+    <div className="p-1">
+      {["", ...frame.projects.map((p) => p.name)].map((name, i) => (
+        <button
+          aria-pressed={name === project}
+          className={cn(popRow, focus)}
+          key={name}
+          onClick={() => {
+            store(projectKey, name);
+            setPop("");
+          }}
+          type="button"
+        >
+          <ProjectMark at={i - 1} name={name} />
+          <span className="min-w-0 flex-1 truncate">{name || t("frame.all")}</span>
+          <Running n={frame.projects[i - 1]?.running || 0} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// PlanPopped is the plan over what opens it, or at the foot of a phone.
+function PlanPopped({ frame, phone = false }: { frame: FrameData; phone?: boolean }) {
+  return (
+    <Popped label={t("frame.plan")} phone={phone} wide>
+      <Plan accounts={frame.accounts} computers={frame.computers} />
+    </Popped>
+  );
+}
+
+function Popped({ label, phone, wide, children }: { label: string; phone: boolean; wide?: boolean; children: ReactNode }) {
+  return (
+    <div
+      aria-label={label}
+      className={cn(
+        "z-40 animate-app-pop overflow-y-auto rounded-app-main border border-app-line bg-app-card text-app text-app-fg shadow-app-pop motion-reduce:animate-none",
+        phone ? "fixed inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] max-h-[80dvh]" : "absolute start-0 bottom-full mb-2 max-h-[calc(100dvh-76px)] w-app-panel",
+        wide && "pt-3.5 pb-2",
+      )}
+      data-pop=""
+      role="region"
+    >
+      {children}
+    </div>
+  );
+}
+
+// The pages of before that one page of the new app takes the place of, each a press away.
+function BeforeTabs({ page, path }: { page?: AppPage; path: string }) {
+  if (!page?.before || page.whole || !page.before.some((b) => b.to === path)) return null;
+  return (
+    <div className="flex h-app-top shrink-0 items-center gap-0.5 border-app-line border-b px-3 phone:h-app-top-phone">
+      {page.before.map((b) => (
+        <a
+          aria-current={b.to === path ? "page" : undefined}
+          className={cn(
+            "flex h-6.75 shrink-0 items-center rounded-app-badge px-2.25 font-medium text-app-mut hover:bg-app-hov hover:text-app-fg aria-[current=page]:bg-app-sel aria-[current=page]:text-app-fg phone:h-app-touch phone:px-3",
+            focus,
+          )}
+          key={b.to}
+          {...link(b.to)}
+        >
+          {t(b.label)}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+// NewShell is the frame of the new app: the bar, or on a phone the top and the tabs, around one page. All it draws
+// comes in one answer, and it stays while the pages change. away says kamar did not answer as the app opened.
+export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?: boolean }) {
+  const path = usePath();
+  const phone = usePhone();
+  const loaded = useKept<FrameData>("/frame", often);
+  const frame = loaded.data || empty;
+  const project = useStored(projectKey);
+  const connected = useConnected() && !away;
+  const [pop, setPop] = useState<Pop>("");
+  const [searching, setSearching] = useState(false);
+  const [noting, setNoting] = useState(false);
+  const page = pages.find((p) => p.has(path));
+  const whole = page?.to === path ? page.whole : undefined;
+
+  // The page is asked for with the frame and not after it, though it shows once both can.
+  const asked = useKept<unknown>(whole?.path ?? null, often);
+  useAround(path, frame.waiting, !!frame.paused);
+  useAhead(
+    pages.flatMap((p) => (p.whole && p.whole !== whole ? [p.whole.path] : [])),
+    loaded.fresh,
+  );
+  usePop(!!pop, () => setPop(""));
+  useEffect(() => setPop(""), [path, phone]);
+  // An idea is noted beside the board, where it goes, and leaving the board closes its panel.
+  useEffect(() => {
+    if (path !== "/") setNoting(false);
+  }, [path]);
+  const search = () => {
+    setPop("");
+    setSearching(true);
+  };
+  const note = () => {
+    setPop("");
+    // The board keeps the view and the filter it has in its address.
+    if (path !== "/") navigate("/");
+    setNoting(true);
+  };
+  useShortcuts([
+    { keys: "/", run: search },
+    { keys: "mod+k", run: () => (searching ? setSearching(false) : search()), everywhere: true },
+    { keys: "c", run: note },
+    { keys: "mod+,", run: () => navigate("/settings"), everywhere: true },
+  ]);
+  const gone = loaded.fresh && !!project && !frame.projects.some((p) => p.name === project);
+  useEffect(() => {
+    if (gone) store(projectKey, "");
+  }, [gone]);
+
+  if (!loaded.data && !loaded.error) return <Loading />;
+  if (!loaded.data)
+    return (
+      <Message icon={PlugZap} text={loaded.error!} title={t("frame.failedAll")}>
+        <Button className="phone:h-app-touch" onClick={() => again("/frame")}>
+          {t("gate.retry")}
+        </Button>
+        <Button className="phone:h-app-touch" onClick={goBefore} variant="outline">
+          {t("frame.before")}
+        </Button>
+      </Message>
+    );
+  // What is shown is old when kamar answers with an error, and not only when it does not answer.
+  const failed = loaded.error || (asked.data !== undefined && asked.error);
+  const parts: Parts = {
+    frame,
+    pages,
+    path,
+    project,
+    pop,
+    setPop,
+    onSearch: search,
+    onIdea: note,
+    noting,
+    title: whole && page && !(phone && page.name === "board") ? t(`frame.${page.name}`) : undefined,
+  };
+  return (
+    <div className={cn("flex h-full overflow-hidden text-app text-app-fg", phone ? "flex-col bg-app-bg" : "bg-app-side")} data-frame="new">
+      {phone ? <PhoneTop {...parts} /> : <Bar {...parts} />}
+      <main
+        className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-sm", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
+      >
+        {(!connected || failed) && (
+          <p
+            className="flex shrink-0 items-center wrap-anywhere justify-center gap-2 border-app-line border-b bg-app-amber-soft px-4 py-2 text-app-amber text-app-sm"
+            role="status"
+          >
+            <WifiOff className="size-3.5 shrink-0" />
+            {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
+          </p>
+        )}
+        {!phone && parts.title && <PageTop {...parts} />}
+        <BeforeTabs page={page} path={path} />
+        <div className="relative flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+            <PageBoundary at={path}>
+              <Suspense fallback={<Loading />}>{whole ? <WholePage key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
+            </PageBoundary>
+          </div>
+          {/* A page of before has a panel of its own there, which this one covers. */}
+          <Idea onClose={() => setNoting(false)} open={noting} over={!whole} phone={phone} projects={frame.projects} />
+        </div>
+      </main>
+      {phone && <Tabs {...parts} />}
+      {pop === "plan" && phone && <PlanPopped frame={frame} phone />}
+      {pop === "more" && phone && (
+        <Popped label={t("frame.more")} phone>
+          <More {...parts} />
+        </Popped>
+      )}
+      {pop === "projects" && phone && (
+        <Popped label={t("frame.projects")} phone>
+          <Projects {...parts} />
+        </Popped>
+      )}
+      <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
+      <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
+      <StopTask />
+      <MoveTask />
+      <StartPanel />
+      <ContextMenuHost />
+      <Toaster className={phone ? "mb-app-tabs" : undefined} />
+    </div>
+  );
+}

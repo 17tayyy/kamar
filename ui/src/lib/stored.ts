@@ -53,6 +53,9 @@ export const newChatKey = "kamar.chats.new";
 // The conversations kamar is starting, or did not start.
 export const startsKey = "kamar.chats.starts";
 
+// "on" when this device uses the new app.
+export const newAppKey = "kamar.app.new";
+
 // names reads a stored list of names.
 export function names(value: string): string[] {
   try {

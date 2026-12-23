@@ -62,6 +62,18 @@ export function peek(path: string): Loaded {
   return live.get(path);
 }
 
+// load is what a path answers, asked for once unless the app has it already.
+export function load(path: string): Promise<Loaded> {
+  const now = live.get(path);
+  if (now.data !== undefined) return Promise.resolve(now);
+  return new Promise((done) => {
+    const stop = live.watch(path, seldom, () => {
+      stop();
+      done(live.get(path));
+    });
+  });
+}
+
 // watchAll keeps several paths up to date until the function it returns is called.
 export function watchAll(paths: string[], pace: number, changed: () => void): () => void {
   const stop = paths.map((p) => live.watch(p, pace, changed));
@@ -71,6 +83,11 @@ export function watchAll(paths: string[], pace: number, changed: () => void): ()
 // changed asks again for all the page shows, as after the user did something.
 export function changed() {
   live.changed(true);
+}
+
+// again asks for a path the page shows now, as when the user tries one that failed once more.
+export function again(path: string) {
+  live.again(path);
 }
 
 // apply shows what the user did before kamar takes it.
@@ -111,9 +128,14 @@ export function useConnected(): boolean {
   );
 }
 
+let listening = false;
+
 // startLive listens to kamar's events, for the whole page and while the user is on it. A page the browser keeps for
-// Back would keep its stream too, and a few of them take all the connections a browser opens to kamar.
+// Back would keep its stream too, and a few of them take all the connections a browser opens to kamar. It listens once,
+// however many times it is called.
 export function startLive() {
+  if (listening) return;
+  listening = true;
   let greeted = false;
   let source: EventSource;
   let again: number | undefined;

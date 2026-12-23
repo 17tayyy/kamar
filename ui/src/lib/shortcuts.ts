@@ -39,6 +39,11 @@ function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 
+// covered says whether something is open over the page or beside it, which leaves the page's own keys without effect.
+export function covered(): boolean {
+  return !!document.querySelector("[role=dialog], [role=menu], [role=listbox], [data-panel]");
+}
+
 // Shortcuts is the one place of the app that listens to the keyboard: what is bound last wins, so that a page takes a
 // key of the app's while it is open and gives it back when it closes.
 export class Shortcuts {

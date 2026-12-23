@@ -1,5 +1,5 @@
 import { PanelLeft, PlugZap, WifiOff } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AppSidebar } from "./components/AppSidebar";
 import { CommandPalette } from "./components/CommandPalette";
 import { PageBoundary } from "./components/PageBoundary";
@@ -8,85 +8,34 @@ import { Toaster } from "./components/Toast";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { ContextMenuHost } from "./components/work/ContextMenu";
-import { NewTask, openNewTask } from "./components/work/NewTask";
-import { setPaused } from "./components/work/Queue";
+import { NewTask } from "./components/work/NewTask";
 import { StartPanel } from "./components/work/StartPanel";
 import { MoveTask } from "./components/work/MoveTask";
 import { StopTask } from "./components/work/StopTask";
-import { isStart } from "./chat/starts";
-import { api, ApiError, often, startLive, useConnected, useEvents, useLive } from "./data/api";
-import type { Loaded } from "./data/live";
-import type { Chat, Repo } from "./data/types";
+import { api, ApiError, often, startLive, useConnected, useLive } from "./data/api";
+import { forgetKept, kept } from "./data/kept";
+import { useAround } from "./data/useAround";
 import type { Status } from "./data/work";
 import { useSidebar } from "./data/useSidebar";
 import { t } from "./i18n";
 import { useEscape } from "~/lib/escape";
-import { startDesktop, startTray, trayAsked } from "./lib/desktop";
 import { useShortcuts } from "./lib/keyboard";
 import { Split } from "./components/Beside";
 import { cn } from "./lib/utils";
-import { GuardsPage } from "./pages/GuardsPage";
-import { NowPage } from "./pages/NowPage";
-import { PagesPage, PageWhole } from "./pages/PagesPage";
+import { ChatPage, Page } from "./pages/Page";
 import { PairPage } from "./pages/PairPage";
-import { PullPage } from "./pages/PullPage";
-import { PullsPage } from "./pages/PullsPage";
-import { ReviewPage } from "./pages/ReviewPage";
-import { SchedulesPage } from "./pages/SchedulesPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { TaskPage } from "./pages/TaskPage";
-import { TasksPage } from "./pages/TasksPage";
-import { Message, NotFound } from "./pages/Message";
-import { notice, startNotices, type Notice } from "./notifications";
-import { moved, navigate, useAddress, usePath } from "./router";
-import { takeAgentEvent, type AgentEvent } from "./work/agents";
-import { reviewPath } from "./work/review";
+import { Message } from "./pages/Message";
+import { navigate, usePath } from "./router";
 import { sections } from "./sections";
-
-// The editor and the markdown of a conversation come apart from the rest of the app.
-const ChatPage = lazy(() => import("./pages/ChatPage").then((m) => ({ default: m.ChatPage })));
-const NewChat = lazy(() => import("./pages/NewChat").then((m) => ({ default: m.NewChat })));
-
-function Page({ path, chats, repos }: { path: string; chats: Loaded<Chat[]>; repos: Repo[] }) {
-  const task = /^\/tasks\/([^/]+)$/.exec(path)?.[1];
-  if (task) return <TaskPage id={task} key={task} />;
-  const pull = /^\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path);
-  if (pull) return <PullPage key={path} number={pull[2]} repo={pull[1]} />;
-  if (path === "/") return <NowPage />;
-  if (path === reviewPath) return <ReviewPage />;
-  if (path === "/pulls") return <PullsPage />;
-  if (path === "/pages") return <PagesPage />;
-  const page = /^\/pages\/([^/]+)$/.exec(path)?.[1];
-  if (page) return <PageWhole id={page} key={page} />;
-  if (path === "/tasks") return <TasksPage />;
-  if (path === "/schedules") return <SchedulesPage />;
-  if (path === "/guards") return <GuardsPage />;
-  if (path === "/chat") return <NewChat repos={repos} />;
-  const settings = /^\/settings(?:\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?)?$/.exec(path);
-  if (settings) return <SettingsPage page={settings[1]} repo={settings[2] && decodeURIComponent(settings[2])} tab={settings[3]} />;
-  const chat = /^\/chat\/([^/]+)$/.exec(path)?.[1];
-  if (chat && isStart(chat)) return <NewChat id={chat} key={chat} repos={repos} />;
-  return chat ? <ChatPage chats={chats} id={chat} /> : <NotFound />;
-}
+import { newAppKey, useStored } from "./lib/stored";
+import { NewShell } from "./app/NewShell";
+import { Loading } from "./app/Loading";
 
 function Shell() {
   const path = usePath();
   const sidebar = useSidebar();
   const connected = useConnected();
-  const address = useAddress();
-  useEvents((e) => (e.type === "notify" ? notice(e.data as Notice, path) : takeAgentEvent(e as AgentEvent)));
-  useEffect(startNotices, []);
-  useEffect(startDesktop, []);
-  // The desktop app's tray reaches the page through these, and opens its window with ?tray= when it had none.
-  const paused = !!useLive<Status>("/status", often).data?.queue_paused_since;
-  useEffect(() => startTray({ newTask: openNewTask, togglePause: () => void setPaused(!paused) }), [paused]);
-  useEffect(() => {
-    if (trayAsked() === "newTask") openNewTask();
-  }, []);
-  // A page opened by an address of kamar's first web, as that of a notification or an old link.
-  useEffect(() => {
-    if (moved(address) !== address) navigate(address, true);
-  }, [address]);
+  useAround(path, sidebar.counts.now || 0, !!useLive<Status>("/status", often).data?.queue_paused_since);
   const [searching, setSearching] = useState(false);
   // On a narrow screen the sidebar opens over the page.
   const [shown, setShown] = useState(false);
@@ -102,11 +51,6 @@ function Shell() {
 
   // Not a shortcut, which would keep the key from what the page has open.
   useEscape(() => setShown(false));
-
-  const waiting = sidebar.counts.now || 0;
-  useEffect(() => {
-    document.title = waiting > 0 ? `(${waiting}) Kamar` : "Kamar";
-  }, [waiting]);
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -165,27 +109,43 @@ function Shell() {
 
 export function App() {
   const [state, setState] = useState<"checking" | "paired" | "unpaired" | "unreachable">("checking");
+  const asking = useRef(false);
   const check = useCallback(() => {
+    // One that kamar has not answered yet is not asked for again: they would all answer together.
+    if (asking.current) return;
+    asking.current = true;
     api("/me")
       .then(() => {
         startLive();
         setState("paired");
       })
-      .catch((e) => setState(e instanceof ApiError && e.status === 401 ? "unpaired" : "unreachable"));
+      .catch((e) => {
+        const unpaired = e instanceof ApiError && e.status === 401;
+        if (unpaired) forgetKept();
+        setState(unpaired ? "unpaired" : "unreachable");
+      })
+      .finally(() => {
+        asking.current = false;
+      });
   }, []);
   useEffect(check, [check]);
 
-  if (state === "checking") return null;
+  // With what this device kept, the new app opens at once, and kamar says meanwhile whether the device is paired.
+  const isNew = useStored(newAppKey) === "on";
+  const [opens] = useState(() => kept("/frame") !== undefined);
+  const away = state === "unreachable" && isNew && opens;
+  useEffect(() => {
+    if (!away) return;
+    const again = window.setInterval(check, 5_000);
+    return () => window.clearInterval(again);
+  }, [away, check]);
+  if (state === "checking" && !(isNew && opens)) return isNew ? <Loading /> : null;
   if (state === "unpaired") return <PairPage onPaired={check} />;
-  if (state === "unreachable")
+  if (state === "unreachable" && !away)
     return (
       <Message icon={PlugZap} text={t("gate.unreachable")} title={t("gate.unreachableTitle")}>
         <Button onClick={check}>{t("gate.retry")}</Button>
       </Message>
     );
-  return (
-    <TooltipProvider delay={500}>
-      <Shell />
-    </TooltipProvider>
-  );
+  return <TooltipProvider delay={500}>{isNew ? <NewShell away={away} /> : <Shell />}</TooltipProvider>;
 }

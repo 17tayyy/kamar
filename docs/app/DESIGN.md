@@ -1,0 +1,163 @@
+# The design of the new app
+
+What the new app looks like and how it speaks, taken from the mockup, [`maqueta.html`](maqueta.html), which rules: open
+it in a browser and touch it. Its data is made up and its code is not to be copied.
+
+The values live in `ui/src/index.css`, once: a component names them with utilities (`bg-app-card`, `text-app-mut`,
+`h-app-row`) and never writes a color or one of these measures itself. The tokens start with `app` while the app of
+before keeps its own. A new value goes in both places; a test holds the colors below to that file.
+
+## Colors
+
+`data-theme` on the page is always `light` or `dark`, whichever is shown.
+
+| Token | Light | Dark | For |
+| --- | --- | --- | --- |
+| `app-bg` | `#fff` | `#0e0e0f` | The page |
+| `app-card` | `#fff` | `#161617` | Cards, windows and panels |
+| `app-fg` | `#18181b` | `#f1f1f3` | Text |
+| `app-fg2` | `#43434b` | `#cfcfd4` | Text of the bar and of what goes second |
+| `app-mut` | `#6c6c76` | `#9a9aa3` | Muted text and icons |
+| `app-line` | `#e6e6e9` | `#262629` | Borders and rules |
+| `app-line2` | `#d3d3d8` | `#3a3a3e` | A border under the pointer, or dashed |
+| `app-soft` | `#f5f5f6` | `#1c1c1e` | Quiet surfaces: code, headers of a list |
+| `app-side` | `#f6f6f7` | `#070708` | The bar and what is behind the page |
+| `app-hov` | `rgb(24 24 27 / 4.5%)` | `rgb(255 255 255 / 5.5%)` | Under the pointer |
+| `app-sel` | `rgb(24 24 27 / 8.5%)` | `rgb(255 255 255 / 10%)` | The one chosen |
+| `app-track` | `#e8e8eb` | `#2c2c30` | The empty part of a ring, a bar or a slot |
+| `app-amber` | `#b45309` | `#fbbf24` | Waits for an answer or a key |
+| `app-amber-soft` | `#fdf1df` | `#31240c` | Its background |
+| `app-green` | `#047857` | `#34d399` | Waits for a review; what is added |
+| `app-green-soft` | `#e2f6ee` | `#0d2b21` | Its background |
+| `app-violet` | `#6d28d9` | `#b79bfb` | In: merged or in production |
+| `app-violet-soft` | `#f0eafe` | `#251c3f` | Its background |
+| `app-blue` | `#1d4ed8` | `#7fb0fd` | A report |
+| `app-blue-soft` | `#e8f0fe` | `#142345` | Its background |
+| `app-red` | `#b91c1c` | `#f98080` | Did not work out; what is taken out |
+| `app-red-soft` | `#fdeaea` | `#371616` | Its background |
+| `app-gray-soft` | `#f0f0f2` | `#242427` | The background of a neutral chip |
+| `app-on` | `#ee9a34` | `#f0a03c` | Running now, the focus, and a window of the plan from 60 % |
+| `app-on-dim` | `#f6cf9b` | `#7a5316` | The phases already done |
+| `app-meter` | `#8d8d97` | `#8d8d97` | The used part of a window of the plan |
+| `app-chart` | `#7c4fe0` | `#8b6be8` | Bars and lines of a chart |
+| `app-chart-red` | `#e5484d` | `#e5484d` | What did not work out, in a chart |
+| `app-chart-green` | `#149a6b` | `#22a878` | What went well, in a chart |
+| `app-primary` | `#18181b` | `#f4f4f5` | The main button |
+| `app-primary-fg` | `#fff` | `#18181b` | Its text |
+| `app-veil` | `rgb(24 24 27 / 28%)` | `rgb(0 0 0 / 55%)` | Behind a window |
+| `app-mark` | `#e8743b` | `#e8743b` | The quarter of kamar's mark |
+| `app-shadow` | `rgb(0 0 0 / 13%)` | `rgb(0 0 0 / 60%)` | The shadow of what floats |
+| `app-shadow-soft` | `rgb(0 0 0 / 4.5%)` | `rgb(0 0 0 / 35%)` | The shadow of a card |
+
+- A color says a state, never decorates. What needs nothing from the user is gray.
+- Text on a soft background takes the color of the same name: `text-app-amber` on `bg-app-amber-soft`.
+- The main button is `app-primary`: black on light, white on dark. Orange is for what runs, not for buttons.
+- No block is marked with a colored strip on its side.
+
+## Sizes
+
+| Token | Size | For |
+| --- | --- | --- |
+| `text-app` | 13 px | The text of the app |
+| `text-app-sm` | 12 px | What goes with it: whose, when, where |
+| `text-app-xs` | 11.5 px | Counts, headings of the bar, chips |
+| `text-2xs` | 11 px | The foot of the bar, the tabs of a phone |
+| `text-app-2xs` | 10.5 px | Keys and a project's initial |
+| `text-app-touch` | 15.5 px | Rows of a menu or a list, on a phone |
+| `text-app-title` | 21 px, weight 650 | The title of a page at the top of a phone |
+| `text-app-project` | 20 px, weight 650 | The project at the top of a phone, where the board has it |
+
+The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers that change are `tabular-nums`. A field is
+16 px on a phone, or the browser zooms into it.
+
+## Spaces and shapes
+
+| Token | Size | For |
+| --- | --- | --- |
+| `app-side` | 252 px | The width of the bar |
+| `app-row` | 30 px | A row of the bar |
+| `app-top` | 46 px | The header of a page: its title and, beside it, the project it is filtered by |
+| `app-panel` | 330 px | The panel of the plan |
+| `app-aside` | 540 px, and at most 48 % of the window | The panel at the right of the page, such as that of an idea |
+| `app-dialog` | 600 px | A window, such as the search |
+| `app-top-phone` | 52 px | The top of a phone |
+| `app-tabs` | 54 px | The tabs of a phone |
+| `app-touch` | 44 px | The least height of what is pressed on a phone |
+| `rounded-app-mark` | 4.5 px | A project's initial |
+| `rounded-app-badge` | 6 px | Counts and icon buttons |
+| `rounded-app-row` | 7 px | Rows and buttons |
+| `rounded-app-card` | 9 px | Cards and boxes |
+| `rounded-app-main` | 11 px | The page, and what opens over it |
+| `rounded-app-dialog` | 13 px | A window |
+| `rounded-app-sheet` | 16 px | A window on a phone, at its two upper corners |
+
+On a computer the page is a card 8 px away from the window's edge, with the bar behind it. Up to 820 px wide it is a
+phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foot, and what opens comes from the foot.
+Nothing scrolls sideways at 390 px but a row made for it, such as the board's columns.
+
+Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
+
+What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
+marked. "Note an idea" goes to the board and opens there. The panel takes its room from the page, but it covers a page of
+before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
+phone it takes the whole screen, with an arrow to go back.
+
+## State icons
+
+Drawn on a 14 × 14 box, 14 px in a list: a ring of radius 6 and stroke 1.6, or a full disc of radius 7 with its sign cut
+out in `app-card`. A ring is something to come or halfway; a disc is settled or asks for something. Each has its words
+as its `aria-label`, since no state is told by color alone.
+
+| State | Drawing | Color | English | Spanish |
+| --- | --- | --- | --- | --- |
+| Idea | Ring in dashes of 2.1 and 1.67 | `app-mut` | Idea | Idea |
+| Issue | Ring | `app-mut` | Issue | Issue |
+| Queued | Ring in dots of 1.2 and 1.9 | `app-on` | Queued | En cola |
+| Running | Ring, with a pie as full as the phases gone of the five | `app-on` | Its phase | Su fase |
+| Asks | Disc with a question mark | `app-amber` | Asks you | Te pregunta |
+| Needs a key | Disc with a key | `app-amber` | A key is missing | Falta una clave |
+| To review | Ring with a full pie | `app-green` | PR to review | PR por revisar |
+| Someone else's PR | Ring with a dot of radius 2.6 | `app-green` | Someone else's PR | PR de otra persona |
+| Merged | Ring with a tick | `app-violet` | Merged, not released | Mergeado, sin publicar |
+| Done, with no PR or one kamar does not follow | Ring with a tick | `app-green` | Done | Hecho |
+| In production | Disc with a tick | `app-violet` | In production | En producción |
+| Did not work out | Disc with a cross | `app-red` | Did not work out | No ha salido |
+| Report | Disc with three lines | `app-blue` | Report | Informe |
+
+Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
+
+The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
+
+The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Board
+`square-kanban`, PRs `git-pull-request`, History `history`, Automatic `repeat`, Brain `brain`, Performance `gauge`. The
+plan is `timer`. A project is its initial, in the soft color of its place in the list: violet, blue, green, amber and
+again.
+
+## The plan
+
+- A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
+- At the foot, two accounts share a line when their names fit in it, and else each has its own: a name is not cut.
+- The line across a bar is the time gone of that window. The bar past the line goes faster than the clock.
+- A computer has a square for each slot, full while a task or a conversation takes it, and says it in words: "1 of 3".
+
+## Loading
+
+- A page asks kamar for one thing and is drawn whole: no skeleton, and no part that comes later.
+- It opens with what the device kept of the last answer and changes by itself once kamar answers.
+- With nothing kept, kamar's mark turns in the place of the whole page, after 150 ms so that it does not flash.
+- When kamar does not answer, or answers with an error, what is shown stays, and a line on top says that it may be old.
+- When the frame has nothing to show and kamar answers with an error, a message says why, with a way to try again and one
+  to go back to the old app.
+
+## Words
+
+- Short, and as the user would say it: "Te espera", not "Pending"; "No ha salido", not "Failed".
+- Of the thing and not of the machine: what happened, and then what can be done about it.
+- A button says what it does, "Save the idea", and what follows says it is done, "Noted in the backlog".
+- Numbers carry their noun when they stand alone: "3 things wait for you".
+- Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
+- Every text is in English and Spanish, in `ui/src/strings/`.
+
+## Keys
+
+`/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.

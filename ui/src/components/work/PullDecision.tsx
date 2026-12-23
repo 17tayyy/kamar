@@ -9,6 +9,7 @@ import { Kbd } from "~/components/work/Kbd";
 import { toast } from "~/components/Toast";
 import { undoable } from "~/data/act";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { covered } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 
 type Do = PullQuestion["ask"]["options"][number]["do"];
@@ -57,7 +58,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
+      if (covered()) return;
       if (/^[1-3]$/.test(e.key)) {
         e.preventDefault();
         pick.current(Number(e.key));
