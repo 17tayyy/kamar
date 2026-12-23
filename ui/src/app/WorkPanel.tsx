@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CornerDownLeft,
   Ellipsis,
   FileQuestion,
   GitMerge,
@@ -312,7 +313,15 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
       ) : !work && !placed ? (
         <Loading />
       ) : (
-        <div className={cn("flex min-h-0 flex-1", now === "session" ? "flex-col" : "overflow-y-auto", full && now !== "session" && "items-start")} data-work-body="" ref={body}>
+        <div
+          className={cn(
+            "flex min-h-0 flex-1",
+            now === "session" ? "flex-col" : "overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]",
+            full && now !== "session" && "items-start",
+          )}
+          data-work-body=""
+          ref={body}
+        >
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
             <Head placed={placed} wide={full} work={work} />
             {tabs.length > 1 && (
@@ -604,6 +613,7 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
             }}
             type="button"
           >
+            <CornerDownLeft />
             {t("detail.answer")}
           </button>
         ),

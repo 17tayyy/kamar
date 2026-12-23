@@ -109,7 +109,9 @@ function Option({ option, at, label, effect, recommended, off, pick }: OptionPro
       type="button"
     >
       {!!at && (
-        <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">{at}</kbd>
+        <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut phone:hidden">
+          {at}
+        </kbd>
       )}
       <span className="min-w-0 flex-1">
         <span className="flex gap-2">
