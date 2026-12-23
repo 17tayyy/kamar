@@ -69,10 +69,34 @@ func (s *Store) MachinePaused(name string, now time.Time) (MachinePause, bool, e
 	if err := json.Unmarshal([]byte(value), &p); err != nil {
 		return MachinePause{}, false, fmt.Errorf("the pause of %s: %w", name, err)
 	}
-	if !p.Until.IsZero() && !now.Before(p.Until) {
+	if p.over(now) {
 		return MachinePause{}, false, nil
 	}
 	return p, true, nil
+}
+
+func (p MachinePause) over(now time.Time) bool { return !p.Until.IsZero() && !now.Before(p.Until) }
+
+// EndPauses forgets the pauses whose time is over at now, and returns how many, for the apps to hear that they ended.
+func (s *Store) EndPauses(now time.Time) (int, error) {
+	pauses, err := s.FlagsWith(machinePause)
+	if err != nil {
+		return 0, err
+	}
+	ended := 0
+	for name, value := range pauses {
+		var p MachinePause
+		if json.Unmarshal([]byte(value), &p) != nil || !p.over(now) {
+			continue
+		}
+		// Only the one read: the user may have paused it again since.
+		n, err := rows(s.db.Exec(`UPDATE flags SET value = '', updated_at = ? WHERE name = ? AND value = ?`, stamp(now), machinePause+name, value))
+		if err != nil {
+			return ended, err
+		}
+		ended += int(n)
+	}
+	return ended, nil
 }
 
 // StopPaused asks the tasks that run on the computer called name to stop when it is paused so at now, and returns how

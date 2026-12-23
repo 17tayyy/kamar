@@ -244,6 +244,9 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			released = time.Now()
 			s.releaseNews(ctx, released)
 		}
+		if n, err := s.Store.EndPauses(time.Now()); err == nil && n > 0 {
+			s.Hub.Publish(Event{Type: "changed"})
+		}
 		if v, err := s.Store.Version(); err == nil && v != last {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})

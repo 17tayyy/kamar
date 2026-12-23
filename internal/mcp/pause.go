@@ -23,8 +23,8 @@ func init() {
 			"machine": str("The computer, by the name kamar gives it."),
 			"stop":    boolean("Stop the tasks it runs now, to go on once it is resumed. Default false: they end first."),
 			"for":     str("How long the pause lasts, such as 1h or 90m. Without it nor until, until someone resumes it."),
-			"until": str("When the pause ends, instead of for: tomorrow, at 8:00; a time such as 18:30, the next time it is; or a " +
-				"date with its time and zone, as 2026-01-02T15:04:05+01:00."),
+			"until": str("When the pause ends, instead of for: tomorrow, at 8:00; a time such as 18:30, the next time it is, both in the " +
+				"user's time zone; or a date with its time and zone, as 2026-01-02T15:04:05+01:00."),
 		}),
 		Annotations: idempotent,
 		run:         pauseMachine,
@@ -110,9 +110,17 @@ func pauseMachine(_ context.Context, s *Server, args json.RawMessage) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	until, err := PauseUntil(s.clock().Local(), a.For, a.Until)
+	zone := time.Local
+	if s.Config != nil {
+		zone = s.Config.Get().Location()
+	}
+	until, err := PauseUntil(s.clock().In(zone), a.For, a.Until)
 	if err != nil {
 		return nil, err
+	}
+	if s.Config != nil && s.Config.Get().Strange.Zone != "" {
+		// A date keeps the zone it was given with only while kamar does not know the user's.
+		until = until.In(zone)
 	}
 	stopping, err := s.Store.PauseMachine(name, store.MachinePause{Until: until, Stop: a.Stop})
 	if err != nil {

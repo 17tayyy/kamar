@@ -641,6 +641,12 @@ func (f Factory) runTask(ctx context.Context, t Task) (r Report, err error) {
 	if r.ID == "" {
 		r.ID = newID()
 	}
+	defer func() {
+		if errors.Is(context.Cause(ctx), ErrPaused) {
+			// What still runs then is tried again as the round goes on, which says so.
+			_ = stopCutRound(context.WithoutCancel(ctx), r.Worktree.Dir)
+		}
+	}()
 	if p := t.Prior; p != nil && p.Secret != "" && len(p.Rounds) == 0 && p.Worktree.Dir == "" && p.Plan == nil {
 		// It waited for a secret of its MCP servers before anything ran: it starts now as a new task.
 		t.Prior, t.Reply = nil, ""
@@ -1684,6 +1690,10 @@ func goOn(prior Report, reply string) (Report, string, error) {
 // kamar worker or kamar's server when they are stopped: the round in flight is left cut, for its agent to go on from
 // where it was once the user says so.
 var ErrCut = errors.New("the kamar running it stopped")
+
+// ErrPaused is the ErrCut of a computer the user paused, to free its memory: what the round left running in its
+// worktree stops with it, rather than as the round goes on.
+var ErrPaused = fmt.Errorf("its computer was paused: %w", ErrCut)
 
 // cutShort says the task's run ends because the process running it is stopping, not for anything of the task's own.
 func cutShort(ctx context.Context) bool {

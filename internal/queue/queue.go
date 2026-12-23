@@ -139,7 +139,7 @@ var ErrPaused error = paused{}
 type paused struct{}
 
 func (paused) Error() string   { return "its computer was paused" }
-func (paused) Unwrap() []error { return []error{ErrStopped, factory.ErrCut} }
+func (paused) Unwrap() []error { return []error{ErrStopped, factory.ErrPaused} }
 
 // ErrNotKept is why how a run ended was not recorded: someone did something with its task while kamar's server could not
 // hear of the run, as cancel it or move it to another computer, or the task starts anew.

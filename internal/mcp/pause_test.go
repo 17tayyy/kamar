@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -58,6 +60,75 @@ func TestTheToolsPauseAndResumeOneComputer(t *testing.T) {
 		if text, failed := call(t, s, "pause_machine", args); !failed || !strings.Contains(text, want) {
 			t.Errorf("pause_machine %s = %q", args, text)
 		}
+	}
+}
+
+// The hour a pause ends is the user's, whatever the time zone of the server, and so is the one its note says.
+func TestAPauseEndsByTheUsersClock(t *testing.T) {
+	s, _ := world(t)
+	d, _, err := s.Store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	// Fourteen hours ahead of UTC, where no server runs.
+	const zone = "Pacific/Kiritimati"
+	s.Config = config.Fixed(config.Config{Strange: config.Strange{Zone: zone}})
+	there, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inAnHour := time.Now().Add(time.Hour).Truncate(time.Minute)
+	for until, want := range map[string]string{
+		"18:30":                             "18:30",
+		"tomorrow":                          "08:00",
+		inAnHour.UTC().Format(time.RFC3339): inAnHour.In(there).Format("15:04"),
+	} {
+		var out machineState
+		callOK(t, s, "pause_machine", `{"machine":"desk","until":"`+until+`"}`, &out)
+		if got := out.Paused.Until.In(there); got.Format("15:04") != want || !strings.Contains(out.Note, got.Format("Mon 2 Jan 15:04")) {
+			t.Errorf("until %s it is paused until %s for the user, and says %q", until, got, out.Note)
+		}
+	}
+}
+
+// Its computer went off with a task at work and is on again, but paused: what the task waits for is the user.
+func TestATaskCutOnAPausedComputerWaitsForItToBeResumed(t *testing.T) {
+	s, _ := world(t)
+	d, _, err := s.Store.AddDevice("desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.SetMachine(d.ID, "desk", 1); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Store.Add(store.Task{Source: "/code/api", Text: "One", Machine: "desk"})
+	if got, ok, err := s.Store.ClaimFor("desk", d.ID); !ok || err != nil || got.ID != task.ID {
+		t.Fatalf("the desk took %+v, %v", got, err)
+	}
+	if err := s.Store.Progress(task.ID, json.RawMessage(`{"Worktree":{"Dir":"/w/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1"},"Cut":true}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Store.Lapse(-time.Second); n != 1 || err != nil {
+		t.Fatalf("Lapse = %d, %v", n, err)
+	}
+	why := func() (string, bool) {
+		t.Helper()
+		var got struct {
+			Why         string `json:"why"`
+			BackInQueue bool   `json:"back_in_queue"`
+		}
+		callOK(t, s, "get_task", `{"id":"`+task.ID+`","short":true}`, &got)
+		return got.Why, got.BackInQueue
+	}
+	if got, back := why(); !back || !strings.Contains(got, "once that computer answers again") {
+		t.Fatalf("cut, it waits for %q, back in the queue %v", got, back)
+	}
+	callOK(t, s, "pause_machine", `{"machine":"desk"}`, &machineState{})
+	if got, back := why(); !back || !strings.Contains(got, "once it is resumed") || strings.Contains(got, "answers again") {
+		t.Errorf("on a paused computer it waits for %q, back in the queue %v", got, back)
 	}
 }
 
