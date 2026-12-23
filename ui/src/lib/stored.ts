@@ -53,6 +53,9 @@ export const newChatKey = "kamar.chats.new";
 // The conversations kamar is starting, or did not start.
 export const startsKey = "kamar.chats.starts";
 
+// "list" when the board of the new app shows as one.
+export const boardViewKey = "kamar.board.view";
+
 // "on" when this device uses the new app.
 export const newAppKey = "kamar.app.new";
 

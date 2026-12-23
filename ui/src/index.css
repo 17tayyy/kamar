@@ -151,6 +151,8 @@
   --animate-app-pulse: app-pulse 1.8s infinite;
   --animate-app-load: app-load 1.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
   --animate-app-late: app-late 200ms ease 150ms both;
+  --animate-app-run: app-run 1.9s ease-in-out infinite;
+  --animate-app-up: app-up 280ms ease;
 
   @keyframes app-pop {
     from {
@@ -166,6 +168,20 @@
   @keyframes app-load {
     to {
       transform: rotate(1turn);
+    }
+  }
+  @keyframes app-run {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+  @keyframes app-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
     }
   }
   @keyframes app-late {

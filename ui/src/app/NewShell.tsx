@@ -185,7 +185,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, notin
 }
 
 // PageTop heads a page of the new app, with the project it is filtered by.
-function PageTop({ frame, project, title }: Pick<Parts, "frame" | "project" | "title">) {
+function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "project" | "title"> & { children?: ReactNode }) {
   return (
     <header className="flex h-app-top shrink-0 items-center gap-2 border-app-line border-b ps-4.5 pe-3">
       <h1 className="font-semibold text-app">{title}</h1>
@@ -205,6 +205,7 @@ function PageTop({ frame, project, title }: Pick<Parts, "frame" | "project" | "t
           <X className="size-2.75 shrink-0" />
         </button>
       )}
+      {children}
     </header>
   );
 }
@@ -460,12 +461,12 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
           </p>
         )}
-        {!phone && parts.title && <PageTop {...parts} />}
+        {!phone && parts.title && <PageTop {...parts}>{asked.data !== undefined && whole?.top?.(asked.data as never)}</PageTop>}
         <BeforeTabs page={page} path={path} />
         <div className="relative flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
             <PageBoundary at={path}>
-              <Suspense fallback={<Loading />}>{whole ? <WholePage key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
+              <Suspense fallback={<Loading />}>{whole ? <WholePage frame={frame} key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
             </PageBoundary>
           </div>
           {/* A page of before has a panel of its own there, which this one covers. */}

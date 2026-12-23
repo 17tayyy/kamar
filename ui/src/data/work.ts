@@ -1055,7 +1055,7 @@ export interface Part {
 export interface LiveEvent {
   // chat says the tool a conversation's Claude Code uses now, in data, without anything else changing; inbox-review
   // that the review of the inbox with the key in data is kept.
-  type: "hello" | "changed" | "agent" | "notify" | "chat" | "inbox-review";
+  type: "hello" | "changed" | "board" | "agent" | "notify" | "chat" | "inbox-review";
   data?: any;
 }
 

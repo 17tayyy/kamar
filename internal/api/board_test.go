@@ -449,6 +449,13 @@ func TestTheBoardShowsWhatEndedTodayWhereTheUserIs(t *testing.T) {
 	if v.EndedYesterday != 2 {
 		t.Errorf("%d ended yesterday, not 2", v.EndedYesterday)
 	}
+	by := 0
+	for _, n := range v.YesterdayBy {
+		by += n
+	}
+	if of := v.Ended[1].Project; by != 2 || v.YesterdayBy[of] != 2 {
+		t.Errorf("by project, %v ended yesterday, not 2 in %q", v.YesterdayBy, of)
+	}
 }
 
 func TestTheBoardOfAProjectHasOnlyItsWork(t *testing.T) {

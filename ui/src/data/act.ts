@@ -2,6 +2,7 @@ import { dismiss, toast } from "~/components/Toast";
 import { t as say } from "~/i18n";
 import { navigate } from "~/router";
 import { api, apply, changed } from "./api";
+import { withOrder, withTasks, type Board } from "./board";
 import type { Change } from "./live";
 import type { AutostartLook, Status, TaskLine } from "./work";
 
@@ -68,6 +69,7 @@ export function onTasks(ids: string[], to: (t: TaskLine) => TaskLine | undefined
     const page = path.split("?")[0];
     if (page === "/tasks" && Array.isArray(data)) return list(data as TaskLine[]);
     if (ids.some((id) => page === "/tasks/" + id)) return to(data as TaskLine) ?? data;
+    if (page === "/board") return withTasks(data as Board, ids, to);
     if (page !== "/status") return data;
     const s = data as Status;
     const next = { ...s };
@@ -89,6 +91,7 @@ export function answered(id: string): Change {
 // moved is the backlog with a task in another place: first, one place down, last, or just before another.
 export function moved(id: string, to: "top" | "down" | "bottom" | { before: string }): Change {
   return (path, data) => {
+    if (path.split("?")[0] === "/board") return withOrder(data as Board, (list) => placed(list, (i) => i.task || "", id, to));
     if (path.split("?")[0] === "/autostart") {
       const look = data as AutostartLook;
       return look.tasks ? { ...look, tasks: placed(look.tasks, (o) => o.task, id, to) } : data;

@@ -1,7 +1,9 @@
 import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
+import type { FrameData } from "~/data/frame";
 import type { Key } from "~/i18n";
 import { brainPath } from "~/work/notes";
+import { BoardPage, BoardTop } from "./Board";
 
 // AppPage is a page of the new app. One that is made has whole: the one path it asks kamar for, and how it shows what
 // that answers. Until then, its address opens the page of before inside the new frame.
@@ -11,7 +13,8 @@ export interface AppPage {
   icon: LucideIcon;
   // has says which other addresses are of the page.
   has: (path: string) => boolean;
-  whole?: { path: string; show: (data: never) => ReactNode };
+  // top is what the page puts in its header, on a computer.
+  whole?: { path: string; show: (data: never, frame: FrameData) => ReactNode; top?: (data: never) => ReactNode };
   // before are the pages of before that this one takes the place of, when they are more than one.
   before?: { to: string; label: Key }[];
 }
@@ -20,7 +23,13 @@ const under = (to: string) => (path: string) => path === to || path.startsWith(t
 
 // The six pages, in the bar's order, at the addresses the app of before has for the same things.
 export const appPages: AppPage[] = [
-  { name: "board", to: "/", icon: SquareKanban, has: (path) => path === "/" || path === "/review" },
+  {
+    name: "board",
+    to: "/",
+    icon: SquareKanban,
+    has: (path) => ["/", "/review", "/inbox"].includes(path),
+    whole: { path: "/board", show: (data, frame) => createElement(BoardPage, { data, frame }), top: (data) => createElement(BoardTop, { data }) },
+  },
   { name: "pulls", to: "/pulls", icon: GitPullRequest, has: under("/pulls") },
   {
     name: "history",
