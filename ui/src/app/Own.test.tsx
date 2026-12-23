@@ -892,6 +892,7 @@ function locks() {
         if (held.has(name)) waiting.push({ name, go });
         else go();
       }),
+    names: () => [...held],
     closed: () => [...held].forEach(free),
   };
 }
@@ -972,7 +973,8 @@ test("what a tab was sending is given back in another that was open before", asy
     await open(at);
     hang = true;
     await paste(there.querySelector("[data-work-body]")!, "old.png");
-    await tell("kamar.sendingFiles:");
+    expect(pages.names()).toHaveLength(1);
+    await tell(pages.names()[0]);
     expect(panel()!.querySelector("[data-unsent]")).toBeNull();
     await act(async () => first.unmount());
     await act(async () => pages.closed());

@@ -14,7 +14,14 @@ let sends = 0;
 export function leave(start: string, what: object): string {
   if (!holds) {
     holds = true;
-    navigator.locks?.request(lockOf(me), () => new Promise<never>(() => {})).catch(() => {});
+    navigator.locks
+      ?.request(lockOf(me), () => {
+        // The tabs open by now hear of it once it is held, and wait for it: before, one could take it first.
+        store(lockOf(me), "1");
+        store(lockOf(me), "");
+        return new Promise<never>(() => {});
+      })
+      .catch(() => {});
   }
   const at = `${start}${Date.now()}.${sends++}.${me}`;
   store(at, JSON.stringify(what));
@@ -39,14 +46,13 @@ function written(start: string): string[] {
 // giveBackAll hands to back each thing that a page now closed left on its way, and later what other tabs leave when they
 // close.
 export function giveBackAll<T>(start: string, back: (what: T, at: string) => void | Promise<void>) {
-  const waits = new Set<string>();
   const wait = (page: string) => {
-    if (waits.has(page)) return;
-    waits.add(page);
     const all = async () => {
-      waits.delete(page);
       for (const at of written(start).filter((k) => pageOf(k) === page)) {
-        const taking = back(JSON.parse(stored(at)) as T, at);
+        const what = stored(at);
+        // Kamar may have it by now, where there are no locks.
+        if (!what) continue;
+        const taking = back(JSON.parse(what) as T, at);
         // Without a wait, all that needs none is back before the app is drawn.
         if (taking) await taking;
         arrive(at);
@@ -57,6 +63,6 @@ export function giveBackAll<T>(start: string, back: (what: T, at: string) => voi
   };
   new Set(written(start).map(pageOf)).forEach(wait);
   window.addEventListener("storage", (e) => {
-    if (navigator.locks && e.newValue && e.key?.startsWith(start)) wait(pageOf(e.key));
+    if (e.newValue && e.key?.startsWith(lockOf(""))) wait(e.key.slice(lockOf("").length));
   });
 }
