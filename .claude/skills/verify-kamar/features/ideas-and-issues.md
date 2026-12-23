@@ -2,8 +2,8 @@
 
 kamar keeps the ideas the user notes, with their captures, and issues of its own, for the projects whose issues are not
 in Linear. An issue has a definition and no task until it starts, by hand or on its own; its task then runs with the
-definition and the captures, and the issue is done once its pull request gets in. There are no screens for them yet:
-they go through the API.
+definition and the captures, and the issue is done once its pull request gets in. The board of the new app has them, and
+the steps below go through the API.
 
 ## Sub-features
 
@@ -20,6 +20,10 @@ they go through the API.
 - `GET /api/board` has the open ideas and the issues; `GET /api/issues/one?ref=DEM-1` has one whole, of any source, with
   `&kind=linear` for one of Linear called the same.
 - `list_issues` in a session, and `kamar tasks`, which shows the issue of each task.
+- In the new app, `[data-card="<id or ref>"]` is a card of the board and `/?work=idea:<id>` or `/?work=issue:kamar:DEM-1`
+  opens it. `C` opens the panel to note one, `[data-panel="idea"]`, with `[data-note="idea"]` and `[data-note="issue"]`.
+  A right click on a card has its actions in `[data-does]`, what kamar asks comes as `[data-choice]`, and one dropped has
+  `[data-restore]` in the search.
 
 ## Driving it with verify-kamar
 

@@ -99,7 +99,7 @@ Nothing scrolls sideways at 390 px but a row made for it, such as the board's co
 Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
 
 What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
-marked. "Note an idea" goes to the board and opens there. The panel takes its room from the page, but it covers a page of
+marked. "Note an idea" goes to the board and opens there, and so does the "+" of Ideas and of Issues, each with its own. The panel takes its room from the page, but it covers a page of
 before, which has a panel of its own there. While it is open the page's own keys do nothing, wherever the focus is. On a
 phone it takes the whole screen, with an arrow to go back.
 
@@ -136,9 +136,21 @@ again.
 
 ## The board
 
-- Four columns: Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work out
-  until the user resumes it or drops it.
-- The cards of the four are the same, and a row of the list says the same as its card.
+- Five columns: Ideas, Issues, Running, Waits for you and Finished. Finished has what ended today, and what did not work
+  out until the user resumes it or drops it.
+- Ideas has what the user noted and is not work yet. Issues has kamar's own, those of GitHub and Linear with no task, and
+  the tasks that have not started.
+- The cards of the five are the same, and a row of the list says the same as its card.
+- An idea says where it came from, how long ago, its project if it has one and how many captures it has.
+- An issue has the mark of where it lives: kamar, GitHub or Linear. One of kamar's own that nobody has defined says "Not
+  defined" where the others say "Ready", and can start all the same.
+- A label is in a border of `app-line`, with a dot whose color comes from its name: the same name has the same color
+  everywhere.
+- A work that waits for two things, such as its review and its decisions, is one card that says both, and counts once.
+- An idea dragged to Issues becomes one, and an issue dragged to Running starts. What kamar cannot know, such as the
+  project of an idea with none or the repository of a project with several, it asks in a window with the choices, and
+  with only one there it does not ask.
+- Discarding asks nothing first: it can be undone for 5 s, and what was discarded is found and brought back in the search.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
@@ -164,6 +176,23 @@ again.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 
+## An idea and an issue
+
+- They open where a work does, at `/?work=idea:` with the id or `/?work=issue:` with the source and the reference, drawn
+  whole from one answer.
+- An idea is its text and its captures, with its project and where it came from beside. Its foot has "Make it an issue"
+  and "Discard".
+- An issue of kamar's own reads from top to bottom: its title, why, what changes, when it is done, each point with how it
+  is checked, what is left out and what is decided, what the user said apart from what the agent decided. Under it, what
+  was written at first and the captures. Beside it, its priority, labels, project, repository, computer, whether it starts
+  by itself, what it goes behind and the idea it comes from. Its foot starts it.
+- All of it is edited where it is read: a press opens the text as a field, and leaving the field saves it. What kamar does
+  not take comes back to its field, marked "Not saved yet".
+- What the user writes stays on the device until kamar has it, also with the app closed.
+- An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start.
+- A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
+- A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -184,7 +213,7 @@ again.
 
 - Short, and as the user would say it: "Te espera", not "Pending"; "No ha salido", not "Failed".
 - Of the thing and not of the machine: what happened, and then what can be done about it.
-- A button says what it does, "Save the idea", and what follows says it is done, "Noted in the backlog".
+- A button says what it does, "Save the idea", and what follows says it is done, "Noted in Ideas".
 - Numbers carry their noun when they stand alone: "3 things wait for you".
 - Sentence case, no full stop in labels and buttons, no exclamation marks, no emoji.
 - Every text is in English and Spanish, in `ui/src/strings/`.
