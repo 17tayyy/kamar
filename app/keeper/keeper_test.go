@@ -20,6 +20,9 @@ type worker struct {
 	noDrain  bool
 	noState  bool
 	started  int
+	// follows are the processes that follow it, and noFollow that kamar is too old for it.
+	follows  []*follow
+	noFollow bool
 }
 
 func (w *worker) Ready() string { return "" }
@@ -30,6 +33,17 @@ func (w *worker) Start() (Process, error) {
 	w.started++
 	w.done, w.stopped, w.draining = make(chan struct{}), false, false
 	return proc{w}, nil
+}
+
+func (w *worker) Follow() (Process, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	f := &follow{w: w, done: w.done, cut: make(chan struct{})}
+	if w.noFollow {
+		close(f.cut)
+	}
+	w.follows = append(w.follows, f)
+	return f, nil
 }
 
 func (w *worker) State() (Report, error) {
@@ -107,6 +121,53 @@ func (p proc) Kill() error {
 	p.w.asked = append(p.w.asked, "kill")
 	p.w.stop()
 	return nil
+}
+
+// follow is a process that follows the worker, as a wsl.exe that keeps WSL on: cut, it leaves the worker running.
+type follow struct {
+	w         *worker
+	done, cut chan struct{}
+}
+
+func (f *follow) Wait() error {
+	select {
+	case <-f.done:
+		return nil
+	case <-f.cut:
+		return errors.New("exit status 1")
+	}
+}
+
+func (f *follow) Kill() error {
+	f.w.mu.Lock()
+	defer f.w.mu.Unlock()
+	if f.open() {
+		close(f.cut)
+	}
+	return nil
+}
+
+func (f *follow) open() bool {
+	select {
+	case <-f.done:
+		return false
+	case <-f.cut:
+		return false
+	default:
+		return true
+	}
+}
+
+// followed is how many processes follow the worker now, and how many did in all.
+func (w *worker) followed() (now, all int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, f := range w.follows {
+		if f.open() {
+			now++
+		}
+	}
+	return now, len(w.follows)
 }
 
 func running(t *testing.T, w *worker) *Keeper {
@@ -305,27 +366,20 @@ func (w *worker) starts() int {
 	return w.started
 }
 
-func TestTheAppLeavesAKamarWorkerThatRunsOnItsOwn(t *testing.T) {
-	w := alone(1)
-	k := &Keeper{Host: w, Grace: time.Second, Again: 20 * time.Millisecond}
-	k.Start()
-	time.Sleep(100 * time.Millisecond)
-	if on, problem, _, _ := k.State(); on || problem != ErrAlone.Error() || w.starts() != 0 {
-		t.Fatalf("with one running, the app started %d: running %v, %q", w.starts(), on, problem)
+func within(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal(what)
+		}
 	}
-	updated := make(chan struct{})
-	if n, err := k.AfterDrain(func() { close(updated) }); err != nil || n != 0 {
-		t.Fatalf("AfterDrain = %d, %v", n, err)
-	}
-	select {
-	case <-updated:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the app waited to update for a kamar worker that its update does not stop")
-	}
-	if err := k.Stop(true); !errors.Is(err, ErrAlone) {
-		t.Errorf("stopping it from the app = %v", err)
-	}
-	k.Shutdown()
+}
+
+func (w *worker) isFollowed() bool { now, _ := w.followed(); return now == 1 }
+
+// left says that the app neither stopped the worker nor asked it to.
+func (w *worker) left(t *testing.T) {
+	t.Helper()
 	for _, asked := range []string{"drain", "cancel", "terminate", "kill"} {
 		if slices.Contains(w.said(), asked) {
 			t.Errorf("the app stopped a kamar worker that is not its own: %v", w.said())
@@ -333,24 +387,105 @@ func TestTheAppLeavesAKamarWorkerThatRunsOnItsOwn(t *testing.T) {
 	}
 }
 
+// Windows turns WSL off, and the service with it, when no wsl.exe runs: the app keeps one while a worker of a service runs.
+func TestTheAppFollowsAKamarWorkerThatRunsOnItsOwn(t *testing.T) {
+	for name, end := range map[string]func(*Keeper){
+		"the user stops using the computer": func(k *Keeper) {
+			if err := k.Stop(true); !errors.Is(err, ErrAlone) {
+				t.Errorf("stopping it from the app = %v", err)
+			}
+		},
+		"the app quits": (*Keeper).Shutdown,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := alone(1)
+			k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+			k.Start()
+			within(t, "nothing keeps WSL on while it runs", w.isFollowed)
+			k.Start()
+			time.Sleep(50 * time.Millisecond)
+			if now, all := w.followed(); now != 1 || all != 1 {
+				t.Errorf("%d processes follow it, of %d", now, all)
+			}
+			if on, problem, _, _ := k.State(); on || problem != ErrAlone.Error() || w.starts() != 0 {
+				t.Errorf("with one running, the app started %d: running %v, %q", w.starts(), on, problem)
+			}
+			if n, err := k.Tasks(); n != 1 || err != nil {
+				t.Errorf("the app says it runs %d tasks, %v", n, err)
+			}
+			end(k)
+			time.Sleep(50 * time.Millisecond)
+			if now, all := w.followed(); now != 0 || all != 1 || w.starts() != 0 {
+				t.Errorf("then %d processes follow it, of %d, and the app started %d", now, all, w.starts())
+			}
+			w.left(t)
+		})
+	}
+}
+
 func TestTheAppRunsKamarWorkerOnceTheOneOnItsOwnEnds(t *testing.T) {
 	w := alone(1)
-	k := &Keeper{Host: w, Grace: time.Second, Again: 20 * time.Millisecond}
+	k := &Keeper{Host: w, Grace: time.Second, Again: time.Hour}
 	defer k.Shutdown()
+	k.Start()
+	within(t, "nothing follows it", w.isFollowed)
 	// Connected again, the one that runs has the connection of before: it ends its task and stops.
 	k.Renew()
 	if !slices.Contains(w.said(), "drain") || w.starts() != 0 {
 		t.Fatalf("with a new connection, the app asked %v and started %d", w.said(), w.starts())
 	}
 	w.end()
-	deadline := time.Now().Add(5 * time.Second)
-	for on, _, _, _ := k.State(); !on; on, _, _, _ = k.State() {
-		if time.Now().After(deadline) {
-			t.Fatal("once it ended, the app did not run kamar worker")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	within(t, "once it ended, the app did not run kamar worker", func() bool { on, _, _, _ := k.State(); return on })
 	if _, problem, _, _ := k.State(); problem != "" || w.starts() != 1 {
 		t.Errorf("the app started kamar worker %d times: %q", w.starts(), problem)
 	}
+}
+
+// As the app starts over to update itself WSL may turn off: it waits for the tasks, whoever started kamar worker.
+func TestAnUpdateWaitsForTheTasksOfAWorkerOnItsOwn(t *testing.T) {
+	w := alone(1)
+	k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+	k.Start()
+	within(t, "nothing follows it", w.isFollowed)
+	updated := make(chan struct{})
+	if n, err := k.AfterDrain(func() { close(updated) }); err != nil || n != 1 {
+		t.Fatalf("AfterDrain = %d, %v", n, err)
+	}
+	// Cut, what follows it says nothing of its tasks.
+	w.mu.Lock()
+	first := w.follows[0]
+	w.mu.Unlock()
+	_ = first.Kill()
+	within(t, "cut, nothing follows it again", func() bool { now, all := w.followed(); return now == 1 && all == 2 })
+	select {
+	case <-updated:
+		t.Fatal("the app updated before its task ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+	w.end()
+	select {
+	case <-updated:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app did not update once its task ended")
+	}
+	if w.starts() != 0 {
+		t.Errorf("the app started %d kamar worker as it updated", w.starts())
+	}
+}
+
+func TestAnOldKamarThatCannotBeFollowedIsAskedAgain(t *testing.T) {
+	w := alone(0)
+	w.noFollow = true
+	k := &Keeper{Host: w, Grace: time.Second, Again: 10 * time.Millisecond}
+	defer k.Shutdown()
+	k.Start()
+	within(t, "the app looked only once whether it runs", func() bool { _, all := w.followed(); return all > 2 })
+	if w.starts() != 0 {
+		t.Fatalf("the app started %d next to it", w.starts())
+	}
+	w.left(t)
+	w.mu.Lock()
+	w.stop()
+	w.mu.Unlock()
+	within(t, "once it ended, the app did not run kamar worker", func() bool { on, _, _, _ := k.State(); return on })
 }

@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,5 +84,67 @@ func TestOnlyOneKamarWorkerRunsHere(t *testing.T) {
 	}
 	if out, err := executeUntil(t, "running here, as", args...); err != nil {
 		t.Errorf("once the first ended, the second = %v\n%s", err, out)
+	}
+}
+
+// The desktop app runs kamar worker wait to know when the kamar worker of a service ends, and to keep WSL on until then.
+func TestWaitingForKamarWorkerToEnd(t *testing.T) {
+	was := workerLook
+	defer func() { workerLook = was }()
+	workerLook = 20 * time.Millisecond
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	wait := func() (chan error, *io.PipeWriter) {
+		in, open := io.Pipe()
+		cmd := newRootCmd()
+		cmd.SetArgs([]string{"worker", "wait"})
+		cmd.SetIn(in)
+		cmd.SetOut(io.Discard)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Execute() }()
+		return done, open
+	}
+	ends := func(done chan error, what string) error {
+		t.Helper()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal(what)
+			return nil
+		}
+	}
+	goesOn := func(done chan error, what string) {
+		t.Helper()
+		select {
+		case err := <-done:
+			t.Fatalf("%s: %v", what, err)
+		case <-time.After(10 * workerLook):
+		}
+	}
+
+	done, _ := wait()
+	if err := ends(done, "with none running, it waits"); err != nil {
+		t.Errorf("with none running = %v", err)
+	}
+
+	unlock, ok, err := lockWorker()
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := (workerState{PID: os.Getpid(), Locked: true}).save(); err != nil {
+		t.Fatal(err)
+	}
+	done, open := wait()
+	goesOn(done, "it did not wait for the one that runs")
+	open.Close()
+	if err := ends(done, "with its input closed, it waits"); err == nil {
+		t.Error("with its input closed, it says that kamar worker ended")
+	}
+
+	done, _ = wait()
+	goesOn(done, "it did not wait for the one that runs")
+	unlock()
+	if err := ends(done, "once kamar worker ended, it waits"); err != nil {
+		t.Errorf("once kamar worker ended = %v", err)
 	}
 }

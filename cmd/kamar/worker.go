@@ -387,7 +387,7 @@ func newWorkerCmd() *cobra.Command {
 	af.bind(cmd)
 	cmd.Flags().IntVar(&slots, "slots", 0, "the most tasks at once (default: as connected)")
 	cmd.AddCommand(newWorkerConnectCmd(), newWorkerJoinCmd(), newWorkerUpdateCmd(), newWorkerRemoteControlCmd(),
-		newWorkerStateCmd(), newWorkerDrainCmd())
+		newWorkerStateCmd(), newWorkerDrainCmd(), newWorkerWaitCmd())
 	return cmd
 }
 

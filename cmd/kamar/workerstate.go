@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -157,6 +158,42 @@ func newWorkerDrainCmd() *cobra.Command {
 			r := s.report(true)
 			r.Draining = true
 			return printWorkerReport(cmd, r)
+		},
+	}
+}
+
+// workerLook is how often kamar worker wait looks whether kamar worker still runs.
+var workerLook = 2 * time.Second
+
+// newWorkerWaitCmd ends once kamar worker running here does, for the desktop app: Windows turns WSL off when no program
+// it started runs there, and kamar worker with it when a service runs it.
+func newWorkerWaitCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:    "wait",
+		Short:  "Wait for kamar worker on this computer to end, for as long as the input is open",
+		Args:   cobra.NoArgs,
+		Hidden: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			closed := make(chan struct{})
+			go func() {
+				_, _ = io.Copy(io.Discard, cmd.InOrStdin())
+				close(closed)
+			}()
+			// As kamar worker updates itself, the new one takes its lock a moment later.
+			for gone := 0; ; {
+				if _, running := readWorkerState(); running {
+					gone = 0
+				} else if gone++; gone == 2 {
+					return nil
+				}
+				select {
+				case <-closed:
+					return errors.New("whoever waited for kamar worker to end is gone")
+				case <-cmd.Context().Done():
+					return cmd.Context().Err()
+				case <-time.After(workerLook):
+				}
+			}
 		},
 	}
 }

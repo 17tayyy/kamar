@@ -46,7 +46,7 @@ func TestTheAppFindsKamarWhereverItIs(t *testing.T) {
 		if out, err := wsl(t, home, onPath, Installed); err != nil {
 			t.Errorf("with %s, it is not installed: %v %s", want, err, out)
 		}
-		for line, args := range map[string]string{Worker: "worker", State: "worker state", Drain: "worker drain"} {
+		for line, args := range map[string]string{Worker: "worker", State: "worker state", Drain: "worker drain", Wait: "worker wait"} {
 			if out, err := wsl(t, home, onPath, line); err != nil || out != want+" "+args {
 				t.Errorf("%s = %q %v, want %s %s", line, out, err, want, args)
 			}

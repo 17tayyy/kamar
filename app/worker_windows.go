@@ -136,6 +136,18 @@ func (wsl) Start() (keeper.Process, error) {
 	return wslProcess{cmd, out}, nil
 }
 
+// Follow runs kamar worker wait, whose wsl.exe keeps WSL on. It ends too when its input does, as when the app ends.
+func (wsl) Follow() (keeper.Process, error) {
+	cmd := wslCommand(wslkamar.Wait)
+	if _, err := cmd.StdinPipe(); err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return wslProcess{cmd: cmd}, nil
+}
+
 func (wsl) State() (keeper.Report, error) {
 	return report(wslkamar.State)
 }
@@ -194,7 +206,9 @@ type wslProcess struct {
 
 func (p wslProcess) Wait() error {
 	err := p.cmd.Wait()
-	p.out.Close()
+	if p.out != nil {
+		p.out.Close()
+	}
 	return err
 }
 

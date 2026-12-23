@@ -83,7 +83,7 @@ func handleWorker(raw string, s *settings, w *keeper.Keeper) (workerState, error
 				err = serr
 				break
 			}
-			err = fmt.Errorf("%w: it runs tasks until you stop it there, in WSL, with systemctl --user disable --now kamar-worker when it is a service", err)
+			err = fmt.Errorf("%w: it runs tasks while WSL is on, until you stop it there, with systemctl --user disable --now kamar-worker when it is a service", err)
 			break
 		}
 		if err != nil {
