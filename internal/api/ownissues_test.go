@@ -380,6 +380,15 @@ func TestAnIssueGoesWithItsRepositoryToAnotherProject(t *testing.T) {
 	for _, title := range []string{"first", "second"} {
 		refs = append(refs, ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": title, "project": "Bloom", "repo": "acme/api"}).Ref)
 	}
+	if got := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "third", "project": "Bloom", "repo": "Web"}); got.Repo != "acme/web" {
+		t.Errorf("one of web is of %s", got.Repo)
+	}
+	repos(func(rs []config.Repo) []config.Repo {
+		return append(rs, config.Repo{Source: "https://github.com/other/web.git", Project: "Bloom"})
+	})
+	if got := ask[map[string]string](k, 400, "POST", "/api/issues", fields{"title": "x", "project": "Bloom", "repo": "web"}); !strings.Contains(got["error"], "owner/name") {
+		t.Errorf("one of web, once there are two = %v", got)
+	}
 	repos(func(rs []config.Repo) []config.Repo { rs[0].Project = "Garden"; return rs })
 	if got := ask[issueCard](k, 200, "POST", "/api/issues/"+refs[0], fields{"title": "renamed"}); got.Title != "renamed" || got.Project != "Garden" || got.Repo != "acme/api" {
 		t.Errorf("edited once its repository moved it is %+v", got.issueView)

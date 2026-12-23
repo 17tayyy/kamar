@@ -20,6 +20,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -189,7 +190,8 @@ func (s *Server) ownProject(project string) error {
 	return nil
 }
 
-// ownRepo is the source of the repository of the project the apps call name; with no name, that of its only one, or none
+// ownRepo is the source of the repository of the project the apps call name, or with only the end of it when no other ends
+// so; with no name, that of its only one, or none
 // for the user to say later.
 func (s *Server) ownRepo(ctx context.Context, project, name string) (string, error) {
 	repos := s.Config.Get().ReposOf(project)
@@ -199,12 +201,22 @@ func (s *Server) ownRepo(ctx context.Context, project, name string) (string, err
 		}
 		return "", nil
 	}
+	var short []string
 	for _, rp := range repos {
 		if rp.Source == name || strings.EqualFold(s.repoOf(ctx, rp.Source), name) || strings.EqualFold(repoName(ctx, rp.Source), name) {
 			return rp.Source, nil
 		}
+		if strings.EqualFold(repo.Name(rp.Source), name) {
+			short = append(short, rp.Source)
+		}
 	}
-	return "", fmt.Errorf("%s is no repository of %s", name, project)
+	switch len(short) {
+	case 0:
+		return "", fmt.Errorf("%s is no repository of the project %s", name, project)
+	case 1:
+		return short[0], nil
+	}
+	return "", fmt.Errorf("%s is more than one repository of the project %s: say it as owner/name", name, project)
 }
 
 // ownFail answers why an idea or an issue could not be kept or changed.
