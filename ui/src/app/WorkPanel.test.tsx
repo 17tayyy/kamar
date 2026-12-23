@@ -83,6 +83,7 @@ const works = {
   w2: { task: base("w2", "waiting", { secret: "MAIL_KEY", question: "To send the mail" }) },
   w3: { task: base("w3", "done", { started: "2026-12-23T10:00:00Z", rounds: [round] }), pull: pullView(7, { task: "w3" }) },
   "acme/shop/9": { pull: pullView(9) },
+  d1: { task: base("d1", "done", { started: "2026-12-23T10:00:00Z", commits: ["abc feat: the list"] }) },
   e1: { task: base("e1", "failed", { why: "It reads 100 an hour" }) },
 } as unknown as Record<string, Work>;
 const patch = "@@ -1,2 +1,3 @@\n same\n-const old = 1\n+const now = 2\n+const more = 3";
@@ -213,6 +214,7 @@ test("passing to the next of the column shows no wait", async () => {
   await key("k");
   expect(panel()?.dataset.work).toBe("w1");
   expect(panel()?.textContent).toContain("Two ways to tell them.");
+  expect(panel()?.textContent?.split("Job w1")).toHaveLength(2);
   await key("k");
   expect(panel()?.dataset.work).toBe("w1");
   expect($("[data-at]")?.textContent).toBe("1 of 4");
@@ -225,6 +227,10 @@ test("only the tabs with something come out", async () => {
   await settle();
   expect(tabs()).toEqual(["summary", "changes"]);
   await act(async () => (await import("~/router")).navigate("/?work=r1"));
+  await settle();
+  expect(tabs()).toEqual(["summary", "changes", "session"]);
+  // One that ended with no pull request has its changes too.
+  await act(async () => (await import("~/router")).navigate("/?work=d1"));
   await settle();
   expect(tabs()).toEqual(["summary", "changes", "session"]);
 });

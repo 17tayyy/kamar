@@ -203,7 +203,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
             <ChevronLeft />
           </button>
         )}
-        <span className="flex min-w-0 flex-1 items-center gap-1.75 overflow-hidden whitespace-nowrap font-medium text-app-mut">
+        <span className="me-2 flex min-w-0 flex-1 items-center gap-1.75 overflow-hidden whitespace-nowrap font-medium text-app-mut">
           {full && (
             <>
               <button className={cn("cursor-pointer hover:text-app-fg", focus)} onClick={() => setWide(false)} type="button">

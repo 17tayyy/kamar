@@ -83,7 +83,7 @@ const File = memo(function File({ file, open, onToggle }: { file: Patch; open: b
       >
         <Chevron className="size-3.5 shrink-0 text-app-mut" />
         {/* The end of a long path says which file it is. */}
-        <span className="min-w-0 flex-1 truncate text-start font-mono text-app-sm [direction:rtl]" title={file.path}>
+        <span className="min-w-0 flex-1 truncate text-left font-mono text-app-sm [direction:rtl]" title={file.path}>
           <bdi>{file.path}</bdi>
         </span>
         <span className="text-app-xs">

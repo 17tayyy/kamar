@@ -79,7 +79,7 @@ export function tabsOf({ task, pull }: Work): { tab: Tab; n?: number }[] {
     { tab: "summary", has: true },
     { tab: "proofs", n: gates + left, has: gates + left },
     { tab: "rounds", n: rounds, has: rounds },
-    { tab: "changes", n: files || undefined, has: files || task?.changes || (task?.state === "running" && task.phase !== "setup" && !task.report_only) },
+    { tab: "changes", n: files || undefined, has: files || task?.changes || task?.commits?.length || (task?.state === "running" && task.phase !== "setup" && !task.report_only) },
     { tab: "session", has: task?.started && task.state !== "backlog" },
   ];
   return all.filter((x) => x.has).map(({ tab, n }) => ({ tab, n }));
@@ -148,12 +148,19 @@ export function Ask({ task, pick }: { task: TaskView; pick: (n: number) => void 
   );
 }
 
+// beyond is what was asked, without the first line when it is the title, which is there already.
+function beyond(task: TaskView) {
+  const asked = task.asked.trim();
+  const first = asked.split("\n", 1)[0];
+  return first.startsWith("#") || first === task.task ? asked.slice(first.length).trim() : asked;
+}
+
 function About({ task }: { task: TaskView }) {
-  const more = task.asked.replace(/^#.*\n+/, "").trim();
+  const more = beyond(task);
   return (
     <>
       <p className="font-medium wrap-anywhere">{task.task}</p>
-      {more && more !== task.task && <Markdown className={cn(prose, "mt-1 line-clamp-3")} text={more} />}
+      {more && <Markdown className={cn(prose, "mt-1 line-clamp-3")} text={more} />}
     </>
   );
 }
@@ -162,7 +169,7 @@ function About({ task }: { task: TaskView }) {
 export function Secret({ task, value, set }: { task: TaskView; value: string; set: (value: string) => void }) {
   return (
     <>
-      {task.question && task.question !== task.secret && <Markdown className={prose} text={whyText(task.question)} />}
+      {task.question && task.question !== task.secret && <Markdown className={cn(prose, "first-letter:uppercase")} text={whyText(task.question)} />}
       <h3 className="mt-5.5 mb-2 font-mono font-semibold wrap-anywhere">{task.secret}</h3>
       <input
         aria-label={t("detail.secretHint")}
@@ -439,7 +446,7 @@ export function Summary({ work, card, behind, go }: { work: Work; card: BoardWor
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);
   const seen = last(task, (r) => sequence(r.evidence).length);
-  const asked = task?.asked.trim();
+  const asked = task && beyond(task);
   const ran = task && ["done", "needs_human", "not_done", "failed", "cancelled"].includes(task.state);
   const says = pull?.brief?.summary || (!task && pull?.body) || (ran && !task.report && last(task, (r) => r.agent_said)?.agent_said);
   return (
@@ -477,7 +484,7 @@ export function Summary({ work, card, behind, go }: { work: Work; card: BoardWor
           ))}
         </>
       )}
-      {task && !pull && asked && asked !== task.task && (
+      {!pull && asked && (
         <>
           <H3>{t("detail.todo")}</H3>
           <Markdown className={prose} text={asked} />

@@ -520,7 +520,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <MoveTask />
       <StartPanel />
       <ContextMenuHost />
-      <Toaster className={phone ? "mb-app-tabs" : undefined} />
+      {/* Over the tabs of a phone, and over what can be done with the work that is open. */}
+      <Toaster className={phone ? "mb-app-tabs" : work ? "mb-14" : undefined} />
     </div>
   );
 }
