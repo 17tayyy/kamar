@@ -43,6 +43,8 @@ A task with its pull request, or someone else's pull request, open at the right 
   an agent busy, `"press=2" sleep=6500 "press=2"` has both changed, and its `reply` in `tasks` says both.
 - **A running task.** With `400` in `$RUN/plan-frees-in`, one with `[plan-limit]` in its text has no Changes for its first
   seconds and has them once it changed a line. `"click=[data-deed=stop]"`, and once stopped it has `[data-deed=resume]`.
+- **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: `/?work=$P&in=waiting`,
+  its Changes, and `/?work=$A&in=waiting`. One journey at a time, or the dark ones come out light: look at each picture.
 - **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/ 'click=[aria-label="Open the sidebar"]'
   click=[role=switch] wait=[data-board] "goto=/?work=$B" "click=[data-work-tab=changes]" "wait=[data-code] [data-op]"
   "glide=[data-work-body]::50"`: it took 17 ms a frame.
