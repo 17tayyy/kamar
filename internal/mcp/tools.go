@@ -202,7 +202,8 @@ var tools = []tool{
 			"not the conversation: what to change, why, and how to tell it is done. Before adding it, ask the user the " +
 			"decisions of product and design its agent would otherwise take alone, one per question, each with 2 to 4 " +
 			"options and the recommended one first, and write what they answer in a Decided section of the task, which " +
-			"its agent follows. Only when the user asked for this work: each task runs agents on their Claude plan.",
+			"its agent follows. For an issue of GitHub or Linear and for a loose job: what is defined with the user in a project whose " +
+			"issues are not in Linear goes in create_issue. Only when the user asked for this work: each task runs agents on their Claude plan.",
 		InputSchema: object([]string{"repo", "task"}, map[string]any{
 			"repo": str(repoArg + " It must be one of kamar's repositories."),
 			"task": str("What to do."),
