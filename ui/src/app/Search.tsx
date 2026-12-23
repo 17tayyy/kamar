@@ -1,14 +1,15 @@
-import { Brain, Search as SearchIcon, Settings, X, type LucideIcon } from "lucide-react";
+import { Brain, Repeat, Search as SearchIcon, Settings, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "~/data/api";
 import type { BrainNote } from "~/data/brain";
 import type { FrameData } from "~/data/frame";
-import type { PullLine, TaskLine } from "~/data/work";
+import type { Guard, PullLine, Schedule, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { settingsPages } from "~/pages/SettingsPage";
 import { navigate } from "~/router";
 import { shortRepo } from "~/work/format";
+import { subText } from "~/work/guards";
 import { notePath } from "~/work/notes";
 import { Layer } from "./Layer";
 import { touchButton } from "./look";
@@ -17,7 +18,7 @@ import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIco
 
 interface Hit {
   key: string;
-  // icon is that of a place, a note or a setting; a task and a pull request have the one of where they stand.
+  // icon is that of a place, a note, a setting or what is automatic; a task and a pull request have the one of where they stand.
   icon?: LucideIcon;
   standing?: Standing;
   text: string;
@@ -41,7 +42,23 @@ const work = (x: TaskLine): Hit => {
   return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: "/tasks/" + x.id };
 };
 
-async function find(q: string): Promise<Found> {
+interface Auto {
+  id: string;
+  name: string;
+  does: string;
+  to: string;
+}
+
+// automatic is what runs on its own, whole: the routes that give it take no words to look for.
+async function automatic(): Promise<Auto[]> {
+  const [schedules, guards] = await Promise.all([api<Schedule[] | null>("/schedules"), api<Guard[] | null>("/guards")]);
+  return [
+    ...(schedules || []).map((s) => ({ id: s.id, name: s.name, does: s.task, to: "/schedules?open=" + s.id })),
+    ...(guards || []).map((g) => ({ id: g.id, name: g.name, does: subText(g).does, to: "/guards?open=" + g.id })),
+  ];
+}
+
+async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
   if (!q) {
     return api<TaskLine[] | null>(`/tasks?limit=${latest}`).then(
       (tasks) => ({ q, hits: (tasks || []).map(work) }),
@@ -49,13 +66,14 @@ async function find(q: string): Promise<Found> {
     );
   }
   const asked = encodeURIComponent(q);
-  const [tasks, pulls, notes] = await Promise.allSettled([
+  const [tasks, pulls, notes, auto] = await Promise.allSettled([
     api<TaskLine[] | null>(`/tasks?limit=${each}&q=${asked}`),
     api<PullLine[] | null>(`/pulls?state=all&limit=${each}&q=${asked}`),
     api<BrainNote[] | null>(`/memory/notes?q=${asked}`),
+    autos(),
   ]);
   const got = <T,>(r: PromiseSettledResult<T[] | null>) => (r.status === "fulfilled" && r.value) || [];
-  const failed = [tasks, pulls, notes].find((r) => r.status === "rejected");
+  const failed = [tasks, pulls, notes, auto].find((r) => r.status === "rejected");
   return {
     q,
     error: failed && String((failed.reason as Error).message),
@@ -72,27 +90,39 @@ async function find(q: string): Promise<Found> {
       ...got(notes)
         .slice(0, each)
         .map((x) => ({ key: "n" + x.path, icon: Brain, text: x.description || x.name, kind: t("frame.found.note"), to: notePath(x.path) })),
+      ...got(auto)
+        .filter((x) => plain(x.name + " " + x.does).includes(plain(q)))
+        .map((x) => ({ key: "a" + x.id, icon: Repeat, text: x.name, kind: t("frame.auto"), to: x.to })),
     ],
   };
 }
 
-// Search finds tasks, pull requests, notes and settings by their words, and with none has the pages and the latest
-// tasks. What kamar finds comes all together.
+// Search finds tasks, pull requests, notes, what is automatic and settings by their words, and with none has the pages
+// and the latest tasks. What kamar finds comes all together.
 export function Search({ open, onClose, pages, phone, projects }: { open: boolean; onClose: () => void; pages: AppPage[]; phone: boolean; projects: FrameData["projects"] }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ q: "", hits: [] });
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  // autos is asked for once each time the search opens, and again after a failure.
+  const autos = useRef<Promise<Auto[]>>(undefined);
   const q = text.trim();
 
   useEffect(() => {
-    if (!open) setText("");
+    if (open) return;
+    setText("");
+    autos.current = undefined;
   }, [open]);
   useEffect(() => {
     setAt(0);
     if (!open) return;
     let gone = false;
-    const timer = window.setTimeout(() => void find(q).then((f) => !gone && setFound(f)), q ? 150 : 0);
+    const all = () =>
+      (autos.current ??= automatic().catch((e) => {
+        autos.current = undefined;
+        throw e;
+      }));
+    const timer = window.setTimeout(() => void find(q, all).then((f) => !gone && setFound(f)), q ? 150 : 0);
     return () => {
       gone = true;
       window.clearTimeout(timer);

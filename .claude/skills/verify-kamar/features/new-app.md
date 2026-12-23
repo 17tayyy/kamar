@@ -8,8 +8,9 @@ and the projects, the plan's usage at its foot, and on a phone five tabs. The pa
 - `app-switch`: "New app" in today's sidebar, and "Back to the old one" in the new bar, at the same address.
 - `app-bar`: the pages with what waits for the user, and the projects with what runs in each.
 - `app-plan`: two rings at the foot, which open the plan of each account and the computers with their slots.
-- `app-search`: `/`, tasks, pull requests, notes and settings by their words.
-- `app-idea`: `C`, a task in the backlog that starts by hand, until kamar keeps ideas.
+- `app-search`: `/`, tasks, pull requests, notes, scheduled tasks, guards and settings by their words.
+- `app-idea`: `C`, a panel at the right of the board, whose idea is a task in the backlog that starts by hand, until
+  kamar keeps ideas.
 - `app-phone`: up to 820 px, the top with the project, the rings, the search and the idea, and the tabs at the foot.
 - `app-kept`: what the frame and the new pages last showed is there at once when the app opens again.
 
@@ -32,8 +33,8 @@ Preconditions:
   the seed has one account with 88 % of the week.
 - **The search.** `press=/ wait='[role=combobox]' sleep=200 shot=search fill='[role=combobox]::greet'
   expect='[role=option]::greet'`.
-- **An idea.** `press=c fill='textarea::Say hello in Welsh' click='text=Save the idea'`, and `$V cli tasks -- kamar tasks`
-  has it in the backlog.
+- **An idea.** `press=c wait='[data-panel=idea]' shot=idea fill='[data-panel=idea] textarea::Say hello in Welsh'
+  click='text=Save the idea'`, and `$V cli tasks -- kamar tasks` has it in the backlog.
 - **The phone.** The same with `VK_SIZE=390x844 VK_TOUCH=1`, and `click='[data-pop-opens=more]'` for what has no tab.
 - **Beside the mockup.** Open `docs/app/maqueta.html` at the same size and scheme, press its foot for the plan and `/`
   for the search, and put each pair side by side.

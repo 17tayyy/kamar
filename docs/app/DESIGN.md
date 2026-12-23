@@ -78,6 +78,7 @@ The type is Inter. Names and headings weigh 500 or 600, the rest 400. Numbers th
 | `app-row` | 30 px | A row of the bar |
 | `app-top` | 46 px | The header of a page: its title and, beside it, the project it is filtered by |
 | `app-panel` | 330 px | The panel of the plan |
+| `app-aside` | 540 px, and at most 48 % of the window | The panel at the right of the page, such as that of an idea |
 | `app-dialog` | 600 px | A window, such as the search |
 | `app-top-phone` | 52 px | The top of a phone |
 | `app-tabs` | 54 px | The tabs of a phone |
@@ -95,6 +96,10 @@ phone (`phone:`, and `usePhone` in code): no bar, no border, the tabs at the foo
 Nothing scrolls sideways at 390 px but a row made for it, such as the board's columns.
 
 Motion is short: 120 ms for what opens. What repeats says that something runs. With reduced motion, nothing moves.
+
+What is written or read beside the page opens in a panel at its right, `app-aside` wide, and its row in the bar stays
+marked. "Note an idea" goes to the board and opens there. The panel takes its room from the page, but it covers a page of
+before, which has a panel of its own there. On a phone it takes the whole screen, with an arrow to go back.
 
 ## State icons
 
@@ -132,7 +137,7 @@ again.
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
 - At the foot, two accounts share a line when their names fit in it, and else each has its own: a name is not cut.
 - The line across a bar is the time gone of that window. The bar past the line goes faster than the clock.
-- A computer has a square for each slot, full while a task runs in it, and says it in words: "1 of 3".
+- A computer has a square for each slot, full while a task or a conversation takes it, and says it in words: "1 of 3".
 
 ## Loading
 

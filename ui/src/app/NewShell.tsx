@@ -92,6 +92,8 @@ interface Parts {
   setPop: (pop: Pop) => void;
   onSearch: () => void;
   onIdea: () => void;
+  // noting says the panel of an idea is open.
+  noting: boolean;
   // title is that of a page of the new app; one of before has its own.
   title?: string;
 }
@@ -102,7 +104,7 @@ const toggles = (pop: Pop, of: Pop, setPop: (pop: Pop) => void) => ({
   onClick: () => setPop(pop === of ? "" : of),
 });
 
-function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Parts) {
+function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea, noting }: Parts) {
   return (
     <nav aria-label="Kamar" className="flex w-app-side shrink-0 flex-col" id="sidebar">
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto py-3 ps-2.5 pe-2 [scrollbar-width:none]">
@@ -115,7 +117,7 @@ function Bar({ frame, pages, path, project, pop, setPop, onSearch, onIdea }: Par
           <span className="min-w-0 flex-1 truncate">{t("nav.search")}</span>
           <Key>/</Key>
         </button>
-        <button className={cn(row, focus)} onClick={onIdea} type="button">
+        <button aria-pressed={noting} className={cn(row, focus)} onClick={onIdea} type="button">
           <Pencil />
           <span className="min-w-0 flex-1 truncate">{t("frame.idea")}</span>
           <Key>C</Key>
@@ -378,7 +380,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const project = useStored(projectKey);
   const connected = useConnected() && !away;
   const [pop, setPop] = useState<Pop>("");
-  const [open, setOpen] = useState<"" | "search" | "idea">("");
+  const [searching, setSearching] = useState(false);
+  const [noting, setNoting] = useState(false);
   const page = pages.find((p) => p.has(path));
   const whole = page?.to === path ? page.whole : undefined;
 
@@ -391,14 +394,23 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   );
   usePop(!!pop, () => setPop(""));
   useEffect(() => setPop(""), [path, phone]);
-  const show = (what: "search" | "idea") => {
+  // An idea is noted beside the board, where it goes, and leaving the board closes its panel.
+  useEffect(() => {
+    if (path !== "/") setNoting(false);
+  }, [path]);
+  const search = () => {
     setPop("");
-    setOpen(what);
+    setSearching(true);
+  };
+  const note = () => {
+    setPop("");
+    navigate("/");
+    setNoting(true);
   };
   useShortcuts([
-    { keys: "/", run: () => show("search") },
-    { keys: "mod+k", run: () => (open === "search" ? setOpen("") : show("search")), everywhere: true },
-    { keys: "c", run: () => show("idea") },
+    { keys: "/", run: search },
+    { keys: "mod+k", run: () => (searching ? setSearching(false) : search()), everywhere: true },
+    { keys: "c", run: note },
     { keys: "mod+,", run: () => navigate("/settings"), everywhere: true },
   ]);
   const gone = loaded.fresh && !!project && !frame.projects.some((p) => p.name === project);
@@ -427,8 +439,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
     project,
     pop,
     setPop,
-    onSearch: () => show("search"),
-    onIdea: () => show("idea"),
+    onSearch: search,
+    onIdea: note,
+    noting,
     title: whole && page && !(phone && page.name === "board") ? t(`frame.${page.name}`) : undefined,
   };
   return (
@@ -454,6 +467,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
               <Suspense fallback={<Loading />}>{whole ? <WholePage key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
             </PageBoundary>
           </div>
+          {/* A page of before has a panel of its own there, which this one covers. */}
+          <Idea onClose={() => setNoting(false)} open={noting} over={!whole} phone={phone} projects={frame.projects} />
         </div>
       </main>
       {phone && <Tabs {...parts} />}
@@ -468,8 +483,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           <Projects {...parts} />
         </Popped>
       )}
-      <Search onClose={() => setOpen("")} open={open === "search"} pages={pages} phone={phone} projects={frame.projects} />
-      <Idea onClose={() => setOpen("")} open={open === "idea"} phone={phone} projects={frame.projects} />
+      <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
       <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
       <StopTask />
       <MoveTask />

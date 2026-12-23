@@ -136,6 +136,7 @@
   --spacing-app-tabs: 54px;
   --spacing-app-touch: 44px;
   --spacing-app-panel: 330px;
+  --spacing-app-aside: min(540px, 48vw);
   --spacing-app-dialog: 600px;
   --radius-app-mark: 4.5px;
   --radius-app-badge: 6px;

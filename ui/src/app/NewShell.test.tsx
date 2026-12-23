@@ -318,21 +318,39 @@ test("the foot opens the plan, which closes with another press, with Escape and 
 
 test("C notes an idea, which is a task of the backlog that starts by hand", async () => {
   await open();
+  const panel = () => $('[data-panel="idea"]');
   await key("c");
+  // Its panel is beside the board, with its row marked in the bar.
+  expect(location.pathname).toBe("/");
+  expect($("main")!.contains(panel())).toBe(true);
+  expect($('[role="dialog"]')).toBeNull();
+  expect(button("Note an idea").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe($("textarea"));
   const text = $("textarea") as HTMLTextAreaElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(text, "Gift cards");
     text.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const dialog = $('[role="dialog"]')!;
-  const inside = (words: string) => [...dialog.querySelectorAll("button")].find((b) => b.textContent?.includes(words))!;
+  // It closes with Escape, once what is over it did, and by leaving the board, and keeps what was written.
+  await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true })));
+  await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect([$('[role="combobox"]'), !!panel()]).toEqual([null, true]);
+  await key("Escape");
+  expect([panel(), button("Note an idea").getAttribute("aria-pressed")]).toEqual([null, "false"]);
+  await key("c");
+  await click($('[data-page="history"]'));
+  expect(panel()).toBeNull();
+  await key("c");
+  expect(($("textarea") as HTMLTextAreaElement).value).toBe("Gift cards");
+  const inside = (words: string) => [...panel()!.querySelectorAll("button")].find((b) => b.textContent?.includes(words))!;
   await click(inside("blog"));
   await click(inside("acme/theme"));
   await click(inside("Save the idea"));
   expect(sent).toEqual([{ path: "/tasks", body: { repo: "acme/theme", task: "Gift cards", start: false, start_mode: "manual" } }]);
+  expect(panel()).toBeNull();
 });
 
-test("/ searches tasks, pull requests, notes and settings, and Enter opens the first", async () => {
+test("/ searches tasks, pull requests, notes, what is automatic and settings, and Enter opens the first", async () => {
   Object.assign(answers, {
     "/tasks": [
       { id: "t1", task: "Appearance of the cart", state: "running", phase: "gates", repo: "acme/shop" },
@@ -340,10 +358,18 @@ test("/ searches tasks, pull requests, notes and settings, and Enter opens the f
     ],
     "/pulls": [{ pull: "acme/shop#7", title: "Fix the login", state: "open" }],
     "/memory/notes": [{ path: "a.md", name: "a", description: "The cart has a cache" }],
+    "/schedules": [
+      { id: "s1", name: "Linear every Monday", task: "Look at what is new" },
+      { id: "s2", name: "Dependencies", task: "Update them" },
+    ],
+    "/guards": [
+      { id: "g1", name: "Red main", kind: "ci", start: "auto", repos: [] },
+      { id: "g2", name: "Línear errors", kind: "errors", start: "auto", repos: [] },
+    ],
   });
   await open();
   await key("/");
-  const input = $('[role="combobox"]') as HTMLInputElement;
+  const box = () => $('[role="combobox"]') as HTMLInputElement;
   const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
   await settle(20);
   expect(options().slice(0, 2)).toEqual(["BoardGo to", "PRsGo to"]);
@@ -352,15 +378,31 @@ test("/ searches tasks, pull requests, notes and settings, and Enter opens the f
   expect(options().slice(6)).toEqual(tasks);
   const icons = () => [...document.querySelectorAll('[role="option"] [role="img"]')].map((i) => i.getAttribute("aria-label"));
   expect(icons()).toEqual(["Check", "Merged"]);
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "linear");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await settle(220);
-  expect(options()).toEqual([...tasks, "Fix the loginshop · PR 7", "The cart has a cacheBrain", "LinearSettings"]);
+  const type = async (words: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), words);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle(220);
+  };
+  await type("linear");
+  const auto = ["Linear every MondayAutomatic", "Línear errorsAutomatic"];
+  expect(options()).toEqual([...tasks, "Fix the loginshop · PR 7", "The cart has a cacheBrain", ...auto, "LinearSettings"]);
   expect(icons()).toEqual(["Check", "Merged", "Someone else's PR"]);
-  await act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  const enter = () => act(async () => void box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await enter();
   expect(location.pathname).toBe("/tasks/t1");
+
+  // What is automatic is asked for once each time the search opens, and opens where it is changed.
+  Object.assign(answers, { "/tasks": [], "/pulls": [], "/memory/notes": [] });
+  asked = [];
+  await key("/");
+  await type("red");
+  await type("red main");
+  expect(options()).toEqual(["Red mainAutomatic"]);
+  expect(asked.filter((path) => path === "/guards" || path === "/schedules")).toHaveLength(2);
+  await enter();
+  expect(location.pathname + location.search).toBe("/guards?open=g1");
 });
 
 test("on a phone there are five tabs, and all of the frame that is pressed is at least 40 px high", async () => {
@@ -382,7 +424,9 @@ test("on a phone there are five tabs, and all of the frame that is pressed is at
     const size = /(?:^| )(?:min-h|h|size)-(app-[a-z-]+)(?: |$)/.exec(el.className)?.[1];
     return size ? px(size) : el.className.includes("h-full") ? px(/ h-(app-tabs) /.exec(` ${el.parentElement!.className} `)![1]) : 0;
   };
-  const all = () => [...document.querySelectorAll("[data-frame] > header button, nav a, nav button, [data-pop] a, [data-pop] button, [role=dialog] button, [role=option]")];
+  const all = () => [
+    ...document.querySelectorAll("[data-frame] > header button, nav a, nav button, [data-pop] a, [data-pop] button, [data-panel] button, [role=dialog] button, [role=option]"),
+  ];
   const check = (least: number) => {
     expect(all().length).toBeGreaterThanOrEqual(least);
     for (const el of all()) expect(high(el), el.textContent || el.getAttribute("aria-label") || "").toBeGreaterThanOrEqual(40);
