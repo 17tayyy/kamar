@@ -8,13 +8,14 @@ import {
   GitMerge,
   GitPullRequest,
   KeyRound,
+  LoaderCircle,
   Maximize2,
   Minimize2,
   PlugZap,
   Undo2,
   X,
 } from "lucide-react";
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
@@ -94,16 +95,15 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const close = () => navigate("/");
 
   // Going through what waits, each one decided gives way to the next, whether the user decided it here or it left by itself.
+  // decided are those that still wait once decided, such as a pull request whose changes were asked for.
   const decided = useRef(new Set<string>());
   const was = useRef(0);
   const waiting = reviewing && board ? placesOf(board, "waiting") : [];
   const here = waiting.findIndex((p) => workOf(p) === id);
   if (here >= 0) was.current = here;
   const pass = () => {
-    decided.current.add(id);
-    const ids = waiting.map((p) => workOf(p)!);
-    const left = (from: number) => waiting.slice(from).find((p) => !decided.current.has(workOf(p)!));
-    const to = left(here < 0 ? was.current : ids.indexOf(id) + 1) ?? left(0);
+    const left = (from: number) => waiting.slice(from).find((p) => workOf(p) !== id && !decided.current.has(workOf(p)!));
+    const to = left(here < 0 ? was.current : here + 1) ?? left(0);
     if (to) return open(to);
     toast(t("detail.reviewed"), board!.waiting.length > waiting.length ? { sub: t("detail.reviewedRest"), open: () => navigate("/inbox") } : {});
     close();
@@ -112,13 +112,23 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   useEffect(() => {
     if (gone) pass();
   }, [gone, id]);
-  // done follows what the user decided: the next one, or the board again.
-  const done = () => (reviewing ? pass() : close());
-
-  useEffect(() => {
-    setTab("summary");
-    body.current?.scrollTo?.(0, 0);
+  // done follows what the user decided: the next one, or the board again. It may come once they passed to another.
+  const shown = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    shown.current = id;
+    return () => {
+      shown.current = undefined;
+    };
   }, [id]);
+  const done = (stays = false) => {
+    if (stays) decided.current.add(id);
+    if (shown.current !== id) return;
+    if (reviewing) pass();
+    else close();
+  };
+
+  useEffect(() => setTab("summary"), [id]);
+  useEffect(() => body.current?.scrollTo?.(0, 0), [id, tab]);
   const near = [beside[at - 1], beside[at + 1]].map((p) => (p && at >= 0 ? workPath(workOf(p)!) : "")).join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
@@ -184,12 +194,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
         e.target.blur();
       }}
     >
-      <header
-        className={cn(
-          "flex shrink-0 items-center",
-          phone ? "h-app-top-phone px-1 pt-[env(safe-area-inset-top)]" : cn("h-app-top gap-0.5 ps-5 pe-2.5", full && "border-app-line border-b"),
-        )}
-      >
+      <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : cn("h-app-top gap-0.5 ps-5 pe-2.5", full && "border-app-line border-b"))}>
         {phone && (
           <button aria-label={t("common.back")} className={button} onClick={close} type="button">
             <ChevronLeft />
@@ -417,7 +422,7 @@ const main = cn(pressed, "bg-app-primary text-app-primary-fg hover:opacity-88");
 const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov");
 
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: boolean; done: () => void }) {
+function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: boolean; done: (stays?: boolean) => void }) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -455,7 +460,7 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
       () => askChanges(work),
       () => {
         setAsking(false);
-        done();
+        done(true);
       },
     );
 
@@ -544,7 +549,7 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
       ),
       merge: () => (
         <button className={look("merge")} data-deed="merge" disabled={busy} onClick={() => void tryMerge()} type="button">
-          <GitMerge />
+          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitMerge />}
           {t("detail.merge")}
         </button>
       ),

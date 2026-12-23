@@ -312,6 +312,25 @@ test("going through what waits passes to the next as each is decided, and ends w
   expect(document.body.textContent).toContain("Nothing else waits for you");
 });
 
+test("one that leaves as it is decided ends the review once, and one kamar refuses waits again", async () => {
+  answers["/board"] = { ...board, waiting: [board.waiting[2], board.waiting[3]] };
+  refuse = "it is not mergeable";
+  await open("/?work=w3&in=waiting&review=1");
+  await click(deed("merge"));
+  await settle(20);
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  expect(document.body.textContent).toContain("it is not mergeable");
+  expect($("[data-at]")?.textContent).toBe("2 of 2");
+  refuse = "";
+  await click(deed("merge"));
+  await settle(20);
+  expect(panel()?.dataset.work).toBe("w3");
+  await click(deed("merge"));
+  await settle(20);
+  expect(panel()).toBeNull();
+  expect(document.body.textContent?.split("Nothing else waits for you")).toHaveLength(2);
+});
+
 test("a merge asks first when a check is red, and only then", async () => {
   answers["/pulls/acme/shop/7/activity"] = { checks: [{ name: "ci", status: "completed", conclusion: "failure" }] };
   await open("/?work=w3&in=waiting");

@@ -310,7 +310,7 @@ function Facts({ work: { task, pull }, go }: { work: Work; go: (tab: Tab) => voi
       </Fact>
       <Fact label={t("detail.risk")}>
         {risk && <Risk level={risk} />}
-        {t(`detail.risk.${risk || "none"}`)}
+        {t(`detail.risk.${risk || (pull?.brief && !pull.brief.error ? "none" : "unread")}`)}
       </Fact>
       {pull && (
         <Fact label={tn("detail.files", files.length)} to={files.length ? () => go("changes") : undefined}>
