@@ -12,6 +12,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // joinWorld is a computer that joins a kamar server, with a systemd of its own that notes what it is asked and reads
@@ -224,5 +229,100 @@ func TestTheLaunchAgentIsAPropertyList(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("the launch agent lacks %q: %s", want, all)
 		}
+	}
+}
+
+// A computer with an empty home folder runs the command kamar's app gives, with kamar in a folder of its own choice:
+// the worker is a service, and the plugin's hooks reach kamar's server with the kamar that came.
+func TestAComputerJoinsFromAnEmptyHome(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the service of this test is systemd's")
+	}
+	for _, name := range []string{"curl", "git"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip("no " + name + " here")
+		}
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	conf, err := config.Open(filepath.Join(t.TempDir(), "kamar.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conf.Update(func(c *config.Config) error {
+		c.Repos = []config.Repo{{Source: "https://github.com/acme/api.git", Gates: []string{"go test ./..."}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir(), Config: conf, Tools: &mcp.Server{Store: st, Config: conf}}).Handler())
+	defer srv.Close()
+	_, token, err := st.AddDevice("phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest("POST", srv.URL+"/api/machines/join", strings.NewReader(`{"name":"laptop"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var given struct{ Command string }
+	if err := json.NewDecoder(res.Body).Decode(&given); err != nil || given.Command == "" {
+		t.Fatalf("the command = %d %v", res.StatusCode, err)
+	}
+
+	w := &joinWorld{t: t, home: t.TempDir(), bin: t.TempDir()}
+	w.systemd(w.unit(), "0")
+	dir := filepath.Join(t.TempDir(), "my tools")
+	run := func(stdin, line string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("sh", append([]string{"-c", line, "sh"}, args...)...)
+		cmd.Env = []string{"HOME=" + w.home, "PATH=" + w.bin + ":/usr/local/bin:/usr/bin:/bin", "KAMAR_INSTALL_DIR=" + dir}
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", line, err, out)
+		}
+		return string(out)
+	}
+	said := run("", given.Command)
+	t.Logf("$ %s\n%s", given.Command, said)
+	exe := filepath.Join(dir, "kamar")
+	for _, want := range []string{`this computer is "laptop"`, "kamar worker runs now and each time this computer starts"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("joining does not say %q:\n%s", want, said)
+		}
+	}
+	if unit, err := os.ReadFile(w.unit()); err != nil || !strings.Contains(string(unit), "ExecStart="+unitQuote(exe)+" worker\n") {
+		t.Errorf("the unit = %v\n%s", err, unit)
+	}
+	if _, err := os.Stat(filepath.Join(w.home, ".local", "bin")); err == nil {
+		t.Error("something went in ~/.local/bin")
+	}
+
+	repo := t.TempDir()
+	run("", `git init -q "$1" && git -C "$1" remote add origin https://github.com/acme/api.git`, repo)
+	root := filepath.Join(w.home, ".local", "share", "kamar", "claude-plugin", "kamar")
+	data, err := os.ReadFile(filepath.Join(root, "hooks", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hooks struct {
+		Hooks map[string][]struct{ Hooks []struct{ Command string } }
+	}
+	if err := json.Unmarshal(data, &hooks); err != nil {
+		t.Fatal(err)
+	}
+	in, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "session_id": "s1", "cwd": repo, "source": "startup"})
+	start := run(string(in), "CLAUDE_PLUGIN_ROOT='"+root+"'; "+hooks.Hooks["SessionStart"][0].Hooks[0].Command)
+	t.Logf("the session hears: %s", start)
+	if !strings.Contains(start, "go test ./...") {
+		t.Errorf("the hook of the plugin did not reach kamar's server: %q", start)
 	}
 }
