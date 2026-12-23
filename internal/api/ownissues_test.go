@@ -316,3 +316,40 @@ func TestCapturesAreCheckedAsTheFilesOfAChatAndGoWithWhatHasThem(t *testing.T) {
 		t.Errorf("a capture nothing has stays: %v", err)
 	}
 }
+
+func TestAComputerTakesOnlyTheCapturesOfTheTaskItRuns(t *testing.T) {
+	k := setupBloom(t)
+	desk := k.worker("desk", 1)
+	made := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "Gift cards", "project": "Bloom", "machine": "desk", "files": []fields{aCapture("shot.png", shot)}})
+	other := ask[ideaView](k, 200, "POST", "/api/ideas", fields{"text": "x", "files": []fields{aCapture("other.png", shot)}})
+	started := ask[struct{ ID string }](k, 200, "POST", "/api/issues/"+made.Ref+"/start", nil)
+	if claimed := desk.claim("desk", 1, nil); !strings.Contains(claimed, started.ID) || !strings.Contains(claimed, made.Own.Files[0].ID) {
+		t.Fatalf("the computer got %s", claimed)
+	}
+	path := "/api/worker/tasks/" + started.ID + "/captures/"
+	if code, got := desk.do("GET", path+made.Own.Files[0].ID, ""); code != 200 || got != string(shot) {
+		t.Errorf("the capture of its task = %d, %d bytes", code, len(got))
+	}
+	if code, _ := desk.do("GET", path+other.Files[0].ID, ""); code != http.StatusNotFound {
+		t.Errorf("a capture of something else = %d", code)
+	}
+	if code, _ := k.do("GET", path+made.Own.Files[0].ID, ""); code != http.StatusForbidden {
+		t.Errorf("the capture for a device that does not run the task = %d", code)
+	}
+}
+
+func TestIdeasAndIssuesFollowAProjectThatChangesItsName(t *testing.T) {
+	k := setupBloom(t)
+	idea := ask[ideaView](k, 200, "POST", "/api/ideas", fields{"text": "x", "project": "Bloom"})
+	made := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "first", "project": "Bloom"})
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Repos[0].Project = "Garden"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if v := k.board("?project=Garden"); len(v.Ideas) != 1 || v.Ideas[0].ID != idea.ID || len(v.Issues) != 1 || v.Issues[0].Issue != made.Ref {
+		t.Errorf("the board of the new name has %+v and %+v", v.Ideas, v.Issues)
+	}
+	if next := ask[issueCard](k, 200, "POST", "/api/issues", fields{"title": "second", "project": "Garden"}); next.Ref != "BLM-2" {
+		t.Errorf("the next issue is %s", next.Ref)
+	}
+	ask[struct{ ID string }](k, 200, "POST", "/api/issues/"+made.Ref+"/start", nil)
+}
