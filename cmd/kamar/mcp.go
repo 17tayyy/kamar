@@ -55,6 +55,7 @@ computer's own kamar instead. kamar's plugin for Claude Code brings it; without 
 						if name, ok := mcp.ClientOf(line); ok {
 							client.Store(name)
 						}
+						line = mcp.WithCaptures(line)
 						if inChat {
 							line = mcp.WithFile(line)
 						}

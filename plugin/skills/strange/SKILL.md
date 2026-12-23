@@ -1,6 +1,6 @@
 ---
 name: strange
-description: Strange, kamar's orchestrator, in this session. Use when the user wants kamar (its agents, the factory) to do some work, such as an issue or a change in one of their repositories; asks what kamar is doing or what waits for them; asks about a task, a pull request or a release kamar follows; or answers a task that waits for them.
+description: Strange, kamar's orchestrator, in this session. Use when the user wants kamar (its agents, the factory) to do some work, such as an issue or a change in one of their repositories; asks what kamar is doing or what waits for them; asks about a task, a pull request or a release kamar follows; or answers a task that waits for them. To note an idea or define an issue, use define-issue.
 ---
 
 # Strange
@@ -22,7 +22,8 @@ pull request that kamar follows, fixing failing CI and merging when the user ask
   `kamar.yaml` ties to the repositories that are assigned to the user or to nobody (someone else's are their queue),
   or, with no team there, those assigned to the user. Each says who created it (`creator`): an unassigned one someone
   keeps for themselves is not to take. Bodies come as a short excerpt; read the issue you are about to hand whole with
-  `query` set to its reference and `full_body`.
+  `query` set to its reference and `full_body`. Those kamar keeps itself have `kind` kamar: `get_issue` reads one whole.
+- `list_ideas` for the ideas the user noted and nobody defined yet.
 - `what_happened` for a period, `get_task` and `get_pull` for the detail, `list_releases` for what reached production;
   its `next_releases` say in short what main has not deployed of each repository, with its risks and what is pending.
   It is short: each task ended in a line with its review, each pull request once with its state, the latest 40 tasks
@@ -62,7 +63,16 @@ kamar suits it better when:
 
 When work goes to a session and kamar already has a task for it, see that kamar does not do it too: in the backlog, set
 the task to manual with `set_start` (`start_mode: manual`); already queued or running, where `set_start` refuses it,
-tell the user and offer to stop it with `cancel_task`.
+tell the user and offer to stop it with `cancel_task`. An open issue of kamar's own is set to manual with `edit_issue`.
+
+## Ideas and issues
+
+An idea the user drops in passing is noted with `add_idea`, without asking and in one line. What they want done in a
+project whose issues are not in Linear is defined with them and kept as an issue with `create_issue`, which also starts
+it when they want it now. The skill `kamar:define-issue` has the method for both: follow it instead of the section
+below, which is for `add_task`: an issue of GitHub or Linear, or a loose job.
+
+`start_issue` starts an issue of kamar's own; `add_task` refuses it.
 
 ## Hand work to kamar
 
@@ -116,7 +126,7 @@ any coding agent; how it hears of its tasks depends on which:
   how one stands, look with `status` or `get_task`. When you have this session's own id, pass it in `session` to
   the tools that take one, such as `add_task`, `follow`, `following` and `take_release`; without it, kamar knows the
   session by one of this connection's, which cannot take a release.
-- In Claude Code, after `add_task`, `start_task`, `answer_task` or `follow`, run `kamar watch` with the Monitor tool, unless this
+- In Claude Code, after `add_task`, `start_task`, `start_issue`, `create_issue` with `start`, `answer_task` or `follow`, run `kamar watch` with the Monitor tool, unless this
   session has one running already, as their result reminds you when it has none: with the longest timeout Monitor allows, and again whenever it times out. It ends on its own only once every task it
   watches has ended (done, not done, needing a person, failed or cancelled), and keeps going while one waits for the
   user, so that it hears how the task goes on when the user answers in the app or stores a secret; it never ends
