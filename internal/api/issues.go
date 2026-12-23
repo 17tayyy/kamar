@@ -91,9 +91,9 @@ func linearKey(cfg config.Config) string {
 // linearQueue are the open Linear issues the user could take, as kamar last read them: of the teams kamar.yaml ties to
 // its repositories, those assigned to the user or to nobody; with no team there, those assigned to the user. The ones
 // assigned to someone else are that person's to do.
-func (s *Server) linearQueue(ctx context.Context, c linear.Client, cfg config.Config) ([]linear.Issue, error) {
+func (s *Server) linearQueue(ctx context.Context, c linear.Client, cfg config.Config, keep reader) ([]linear.Issue, error) {
 	teams := linearTeams(cfg)
-	raw, err := s.keep(ctx, linearKey(cfg), issuesFresh, func(ctx context.Context) ([]byte, error) {
+	raw, err := keep(ctx, linearKey(cfg), issuesFresh, func(ctx context.Context) ([]byte, error) {
 		issues, err := c.Queue(ctx, teams)
 		if err != nil {
 			return nil, err
@@ -108,8 +108,8 @@ func (s *Server) linearQueue(ctx context.Context, c linear.Client, cfg config.Co
 }
 
 // githubIssues are the open issues of a repository on GitHub, as kamar last read them.
-func (s *Server) githubIssues(ctx context.Context, g *GitHubIssues, r config.Repo) ([]github.Issue, error) {
-	raw, err := s.keep(ctx, "issues:github:"+r.Source, issuesFresh, func(ctx context.Context) ([]byte, error) {
+func (s *Server) githubIssues(ctx context.Context, g *GitHubIssues, r config.Repo, keep reader) ([]github.Issue, error) {
+	raw, err := keep(ctx, "issues:github:"+r.Source, issuesFresh, func(ctx context.Context) ([]byte, error) {
 		_, _, issues, err := g.issues(ctx, r)
 		if err != nil {
 			return nil, err
@@ -144,6 +144,24 @@ func (s *Server) Issues(ctx context.Context, project, whole string) (any, error)
 }
 
 func (s *Server) issueList(ctx context.Context, project, whole string) map[string]any {
+	l := s.openIssues(ctx, project, whole, s.keep)
+	for k := range l.issues {
+		if t, ok, err := s.Store.ForIssue(l.issues[k].Ref); err == nil && ok {
+			l.issues[k].Task = &issueTask{ID: t.ID, State: t.State}
+		}
+	}
+	return map[string]any{"issues": l.issues, "github": l.github, "linear": l.linear, "repos": l.repos}
+}
+
+// openList are the open issues, newest first, how reading each of their sources went, and the repositories they are of.
+type openList struct {
+	issues         []issueView
+	github, linear sourceState
+	repos          []string
+}
+
+// openIssues are the issues of issueList without their tasks, each source read with keep.
+func (s *Server) openIssues(ctx context.Context, project, whole string, keep reader) openList {
 	body := func(ref, text string) string {
 		if whole != "" && strings.EqualFold(ref, strings.TrimSpace(whole)) {
 			return text
@@ -183,7 +201,7 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				issues, err := s.githubIssues(ctx, g, rp)
+				issues, err := s.githubIssues(ctx, g, rp, keep)
 				got[k] = read{rp, issues, err}
 			}()
 		}
@@ -191,6 +209,10 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 		gh.State = "ok"
 		failed := 0
 		for _, rd := range got {
+			if errors.Is(rd.err, errReading) {
+				gh.State = "reading"
+				continue
+			}
 			if rd.err != nil {
 				failed++
 				gh.Problem = rd.err.Error()
@@ -215,9 +237,11 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 		c, err := l.client()
 		var issues []linear.Issue
 		if err == nil {
-			issues, err = s.linearQueue(ctx, c, cfg)
+			issues, err = s.linearQueue(ctx, c, cfg, keep)
 		}
-		if err != nil {
+		if errors.Is(err, errReading) {
+			ln.State = "reading"
+		} else if err != nil {
 			ln = sourceState{State: "error", Problem: err.Error()}
 		} else {
 			ln.State = "ok"
@@ -251,13 +275,8 @@ func (s *Server) issueList(ctx context.Context, project, whole string) map[strin
 		}
 	}
 
-	for k := range out {
-		if t, ok, err := s.Store.ForIssue(out[k].Ref); err == nil && ok {
-			out[k].Task = &issueTask{ID: t.ID, State: t.State}
-		}
-	}
 	slices.SortStableFunc(out, func(a, b issueView) int { return b.Updated.Compare(a.Updated) })
-	return map[string]any{"issues": out, "github": gh, "linear": ln, "repos": shown}
+	return openList{issues: out, github: gh, linear: ln, repos: shown}
 }
 
 // takeIssue makes a task of an issue, on the repository the user picked or the one the issue belongs to: queued when
