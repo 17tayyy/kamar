@@ -295,6 +295,35 @@ func TestTasksOnTheUsersComputers(t *testing.T) {
 	}
 }
 
+func TestWhatTheUserAddsGoesInTheAnswerATaskHasNotStartedOn(t *testing.T) {
+	s, _ := open(t)
+	task, _ := s.Add(Task{Source: "a", Text: "x"})
+	add := func(when string, want bool) {
+		t.Helper()
+		if got, err := s.AddToAnswer(task.ID, "and C"); err != nil || got != want {
+			t.Errorf("adding to it %s = %v, %v", when, got, err)
+		}
+	}
+	add("before it ever ran", false)
+	s.Start(task.ID)
+	add("while it runs", false)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	add("once done", false)
+	if err := s.GoOnForKamar(task.ID, "its CI failed"); err != nil {
+		t.Fatal(err)
+	}
+	add("when kamar had it go on", false)
+	s.Start(task.ID)
+	s.Finish(task.ID, Done, []byte(`{}`), "")
+	if err := s.Answer(task.ID, "B"); err != nil {
+		t.Fatal(err)
+	}
+	add("when the user had it go on", true)
+	if got, _ := s.Get(task.ID); got.State != Queued || !strings.HasPrefix(got.Reply, "B\n") || !strings.HasSuffix(got.Reply, "and C") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+}
+
 func TestAnAnswerQueuesATaskAgainWhereItRan(t *testing.T) {
 	s, _ := open(t)
 	task, _ := s.Add(Task{Source: "a", Text: "x", Machine: "workstation"})

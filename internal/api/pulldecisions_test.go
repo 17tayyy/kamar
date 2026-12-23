@@ -283,6 +283,88 @@ func TestChangingADecisionOfAKamarTaskHasItsAgentChangeIt(t *testing.T) {
 	}
 }
 
+// changedByATask is the kit with its pull request made a task's, which is done, with two decisions to change.
+func changedByATask(t *testing.T) (*kit, store.Task, []string) {
+	k, _ := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	report := `{"Worktree":{"Dir":"/w/x","Branch":"kamar/x"},"Rounds":[{"Number":1,"Agent":{"SessionID":"s1","Text":"Done."}}]}`
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	var paths []string
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		paths = append(paths, "/api/pulls/acme/web/4/decisions/"+q.ID)
+	}
+	if len(paths) != 2 {
+		t.Fatalf("%d decisions to ask about, not 2", len(paths))
+	}
+	return k, task, paths
+}
+
+func allChanged(t *testing.T, k *kit, task string) {
+	t.Helper()
+	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
+		if q.Answer == nil || q.Answer.Choice != store.AnswerChange || q.Answer.Task != task {
+			t.Errorf("%q was answered %+v", q.Decision.What, q.Answer)
+		}
+	}
+}
+
+func TestTwoDecisionsOfAKamarTaskToChangeGoInOneRound(t *testing.T) {
+	k, task, paths := changedByATask(t)
+	for _, path := range paths {
+		if code, body := k.do("POST", path, `{"option":2}`); code != http.StatusOK {
+			t.Fatalf("changing %s = %d %s", path, code, body)
+		}
+	}
+	got, _ := k.s.Store.Get(task.ID)
+	if got.State != store.Queued || !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "Change it to: the same line as the name") {
+		t.Errorf("the task = %s, told %q", got.State, got.Reply)
+	}
+	if rs, err := k.s.Store.RepliesOf(task.ID); err != nil || len(rs) != 1 {
+		t.Errorf("the task went on %d times, %v", len(rs), err)
+	}
+	allChanged(t, k, task.ID)
+}
+
+func TestTwoDecisionsToChangeAtOnceAreBothTaken(t *testing.T) {
+	k, task, paths := changedByATask(t)
+	var wg sync.WaitGroup
+	for _, path := range paths {
+		wg.Go(func() {
+			if code, body := k.do("POST", path, `{"option":2}`); code != http.StatusOK {
+				t.Errorf("changing %s = %d %s", path, code, body)
+			}
+		})
+	}
+	wg.Wait()
+	got, _ := k.s.Store.Get(task.ID)
+	if !strings.Contains(got.Reply, "Change it to: lowercase") || !strings.Contains(got.Reply, "Change it to: the same line as the name") {
+		t.Errorf("the task was told %q", got.Reply)
+	}
+	allChanged(t, k, task.ID)
+}
+
+func TestADecisionToChangeWhileTheTaskChangesAnotherIsToldToItsAgent(t *testing.T) {
+	k, task, paths := changedByATask(t)
+	if code, body := k.do("POST", paths[0], `{"option":2}`); code != http.StatusOK {
+		t.Fatalf("changing the first = %d %s", code, body)
+	}
+	if err := k.s.Store.Start(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := k.do("POST", paths[1], `{"option":2}`); code != http.StatusOK {
+		t.Fatalf("changing the second = %d %s", code, body)
+	}
+	said, err := k.s.Store.TaskMessages(task.ID)
+	if err != nil || len(said) != 1 || !strings.Contains(said[0].Text, "Change it to: the same line as the name") {
+		t.Errorf("its agent was told %+v, %v", said, err)
+	}
+	allChanged(t, k, task.ID)
+}
+
 func TestADraftNeverLeavesWithoutGitHubConnected(t *testing.T) {
 	k, reviews := decisionsKit(t)
 	k.s.Keys = nil

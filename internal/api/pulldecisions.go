@@ -365,6 +365,23 @@ func (s *Server) DecideAllAlone(ctx context.Context) {
 	}
 }
 
+// tellTask has the agent of a task go on with what the user says. Several changes of one pull request go in one round:
+// the first queues the task, and the rest are added to what it was told, or told to its agent if it already runs.
+func (s *Server) tellTask(ctx context.Context, id, say string) error {
+	args, _ := json.Marshal(map[string]string{"id": id, "answer": say})
+	var err error
+	// Twice, as another change may queue the task, or the task may start, between one and the other.
+	for range 2 {
+		if added, aerr := s.Store.AddToAnswer(id, say); aerr != nil || added {
+			return aerr
+		}
+		if _, err = s.Tools.Call(ctx, "answer_task", args); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 // answerPull is AnswerPull, by kamar alone when byKamar; told is the task kamar already told to change it, if any.
 func (s *Server) answerPull(ctx context.Context, repo string, number int, id string, option int, note string, byKamar bool, told string) (store.PullAnswer, error) {
 	note = strings.TrimSpace(note)
@@ -436,8 +453,7 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 				say += "\nIt lives in: " + strings.Join(d.Files, ", ")
 			}
 			say += "\nChange that, and leave the rest of the change as it is."
-			args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
-			if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+			if err := s.tellTask(ctx, p.TaskID, say); err != nil {
 				return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err)}
 			}
 			a.Task = p.TaskID

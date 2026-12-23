@@ -539,6 +539,15 @@ func (s *Store) Answer(id, reply string) error { return s.goOn(id, reply, ByUser
 // request's CI.
 func (s *Store) GoOnForKamar(id, reply string) error { return s.goOn(id, reply, ByKamar) }
 
+// AddToAnswer adds more to what the user told a task to go on with, for it all to go in one round, and says whether it
+// did: only while the task waits to start on it. What kamar itself told it takes nothing, as TakeBack may undo it.
+func (s *Store) AddToAnswer(id, more string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET reply = reply || ? WHERE id = ? AND state = ? AND reply != ''
+		AND (SELECT by FROM task_replies WHERE task = tasks.id ORDER BY seq DESC LIMIT 1) = ?`, "\n\nThe user also says:\n"+more, id, Queued, ByUser)
+	n, err := rows(res, err)
+	return n > 0, err
+}
+
 func (s *Store) goOn(id, reply, by string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
