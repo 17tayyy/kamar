@@ -34,8 +34,13 @@ A task with its pull request, or someone else's pull request, open at the right 
   `$RUN/logs`.
 - **A decision of a pull request.** kamar settles those of the seeded #8 alone at launch, so only the comment it drafted
   waits. To have them ask, delete the rows of `pull_answers` in the run's `$RUN/server/data/kamar.db`, with the server up.
-  Then, at `/?work=verify-kamar-seed/demo/8&in=waiting&review=1`, `1` settles the first and another `1` the second, which
-  gives way to the next: `"press=1" "press=1" "gone=[data-work=\"verify-kamar-seed/demo/8\"]"`.
+  Then, at `/?work=verify-kamar-seed/demo/8&in=waiting&review=1`, `1` has the first changed and another `1` leaves the
+  second. It stays, as the comment comes 5 seconds later, and gives way to the next once that is dropped: `"press=1"
+  "press=1" "expect=[data-panel=work]::Review comment, waiting for your OK" "click=button:has-text(\"Drop it\")"
+  "gone=[data-work=\"verify-kamar-seed/demo/8\"]"`.
+- **Two decisions of a task to change.** The seed has none that can go on: copy the row of #8 in `pulls` with another
+  number, and the `task_id` of a task the double did, whose `pr_number` and `pr_url` then name it. With the only place for
+  an agent busy, `"press=2" sleep=6500 "press=2"` has both changed, and its `reply` in `tasks` says both.
 - **A running task.** With `400` in `$RUN/plan-frees-in`, one with `[plan-limit]` in its text has no Changes for its first
   seconds and has them once it changed a line. `"click=[data-deed=stop]"`, and once stopped it has `[data-deed=resume]`.
 - **A long change on a phone.** `VK_SIZE=390x844 VK_TOUCH=1 $V browse big goto=/ 'click=[aria-label="Open the sidebar"]'
