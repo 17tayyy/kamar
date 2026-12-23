@@ -24,6 +24,7 @@ import { ofProject, type Board, type BoardIssue, type BoardWork, type Column, ty
 import { setDraft, useDraft } from "~/data/drafts";
 import type { FrameData } from "~/data/frame";
 import { codePath, logPath, workAddress, workOf, workPath, type Work } from "~/data/whole";
+import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
@@ -36,8 +37,28 @@ import { Code } from "./Code";
 import { Loading } from "./Loading";
 import { focus, iconButton, touchButton } from "./look";
 import { pullStanding, StateIcon, taskStanding } from "./StateIcon";
-import { askChanges, asksOf, changesKey, checked, deedsOf, giveSecret, inWords, merge, optionsOf, ready, start, tell, waitOf, type Deed, type Sure } from "./workActions";
-import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Tab } from "./WorkParts";
+import {
+  askChanges,
+  asksOf,
+  changesKey,
+  checked,
+  choicesOf,
+  decide,
+  deedsOf,
+  giveSecret,
+  goWithout,
+  inWords,
+  merge,
+  nextOf,
+  optionsOf,
+  ready,
+  start,
+  tell,
+  waitOf,
+  type Deed,
+  type Sure,
+} from "./workActions";
+import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Choose, type Tab } from "./WorkParts";
 
 // The session loads apart, so as not to weigh on the rest of the app.
 const session = () => import("~/components/work/TaskSession");
@@ -101,10 +122,13 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const waiting = reviewing && board ? placesOf(board, "waiting") : [];
   const here = waiting.findIndex((p) => workOf(p) === id);
   if (here >= 0) was.current = here;
-  const pass = () => {
+  // Of what is open, something else may still wait, such as merging it once its decisions are settled: with nothing else
+  // left, that is what comes next.
+  const pass = (more = false) => {
     const left = (from: number) => waiting.slice(from).find((p) => workOf(p) !== id && !decided.current.has(workOf(p)!));
     const to = left(here < 0 ? was.current : here + 1) ?? left(0);
     if (to) return open(to);
+    if (more) return;
     toast(t("detail.reviewed"), board!.waiting.length > waiting.length ? { sub: t("detail.reviewedRest"), open: () => navigate("/inbox") } : {});
     close();
   };
@@ -160,8 +184,26 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
 
   const behind = placed?.column === "issues" && placed.card.starts === "after" ? placed.card.after : undefined;
   const deeds = work ? deedsOf(work, !!behind) : [];
+  // Once the last decision of a pull request is settled, what waits next takes its place; opened to look at, it stays.
+  const settled = (talked = false) => {
+    if (!reviewing || shown.current !== id) return;
+    if (talked) decided.current.add(id);
+    pass(!talked && waiting.some((p) => workOf(p) === id && p.column === "waiting" && p.card.kind !== "decisions"));
+  };
+  const choose = (q: PullQuestion, i: number) => {
+    const o = choicesOf(work!.decisions!, q)[i];
+    if (o && decide(work!.decisions!, q, o)) settled(o.do === "talk");
+  };
+  const tabs = work ? tabsOf(work) : [];
+  const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
+  // pick takes an option of what the Summary asks, which is where they are seen.
   const pick = (i: number) => {
-    const task = work?.task;
+    if (!work || now !== "summary") return;
+    const task = work.task;
+    if (!isAsked(work)) {
+      const q = nextOf(work.decisions);
+      return q && choose(q, i);
+    }
     const o = task && optionsOf(task)[i];
     if (!o || o.off) return;
     answerWith({ ...waitOf(task), no_agent: !task.can_go_on }, o);
@@ -184,8 +226,6 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   const standing = placed ? standingOf(placed) : work?.task ? taskStanding(work.task) : work?.pull ? pullStanding(work.pull) : undefined;
   const where = placed?.column ?? (standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place]);
   const actions = placed ? actionsOf(placed, { computers: frame.computers.length, first: board?.issues[0] === placed.card }).filter((a) => a.does !== "open") : [];
-  const tabs = work ? tabsOf(work) : [];
-  const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
   const full = wide && !phone;
   const button = cn(phone ? touchButton : iconButton, "disabled:cursor-default disabled:opacity-35", focus);
   return (
@@ -295,7 +335,9 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
                 ))}
               </div>
             )}
-            {work && now !== "session" && <Body behind={behind} card={cardOf(work, placed)} done={done} go={setTab} pick={pick} tab={now} work={work} />}
+            {work && now !== "session" && (
+              <Body behind={behind} card={cardOf(work, placed)} choose={choose} done={done} go={setTab} pick={pick} settled={() => settled()} tab={now} work={work} />
+            )}
             {work && !full && now === "summary" && (
               <div className="pb-5">
                 <H3>{t("detail.data")}</H3>
@@ -353,7 +395,7 @@ function Failed({ gone, path, why }: { gone: boolean; path: string; why: string 
 
 function Head({ work, placed, wide }: { work?: Work; placed?: Placed; wide: boolean }) {
   const { task, pull } = work ?? {};
-  const asks = task && (task.state === "waiting" || asksOf(task));
+  const asks = task && isAsked({ task });
   const title =
     (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || (placed ? titleOf(placed) : "");
   const since = task?.ended ?? pull?.created;
@@ -386,16 +428,21 @@ interface BodyProps {
   go: (tab: Tab) => void;
   pick: (i: number) => void;
   done: (taken?: boolean) => void;
+  choose: Choose;
+  settled: () => void;
 }
 
-function Body({ work, tab, card, behind, go, pick, done }: BodyProps) {
+// isAsked says whether a task waits for an answer or a key, which its Summary asks for in place of the rest.
+const isAsked = ({ task }: Work) => !!task && (task.state === "waiting" || !!asksOf(task));
+
+function Body({ work, tab, card, behind, go, pick, done, choose, settled }: BodyProps) {
   const { task } = work;
   if (tab === "proofs" && task) return <Proofs task={task} />;
   if (tab === "rounds" && task) return <Rounds task={task} />;
   if (tab === "changes") return <Code key={codePath(work)} path={codePath(work)!} running={task?.state === "running"} />;
   if (task?.state === "waiting" && task.secret) return <Key done={done} key={task.id} task={task} />;
-  if (task && (task.state === "waiting" || asksOf(task))) return <Ask pick={pick} task={task} />;
-  return <Summary behind={behind} card={card} go={go} work={work} />;
+  if (task && isAsked(work)) return <Ask pick={pick} task={task} />;
+  return <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} work={work} />;
 }
 
 // The key a task lacks is written in the panel and saved from its foot, and forgotten as it leaves: only these two hold it.
@@ -563,6 +610,19 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
         <button className={look("secret")} data-deed="secret" form={secretForm} type="submit">
           <KeyRound />
           {t("detail.secret")}
+        </button>
+      ),
+      without: () => (
+        <button
+          className={look("without")}
+          data-deed="without"
+          onClick={() => {
+            goWithout(task!);
+            done();
+          }}
+          type="button"
+        >
+          {t("detail.without")}
         </button>
       ),
       merge: () => (

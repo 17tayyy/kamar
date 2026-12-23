@@ -10,6 +10,7 @@ import (
 
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -37,6 +38,10 @@ type workRead struct {
 			} `json:"risks"`
 		} `json:"brief"`
 	} `json:"pull"`
+	Lines *struct {
+		Additions int `json:"additions"`
+		Deletions int `json:"deletions"`
+	} `json:"lines"`
 	Decisions *struct {
 		Questions []struct {
 			ID string `json:"id"`
@@ -103,6 +108,25 @@ func TestAWorkIsSomeoneElsesPullRequestToo(t *testing.T) {
 	k.pull(9, "", "abc")
 	if v := k.work("acme/api/9"); v.Task != nil || v.Pull == nil || v.Pull.State != "open" || v.Decisions != nil {
 		t.Errorf("someone else's = %+v", v)
+	}
+}
+
+func TestARunningWorkSaysItsLinesOnceItChangedSome(t *testing.T) {
+	k := setupLists(t)
+	k.addRaw("00000001", store.Running, "", time.Now(), nil)
+	if v := k.work("00000001"); v.Lines != nil {
+		t.Errorf("before it changes anything = %+v", v.Lines)
+	}
+	if err := k.s.Store.LiveChanges("00000001", json.RawMessage(`{"files":[{"path":"a.go","additions":3,"deletions":1}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if v := k.work("00000001"); v.Lines == nil || v.Lines.Additions != 3 || v.Lines.Deletions != 1 {
+		t.Errorf("once it changed some = %+v", v.Lines)
+	}
+	// What a round before left counts too, until its new run says its own.
+	k.addRaw("00000002", store.Running, reportJSON(t, factory.Report{Changes: []repo.Change{{Path: "b.go", Additions: 2}}}), time.Now(), nil)
+	if v := k.work("00000002"); v.Lines == nil || v.Lines.Additions != 2 {
+		t.Errorf("after a round before = %+v", v.Lines)
 	}
 }
 

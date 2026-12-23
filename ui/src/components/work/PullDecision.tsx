@@ -14,20 +14,20 @@ import { cn } from "~/lib/utils";
 
 type Do = PullQuestion["ask"]["options"][number]["do"];
 
-function labelOf(d: Do, q: PullQuestion): string {
+export function labelOf(d: Do, q: PullQuestion): string {
   if (d === "change") return t("pd.change", { instead: q.decision.instead || "" });
   return t(d === "keep" ? "pd.keep" : "pd.talk");
 }
 
-function effectOf(d: Do, ours: boolean): string {
+export function effectOf(d: Do, ours: boolean): string {
   if (d === "change") return t(ours ? "pd.changeTask" : "pd.changeOther");
   return t(d === "keep" ? "pd.keepDoes" : "pd.talkDoes");
 }
 
 // PullDecide is a decision of a pull request put to the user, or what they answered to it: leave it, change it or
 // talk it over, with why if they want, by a click or the keys 1 to 3. The recommended option follows the decisions of
-// their brain, which the context cites.
-export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: PullQuestion; keys?: boolean }) {
+// their brain, which the context cites. settled follows a drafted comment that was published or dropped.
+export function PullDecide({ pq, q, keys = false, settled }: { pq: PullQuestions; q: PullQuestion; keys?: boolean; settled?: () => void }) {
   const [chosen, setChosen] = useState<number>();
   const [writing, setWriting] = useState(false);
   const [why, setWhy] = useState("");
@@ -97,7 +97,7 @@ export function PullDecide({ pq, q, keys = false }: { pq: PullQuestions; q: Pull
         )}
         {a.note && <div className="mt-[-4px] text-muted-foreground text-sm leading-normal wrap-anywhere">{a.note}</div>}
         {a.by_kamar && <ByKamar pq={pq} q={q} base={base} />}
-        {a.draft && <Draft pq={pq} q={q} base={base} />}
+        {a.draft && <Draft pq={pq} q={q} base={base} settled={settled} />}
       </div>
     );
   }
@@ -199,7 +199,7 @@ function ByKamar({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: st
 
 // Draft is the review comment kamar drafted for a decision of someone else's pull request: it goes to GitHub only
 // when the user publishes it, as they leave it.
-function Draft({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: string }) {
+function Draft({ pq, q, base, settled }: { pq: PullQuestions; q: PullQuestion; base: string; settled?: () => void }) {
   const a = q.answer!;
   const [body, setBody] = useState(a.draft || "");
   const [busy, setBusy] = useState(false);
@@ -221,6 +221,7 @@ function Draft({ pq, q, base }: { pq: PullQuestions; q: PullQuestion; base: stri
       await api(base + "/draft", action === "publish" ? { action, body } : { action });
       toast(t(action === "publish" ? "pd.published" : "pd.dropped"));
       changed();
+      settled?.();
     } catch (e) {
       toast((e as Error).message, { kind: "error" });
     } finally {

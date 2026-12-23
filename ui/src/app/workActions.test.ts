@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Work } from "~/data/whole";
-import type { Decision, PullView, TaskState, TaskView } from "~/data/work";
-import { deedsOf, optionsOf, sureOf, type Deed } from "./workActions";
+import type { Decision, PullQuestion, PullQuestions, PullView, TaskState, TaskView } from "~/data/work";
+import { choicesOf, deedsOf, nextOf, optionsOf, sureOf, unsettled, type Deed } from "./workActions";
 
 const decision: Decision = {
   question: "Who first?",
@@ -24,20 +24,24 @@ const cases: [string, Work, Deed[]][] = [
   ["a question is answered", { task: task("waiting", { decision }) }, ["answer"]],
   ["a question in words is answered", { task: task("waiting", { question: "Which color?" }) }, ["answer"]],
   ["a question in words whose agent cannot go on takes none", { task: task("waiting", { question: "Which color?", can_go_on: false }) }, []],
-  ["a key is given", { task: task("waiting", { secret: "MAIL_KEY" }) }, ["secret"]],
+  ["a key is given, or gone on without", { task: task("waiting", { secret: "MAIL_KEY" }) }, ["secret", "without"]],
+  ["a key whose agent cannot go on is only given", { task: task("waiting", { secret: "MAIL_KEY", can_go_on: false }) }, ["secret"]],
   ["one done is merged or changed", { task: task("done"), pull: pull("open") }, ["merge", "changes"]],
   ["one done whose agent cannot go on is only merged", { task: task("done", { can_go_on: false }), pull: pull("open") }, ["merge"]],
   ["a draft is marked ready first", { task: task("done"), pull: pull("draft") }, ["ready", "changes"]],
   ["one merged has nothing to do", { task: task("done"), pull: pull("merged") }, []],
   ["one closed has nothing to do", { task: task("done"), pull: pull("closed") }, []],
-  ["one done with no pull request has nothing to do", { task: task("done") }, []],
+  ["one done with no pull request is changed", { task: task("done") }, ["changes"]],
+  ["one done with no pull request whose agent cannot go on has nothing to do", { task: task("done", { can_go_on: false }) }, []],
   ["one that did not work out is taken up again", { task: task("failed") }, ["resume"]],
   ["one not done is taken up again", { task: task("not_done") }, ["resume"]],
   ["one that needs a person is taken up again", { task: task("needs_human") }, ["resume"]],
   ["one of kamar's own stops is answered", { task: task("needs_human", { decision }) }, ["answer"]],
   ["one that did not work out with its pull request open is merged too", { task: task("needs_human"), pull: pull("open") }, ["merge", "resume"]],
   ["one that cannot go on has nothing to do", { task: task("failed", { can_go_on: false }) }, []],
-  ["a cancelled one has nothing to do", { task: task("cancelled") }, []],
+  ["a cancelled one is taken up again", { task: task("cancelled") }, ["resume"]],
+  ["a cancelled one with its pull request open is merged too", { task: task("cancelled"), pull: pull("open") }, ["merge", "resume"]],
+  ["a cancelled one that cannot go on has nothing to do", { task: task("cancelled", { can_go_on: false }) }, []],
   ["someone else's is merged or changed", { pull: pull("open") }, ["merge", "changes"]],
   ["someone else's draft is marked ready", { pull: pull("draft") }, ["ready", "changes"]],
   ["someone else's merged has nothing to do", { pull: pull("merged") }, []],
@@ -60,6 +64,20 @@ test("the options come with the recommended one first, and those that need an ag
   ]);
   expect(optionsOf(task("waiting", { decision, can_go_on: false })).map((o) => o.off)).toEqual([true, true, false]);
   expect(optionsOf(task("running", { decision }))).toEqual([]);
+});
+
+test("a decision's options come with the recommended one first too, and what is talked over waits for last", () => {
+  const ask = { question: "", options: (["keep", "change", "talk"] as const).map((o) => ({ label: o, do: o })), recommended: 2 };
+  const question = (id: string, answer?: "keep" | "talk") => ({ id, ask, decision: { what: id, instead: "a week" }, answer: answer && { choice: answer } }) as PullQuestion;
+  const pq = { pull: "acme/shop#7", questions: [question("d1", "keep"), question("d2", "talk"), question("d3")] } as PullQuestions;
+  expect(unsettled(pq).map((q) => q.id)).toEqual(["d2", "d3"]);
+  expect(nextOf(pq)?.id).toBe("d3");
+  expect(choicesOf(pq, question("d3")).map((o) => [o.option, o.do])).toEqual([
+    [2, "change"],
+    [1, "keep"],
+    [3, "talk"],
+  ]);
+  expect(choicesOf(pq, question("d2", "talk")).map((o) => o.option)).toEqual([2, 1]);
 });
 
 const check = (name: string, conclusion: string) => ({ name, status: "completed", conclusion });

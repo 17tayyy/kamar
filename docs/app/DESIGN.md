@@ -155,8 +155,10 @@ again.
 - Its tabs are Summary, Proofs, Rounds, Changes and Session, and only those with something come out.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.
-- A question says what the work is, what has happened and what each option does, the recommended one first.
-- A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again.
+- A question says what the work is, what has happened and what each option does, the recommended one first. So does each
+  decision a pull request took without asking, until the user settles it.
+- A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again. The agent can also go
+  on without it.
 - Merging asks first only when the risk is high or a check is red, and says which.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
@@ -191,4 +193,4 @@ again.
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
 
 With a work open, `J` and `K` pass to the next and the previous of its column, `F` gives it the whole page and back, and
-`1` to `4` pick an option. In a field, the first `Esc` leaves it.
+`1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.

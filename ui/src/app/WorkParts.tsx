@@ -19,13 +19,13 @@ import {
 import { useState, type ReactNode } from "react";
 import { Evidence } from "~/components/work/Evidence";
 import { Markdown } from "~/components/work/Markdown";
-import { PullDecisions } from "~/components/work/PullDecision";
+import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { workAddress, type Work } from "~/data/whole";
-import type { EvidenceFile, Risk as BriefRisk, Round, TaskView } from "~/data/work";
-import { t, tn } from "~/i18n";
+import type { EvidenceFile, PullQuestion, PullQuestions, Risk as BriefRisk, Round, TaskView } from "~/data/work";
+import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { useAgentParts } from "~/work/agents";
@@ -34,7 +34,7 @@ import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
 import { focus } from "./look";
 import { SourceMark } from "./SourceMark";
-import { inWords, optionsOf } from "./workActions";
+import { choicesOf, inWords, nextOf, optionsOf, unsettled, whyKey } from "./workActions";
 
 export type Tab = "summary" | "proofs" | "rounds" | "changes" | "session";
 
@@ -69,7 +69,7 @@ const evidenceURL = (task: string, round: number) => (name: string) => `/api/tas
 const kinds: Record<EvidenceFile["kind"], LucideIcon> = { image: Camera, video: Video, log: Terminal };
 
 // tabsOf are the tabs that have something, with how much.
-export function tabsOf({ task, pull }: Work): { tab: Tab; n?: number }[] {
+export function tabsOf({ task, pull, lines }: Work): { tab: Tab; n?: number }[] {
   const gates = last(task, (r) => r.gates?.length)?.gates?.length || 0;
   const proofs = last(task, (r) => r.proofs?.length)?.proofs?.length || 0;
   const left = proofs || last(task, (r) => r.evidence?.length)?.evidence?.length || 0;
@@ -79,10 +79,82 @@ export function tabsOf({ task, pull }: Work): { tab: Tab; n?: number }[] {
     { tab: "summary", has: true },
     { tab: "proofs", n: gates + left, has: gates + left },
     { tab: "rounds", n: rounds, has: rounds },
-    { tab: "changes", n: files || undefined, has: files || task?.changes || task?.commits?.length || (task?.state === "running" && task.phase !== "setup" && !task.report_only) },
+    { tab: "changes", n: files || undefined, has: files || task?.changes || task?.commits?.length || lines },
     { tab: "session", has: task?.started && task.state !== "backlog" },
   ];
   return all.filter((x) => x.has).map(({ tab, n }) => ({ tab, n }));
+}
+
+interface OptionProps {
+  option: number;
+  // at is the number that picks it, where a number does.
+  at?: number;
+  label: string;
+  effect?: string;
+  recommended?: boolean;
+  off?: boolean;
+  pick: () => void;
+}
+
+function Option({ option, at, label, effect, recommended, off, pick }: OptionProps) {
+  return (
+    <button
+      className={cn(
+        "mb-1.75 flex w-full cursor-pointer gap-2.5 rounded-app-card border border-app-line bg-app-card px-3 py-2.5 text-start shadow-app hover:border-app-mut disabled:cursor-default disabled:opacity-60 phone:min-h-app-touch",
+        focus,
+      )}
+      data-option={option}
+      disabled={off}
+      onClick={pick}
+      type="button"
+    >
+      {!!at && (
+        <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">{at}</kbd>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="flex gap-2">
+          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{label}</span>
+          {recommended && <span className="shrink-0 text-app-mut text-app-xs">{t("board.recommended")}</span>}
+        </span>
+        {effect && <span className="mt-px block text-app-mut text-app-sm wrap-anywhere">{effect}</span>}
+      </span>
+    </button>
+  );
+}
+
+export type Choose = (q: PullQuestion, i: number) => void;
+
+// Decisions are those a pull request took without asking: each one waits with its options, as a question does, or says
+// what the user answered.
+function Decisions({ pq, choose, settled }: { pq: PullQuestions; choose: Choose; settled: () => void }) {
+  const next = nextOf(pq);
+  const open = unsettled(pq);
+  return (
+    <div className="flex flex-col gap-4.5">
+      {pq.questions.map((q) =>
+        open.includes(q) ? <Decision choose={choose} key={q.id} keys={q === next} pq={pq} q={q} /> : <PullDecide key={q.id} pq={pq} q={q} settled={settled} />,
+      )}
+    </div>
+  );
+}
+
+function Decision({ pq, q, keys, choose }: { pq: PullQuestions; q: PullQuestion; keys: boolean; choose: Choose }) {
+  const why = useDraft(whyKey(pq, q));
+  const notes = [q.decision.kind && t(("pd.kind." + q.decision.kind) as Key), q.answer && t("pd.talking")].filter(Boolean).join(" · ");
+  return (
+    <div data-decision={q.id}>
+      <p className="font-medium wrap-anywhere">{q.decision.what}</p>
+      {notes && <p className="mt-px text-app-mut text-app-xs">{notes}</p>}
+      {q.cites && <p className={cn(prose, "mt-1 text-app-mut")}>{t(q.against ? "pd.against" : "pd.follows", { name: q.cites.name, description: q.cites.description })}</p>}
+      {q.stuck && <p className={cn(prose, "mt-1 text-app-mut")}>{t(`pd.stuck.${q.stuck}`)}</p>}
+      <div aria-label={q.decision.what} className="mt-2" role="group">
+        {choicesOf(pq, q).map((o, i) => (
+          <Option {...o} at={keys ? i + 1 : undefined} key={o.option} pick={() => choose(q, i)} />
+        ))}
+      </div>
+      <textarea aria-label={t("pd.addWhy")} className={field} onChange={(e) => setDraft(whyKey(pq, q), e.target.value)} placeholder={t("pd.whyPlaceholder")} rows={2} value={why} />
+    </div>
+  );
 }
 
 // Ask is a question: what the work is, what has happened and what each option does, the recommended one first.
@@ -103,28 +175,7 @@ export function Ask({ task, pick }: { task: TaskView; pick: (n: number) => void 
       )}
       {options.length > 0 && <H3>{t("detail.pick")}</H3>}
       {options.map((o, i) => (
-        <button
-          className={cn(
-            "mb-1.75 flex w-full cursor-pointer gap-2.5 rounded-app-card border border-app-line bg-app-card px-3 py-2.5 text-start shadow-app hover:border-app-mut disabled:cursor-default disabled:opacity-60 phone:min-h-app-touch",
-            focus,
-          )}
-          data-option={o.option}
-          disabled={o.off}
-          key={o.option}
-          onClick={() => pick(i)}
-          type="button"
-        >
-          <kbd className="mt-px grid h-4.25 min-w-4.25 shrink-0 place-items-center rounded border border-app-line px-1 font-medium font-sans text-app-2xs text-app-mut">
-            {i + 1}
-          </kbd>
-          <span className="min-w-0 flex-1">
-            <span className="flex gap-2">
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{o.label}</span>
-              {o.recommended && <span className="shrink-0 text-app-mut text-app-xs">{t("board.recommended")}</span>}
-            </span>
-            {o.effect && <span className="mt-px block text-app-mut text-app-sm wrap-anywhere">{o.effect}</span>}
-          </span>
-        </button>
+        <Option {...o} at={i + 1} key={o.option} pick={() => pick(i)} />
       ))}
       {inWords(task) ? (
         <textarea
@@ -441,8 +492,17 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
   );
 }
 
+interface SummaryProps {
+  work: Work;
+  card: BoardWork;
+  behind?: BoardIssue["after"];
+  go: (tab: Tab) => void;
+  choose: Choose;
+  settled: () => void;
+}
+
 // Summary is what matters of a work where it stands.
-export function Summary({ work, card, behind, go }: { work: Work; card: BoardWork; behind?: BoardIssue["after"]; go: (tab: Tab) => void }) {
+export function Summary({ work, card, behind, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);
   const seen = last(task, (r) => sequence(r.evidence).length);
@@ -470,7 +530,7 @@ export function Summary({ work, card, behind, go }: { work: Work; card: BoardWor
             <Sparkles className="size-3.5 text-app-violet" />
             {t("detail.decided")}
           </H3>
-          <PullDecisions pq={decisions} />
+          <Decisions choose={choose} pq={decisions} settled={settled} />
         </>
       )}
       {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}

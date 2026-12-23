@@ -8,6 +8,7 @@ export interface Work {
   pull?: PullView;
   decisions?: PullQuestions;
   doing?: Part;
+  lines?: { additions: number; deletions: number };
 }
 
 export const pullWork = (pull: string) => pull.replace("#", "/");

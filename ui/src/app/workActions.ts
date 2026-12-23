@@ -1,16 +1,17 @@
 import { closesError, needsAgent } from "~/components/work/Decision";
+import { effectOf, labelOf } from "~/components/work/PullDecision";
 import { toast } from "~/components/Toast";
-import { act, answered, begin, onTasks } from "~/data/act";
+import { act, answered, begin, onTasks, undoable } from "~/data/act";
 import { api, apply } from "~/data/api";
 import { both, oneLess, type Board, type BoardWait } from "~/data/board";
 import { draftOf, giveBack, setDraft } from "~/data/drafts";
 import type { Change } from "~/data/live";
 import { pullWork, type Work } from "~/data/whole";
-import type { Decision, TaskView } from "~/data/work";
+import type { Decision, PullQuestion, PullQuestions, TaskView } from "~/data/work";
 import { t } from "~/i18n";
 import { checkState, type Activity } from "~/components/work/PullActivity";
 
-export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "merge" | "ready" | "changes" | "resume";
+export type Deed = "start" | "tell" | "stop" | "answer" | "secret" | "without" | "merge" | "ready" | "changes" | "resume";
 
 // asksOf is the question a task waits on: its agent's, or that of one of kamar's own stops.
 export const asksOf = (task?: TaskView): Decision | undefined => (task && (task.state === "waiting" || task.state === "needs_human") ? task.decision : undefined);
@@ -27,13 +28,15 @@ export function deedsOf({ task, pull }: Work, behind = false): Deed[] {
     case "running":
       return ["tell", "stop"];
     case "waiting":
-      if (task.secret) return ["secret"];
+      if (task.secret) return task.can_go_on ? ["secret", "without"] : ["secret"];
       return task.decision || task.can_go_on ? ["answer"] : [];
     case "done":
-      return merge.length && task.can_go_on ? [...merge, "changes"] : merge;
+      // Its agent goes on until its pull request is merged or closed, and with none at all too.
+      return task.can_go_on && (merge.length || !pull) ? [...merge, "changes"] : merge;
     case "needs_human":
     case "not_done":
     case "failed":
+    case "cancelled":
       if (asksOf(task)) return ["answer", ...merge];
       return task.can_go_on ? [...merge, "resume"] : merge;
     default:
@@ -50,6 +53,19 @@ export function optionsOf(task: TaskView) {
     .sort((x, y) => Number(y.option === d.recommended) - Number(x.option === d.recommended))
     .map((o) => ({ ...o, recommended: o.option === d.recommended, off: no_agent && needsAgent(o) }));
 }
+
+// unsettled are the decisions of a pull request that wait for the user: one they left to talk over still does.
+export const unsettled = (pq?: PullQuestions) => (pq?.questions ?? []).filter((q) => !q.answer || q.answer.choice === "talk");
+
+// nextOf is the one the numbers pick an option of: those to talk over come last.
+export const nextOf = (pq?: PullQuestions) => unsettled(pq).find((q) => !q.answer) ?? unsettled(pq)[0];
+
+// choicesOf are the options of a decision of a pull request, in the order of those of a question.
+export const choicesOf = (pq: PullQuestions, q: PullQuestion) =>
+  q.ask.options
+    .map((o, i) => ({ do: o.do, option: i + 1, label: labelOf(o.do, q), effect: effectOf(o.do, !!pq.task), recommended: i + 1 === q.ask.recommended }))
+    .filter((o) => o.do !== "talk" || q.answer?.choice !== "talk")
+    .sort((x, y) => Number(y.recommended) - Number(x.recommended));
 
 // inWords says whether a question also takes an answer of the user's own.
 export const inWords = (task: TaskView) => !!task.can_go_on && !(task.decision && closesError(task.decision));
@@ -79,6 +95,15 @@ export async function giveSecret(task: TaskView, value: string) {
   apply(both(answered(task.id), oneLess)).done();
   toast(t("secret.saved", { name: task.secret! }), { sub: task.task });
   return true;
+}
+
+// goWithout has the agent of a task go on without the key it lacks.
+export function goWithout(task: TaskView) {
+  const name = task.secret!;
+  undoable(t("detail.withoutSaid", { name }), () => api(`/tasks/${task.id}/answer`, { answer: t("detail.withoutSays", { name }) }), {
+    change: both(answered(task.id), oneLess),
+    sub: task.task,
+  });
 }
 
 // changesKey is where what the user wants changed waits until they send it.
@@ -111,6 +136,44 @@ const pulled = (pull: string, state: "open" | "merged"): Change => {
     return { ...board, waiting };
   };
 };
+
+// whyKey is where the reason of a decision waits until the user takes it.
+export const whyKey = (pq: PullQuestions, q: PullQuestion) => `why:${pq.pull}:${q.id}`;
+
+const settled = (pull: string, id: string, choice: "keep" | "change" | "talk"): Change => {
+  const now = (pq: PullQuestions) => ({
+    ...pq,
+    questions: pq.questions.map((q) => (q.id === id ? { ...q, answer: { ...q.answer, choice } as PullQuestion["answer"] } : q)),
+  });
+  return (path, data) => {
+    if (path.startsWith("/work/")) {
+      const work = data as Work;
+      return work.decisions?.pull === pull ? { ...work, decisions: now(work.decisions) } : data;
+    }
+    if (path.split("?")[0] !== "/board") return data;
+    const board = data as Board;
+    const waiting = board.waiting.flatMap((w) => {
+      if (w.kind !== "decisions" || w.decisions?.pull !== pull) return [w];
+      const decisions = now(w.decisions);
+      return unsettled(decisions).length ? [{ ...w, decisions }] : [];
+    });
+    return { ...board, waiting };
+  };
+};
+
+// decide settles a decision of a pull request, and says whether it was the last one the user had not answered.
+export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof choicesOf>[number]): boolean {
+  const note = draftOf(whyKey(pq, q)).trim();
+  const others = unsettled(pq).filter((x) => x.id !== q.id);
+  const change = settled(pq.pull, q.id, o.do);
+  setDraft(whyKey(pq, q), "");
+  undoable(t("pd.chose", { label: o.label }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
+    change: others.length || o.do === "talk" ? change : both(change, oneLess),
+    sub: pq.title,
+    undone: () => note && giveBack(whyKey(pq, q), note),
+  });
+  return !others.some((x) => !x.answer);
+}
 
 // Sure is why a merge asks first: its brief found a high risk, or some checks are red.
 export interface Sure {

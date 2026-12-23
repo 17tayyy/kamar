@@ -83,6 +83,8 @@ const works = {
   w2: { task: base("w2", "waiting", { secret: "MAIL_KEY", question: "To send the mail" }) },
   w3: { task: base("w3", "done", { started: "2026-12-23T10:00:00Z", rounds: [round] }), pull: pullView(7, { task: "w3" }) },
   "acme/shop/9": { pull: pullView(9) },
+  r2: { task: base("r2", "running", { started: "2026-12-23T10:00:00Z", phase: "work" }), lines: { additions: 3, deletions: 1 } },
+  c1: { task: base("c1", "cancelled", { started: "2026-12-23T10:00:00Z" }) },
   d1: { task: base("d1", "done", { started: "2026-12-23T10:00:00Z", commits: ["abc feat: the list"] }) },
   e1: { task: base("e1", "failed", { why: "It reads 100 an hour" }) },
 } as unknown as Record<string, Work>;
@@ -229,6 +231,10 @@ test("only the tabs with something come out", async () => {
   expect(tabs()).toEqual(["summary", "changes"]);
   await act(async () => (await import("~/router")).navigate("/?work=r1"));
   await settle();
+  expect(tabs()).toEqual(["summary", "session"]);
+  // One that runs has its changes once it changed something.
+  await act(async () => (await import("~/router")).navigate("/?work=r2"));
+  await settle();
   expect(tabs()).toEqual(["summary", "changes", "session"]);
   // One that ended with no pull request has its changes too.
   await act(async () => (await import("~/router")).navigate("/?work=d1"));
@@ -279,6 +285,19 @@ test("a question says what the work is, what has happened and what each option d
   expect(sent).toEqual([{ path: "/tasks/w1/answer", body: { option: 2 } }]);
 });
 
+test("a number picks nothing where the options are not seen", async () => {
+  answers["/work/w1"] = { task: { ...works.w1.task, started: "2026-12-23T10:00:00Z" } };
+  await open("/?work=w1&in=waiting");
+  await click($('[data-work-tab="session"]'));
+  await key("1");
+  expect(panel()?.dataset.work).toBe("w1");
+  expect(document.body.textContent).not.toContain("Answered");
+  await click($('[data-work-tab="summary"]'));
+  await key("1");
+  expect(panel()).toBeNull();
+  expect(document.body.textContent).toContain("Answered: The first of the list");
+});
+
 test("a question is answered in words too, and the first Escape only leaves the field", async () => {
   await open("/?work=w1&in=waiting");
   const field = panel()!.querySelector("textarea")!;
@@ -306,6 +325,75 @@ test("a key goes to the secrets and is nowhere else, and one kamar refuses stays
   expect(panel()).toBeNull();
   expect(document.body.innerHTML).not.toContain("s3cret-value");
   expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain("s3cret-value");
+});
+
+test("one that lacks a key goes on without it when the user says so", async () => {
+  await open("/?work=w2&in=waiting&review=1");
+  expect(deeds()).toEqual(["secret", "without"]);
+  vi.useFakeTimers();
+  await act(async () => deed("without")!.click());
+  expect(panel()?.dataset.work).toBe("w3");
+  await act(async () => void vi.advanceTimersByTime(5_100));
+  expect(sent).toEqual([{ path: "/tasks/w2/answer", body: { answer: expect.stringContaining("You will not have MAIL_KEY: go on without it") } }]);
+});
+
+const decision = (id: string, recommended: number) => ({
+  id,
+  decision: { what: "Decision " + id, instead: "a week", kind: "product" },
+  ask: { question: "", options: ["keep", "change", "talk"].map((o) => ({ label: o, do: o })), recommended },
+});
+const questions = {
+  pull: "acme/shop#9",
+  repo: "acme/shop",
+  number: 9,
+  title: "Someone's",
+  author: "ana",
+  public: false,
+  updated: "",
+  questions: [decision("d1", 2), decision("d2", 1)],
+};
+
+test("going through the decisions of a pull request, a number picks and the last one gives way to the next", async () => {
+  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: questions } as unknown as BoardWait;
+  answers["/board"] = { ...board, waiting: [decided, board.waiting[0], board.waiting[3]] };
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: questions };
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  const options = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-decision="${id}"] [data-option]`)];
+  // The recommended one is the first, whichever it is, and the numbers are of the first one to decide.
+  expect(options("d1").map((o) => o.dataset.option)).toEqual(["2", "1", "3"]);
+  expect(options("d1").map((o) => o.querySelector("kbd")?.textContent)).toEqual(["1", "2", "3"]);
+  expect(options("d2").map((o) => o.querySelector("kbd"))).toEqual([null, null, null]);
+  await type($('[data-decision="d1"] textarea'), "It fills up");
+  vi.useFakeTimers();
+  const press = (k: string) => act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+  await press("1");
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  expect(options("d1")).toHaveLength(0);
+  expect(panel()?.textContent).toContain("Changed to a week");
+  expect(options("d2").map((o) => o.querySelector("kbd")?.textContent)).toEqual(["1", "2", "3"]);
+  await press("1");
+  expect(panel()?.dataset.work).toBe("w1");
+  await act(async () => void vi.advanceTimersByTime(5_100));
+  expect(sent).toEqual([
+    { path: "/pulls/acme/shop/9/decisions/d1", body: { option: 2, note: "It fills up" } },
+    { path: "/pulls/acme/shop/9/decisions/d2", body: { option: 1 } },
+  ]);
+});
+
+test("a pull request whose decisions are settled still waits to be merged, and one opened to look at stays", async () => {
+  const decided = { ...shop, key: "decisions:9", kind: "decisions", title: "Someone's", decisions: { ...questions, questions: [decision("d1", 1)] } } as unknown as BoardWait;
+  answers["/board"] = { ...board, waiting: [decided, board.waiting[3]] };
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], decisions: decided.decisions };
+  await open("/?work=acme/shop/9&in=waiting&review=1");
+  await key("1");
+  expect(panel()?.dataset.work).toBe("acme/shop/9");
+  expect(document.body.textContent).not.toContain("Nothing else waits for you");
+  expect(deeds()).toEqual(["merge", "changes"]);
+  await act(async () => root!.unmount());
+  box.remove();
+  await open("/?work=acme/shop/9&in=waiting");
+  await key("1");
+  expect(panel()?.textContent).toContain("Left as it is");
 });
 
 test("going through what waits passes to the next as each is decided, and ends when none is left", async () => {
@@ -408,6 +496,18 @@ test("each state has its deeds at the foot, and they go to kamar", async () => {
   expect(panel()?.textContent).toContain("It reads 100 an hour");
   await click(deed("resume"));
   expect(sent.at(-1)?.path).toBe("/tasks/e1/answer");
+  // One the user stopped goes on with what they write in its Summary.
+  await to("c1");
+  expect(deeds()).toEqual(["resume"]);
+  await type(panel()!.querySelector("textarea"), "Only the names");
+  await click(deed("resume"));
+  expect(sent.at(-1)).toEqual({ path: "/tasks/c1/answer", body: { answer: "Only the names" } });
+  await to("d1");
+  expect(deeds()).toEqual(["changes"]);
+  await click(deed("changes"));
+  await type($("[data-foot] textarea"), "In red");
+  await click(deed("send"));
+  expect(sent.at(-1)).toEqual({ path: "/tasks/d1/answer", body: { answer: "In red" } });
 });
 
 test("the changes come by file, each folded or open", async () => {

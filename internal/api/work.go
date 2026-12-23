@@ -23,6 +23,13 @@ type workView struct {
 	Decisions *pullQuestions `json:"decisions,omitempty"`
 	// Doing is the last tool the agent of a running task used, as on the board.
 	Doing *part `json:"doing,omitempty"`
+	// Lines are those a running task has changed so far, as on the board; none before it changed any.
+	Lines *workLines `json:"lines,omitempty"`
+}
+
+type workLines struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
 }
 
 // getWork answers a task by its id.
@@ -74,9 +81,18 @@ func (s *Server) workOfTask(ctx context.Context, id string) (workView, error) {
 	if v.Task, err = s.ask(ctx, "get_task", map[string]any{"id": t.ID}); err != nil {
 		return v, err
 	}
-	if t.State == store.Running && s.Data != "" {
-		_, _, log := mcp.Phase(s.Data, t.ID)
-		v.Doing = doingNow(log)
+	if t.State == store.Running {
+		if s.Data != "" {
+			_, _, log := mcp.Phase(s.Data, t.ID)
+			v.Doing = doingNow(log)
+		}
+		live, err := s.Store.LiveLines()
+		if err != nil {
+			return v, err
+		}
+		if n := changedBy(live, t, outlineOf(t)); n.Additions+n.Deletions > 0 {
+			v.Lines = &workLines{Additions: n.Additions, Deletions: n.Deletions}
+		}
 	}
 	name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0])
 	if !ok || t.PRNumber == 0 {
