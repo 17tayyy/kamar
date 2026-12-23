@@ -8,6 +8,7 @@ import { Reply } from "~/components/work/GoOn";
 import { Kbd } from "~/components/work/Kbd";
 import { undoable } from "~/data/act";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { covered } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 
 type Option = Decision["options"][number];
@@ -96,7 +97,7 @@ export function Decide({
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
+      if (covered()) return;
       if (e.key === "Escape" && noting.current) {
         closeNote();
       } else if (/^[1-4]$/.test(e.key)) {

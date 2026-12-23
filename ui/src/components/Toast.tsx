@@ -97,7 +97,7 @@ function Item({ item }: { item: Toast }) {
   );
 }
 
-export function Toaster() {
+export function Toaster({ className }: { className?: string }) {
   const list = useSyncExternalStore(
     (w) => {
       watchers.add(w);
@@ -106,7 +106,7 @@ export function Toaster() {
     () => toasts,
   );
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-[140] flex flex-col items-end gap-2 sm:inset-x-auto sm:end-4 sm:w-90">
+    <div aria-live="polite" className={cn("pointer-events-none fixed inset-x-4 bottom-4 z-[140] flex flex-col items-end gap-2 sm:inset-x-auto sm:end-4 sm:w-90", className)}>
       {list.map((x) => (
         <Item item={x} key={x.id} />
       ))}

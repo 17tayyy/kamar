@@ -1,7 +1,8 @@
-import { Settings } from "lucide-react";
+import { Settings, Sparkles } from "lucide-react";
 import type { Computer } from "~/data/sidebar";
 import type { Plan } from "~/data/types";
 import { t } from "~/i18n";
+import { newAppKey, store } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
 import { sidebarRow } from "./ui/sidebar";
@@ -76,6 +77,13 @@ export function SidebarFoot({ computers, plan, chatPlans = [], path }: { compute
       {chatPlans.map((p) => (
         <PlanOf key={p.account || ""} missing={p.no_data ? t("plan.noData") : p.stale ? t("plan.old") : undefined} name={t("plan.chats")} plan={p} />
       ))}
+      <button aria-checked="false" className={sidebarRow()} onClick={() => store(newAppKey, "on")} role="switch" title={t("frame.newHint")} type="button">
+        <Sparkles />
+        <span className="flex-1 truncate">{t("frame.new")}</span>
+        <span aria-hidden="true" className="flex h-4 w-7 items-center rounded-full bg-foreground/15 p-0.5">
+          <span className="size-3 rounded-full bg-background" />
+        </span>
+      </button>
       <a aria-current={path === "/settings" ? "page" : undefined} className={sidebarRow()} {...link("/settings")}>
         <Settings />
         {t("nav.settings")}

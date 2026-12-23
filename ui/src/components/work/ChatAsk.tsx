@@ -7,6 +7,7 @@ import { t } from "~/i18n";
 import { Kbd } from "~/components/work/Kbd";
 import { toast } from "~/components/Toast";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { covered } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 
 // answerAsk answers what a conversation's Claude asks: a permission with allow, allow_always or deny, with what to
@@ -131,7 +132,7 @@ function PermissionCard({
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (typing(el) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
+      if (covered()) return;
       if (e.key === "Enter" && !el.closest("button, a") && !(instead.current && el.classList.contains("ch-input"))) {
         e.preventDefault();
         e.stopPropagation();
@@ -286,7 +287,7 @@ function QuestionCard({ chat, ask, keys, lead: focus, onAnswered }: { chat: stri
     if (!keys || free) return;
     function onKey(e: KeyboardEvent) {
       if (typing(e.target as HTMLElement) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
+      if (covered()) return;
       const k = Number(e.key);
       if (Number.isInteger(k) && k >= 1 && k <= n) {
         e.preventDefault();

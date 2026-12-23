@@ -6,6 +6,7 @@ import { Box, Row, Section } from "~/components/work/SetField";
 import { Skeleton } from "~/components/work/Skeleton";
 import { undoable } from "~/data/act";
 import { api, useData } from "~/data/api";
+import { forgetKept } from "~/data/kept";
 import type { Device } from "~/data/work";
 import { t } from "~/i18n";
 import { ago } from "~/work/format";
@@ -21,6 +22,7 @@ function unpair(d: Device) {
 function signOut() {
   undoable(t("settings.signingOut"), async () => {
     await api("/unpair", {});
+    forgetKept();
     location.reload();
   });
 }

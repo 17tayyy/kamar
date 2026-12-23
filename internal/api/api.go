@@ -68,6 +68,8 @@ type Server struct {
 	Access *access.Verifier
 	// Version is this kamar's, which the user's computers run too: they update themselves to it.
 	Version string
+	// Slots is how many agents kamar's server runs at once, 0 when it runs none.
+	Slots int
 	// Update, when set, says what version runs and how kamar's updates of itself went.
 	Update func() upgrade.Status
 	// Memory, when set, says how the server holds the processes of its tasks to a memory limit.
@@ -271,6 +273,7 @@ func (s *Server) Handler() http.Handler {
 	paired("POST /api/push/unsubscribe", s.unsubscribe)
 	paired("POST /api/push/test", s.testPush)
 
+	paired("GET /api/frame", s.frame)
 	// The app reads the status whole: the status tool gives it in short to a Claude Code session.
 	paired("GET /api/status", s.tool("status", whole(query("project"))))
 	paired("GET /api/board", s.getBoard)

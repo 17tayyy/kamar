@@ -9,6 +9,9 @@
 @custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:not([data-theme="dark"], [data-theme="dark"] *));
 
+/* The new app's phone, the same width usePhone asks for. */
+@custom-variant phone (@media (max-width: 820px));
+
 @theme {
   --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
@@ -74,6 +77,102 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
+
+  /* The new app: docs/app/DESIGN.md says what each is for. */
+  --color-app-bg: var(--app-bg);
+  --color-app-card: var(--app-card);
+  --color-app-fg: var(--app-fg);
+  --color-app-fg2: var(--app-fg2);
+  --color-app-mut: var(--app-mut);
+  --color-app-line: var(--app-line);
+  --color-app-line2: var(--app-line2);
+  --color-app-soft: var(--app-soft);
+  --color-app-side: var(--app-side);
+  --color-app-hov: var(--app-hov);
+  --color-app-sel: var(--app-sel);
+  --color-app-track: var(--app-track);
+  --color-app-amber: var(--app-amber);
+  --color-app-amber-soft: var(--app-amber-soft);
+  --color-app-green: var(--app-green);
+  --color-app-green-soft: var(--app-green-soft);
+  --color-app-violet: var(--app-violet);
+  --color-app-violet-soft: var(--app-violet-soft);
+  --color-app-blue: var(--app-blue);
+  --color-app-blue-soft: var(--app-blue-soft);
+  --color-app-red: var(--app-red);
+  --color-app-red-soft: var(--app-red-soft);
+  --color-app-gray-soft: var(--app-gray-soft);
+  --color-app-on: var(--app-on);
+  --color-app-on-dim: var(--app-on-dim);
+  --color-app-meter: var(--app-meter);
+  --color-app-chart: var(--app-chart);
+  --color-app-chart-red: var(--app-chart-red);
+  --color-app-chart-green: var(--app-chart-green);
+  --color-app-primary: var(--app-primary);
+  --color-app-primary-fg: var(--app-primary-fg);
+  --color-app-veil: var(--app-veil);
+  --text-app: 0.8125rem;
+  --text-app--line-height: 1.45;
+  --text-app-sm: 0.75rem;
+  --text-app-sm--line-height: 1.45;
+  --text-app-xs: 0.71875rem;
+  --text-app-xs--line-height: 1.45;
+  --text-app-2xs: 0.65625rem;
+  --text-app-2xs--line-height: 1.3;
+  --text-app-touch: 0.96875rem;
+  --text-app-touch--line-height: 1.45;
+  --text-app-title: 1.3125rem;
+  --text-app-title--line-height: 1.3;
+  --text-app-title--letter-spacing: -0.02em;
+  --text-app-title--font-weight: 650;
+  --text-app-project: 1.25rem;
+  --text-app-project--line-height: 1.3;
+  --text-app-project--letter-spacing: -0.02em;
+  --text-app-project--font-weight: 650;
+  --spacing-app-side: 252px;
+  --spacing-app-row: 30px;
+  --spacing-app-top: 46px;
+  --spacing-app-top-phone: 52px;
+  --spacing-app-tabs: 54px;
+  --spacing-app-touch: 44px;
+  --spacing-app-panel: 330px;
+  --spacing-app-aside: min(540px, 48vw);
+  --spacing-app-dialog: 600px;
+  --radius-app-mark: 4.5px;
+  --radius-app-badge: 6px;
+  --radius-app-row: 7px;
+  --radius-app-card: 9px;
+  --radius-app-main: 11px;
+  --radius-app-dialog: 13px;
+  --radius-app-sheet: 16px;
+  --shadow-app: 0 1px 2px var(--app-shadow-soft);
+  --shadow-app-pop: 0 14px 44px -10px var(--app-shadow), 0 2px 6px -2px var(--app-shadow);
+  --animate-app-pop: app-pop 120ms ease;
+  --animate-app-pulse: app-pulse 1.8s infinite;
+  --animate-app-load: app-load 1.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+  --animate-app-late: app-late 200ms ease 150ms both;
+
+  @keyframes app-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.985) translateY(4px);
+    }
+  }
+  @keyframes app-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes app-load {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @keyframes app-late {
+    from {
+      opacity: 0;
+    }
+  }
 
   @keyframes skeleton {
     0%,
@@ -303,6 +402,41 @@
   --message-action-hover: color-mix(in srgb, var(--primary) 90%, var(--background));
   --tool-error-icon: var(--color-red-500);
   --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
+  --app-bg: #fff;
+  --app-card: #fff;
+  --app-fg: #18181b;
+  --app-fg2: #43434b;
+  --app-mut: #6c6c76;
+  --app-line: #e6e6e9;
+  --app-line2: #d3d3d8;
+  --app-soft: #f5f5f6;
+  --app-side: #f6f6f7;
+  --app-hov: rgb(24 24 27 / 4.5%);
+  --app-sel: rgb(24 24 27 / 8.5%);
+  --app-track: #e8e8eb;
+  --app-amber: #b45309;
+  --app-amber-soft: #fdf1df;
+  --app-green: #047857;
+  --app-green-soft: #e2f6ee;
+  --app-violet: #6d28d9;
+  --app-violet-soft: #f0eafe;
+  --app-blue: #1d4ed8;
+  --app-blue-soft: #e8f0fe;
+  --app-red: #b91c1c;
+  --app-red-soft: #fdeaea;
+  --app-gray-soft: #f0f0f2;
+  --app-on: #ee9a34;
+  --app-on-dim: #f6cf9b;
+  --app-meter: #8d8d97;
+  --app-chart: #7c4fe0;
+  --app-chart-red: #e5484d;
+  --app-chart-green: #149a6b;
+  --app-primary: #18181b;
+  --app-primary-fg: #fff;
+  --app-veil: rgb(24 24 27 / 28%);
+  --app-mark: #e8743b;
+  --app-shadow: rgb(0 0 0 / 13%);
+  --app-shadow-soft: rgb(0 0 0 / 4.5%);
 
   @variant dark {
     color-scheme: dark;
@@ -342,7 +476,44 @@
     --secondary-foreground: var(--color-neutral-100);
     --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
     --tool-error-icon: #fca5a5;
+    --app-bg: #0e0e0f;
+    --app-card: #161617;
+    --app-fg: #f1f1f3;
+    --app-fg2: #cfcfd4;
+    --app-mut: #9a9aa3;
+    --app-line: #262629;
+    --app-line2: #3a3a3e;
+    --app-soft: #1c1c1e;
+    --app-side: #070708;
+    --app-hov: rgb(255 255 255 / 5.5%);
+    --app-sel: rgb(255 255 255 / 10%);
+    --app-track: #2c2c30;
+    --app-amber: #fbbf24;
+    --app-amber-soft: #31240c;
+    --app-green: #34d399;
+    --app-green-soft: #0d2b21;
+    --app-violet: #b79bfb;
+    --app-violet-soft: #251c3f;
+    --app-blue: #7fb0fd;
+    --app-blue-soft: #142345;
+    --app-red: #f98080;
+    --app-red-soft: #371616;
+    --app-gray-soft: #242427;
+    --app-on: #f0a03c;
+    --app-on-dim: #7a5316;
+    --app-chart: #8b6be8;
+    --app-chart-green: #22a878;
+    --app-primary: #f4f4f5;
+    --app-primary-fg: #18181b;
+    --app-veil: rgb(0 0 0 / 55%);
+    --app-shadow: rgb(0 0 0 / 60%);
+    --app-shadow-soft: rgb(0 0 0 / 35%);
   }
+}
+
+/* A page of before, inside the new app's frame, takes the frame's background. */
+@utility app-main {
+  --background: var(--app-bg);
 }
 
 @layer base {

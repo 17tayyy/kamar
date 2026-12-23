@@ -71,6 +71,7 @@ import { link, navigate, useAddress } from "~/router";
 import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
+import { covered } from "~/lib/shortcuts";
 import { cn } from "~/lib/utils";
 import { pullIn } from "~/work/pull";
 
@@ -686,7 +687,7 @@ export function NowPage() {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
+      if (covered()) return;
       const k = e.key.toLowerCase();
       // G and a letter is a jump to a section, which the shell takes.
       if (k === "g") {
