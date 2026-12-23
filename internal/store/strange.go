@@ -642,7 +642,12 @@ func (s *Store) SetItems(id string, items []Item) error {
 	return affected(res, err, fmt.Errorf("no such proposal: %s", id))
 }
 
-func many[T any](db *sql.DB, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
+// queries is the database or a transaction of it.
+type queries interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func many[T any](db queries, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -682,6 +687,8 @@ var versioned = []struct {
 	{table: "guards", latest: []string{"updated_at"}},
 	{table: "guard_runs", each: []string{"outcome"}},
 	{table: "task_replies"},
+	{table: "ideas", latest: []string{"edited"}, each: []string{"state", "position"}},
+	{table: "own_issues", latest: []string{"edited"}, lengths: []string{"demoted", "dropped_at"}, each: []string{"start_mode", "position", "task"}},
 }
 
 var versionQuery = func() string {
@@ -707,7 +714,8 @@ var versionQuery = func() string {
 }()
 
 // Version changes whenever anything a client shows changes: tasks, conversations, proposals, pull requests,
-// releases, the plan's usage, the scheduled tasks, the guards and who had a task go on, whoever wrote them.
+// releases, the plan's usage, the scheduled tasks, the guards, who had a task go on, the ideas and the issues of kamar's own,
+// whoever wrote them.
 func (s *Store) Version() (string, error) {
 	var v string
 	err := s.read.QueryRow(versionQuery).Scan(&v)

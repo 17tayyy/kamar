@@ -117,6 +117,19 @@ type Task struct {
 	Investigates *TrackedError `json:",omitempty"`
 	// Chat is the conversation of the user's with kamar whose agent made it, if one did.
 	Chat string `json:",omitempty"`
+	// OwnIssue is the issue of kamar's own the task carries out, by its reference. It is not in Issue, which is Linear's
+	// or GitHub's: both may look the same, and nothing outside kamar knows this one.
+	OwnIssue string `json:",omitempty"`
+	// Files are the captures its agent gets.
+	Files []Capture `json:",omitempty"`
+}
+
+// IssueRef is the issue the task comes from, wherever it is kept, as the apps name it.
+func (t Task) IssueRef() string {
+	if t.OwnIssue != "" {
+		return t.OwnIssue
+	}
+	return t.Issue
 }
 
 // Again is a new task of the backlog that asks what t asks: on its repository, where t runs next, or on any computer
@@ -124,7 +137,8 @@ type Task struct {
 // stay with t.
 func (s *Store) Again(t Task) Task {
 	return Task{Issue: t.Issue, Source: t.Source, Base: t.Base, Text: t.Text, Gates: t.Gates, OwnGates: t.OwnGates, WantsPR: t.WantsPR, State: Backlog,
-		Machine: s.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates}
+		Machine: s.HomeOf(t.NextMachine(), t.Source), Placed: t.Placed, ReportOnly: t.ReportOnly, Investigates: t.Investigates,
+		OwnIssue: t.OwnIssue, Files: t.Files}
 }
 
 // Outlined is what lists show of its report: the Outline of a task of a list, or the whole Report of one that Get gave.
@@ -239,8 +253,28 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return errors.Join(s.read.Close(), s.db.Close()) }
 
-// Add queues a task and returns it with its new id.
+// Add queues a task and returns it with its new id. One of an issue of kamar's own that another task goes on with is made
+// without it.
 func (s *Store) Add(t Task) (Task, error) {
+	its := true
+	added, err := s.insert(t, func(tx *sql.Tx, id string) (err error) {
+		if t.OwnIssue == "" {
+			return nil
+		}
+		if its, err = takeOver(tx, t.OwnIssue, id); err != nil || its {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE tasks SET own_issue = '' WHERE id = ?`, id)
+		return err
+	})
+	if !its {
+		added.OwnIssue = ""
+	}
+	return added, err
+}
+
+// insert keeps a new task, along with what with does once it is in.
+func (s *Store) insert(t Task, with func(tx *sql.Tx, id string) error) (Task, error) {
 	g, err := json.Marshal(nonNil(t.Gates))
 	if err != nil {
 		return t, err
@@ -262,21 +296,34 @@ func (s *Store) Add(t Task) (Task, error) {
 	t.After = after
 	t.Placed = t.Placed || t.Machine != ""
 	t.Created = time.Now().UTC().Truncate(time.Second)
-	place := `(SELECT coalesce(max(position), 0) + 1 FROM tasks)`
+	// The issues of kamar's own are in the same order.
+	place := `(SELECT max(coalesce((SELECT max(position) FROM tasks), 0), coalesce((SELECT max(position) FROM own_issues), 0)) + 1)`
 	if t.Schedule != "" || t.Guard != "" {
-		place = `(SELECT coalesce(min(position), 1) - 1 FROM tasks)`
+		place = `(SELECT min(coalesce((SELECT min(position) FROM tasks), 1), coalesce((SELECT min(position) FROM own_issues), 1)) - 1)`
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return t, err
+	}
+	defer tx.Rollback()
 	for range 5 {
 		t.ID = newID()
-		err = s.db.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, placed, own_gates, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
+		err = tx.QueryRow(`INSERT INTO tasks (id, issue, source, base, text, gates, wants_pr, state, created_at, proposal, machine, plan, issue_read, start_mode, after_tasks, schedule, guard, report_only, investigates, chat, placed, own_gates, own_issue, files, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+place+`) RETURNING position`,
 			t.ID, t.Issue, t.Source, t.Base, t.Text, string(g), t.WantsPR, t.State, stamp(t.Created), t.Proposal, t.Machine, t.Plan, t.IssueRead,
-			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat, t.Placed, t.OwnGates).Scan(&t.Position)
+			t.Start, idList(t.After), t.Schedule, t.Guard, t.ReportOnly, trackedJSON(t.Investigates), t.Chat, t.Placed, t.OwnGates,
+			t.OwnIssue, asJSON(t.Files)).Scan(&t.Position)
 		if err == nil || !isUnique(err) {
 			break
 		}
 	}
-	return t, err
+	if err != nil {
+		return t, err
+	}
+	if err := with(tx, t.ID); err != nil {
+		return t, err
+	}
+	return t, tx.Commit()
 }
 
 // Claim takes the oldest queued task that runs on kamar's server and marks it running in this process, or reports
@@ -555,12 +602,20 @@ func (s *Store) goOn(id, reply, by string) error {
 	}
 	defer tx.Rollback()
 	var state State
-	err = tx.QueryRow(`SELECT state FROM tasks WHERE id = ?`, id).Scan(&state)
+	var own string
+	err = tx.QueryRow(`SELECT state, own_issue FROM tasks WHERE id = ?`, id).Scan(&state, &own)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	case err != nil:
 		return err
+	}
+	if own != "" {
+		if its, err := takeOver(tx, own, id); err != nil {
+			return err
+		} else if !its {
+			return fmt.Errorf("task %s cannot go on: its issue, %s, was dropped, or another task goes on with it or did it", id, own)
+		}
 	}
 	res, err := tx.Exec(`UPDATE tasks SET state = ?, reply = ?, error = '', stop_asked = '', stopped = '', finished_at = '', lease = '', publish = '', `+toNext+`
 		WHERE id = ? AND state IN (?, ?, ?, ?, ?, ?)`, Queued, reply, id, Waiting, NeedsHuman, NotDone, Failed, Cancelled, Done)
@@ -1045,7 +1100,7 @@ func (s *Store) UsageReads(since time.Time) ([]UsageRead, error) {
 	return out, rows.Err()
 }
 
-const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != '', own_gates`
+const columns = `id, issue, source, base, text, gates, wants_pr, state, report, pr_number, pr_url, error, created_at, started_at, finished_at, stop_asked, proposal, machine, worker, lease, reply, publish, first_started_at, worked, plan, issue_read, stopped, start_mode, after_tasks, position, demoted, schedule, guard, report_only, investigates, chat, placed, next_machine, moving, ran_on, handed != '', own_gates, own_issue, files`
 
 // lineColumns are columns with what lists show of the report in its place, for a list never to read the reports whole.
 var lineColumns = strings.Replace(columns, " report,", ` coalesce((SELECT outline FROM task_outlines WHERE task = tasks.id), ''),`, 1)
@@ -1061,11 +1116,11 @@ func scanLine(row scanner) (Task, error) {
 
 func scan(row scanner) (Task, error) {
 	var t Task
-	var g, report, created, started, finished, stop, lease, publish, first, stopped, after, demoted, investigates string
+	var g, report, created, started, finished, stop, lease, publish, first, stopped, after, demoted, investigates, files string
 	var secs int64
 	if err := row.Scan(&t.ID, &t.Issue, &t.Source, &t.Base, &t.Text, &g, &t.WantsPR, &t.State, &report, &t.PRNumber, &t.PRURL, &t.Error,
 		&created, &started, &finished, &stop, &t.Proposal, &t.Machine, &t.Worker, &lease, &t.Reply, &publish, &first, &secs, &t.Plan, &t.IssueRead, &stopped,
-		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed, &t.OwnGates); err != nil {
+		&t.Start, &after, &t.Position, &demoted, &t.Schedule, &t.Guard, &t.ReportOnly, &investigates, &t.Chat, &t.Placed, &t.Next, &t.Moving, &t.RanOn, &t.Handed, &t.OwnGates, &t.OwnIssue, &files); err != nil {
 		return t, err
 	}
 	if investigates != "" {
@@ -1075,6 +1130,9 @@ func scan(row scanner) (Task, error) {
 		}
 	}
 	_ = json.Unmarshal([]byte(after), &t.After)
+	if files != "[]" {
+		_ = json.Unmarshal([]byte(files), &t.Files)
+	}
 	if demoted != "" {
 		var d Demotion
 		if json.Unmarshal([]byte(demoted), &d) == nil {
@@ -1200,8 +1258,19 @@ func (s *Store) SetPlanned(id, text string) error {
 	return affected(res, err, fmt.Errorf("task %s is not running", id))
 }
 
-// Delete removes a task that does not run nor wait to run.
+// Delete removes a task that does not run nor wait to run. The issue of kamar's own it did stays done.
 func (s *Store) Delete(id string) error {
+	t, err := s.Glance(id)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if t.ID == id && t.OwnIssue != "" {
+		if i, err := s.GetOwnIssue(t.OwnIssue); err == nil && i.Task == id && i.State == IssueDone {
+			if _, err := s.db.Exec(`UPDATE own_issues SET done_at = ? WHERE ref = ?`, stamp(time.Now()), i.Ref); err != nil {
+				return err
+			}
+		}
+	}
 	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND state NOT IN (?, ?, ?)`, id, Queued, Running, Waiting)
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
