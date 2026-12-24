@@ -2127,7 +2127,28 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 	if t.State == store.Running {
 		return s.sayTo(t, a.Answer)
 	}
-	return s.goOn(ctx, t, r, a.Answer)
+	return s.goOn(ctx, t, r, a.Answer, s.Store.Answer)
+}
+
+// TellForKamar has the agent of a task go on with what kamar itself wants of it, as answer_task does with what the user
+// says, without counting as the user's.
+func (s *Server) TellForKamar(ctx context.Context, id, say string) error {
+	t, err := s.Store.Get(id)
+	if err != nil {
+		return err
+	}
+	if t.State == store.Running {
+		if _, told, err := s.Store.TellTaskForKamar(t.ID, say); err != nil || told {
+			return err
+		}
+		// It ended meanwhile.
+		if t, err = s.Store.Get(id); err != nil {
+			return err
+		}
+	}
+	r, _ := report(t)
+	_, err = s.goOn(ctx, t, r, say, s.Store.GoOnForKamar)
+	return err
 }
 
 // choose does what the option n of the decision a task waits on says, with what the user adds in note.
@@ -2150,7 +2171,7 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 	}
 	switch o.Do {
 	case "", factory.DoGoOn:
-		out, err := s.goOn(ctx, t, r, d.Chosen(n, note))
+		out, err := s.goOn(ctx, t, r, d.Chosen(n, note), s.Store.Answer)
 		if m, ok := out.(map[string]any); ok {
 			m["chose"] = o.Label
 		}
@@ -2184,12 +2205,12 @@ func (s *Server) sayTo(t store.Task, say string) (any, error) {
 		"note": "its agent reads it as it works, and goes on with it in mind"}, nil
 }
 
-// goOn has the agent of a task go on with what the user says.
-func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string) (any, error) {
+// goOn has the agent of a task go on with what it is told, which answer keeps as the user's or as kamar's.
+func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string, answer func(id, say string) error) (any, error) {
 	if err := canGoOn(t, r, s.prState(t)); err != nil {
 		return nil, err
 	}
-	if err := s.Store.Answer(t.ID, say); err != nil {
+	if err := answer(t.ID, say); err != nil {
 		return nil, err
 	}
 	t, err := s.Store.Get(t.ID)

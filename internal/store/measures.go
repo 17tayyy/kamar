@@ -52,6 +52,7 @@ const (
 	WhyCI         = "ci"         // the CI of its pull request failed
 	WhyConflicts  = "conflicts"  // its pull request conflicts with its base
 	WhyBase       = "base"       // the gates failed on it merged into its base, which moved
+	WhyDecisions  = "decisions"  // kamar, on its own, wanted changed what it decided against the project's decisions
 	WhyUser       = "user"       // the user told it something
 )
 
@@ -176,7 +177,8 @@ func whyRound(rounds []measuredRound, i int) (why, said string) {
 }
 
 // whyTold is why a round that was told something was needed, by how that starts: what kamar tells on its own always starts
-// the same way. A round that goes on after a cut may be told again what the user asked in the one before.
+// the same way. A round that goes on after a cut may be told again what the user asked in the one before, and one with
+// decisions to change may be told what the user added to them.
 func whyTold(told string) (why, said string) {
 	told = strings.TrimSpace(told)
 	for _, start := range []string{ComputerBack, MovedOn} {
@@ -187,6 +189,12 @@ func whyTold(told string) (why, said string) {
 			}
 			return WhyCut, said
 		}
+	}
+	if reason.Tells(told, reason.DecisionsAgainst) {
+		if _, more, ok := strings.Cut(told, userAlso); ok {
+			_, said = whyTold(more)
+		}
+		return WhyDecisions, said
 	}
 	for _, k := range []struct {
 		code reason.Code

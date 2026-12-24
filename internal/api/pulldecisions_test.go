@@ -751,8 +751,11 @@ func kamarChangedATask(t *testing.T) (*kit, store.Task, string) {
 	p.TaskID = task.ID
 	k.s.Store.SavePull(p)
 	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	told, _ := k.s.Store.Get(task.ID)
+	heard, _ := json.Marshal(told.Reply)
 	k.s.Store.Start(task.ID)
-	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(report), "")
+	after := strings.Replace(report, "]}", `,{"Number":2,"Agent":{"SessionID":"s1","Text":"Changed."},"Told":`+string(heard)+"}]}", 1)
+	k.s.Store.Finish(task.ID, store.Done, json.RawMessage(after), "")
 	for _, q := range questionsAt(t, k, "/api/pulls/acme/web/4/decisions").Questions {
 		if q.Answer != nil && q.Answer.ByKamar && q.Answer.Choice == store.AnswerChange {
 			return k, task, q.ID
@@ -760,6 +763,48 @@ func kamarChangedATask(t *testing.T) (*kit, store.Task, string) {
 	}
 	t.Fatal("kamar changed no decision")
 	return nil, task, ""
+}
+
+// What kamar wants changed on its own is kamar's, and what the user then answers of it is theirs.
+func TestWhatKamarChangesAloneIsNotTheUserSteppingIn(t *testing.T) {
+	k, task, id := kamarChangedATask(t)
+	spoken := func(want bool) {
+		t.Helper()
+		if got, err := k.s.Store.SpokenTo([]string{task.ID}); err != nil || got[task.ID] != want {
+			t.Errorf("the user told the task something: %v, %v", got[task.ID], err)
+		}
+	}
+	spoken(false)
+	all, _ := k.s.Store.RepliesOf(task.ID)
+	if len(all) != 1 || all[0].By != store.ByKamar {
+		t.Errorf("the task went on %+v", all)
+	}
+
+	if m, _ := k.s.Store.Measures([]string{task.ID}); len(m[task.ID].Rounds) != 2 || m[task.ID].Rounds[1].Why != store.WhyDecisions || m[task.ID].Rounds[1].Said != "" {
+		t.Errorf("it measures %+v", m[task.ID])
+	}
+
+	if code, body := k.do("POST", "/api/pulls/acme/web/4/decisions/"+id, `{"option":1}`); code != http.StatusOK {
+		t.Fatalf("leaving it as it was = %d %s", code, body)
+	}
+	spoken(true)
+}
+
+func TestKamarTellsItsChangesToATaskThatRunsAsItsOwn(t *testing.T) {
+	k, _ := decisionsKit(t)
+	task, _ := k.s.Store.Add(store.Task{Source: "/code/api", Text: "Shout the greeting"})
+	k.s.Store.Start(task.ID)
+	p, _ := k.s.Store.GetPull("acme/web", 4)
+	p.TaskID = task.ID
+	k.s.Store.SavePull(p)
+	k.s.DecideAlone(context.Background(), "acme/web", 4)
+	said, _ := k.s.Store.TaskMessages(task.ID)
+	if len(said) != 1 || said[0].Sender != "kamar" || !strings.Contains(said[0].Text, "Change it to: lowercase") {
+		t.Errorf("the task was told %+v", said)
+	}
+	if got, _ := k.s.Store.SpokenTo([]string{task.ID}); got[task.ID] {
+		t.Error("what kamar told it as it ran counts as the user's")
+	}
 }
 
 func TestLeavingWhatKamarChangedAfterTalkingItOverUndoesIt(t *testing.T) {

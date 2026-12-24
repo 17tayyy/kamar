@@ -17,3 +17,11 @@ CREATE TABLE merge_misses (
 	PRIMARY KEY (repo, number)
 );
 CREATE INDEX merge_misses_task ON merge_misses (task);
+-- What kamar decided on its own of a pull request was kept as the user's: it is kamar's, unless the user added to it.
+UPDATE task_replies SET by = 'kamar' WHERE by = 'user' AND round > 0 AND EXISTS (
+	SELECT 1 FROM (
+		SELECT CASE WHEN json_valid(t.report) THEN json_extract(t.report, '$.Rounds[' || (task_replies.round - 1) || '].Told') END AS told
+		FROM tasks t WHERE t.id = task_replies.task
+	) WHERE told LIKE 'On reviewing the pull request, kamar found %' AND instr(told, 'The user also says:') = 0
+);
+UPDATE task_messages SET sender = 'kamar' WHERE sender = '' AND text LIKE 'On reviewing the pull request, kamar found %';

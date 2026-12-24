@@ -616,13 +616,29 @@ func (s *Store) Answer(id, reply string) error { return s.goOn(id, reply, ByUser
 // request's CI.
 func (s *Store) GoOnForKamar(id, reply string) error { return s.goOn(id, reply, ByKamar) }
 
-// AddToAnswer adds more to what the user told a task to go on with, for it all to go in one round, and says whether it
-// did: only while the task waits to start on it. What kamar itself told it takes nothing, as TakeBack may undo it.
+// userAlso comes before what the user adds to what a task goes on with.
+const userAlso = "\n\nThe user also says:\n"
+
+// AddToAnswer adds more to what a task was told to go on with, for it all to go in one round, and says whether it did:
+// only while the task waits to start on it. What kamar told it on its own takes nothing, as TakeBack may undo it, but for
+// the decisions it wants changed, which from then on the user had it go on with too.
 func (s *Store) AddToAnswer(id, more string) (bool, error) {
-	res, err := s.db.Exec(`UPDATE tasks SET reply = reply || ? WHERE id = ? AND state = ? AND reply != ''
-		AND (SELECT by FROM task_replies WHERE task = tasks.id ORDER BY seq DESC LIMIT 1) = ?`, "\n\nThe user also says:\n"+more, id, Queued, ByUser)
-	n, err := rows(res, err)
-	return n > 0, err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	decided := reason.DecisionsAgainst.Text()
+	res, err := tx.Exec(`UPDATE tasks SET reply = reply || ? WHERE id = ? AND state = ? AND reply != ''
+		AND (substr(reply, 1, ?) = ? OR (SELECT by FROM task_replies WHERE task = tasks.id ORDER BY seq DESC LIMIT 1) = ?)`,
+		userAlso+more, id, Queued, len(decided), decided, ByUser)
+	if n, err := rows(res, err); err != nil || n == 0 {
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE task_replies SET by = ? WHERE seq = (SELECT max(seq) FROM task_replies WHERE task = ?)`, ByUser, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 func (s *Store) goOn(id, reply, by string) error {

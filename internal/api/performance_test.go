@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/watch"
 )
@@ -134,7 +135,7 @@ func TestOneThatStoppedDidNotMakeItUntilItsPullRequestGoesIn(t *testing.T) {
 
 func TestOnlyWhatTheUserSaysIsSteppingIn(t *testing.T) {
 	k := setupPerformance(t)
-	for i, told := range []string{"Kamar: the CI of your pull request failed", store.ComputerBack, "Make it blue"} {
+	for i, told := range []string{"Kamar: the CI of your pull request failed", store.ComputerBack, "Make it blue", reason.DecisionsAgainst.Text() + "decisions it made"} {
 		id := fmt.Sprintf("0000000%d", i+1)
 		at := historyNow.Add(-time.Hour)
 		k.endedWork(id, store.Done, at, goodRound(1)+`,{"Agent":{"CostUSD":2},"Told":"`+told+`"}`, pr("acme/web", i+1))
@@ -144,14 +145,14 @@ func TestOnlyWhatTheUserSaysIsSteppingIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := k.performance("")
-	if w := v.week(thisWeek); w.Untouched != (share{N: 2, Of: 3}) || w.First != (share{N: 3, Of: 3}) || w.Alone != (share{N: 1, Of: 3}) {
+	if w := v.week(thisWeek); w.Untouched != (share{N: 3, Of: 4}) || w.First != (share{N: 4, Of: 4}) || w.Alone != (share{N: 1, Of: 4}) {
 		t.Errorf("this week is %+v", w)
 	}
 	got := []string{}
 	for _, p := range v.Cost.Parts {
 		got = append(got, fmt.Sprintf("%s=%g", p.Part, p.USD))
 	}
-	if want := "build=5 pull=2 asked=2"; strings.Join(got, " ") != want {
+	if want := "build=6 fix=2 pull=2 asked=2"; strings.Join(got, " ") != want {
 		t.Errorf("it went on %v, not %s", got, want)
 	}
 }

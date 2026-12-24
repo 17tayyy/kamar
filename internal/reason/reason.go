@@ -63,6 +63,8 @@ const (
 	BaseConflicts Code = "baseConflicts"
 	BaseBroke     Code = "baseBroke"
 	SecretStored  Code = "secretStored"
+	// DecisionsAgainst is what it decided on its own of its pull request: to change what goes against the project's decisions.
+	DecisionsAgainst Code = "decisionsAgainst"
 )
 
 // PartPublish is the part of the reasons that say kamar could not publish what a task did.

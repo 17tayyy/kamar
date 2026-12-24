@@ -15,6 +15,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
 	"github.com/17tayyy/kamar/internal/watch"
@@ -314,7 +315,7 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		return
 	}
 	// The decisions of one brief to change go to the task's agent together, in one round.
-	say := "On reviewing the pull request, kamar found decisions it made that go against decisions of the project, and wants them changed."
+	say := reason.DecisionsAgainst.Text() + "decisions it made that go against decisions of the project, and wants them changed."
 	for _, q := range changes {
 		d := q.Decision
 		say += "\n\nIt decided: " + d.What + "\nChange it to: " + d.Instead
@@ -326,9 +327,8 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		}
 	}
 	say += "\n\nChange those, and leave the rest of the change as it is."
-	args, _ := json.Marshal(map[string]string{"id": p.TaskID, "answer": say})
 	key := fmt.Sprintf("%s#%d", p.Repo, number)
-	if _, err := s.Tools.Call(ctx, "answer_task", args); err != nil {
+	if err := s.Tools.TellForKamar(ctx, p.TaskID, say); err != nil {
 		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI; when no
 		// waiting fixes it, their questions say why.
 		if last, _ := s.untold.Swap(key, err.Error()); last != err.Error() {
@@ -444,7 +444,7 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 		} else if p.TaskID != "" {
 			say := "On reviewing the pull request, the user wants a decision it made changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
 			if byKamar {
-				say = "On reviewing the pull request, kamar found a decision it made goes against a decision of the project, and wants it changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
+				say = reason.DecisionsAgainst.Text() + "a decision it made goes against a decision of the project, and wants it changed.\nIt decided: " + d.What + "\nChange it to: " + d.Instead
 			}
 			if note != "" {
 				say += "\nWhy: " + note
@@ -453,7 +453,11 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 				say += "\nIt lives in: " + strings.Join(d.Files, ", ")
 			}
 			say += "\nChange that, and leave the rest of the change as it is."
-			if err := s.tellTask(ctx, p.TaskID, say); err != nil {
+			tell := s.tellTask
+			if byKamar {
+				tell = s.Tools.TellForKamar
+			}
+			if err := tell(ctx, p.TaskID, say); err != nil {
 				return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err)}
 			}
 			a.Task = p.TaskID

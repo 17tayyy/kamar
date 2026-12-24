@@ -26,7 +26,7 @@ const (
 	costBuild  = "build"  // the agent at the task, with its planner and what was cut or left unfinished
 	costReview = "review" // the reviewer
 	costTry    = "try"    // the agent trying its change
-	costFix    = "fix"    // the agent fixing what the reviewer found
+	costFix    = "fix"    // the agent fixing what the reviewer found, or what kamar did on reviewing its pull request
 	costChecks = "checks" // the agent fixing its gates and its proofs
 	costPull   = "pull"   // the agent fixing the CI, the conflicts and the moved base of its pull request
 	costAsked  = "asked"  // the agent doing what the user asked later
@@ -39,7 +39,7 @@ var costParts = []string{costBuild, costReview, costTry, costFix, costChecks, co
 var partOfRound = map[string]string{
 	store.WhyTask: costBuild, store.WhyUnfinished: costBuild, store.WhyCut: costBuild,
 	store.WhyReview: costFix, store.WhyMinors: costFix, store.WhyGates: costChecks, store.WhyEvidence: costChecks,
-	store.WhyCI: costPull, store.WhyConflicts: costPull, store.WhyBase: costPull, store.WhyUser: costAsked,
+	store.WhyCI: costPull, store.WhyConflicts: costPull, store.WhyBase: costPull, store.WhyDecisions: costFix, store.WhyUser: costAsked,
 }
 
 // The stretches from an issue to production, in their order.

@@ -1,12 +1,16 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/17tayyy/kamar/internal/reason"
 )
 
 func measureIn(t *testing.T, s *Store, id string) (Measure, bool) {
@@ -20,6 +24,7 @@ func measureIn(t *testing.T, s *Store, id string) (Measure, bool) {
 }
 
 func TestEachRoundIsMeasuredByWhyItWasNeeded(t *testing.T) {
+	decided := reason.DecisionsAgainst.Text() + "decisions it made that go against decisions of the project.\n\nIt decided: a"
 	report := `{"Plan":{"agent":{"SessionID":"p","CostUSD":0.5}},"Rounds":[
 		{"Agent":{"SessionID":"s","CostUSD":2},"Trial":{"SessionID":"s","CostUSD":2.5},"Gates":[{"OK":false}]},
 		{"Agent":{"SessionID":"s","CostUSD":3},"Gates":[{"OK":true}],"Unproven":["1"]},
@@ -32,7 +37,9 @@ func TestEachRoundIsMeasuredByWhyItWasNeeded(t *testing.T) {
 		{"Agent":{"SessionID":"s","CostUSD":10},"Told":"  Make it blue\nand round"},
 		{"Agent":{"SessionID":"s","CostUSD":11},"Told":` + quoted(ComputerBack+toldBefore+"Make it red\nplease") + `},
 		{"Agent":{"SessionID":"s","CostUSD":12},"Told":` + quoted(MovedOn) + `},
-		{"Agent":{"SessionID":"s","CostUSD":13}}],
+		{"Agent":{"SessionID":"s","CostUSD":13}},
+		{"Agent":{"SessionID":"s","CostUSD":13},"Told":` + quoted(decided) + `},
+		{"Agent":{"SessionID":"s","CostUSD":13},"Told":` + quoted(decided+userAlso+"Make it green\nplease") + `}],
 		"Describe":{"SessionID":"s","CostUSD":13.5},"Learn":{"SessionID":"s","CostUSD":14},"NoteReview":{"SessionID":"n","CostUSD":1}}`
 	m, usd := measureOf(report)
 	var got []string
@@ -40,7 +47,8 @@ func TestEachRoundIsMeasuredByWhyItWasNeeded(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %q %g/%g/%g", r.Why, r.Said, r.USD, r.TrialUSD, r.ReviewUSD))
 	}
 	want := []string{`task "" 2/0.5/0`, `gates "" 0.5/0/0`, `evidence "" 1/0/0.5`, `review "" 1/0/0`, `minors "" 1/0/0`, `ci "" 1/0/0`, `conflicts "" 1/0/0`, `base "" 1/0/0`,
-		`user "Make it blue" 1/0/0`, `cut "Make it red" 1/0/0`, `cut "" 1/0/0`, `unfinished "" 1/0/0`}
+		`user "Make it blue" 1/0/0`, `cut "Make it red" 1/0/0`, `cut "" 1/0/0`, `unfinished "" 1/0/0`,
+		`decisions "" 0/0/0`, `decisions "Make it green" 0/0/0`}
 	if !slices.Equal(got, want) {
 		t.Errorf("the rounds are\n%s\nnot\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -182,5 +190,41 @@ func TestTheTasksThatEndedBeforeAreMeasuredOnOpening(t *testing.T) {
 	defer again.Close()
 	if m, ok := measureIn(t, again, task.ID); !ok || len(m.Rounds) != 2 || m.Rounds[1].USD != 0.5 || m.Rounds[1].ReviewUSD != 0.25 {
 		t.Errorf("one that ended before measures %+v %v", m, ok)
+	}
+}
+
+func TestWhatKamarDecidedAloneBeforeIsNoLongerTheUsers(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "kamar.db"))
+	must(t, err)
+	defer db.Close()
+	at := slices.IndexFunc(migrations, func(m migration) bool { return strings.HasSuffix(m.name, "-create-task-measures") })
+	must(t, applyMigrations(db, migrations[:at]))
+	decided := reason.DecisionsAgainst.Text() + "decisions it made that go against decisions of the project."
+	for id, c := range map[string]struct {
+		report string
+		round  int
+	}{
+		"kamar":   {`{"Rounds":[{},{"Told":` + quoted(decided) + `}]}`, 2},
+		"both":    {`{"Rounds":[{},{"Told":` + quoted(decided+userAlso+"Make it blue") + `}]}`, 2},
+		"user":    {`{"Rounds":[{"Told":` + quoted(decided) + `},{"Told":"Make it blue"}]}`, 2},
+		"unheard": {`{"Rounds":[{}]}`, 2},
+		"unknown": {`{"Rounds":[{"Told":` + quoted(decided) + `}]}`, 0},
+		"broken":  {`{"Rounds"`, 1},
+	} {
+		_, err := db.Exec(`INSERT INTO tasks (id, source, text, state, created_at, report) VALUES (?, 'a', 'x', 'done', ?, ?)`, id, stamp(time.Now()), c.report)
+		must(t, err)
+		_, err = db.Exec(`INSERT INTO task_replies (task, after, by, at, round) VALUES (?, 'done', 'user', ?, ?)`, id, stamp(time.Now()), c.round)
+		must(t, err)
+	}
+	for _, text := range []string{decided, "Make it blue"} {
+		_, err := db.Exec(`INSERT INTO task_messages (task, text, at) VALUES ('kamar', ?, ?)`, text, stamp(time.Now()))
+		must(t, err)
+	}
+	must(t, applyMigrations(db, migrations))
+	var replies, messages string
+	must(t, db.QueryRow(`SELECT group_concat(task) FROM (SELECT task FROM task_replies WHERE by = 'kamar' ORDER BY task)`).Scan(&replies))
+	must(t, db.QueryRow(`SELECT group_concat(text) FROM task_messages WHERE sender = 'kamar'`).Scan(&messages))
+	if replies != "kamar" || messages != decided {
+		t.Errorf("kamar's are now the replies of %q and the messages %q", replies, messages)
 	}
 }

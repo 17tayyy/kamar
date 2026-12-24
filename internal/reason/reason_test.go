@@ -74,10 +74,11 @@ func TestTheTextsKamarHasWrittenKeepTheirCodes(t *testing.T) {
 		}
 	}
 	for told, code := range map[string]Code{
-		"Kamar: the CI of your pull request #7 failed on commit abc":              CIFailed,
-		"Kamar: the base of your pull request #7, main, moved on":                 BaseConflicts,
-		"Kamar: what came into the base of your pull request breaks it: #7, main": BaseBroke,
-		"Kamar: the user stored the secret API_KEY.":                              SecretStored,
+		"Kamar: the CI of your pull request #7 failed on commit abc":                   CIFailed,
+		"Kamar: the base of your pull request #7, main, moved on":                      BaseConflicts,
+		"Kamar: what came into the base of your pull request breaks it: #7, main":      BaseBroke,
+		"Kamar: the user stored the secret API_KEY.":                                   SecretStored,
+		"On reviewing the pull request, kamar found decisions it made that go against": DecisionsAgainst,
 	} {
 		for _, e := range known.Told {
 			if Tells(told, e.Code) != (e.Code == code) {
