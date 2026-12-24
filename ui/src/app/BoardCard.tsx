@@ -229,6 +229,7 @@ function WaitFoot({ wait }: { wait: BoardWait }) {
   return (
     <>
       {pull.image && <Shot url={pull.image.url} />}
+      {pull.auto && <p className="text-app-mut text-app-xs phone:text-app">{t("prs.waits")}</p>}
       <div className={foot}>
         {wait.task ? <Rounds n={pull.rounds} /> : <span className="min-w-0 truncate">{pull.author}</span>}
         {!wait.task && <span className="flex-1" />}

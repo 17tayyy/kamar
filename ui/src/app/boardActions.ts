@@ -11,7 +11,7 @@ import { workHere } from "~/data/prs";
 import { workAddress, workOf } from "~/data/whole";
 import { t, type Key } from "~/i18n";
 import { navigate } from "~/router";
-import { landFrom } from "./land";
+import { hold, landFrom } from "./land";
 
 // addressOf is where a card opens: its work beside the board, the inbox for what is decided there, or the issue itself
 // where nothing of kamar's has it yet.
@@ -124,8 +124,10 @@ export function actionsOf(p: Placed, { computers, first }: Around): Action[] {
   if (p.column === "waiting" && p.card.kind === "scheduled") out.push({ does: "start", label: "board.menu.start", run: () => startScheduled(p.card) });
   if (p.column === "ended" && p.card.kind === "failed" && p.card.can_go_on && line) out.push({ does: "again", label: "board.menu.again", run: () => tryAgain(line.id, line.task) });
   if (p.column === "waiting" && p.card.kind === "pull" && p.card.pull) {
-    const { pull, head_sha: sha, risk } = p.card.pull;
-    out.push({ does: "merge", label: "detail.merge", run: () => landFrom({ pull, title: p.card.title, sha, high: risk === "high" }) });
+    const { pull, head_sha: sha, risk, auto, pending, red } = p.card.pull;
+    const { title } = p.card;
+    if (auto) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull, title }) });
+    else out.push({ does: "merge", label: "detail.merge", run: () => landFrom({ pull, title, sha, high: risk === "high", unsure: red, pending }) });
   }
   if (line && computers > 1 && movable(line) && line.state !== "done") out.push({ does: "move", label: "board.menu.move", run: () => moveTask(line) });
   if (to) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(to) });

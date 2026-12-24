@@ -445,6 +445,39 @@ test("one closed can be opened again, and one that went in on its own can be und
   expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/10/revert");
 });
 
+test("undoing one shows at once in its row and beside it, cannot be done twice, and goes back when kamar cannot", async () => {
+  const alone = answers["/work/acme/shop/10"] as { pull: object };
+  answers["/work/acme/shop/10"] = { ...alone, pull: { ...alone.pull, merged_alone: true } };
+  await open("/pulls?work=acme/shop/10");
+  let free = () => {};
+  held = new Promise<void>((done) => (free = done));
+  reply = refused;
+  await menuOfPanel();
+  await click($('[data-does="revert"]'));
+  expect(line("acme/shop/10")).toContain("kamar is undoing it");
+  expect($("[data-undone]")?.textContent).toBe("kamar is undoing it");
+  expect(await menuOfPanel()).not.toContain("revert");
+  await act(async () => free());
+  await settle(20);
+  expect(document.body.textContent).toContain("GitHub is down");
+  expect(line("acme/shop/10")).not.toContain("undoing");
+  expect($("[data-undone]")).toBeNull();
+});
+
+test("the closed ones say how many there are, and more of them come when asked", async () => {
+  const closed = [pr(30, { state: "closed" }), pr(31, { state: "closed" })];
+  answers["/prs"] = { ...page(), closed, closed_all: 340 };
+  await open("/pulls?closed=1&q=pull");
+  expect($('[data-group="closed"] h2')?.textContent).toContain("340");
+  expect($("[data-more-closed]")?.getAttribute("href")).toBe("/pulls?q=pull&closed=2");
+  answers["/prs"] = { ...page(), closed, closed_all: 2 };
+  await click($("[data-more-closed]"));
+  await settle(20);
+  expect(asked.some((p) => p.startsWith("/prs?") && p.includes("closed=2"))).toBe(true);
+  expect($('[data-group="closed"] h2')?.textContent).toContain("2");
+  expect($("[data-more-closed]")).toBeNull();
+});
+
 test("one that another undoes says which, whether that one went in or not", async () => {
   const all = page();
   all.merged[0].reverted_by = 12;

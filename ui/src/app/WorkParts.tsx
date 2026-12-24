@@ -35,7 +35,7 @@ import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
 import { focus } from "./look";
 import { SourceMark } from "./SourceMark";
-import { chosen, choicesOf, drafting, inWords, nextOf, optionsOf, pending, unsettled, whyKey } from "./workActions";
+import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
 
 export type Tab = "summary" | "proofs" | "rounds" | "changes" | "talk" | "session";
 
@@ -696,7 +696,14 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
   const issue = task?.issue;
   return (
     <dl data-rail="">
-      <Datum label={t("detail.state")}>{state}</Datum>
+      <Datum label={t("detail.state")}>
+        {state}
+        {pull && undoneOf(pull) && (
+          <span className="min-w-0 truncate text-app-mut" data-undone="">
+            {undoneOf(pull)}
+          </span>
+        )}
+      </Datum>
       <Datum label={t("detail.project")}>
         <span className="truncate">{project}</span>
       </Datum>

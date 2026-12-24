@@ -104,4 +104,4 @@ export const close = (on: On) => say(on, "close", "closed", "prs.closedIt");
 export const reopen = (on: On) => say(on, "reopen", "reopened", "prs.reopened");
 
 // revert opens the pull request that undoes one kamar merged by itself.
-export const revert = (on: On) => act(() => api(`/pulls/${pullWork(on.pull)}/revert`, {}), { says: t("prs.reverting"), sub: on.title });
+export const revert = (on: On) => act(() => api(`/pulls/${pullWork(on.pull)}/revert`, {}), { change: did(on.pull, "undoing"), says: t("prs.reverting"), sub: on.title });

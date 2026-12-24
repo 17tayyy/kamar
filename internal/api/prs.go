@@ -36,8 +36,9 @@ type prsView struct {
 	Merged []prRow `json:"merged"`
 	Recent int     `json:"recent"`
 	More   bool    `json:"more,omitempty"`
-	// Closed are those closed without merging, only when asked for.
-	Closed []prRow `json:"closed,omitempty"`
+	// Closed are the last ones closed without merging, only when asked for, and ClosedAll how many there are.
+	Closed    []prRow `json:"closed,omitempty"`
+	ClosedAll int     `json:"closed_all,omitempty"`
 	// Repos and Authors are those of every pull request kamar keeps, to filter by.
 	Repos   []string `json:"repos"`
 	Authors []string `json:"authors"`
@@ -122,10 +123,10 @@ const (
 	groupWorking
 )
 
-// mergedPage is how many merged pull requests come at a time, and closedMost how many closed ones at most.
+// mergedPage and closedPage are how many merged and closed pull requests come at a time.
 const (
 	mergedPage = 40
-	closedMost = 200
+	closedPage = 200
 )
 
 // groupOf is the group of an open pull request: r is what its line says already, and t its task when kamar has it.
@@ -158,11 +159,13 @@ func isRobot(author string) bool {
 type prFilter struct {
 	words        []string
 	repo, author string
-	closed       bool
+	// closed is how many pages of the closed ones come, none when they are not asked for.
+	closed int
 }
 
 func filterOf(q url.Values) prFilter {
-	return prFilter{words: strings.Fields(strings.ToLower(q.Get("q"))), repo: q.Get("repo"), author: q.Get("author"), closed: q.Get("closed") == "1"}
+	closed, _ := strconv.Atoi(q.Get("closed"))
+	return prFilter{words: strings.Fields(strings.ToLower(q.Get("q"))), repo: q.Get("repo"), author: q.Get("author"), closed: min(max(0, closed), 1000)}
 }
 
 func (f prFilter) on() bool { return len(f.words) > 0 || f.repo != "" || f.author != "" }
@@ -203,7 +206,8 @@ func (s *Server) getMergedPrs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	last, err := s.Store.GetPull(repo, n)
-	if err == nil && last.Pull.Merged == nil {
+	// It may be one just merged, which the page has before it is read again from GitHub.
+	if last = s.settled(last); err == nil && last.Pull.Merged == nil {
 		err = fmt.Errorf("%w: %s is not merged", store.ErrNotFound, q.Get("before"))
 	}
 	if err != nil {
@@ -327,7 +331,7 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 			v.Recent++
 		}
 	}
-	if f.closed {
+	if f.closed > 0 {
 		closed, err := s.Store.ClosedPulls()
 		closed = append(b.did(func(p store.Pull) bool { return !p.Pull.Open() && p.Pull.Merged == nil }), b.left(closed)...)
 		if err == nil {
@@ -338,10 +342,10 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 		}
 		v.Closed = []prRow{}
 		for _, p := range closed {
-			if len(v.Closed) == closedMost {
-				break
+			if !b.here(p.Repo) || !f.pull(p) {
+				continue
 			}
-			if b.here(p.Repo) && f.pull(p) {
+			if v.ClosedAll++; len(v.Closed) < f.closed*closedPage {
 				row, _ := b.row(p)
 				row.At = moment(p.Pull.Updated)
 				v.Closed = append(v.Closed, row)
@@ -672,34 +676,41 @@ func (s *Server) userLogin() (string, error) {
 }
 
 // pullsWaiting counts the pull requests that wait for the user, as the page has them: theirs, and those of other people
-// that are ready.
-func (s *Server) pullsWaiting(ctx context.Context) (int, error) {
+// that are ready. goIn are those that go in on their own, by pullKeyOf.
+func (s *Server) pullsWaiting(ctx context.Context) (n int, goIn map[string]bool, err error) {
 	if s.Config == nil || s.Tools == nil {
-		return 0, nil
+		return 0, nil, nil
 	}
 	b, err := s.prReads(ctx, "", prFilter{})
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	b.counting = true
 	var v prsView
 	if _, err := b.open(&v); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	n := len(v.Yours)
+	goIn = map[string]bool{}
+	for _, r := range v.Working {
+		goIn[r.Pull] = r.Auto != ""
+	}
+	n = len(v.Yours)
 	for _, r := range v.Others {
 		if r.State != "draft" {
 			n++
 		}
 	}
-	return n, nil
+	return n, goIn, nil
 }
 
-// counts says whether an open pull request is one of those pullsWaiting has.
-func (b *prReads) counts(p store.Pull) bool {
+// waits is what the line of an open pull request says, and whether it is one of those pullsWaiting has, but for going in
+// on its own.
+func (b *prReads) waits(p store.Pull) (prRow, bool) {
 	row, t := b.row(p)
-	g := groupOf(row, t)
-	return g == groupYours || g == groupOthers && row.State != "draft"
+	still := row
+	still.Auto = ""
+	g := groupOf(still, t)
+	return row, g == groupYours || g == groupOthers && row.State != "draft"
 }
 
 // settledFor is how long what the user, or kamar as they asked, did on a pull request stands before kamar reads it again from GitHub.

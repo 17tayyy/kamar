@@ -163,7 +163,7 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	}
 	counted := 0
 	for _, c := range k.board("").Waiting {
-		if c.Pull != nil && c.Pull.Counts {
+		if c.Pull != nil && c.Pull.Counts && c.Pull.Auto == "" {
 			counted++
 		}
 	}
@@ -353,6 +353,75 @@ func TestTheMergedOnesComeByDays(t *testing.T) {
 	k.s.Now = func() time.Time { return noon.AddDate(0, 0, 10) }
 	if v := k.prs(""); len(v.Merged) != mergedPage || v.Recent != 0 || !v.More || v.Merged[0].Number != 1 {
 		t.Errorf("with none lately = %d of %d, more %t", len(v.Merged), v.Recent, v.More)
+	}
+}
+
+// One merged with the button when there was none in two days is the only one of the page, and the ones before it are asked
+// for before kamar reads it again from GitHub.
+func TestTheOnesBeforeOneJustMergedCome(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	for n := range 3 {
+		k.onGitHub(n+1, "ana", "", merged(time.Now().AddDate(0, 0, -5-n)))
+	}
+	k.onGitHub(9, "ana", "", nil)
+	if v := k.prs(""); !slices.Equal(numbers(v.Merged), []int{1, 2, 3}) {
+		t.Fatalf("before it = %v", numbers(v.Merged))
+	}
+	k.s.settle("acme/api#9", "merged")
+	v := k.prs("")
+	if !slices.Equal(numbers(v.Merged), []int{9}) || !v.More {
+		t.Fatalf("once merged = %v, more %t", numbers(v.Merged), v.More)
+	}
+	code, body := k.do("GET", "/api/prs/merged?before="+url.QueryEscape(v.Merged[0].Pull), "")
+	var page prsView
+	if err := json.Unmarshal([]byte(body), &page); code != http.StatusOK || err != nil || !slices.Equal(numbers(page.Merged), []int{1, 2, 3}) {
+		t.Errorf("the ones before it = %d %s", code, body)
+	}
+}
+
+// One that goes in on its own waits for nobody: neither the board nor the bar counts it, and it can be taken off there.
+func TestOneThatGoesInOnItsOwnWaitsForNobodyOnTheBoard(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	k.onGitHub(1, "ana", "", nil)
+	k.onGitHub(2, "ana", "", nil)
+	cards := func() (out []string) {
+		for _, w := range k.board("").Waiting {
+			if w.Pull != nil {
+				out = append(out, fmt.Sprintf("%d%s %t", w.Pull.Number, w.Pull.Auto, w.Pull.Counts))
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	waiting := k.frame().Waiting
+	k.flag(watch.AutoMerge("acme/api", 1), "squash")
+	if got := cards(); !slices.Equal(got, []string{"1user true", "2 true"}) {
+		t.Errorf("the board has %q", got)
+	}
+	if f := k.frame(); f.Waiting != waiting-1 || f.Pulls != 1 {
+		t.Errorf("the bar counts %d and %d, and had %d", f.Waiting, f.Pulls, waiting)
+	}
+	k.flag(watch.AutoMerge("acme/api", 1), "")
+	if f := k.frame(); f.Waiting != waiting || f.Pulls != 2 {
+		t.Errorf("taken off, the bar counts %d and %d, want %d", f.Waiting, f.Pulls, waiting)
+	}
+}
+
+func TestTheClosedOnesSayHowManyThereAre(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	for n := range closedPage + 5 {
+		k.onGitHub(n+1, "ana", "", func(p *store.Pull) { p.Pull.State = "closed" })
+	}
+	for closed, want := range map[string]int{"1": closedPage, "2": closedPage + 5, "9999999999999999999": closedPage + 5} {
+		if v := k.prs("?closed=" + closed); len(v.Closed) != want || v.ClosedAll != closedPage+5 {
+			t.Errorf("closed=%s gives %d of %d, want %d", closed, len(v.Closed), v.ClosedAll, want)
+		}
+	}
+	if v := k.prs("?closed=1&q=number+20"); len(v.Closed) != v.ClosedAll || v.ClosedAll == 0 {
+		t.Errorf("with a filter it gives %d of %d", len(v.Closed), v.ClosedAll)
 	}
 }
 
@@ -634,6 +703,35 @@ func TestTheOneButtonToMerge(t *testing.T) {
 			}
 			if code, body := act(`{"action":"hold"}`); code != http.StatusOK || len(k.prs("").Others) != 1 {
 				t.Errorf("held back = %d %s", code, body)
+			}
+		})
+	}
+}
+
+// GitHub refuses a merge for the checks being ready starts some seconds before it lists them.
+func TestADraftWaitsForChecksGitHubHasYetToList(t *testing.T) {
+	const failed = `{"name":"ci","status":"completed","conclusion":"failure"}`
+	for name, c := range map[string]struct {
+		refuses, starts, readied string
+		waits                    bool
+	}{
+		"one it expects":           {refuses: `Required status check "ci" is expected.`, waits: true, readied: watch.ReadiedAwaits},
+		"several":                  {refuses: "2 of 2 required status checks are pending.", waits: true, readied: watch.ReadiedAwaits},
+		"one that failed":          {refuses: `Required status check "ci" is failing.`},
+		"one expected, one failed": {refuses: "2 of 2 required status checks have not succeeded: 1 expected and 1 failing."},
+		"another that is red":      {refuses: `Required status check "lint" is expected.`, starts: failed},
+		"something else":           {refuses: "Squash merges are not allowed on this repository."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := isolatedHome(t)
+			k := setupLists(t)
+			h := oneOnGitHub{state: "open", mergeable: "clean", draft: true, refuses: c.refuses, starts: c.starts}
+			act := k.onGitHubOnly(home, &h)
+			k.onGitHub(4, "ana", "", asDraft)
+			code, body := act(`{"action":"land"}`)
+			readied, _, _ := k.s.Store.Flag(watch.Readied("acme/api", 4))
+			if waits := code == http.StatusOK && strings.Contains(body, `"done":"waits"`); waits != c.waits || h.draft == c.waits || readied != c.readied {
+				t.Errorf("it = %d %s, a draft %t, marked ready %q", code, body, h.draft, readied)
 			}
 		})
 	}

@@ -15,7 +15,9 @@ export interface Prs {
   merged: PrRow[];
   recent: number;
   more?: boolean;
+  // closed are the last ones closed without merging, and closed_all how many there are.
   closed?: PrRow[];
+  closed_all?: number;
   repos: string[];
   authors: string[];
 }
@@ -59,6 +61,8 @@ export interface PrRow {
   ships?: "production" | "pending";
   reverts?: number;
   reverted_by?: number;
+  // undoing says kamar is making the pull request that undoes it, as the user has just asked.
+  undoing?: boolean;
   at?: string;
 }
 
@@ -101,6 +105,9 @@ export function prsAddress(filter: Filter, more: { work?: string; review?: boole
   return "/pulls" + (text && "?" + text);
 }
 
+// moreClosed is the page with one more page of the closed ones.
+export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...filter, closed: String(Number(filter.closed) + 1) }, { work });
+
 // workHere opens a work beside the page the user is at.
 export const workHere = (id: string) => (location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id));
 
@@ -109,7 +116,11 @@ export function ofProject(data: Prs, project: string): Prs {
   if (!project) return data;
   const next = { ...data };
   for (const g of groups) if (next[g]) next[g] = next[g]!.filter((r) => r.project === project);
-  return { ...next, recent: next.merged === data.merged ? data.recent : Math.min(data.recent, next.merged.length) };
+  return {
+    ...next,
+    recent: next.merged === data.merged ? data.recent : Math.min(data.recent, next.merged.length),
+    closed_all: next.closed?.length === data.closed?.length ? data.closed_all : next.closed?.length,
+  };
 }
 
 // homeOf is the group of an open pull request that nobody merges on its own.
@@ -131,12 +142,13 @@ function moved(data: Prs, is: (r: PrRow) => boolean, to: (r: PrRow) => { group?:
   for (const g of groups) if (next[g]) next[g] = without(next[g], is)!;
   if (from === "merged") next.recent = Math.max(0, next.recent - 1);
   if (group === "merged") next.recent++;
+  if (next.closed_all !== undefined) next.closed_all += Number(group === "closed") - Number(from === "closed");
   if (!group || !next[group]) return next;
   return { ...next, [group]: last ? [...next[group]!, row] : [row, ...next[group]!] };
 }
 
 // What the user does to a pull request, as it is seen before GitHub has it.
-export type Did = "merged" | "waits" | "held" | "closed" | "reopened";
+export type Did = "merged" | "waits" | "held" | "closed" | "reopened" | "undoing";
 
 const inBar = (r: PrRow, group?: PrGroup) => group === "yours" || (group === "others" && r.state !== "draft" && !r.draft);
 
@@ -155,19 +167,32 @@ function countOf(pull: string): { now: boolean; back: boolean } {
     return { now: !!work.counts && !work.auto && !goesOn && (work.pull!.state === "open" || work.pull!.state === "draft"), back: !!work.counts && !goesOn };
   }
   const card = loaded<Board>("/board").flatMap((b) => b.waiting.filter((w) => w.kind === "pull" && w.pull?.pull === pull))[0];
-  return { now: !!card?.pull?.counts, back: !!card?.pull?.counts };
+  return { now: !!card?.pull?.counts && !card.pull.auto, back: !!card?.pull?.counts };
 }
 
 // unasked is what one nobody is to merge on its own has of it.
 const unasked = { auto: undefined, stayed: undefined, marked: undefined };
 
+// undoing marks a merged one that kamar is undoing: it stays where it is, and cannot be undone twice.
+const undoing =
+  (pull: string, is: (r: PrRow) => boolean): Change =>
+  (path, data) => {
+    if (path.split("?")[0] === "/prs") return moved(data as Prs, is, (r) => ({ group: "merged", row: { ...r, undoing: true } }));
+    const work = path.startsWith("/work/") ? (data as Work) : undefined;
+    return work?.pull?.pull === pull ? { ...work, pull: { ...work.pull, undoing: true } } : data;
+  };
+
 // did changes a pull request wherever it is seen: its page, the board, what is open of it and the numbers of the bar.
 export function did(pull: string, what: Did): Change {
   const is = (r: PrRow) => r.pull === pull;
+  if (what === "undoing") return undoing(pull, is);
   const { now, back } = countOf(pull);
   const counted = Number((what === "held" || what === "reopened") && back) - Number(now);
   const board = peek("/board").data as Board | undefined;
-  const onBoard = board ? board.waiting.some((w) => w.pull?.pull === pull) : now;
+  const card = board?.waiting.find((w) => w.pull?.pull === pull)?.pull;
+  // waited and waits say whether the board counts it among what waits for the user, before and after.
+  const waited = board ? !!card && !card.auto : now;
+  const waits = what === "held" ? (board ? !!card : back) : what === "reopened" && waited;
   const state = what === "merged" ? "merged" : what === "closed" ? "closed" : "open";
   return (path, data) => {
     const page = path.split("?")[0];
@@ -185,14 +210,15 @@ export function did(pull: string, what: Did): Change {
       if (what === "waits" || what === "held") return { ...work, ...unasked, auto: what === "waits" ? "user" : undefined };
       return { ...work, ...unasked, pull: { ...work.pull, state } };
     }
-    if (page === "/board" && (what === "merged" || what === "closed")) {
+    if (page === "/board" && what !== "reopened") {
       const b = data as Board;
-      return { ...b, waiting: b.waiting.filter((w) => w.pull?.pull !== pull) };
+      if (what === "merged" || what === "closed") return { ...b, waiting: b.waiting.filter((w) => w.pull?.pull !== pull) };
+      const auto = what === "waits" ? ("user" as const) : undefined;
+      return { ...b, waiting: b.waiting.map((w) => (w.pull?.pull === pull ? { ...w, pull: { ...w.pull, auto } } : w)) };
     }
     if (page === "/frame") {
       const frame = data as FrameData;
-      const left = (what === "merged" || what === "closed") && onBoard ? 1 : 0;
-      return { ...frame, waiting: Math.max(0, frame.waiting - left), pulls: Math.max(0, frame.pulls + counted) };
+      return { ...frame, waiting: Math.max(0, frame.waiting + Number(waits) - Number(waited)), pulls: Math.max(0, frame.pulls + counted) };
     }
     if (page.endsWith("/activity") && page === `/pulls/${pullWork(pull)}/activity`) {
       const a = data as Activity;

@@ -448,6 +448,36 @@ test("a pull request is merged from its card's menu, and comes back with the rea
   expect(cards("waiting")).not.toContain("p1");
 });
 
+test("one left to go in on its own waits for nobody on the board, and can be taken off from its menu", async () => {
+  await open();
+  const waits = () => column("waiting").querySelector("header")!.textContent;
+  const bar = () => document.querySelector('[data-page="board"]')!.textContent;
+  expect(waits()).toContain("4");
+  const one = board.waiting.find((w) => w.pull)!;
+  const left = { ...board, waiting: board.waiting.map((w) => (w === one ? { ...w, pull: { ...w.pull!, auto: "user" as const } } : w)) };
+  answers["/board"] = left;
+  answers["/frame"] = { ...frame, waiting: 3, pulls: 1 };
+  vi.stubGlobal(
+    "fetch",
+    ((ask) => async (url: string, init?: RequestInit) => (url.endsWith("/act") && !String(init?.body).includes("hold") ? Response.json({ done: "waits" }) : ask(url, init)))(fetch),
+  );
+  await choose("p1", "merge");
+  await settle(20);
+  expect(card("p1").textContent).toContain("Goes in on its own once its checks end");
+  expect(column("waiting").textContent).toContain("kamar goes on with them");
+  expect(waits()).toContain("3");
+  expect(bar()).toContain("3");
+  expect(await menuOf("p1")).toEqual(["open", "hold", "link"]);
+  // What the user does shows before kamar answers.
+  delete answers["/board"];
+  delete answers["/frame"];
+  await choose("p1", "hold");
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/214/act", body: { action: "hold" } });
+  expect(card("p1").textContent).not.toContain("Goes in on its own");
+  expect(waits()).toContain("4");
+  expect(bar()).toContain("4");
+});
+
 test("the number of the pull requests stays when one it does not have is merged", async () => {
   const card = board.waiting.at(-1)!;
   answers["/board"] = { ...board, waiting: [{ ...card, task: undefined, issue: undefined, pull: { ...card.pull!, author: "dependabot[bot]", counts: undefined } }] };

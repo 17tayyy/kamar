@@ -53,6 +53,9 @@ export function goesInOf({ auto, stayed, marked }: Pick<Work, "auto" | "stayed" 
   return stayed ? t(`prs.${marked ? "marked" : "stayed"}.${stayed}` as Key) : "";
 }
 
+// undoneOf says which pull request undoes a merged one, or that kamar is making it.
+export const undoneOf = ({ reverted_by: n, undoing }: { reverted_by?: number; undoing?: boolean }) => (n ? t("prs.undone", { n }) : undoing ? t("prs.undoing") : "");
+
 // optionsOf are the options of a question, the recommended one first, which is the order their numbers follow.
 export function optionsOf(task: TaskView) {
   const d = asksOf(task);
@@ -210,6 +213,6 @@ export function pullActions({ pull, task }: Work, listed = true): Action[] {
   const busy = task && ["running", "stopping", "queued"].includes(task.state);
   if ((pull.state === "open" || pull.state === "draft") && !busy) out.push({ does: "close", label: "prs.closeIt", run: () => close(on) });
   if (pull.state === "closed") out.push({ does: "reopen", label: "prs.reopen", run: () => reopen(on) });
-  if (pull.state === "merged" && pull.merged_alone && !pull.reverted_by) out.push({ does: "revert", label: "prs.revert", run: () => revert(on) });
+  if (pull.state === "merged" && pull.merged_alone && !pull.reverted_by && !pull.undoing) out.push({ does: "revert", label: "prs.revert", run: () => revert(on) });
   return out;
 }

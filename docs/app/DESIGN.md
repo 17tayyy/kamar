@@ -142,6 +142,8 @@ again.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
+- A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
+  them", out of its number, and its menu takes it off.
 - A long column draws more as the user goes down it, with no button.
 - On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
 
@@ -184,7 +186,9 @@ again.
   the name of the day, or on a press while the closed ones are under them. It never says that the user merged one, only that
   a person did.
 - The filter is a button at the right of the header, on a phone too. It looks in all that kamar keeps, lives in the
-  address, shows a dot while it is on and is taken off with one press.
+  address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
+  them come on a press.
+- Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
 - "Go through them" passes only by the first group, and `J` and `K` by the whole list as it is seen.
 
 ## The plan

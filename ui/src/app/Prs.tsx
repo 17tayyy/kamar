@@ -15,7 +15,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import type { FrameData } from "~/data/frame";
-import { filterKeys, filterOf, idOf, isRow, prsAddress, type Filter, type PrGroup, type PrRow, type Prs } from "~/data/prs";
+import { filterKeys, filterOf, idOf, isRow, moreClosed, prsAddress, type Filter, type PrGroup, type PrRow, type Prs } from "~/data/prs";
 import { locale, t, type Key } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
@@ -27,7 +27,7 @@ import { BoardMenu } from "./BoardMenu";
 import { focus, iconButton, plainButton, touchButton } from "./look";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
-import { goesInOf } from "./workActions";
+import { goesInOf, undoneOf } from "./workActions";
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -40,8 +40,7 @@ export function missOf({ code, detail = "" }: { code: string; detail?: string })
 
 // lineOf is the one sentence a row says.
 export function lineOf(r: PrRow): string {
-  if (r.state === "merged")
-    return [t(r.alone ? "prs.alone" : "prs.person"), r.ships && t(`prs.${r.ships}`), r.reverted_by && t("prs.undone", { n: r.reverted_by })].filter(Boolean).join(" · ");
+  if (r.state === "merged") return [t(r.alone ? "prs.alone" : "prs.person"), r.ships && t(`prs.${r.ships}`), undoneOf(r)].filter(Boolean).join(" · ");
   if (r.task_state === "queued") return t("prs.queued");
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
@@ -280,8 +279,17 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
       )}
       {!!data.closed?.length && (
         <section data-group="closed">
-          <Header color="text-app-red" icon={GitPullRequestClosed} n={data.closed.length} title={t("prs.closed")} />
+          <Header color="text-app-red" icon={GitPullRequestClosed} n={Math.max(data.closed_all ?? 0, data.closed.length)} title={t("prs.closed")} />
           {rows("closed", data.closed)}
+          {(data.closed_all ?? 0) > data.closed.length && (
+            <a
+              className={cn("flex min-h-11 items-center justify-center px-4 text-app-mut text-app-sm hover:text-app-fg", focus)}
+              data-more-closed=""
+              {...link(moreClosed(filter, work))}
+            >
+              {t("prs.older")}
+            </a>
+          )}
         </section>
       )}
     </div>
