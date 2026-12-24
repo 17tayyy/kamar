@@ -14,8 +14,10 @@ import (
 type frameView struct {
 	Projects []frameProject `json:"projects"`
 	// Waiting is how many works wait for the user on the board, and Pulls how many pull requests wait on their page.
-	Waiting   int             `json:"waiting"`
-	Pulls     int             `json:"pulls"`
+	Waiting int `json:"waiting"`
+	Pulls   int `json:"pulls"`
+	// Stopped is how many guards kamar stopped because they kept failing, of any project.
+	Stopped   int             `json:"stopped,omitempty"`
 	Computers []frameComputer `json:"computers"`
 	Accounts  []frameAccount  `json:"accounts"`
 	Paused    bool            `json:"paused,omitempty"`
@@ -127,6 +129,9 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		}
 	}
 	if v.Accounts, err = s.frameAccounts(machines, now); err != nil {
+		return v, err
+	}
+	if v.Stopped, err = s.stoppedGuards(); err != nil {
 		return v, err
 	}
 	v.Paused, _, err = s.Store.Paused()

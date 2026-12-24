@@ -7,6 +7,7 @@ import {
   GitBranch,
   GitPullRequest,
   Layers,
+  Repeat,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -21,6 +22,7 @@ import { Evidence } from "~/components/work/Evidence";
 import { Markdown } from "~/components/work/Markdown";
 import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
+import { autoAddress } from "~/data/auto";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { workHere } from "~/data/prs";
@@ -698,6 +700,24 @@ export function Datum({ label, children }: { label: string; children: ReactNode 
   );
 }
 
+// From is the scheduled task or the guard that made a work, and leads to it while it is there.
+function From({ is, of }: { is: "schedule" | "watch"; of: { id: string; name?: string } }) {
+  return (
+    <Datum label={t("auto.from")}>
+      <Repeat />
+      {of.name ? (
+        <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} data-from={is} {...link(autoAddress({ work: `${is}:${of.id}` }))}>
+          {of.name}
+        </a>
+      ) : (
+        <span className="text-app-mut" data-from={is}>
+          {t(`auto.from.${is}`)}
+        </span>
+      )}
+    </Datum>
+  );
+}
+
 // Rail is what a work is: under the rest, or at its right on the whole screen.
 export function Rail({ work: { task, pull }, project, state }: { work: Work; project: string; state: ReactNode }) {
   const branch = pull?.head || task?.branch;
@@ -730,6 +750,8 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
         </Datum>
       )}
       {!task && pull && <Datum label={t("detail.author")}>{pull.author}</Datum>}
+      {task?.scheduled && <From is="schedule" of={task.scheduled} />}
+      {task?.guard && <From is="watch" of={task.guard} />}
       {branch && (
         <Datum label={t("detail.branch")}>
           <GitBranch />

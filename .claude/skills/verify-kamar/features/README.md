@@ -92,5 +92,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   one button to merge, the conversation, and the filter over all kamar keeps.
 - [The history of the new app](./new-history.md): what ended by day under the bars of two weeks, its filters, what each
   row opens, what waits for a release with what is left to do, and the old addresses that lead there.
+- [What is automatic, in the new app](./new-auto.md): the week ahead, the scheduled tasks and the guards with how their
+  last times went, one done now and its work opened, a stopped guard tried again, and the old addresses that lead there.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

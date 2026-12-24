@@ -46,6 +46,9 @@ const (
 	ByHand = "hand"
 )
 
+// SkippedBefore is how the reason of a run that made no task starts when the task before it had not ended.
+const SkippedBefore = "its task before, "
+
 // ErrNoSchedule marks a scheduled task the store does not have.
 var ErrNoSchedule = fmt.Errorf("%w: no such scheduled task", ErrNotFound)
 
@@ -205,7 +208,7 @@ func (s *Store) FireSchedule(id string, at time.Time, by string, task func(Sched
 	}
 	if last != "" {
 		if t, err := s.Glance(last); err == nil && !Ended(t.State) {
-			run.Skipped = fmt.Sprintf("its task before, %s, is %s still", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
+			run.Skipped = fmt.Sprintf(SkippedBefore+"%s, is %s still", t.ID, strings.ReplaceAll(string(t.State), "_", " "))
 		}
 	}
 	if run.Skipped == "" {

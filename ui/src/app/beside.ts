@@ -1,4 +1,5 @@
 import { cardsOf, goesIn, ofProject, type Board, type Column, type Placed } from "~/data/board";
+import type { AutoItem } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import type { HistoryRow } from "~/data/history";
 import { workAddress, workOf } from "~/data/whole";
@@ -23,6 +24,8 @@ export interface Place {
   placed?: Placed;
   row?: HistoryRow;
   day?: string;
+  // auto is the scheduled task or the guard, on the page of what is automatic.
+  auto?: AutoItem;
 }
 
 // Beside is what a page gives the work that opens beside it: its name, what is next to it and where it goes.

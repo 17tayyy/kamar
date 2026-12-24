@@ -14,6 +14,8 @@ export interface FrameData {
   // waiting is how many works wait for the user, and pulls how many of them with a pull request.
   waiting: number;
   pulls: number;
+  // stopped is how many guards kamar stopped, of any project.
+  stopped?: number;
   computers: FrameComputer[];
   accounts: FrameAccount[];
   paused?: boolean;

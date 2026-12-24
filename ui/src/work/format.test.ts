@@ -34,3 +34,13 @@ test("why a task stopped with rounds left is said in the apps' language", async 
   );
   expect(await whyIn("en-US", "the gates still fail and the last round changed nothing: lint")).toBe("the checks still fail and the last round changed nothing: lint");
 });
+
+test("why a task failed is said in kamar's own words alone, without the error of a program", async () => {
+  vi.stubGlobal("navigator", { ...navigator, language: "es-ES" });
+  const { whyWords } = await import("./format");
+  expect(whyWords("the agent did not finish: exit status 2")).toBe("el agente no terminó");
+  expect(whyWords("the gates still fail after 3 rounds: lint, test")).toBe("las comprobaciones siguen fallando tras 3 rondas: lint, test");
+  expect(whyWords("it broke; updating its pull request: refused")).toBe("no se pudo actualizar su pull request");
+  expect(whyWords("writing the config of its MCP servers: permission denied")).toBe("");
+  expect(whyWords(undefined)).toBe("");
+});
