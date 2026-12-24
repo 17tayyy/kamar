@@ -5,7 +5,7 @@ import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
-import { draftOf, draftsUnder, lasting, send, setDraft, useDraftsUnder } from "~/data/drafts";
+import { draftOf, draftsUnder, lasting, send, setAside, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView, type Point } from "~/data/own";
@@ -335,6 +335,7 @@ function named<T>(list: T[]) {
 // had is whether a draft says what is in a list already. What the agent decided is not said by the user until they do.
 const had = (list: (string | Point | Decided)[]) => (written: string) =>
   list.some((x) => (typeof x === "string" ? x === written : "what" in x ? x.by === "person" && x.what === written : JSON.stringify(x) === written));
+const hasLabel = (labels: string[], written: string) => labels.some((l) => l.toLowerCase() === written.trim().toLowerCase());
 // saidAs is the name, as named gives it, of what a draft of each list says once it is there.
 const saidAs = {
   what: (written: string) => JSON.stringify(written),
@@ -374,11 +375,17 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
   };
   // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
   const strays = (part: string, list: (string | Point | Decided)[]) => (isOpen ? loose(part, list).filter((k) => k === at || !had(list)(draftOf(k))) : []);
+  const labels = issue.labels ?? [];
+  const isLabel = (written: string) => hasLabel(labels, written);
+  const [nextLabel, labelsLeft] = [draft("label:new"), drafts.filter((k) => k.startsWith(draft("label:")) && k !== draft("label:new"))];
+  const labelBoxes = [nextLabel, ...labelsLeft.filter((k) => k === at || !isLabel(draftOf(k)))];
   // Those kamar has already go, and not only out of sight: once that is taken out, they would be offered again. While
   // something is on its way they only wait out of sight, for it may be what says them.
   const answered = useContext(Answered);
   const taken = Object.entries({ what: lists.what, done: lists.done_when, out: lists.out, decided: lists.decided })
-    .flatMap(([part, list]) => loose(part, list).filter((k) => k !== at && had(list)(draftOf(k))))
+    .flatMap(([part, list]) => loose(part, list).filter((k) => had(list)(draftOf(k))))
+    .concat(labelsLeft.filter((k) => isLabel(draftOf(k))))
+    .filter((k) => k !== at)
     .join("\0");
   useEffect(() => {
     if (answered && taken) taken.split("\0").forEach((k) => setDraft(k, ""));
@@ -417,11 +424,10 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     return (await ("labels" in edit ? save(edit) : define(edit))) || (replaced.get(later(part, written)) ?? 0) > turn;
   };
   // more adds one to a list, unless it is there: kamar may have had it all along, and have said so while its field was
-  // written in.
+  // written in. If only something still on its way says it, it is not sent again and goes back to its box, out of sight:
+  // it is offered if that fails too, and forgotten once kamar has it.
   const more = async (key: keyof typeof lists, written: string, x: string | Point | Decided) =>
-    had(lists[key])(written) || put(key === "done_when" ? "done" : key, written, { [key]: [...lists[key], x] });
-  const labels = issue.labels ?? [];
-  const labelBoxes = [...new Set([draft("label:new"), ...drafts.filter((k) => k.startsWith(draft("label:")))])];
+    had(lists[key])(written) ? answered : put(key === "done_when" ? "done" : key, written, { [key]: [...lists[key], x] });
 
   const lines = (key: "what" | "out", name: string) => {
     const list = lists[key];
@@ -826,7 +832,7 @@ interface LabelsEditedProps {
 
 // LabelsEdited are written and there they are; those its project uses are a press away.
 function LabelsEdited({ labels, known, boxes: [next, ...others], add, remove, write }: LabelsEditedProps) {
-  const has = (label: string) => labels.some((l) => l.toLowerCase() === label.trim().toLowerCase());
+  const has = (label: string) => hasLabel(labels, label);
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-1">
       {labels.map((l) => (
@@ -865,10 +871,16 @@ function LabelField({ draft, known, has, add, apart }: LabelFieldProps) {
   const text = useWritten(draft, (w) => !writing && has(w));
   // Leaving the field sends what was typed, and not again what kamar did not take as it was.
   const typed = useRef(false);
+  const answered = useContext(Answered);
   const put = async (written: string) => {
     typed.current = false;
     const label = written.trim();
-    if (!label || has(label)) return setDraft(draft, "");
+    if (!label || (answered && has(label))) return setDraft(draft, "");
+    if (has(label)) {
+      // Only something on its way says it, which may fail: until kamar answers, it waits out of sight in a box beside.
+      setDraft(draft, label);
+      return setAside(draft);
+    }
     const settle = send(draft, label, "more");
     settle(await add(label));
   };

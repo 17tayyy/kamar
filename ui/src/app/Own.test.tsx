@@ -348,6 +348,41 @@ test("an idea opens beside the board, whole, and becomes an issue there", async 
   expect(panel()!.textContent).toContain("Coupons that expire");
 });
 
+test("an idea, an issue and a proposal open beside the pull requests as a work does, and what they lead to opens there", async () => {
+  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  answers["POST /ideas/d1/issue"] = issue;
+  await open("/pulls?q=cart&work=issue:kamar:SHO-4");
+  await settle(30);
+  // What the board knows of it is there too: the column it is in and what its menu does.
+  expect($("[data-prs]")).not.toBeNull();
+  expect(panel()!.querySelector("header")!.textContent).toContain("Issues");
+  await click(button("More actions", panel()!));
+  expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((d) => d.dataset.does)).toEqual(["start", "move", "link", "drop"]);
+  await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await click(panel()!.querySelector("[data-idea]"));
+  await settle(30);
+  expect(location.pathname + location.search).toBe("/pulls?q=cart&work=idea:d1");
+  expect(panel()!.textContent).toContain("For a birthday.");
+  await click(panel()!.querySelector('[data-deed="issue"]'));
+  await settle(30);
+  expect(location.pathname + location.search).toBe("/pulls?q=cart&work=issue:kamar:SHO-4");
+  expect(panel()!.textContent).toContain("Old coupons still work.");
+  await click(button("Close", panel()!));
+  expect([location.pathname + location.search, panel()]).toEqual(["/pulls?q=cart", null]);
+  await close();
+  await open("/pulls?work=wait:proposal:x1");
+  await settle(30);
+  expect(panel()!.textContent).toContain("Trim the logs");
+});
+
+test("an issue open beside the pull requests gives way to its work there once it has one", async () => {
+  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, state: "running", task: { id: "t9", state: "running" } };
+  await open("/pulls?work=issue:kamar:SHO-4");
+  await settle(30);
+  expect(location.pathname + location.search).toBe("/pulls?work=t9");
+});
+
 test("an issue of kamar's own reads in one go, with who decided what", async () => {
   await open("/?work=issue:kamar:SHO-4");
   const text = panel()!.textContent!;
@@ -1329,8 +1364,9 @@ function remembers(has: Partial<Definition> = { what: ["One.", "Two.", "Three."]
   Object.defineProperty(answers, "/issues/one?ref=SHO-4&kind=kamar", { get: () => now, configurable: true });
   Object.defineProperty(answers, "POST /issues/SHO-4", {
     get: () => {
-      const { definition } = sent.at(-1)!.body as { definition?: typeof now.own.definition };
+      const { definition, labels } = sent.at(-1)!.body as { definition?: typeof now.own.definition; labels?: string[] };
       if (definition) now = { ...now, own: { ...now.own, definition } };
+      if (labels) now = { ...now, labels };
       return now;
     },
   });
@@ -1538,6 +1574,60 @@ test("a third point that fails is not lost either when the field emptied is one 
   await next("fail");
   expect(waits().sort()).toEqual(["In the cart.", "On paper."]);
 });
+
+// adds writes one more of a list of the issue, or a label, and leaves its field.
+const lists = ["What changes", "Left out", "Decided", "Done when", "Labels"];
+async function opens(list: string) {
+  if (list === "Labels") return void (await act(async () => labelFields()[0].focus()));
+  await click(button("Add: " + list, panel()!));
+}
+const leaves = () => act(async () => (document.activeElement as HTMLElement).blur());
+async function adds(list: string, words: string) {
+  await opens(list);
+  await type(document.activeElement, words);
+  if (list === "Done when") await type(panel()!.querySelector('textarea[aria-label="How it is checked"]'), "a test");
+  if (list === "Labels") await enter(document.activeElement!);
+  await leaves();
+}
+// offered is what waits to be sent again, without how a point is checked.
+const offered = () => [...waits().map((w) => w.split(" / ")[0]), ...written()].filter(Boolean).sort();
+
+for (const list of lists) {
+  for (const which of [0, 1])
+    test(`${list}: two on their way are offered again when the ${which ? "last" : "first"} fails, its field is left and then the other fails`, async () => {
+      await open("/?work=issue:kamar:SHO-4");
+      const { waiting, next } = held();
+      for (const words of ["cart", "mail"]) await adds(list, words);
+      expect([waiting.length, offered()]).toEqual([2, []]);
+      await opens(list);
+      await next("fail", which);
+      // It is back in the field that is open, and a press of Enter or leaving it says it again.
+      const field = document.activeElement as HTMLInputElement;
+      expect(field.value).toBe(which ? "mail" : "cart");
+      if (list === "Labels") await enter(field);
+      await leaves();
+      // The first is said by the last, still on its way, and is not sent again; the last is said by no other.
+      expect([waiting.length, offered()]).toEqual([which ? 2 : 1, []]);
+      while (waiting.length) await next("fail");
+      expect(offered()).toEqual(["cart", "mail"]);
+    });
+
+  test(`${list}: one that failed and was left while another says it is forgotten once kamar takes that one`, async () => {
+    const now = remembers({});
+    await open("/?work=issue:kamar:SHO-4");
+    const { next } = held();
+    for (const words of ["cart", "mail"]) await adds(list, words);
+    await opens(list);
+    await next("fail");
+    if (list === "Labels") await enter(document.activeElement!);
+    await leaves();
+    await next("take");
+    await settle(300);
+    expect([offered(), kept()]).toEqual([[], []]);
+    if (list === "Labels") expect(labels()).toEqual(["prices", "cart", "mail"]);
+    else expect(JSON.stringify(now())).toMatch(/cart.*mail/);
+  });
+}
 
 test("a title that fails is not lost when its field was emptied meanwhile and is left so", async () => {
   await open("/?work=issue:kamar:SHO-4");

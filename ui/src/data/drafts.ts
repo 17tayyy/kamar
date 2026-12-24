@@ -41,19 +41,24 @@ interface Sent {
 // last is the last thing this page sent from each box.
 const last = new Map<string, string>();
 
+const nextOf = (key: string) => key.replace(/:new\d+$/, ":new");
+
+// isWaiting says whether one more of a list waits already in one of its boxes, but for the one given.
+const isWaiting = (key: string, text: string, but?: string) => draftsUnder(nextOf(key)).some((k) => k !== but && draftOf(k) === text);
+
 // beside is a free box beside the one of the next of a list.
 function beside(key: string): string {
-  const next = key.replace(/:new\d+$/, ":new");
+  const next = nextOf(key);
   let n = 2;
   while (draftOf(next + n)) n++;
   return next + n;
 }
 
-// setAside leaves what waits in the box of the next of a list beside it, for another to be written there.
+// setAside leaves what waits in the box of the next of a list beside it, once, for another to be written there.
 export function setAside(key: string) {
   const text = draftOf(key);
   if (!text) return;
-  setDraft(beside(key), text);
+  if (!isWaiting(key, text, key)) setDraft(beside(key), text);
   setDraft(key, "");
 }
 
@@ -66,6 +71,7 @@ function comeBack({ key, text, as }: Sent, at: string) {
   const now = draftOf(key);
   if (now === text || (now && as === "with") || (as === "version" && (now || isOld(key, at)))) return;
   // One more of a list waits by itself, beside the next one: kamar may have taken one of them and not the other.
+  if (as === "more" && isWaiting(key, text)) return;
   if (as === "more" && now) setDraft(beside(key), text);
   else giveBack(key, text);
 }

@@ -114,3 +114,14 @@ test("two notes that fail are both there, for they are two things", async () => 
   settle[0](false);
   expect(draftOf(note)).toBe("Loyalty points\n\nA shorter menu\n\nGift cards");
 });
+
+test("one more of a list waits once, whether it was set aside or comes back", async () => {
+  const { draftOf, draftsUnder, send, setAside, setDraft } = await open();
+  const settle = send(point, "Y", "more");
+  for (let i = 0; i < 2; i++) {
+    setDraft(point, "Y");
+    setAside(point);
+  }
+  settle(false);
+  expect(draftsUnder(point).map(draftOf)).toEqual(["Y"]);
+});
