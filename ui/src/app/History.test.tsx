@@ -544,8 +544,24 @@ test("the address of a task keeps the tab it says, and that of a release every s
   expect(chosen()).toContain("Proofs");
   await open("/tasks/t1?tab=reviewer");
   expect(chosen()).toContain("Rounds");
-  await open("/tasks/t1?tab=none");
-  expect(at()).toBe("/tasks?work=t1");
+  // The links of before the tabs name a part of the page.
+  for (const [part, tab, says] of [
+    ["pruebas", "proofs", "Proofs"],
+    ["revisor", "rounds", "Rounds"],
+    ["actividad", "rounds", "Rounds"],
+  ]) {
+    await open("/tasks/t1?tab=review&part=" + part);
+    expect(at()).toBe("/tasks?work=t1&tab=" + tab);
+    expect(chosen()).toContain(says);
+  }
+  await open("/tasks/t1?part=pruebas");
+  expect(at()).toBe("/tasks?work=t1&tab=proofs");
+  await open("/tasks/t1?tab=talk");
+  expect(at()).toBe("/tasks?work=t1&tab=talk");
+  for (const search of ["tab=none", "tab=summary", "tab=review&part=resumen", "tab=review"]) {
+    await open("/tasks/t1?" + search);
+    expect(at()).toBe("/tasks?work=t1");
+  }
   await open("/tasks/r1?tab=session");
   expect(at()).toBe("/?work=r1&tab=session");
   answers["/releases/acme/shop/v1.0%2Bb1"] = { ...release, name: "v1.0+b1" };

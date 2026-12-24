@@ -7,6 +7,7 @@ import { workAddress, workPath, type Work } from "~/data/whole";
 import { t } from "~/i18n";
 import { Message } from "~/pages/Message";
 import { navigate, query } from "~/router";
+import { tabOf } from "~/work/tasktab";
 import { Loading } from "./Loading";
 import { taskStanding } from "./StateIcon";
 import { tabNamed } from "./WorkParts";
@@ -19,8 +20,10 @@ export function OpenTask({ id }: { id: string }) {
   const known = !!data || status === 404;
   useEffect(() => {
     if (!known) return;
-    const tab = tabNamed(query("tab"));
-    navigate((ended ? historyAddress({}, { work: id }) : workAddress(id)) + (tab ? "&tab=" + tab : ""), true);
+    // tabOf knows the tabs that page had, and the parts it had before them; the conversation it had not.
+    const named = query("tab");
+    const tab = named === "talk" ? named : tabNamed(tabOf(named, query("part")));
+    navigate((ended ? historyAddress({}, { work: id }) : workAddress(id)) + (tab && tab !== "summary" ? "&tab=" + tab : ""), true);
   }, [known, ended, id]);
   if (!error || known) return <Loading />;
   return (
