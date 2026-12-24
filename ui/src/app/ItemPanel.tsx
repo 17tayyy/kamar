@@ -361,18 +361,22 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     placed?.column === "issues" ? placed.card : { title: issue.title, issue: ref, kind: "kamar", repo: issue.repo, project: issue.project, starts: "person" };
   const isDefinedNow = isDefined(def);
 
-  const drafts = useDraftsUnder(draft(""));
+  const kept = useDraftsUnder(draft(""));
+  // at is the box of a stray the user is writing in. It stays until they leave it, though it says nothing for a moment, or
+  // what is there already: without its field, what they write next would go nowhere.
+  const [at, setAt] = useState<string>();
+  const drafts = at && !kept.includes(at) ? [...kept, at].sort() : kept;
   const loose = (part: string, list: unknown[]) => {
     const mine = new Set(["new", ...named(list).map((x) => x.name)].map((name) => draft(`${part}:${name}`)));
     return drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k));
   };
   // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
-  const strays = (part: string, list: unknown[]) => (isOpen ? loose(part, list).filter((k) => !had(list)(draftOf(k))) : []);
+  const strays = (part: string, list: unknown[]) => (isOpen ? loose(part, list).filter((k) => k === at || !had(list)(draftOf(k))) : []);
   // Those kamar has already go, and not only out of sight: once that is taken out, they would be offered again. While
   // something is on its way they only wait out of sight, for it may be what says them.
   const answered = useContext(Answered);
   const taken = Object.entries({ what: lists.what, done: lists.done_when, out: lists.out, decided: lists.decided })
-    .flatMap(([part, list]) => loose(part, list).filter((k) => had(list)(draftOf(k))))
+    .flatMap(([part, list]) => loose(part, list).filter((k) => k !== at && had(list)(draftOf(k))))
     .join("\0");
   useEffect(() => {
     if (answered && taken) taken.split("\0").forEach((k) => setDraft(k, ""));
@@ -432,7 +436,9 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
           </Bullet>
         ))}
         {strays(key, list).map((k) => (
-          <Editable draft={k} key={k} more name={name} onSave={(said) => put(key, said, { [key]: [...list, said] })} value="" />
+          <Stray box={k} key={k} write={setAt}>
+            <Editable draft={k} more name={name} onSave={(said) => put(key, said, { [key]: [...list, said] })} value="" />
+          </Stray>
         ))}
         {isOpen && (
           <Add draft={draft(key + ":new")} had={had(list)} name={name}>
@@ -468,7 +474,11 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
             ),
         )}
         {by === "person" &&
-          strays("decided", all).map((k) => <Editable draft={k} key={k} more name={name} onSave={(what) => put("decided", what, { decided: [...all, { what, by }] })} value="" />)}
+          strays("decided", all).map((k) => (
+            <Stray box={k} key={k} write={setAt}>
+              <Editable draft={k} more name={name} onSave={(what) => put("decided", what, { decided: [...all, { what, by }] })} value="" />
+            </Stray>
+          ))}
         {by === "person" && isOpen && (
           <Add draft={draft("decided:new")} had={had(all)} name={t("own.decided")}>
             {(now) => (
@@ -509,6 +519,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
               boxes={labelBoxes}
               known={own.project_labels ?? []}
               labels={labels}
+              write={setAt}
               remove={(label) => void over("label", saidAs.label(label), () => save({ labels: labels.filter((l) => l !== label) }))}
             />
           ) : (
@@ -575,7 +586,9 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
             </div>
           ))}
           {strays("done", lists.done_when).map((k) => (
-            <EditablePoint draft={k} key={k} more onSave={(p) => put("done", JSON.stringify(p), { done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
+            <Stray box={k} key={k} write={setAt}>
+              <EditablePoint draft={k} more onSave={(p) => put("done", JSON.stringify(p), { done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
+            </Stray>
           ))}
           {isOpen && (
             <Add draft={draft("done:new")} had={had(lists.done_when)} name={t("own.doneWhen")}>
@@ -605,11 +618,21 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
   );
 }
 
+// Stray is the field of a draft that is there only for what it says, and tells which one is written in: its buttons are not.
+function Stray({ box, write, children }: { box: string; write: (box?: string) => void; children: ReactNode }) {
+  const isField = (el: EventTarget | null) => el instanceof HTMLElement && el.matches("input, textarea");
+  return (
+    <div className="contents" onBlur={(e) => !(isField(e.relatedTarget) && e.currentTarget.contains(e.relatedTarget)) && write()} onFocus={(e) => isField(e.target) && write(box)}>
+      {children}
+    </div>
+  );
+}
+
 // Part is a section of an issue. An empty one says so in a quieter head.
 function Part({ name, empty, children }: { name: string; empty: boolean; children: ReactNode }) {
   return (
     <section
-      className={cn(empty && "flex flex-wrap items-center gap-x-3 [&>[data-editing]]:w-full [&>h3]:mt-1.5 [&>h3]:mb-1 [&>h3]:font-medium [&>h3]:text-app-mut")}
+      className={cn(empty && "flex flex-wrap items-center gap-x-3 [&_[data-editing]]:w-full [&>h3]:mt-1.5 [&>h3]:mb-1 [&>h3]:font-medium [&>h3]:text-app-mut")}
       data-part={name}
     >
       <H3>{name}</H3>
@@ -808,10 +831,12 @@ interface LabelsEditedProps {
   boxes: string[];
   add: (label: string) => Promise<boolean>;
   remove: (label: string) => void;
+  // write tells which of those not taken is written in.
+  write: (box?: string) => void;
 }
 
 // LabelsEdited are written and there they are; those its project uses are a press away.
-function LabelsEdited({ labels, known, boxes, add, remove }: LabelsEditedProps) {
+function LabelsEdited({ labels, known, boxes: [next, ...others], add, remove, write }: LabelsEditedProps) {
   const has = (label: string) => labels.some((l) => l.toLowerCase() === label.trim().toLowerCase());
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-1">
@@ -827,8 +852,11 @@ function LabelsEdited({ labels, known, boxes, add, remove }: LabelsEditedProps) 
           </button>
         </Label>
       ))}
-      {boxes.map((k) => (
-        <LabelField add={add} apart={k !== boxes[0]} draft={k} has={has} key={k} known={known} />
+      <LabelField add={add} draft={next} has={has} known={known} />
+      {others.map((k) => (
+        <Stray box={k} key={k} write={write}>
+          <LabelField add={add} apart draft={k} has={has} known={known} />
+        </Stray>
       ))}
     </div>
   );
@@ -838,7 +866,7 @@ interface LabelFieldProps extends Pick<LabelsEditedProps, "known" | "add"> {
   draft: string;
   has: (label: string) => boolean;
   // apart gives it a line of its own, as each one that was not taken has under the next one's.
-  apart: boolean;
+  apart?: boolean;
 }
 
 // LabelField is where a label is written, seen whole. Leaving it adds the label, and what kamar does not take comes back

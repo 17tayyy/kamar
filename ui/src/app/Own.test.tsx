@@ -765,6 +765,61 @@ test("two labels kamar does not take wait each in a field of its own, beside one
   expect(document.activeElement).toBe(field);
 });
 
+test("the field of a label not taken stays while it is written in, though it is emptied for another", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { next, waiting } = held();
+  const first = labelFields()[0];
+  for (const label of ["checkout", "mail"]) {
+    await type(first, label);
+    await enter(first);
+  }
+  await next("fail");
+  await next("fail");
+  expect(written()).toEqual(["checkout", "mail"]);
+  const field = labelFields()[1];
+  await act(async () => field.focus());
+  await type(field, "");
+  expect([document.activeElement === field, written()]).toEqual([true, ["checkout", ""]]);
+  await type(field, "c");
+  await type(field, "cards");
+  expect($('[data-panel="idea"]')).toBeNull();
+  await enter(field);
+  expect(labels()).toEqual(["prices", "cards"]);
+  // Another can follow it, and leaving the field with nothing in it takes it away.
+  expect([document.activeElement === field, written()]).toEqual([true, ["checkout", ""]]);
+  await act(async () => field.blur());
+  expect(written()).toEqual(["checkout"]);
+  expect(waiting).toHaveLength(1);
+  await next("fail");
+  expect(written()).toEqual(["checkout", "cards"]);
+  // Let go of with its button, no empty field is left of it.
+  const leave = [...panel()!.querySelectorAll<HTMLElement>("[data-rail] [data-unsaved] button")].at(-1)!;
+  await act(async () => leave.focus());
+  await click(leave);
+  expect(written()).toEqual(["checkout"]);
+});
+
+for (const [name, box, says] of [
+  ["What changes", "what:new2", "Something else."],
+  ["What you said", "decided:new2", "Something else."],
+])
+  test(`what waits for "${name}" stays in its field while it is written over, also where it says what is there`, async () => {
+    localStorage.setItem("kamar.draft:issue:SHO-4:" + box, says);
+    await open("/?work=issue:kamar:SHO-4");
+    await settle();
+    const field = [...panel()!.querySelectorAll("textarea")].find((f) => f.value === says)!;
+    await act(async () => field.focus());
+    for (const now of ["", name === "What changes" ? "A coupon has a last day." : "It ends at midnight.", "Another."]) {
+      await type(field, now);
+      await settle();
+      expect([document.activeElement === field, field.value]).toEqual([true, now]);
+    }
+    await type(field, "");
+    await act(async () => field.blur());
+    expect(panel()!.querySelector("textarea")).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
 test("a label taken out while it was on its way is not offered again", async () => {
   await open("/?work=issue:kamar:SHO-4");
   const { next } = held();
