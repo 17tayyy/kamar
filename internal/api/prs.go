@@ -67,8 +67,8 @@ type prRow struct {
 	Checks  *prChecks `json:"checks,omitempty"`
 	Red     bool      `json:"red,omitempty"`
 	Pending bool      `json:"pending,omitempty"`
-	// Auto says it is merged once its checks pass, asked by the user or by kamar, and Stayed why one the user asked to merge
-	// did not go in, by its code in watch.
+	// Auto says it is merged once its checks pass, asked by the user or by kamar, and Stayed why it did not go in then, by
+	// its code in watch.
 	Auto   string `json:"auto,omitempty"`
 	Stayed string `json:"stayed,omitempty"`
 	// Draft says one that is closed was a draft, as it is again once it is reopened.
@@ -530,15 +530,15 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	// With a check in red it is not merged on its own, whoever asked, nor at a commit the user did not see.
 	at := b.askedAt[key]
 	moved := at != "" && at != p.Pull.HeadSHA
-	if b.auto[key] != "" && !r.Red && !moved {
+	if sha, why, _ := strings.Cut(b.stayed[key], " "); moved {
+		r.Stayed = watch.StayedMoved
+	} else if sha == p.Pull.HeadSHA {
+		r.Stayed = why
+	}
+	if b.auto[key] != "" && !r.Red && r.Stayed == "" {
 		if r.Auto = autoUser; b.byKamar[key] != "" && b.byKamar[key] != watch.Declined {
 			r.Auto = autoKamar
 		}
-	}
-	if sha, why, ok := strings.Cut(b.stayed[key], " "); moved {
-		r.Stayed = watch.StayedMoved
-	} else if ok && sha == p.Pull.HeadSHA && r.Auto == "" {
-		r.Stayed = why
 	}
 	if task == nil {
 		return r, nil
@@ -564,7 +564,7 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 				lacks = without
 			}
 		}
-		if b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) {
+		if b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) && (moved || r.Stayed == "") {
 			r.Auto, r.Stayed = autoKamar, ""
 		} else if len(lacks) > 0 {
 			r.Misses = &lacks[0]

@@ -47,13 +47,13 @@ func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%
 // it waits for them again. With another commit the flag stays, and says so until they decide again.
 func AskedAt(name string, number int) string { return fmt.Sprintf("automerge-at:%s#%d", name, number) }
 
-// Stayed is the flag that keeps why a pull request the user asked to merge did not go in: the commit it was at and one of
-// the codes below, until they decide again.
+// Stayed is the flag that keeps why a pull request to merge when ready did not go in: the commit it was at and one of the
+// codes below. One the user asked to merge keeps it until they decide again, and one kamar marked until it can go in.
 func Stayed(name string, number int) string {
 	return fmt.Sprintf("automerge-stayed:%s#%d", name, number)
 }
 
-// Why a pull request the user asked to merge stayed out.
+// Why a pull request to merge when ready stayed out.
 const (
 	StayedMoved     = "moved"     // another commit came, which the flag AskedAt says
 	StayedChecks    = "checks"    // a check failed
@@ -678,7 +678,7 @@ func (w *Watcher) stays(ctx context.Context, client github.Client, gr github.Rep
 // blockedFor is how long GitHub may say a pull request is blocked after its checks end, until it counts them.
 const blockedFor = 2 * time.Minute
 
-// keptOut is why a pull request the user asked to merge cannot go in now that its checks passed, with what to say of it;
+// keptOut is why a pull request to merge when ready cannot go in now that its checks passed, with what to say of it;
 // nothing when it can, or GitHub has yet to say.
 func (w *Watcher) keptOut(ctx context.Context, client github.Client, st github.State, base string, checks []github.Check) (why, detail string) {
 	if st.Mergeable != nil && !*st.Mergeable || st.MergeableState == "dirty" {
@@ -715,9 +715,17 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 		return w.moved(gr.String(), p.Pull.Number)
 	}
 	base := baseState(w.Store, store.Pull{Repo: gr.String(), Pull: github.Pull{Number: p.Pull.Number, HeadSHA: st.HeadSHA}})
-	if asked != "" {
-		if why, detail := w.keptOut(ctx, client, st, base, checks); why != "" {
-			return w.stays(ctx, client, gr, p.Pull.Number, st.HeadSHA, why, detail)
+	why, detail := w.keptOut(ctx, client, st, base, checks)
+	if asked != "" && why != "" {
+		return w.stays(ctx, client, gr, p.Pull.Number, st.HeadSHA, why, detail)
+	}
+	// Any other mark stays on, and says why it waits until GitHub lets it in.
+	if why != "" {
+		why = st.HeadSHA + " " + why
+	}
+	if was, _, _ := w.Store.Flag(Stayed(gr.String(), p.Pull.Number)); was != why {
+		if err := w.Store.SetFlag(Stayed(gr.String(), p.Pull.Number), why); err != nil {
+			return err
 		}
 	}
 	if p.Pull.Draft || st.Draft {

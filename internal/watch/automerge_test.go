@@ -493,3 +493,19 @@ func TestWithoutReadingTheChecksKamarStillTakesItsMarkOff(t *testing.T) {
 		t.Errorf("kamar marked #7 without reading its checks: %q %q", method, mark)
 	}
 }
+
+// One kamar marked that GitHub keeps out says why while it waits, and goes in on its own once GitHub lets it.
+func TestWhatKamarMarkedSaysWhyGitHubKeepsItOut(t *testing.T) {
+	w := newSafeWorld(t, config.AutoMergeSafe)
+	w.state = "blocked"
+	w.follow(t)
+	want := w.head7 + " " + StayedBlocked
+	if why, _, _ := w.store.Flag(Stayed("acme/api", 7)); why != want || len(w.merged) != 0 || w.watcher.markedAt("acme/api", 7) == "" {
+		t.Errorf("it stays out as %q, not %q, and merged %v", why, want, w.merged)
+	}
+	w.state = "clean"
+	w.follow(t)
+	if why, _, _ := w.store.Flag(Stayed("acme/api", 7)); why != "" || len(w.merged) != 1 {
+		t.Errorf("once GitHub lets it in it merged %v, and stayed out as %q", w.merged, why)
+	}
+}

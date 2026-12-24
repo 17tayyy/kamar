@@ -178,13 +178,15 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 // One that only waits for kamar to run its gates on its base goes in on its own; one whose checks on GitHub do not pass
 // either waits for the user, with what they lack.
 func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
-	for name, c := range map[string]struct{ read, lacks string }{
+	for name, c := range map[string]struct{ read, lacks, stayed string }{
 		"with checks that pass": {read: `{"sha":"abc","total":1,"passed":1}`},
 		"while they run":        {read: `{"sha":"abc","total":2,"passed":1,"pending":1}`},
 		"with none on GitHub":   {read: `{"sha":"abc"}`, lacks: "none"},
 		"with one that fails":   {read: `{"sha":"abc","total":1,"failed":1}`, lacks: "failed"},
 		"of another commit":     {read: `{"sha":"older","total":1,"passed":1}`, lacks: "unread"},
 		"not read yet":          {lacks: "unread"},
+		// Kamar's mark is still on, and GitHub asks for a review.
+		"kept out by GitHub": {read: `{"sha":"abc","total":1,"passed":1}`, stayed: watch.StayedReview},
 	} {
 		t.Run(name, func(t *testing.T) {
 			isolatedHome(t)
@@ -199,8 +201,13 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 			}
 			k.flag(watch.ChecksRead("acme/api", 1), c.read)
 			k.flag(watch.BasePending("acme/api", 1), "base")
+			if c.stayed != "" {
+				k.flag(watch.AutoMerge("acme/api", 1), "squash")
+				k.flag(watch.ByKamar("acme/api", 1), "abc")
+				k.flag(watch.Stayed("acme/api", 1), "abc "+c.stayed)
+			}
 			v, counted := k.prs(""), k.frame().Pulls
-			if c.lacks == "" {
+			if c.lacks+c.stayed == "" {
 				if len(v.Yours) != 0 || len(v.Working) != 1 || v.Working[0].Auto != autoKamar || counted != 0 {
 					t.Errorf("it waits for the user, counted %d: %+v", counted, v.Yours)
 				}
@@ -208,6 +215,12 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 			}
 			if len(v.Working) != 0 || len(v.Yours) != 1 || counted != 1 {
 				t.Fatalf("it is left to go in, counted %d: %+v", counted, v.Working)
+			}
+			if c.stayed != "" {
+				if r := v.Yours[0]; r.Auto != "" || r.Stayed != c.stayed {
+					t.Errorf("its line = %+v", r)
+				}
+				return
 			}
 			if m := v.Yours[0].Misses; v.Yours[0].Auto != "" || m == nil || *m != (watch.Missing{Code: watch.MissChecks, Detail: c.lacks}) {
 				t.Errorf("it lacks %+v", m)
