@@ -310,6 +310,21 @@ func TestTheBrainSyncDoesNotBringBackAForgottenNoteThisComputerMoved(t *testing.
 	if out := sync(); !strings.Contains(out, "0 down, 0 up") {
 		t.Errorf("a sync once settled: %s", out)
 	}
+
+	// Undone and done again on kamar, the correction leaves the note as this computer has it: archiving it here holds.
+	op, err := b.UndoCorrection("phone", "me/editor.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs, _ := st.BrainOp(op)
+	if _, err := b.Undo(vs[0].Seq, "phone"); err != nil {
+		t.Fatal(err)
+	}
+	os.Rename(at("editor"), at("archive/editor"))
+	sync()
+	if w, err := st.WordsOn("me/archive/editor.md"); err != nil || w == nil || w.Said != "It is another one." {
+		t.Errorf("the words of the note archived here = %+v, %v", w, err)
+	}
 }
 
 // overruledFixture is a computer in step with a brain that changed its copy of a note, me/editor.md, while the user

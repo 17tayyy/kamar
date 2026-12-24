@@ -212,7 +212,7 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 			}
 			known := st.Files[c.Path]
 			moved := ""
-			if c.Said > *st.Knew && known != "" && here == "" {
+			if c.Said > *st.Knew && c.Sha != known && known != "" && here == "" {
 				if moved, err = b.setAsideMoved(st, c.Path); err != nil {
 					return did, err
 				}
@@ -225,7 +225,7 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 				did.overruled = append(did.overruled, overruled{path: c.Path, gone: true})
 				did.applied++
 				delete(st.Files, c.Path)
-				b.say(fmt.Sprintf("the user had %s forgotten on kamar: this computer's copy, now at %s, is kept aside", c.Path, moved))
+				b.say(fmt.Sprintf("the user corrected %s, or had it forgotten, on kamar: this computer's copy, moved to %s, is kept aside", c.Path, moved))
 			case here == c.Sha && c.Sha == "":
 				delete(st.Files, c.Path)
 			case here == c.Sha:
