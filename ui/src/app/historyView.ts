@@ -62,6 +62,8 @@ function olderOf(next: string | undefined, pages: number, address: string, proje
 }
 
 export interface Shown {
+  // of is what the days are of: the page with its filter and its project, or nothing while that comes.
+  of: string;
   days: HistoryDay[];
   more: boolean;
   bringing: Older["state"];
@@ -103,7 +105,7 @@ export function useDays(data: History | undefined, address: string, project: str
   useEffect(() => {
     if (on && !older.state) set({ of: key, pages: pages + 1 });
   }, [on, older.state, key, pages]);
-  return { days, more, bringing: older.state, reached };
+  return { of: own ? key : "", days, more, bringing: older.state, reached };
 }
 
 // loadOlder brings more days, or asks again for those that did not come.
@@ -139,11 +141,11 @@ function deleteWork(r: HistoryRow) {
 }
 
 // actionsOfRow are what the menu of a row has: only what can be done.
-export function actionsOfRow(r: HistoryRow): Action[] {
+export function actionsOfRow(r: HistoryRow, day?: string): Action[] {
   const out: Action[] = [];
   const id = idOf(r);
   if (r.url && (r.type === "work" || r.type === "pull")) out.push({ does: "github", label: "prs.github", run: () => window.open(r.url, "_blank", "noopener") });
-  if (id) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(historyAddress({}, { work: id, day: dayOfThing(r) })) });
+  if (id) out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(historyAddress({}, { work: id, day: dayOfThing(r, day) })) });
   if (r.type !== "work") return out;
   out.push({ does: "duplicate", label: "history.menu.duplicate", run: () => duplicateTask({ id: r.task!, task: r.title }, false) });
   out.push({ does: "delete", label: "history.menu.delete", run: () => deleteWork(r) });
@@ -167,7 +169,7 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
     project: r.project,
     standing: r.kind && standingOfKind(r.kind),
     where: r.kind ? t(`history.kind.${r.kind}`) : undefined,
-    actions: () => actionsOfRow(r),
+    actions: () => actionsOfRow(r, at),
     row: r,
     day: dayOfThing(r, at),
   });
@@ -188,10 +190,10 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
 export const openAt = (address: string, r: HistoryRow, day?: string) => historyAddress(filterOf(address), { day: dayOfThing(r, day) || dayOf(address), work: idOf(r) });
 
 // useHold keeps what is being read where it is when something comes in above it, once the page was scrolled. It gives
-// what to run as it scrolls.
-export function useHold(box: { current: HTMLElement | null }, drawn: unknown) {
+// what to run as it scrolls. of is what is drawn, and another one is not held to where the one before was.
+export function useHold(box: { current: HTMLElement | null }, drawn: unknown, of: string) {
   const at = useRef<{ key: string; top: number }>(undefined);
-  const last = useRef(drawn);
+  const last = useRef({ drawn, of });
   const rows = () => [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
   const note = () => {
     at.current = undefined;
@@ -203,9 +205,9 @@ export function useHold(box: { current: HTMLElement | null }, drawn: unknown) {
   };
   useLayoutEffect(() => {
     const was = at.current;
-    const row = was && last.current !== drawn && rows().find((r) => r.dataset.row === was.key);
+    const row = was && last.current.drawn !== drawn && last.current.of === of && rows().find((r) => r.dataset.row === was.key);
     if (row) box.current!.scrollTop += row.getBoundingClientRect().top - was.top;
-    last.current = drawn;
+    last.current = { drawn, of };
     note();
   });
   return note;

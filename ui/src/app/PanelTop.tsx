@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -8,6 +8,23 @@ import { BoardMenu } from "./BoardMenu";
 import { focus, iconButton, touchButton } from "./look";
 import type { AppPage } from "./pages";
 import { StateIcon, type Standing } from "./StateIcon";
+
+// useFocusBack gives the focus back to what had it, once what is open closes.
+export function useFocusBack() {
+  useEffect(() => {
+    const from = document.activeElement;
+    return () => {
+      if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
+    };
+  }, []);
+}
+
+// leaveField has the first Escape leave the field, where the keys of the panel do nothing.
+export function leaveField(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+  e.preventDefault();
+  e.target.blur();
+}
 
 interface Props {
   page: AppPage["name"];

@@ -22,7 +22,7 @@ import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { focus, mainButton as main, plainButton as plain } from "./look";
 import type { Whole } from "./pages";
-import { PanelTop } from "./PanelTop";
+import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { ThingPanel } from "./ThingPanel";
 import { AskBrief, OnGitHub, Talk } from "./PullParts";
 import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
@@ -194,12 +194,7 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
     { keys: "escape", run: close },
     ...[0, 1, 2, 3].map((i) => ({ keys: String(i + 1), run: () => pick(i) })),
   ]);
-  useEffect(() => {
-    const from = document.activeElement;
-    return () => {
-      if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
-    };
-  }, []);
+  useFocusBack();
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
@@ -221,12 +216,7 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
       data-panel="work"
       data-wide={full || undefined}
       data-work={id}
-      onKeyDown={(e) => {
-        // The first Escape leaves the field, where the keys of the panel do nothing.
-        if (e.key !== "Escape" || !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
-        e.preventDefault();
-        e.target.blur();
-      }}
+      onKeyDown={leaveField}
     >
       <PanelTop
         actions={actions}

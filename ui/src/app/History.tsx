@@ -429,10 +429,10 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const address = useAddress();
   const filter = filterOf(address);
   const { filtering, went } = useView();
-  const { days, more, bringing, reached } = useDays(data, address, project);
+  const { of, days, more, bringing, reached } = useDays(data, address, project);
   const page = useRef<HTMLDivElement>(null);
   const drawn = data.releases ?? days;
-  const scrolled = useHold(page, drawn);
+  const scrolled = useHold(page, drawn, of);
   const bars = data.bars ?? [];
   const today = bars.at(-1)?.day ?? new Date().toISOString().slice(0, 10);
   const day = data.releases ? "" : dayIn(data, address);

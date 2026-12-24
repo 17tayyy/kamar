@@ -16,7 +16,7 @@ import { isPlace, type Beside } from "./beside";
 import { eventOf } from "./History";
 import { Loading } from "./Loading";
 import { focus, mainButton, plainButton } from "./look";
-import { PanelTop } from "./PanelTop";
+import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
 import { box, H3, item, Point, prose } from "./WorkParts";
 
 // ReleaseView is a release as GET /releases/{owner}/{name}/{tag} answers it.
@@ -61,6 +61,7 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
   useEffect(() => {
     if (!full && !phone && known) document.querySelector(seen)?.scrollIntoView?.({ block: "nearest" });
   }, [id, full, phone, known, seen]);
+  useFocusBack();
   const row = place?.row;
   return (
     <aside
@@ -72,6 +73,7 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
       data-panel="work"
       data-wide={full || undefined}
       data-work={id}
+      onKeyDown={leaveField}
     >
       <PanelTop
         actions={place?.actions?.() ?? []}

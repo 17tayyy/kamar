@@ -1,0 +1,553 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { History, HistoryDay, HistoryRow } from "~/data/history";
+
+type Root = import("react-dom/client").Root;
+
+const frame = {
+  projects: [
+    { name: "shop", repos: ["acme/shop"], running: 0 },
+    { name: "blog", repos: ["acme/blog"], running: 0 },
+  ],
+  waiting: 0,
+  pulls: 0,
+  computers: [],
+  accounts: [],
+};
+// The days go back from the 22nd of December, a Tuesday.
+const dayAgo = (n: number) => new Date(Date.UTC(2026, 11, 22 - n)).toISOString().slice(0, 10);
+const row = (key: string, day: number, more: Partial<HistoryRow>): HistoryRow => ({
+  key,
+  type: "work",
+  title: key,
+  repo: "acme/shop",
+  project: "shop",
+  at: dayAgo(day) + "T12:00:00Z",
+  ...more,
+});
+const work = (id: string, day: number, more: Partial<HistoryRow> = {}) =>
+  row("task:" + id, day, {
+    task: id,
+    title: "Job " + id,
+    kind: "production",
+    state: "done",
+    pull: "acme/shop#" + id.slice(1),
+    url: "https://github.com/acme/shop/pull/" + id.slice(1),
+    ...more,
+  });
+const day = (n: number, rows: HistoryRow[], more: Partial<HistoryDay> = {}): HistoryDay => ({ day: dayAgo(n), works: rows.length, alone: 0, failed: 0, rows, ...more });
+const bars = () => Array.from({ length: 14 }, (_, i) => ({ day: dayAgo(13 - i), works: i === 5 ? 0 : i + 1, alone: 0, failed: i === 13 ? 1 : 0 }));
+const counts = { production: 3, to_release: 2, failed: 1, report: 2, cancelled: 1 };
+
+const today = () => [
+  work("t1", 0, { alone: true, rounds: 1, additions: 5, deletions: 2, worked: 600, cost_usd: 1.5 }),
+  work("t2", 0, { kind: "to_release" }),
+  work("t3", 0, { kind: "failed", state: "failed", pull: undefined, url: undefined }),
+  work("t4", 0, { kind: "report", pull: undefined, url: undefined }),
+  row("pull:acme/shop#40", 0, { type: "pull", kind: "production", title: "By a person", pull: "acme/shop#40", url: "https://github.com/acme/shop/pull/40", author: "ana" }),
+  row("bots:x", 0, {
+    type: "bots",
+    kind: "production",
+    title: "",
+    pulls: [50, 51].map((n) =>
+      row("pull:acme/shop#" + n, 0, { type: "pull", kind: "production", title: "Bump " + n, pull: "acme/shop#" + n, bot: true, author: "dependabot[bot]" }),
+    ),
+  }),
+  row("page:p1", 0, { type: "page", kind: "report", title: "The numbers", page: "p1", version: 2, task: "t4" }),
+];
+const yesterday = () => [
+  row("release:acme/shop@v5.2", 1, { type: "release", title: "v5.2", changes: 2 }),
+  row("guard:7", 1, { type: "flaky", title: "CI", guard: "The CI", detail: "TestPager", url: "https://github.com/acme/shop/runs/7" }),
+  row("brain:2026-12-21T12:00:00Z", 1, {
+    type: "brain",
+    title: "",
+    repo: undefined,
+    project: undefined,
+    changes: 2,
+    shelves: [{ shelf: "projects/shop", keys: ["a.md", "b.md"] }],
+  }),
+  work("t5", 1),
+];
+const first = (): History => ({
+  bars: bars(),
+  counts,
+  days: [day(0, today(), { works: 5, alone: 1, failed: 1, cost_usd: 4.2 }), day(1, yesterday(), { works: 1 })],
+  next: dayAgo(1),
+});
+const view = (r: HistoryRow) => ({
+  task: {
+    id: r.task,
+    state: r.state,
+    task: r.title,
+    asked: "",
+    repo: r.repo,
+    source: "",
+    created: "",
+    wants_pr: true,
+    can_go_on: true,
+    pr_state: r.pull ? "merged" : undefined,
+    report_only: r.kind === "report",
+  },
+});
+const release = {
+  repo: "acme/shop",
+  name: "v5.2",
+  at: dayAgo(1) + "T12:00:00Z",
+  pulls: [
+    { number: 5, title: "Keep the cart", author: "kamar", summary: "It keeps the cart.", task: "t5" },
+    { number: 40, title: "By a person", author: "ana" },
+  ],
+  writing: false,
+};
+const waits = (): History => ({
+  bars: bars(),
+  counts,
+  days: [],
+  releases: [
+    {
+      repo: "acme/shop",
+      project: "shop",
+      after: "v5.2",
+      after_at: dayAgo(1) + "T12:00:00Z",
+      since: dayAgo(1) + "T13:00:00Z",
+      todo: [
+        { item: "deploy:2:1", what: "Run the migration" },
+        { item: "deploy:2:2", what: "Tell the shops" },
+      ],
+      rows: [work("t2", 0, { kind: "to_release" })],
+    },
+  ],
+});
+
+let sent: { path: string; body: Record<string, unknown> }[] = [];
+let asked: string[] = [];
+let answers: Record<string, unknown> = {};
+let told: ((e: { data: string }) => void)[] = [];
+let phone = false;
+let root: Root | undefined;
+let box: HTMLElement;
+let act: typeof import("react").act;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  [sent, asked, told, phone] = [[], [], [], false];
+  const older = (n: number): History => ({ days: [day(n, [work("t" + n, n)]), day(n + 1, [work("t" + (n + 1), n + 1)])], next: n < 10 ? dayAgo(n + 1) : undefined });
+  answers = {
+    "/me": {},
+    "/frame": frame,
+    "/machines": [],
+    "/history": first(),
+    [`/history?before=${dayAgo(1)}`]: older(6),
+    [`/history?before=${dayAgo(7)}`]: older(10),
+    "/history?filter=failed": { bars: bars(), counts, days: [day(0, [today()[2]])] },
+    "/history?filter=to_release&by=repo": waits(),
+    "/releases/acme/shop/v5.2": release,
+    "/pages/p1": {
+      page: { id: "p1", title: "The numbers", version: 2, updated: "" },
+      versions: [2, 1].map((version) => ({ version, frame: `/p/p1/${version}/x/`, files: ["index.html"] })),
+      comments: [{ id: 1, version: 1, text: "Add the totals", at: "" }],
+    },
+    "/work/acme/shop/40": {
+      pull: { pull: "acme/shop#40", number: 40, title: "By a person", author: "ana", state: "merged", created: "", files: 1, additions: 1, deletions: 0, files_touched: [] },
+    },
+    ...Object.fromEntries([...today(), ...yesterday()].filter((r) => r.type === "work").map((r) => ["/work/" + r.task, view(r)])),
+    "/work/r1": { task: { id: "r1", state: "running", task: "It runs", asked: "", repo: "acme/shop", source: "", created: "", wants_pr: true, can_go_on: true } },
+  };
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("820"), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      set onmessage(hear: (e: { data: string }) => void) {
+        told.push(hear);
+      }
+      close() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const path = url.replace("/api", "");
+    if (init?.method === "POST") {
+      if (path !== "/presence") sent.push({ path, body: JSON.parse(String(init.body)) });
+      return Response.json({ id: "n1" });
+    }
+    asked.push(path);
+    const answer = answers[path] ?? (path.startsWith("/history") ? undefined : answers[path.split("?")[0]]);
+    if (path.startsWith("/work/") && !answer) return Response.json({ error: "no such task" }, { status: 404 });
+    return answer ? Response.json(answer) : new Promise(() => {});
+  });
+});
+
+async function close() {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  box?.remove();
+}
+
+afterEach(async () => {
+  await close();
+  vi.unstubAllGlobals();
+});
+
+const settle = (ms = 0) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+
+async function open(address = "/tasks") {
+  await close();
+  localStorage.setItem("kamar.app.new", "on");
+  history.replaceState(null, "", address);
+  vi.resetModules();
+  act = (await import("react")).act;
+  const { createRoot } = await import("react-dom/client");
+  const { NewShell } = await import("./NewShell");
+  const { TooltipProvider } = await import("~/components/ui/tooltip");
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  await act(async () =>
+    root!.render(
+      <TooltipProvider>
+        <NewShell />
+      </TooltipProvider>,
+    ),
+  );
+  await settle(30);
+}
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
+const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+const at = () => location.pathname + location.search;
+const panel = () => $('[data-panel="work"]');
+const click = async (el: Element | null | undefined) => {
+  await act(async () => (el as HTMLElement).click());
+  await settle(5);
+};
+const key = async (k: string) => {
+  await act(async () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+  await settle(5);
+};
+const rowOf = (k: string) => $(`[data-row="${k}"]`);
+const days = () => all("[data-day]").map((d) => d.dataset.day);
+const menuOf = async (k: string) => {
+  await act(async () => void rowOf(k)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })));
+  await settle();
+  return all("[data-does]").map((b) => b.dataset.does);
+};
+
+test("the page comes whole with one request, each day with its heading and its rows", async () => {
+  await open();
+  expect(asked.filter((p) => /^\/(history|tasks|pages|releases|work|brain|guards)/.test(p))).toEqual(["/history"]);
+  expect(days()).toEqual([dayAgo(0), dayAgo(1)]);
+  expect($(`[data-day="${dayAgo(0)}"] h2`)?.textContent).toBe("Today5 pieces of work · 1 went in alone · 1 did not work out · $4.20");
+  expect($(`[data-day="${dayAgo(1)}"] h2`)?.textContent).toBe("Yesterday1 piece of work");
+  expect(all("[data-bar]")).toHaveLength(14);
+  expect($(`[data-bar="${dayAgo(0)}"]`)?.getAttribute("aria-label")).toBe("Today: 13 finished, 1 did not work out");
+  // The cost says it is an estimate, and one not known is blank and not 0.
+  expect(rowOf("task:t1")!.querySelector("[data-cost]")?.textContent).toBe("$1.50");
+  expect(rowOf("task:t1")!.querySelector("[data-cost] [title]")?.getAttribute("title")).toContain("estimate");
+  expect(rowOf("task:t2")!.querySelector("[data-cost]")?.textContent).toBe("");
+  expect(rowOf("task:t3")!.querySelector("[data-kind]")?.textContent).toBe("Did not work out");
+  expect(rowOf("release:acme/shop@v5.2")!.textContent).toContain("shop v5.2 released · 2 changes in production");
+  expect(rowOf("guard:7")!.textContent).toContain("Guard: The CI");
+});
+
+test("each filter is there with its number only when it has something, and asks for its own", async () => {
+  answers["/history"] = { ...first(), counts: { ...counts, cancelled: 0 } };
+  await open();
+  const pills = () => all("[data-history-filter]").map((b) => b.dataset.historyFilter + "=" + b.textContent);
+  expect(pills()).toEqual(["all=All", "production=In production3", "to_release=To release2", "failed=Did not work out1", "report=Reports2"]);
+  for (const filter of ["production", "failed", "report"] as const) {
+    answers["/history?filter=" + filter] = {
+      bars: bars(),
+      counts,
+      days: [
+        day(
+          0,
+          today().filter((r) => r.kind === filter && r.type === "work"),
+        ),
+      ],
+    };
+    await click($(`[data-history-filter="${filter}"]`));
+    await settle(20);
+    expect(at()).toBe("/tasks?filter=" + filter);
+    expect(asked).toContain("/history?filter=" + filter);
+    expect(all("[data-row]").map((r) => r.dataset.row)).toEqual(
+      today()
+        .filter((r) => r.kind === filter && r.type === "work")
+        .map((r) => r.key),
+    );
+  }
+  // One that is on stays in sight though it has nothing.
+  answers["/history?filter=cancelled"] = { bars: bars(), counts: { ...counts, cancelled: 0 }, days: [] };
+  await open("/tasks?filter=cancelled");
+  expect($('[data-history-filter="cancelled"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect($("[data-empty]")?.textContent).toBe("Nothing with this filter");
+  await click($('[data-history-filter="all"]'));
+  expect(at()).toBe("/tasks");
+});
+
+test("a day pressed is gone to, bringing the days there are until it", async () => {
+  const went: string[] = [];
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    if (this.dataset.day) went.push(this.dataset.day);
+  };
+  await open();
+  await click($(`[data-bar="${dayAgo(10)}"]`));
+  await settle(40);
+  expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history", `/history?before=${dayAgo(1)}`, `/history?before=${dayAgo(7)}`]);
+  expect(days()).toEqual([0, 1, 6, 7, 10, 11].map(dayAgo));
+  expect(went).toEqual([dayAgo(10)]);
+  await click($(`[data-bar="${dayAgo(10)}"]`));
+  expect(went).toEqual([dayAgo(10), dayAgo(10)]);
+});
+
+test("a day with nothing says so in its place, and the filter stays", async () => {
+  await open("/tasks?filter=failed");
+  await click($(`[data-bar="${dayAgo(3)}"]`));
+  await settle(20);
+  expect(at()).toBe(`/tasks?filter=failed&day=${dayAgo(3)}`);
+  expect(days()).toEqual([dayAgo(0), dayAgo(3)]);
+  expect($(`[data-day="${dayAgo(3)}"] [data-none]`)?.textContent).toBe("Nothing that day with this filter");
+  expect($('[data-history-filter="failed"]')?.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("the link of the board to yesterday goes to that day", async () => {
+  const went: string[] = [];
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    if (this.dataset.day) went.push(this.dataset.day);
+  };
+  await open("/tasks?day=yesterday");
+  expect(went).toEqual([dayAgo(1)]);
+});
+
+test("with a project the page and its bars are of it, and a phone says which one", async () => {
+  localStorage.setItem("kamar.project", "shop");
+  phone = true;
+  answers["/history?project=shop"] = { ...first(), bars: bars().map((b) => ({ ...b, works: 2, failed: 0 })) };
+  await open();
+  expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history?project=shop"]);
+  expect($(`[data-bar="${dayAgo(4)}"]`)?.getAttribute("aria-label")).toContain("2 finished");
+  expect($("[data-phone-project]")?.textContent).toContain("shop");
+});
+
+test("a work and a pull request open the same panel as on the board, and J and K pass by the list", async () => {
+  await open();
+  await click(rowOf("task:t1"));
+  expect(at()).toBe("/tasks?work=t1");
+  expect(panel()?.dataset.work).toBe("t1");
+  expect(panel()?.querySelector("h2")?.textContent).toBe("Job t1");
+  expect($("[data-at]")?.textContent).toBe("1 of 10");
+  expect(asked.filter((p) => p.startsWith("/work/page"))).toEqual([]);
+  await key("j");
+  expect(at()).toBe("/tasks?work=t2");
+  await key("k");
+  expect(at()).toBe("/tasks?work=t1");
+  await click(rowOf("pull:acme/shop#40"));
+  expect(at()).toBe("/tasks?work=acme/shop/40");
+  expect(panel()?.querySelector("h2")?.textContent).toBe("By a person");
+  // The robots' row unfolds in the place of opening.
+  await key("Escape");
+  expect(at()).toBe("/tasks");
+  await click(rowOf("bots:x"));
+  expect(panel()).toBeNull();
+  expect(rowOf("pull:acme/shop#50")?.getAttribute("href")).toBe("/tasks?work=acme/shop/50");
+});
+
+test("a page opens to be read there, with its versions and comments, and passes to what is next", async () => {
+  await open();
+  await click(rowOf("page:p1"));
+  expect(at()).toBe("/tasks?work=page:p1");
+  expect(panel()?.querySelector("iframe")?.getAttribute("src")).toBe("/p/p1/2/x/");
+  expect(all('[data-panel="work"] select option')).toHaveLength(2);
+  expect(panel()?.textContent).toContain("Add the totals");
+  await key("j");
+  expect(panel()?.dataset.work).toBe("release:acme/shop@v5.2");
+  await key("k");
+  await key("f");
+  expect(at()).toBe("/pages/p1");
+  expect($("iframe")?.getAttribute("src")).toBe("/p/p1/2/x/");
+});
+
+test("a release opens its pull requests with what each does, and its notes are only written when asked for", async () => {
+  await open();
+  await click(rowOf("release:acme/shop@v5.2"));
+  expect(all("[data-release-pull]").map((p) => p.textContent)).toEqual(["Keep the cartIt keeps the cart.#5", "By a person#40"]);
+  expect(sent).toEqual([]);
+  await click($('[data-deed="write"]'));
+  expect(sent).toEqual([{ path: "/releases/notes", body: { repo: "acme/shop", name: "v5.2", again: false } }]);
+  // Each opens its own panel, and closing that goes back to the release.
+  await click($('[data-release-pull="5"]'));
+  expect(at()).toBe("/tasks?work=t5&of=release:acme/shop@v5.2");
+  await key("Escape");
+  expect(at()).toBe("/tasks?work=release:acme/shop@v5.2");
+});
+
+test("a release with its notes shows them, and one that could not be written says why", async () => {
+  answers["/releases/acme/shop/v5.2"] = {
+    ...release,
+    notes: { headline: "The cart stays", summary: "It is kept.", groups: [{ title: "Cart", items: ["Kept between devices"] }], risks: [{ level: "high", what: "Old carts" }] },
+  };
+  await open("/tasks?work=release:acme/shop@v5.2");
+  expect(panel()?.querySelector("h2")?.textContent).toBe("The cart stays");
+  expect($("[data-notes]")?.textContent).toContain("Kept between devices");
+  expect($("[data-notes]")?.textContent).toContain("Old carts");
+  expect($('[data-deed="write"]')).toBeNull();
+  answers["/releases/acme/shop/v5.2"] = { ...release, notes: { error: "no plan left" } };
+  await open("/tasks?work=release:acme/shop@v5.2");
+  expect($("[data-unwritten]")?.textContent).toContain("no plan left");
+  expect($('[data-deed="write"]')).not.toBeNull();
+});
+
+test("what a guard and the brain did opens what happened", async () => {
+  await open();
+  await click(rowOf("guard:7"));
+  expect(at()).toBe(`/tasks?day=${dayAgo(1)}&work=guard:7`);
+  expect($('[data-happened="flaky"]')?.textContent).toContain("TestPager");
+  await key("j");
+  expect($('[data-happened="brain"]')?.textContent).toContain("projects/shop: ");
+  // One that is not there says so, once all there is to look in came.
+  await open(`/tasks?work=guard:99`);
+  expect(panel()?.textContent).toContain("That is not in the history");
+});
+
+test("what waits for a release goes by repository, and what is left to do is marked as done", async () => {
+  await open();
+  await click($('[data-history-filter="to_release"]'));
+  await settle(20);
+  expect(asked.filter((p) => p.startsWith("/history"))).toEqual(["/history", "/history?filter=to_release&by=repo"]);
+  expect(all("[data-bar]")).toHaveLength(14);
+  expect($('[data-release="acme/shop"] h2')?.textContent).toMatch(/shopLatest version: v5\.2, .+ · The next one waits since /);
+  expect(rowOf("task:t2")).not.toBeNull();
+  answers["/history?filter=to_release&by=repo"] = { ...waits(), releases: waits().releases!.map((r) => ({ ...r, todo: r.todo.slice(1) })) };
+  await click($('[data-todo="deploy:2:1"]'));
+  expect(sent).toEqual([{ path: "/next/acme/shop/check", body: { item: "deploy:2:1", done: true } }]);
+  expect(all("[data-todo]").map((x) => x.dataset.todo)).toEqual(["deploy:2:2"]);
+  expect(document.body.textContent).toContain("Marked as done");
+});
+
+test("the menu of a work has what can be done, and deleting asks first", async () => {
+  await open();
+  expect(await menuOf("task:t3")).toEqual(["link", "duplicate", "delete"]);
+  expect(await menuOf("task:t1")).toEqual(["github", "link", "duplicate", "delete"]);
+  await click($('[data-does="duplicate"]'));
+  expect(sent).toEqual([{ path: "/tasks/t1/duplicate", body: { start: false } }]);
+  await menuOf("task:t1");
+  await click($('[data-does="delete"]'));
+  expect(sent).toHaveLength(1);
+  expect($("[data-confirm]")?.textContent).toContain("This cannot be undone");
+  await click(all("[data-confirm] button")[1]);
+  expect(sent).toHaveLength(1);
+  await menuOf("task:t1");
+  await click($('[data-does="delete"]'));
+  answers["/history"] = { ...first(), days: [day(0, today().slice(1)), day(1, yesterday())] };
+  await click($('[data-deed="sure"]'));
+  expect(sent[1].path).toBe("/tasks/t1/delete");
+  expect(rowOf("task:t1")).toBeNull();
+});
+
+test("the filter of the header takes words and a repository, on a phone too, and leaves the kind as it is", async () => {
+  phone = true;
+  answers["/history?filter=failed&repo=acme%2Fblog"] = { bars: bars(), counts, days: [] };
+  await open("/tasks?filter=failed");
+  await click($("[data-filter-button]"));
+  const select = $("[data-filter] select") as HTMLSelectElement;
+  expect([...select.options].map((o) => o.value)).toEqual(["", "acme/shop", "acme/blog"]);
+  await act(async () => {
+    select.value = "acme/blog";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle(20);
+  expect(at()).toBe("/tasks?filter=failed&repo=acme/blog");
+  expect($("[data-empty]")?.textContent).toBe("Nothing with this filter");
+  await click($("[data-unfilter]"));
+  expect(at()).toBe("/tasks?filter=failed");
+});
+
+test("the addresses of before open here, on the board or whole", async () => {
+  await open("/tasks/t1");
+  expect(at()).toBe("/tasks?work=t1");
+  expect(panel()?.dataset.work).toBe("t1");
+  await open("/tasks/r1");
+  expect(at()).toBe("/?work=r1");
+  await open("/tasks/gone");
+  expect(at()).toBe("/tasks?work=gone");
+  await open("/pages/p1");
+  expect(at()).toBe("/pages/p1");
+  expect($("iframe")?.getAttribute("src")).toBe("/p/p1/2/x/");
+  await open("/pages");
+  expect(at()).toBe("/tasks?filter=report");
+  await open("/releases/acme/shop/v5.2");
+  expect(at()).toBe("/tasks?work=release:acme/shop@v5.2");
+  expect(all("[data-release-pull]")).toHaveLength(2);
+  await open("/releases/next/acme/shop");
+  expect(at()).toBe("/tasks?filter=to_release");
+  expect($('[data-release="acme/shop"]')).not.toBeNull();
+});
+
+test("a history with nothing says so, with no bars and no filters", async () => {
+  answers["/history"] = {
+    bars: bars().map((b) => ({ ...b, works: 0, failed: 0 })),
+    counts: { production: 0, to_release: 0, failed: 0, report: 0, cancelled: 0 },
+    days: [],
+  };
+  await open();
+  expect($("[data-empty]")?.textContent).toContain("Nothing has ended yet");
+  expect($("[data-bars]")).toBeNull();
+  expect(all("[data-history-filter]")).toEqual([]);
+});
+
+test("a phone shows how each one ended and what it took, and what opens takes all of it", async () => {
+  phone = true;
+  await open();
+  expect(rowOf("task:t1")!.textContent).toMatch(/Job t1.*shop.*In production.*10 min/);
+  expect(rowOf("task:t1")!.querySelector("[data-cost]")).toBeNull();
+  await click(rowOf("task:t2"));
+  expect(panel()?.className).toContain("fixed inset-0");
+});
+
+test("what ends while it is open comes in without moving what is being read", async () => {
+  const { useHold } = await import("./historyView");
+  const { createRoot } = await import("react-dom/client");
+  const { useRef } = await import("react");
+  act = (await import("react")).act;
+  // jsdom lays nothing out: each row is 40 px high, from the top of what is scrolled.
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const list = this.closest("[data-scrolls]")!;
+    const top = this === list ? 0 : [...list.children].indexOf(this) * 40 - list.scrollTop;
+    return { top, bottom: top + 40 } as DOMRect;
+  });
+  function List({ keys, of = "all" }: { keys: string[]; of?: string }) {
+    const at = useRef<HTMLDivElement>(null);
+    const scrolled = useHold(at, keys, of);
+    return (
+      <div data-scrolls="" onScroll={scrolled} ref={at}>
+        {keys.map((k) => (
+          <p data-row={k} key={k} />
+        ))}
+      </div>
+    );
+  }
+  box = document.body.appendChild(document.createElement("div"));
+  root = createRoot(box);
+  await act(async () => root!.render(<List keys={["a", "b", "c"]} />));
+  const list = $("[data-scrolls]")!;
+  // At the very top, what is new is seen.
+  await act(async () => root!.render(<List keys={["z", "a", "b", "c"]} />));
+  expect(list.scrollTop).toBe(0);
+  list.scrollTop = 50;
+  await act(async () => void list.dispatchEvent(new Event("scroll")));
+  await act(async () => root!.render(<List keys={["y", "x", "z", "a", "b", "c"]} />));
+  expect(list.scrollTop).toBe(130);
+  // Another filter is another list, which is not held.
+  await act(async () => root!.render(<List keys={["b", "c"]} of="failed" />));
+  expect(list.scrollTop).toBe(130);
+  rect.mockRestore();
+});
+
+test("the page asks again as kamar changes, and has what ended meanwhile", async () => {
+  const { startLive } = await (async () => {
+    await open();
+    return import("~/data/api");
+  })();
+  startLive();
+  answers["/history"] = { ...first(), days: [day(0, [work("t9", 0), ...today()]), day(1, yesterday())] };
+  await act(async () => told.forEach((hear) => hear({ data: JSON.stringify({ type: "changed" }) })));
+  await settle(2_300);
+  expect(rowOf("task:t9")).not.toBeNull();
+});
