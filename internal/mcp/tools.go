@@ -2125,30 +2125,9 @@ func answerTask(ctx context.Context, s *Server, args json.RawMessage) (any, erro
 		return s.choose(ctx, t, r, a.Option, a.Note)
 	}
 	if t.State == store.Running {
-		return s.sayTo(t, a.Answer)
+		return s.sayTo(ctx, t, a.Answer)
 	}
-	return s.goOn(ctx, t, r, a.Answer, s.Store.Answer)
-}
-
-// TellForKamar has the agent of a task go on with what kamar itself wants of it, as answer_task does with what the user
-// says, without counting as the user's.
-func (s *Server) TellForKamar(ctx context.Context, id, say string) error {
-	t, err := s.Store.Get(id)
-	if err != nil {
-		return err
-	}
-	if t.State == store.Running {
-		if _, told, err := s.Store.TellTaskForKamar(t.ID, say); err != nil || told {
-			return err
-		}
-		// It ended meanwhile.
-		if t, err = s.Store.Get(id); err != nil {
-			return err
-		}
-	}
-	r, _ := report(t)
-	_, err = s.goOn(ctx, t, r, say, s.Store.GoOnForKamar)
-	return err
+	return s.goOn(ctx, t, r, a.Answer)
 }
 
 // choose does what the option n of the decision a task waits on says, with what the user adds in note.
@@ -2171,7 +2150,7 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 	}
 	switch o.Do {
 	case "", factory.DoGoOn:
-		out, err := s.goOn(ctx, t, r, d.Chosen(n, note), s.Store.Answer)
+		out, err := s.goOn(ctx, t, r, d.Chosen(n, note))
 		if m, ok := out.(map[string]any); ok {
 			m["chose"] = o.Label
 		}
@@ -2195,20 +2174,37 @@ func (s *Server) choose(ctx context.Context, t store.Task, r factory.Report, n i
 	return nil, fmt.Errorf("option %d of task %s does what kamar does not know: %s", n, t.ID, o.Do)
 }
 
-// sayTo passes what the user says to the agent of a running task, which reads it as it works, without stopping it.
-func (s *Server) sayTo(t store.Task, say string) (any, error) {
-	m, err := s.Store.SayToTask(t.ID, say)
-	if err != nil {
-		return nil, err
+// sayTo passes what the user says, or kamar itself when AsKamar says so, to the agent of a running task, which reads it as
+// it works, without stopping it.
+func (s *Server) sayTo(ctx context.Context, t store.Task, say string) (any, error) {
+	var seq int64
+	if byKamar(ctx) {
+		var told bool
+		var err error
+		if seq, told, err = s.Store.TellTaskForKamar(t.ID, say); err != nil {
+			return nil, err
+		} else if !told {
+			return nil, fmt.Errorf("%w: task %s ended meanwhile", store.ErrBusy, t.ID)
+		}
+	} else {
+		m, err := s.Store.SayToTask(t.ID, say)
+		if err != nil {
+			return nil, err
+		}
+		seq = m.Seq
 	}
-	return map[string]any{"id": t.ID, "state": store.Running, "message": m.Seq,
+	return map[string]any{"id": t.ID, "state": store.Running, "message": seq,
 		"note": "its agent reads it as it works, and goes on with it in mind"}, nil
 }
 
-// goOn has the agent of a task go on with what it is told, which answer keeps as the user's or as kamar's.
-func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string, answer func(id, say string) error) (any, error) {
+// goOn has the agent of a task go on with what the user says, or kamar itself when AsKamar says so.
+func (s *Server) goOn(ctx context.Context, t store.Task, r factory.Report, say string) (any, error) {
 	if err := canGoOn(t, r, s.prState(t)); err != nil {
 		return nil, err
+	}
+	answer := s.Store.Answer
+	if byKamar(ctx) {
+		answer = s.Store.GoOnForKamar
 	}
 	if err := answer(t.ID, say); err != nil {
 		return nil, err

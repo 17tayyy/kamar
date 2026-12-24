@@ -1,3 +1,5 @@
+import list from "~/work/reasons.json";
+
 // The words of the pages of the work: what waits for the user, the tasks and the page of one.
 
 export const en = {
@@ -1186,6 +1188,10 @@ export const en = {
   "common.back": "Back",
 };
 
+// The Spanish of the reasons why a task stopped short, which kamar's notices say too.
+type Why = Exclude<Extract<keyof typeof en, `why.${string}`>, "why.proposal">;
+const whysEs = Object.fromEntries(list.reasons.map((r) => ["why." + r.code, r.es])) as Record<Why, string>;
+
 export const es: Record<keyof typeof en, string> = {
   "repo.gatePassed": "pasó",
   "repo.gateFailed": "falló",
@@ -1613,48 +1619,7 @@ export const es: Record<keyof typeof en, string> = {
   "settings.addN": "Añadir {n} repositorios",
   "settings.addN.one": "Añadir 1 repositorio",
   "settings.pick": "Elige los que quieras",
-  "why.mcpSecret": "Lo necesita el servidor MCP {server} de este repositorio.",
-  "why.noReport": "el agente no escribió el informe",
-  "why.agentFailed": "el agente no terminó",
-  "why.trialFailed": "el agente no terminó de probar su cambio",
-  "why.plannerFailed": "el planificador no terminó",
-  "why.plannerAnswer": "el planificador no dio una respuesta que kamar pueda usar",
-  "why.setupFailed": "falló la preparación de su worktree",
-  "why.worktreeGone": "su worktree ya no está en el ordenador donde se ejecutó, así que hace falta una tarea nueva",
-  "why.noWorktree": "no tiene worktree en el que seguir, así que hace falta una tarea nueva",
-  "why.noSession": "su agente no dejó sesión en la que seguir",
-  "why.reviewerChangedFiles": "el revisor cambió archivos",
-  "why.reviewerFailed": "el revisor no terminó",
-  "why.failsMerged": "el #{n} seguía sin pasar sus comprobaciones unido a {base} tras {times} puestas al día",
-  "why.baseBroken": "el #{n} se mergeó mientras su agente arreglaba lo que {base} rompía en él",
-  "why.publishing": "no se pudo abrir su pull request",
-  "why.updatingPull": "no se pudo actualizar su pull request",
-  "why.noChanges": "el agente no dejó cambios",
-  "why.agentStopped": "el agente se paró",
-  "why.gates": "las comprobaciones siguen fallando tras {n} rondas",
-  "why.reviewerChanged": "el revisor cambió archivos y Kamar los deshizo",
-  "why.noVerdict": "el revisor no dio veredicto",
-  "why.reviewer": "el revisor sigue viendo problemas tras {n} rondas",
-  "why.computerGone": "el ordenador que lo ejecutaba dejó de responder",
-  "why.stopped": "parado a petición",
-  "why.workerStopped": "se paró kamar worker en {name}",
-  "why.workerStoppedByHand": "se paró a mano kamar worker en {name}, y sus tareas con él",
-  "why.agentStoppedRound": "el agente se paró en la ronda {n}",
-  "why.reviewerUnchanged": "el revisor sigue viendo problemas y la última ronda no cambió nada",
-  "why.reviewerAgain": "el revisor vuelve a ver un problema que el agente ya tuvo una ronda para arreglar",
-  "why.gatesUnchanged": "las comprobaciones siguen fallando y la última ronda no cambió nada",
-  "why.proofsUnchanged": "al mapa de pruebas le siguen faltando pruebas y la última ronda no añadió ninguna",
-  "why.workMapUnchanged": "al mapa de trabajo le siguen faltando puntos y la última ronda no añadió ninguno",
-  "why.proofs": "al mapa de pruebas le siguen faltando pruebas tras {n} rondas",
-  "why.workMap": "al mapa de trabajo le siguen faltando puntos tras {n} rondas",
-  "why.computerGoneSince": "{name} no responde desde {at}",
-  "why.restarted": "kamar se paró mientras la ejecutaba",
-  "why.updated": "kamar se reinició para actualizarse a {version} mientras la ejecutaba",
-  "why.conflicts": "el #{n} seguía chocando con {base} tras {times} puestas al día",
-  "why.conflictsStill": "el #{n} sigue chocando con {base}: su agente no lo puso al día",
-  "why.noClaude":
-    "Claude Code no está instalado: kamar no encuentra claude en su PATH. Instálalo con curl -fsSL https://claude.ai/install.sh | bash, asegúrate de que claude está en el PATH con que corre kamar y vuelve a intentarlo",
-  "why.signedOut": "Claude Code no tiene sesión: ejecuta claude e inicia sesión con /login, con la cuenta cuyo plan usan los agentes de kamar, y vuelve a intentarlo",
+  ...whysEs,
   "why.proposal": "en la propuesta {id} de Strange",
   "stop.byUser": "Parada por ti {when}",
   "stop.byUserFrom": "Parada por ti desde {name} {when}",

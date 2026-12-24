@@ -616,26 +616,31 @@ func (s *Store) Answer(id, reply string) error { return s.goOn(id, reply, ByUser
 // request's CI.
 func (s *Store) GoOnForKamar(id, reply string) error { return s.goOn(id, reply, ByKamar) }
 
+// DecidedAlone starts what kamar tells a task to go on with when it has it change decisions of its pull request alone.
+var DecidedAlone = reason.DecisionsAgainst.Text() + "decisions it made that go against decisions of the project, and wants them changed."
+
 // userAlso comes before what the user adds to what a task goes on with.
 const userAlso = "\n\nThe user also says:\n"
 
-// AddToAnswer adds more to what a task was told to go on with, for it all to go in one round, and says whether it did:
-// only while the task waits to start on it. What kamar told it on its own takes nothing, as TakeBack may undo it, but for
-// the decisions it wants changed, which from then on the user had it go on with too.
+// AddToAnswer adds more to what the user told a task to go on with, for it all to go in one round, and says whether it
+// did: only while the task waits to start on it. What kamar itself told it takes nothing, as TakeBack may undo it, but
+// for the decisions it changes alone: with more of the user's, the round is theirs.
 func (s *Store) AddToAnswer(id, more string) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	decided := reason.DecisionsAgainst.Text()
+	const last = `(SELECT seq FROM task_replies WHERE task = ? ORDER BY seq DESC LIMIT 1)`
+	alone := reason.DecisionsAgainst.Text()
 	res, err := tx.Exec(`UPDATE tasks SET reply = reply || ? WHERE id = ? AND state = ? AND reply != ''
-		AND (substr(reply, 1, ?) = ? OR (SELECT by FROM task_replies WHERE task = tasks.id ORDER BY seq DESC LIMIT 1) = ?)`,
-		userAlso+more, id, Queued, len(decided), decided, ByUser)
-	if n, err := rows(res, err); err != nil || n == 0 {
+		AND ((SELECT by FROM task_replies WHERE seq = `+last+`) = ? OR substr(reply, 1, ?) = ?)`,
+		userAlso+more, id, Queued, id, ByUser, len(alone), alone)
+	n, err := rows(res, err)
+	if err != nil || n == 0 {
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE task_replies SET by = ? WHERE seq = (SELECT max(seq) FROM task_replies WHERE task = ?)`, ByUser, id); err != nil {
+	if _, err := tx.Exec(`UPDATE task_replies SET by = ? WHERE seq = `+last, ByUser, id); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()

@@ -74,7 +74,8 @@ const PartPublish = "publish"
 const what = "what"
 
 // entry is a reason of reasons.json. As is the code it counts as, when it is another way to say that one; Part the part
-// of kamar the task ended in; Text has its arguments as {name}; Detail says ": " and what is particular to the task may
+// of kamar the task ended in; Text has its arguments as {name}; Es is its Spanish, for the notices and the app, and En its
+// English there when Text is not it; Detail says ": " and what is particular to the task may
 // follow; Joins that it may come after another reason and "; ". Was are the texts it had before, which the tasks that
 // ended with them, and the computers with an older kamar, still say.
 type entry struct {
@@ -82,6 +83,8 @@ type entry struct {
 	As     Code     `json:"as"`
 	Part   string   `json:"part"`
 	Text   string   `json:"text"`
+	Es     string   `json:"es"`
+	En     string   `json:"en"`
 	Detail bool     `json:"detail"`
 	Joins  bool     `json:"joins"`
 	Was    []string `json:"was"`
@@ -289,4 +292,39 @@ func (c catalogue) tells(told string, code Code) bool {
 		}
 	}
 	return false
+}
+
+// Words says the reasons of a text to a person, in Spanish or English, leaving out what may be a program's error: what
+// follows a reason, but for the names of the checks that fail, and what kamar did not write. at says a time in it. Empty
+// when nothing is left.
+func Words(text string, spanish bool, at func(string) string) string {
+	return known.words(text, spanish, at)
+}
+
+func (c catalogue) words(text string, spanish bool, at func(string) string) string {
+	var out []string
+	for _, r := range c.of(text) {
+		if r.Code == "" {
+			continue
+		}
+		e := c.entry(r.Code)
+		said := e.En
+		if spanish {
+			said = e.Es
+		}
+		if said == "" {
+			said = strings.ReplaceAll(e.Text, ": {"+what+"}", "")
+		}
+		for name, v := range r.Args {
+			if name == "at" && at != nil {
+				v = at(v)
+			}
+			said = strings.ReplaceAll(said, "{"+name+"}", v)
+		}
+		if names := r.Args[what]; names != "" && (r.Code == Gates || r.Code == GatesUnchanged) {
+			said += ": " + names
+		}
+		out = append(out, said)
+	}
+	return strings.Join(out, "; ")
 }

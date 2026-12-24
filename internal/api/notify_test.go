@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/push"
 	"github.com/17tayyy/kamar/internal/store"
@@ -157,7 +158,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	k.s.lookForNews(ctx)
 	k.s.lookForNews(ctx)
 	got := ps.take()
-	if len(got) != 1 || got[0].Title != "No ha salido · api" || got[0].Body != "Fix the login" || got[0].Kind != "tasks" {
+	if len(got) != 1 || got[0].Title != "No ha salido · api" || got[0].Body != "Fix the login\nFalló con un error: está en su página" || got[0].Kind != "tasks" {
 		t.Fatalf("a failed task reached the device as %+v", got)
 	}
 
@@ -170,7 +171,13 @@ func TestNotifyingTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.s.lookForNews(ctx)
-	if got := ps.take(); len(got) != 1 || got[0].Title != "PR listo · api" || got[0].URL != "/pulls/o/api/7" {
+	if got := ps.take(); len(got) != 0 {
+		t.Fatalf("told of a pull request before kamar read it: %+v", got)
+	}
+	k.at(time.Now().Add(pullLimit + time.Minute))
+	k.s.lookForNews(ctx)
+	k.at(time.Now())
+	if got := ps.take(); len(got) != 1 || got[0].Title != "Un PR espera tu visto bueno · api" || got[0].URL != "/pulls/o/api/7" {
 		t.Fatalf("a pull request reached the device as %+v", got)
 	}
 
@@ -187,7 +194,7 @@ func TestNotifyingTheUser(t *testing.T) {
 	last := events[len(events)-1]
 	data, _ := json.Marshal(last.Data)
 	if !strings.Contains(string(data), `"title":"Strange proposes 2 tasks"`) || !strings.Contains(string(data), `"body":"The cache is slow"`) ||
-		!strings.Contains(string(data), `"looking":true`) || !strings.Contains(string(data), `"url":"/"`) {
+		!strings.Contains(string(data), `"looking":true`) || !strings.Contains(string(data), `"url":"/?work=wait:proposal:`) {
 		t.Errorf("the app heard %s", data)
 	}
 	if got := ps.take(); len(got) != 0 {

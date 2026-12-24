@@ -93,10 +93,10 @@ func TestNotifyingOnChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	if h["kind"] != "failed" || h["group"] != "tasks" || h["repo"] != "api" || h["task"] != task.ID ||
-		h["title"] != "Did not work out · api" || h["body"] != "Fix the login" || h["url"] != "https://kamar.example.org/tasks/"+task.ID {
+		h["title"] != "Did not work out · api" || h["body"] != "Fix the login\nIt failed with an error: its page has it" || h["type"] != "failed" || h["url"] != "https://kamar.example.org/tasks/"+task.ID {
 		t.Errorf("the webhook got %s", got[0].body)
 	}
-	if s := shown(); len(s) != 1 || s[0].Title != "Did not work out · api" || s[0].Body != "Fix the login\nhttps://kamar.example.org/tasks/"+task.ID ||
+	if s := shown(); len(s) != 1 || s[0].Title != "Did not work out · api" || s[0].Body != "Fix the login\nIt failed with an error: its page has it\nhttps://kamar.example.org/tasks/"+task.ID ||
 		s[0].Command != "my-notifier --quiet" {
 		t.Errorf("the workers were sent %+v", s)
 	}
@@ -106,8 +106,15 @@ func TestNotifyingOnChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	look()
+	if got = calls(); len(got) != 0 {
+		t.Fatalf("a pull request kamar did not read yet reached the webhook as %s", got[0].body)
+	}
+	k.at(time.Now().Add(pullLimit + time.Minute))
+	look()
+	k.at(time.Now())
 	got = calls()
-	if len(got) != 1 || !strings.Contains(string(got[0].body), `"pull_request":"https://github.com/o/api/pull/7"`) {
+	if len(got) != 1 || !strings.Contains(string(got[0].body), `"kind":"pull"`) || !strings.Contains(string(got[0].body), `"group":"tasks","type":"pull"`) ||
+		!strings.Contains(string(got[0].body), `"pull_request":"https://github.com/o/api/pull/7"`) {
 		t.Fatalf("a pull request reached the webhook as %v", got)
 	}
 	shown()

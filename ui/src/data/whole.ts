@@ -68,7 +68,8 @@ export function pageOf(address: string): string | undefined {
   if (id.startsWith("page:")) return "/pages/" + id.slice(5);
   if (/^(schedule|watch):/.test(id)) return id.replace(/^(\w+):/, (_, is) => (is === "schedule" ? "/schedules" : "/guards") + "?open=");
   if (/^(release|guard|brain):/.test(id)) return "/tasks";
-  if (itemOf(id)) return itemOf(id)!.is === "wait" ? "/inbox" : "/tasks";
+  const item = itemOf(id);
+  if (item) return item.is === "wait" ? "/inbox?open=" + inAddress(item.key) : "/tasks";
   return id.includes("/") ? "/pulls/" + id : "/tasks/" + id;
 }
 

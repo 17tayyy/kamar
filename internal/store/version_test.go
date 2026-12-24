@@ -25,7 +25,7 @@ var unversioned = map[string]string{
 	"schedules":     "id name source text timing start_mode machine enabled next_at created_at report",
 	"schedule_runs": "seq schedule at by task skipped",
 	"guards":        "id name kind repos start_mode cap machine enabled options created_at",
-	"guard_runs":    "seq guard at repo key subject detail who url task incident cause issue seen data tasked_at",
+	"guard_runs":    "seq guard at repo key subject detail who url task incident cause issue seen data tasked_at reopened_at",
 	"task_replies":  "seq task after by at round",
 	"ideas":         "id text files project origin session created_at",
 	"own_issues":    "ref title text files project source priority labels idea definition after_items machine placed pr_url pr_number done_at created_at",

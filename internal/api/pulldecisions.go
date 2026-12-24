@@ -14,6 +14,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/store"
@@ -315,7 +316,7 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 		return
 	}
 	// The decisions of one brief to change go to the task's agent together, in one round.
-	say := reason.DecisionsAgainst.Text() + "decisions it made that go against decisions of the project, and wants them changed."
+	say := store.DecidedAlone
 	for _, q := range changes {
 		d := q.Decision
 		say += "\n\nIt decided: " + d.What + "\nChange it to: " + d.Instead
@@ -328,7 +329,7 @@ func (s *Server) DecideAlone(ctx context.Context, repo string, number int) {
 	}
 	say += "\n\nChange those, and leave the rest of the change as it is."
 	key := fmt.Sprintf("%s#%d", p.Repo, number)
-	if err := s.Tools.TellForKamar(ctx, p.TaskID, say); err != nil {
+	if err := s.tellForKamar(ctx, p.TaskID, say); err != nil {
 		// They stay unanswered, for DecideAllAlone to try again, as when the task is queued to fix its CI; when no
 		// waiting fixes it, their questions say why.
 		if last, _ := s.untold.Swap(key, err.Error()); last != err.Error() {
@@ -379,6 +380,13 @@ func (s *Server) tellTask(ctx context.Context, id, say string) error {
 			return nil
 		}
 	}
+	return err
+}
+
+// tellForKamar tells a task what kamar itself wants of it, which does not count as the user's.
+func (s *Server) tellForKamar(ctx context.Context, id, say string) error {
+	args, _ := json.Marshal(map[string]string{"id": id, "answer": say})
+	_, err := s.Tools.Call(mcp.AsKamar(ctx), "answer_task", args)
 	return err
 }
 
@@ -455,7 +463,7 @@ func (s *Server) answerPull(ctx context.Context, repo string, number int, id str
 			say += "\nChange that, and leave the rest of the change as it is."
 			tell := s.tellTask
 			if byKamar {
-				tell = s.Tools.TellForKamar
+				tell = s.tellForKamar
 			}
 			if err := tell(ctx, p.TaskID, say); err != nil {
 				return store.PullAnswer{}, answerError{http.StatusBadRequest, fmt.Errorf("the task of %s cannot change it: %w", k, err)}

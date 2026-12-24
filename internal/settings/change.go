@@ -122,9 +122,11 @@ type UpdateIn struct {
 	MachineHold *string `json:"machine_hold"`
 }
 
-// NotifyIn is what the apps send of the notifications; a release left out keeps the one kamar.yaml has.
+// NotifyIn is what the apps send of the notifications; a release left out keeps the one kamar.yaml has. On turns types
+// of notice on and off by their name, over what Off says of the kinds.
 type NotifyIn struct {
 	config.Notify
+	On      map[string]bool       `json:"on"`
 	Release *config.ReleaseNotify `json:"release"`
 	// Webhook and Desktop left out keep the ones kamar.yaml has; so does a webhook's empty secret.
 	Webhook *WebhookIn      `json:"webhook"`
@@ -563,7 +565,16 @@ func Save(live *config.Live, in Change, machine Machines) error {
 			if d := in.Notify.Desktop; d != nil {
 				desktop = config.Desktop{On: d.On, Command: strings.TrimSpace(d.Command)}
 			}
-			c.Notify = config.Notify{Off: in.Notify.Off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: strings.TrimSpace(in.Notify.Summary),
+			off, err := c.Notify.Switched(in.Notify.Off, in.Notify.On)
+			if err != nil {
+				return err
+			}
+			// An app from before the summary was off by default sends it empty, which says nothing of it.
+			summary := strings.TrimSpace(in.Notify.Summary)
+			if summary == "" || summary == config.SummaryOff && c.Notify.Summary == "" {
+				summary = c.Notify.Summary
+			}
+			c.Notify = config.Notify{Off: off, Contact: strings.TrimSpace(in.Notify.Contact), Summary: summary,
 				Release: release, Webhook: webhook, Desktop: desktop}
 		}
 		if in.Machine != nil {
