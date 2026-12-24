@@ -52,12 +52,17 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   log says `as asked, now that it was ready`.
 - **Another commit while it waits.** Leave #101 so, give its branch another commit and look within ten seconds: the row and
   the foot say `Another commit came since you asked to merge it`, with «Merge» again, and the log `is not merged as asked`.
-  With a check that fails instead, the row goes red in its group.
+  With a check that fails instead, the row goes red in its group and both say `It did not go in: a check failed`.
 
   ```sh
   G=$RUN/github/repos/$R.git; git -C $G update-ref refs/heads/theirs-101 "$(git -C $G -c user.name=ana -c user.email=verify@kamar.invalid \
     commit-tree 'theirs-101^{tree}' -p theirs-101 -m "One more")"; $V github check 101 tests pending
   ```
+- **A conflict while it waits.** Open two with `path=greet.sh`, leave the first waiting for its check, merge the second and
+  have the check pass: within ten seconds the first is back in its group, and its row and its foot say `It did not go in: it
+  had conflicts with its base`. That merge also leaves the seed's #17 to be checked on its base: it stays where it was, with
+  `it has no check on GitHub`. A review, its base or anything else that keeps one out is in
+  `TestWhatCannotGoInAsTheUserAskedStaysOutWithWhy`.
 - **Before GitHub is read again.** `$V api POST /pulls/$R/101/act '{"action":"close"}' && kill -STOP $GITHUB_PID` keeps kamar
   from reading it: `/pulls/$R/101` still says open, and `/prs?closed=1`, `/work/$R/101`, `/board` and `/frame` have it closed.
   `kill -CONT $GITHUB_PID` lets it go on; the pid is in `$RUN/state.env`.
