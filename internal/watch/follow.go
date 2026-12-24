@@ -41,6 +41,16 @@ var BaseFix = reason.BaseConflicts.Text()
 // AutoMerge is the flag that says a pull request is to be merged when ready, by how: merge, squash or rebase.
 func AutoMerge(name string, number int) string { return fmt.Sprintf("automerge:%s#%d", name, number) }
 
+// AskedAt is the flag that keeps the commit the user saw as they asked to merge a pull request once its checks pass. With
+// another commit at its head, or a check that fails, their mark comes off, and it waits for them again. With another
+// commit the flag stays, and says so until they decide again.
+func AskedAt(name string, number int) string { return fmt.Sprintf("automerge-at:%s#%d", name, number) }
+
+// Unasked takes off what the user asked of a pull request with AutoMerge.
+func Unasked(s *store.Store, name string, number int) error {
+	return errors.Join(s.SetFlag(AutoMerge(name, number), ""), s.SetFlag(AskedAt(name, number), ""))
+}
+
 // Follow looks at the open pull requests of kamar's tasks and the ones to merge when ready.
 func (w *Watcher) Follow(ctx context.Context) error {
 	var errs []string
@@ -73,6 +83,12 @@ func (w *Watcher) Follow(ctx context.Context) error {
 		}
 		for _, p := range pulls {
 			method, _, _ := w.Store.Flag(AutoMerge(name, p.Pull.Number))
+			if method != "" {
+				if method, err = w.stillAsked(ctx, client, gr, p, method); err != nil {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					continue
+				}
+			}
 			auto := w.automerging(r, name, p)
 			if (p.TaskID == "" || !(fixes || auto)) && method == "" {
 				continue
@@ -111,6 +127,13 @@ func (w *Watcher) Follow(ctx context.Context) error {
 				case c.Failed():
 					failed = append(failed, c)
 				}
+			}
+			if at, _, _ := w.Store.Flag(AskedAt(name, p.Pull.Number)); at != "" && method != "" && len(failed) > 0 {
+				if err := Unasked(w.Store, name, p.Pull.Number); err != nil {
+					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
+					continue
+				}
+				w.say("%s#%d is not merged as asked: %s failed", name, p.Pull.Number, failed[0].Name)
 			}
 			switch {
 			case pending:
@@ -589,6 +612,27 @@ func NotStarted(c github.Check, notes []github.Annotation) string {
 	return ""
 }
 
+// stillAsked is how the user wants a pull request merged once ready, and empty once its head is not the commit they saw as
+// they asked: nobody has seen the one there is now.
+func (w *Watcher) stillAsked(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, method string) (string, error) {
+	at, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number))
+	if at == "" || at == p.Pull.HeadSHA {
+		return method, nil
+	}
+	// What kamar keeps may be of before they asked.
+	st, err := client.PullState(ctx, gr, p.Pull.Number)
+	if err != nil || at == st.HeadSHA {
+		return "", err
+	}
+	return "", w.moved(gr.String(), p.Pull.Number)
+}
+
+// moved takes off the mark of a pull request that got another commit since the user asked to merge it.
+func (w *Watcher) moved(name string, number int) error {
+	w.say("%s#%d is not merged as asked: another commit came since", name, number)
+	return w.Store.SetFlag(AutoMerge(name, number), "")
+}
+
 // mergeWhenReady marks a draft ready once its checks pass, and merges it when GitHub says nothing blocks it.
 func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, method string) error {
 	if p.Pull.Draft {
@@ -599,7 +643,10 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 		return err
 	}
 	if st.Merged || st.State != "open" {
-		return w.Store.SetFlag(AutoMerge(gr.String(), p.Pull.Number), "")
+		return Unasked(w.Store, gr.String(), p.Pull.Number)
+	}
+	if at, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number)); at != "" && at != st.HeadSHA {
+		return w.moved(gr.String(), p.Pull.Number)
 	}
 	if st.Draft {
 		return client.Ready(ctx, gr, p.Pull.Number)
@@ -625,7 +672,7 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 	if err := w.merged(gr.String(), p); err != nil {
 		return err
 	}
-	return w.Store.SetFlag(AutoMerge(gr.String(), p.Pull.Number), "")
+	return Unasked(w.Store, gr.String(), p.Pull.Number)
 }
 
 func short(sha string) string {

@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -572,4 +573,64 @@ func TestARoundThatFixedWhatItsBaseBrokeWhosePullRequestWasMergedSaysTheBaseMayB
 		t.Errorf("the task that goes after it, on a base that may be broken, is %s", got.State)
 	}
 	t.Logf("the task waits with: %s\nkamar said: %q", task.Error, *c.said)
+}
+
+// What the user asked to merge once its checks pass goes in only at the commit they saw, and with none of them in red.
+func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
+	const passed, runs, failed = `{"id":1,"name":"test","status":"completed","conclusion":"success"}`, `{"id":1,"name":"test","status":"in_progress"}`,
+		`{"id":1,"name":"test","status":"completed","conclusion":"failure"}`
+	for name, c := range map[string]struct {
+		// saw is the commit they saw, and now the one GitHub has, when they are not the one kamar read.
+		saw, now, checks string
+		merges           int
+		method           string
+		moved            bool
+		says             string
+	}{
+		"at the commit they saw":                  {checks: passed, merges: 1, says: "as asked, now that it was ready"},
+		"while its checks run":                    {checks: runs, method: "squash"},
+		"with another commit since":               {saw: "older", checks: passed, moved: true, says: "another commit came since"},
+		"with another while its checks run":       {saw: "older", checks: runs, moved: true, says: "another commit came since"},
+		"with another kamar has not read yet":     {now: "newer", checks: passed, moved: true, says: "another commit came since"},
+		"at one kamar has not read yet":           {saw: "newer", now: "newer", checks: passed, method: "squash"},
+		"with a check that fails":                 {checks: failed, says: "test failed"},
+		"with one that fails while another works": {checks: failed + "," + `{"id":2,"name":"lint","status":"in_progress"}`, says: "test failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			merges := 0
+			saw, now := cmp.Or(c.saw, w.head8), cmp.Or(c.now, w.head8)
+			w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/check-runs"):
+					fmt.Fprintf(rw, `{"check_runs":[%s]}`, c.checks)
+				case strings.HasSuffix(r.URL.Path, "/status"):
+					fmt.Fprint(rw, `{"statuses":[]}`)
+				case r.URL.Path == "/repos/acme/api/pulls/8" && r.Method == http.MethodGet:
+					fmt.Fprintf(rw, `{"state":"open","mergeable":true,"mergeable_state":"clean","head":{"sha":%q}}`, now)
+				case r.URL.Path == "/repos/acme/api/pulls/8/merge":
+					merges++
+					fmt.Fprint(rw, `{"merged":true}`)
+				default:
+					return false
+				}
+				return true
+			}
+			if err := w.watcher.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			w.watcher.Say = func(s string) { said = append(said, s) }
+			w.store.SetFlag(AutoMerge("acme/api", 8), "squash")
+			w.store.SetFlag(AskedAt("acme/api", 8), saw)
+			if err := w.watcher.Follow(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			method, _, _ := w.store.Flag(AutoMerge("acme/api", 8))
+			at, _, _ := w.store.Flag(AskedAt("acme/api", 8))
+			if merges != c.merges || method != c.method || (at != "") != (c.moved || c.method != "") || !strings.Contains(strings.Join(said, "\n"), c.says) {
+				t.Errorf("merged %d times, left to be merged as %q at %q, and said %q", merges, method, at, said)
+			}
+		})
+	}
 }

@@ -2,6 +2,7 @@ package watch
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -315,7 +316,7 @@ func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method str
 		if err := w.Store.SetFlag(ByKamar(name, p.Pull.Number), p.Pull.HeadSHA); err != nil {
 			return "", err
 		}
-		if err := w.Store.SetFlag(AutoMerge(name, p.Pull.Number), "squash"); err != nil {
+		if err := errors.Join(w.Store.SetFlag(AutoMerge(name, p.Pull.Number), "squash"), w.Store.SetFlag(AskedAt(name, p.Pull.Number), "")); err != nil {
 			return "", err
 		}
 		w.say("%s#%d meets every condition: kamar merges it by itself once GitHub lets it", name, p.Pull.Number)
@@ -336,10 +337,7 @@ func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method str
 }
 
 func (w *Watcher) unmark(name string, number int) error {
-	if err := w.Store.SetFlag(AutoMerge(name, number), ""); err != nil {
-		return err
-	}
-	return w.Store.SetFlag(ByKamar(name, number), "")
+	return errors.Join(Unasked(w.Store, name, number), w.Store.SetFlag(ByKamar(name, number), ""))
 }
 
 // markedAt is the commit kamar marked a pull request to be merged at, empty when the mark, if any, is the user's.

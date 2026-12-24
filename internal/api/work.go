@@ -29,6 +29,10 @@ type workView struct {
 	// is merged once its checks pass, asked by the user or by kamar.
 	Own  bool   `json:"own,omitempty"`
 	Auto string `json:"auto,omitempty"`
+	// Moved is that of its line in the page of the pull requests, and Counts says the number of that page has it while it
+	// is open and nothing merges it on its own.
+	Moved  bool `json:"moved,omitempty"`
+	Counts bool `json:"counts,omitempty"`
 }
 
 type workLines struct {
@@ -130,9 +134,38 @@ func (s *Server) addPull(ctx context.Context, v *workView, p store.Pull) error {
 	if err != nil {
 		return err
 	}
-	row, _ := b.row(p)
-	v.Own, v.Auto = p.TaskID != "" || row.Mine, row.Auto
+	now := s.settled(p)
+	row, _ := b.row(now)
+	if now.Pull.State != p.Pull.State {
+		if v.Pull, err = stands(v.Pull, row); err != nil {
+			return err
+		}
+	}
+	v.Own, v.Auto, v.Moved = p.TaskID != "" || row.Mine, row.Auto, row.Moved
+	row.Auto = ""
+	home := groupOf(row, nil)
+	v.Counts = home == groupYours || home == groupOthers && !p.Pull.Draft
 	return nil
+}
+
+// stands is what get_pull says of a pull request, as the user just left it: its line has it.
+func stands(pull any, row prRow) (any, error) {
+	raw, err := json.Marshal(pull)
+	if err != nil {
+		return nil, err
+	}
+	var v map[string]any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	v["state"] = row.State
+	if row.State == "merged" {
+		v["merged"] = row.At
+	}
+	if row.State == "merged" || row.State == "closed" {
+		delete(v, "automerge")
+	}
+	return v, nil
 }
 
 func (s *Server) ask(ctx context.Context, tool string, args map[string]any) (any, error) {

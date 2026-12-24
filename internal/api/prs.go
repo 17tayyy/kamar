@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,8 +67,12 @@ type prRow struct {
 	Checks  *prChecks `json:"checks,omitempty"`
 	Red     bool      `json:"red,omitempty"`
 	Pending bool      `json:"pending,omitempty"`
-	// Auto says it is merged once its checks pass, asked by the user or by kamar.
-	Auto string `json:"auto,omitempty"`
+	// Auto says it is merged once its checks pass, asked by the user or by kamar, and Moved that it was to be, until it got
+	// a commit the user had not seen.
+	Auto  string `json:"auto,omitempty"`
+	Moved bool   `json:"moved,omitempty"`
+	// Draft says one that is closed was a draft, as it is again once it is reopened.
+	Draft bool `json:"draft,omitempty"`
 	// Mine says the user opened it, and Robot that a robot did.
 	Mine  bool `json:"mine,omitempty"`
 	Robot bool `json:"robot,omitempty"`
@@ -125,7 +131,7 @@ func groupOf(r prRow, t *store.Task) prGroup {
 	switch {
 	case t != nil && goesOn(t.State):
 		return groupWorking
-	case r.Auto != "" && !r.Red:
+	case r.Auto != "":
 		return groupWorking
 	case r.Task != "" || r.Reverts != 0 || r.Mine:
 		return groupYours
@@ -228,14 +234,18 @@ type prReads struct {
 	me string
 	// repos are kamar's, by their names in lower case.
 	repos map[string]config.Repo
-	// checked, auto and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar merged by itself.
-	checked, auto, byKamar map[string]string
-	stale, moved           map[string]string
-	alone                  map[string]bool
-	undo, undone           map[string]string
-	overlaps               map[string][]int
-	out                    func(store.Pull) bool
-	releases               map[string]bool
+	// checked, auto, askedAt and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar merged by
+	// itself.
+	checked, auto, askedAt, byKamar map[string]string
+	stale, moved                    map[string]string
+	alone                           map[string]bool
+	// justDone are the pull requests the user merged, closed or opened again and kamar still keeps as they were, as they
+	// are now.
+	justDone     []store.Pull
+	undo, undone map[string]string
+	overlaps     map[string][]int
+	out          func(store.Pull) bool
+	releases     map[string]bool
 	// counting says only how many go in each group is asked for, so their lines say no more than that takes.
 	counting bool
 }
@@ -253,7 +263,7 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 		b.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
 	}
 	var alone map[string]string
-	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.ByKamar("", 0): &b.byKamar,
+	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.AskedAt("", 0): &b.askedAt, watch.ByKamar("", 0): &b.byKamar,
 		watch.StaleChecks("", 0): &b.stale, watch.BasePending("", 0): &b.moved,
 		watch.MergedAlone: &alone, watch.Undoing: &b.undo, watch.Undone: &b.undone} {
 		flags, err := s.Store.FlagsWith(strings.TrimSuffix(prefix, "#0"))
@@ -273,6 +283,9 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 		b.releases[strings.ToLower(r.Repo)] = true
 	}
 	if b.me, err = s.userLogin(); err != nil {
+		return nil, err
+	}
+	if b.justDone, err = s.justDone(); err != nil {
 		return nil, err
 	}
 	b.out, err = b.shipped(time.Time{})
@@ -317,6 +330,7 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 	}
 	if f.closed {
 		closed, err := s.Store.ClosedPulls()
+		closed = append(b.did(func(p store.Pull) bool { return !p.Pull.Open() && p.Pull.Merged == nil }), b.left(closed)...)
 		if err == nil {
 			err = b.know(closed)
 		}
@@ -346,7 +360,8 @@ func (b *prReads) open(v *prsView) ([]prRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	pulls, landed := b.settled(pulls)
+	pulls = append(b.left(pulls), b.did(func(p store.Pull) bool { return p.Pull.Open() })...)
+	landed := b.did(func(p store.Pull) bool { return p.Pull.Merged != nil })
 	if !b.counting {
 		b.overlaps = watch.Overlaps(pulls)
 	}
@@ -503,6 +518,7 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 		}
 		return r, task
 	case !p.Pull.Open():
+		r.Draft = p.Pull.Draft
 		return r, task
 	case p.Pull.Draft:
 		r.State = "draft"
@@ -511,11 +527,15 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 	if raw := b.checked[key]; raw != "" && json.Unmarshal([]byte(raw), &read) == nil && read.SHA == p.Pull.HeadSHA {
 		r.Red, r.Pending = read.Failed > 0, read.Pending > 0
 	}
-	if b.auto[key] != "" {
+	// With a check in red it is not merged on its own, whoever asked, nor at a commit the user did not see.
+	at := b.askedAt[key]
+	moved := at != "" && at != p.Pull.HeadSHA
+	if b.auto[key] != "" && !r.Red && !moved {
 		if r.Auto = autoUser; b.byKamar[key] != "" && b.byKamar[key] != watch.Declined {
 			r.Auto = autoKamar
 		}
 	}
+	r.Moved = moved
 	if task == nil {
 		return r, nil
 	}
@@ -535,7 +555,7 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 		}
 		lacks := watch.Lacks(rp, p, *task, read, watch.BaseState(p, b.stale[key], b.moved[key]))
 		if b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) {
-			r.Auto = autoKamar
+			r.Auto, r.Moved = autoKamar, false
 		} else if len(lacks) > 0 {
 			r.Misses = &lacks[0]
 		}
@@ -677,21 +697,68 @@ func (s *Server) settle(key, state string) {
 	s.settledPulls[key] = settledPull{state, now}
 }
 
-// settled are these pull requests less those the user just closed or merged and kamar still has as open, and apart the
-// ones they merged.
-func (s *Server) settled(pulls []store.Pull) (left, merged []store.Pull) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, p := range pulls {
-		d, ok := s.settledPulls[pullKeyOf(p.Repo, p.Pull.Number)]
-		switch {
-		case !ok || !p.Pull.Open() || s.now().Sub(d.at) > settledFor || d.state == "open":
-			left = append(left, p)
-		case d.state == "merged":
-			at := d.at
-			p.Pull.State, p.Pull.Merged = "closed", &at
-			merged = append(merged, p)
+// on is a pull request as the user left it. Once kamar keeps it with something that happened later, that stands.
+func (d settledPull) on(p store.Pull) store.Pull {
+	switch {
+	case p.Pull.Updated.After(d.at) || p.Pull.Merged != nil || p.Pull.Open() == (d.state == "open"):
+	case d.state == "open":
+		p.Pull.State = "open"
+	default:
+		at := d.at
+		p.Pull.State, p.Pull.Updated = "closed", at
+		if d.state == "merged" {
+			p.Pull.Merged = &at
 		}
 	}
-	return left, merged
+	return p
+}
+
+// settled is a pull request kamar keeps, as the user left it.
+func (s *Server) settled(p store.Pull) store.Pull { return s.allSettled([]store.Pull{p})[0] }
+
+func (s *Server) allSettled(pulls []store.Pull) []store.Pull {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := slices.Clone(pulls)
+	for i, p := range out {
+		if d, ok := s.settledPulls[pullKeyOf(p.Repo, p.Pull.Number)]; ok && s.now().Sub(d.at) <= settledFor {
+			out[i] = d.on(p)
+		}
+	}
+	return out
+}
+
+// justDone are the pull requests the user merged, closed or opened again and kamar has not read since from GitHub, as
+// they are now.
+func (s *Server) justDone() ([]store.Pull, error) {
+	s.mu.Lock()
+	keys := slices.Sorted(maps.Keys(s.settledPulls))
+	s.mu.Unlock()
+	var out []store.Pull
+	for _, key := range keys {
+		repo, number, _ := strings.Cut(key, "#")
+		n, _ := strconv.Atoi(number)
+		p, err := s.Store.GetPull(repo, n)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if now := s.settled(p); now.Pull.State != p.Pull.State {
+			out = append(out, now)
+		}
+	}
+	return out, nil
+}
+
+// did are those of justDone that are so, and left the pull requests that are not in it.
+func (b *prReads) did(so func(store.Pull) bool) []store.Pull {
+	return slices.DeleteFunc(slices.Clone(b.justDone), func(p store.Pull) bool { return !so(p) })
+}
+
+func (b *prReads) left(pulls []store.Pull) []store.Pull {
+	return slices.DeleteFunc(pulls, func(p store.Pull) bool {
+		return slices.ContainsFunc(b.justDone, func(d store.Pull) bool { return d.Repo == p.Repo && d.Pull.Number == p.Pull.Number })
+	})
 }

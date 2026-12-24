@@ -137,11 +137,13 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		case mark != "":
 			mark = watch.Declined
 		}
-		if err = s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark); err == nil {
-			err = s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method)
-		}
+		err = errors.Join(s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark), watch.Unasked(s.Store, repo.String(), number),
+			s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
 	case "close":
-		err = c.SetPullState(ctx, repo, number, "closed")
+		// Opened again, it waits for the user: what they asked before they closed it is over.
+		if err = c.SetPullState(ctx, repo, number, "closed"); err == nil {
+			err = watch.Unasked(s.Store, repo.String(), number)
+		}
 	case "reopen":
 		err = c.SetPullState(ctx, repo, number, "open")
 	case "ready":

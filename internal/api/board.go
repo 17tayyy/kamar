@@ -257,6 +257,7 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	if b.pulls, err = s.Store.PullsSince(yesterday, 5000); err != nil {
 		return boardView{}, err
 	}
+	b.pulls = s.allSettled(b.pulls)
 	for _, p := range b.pulls {
 		b.byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
 	}

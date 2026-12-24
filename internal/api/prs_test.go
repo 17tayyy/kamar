@@ -106,6 +106,10 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	k.onGitHub(17, "ana", "", nil)
 	k.flag(watch.AutoMerge("acme/api", 17), "squash")
 	k.flag(watch.ChecksRead("acme/api", 17), `{"sha":"abc","total":1,"failed":1}`)
+	// Nor does one that got another commit since.
+	k.onGitHub(18, "ana", "", nil)
+	k.flag(watch.AutoMerge("acme/api", 18), "squash")
+	k.flag(watch.AskedAt("acme/api", 18), "of before")
 	// Of a repository kamar no longer has.
 	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/gone", Pull: github.Pull{Number: 30, State: "open"}}); err != nil {
 		t.Fatal(err)
@@ -114,7 +118,7 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	v := k.prs("")
 	for what, c := range map[string]struct{ got, want []int }{
 		"yours, those that did not make it last": {numbers(v.Yours), []int{14, 10, 1, 4, 3}},
-		"others, the drafts last":                {numbers(v.Others), []int{17, 11, 12}},
+		"others, the drafts last":                {numbers(v.Others), []int{18, 17, 11, 12}},
 		"robots":                                 {numbers(v.Bots), []int{13}},
 		"merged":                                 {numbers(v.Merged), []int{15}},
 		"closed with no filter":                  {numbers(v.Closed), nil},
@@ -141,7 +145,10 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	if n, c := v.Yours[4], v.Yours[3]; n.Stopped != stoppedFailed || n.Why != "the gates fail" || c.Stopped != stoppedCancelled {
 		t.Errorf("those that did not make it = %+v and %+v", n, c)
 	}
-	if f := k.frame(); f.Pulls != 7 {
+	if moved, red := v.Others[0], v.Others[1]; !moved.Moved || moved.Auto != "" || red.Moved || red.Auto != "" || !red.Red {
+		t.Errorf("one with another commit and one in red = %+v and %+v", moved, red)
+	}
+	if f := k.frame(); f.Pulls != 8 {
 		t.Errorf("the frame counts %d, want yours and the others that are ready", f.Pulls)
 	}
 }
@@ -265,6 +272,20 @@ type oneOnGitHub struct {
 	did       []string
 }
 
+// onGitHubOnly has kamar talk to that double, and gives how it does what the user asks of acme/api#4.
+func (k *kit) onGitHubOnly(home string, h *oneOnGitHub) (act func(string) (int, string)) {
+	k.t.Helper()
+	gh := httptest.NewServer(h)
+	k.t.Cleanup(gh.Close)
+	token := filepath.Join(home, "github-token")
+	if err := os.WriteFile(token, []byte("ghp_test\n"), 0o600); err != nil {
+		k.t.Fatal(err)
+	}
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return token, nil }}}
+	k.s.GitHubAPI = gh.URL
+	return func(body string) (int, string) { return k.do("POST", "/api/pulls/acme/api/4/act", body) }
+}
+
 func (h *oneOnGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	const pull = "/repos/acme/api/pulls/4"
@@ -289,9 +310,74 @@ func (h *oneOnGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Fprint(w, `{"merged":true}`)
+	case r.Method == http.MethodPatch && r.URL.Path == pull:
+		if h.refuses != "" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprintf(w, `{"message":%q}`, h.refuses)
+			return
+		}
+		h.did = append(h.did, string(body))
+		fmt.Fprint(w, `{}`)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// What the user does stands wherever kamar tells of the pull request, though it has not read it since from GitHub.
+func TestWhatTheUserDidStandsBeforeGitHubIsReadAgain(t *testing.T) {
+	home := isolatedHome(t)
+	k := setupLists(t)
+	h := oneOnGitHub{state: "open", mergeable: "clean", checks: `{"name":"ci","status":"completed","conclusion":"success"}`}
+	act := k.onGitHubOnly(home, &h)
+	k.onGitHub(4, "ana", "", asDraft)
+	k.flag(watch.AutoMerge("acme/api", 4), "squash")
+	stands := func(what, state string, others, merged, closed, counted int) {
+		t.Helper()
+		v := k.prs("?closed=1")
+		if len(v.Others) != others || len(v.Merged) != merged || len(v.Closed) != closed || len(v.Working) != 0 {
+			t.Errorf("%s: others %v, merged %v, closed %v, working %v", what, numbers(v.Others), numbers(v.Merged), numbers(v.Closed), numbers(v.Working))
+		}
+		var work struct {
+			Auto string
+			Pull struct{ State string }
+		}
+		_, body := k.do("GET", "/api/work/acme/api/4", "")
+		if err := json.Unmarshal([]byte(body), &work); err != nil || work.Pull.State != state || work.Auto != "" {
+			t.Errorf("%s: its work says %q and auto %q, not %q: %v", what, work.Pull.State, work.Auto, state, err)
+		}
+		if f := k.frame(); f.Pulls != counted {
+			t.Errorf("%s: the bar counts %d, want %d", what, f.Pulls, counted)
+		}
+	}
+	do := func(action string) {
+		t.Helper()
+		if code, body := act(`{"action":"` + action + `"}`); code != http.StatusOK {
+			t.Fatalf("%s = %d %s", action, code, body)
+		}
+	}
+	h.refuses = "Not now"
+	if code, body := act(`{"action":"close"}`); code != http.StatusBadGateway || !strings.Contains(body, "Not now") {
+		t.Errorf("a close GitHub refuses = %d %s", code, body)
+	}
+	if v := k.prs(""); !slices.Equal(numbers(v.Working), []int{4}) {
+		t.Errorf("after it the page has %+v", v)
+	}
+	h.refuses = ""
+	do("close")
+	stands("closed", "closed", 0, 0, 1, 0)
+	do("reopen")
+	stands("opened again, still a draft", "draft", 1, 0, 0, 0)
+
+	// The same when kamar has it closed, and it is ready.
+	k.onGitHub(4, "ana", "", func(p *store.Pull) { p.Pull.State = "closed" })
+	stands("opened again, and kept as closed", "open", 1, 0, 0, 1)
+	do("land")
+	k.onGitHub(4, "ana", "", nil)
+	stands("merged", "merged", 0, 1, 0, 0)
+
+	// What kamar reads of later stands over it.
+	k.onGitHub(4, "ana", "", func(p *store.Pull) { p.Pull.Updated = time.Now().Add(time.Second) })
+	stands("open on GitHub after that", "open", 1, 0, 0, 1)
 }
 
 func TestTheOneButtonToMerge(t *testing.T) {
@@ -328,14 +414,7 @@ func TestTheOneButtonToMerge(t *testing.T) {
 			if h.mergeable == "" {
 				h.mergeable = "clean"
 			}
-			gh := httptest.NewServer(&h)
-			defer gh.Close()
-			token := filepath.Join(home, "github-token")
-			if err := os.WriteFile(token, []byte("ghp_test\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return token, nil }}}
-			k.s.GitHubAPI = gh.URL
+			act := k.onGitHubOnly(home, &h)
 			k.onGitHub(4, "ana", "", nil)
 			if c.risk != "" {
 				brief, _ := json.Marshal(factory.Brief{Summary: "x", Risks: []factory.BriefRisk{{Level: c.risk}}})
@@ -343,12 +422,15 @@ func TestTheOneButtonToMerge(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			code, body := k.do("POST", "/api/pulls/acme/api/4/act", `{"action":"land"`+c.body+`}`)
+			code, body := act(`{"action":"land"` + c.body + `}`)
 			if code != c.code || !strings.Contains(body, c.says) || !slices.Equal(h.did, c.did) {
 				t.Errorf("= %d %s, and GitHub was asked to %v", code, body, h.did)
 			}
 			if auto, _, _ := k.s.Store.Flag(watch.AutoMerge("acme/api", 4)); auto != c.auto {
 				t.Errorf("it is left to be merged as %q, want %q", auto, c.auto)
+			}
+			if at, _, _ := k.s.Store.Flag(watch.AskedAt("acme/api", 4)); (at == "abc") != (c.auto != "") {
+				t.Errorf("it keeps %q as the commit the user saw", at)
 			}
 			// What was merged is so at once, before kamar reads it again; the rest stays where it was.
 			v := k.prs("")
@@ -361,7 +443,7 @@ func TestTheOneButtonToMerge(t *testing.T) {
 			if len(v.Working) != 1 || !v.Working[0].Pending {
 				t.Errorf("left to be merged, the page has %+v", v.Working)
 			}
-			if code, body := k.do("POST", "/api/pulls/acme/api/4/act", `{"action":"hold"}`); code != http.StatusOK || len(k.prs("").Others) != 1 {
+			if code, body := act(`{"action":"hold"}`); code != http.StatusOK || len(k.prs("").Others) != 1 {
 				t.Errorf("held back = %d %s", code, body)
 			}
 		})

@@ -75,7 +75,7 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 			return "", why
 		}
 	}
-	waits := func() (string, error) { return landWaits, s.whenReady(repo, number, in.method) }
+	waits := func() (string, error) { return landWaits, s.whenReady(repo, number, in.method, st.HeadSHA) }
 	if read.Pending > 0 && read.Failed == 0 {
 		return waits()
 	}
@@ -100,10 +100,7 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 		}
 		return "", err
 	}
-	if err := s.Store.SetFlag(watch.AutoMerge(repo.String(), number), ""); err != nil {
-		return landMerged, err
-	}
-	return landMerged, s.Store.SetFlag(watch.ByKamar(repo.String(), number), "")
+	return landMerged, errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""))
 }
 
 // sureOf says why to ask before merging, when there is a reason: its brief found a high risk, or some checks are red,
@@ -138,9 +135,10 @@ func (s *Server) sureOf(repo github.Repo, number int, checks []github.Check) *re
 	return why
 }
 
-// whenReady leaves a pull request to be merged once its checks pass, as the user asked.
-func (s *Server) whenReady(repo github.Repo, number int, method string) error {
-	return errors.Join(s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""), s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
+// whenReady leaves a pull request to be merged once its checks pass, as the user asked, at the commit they saw.
+func (s *Server) whenReady(repo github.Repo, number int, method, sha string) error {
+	return errors.Join(s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""), s.Store.SetFlag(watch.AskedAt(repo.String(), number), sha),
+		s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
 }
 
 // hold takes a pull request off what is merged on its own. One of a task stays off, as kamar would put it there again.
@@ -151,5 +149,5 @@ func (s *Server) hold(repo github.Repo, number int) error {
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	return errors.Join(s.Store.SetFlag(watch.AutoMerge(repo.String(), number), ""), s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark))
+	return errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark))
 }
