@@ -265,8 +265,8 @@ export const oneLess: Change = (path, data) => {
   return { ...frame, waiting: Math.max(0, frame.waiting - 1) };
 };
 
-// answeredOne is oneLess for a question, whose task may still wait with its pull request.
-export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && wait.kind !== "pull" ? (_, data) => data : oneLess);
+// answeredOne is oneLess for a question, whose task may still wait with its pull request, unless that goes in on its own.
+export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && !wait.pull.auto && wait.kind !== "pull" ? (_, data) => data : oneLess);
 
 export const both =
   (...changes: Change[]): Change =>

@@ -21,7 +21,7 @@ import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { again, answers, load, peek, useData } from "~/data/api";
-import type { Board, BoardIssue, BoardWork, Placed } from "~/data/board";
+import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
@@ -202,7 +202,9 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   };
   const choose = (q: PullQuestion, i: number) => {
     const o = choicesOf(work!.decisions!, q)[i];
-    const alone = !(peek("/board").data as Board | undefined)?.waiting.some((card) => card.kind !== "decisions" && workOf({ column: "waiting", card }) === id);
+    // Without its decisions, one that goes in on its own waits for nobody.
+    const still = (card: BoardWait) => card.kind !== "decisions" && !goesIn({ ...card, decisions: undefined });
+    const alone = !(peek("/board").data as Board | undefined)?.waiting.some((card) => still(card) && workOf({ column: "waiting", card }) === id);
     if (o && decide(work!.decisions!, q, o, alone)) settled(o.do === "talk");
   };
   const tabs = work ? tabsOf(work) : [];

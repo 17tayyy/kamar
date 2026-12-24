@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func (k *kit) board(query string) boardView {
@@ -492,8 +493,14 @@ func TestAWorkThatWaitsForTwoThingsIsOneCardAndCountsOnce(t *testing.T) {
 			t.Errorf("the pull request %s with a decision = %+v", name, c)
 		}
 	}
-	if f := k.frame(); f.Waiting != 3 || f.Pulls != 3 {
+	// On the page of the pull requests, the one whose task asks something is with those kamar goes on with.
+	if f := k.frame(); f.Waiting != 3 || f.Pulls != 2 {
 		t.Errorf("the frame counts %d, with %d pull requests", f.Waiting, f.Pulls)
+	}
+	// One that goes in on its own still waits while it has something to decide.
+	k.flag(watch.AutoMerge("acme/api", 9), "squash")
+	if f := k.frame(); f.Waiting != 3 || f.Pulls != 1 {
+		t.Errorf("with one that goes in on its own, the frame counts %d, with %d pull requests", f.Waiting, f.Pulls)
 	}
 }
 

@@ -158,7 +158,7 @@ again.
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
 - A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
-  them", out of its number, and its menu takes it off.
+  them", out of its number, and its menu takes it off. With a decision or a question of its work, it waits for that.
 - A long column draws more as the user goes down it, with no button.
 - On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
 
