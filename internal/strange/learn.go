@@ -123,8 +123,13 @@ func (s *Strange) ShelfNotesFor(ctx context.Context, t store.Task) map[string]me
 // after kamar's project of the repository, or after the repository; known says whether remotes.yaml ties the
 // repository to it.
 func (s *Strange) shelfFor(ctx context.Context, source string) (shelf string, known bool) {
-	if shelves := s.shelvesOf(ctx, source); len(shelves) > 0 {
-		return shelves[0], true
+	return s.shelfOf(source, s.shelvesOf(ctx, source))
+}
+
+// shelfOf is shelfFor, once the shelves remotes.yaml ties the repository at source to are known.
+func (s *Strange) shelfOf(source string, tied []string) (shelf string, known bool) {
+	if len(tied) > 0 {
+		return tied[0], true
 	}
 	for _, name := range []string{s.Config.Get().ProjectOf(source), repo.Name(source)} {
 		if id, err := memory.Stem(strings.ToLower(name)); err == nil {
@@ -441,15 +446,29 @@ func mergeLearned(before, now []store.LearnedNote) []store.LearnedNote {
 // ShelvesFor are the shelves of the brain of a task's repository: those remotes.yaml ties it to, and the one where what
 // its tasks learn goes, but me, the user's own.
 func (s *Strange) ShelvesFor(ctx context.Context, t store.Task) []string {
-	return slices.DeleteFunc(s.learnShelves(ctx, t), func(shelf string) bool { return shelf == "me" })
+	_, files := s.ReachOf(t.Source, s.remoteName(ctx, t.Source))
+	return files
+}
+
+// ReachOf are the shelves whose notes a task gets on the repository at source, called name, owner/name, on GitHub: start
+// are those it may start with the notes of, as NotesFor does, and files those whose notes reach its agent on each file
+// they cite or apply to, as ShelvesFor says.
+func (s *Strange) ReachOf(source, name string) (start, files []string) {
+	start = memory.Brain{Store: s.Store}.ShelvesOf([]string{name})
+	return start, slices.DeleteFunc(s.withHome(source, start), func(shelf string) bool { return shelf == "me" })
 }
 
 // learnShelves are the shelves what a task learns is judged against: its repository's, and the one where what it learns
 // goes, which is me when the repository has no project.
 func (s *Strange) learnShelves(ctx context.Context, t store.Task) []string {
-	shelves := s.shelvesOf(ctx, t.Source)
-	if project, _ := s.shelfFor(ctx, t.Source); !slices.Contains(shelves, project) {
-		shelves = append(shelves, project)
+	return s.withHome(t.Source, s.shelvesOf(ctx, t.Source))
+}
+
+// withHome are the shelves remotes.yaml ties the repository at source to, with the one where what is learned on it goes.
+func (s *Strange) withHome(source string, tied []string) []string {
+	shelves := slices.Clone(tied)
+	if home, _ := s.shelfOf(source, tied); !slices.Contains(shelves, home) {
+		shelves = append(shelves, home)
 	}
 	return shelves
 }
