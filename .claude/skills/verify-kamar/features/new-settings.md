@@ -9,8 +9,8 @@ window shows in one answer and one setting saved at a time. The settings of toda
   value, its default, its type, its limits and its words; the names of projects, repositories and keys; how many folded
   settings are not as kamar comes; and what is wrong with kamar.yaml.
 - `settings-known`: it does not wait for GitHub nor Linear: `sources` says whose each key was, and when, or `unknown`.
-- `settings-one`: `POST /api/settings/one` saves one setting by its key and answers how it is now. Two at once, from the app
-  or from `set_setting`, are both kept.
+- `settings-one`: `POST /api/settings/one` saves one setting by its key and answers how it is now. Two at once, by it or by
+  `set_setting`, are both kept.
 - `settings-refused`: what kamar does not take answers its `code` and `data`, besides the words `set_setting` gives.
 
 ## How to get to it (user POV)
@@ -30,7 +30,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer.
   9, and `$V api GET /settings/window | jq .agents.folded_changed` counts both.
 - **Refused.** `$V api` hides the body of an error, so ask with `curl` and the `TOKEN` and `PORT` of the run's state file:
   `curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"key":"rounds","value":11}'
-  "http://127.0.0.1:$PORT/api/settings/one"` answers `"code":"limits","data":{"max":10,"min":1}`.
+  "http://127.0.0.1:$PORT/api/settings/one"` answers `"code":"limits","data":{"max":10,"min":1}`, and `2.5` answers
+  `"code":"type","data":{"type":"number","whole":true}`; `prompt_notes.min_score` does take `8.5`.
 - **By hand, another way.** Write `pull_decisions: {mode: off}` and `autostart: {fallback: attic}` in the run's `kamar.yaml`.
   Saving `pull_decisions.mode` as `"recommended"` answers `recommended` and takes the block out; saving `autostart.linear` as
   `true` is not refused for the computer that is not there, whose line stays.
@@ -48,6 +49,8 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer.
 ## Gotchas
 
 - `$V mcp` on the server is a kamar of its own that writes the same `kamar.yaml`: the open apps hear of it in some seconds.
+- Today's page reads the settings again at most every 20 seconds, and saves a whole block as it last read it: what an agent
+  changes in that block meanwhile is lost there, and typing the number the page still shows saves nothing.
 - `value` is what is saved, so it is empty where kamar.yaml says nothing, as in `linear.every`; `default` is beside it.
 - In this answer the secret an error tracker reads with is `secret_name`; for `set_setting` it is still `token`.
 - Without `launch --github --linear` the run keeps no key of theirs, and both `sources` are `missing`. After a change, compare
