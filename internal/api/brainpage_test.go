@@ -392,6 +392,31 @@ func TestWhereANoteComesFrom(t *testing.T) {
 	if o := k.open("unsaid").Origin; o != nil {
 		t.Errorf("nothing says where unsaid comes from, and it says %+v", o)
 	}
+	// Decisions no proposal has, which cite a pull request with answers: one a task learned, one that says it was decided
+	// there, one an answer there settled, and one that only cites it.
+	if err := k.s.Store.AnswerPull(store.PullAnswer{Repo: "acme/api", Number: 4, ID: "left", What: "Logs in JSON", Choice: store.AnswerKeep, ByKamar: true, At: made}); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"taught": "Learned as it was built.",
+		"told":   "Decided on reviewing https://github.com/acme/api/pull/4 (\"Pull 4\").\n\nIt stays: another way to say it",
+		"logs":   "As the others.",
+		"cites":  "Confirmed on reviewing https://github.com/acme/api/pull/4 (\"Pull 4\").",
+	} {
+		title := map[bool]string{true: "Logs in JSON", false: "About " + name}[name == "logs"]
+		k.file("projects/backend/"+name+".md", brainNote(name, title, "decision", body, "tags: [decisions]\nsources:\n  - https://github.com/acme/api/pull/4\n"), "reviewer", "create:"+name, made)
+	}
+	k.ended("aaaa0004", store.Done, made, nil)
+	learned("aaaa0004", "projects/backend/taught.md", made)
+	for name, want := range map[string]string{"taught": "task aaaa0004  ", "told": "pull  acme/api#4 ", "logs": "pull  acme/api#4 kamar", "cites": "nowhere"} {
+		got := "nowhere"
+		if o := k.open(name).Origin; o != nil {
+			got = fmt.Sprintf("%s %s %s %s", o.From, o.Task, o.Pull, o.By)
+		}
+		if got != want {
+			t.Errorf("the decision %s comes from %q, not %q", name, got, want)
+		}
+	}
 	// A task that is deleted leaves what it learned, and the note says that it came from one that is gone.
 	if err := k.s.Store.Delete("aaaa0001"); err != nil {
 		t.Fatal(err)
@@ -509,6 +534,54 @@ func TestANoteThatIsGoneSaysSo(t *testing.T) {
 	}
 }
 
+// Who a note is given to is what the tasks of each repository get, and not all its project: one of two with a shelf each,
+// and one remotes.yaml ties to none, whose tasks get the shelf of its name on its files.
+func TestANoteSaysWhichRepositoriesGetIt(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	if err := k.s.Config.Update(func(c *config.Config) error {
+		c.Repos = append(c.Repos, config.Repo{Source: "https://github.com/acme/tools.git", Base: "main"}, config.Repo{Source: "https://github.com/acme/shared.git", Base: "main", Project: "Kit"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	k.file("remotes.yaml", "acme/api: {project: backend}\nacme/web: {project: frontend}\nacme/docs: {project: manual}\nacme/shared: {project: backend}\n", "laptop", "push", historyNow)
+	k.note("projects/tools/build.md", "pitfall", "Build it twice.", "sources:\n  - file:tools/build.sh\n", 0)
+	k.note("projects/tools/hands.md", "reference", "Who keeps it.", "", 0)
+	for ref, want := range map[string]string{
+		"limit": "{repos [{acme/api Shop true} {acme/shared Kit true}] true [] false}",
+		"cache": "{repos [{acme/web Shop true}] true [] false}",
+		"build": "{repos [{acme/tools tools false}] false [tools/build.sh] false}",
+		"hands": "{repos [{acme/tools tools false}] false [] false}",
+		"words": "{repos [{acme/docs docs false}] false [] false}",
+		"lost":  "{nobody [] false [] false}",
+		"short": "{all [] true [] false}",
+	} {
+		if got := fmt.Sprint(k.open(ref).Given); got != want {
+			t.Errorf("%s is given to %s, not %s", ref, got, want)
+		}
+	}
+	// A note is on the card of the project whose tasks get it.
+	if v := k.brain(""); v.cards() != "me:2 projectShop:4 projectdocs:1 projecttools:2 projectKit:2 others:2" {
+		t.Errorf("%s", v.cards())
+	}
+	// Each note says what the tasks of each repository are given, the ones they start with and the ones on their files.
+	for _, rp := range k.s.Config.Get().Repos {
+		task := store.Task{Source: rp.Source, Text: "Do it"}
+		start, files := k.s.Strange.NotesFor(t.Context(), task).Paths, k.s.Strange.ShelfNotesFor(t.Context(), task)
+		for _, d := range k.brain("?limit=200").Days {
+			for _, row := range d.Rows {
+				g := k.open(row.Path).Given
+				i := slices.IndexFunc(g.Repos, func(r brainGivenRepo) bool { return "https://github.com/"+r.Repo+".git" == rp.Source })
+				starts := g.To == "all" || i >= 0 && g.Repos[i].Start
+				if _, onFiles := files[row.Path]; starts != slices.Contains(start, row.Path) || row.Place != "me" && onFiles != (i >= 0) {
+					t.Errorf("%s says %+v, and a task of %s starts with %v and has on its files %v", row.Path, g, rp.Source, start, onFiles)
+				}
+			}
+		}
+	}
+}
+
 func TestANoteWhole(t *testing.T) {
 	k := setupBrain(t)
 	k.fill()
@@ -529,8 +602,8 @@ func TestANoteWhole(t *testing.T) {
 		t.Errorf("around the one it links to: %+v", around)
 	}
 	for ref, want := range map[string]string{
-		"whole":  "{project [Shop] true [*.sql api/store.go internal/store/x.go] false}",
-		"people": "{project [Shop] false [] false}",
+		"whole":  "{repos [{acme/api Shop true}] true [*.sql api/store.go internal/store/x.go] false}",
+		"people": "{repos [{acme/web Shop false}] false [] false}",
 		"legacy": "{nobody [] false [] false}",
 		"short":  "{all [] true [] false}",
 		"typed":  "{nobody [] false [] false}",

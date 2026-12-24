@@ -75,21 +75,29 @@ type brainGone struct {
 
 // Who a note is given to.
 const (
-	givenAll     = "all"
-	givenProject = "project"
-	givenNobody  = "nobody"
+	givenAll    = "all"
+	givenRepos  = "repos"
+	givenNobody = "nobody"
 )
 
-// brainGiven says which tasks get a note, by the rule kamar gives them out with: every task, those of Projects, or
-// none. Start says that it is among those a task may start with, as they fit, and Files the files, globs and folders it
-// comes out with as an agent touches them.
+// brainGiven says which tasks get a note, by the rule kamar gives them out with: every task, those on Repos, or none.
+// Start says that it is among those a task may start with, as they fit, on one of Repos at least, and Files the files,
+// globs and folders it comes out with as an agent touches them.
 type brainGiven struct {
-	To       string   `json:"to"`
-	Projects []string `json:"projects,omitempty"`
-	Start    bool     `json:"start"`
-	Files    []string `json:"files,omitempty"`
+	To    string           `json:"to"`
+	Repos []brainGivenRepo `json:"repos,omitempty"`
+	Start bool             `json:"start"`
+	Files []string         `json:"files,omitempty"`
 	// Sessions says that it is only for the user's sessions.
 	Sessions bool `json:"sessions,omitempty"`
+}
+
+// brainGivenRepo is a repository whose tasks get a note, by its name and kamar's project of it. Start says that they may
+// start with it; without it, it only reaches them on its files and as they search.
+type brainGivenRepo struct {
+	Repo    string `json:"repo"`
+	Project string `json:"project"`
+	Start   bool   `json:"start"`
 }
 
 // brainOrigin is where a note comes from: the task that learned it, the pull request it was decided on, or the computer
@@ -242,15 +250,22 @@ var citedPathRE = regexp.MustCompile("`([^`\\s/~][^`\\s]*/[^`\\s]*)`")
 func (r *brainReads) given(k *keptNote) brainGiven {
 	g := brainGiven{To: givenNobody, Sessions: memory.SessionsOnly(k.path, k.note)}
 	everyone, starts := memory.StartsWork(k.path, k.note)
-	switch {
-	case k.archived:
+	if k.archived {
 		return g
-	case everyone:
-		g.To, g.Start = givenAll, true
-	case len(r.projects[k.shelf]) > 0 && k.shelf != "me":
-		g.To, g.Projects, g.Start = givenProject, r.projects[k.shelf], starts
 	}
-	if !memory.ReachesFiles(k.path) {
+	onFiles := memory.ReachesFiles(k.path)
+	if everyone {
+		g.To, g.Start = givenAll, true
+	} else {
+		for _, rp := range r.repos {
+			start := starts && slices.Contains(rp.start, k.shelf)
+			if start || onFiles && slices.Contains(rp.files, k.shelf) {
+				g.To, g.Start = givenRepos, g.Start || start
+				g.Repos = append(g.Repos, brainGivenRepo{rp.name, rp.project, start})
+			}
+		}
+	}
+	if !onFiles {
 		return g
 	}
 	files := slices.Clone(k.note.AppliesTo)
@@ -377,8 +392,8 @@ func (r *brainReads) around(k *keptNote) []brainAround {
 	return out
 }
 
-// origin is where a note comes from, or nil when nothing says it: the pull request on which what it says was decided,
-// the task that learned it, or the computer it was written on.
+// origin is where a note comes from, or nil when nothing says it: the pull request whose decision wrote what it says, the
+// computer it was written on, the task that learned it, or a pull request it cites as where it was decided.
 func (r *brainReads) origin(k *keptNote) (*brainOrigin, error) {
 	if o, err := r.decidedOn(k); o != nil || err != nil {
 		return o, err
@@ -412,7 +427,7 @@ func (r *brainReads) origin(k *keptNote) (*brainOrigin, error) {
 		}
 	}
 	if o == nil {
-		return nil, nil
+		return r.citedPull(k)
 	}
 	o.At, o.Day = born.At, r.day(born.At)
 	tasks, err := r.Store.TasksNamed([]string{o.Task})
@@ -444,10 +459,17 @@ func (r *brainReads) decidedOn(k *keptNote) (*brainOrigin, error) {
 			}
 		}
 	}
-	// The answer may no longer have the proposal of its note, when the user looked at what kamar decided and left it.
-	if !slices.Contains(kamarWrites, k.life.Born.Machine) || !slices.Contains(k.note.Tags, "decisions") {
+	return nil, nil
+}
+
+// citedPull is the pull request a decision of kamar's cites, when an answer there settled what it says, or its own text
+// says that it was decided on it; one it only cites does not count. It is for when no proposal has the note: the answer
+// may no longer have its own, when the user looked at what kamar decided and left it.
+func (r *brainReads) citedPull(k *keptNote) (*brainOrigin, error) {
+	if k.kind != string(note.Decision) {
 		return nil, nil
 	}
+	said := memory.DecidedOn(k.note)
 	var first *brainOrigin
 	for _, src := range slices.Backward(k.note.Sources) {
 		m := pullURLRE.FindStringSubmatch(src)
@@ -471,7 +493,7 @@ func (r *brainReads) decidedOn(k *keptNote) (*brainOrigin, error) {
 				return r.pullOrigin(m[1], number, whoDecided(a), k.life.Text.At), nil
 			}
 		}
-		if len(of) > 0 {
+		if slices.Contains(said, src) {
 			first = r.pullOrigin(m[1], number, "", k.life.Born.At)
 		}
 	}

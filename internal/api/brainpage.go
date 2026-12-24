@@ -353,9 +353,18 @@ type brainReads struct {
 	// inHand are the tasks that go on now and were given each note.
 	inHand map[*memory.Life][]string
 	loc    *time.Location
-	// projects are those of kamar's that have each shelf, in the order of the bar, and names all of them.
+	// repos are kamar's repositories; projects are those of them whose tasks get the notes of each shelf, in the order of
+	// the bar, and names all of them.
+	repos    []brainRepo
 	projects map[string][]string
 	names    []string
+}
+
+// brainRepo is one of kamar's repositories, with the shelves its tasks may start with the notes of, and those whose notes
+// reach them on the files they cite.
+type brainRepo struct {
+	name, project string
+	start, files  []string
 }
 
 func (s *Server) brainReads(ctx context.Context) (*brainReads, error) {
@@ -382,12 +391,17 @@ func (s *Server) brainReads(ctx context.Context) (*brainReads, error) {
 	cfg := s.Config.Get()
 	r.loc, r.names = zoneOf(cfg), cfg.ProjectNames()
 	for _, p := range r.names {
-		var repos []string
 		for _, rp := range cfg.ReposOf(p) {
-			repos = append(repos, s.Tools.RepoOf(ctx, rp.Source))
-		}
-		for _, shelf := range s.brain().ShelvesOf(repos) {
-			r.projects[shelf] = append(r.projects[shelf], p)
+			repo := brainRepo{name: s.Tools.RepoOf(ctx, rp.Source), project: p}
+			if s.Strange != nil {
+				repo.start, repo.files = s.Strange.ReachOf(rp.Source, repo.name)
+			}
+			r.repos = append(r.repos, repo)
+			for _, shelf := range repo.files {
+				if !slices.Contains(r.projects[shelf], p) {
+					r.projects[shelf] = append(r.projects[shelf], p)
+				}
+			}
 		}
 	}
 	return r, nil
@@ -560,7 +574,7 @@ func (r *brainReads) count(v *brainView, notes []*keptNote) {
 		v.Used += r.used(k)
 		v.Kinds.add(k.kind)
 		places := []brainPlace{r.placeOf(k.shelf, "")}
-		if of := r.projects[k.shelf]; k.shelf != "me" && len(of) > 1 {
+		if of := r.projects[k.shelf]; len(of) > 1 {
 			places = nil
 			for _, p := range of {
 				places = append(places, brainPlace{placeProject, p})
