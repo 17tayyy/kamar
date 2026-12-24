@@ -9,9 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
@@ -19,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/reason"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 // happening is something to tell the user about: a task that finished, work Strange proposes, the day's summary, or
@@ -27,18 +31,27 @@ type happening struct {
 	Kind string
 	Key  string
 	URL  string
-	// Repo is the short name of the repository it is about, or the title of a conversation that asks something.
+	// Repo is the short name of the repository it is about, or the title of a conversation that asks something, and Project
+	// the project it is in.
 	Repo    string
+	Project string
 	Subject string
 	Detail  string
 	// Recommended is, for a task that asks with a decision, the label of the option its agent recommends.
 	Recommended string
 	Count       int
+	// Do says which of kamar's own options of a decision Recommended is, and Instead what changing it leaves.
+	Do, Instead string
+	// Secret is the name of the secret a task waits for, and Why the reason a task stopped short for, as kamar keeps it,
+	// with loc for the times in it.
+	Secret string
+	Why    string
+	loc    *time.Location
 	// Waits and Lines are, in a summary, how many things wait for the user and the pull requests that merged alone.
 	Waits int
 	Lines []string
 	// Guard and Outcome are, for a guard that went off, its kind and what it did; Cause, for an errors guard, what set
-	// it off.
+	// it off. For a task that stopped, Outcome is its state, and for a pull request what kamar has left to do on it.
 	Guard   string
 	Outcome string
 	Cause   string
@@ -74,28 +87,49 @@ const (
 	guardAsk = "ask"
 	// hRelease is what the next release of a repository carries, told on its own.
 	hRelease = "release"
+	// hLeak is a secret kamar cut because it was on its way to a host that is not the secret's.
+	hLeak = "leak"
 )
 
-// group is the kind of notification a happening is, as the user turns them on and off.
-func (h happening) group() string {
+// typ is the type of notice a happening is, each with a switch of its own; empty for one that has none.
+func (h happening) typ() string {
 	switch h.Kind {
+	case hLeak:
+		return config.NoticeSerious
+	case hGuard:
+		if h.Guard == store.GuardErrors {
+			return config.NoticeSerious
+		}
+		return config.NoticeGuards
+	case hWaiting:
+		if h.Secret != "" {
+			return config.NoticeSecret
+		}
+		return config.NoticeQuestion
+	case hPull:
+		return config.NoticePull
+	case hNeedsHuman, hFailed, hDemoted:
+		return config.NoticeFailed
+	case hDone:
+		return config.NoticeReport
+	case hScheduled:
+		return config.NoticeStart
 	case hProposal, hAsk:
 		return config.NotifyProposals
 	case hChatAsk, hChatPermission:
 		return config.NotifyChats
 	case hRelease:
 		return config.NotifyReleases
-	case hTest, hSummary:
-		return ""
-	case hGuard:
-		return config.NotifyGuards
 	}
-	return config.NotifyTasks
+	return ""
 }
+
+// group is the kind of notification of before a happening goes with, which the webhook and the apps still get.
+func (h happening) group() string { return config.NoticeKind(h.typ()) }
 
 func (h happening) urgent() bool {
 	switch h.Kind {
-	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled:
+	case hNeedsHuman, hWaiting, hProposal, hAsk, hChatAsk, hChatPermission, hScheduled, hLeak:
 		return true
 	case hGuard:
 		return h.Outcome == store.GuardTask || h.Outcome == store.GuardBilling || h.Outcome == guardAsk
@@ -109,6 +143,7 @@ func (h happening) urgent() bool {
 // on some device, when the others keep quiet.
 type notice struct {
 	Kind    string `json:"kind"`
+	Type    string `json:"type,omitempty"`
 	Tag     string `json:"tag"`
 	URL     string `json:"url"`
 	Title   string `json:"title"`
@@ -118,43 +153,61 @@ type notice struct {
 
 var noticeTitles = map[string]map[string]string{
 	"en": {
-		hPull: "Pull request ready · %s", hDone: "Task done · %s", hNeedsHuman: "Needs you · %s", hFailed: "Did not work out · %s",
-		hWaiting: "A task asks you · %s", hWaiting + "rec": "Recommended: %s",
+		hPull: "A pull request waits for your OK · %s", hDone: "Report ready · %s", hNeedsHuman: "Stopped halfway · %s", hFailed: "Did not work out · %s",
+		hDone + "by":   "The report of %s is ready to read",
+		hPull + "open": "%d open decisions, the first: %s", hPull + "open1": "An open decision: %s",
+		hPull + ":" + watch.LeftBrief: "Kamar has no brief of it yet", hPull + ":" + watch.LeftChecks: "Kamar could not read its checks yet",
+		hPull + ":" + watch.LeftCI: "Its CI has not ended yet", hPull + ":" + watch.LeftFix: "Its CI is red",
+		hPull + ":" + watch.LeftBase: "It is yet to be checked with what came into its base", hPull + ":" + watch.LeftConflict: "It clashes with its base",
+		"why:" + string(store.Failed): "It failed with an error: its page has it", "why:" + string(store.NotDone): "It was left undone: its page says why",
+		"why:" + string(store.NeedsHuman): "It needs you to go on: its page says why",
+		hWaiting:                          "A task asks you · %s", hWaiting + "rec": "Recommended: %s", "secret": "A secret is missing · %s",
+		"do:" + watch.DoKeep: "Leave it as it is", "do:" + watch.DoChange: "Change it to %s", "do:" + watch.DoTalk: "Talk it over",
+		hLeak: "Kamar cut a secret · %s", hLeak + "what": "It was going where it should not: %s", hLeak + "task": "Sent by the task «%s»",
+		hLeak + "setup": "Sent by the setup of the repository", hLeak + "rec": "See what sent it and, unless you expected it, change the secret",
 		hProposal: "Strange proposes a task", hProposal + "s": "Strange proposes %d tasks", hAsk: "Strange asks for your go-ahead",
 		hTest: "Kamar will notify you here", hTest + "body": "This is how tasks and proposals will reach you.",
 		hSummary + "merged": "%d changes merged on their own", hSummary + "merged1": "1 change merged on its own",
-		hSummary + "waits": "%d things wait for you in the Inbox", hSummary + "waits1": "1 thing waits for you in the Inbox",
+		hSummary + "waits": "%d things wait for you", hSummary + "waits1": "1 thing waits for you",
 		hSummary + "more": "and %d more",
 		hChatPermission:   "Claude asks your permission · %s", hChatPermission + "untitled": "Claude asks your permission",
-		hDemoted: "Back to manual · %s", hDemoted + "body": "%s, which it goes after, ended %s: it waits for you to start it",
-		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK in the Inbox",
-		hGuard + ":ci": "Main is red · %s", hGuard + ":ci:flaky": "Flaky CI · %s", hGuard + ":ci:billing": "GitHub did not start the CI · %s",
-		hGuard + ":errors": "New error · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
-		hGuard + ":flaky": "Green when run again", hGuard + ":task": "Kamar made the task to fix it", hGuard + ":ask": "Its task waits for your OK in the Inbox",
+		hDemoted: "Back to manual · %s", hDemoted + "body": "«%s», which it goes after, ended %s: it waits for you to start it",
+		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK",
+		hGuard + ":ci": "Main is red · %s", hGuard + ":ci:billing": "GitHub did not start the CI · %s",
+		hGuard + ":errors": "New error in production · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
+		hGuard + ":task": "Kamar made the task to fix it", hGuard + ":ask": "Its task waits for your OK",
 		hGuard + ":capped": "No task: it made as many as it makes a day", hGuard + ":by": "by %s",
 		hGuard + ":errors:regression": "An error came back · %s", hGuard + ":errors:burst": "An error bursts · %s",
 		hGuard + ":waiting": "It waits for the cap: kamar investigates it once the cap allows",
-		hGuard + ":added":   "Added to the investigation of its incident",
 		"task":              "task %s",
 	},
 	"es": {
-		hPull: "PR listo · %s", hDone: "Trabajo hecho · %s", hNeedsHuman: "Necesita que lo mires · %s", hFailed: "No ha salido · %s",
-		hWaiting: "Un trabajo te pregunta · %s", hWaiting + "rec": "Recomendada: %s",
+		hPull: "Un PR espera tu visto bueno · %s", hDone: "Informe listo · %s", hNeedsHuman: "Paró a medias · %s", hFailed: "No ha salido · %s",
+		hDone + "by":   "Ya puedes leer el informe de %s",
+		hPull + "open": "%d decisiones abiertas, la primera: %s", hPull + "open1": "Una decisión abierta: %s",
+		hPull + ":" + watch.LeftBrief: "Kamar aún no tiene su resumen", hPull + ":" + watch.LeftChecks: "Kamar aún no ha podido leer sus comprobaciones",
+		hPull + ":" + watch.LeftCI: "Su CI aún no ha terminado", hPull + ":" + watch.LeftFix: "Su CI está en rojo",
+		hPull + ":" + watch.LeftBase: "Falta comprobarlo con lo que entró en su base", hPull + ":" + watch.LeftConflict: "Choca con su base",
+		"why:" + string(store.Failed): "Falló con un error: está en su página", "why:" + string(store.NotDone): "Se quedó sin hacer: su página dice por qué",
+		"why:" + string(store.NeedsHuman): "Te necesita para seguir: su página dice por qué",
+		hWaiting:                          "Un trabajo te pregunta · %s", hWaiting + "rec": "Recomendada: %s", "secret": "Falta una clave · %s",
+		"do:" + watch.DoKeep: "Dejarlo así", "do:" + watch.DoChange: "Cambiarlo a %s", "do:" + watch.DoTalk: "Hablarlo",
+		hLeak: "Kamar ha cortado una clave · %s", hLeak + "what": "Iba a donde no debía: %s", hLeak + "task": "La mandó el trabajo «%s»",
+		hLeak + "setup": "La mandó la preparación del repositorio", hLeak + "rec": "Mira qué la mandó y, si no lo esperabas, cámbiala",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
 		hTest: "Kamar te avisará aquí", hTest + "body": "Así te llegarán los trabajos y las propuestas.",
 		hSummary + "merged": "Entraron solos %d cambios", hSummary + "merged1": "Entró solo 1 cambio",
-		hSummary + "waits": "Te esperan %d cosas en la Bandeja", hSummary + "waits1": "Te espera 1 cosa en la Bandeja",
+		hSummary + "waits": "Te esperan %d cosas", hSummary + "waits1": "Te espera 1 cosa",
 		hSummary + "more": "y %d más",
 		hChatPermission:   "Claude te pide permiso · %s", hChatPermission + "untitled": "Claude te pide permiso",
-		hDemoted: "Vuelve a manual · %s", hDemoted + "body": "%s, que iba antes, acabó %s: espera a que lo arranques",
-		hScheduled: "¿La arranco? · %s", hScheduled + "body": "La ha creado %s y espera tu OK en la Bandeja",
-		hGuard + ":ci": "CI de main en rojo · %s", hGuard + ":ci:flaky": "CI inestable · %s", hGuard + ":ci:billing": "GitHub no arrancó el CI · %s",
-		hGuard + ":errors": "Error nuevo · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
-		hGuard + ":flaky": "Verde al relanzar", hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":ask": "Su tarea espera tu OK en la Bandeja",
+		hDemoted: "Vuelve a manual · %s", hDemoted + "body": "«%s», que iba antes, acabó %s: espera a que lo arranques",
+		hScheduled: "¿La arranco? · %s", hScheduled + "body": "La ha creado %s y espera tu OK",
+		hGuard + ":ci": "CI de main en rojo · %s", hGuard + ":ci:billing": "GitHub no arrancó el CI · %s",
+		hGuard + ":errors": "Error nuevo en producción · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
+		hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":ask": "Su tarea espera tu OK",
 		hGuard + ":capped": "Sin tarea: ya creó las de hoy", hGuard + ":by": "de %s",
 		hGuard + ":errors:regression": "Ha vuelto un error · %s", hGuard + ":errors:burst": "Se ha disparado un error · %s",
 		hGuard + ":waiting": "Espera al tope: kamar lo investiga cuando el tope lo permita",
-		hGuard + ":added":   "Añadido a la investigación de su incidente",
 		"task":              "trabajo %s",
 	},
 }
@@ -182,46 +235,96 @@ func langOf(lang string) string {
 	return "en"
 }
 
+// where is the project a happening is in, or its repository when kamar knows of no project.
+func (h happening) where() string {
+	if h.Project != "" {
+		return h.Project
+	}
+	return h.Repo
+}
+
+// lines are the texts that say something, one under another.
+func lines(texts ...string) string {
+	return strings.Join(slices.DeleteFunc(texts, func(t string) bool { return t == "" }), "\n")
+}
+
+// placed is text after the project it is in, when there is one.
+func placed(project, text string) string {
+	return strings.Join(slices.DeleteFunc([]string{project, text}, func(t string) bool { return t == "" }), " · ")
+}
+
 func (h happening) notice(lang string) notice {
-	t := noticeTitles[langOf(lang)]
-	n := notice{Kind: h.group(), Tag: h.Key, URL: h.URL, Body: h.Detail}
+	lang = langOf(lang)
+	t := noticeTitles[lang]
+	n := notice{Kind: h.group(), Type: h.typ(), Tag: h.Key, URL: h.URL, Body: h.Detail}
+	recommended := h.Recommended
+	if own := t["do:"+h.Do]; own != "" {
+		recommended = strings.ReplaceAll(own, "%s", firstLine(h.Instead, 60))
+	}
+	if recommended != "" {
+		recommended = fmt.Sprintf(t[hWaiting+"rec"], recommended)
+	}
 	switch h.Kind {
 	case hWaiting:
-		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
-		if h.Recommended != "" {
-			n.Title, n.Body = h.Subject, fmt.Sprintf(t[hWaiting+"rec"], h.Recommended)
+		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.where()), lines(h.Subject, recommended)
+		if h.Secret != "" {
+			what := h.Secret
+			if said := reason.Words(h.Subject, lang == "es", nil); said != "" {
+				what += ": " + said
+			} else if h.Subject != h.Secret {
+				what += ": " + h.Subject
+			}
+			n.Title, n.Body = fmt.Sprintf(t["secret"], h.where()), what
 		}
 	case hChatAsk:
-		n.Title, n.Body = h.Subject, h.Repo
-		if h.Recommended != "" {
-			n.Body = fmt.Sprintf(t[hWaiting+"rec"], h.Recommended)
-		}
+		n.Title, n.Body = h.Subject, lines(placed(h.Project, h.Repo), recommended)
 	case hChatPermission:
 		n.Title = t[hChatPermission+"untitled"]
 		if h.Repo != "" {
 			n.Title = fmt.Sprintf(t[hChatPermission], h.Repo)
 		}
-		n.Body = h.Subject
+		n.Body = placed(h.Project, h.Subject)
 	case hDemoted:
-		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Subject), fmt.Sprintf(t[hDemoted+"body"], h.Detail, endedAs(langOf(lang), h.Recommended))
+		n.Title = fmt.Sprintf(t[h.Kind], h.where())
+		n.Body = lines(h.Subject, fmt.Sprintf(t[hDemoted+"body"], h.Detail, endedAs(lang, h.Recommended)))
 	case hScheduled:
-		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Subject), fmt.Sprintf(t[hScheduled+"body"], h.Detail)
+		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.where()), lines(h.Subject, fmt.Sprintf(t[hScheduled+"body"], h.Detail))
 	case hGuard:
 		n.Title, n.Body = h.guardNotice(t)
-	case hPull, hDone, hNeedsHuman, hFailed:
-		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.Repo), h.Subject
+	case hLeak:
+		sent := t[hLeak+"setup"]
+		if h.Task != "" {
+			sent = fmt.Sprintf(t[hLeak+"task"], firstOf(h.Subject, h.Task))
+		}
+		n.Title, n.Body = fmt.Sprintf(t[hLeak], h.where()), lines(fmt.Sprintf(t[hLeak+"what"], h.Detail), sent, t[hLeak+"rec"])
+	case hPull:
+		open := ""
+		switch {
+		case h.Count == 1:
+			open = fmt.Sprintf(t[hPull+"open1"], h.Detail)
+		case h.Count > 1:
+			open = fmt.Sprintf(t[hPull+"open"], h.Count, h.Detail)
+		}
+		n.Title, n.Body = fmt.Sprintf(t[hPull], h.where()), lines(h.Subject, t[hPull+":"+h.Outcome], open, recommended)
+	case hDone:
+		n.Title, n.Body = fmt.Sprintf(t[hDone], h.where()), fmt.Sprintf(t[hDone+"by"], h.Detail)
+	case hNeedsHuman, hFailed:
+		n.Title, n.Body = fmt.Sprintf(t[h.Kind], h.where()), lines(h.Subject, h.why(lang), recommended)
 	case hProposal:
 		n.Title = t[hProposal]
 		if h.Count > 1 {
 			n.Title = fmt.Sprintf(t[hProposal+"s"], h.Count)
 		}
+		n.Title = placed(n.Title, h.Project)
+	case hAsk:
+		n.Title = placed(t[hAsk], h.Project)
 	case hTest:
 		n.Title, n.Body = t[hTest], t[hTest+"body"]
 	case hSummary:
 		n.Title, n.Body = h.summaryNotice(t)
 	case hRelease:
 		if h.release != nil {
-			n.Title, n.Body = h.release.text(langOf(lang), h.Subject)
+			n.Title, n.Body = h.release.text(lang, h.Subject)
 		}
 	default:
 		n.Title = t[h.Kind]
@@ -229,118 +332,23 @@ func (h happening) notice(lang string) notice {
 	return n
 }
 
-// news keeps what kamar already told the user about since it started, so that each thing is told once.
-type news struct {
-	mu      sync.Mutex
-	started time.Time
-	told    map[string]time.Time
-	looking map[string]time.Time
-	// out are the webhooks still on their way.
-	out sync.WaitGroup
+// why is the reason a task stopped short, in lang: only what kamar says of it, as the rest may be a program's error.
+func (h happening) why(lang string) string {
+	said := reason.Words(h.Why, lang == "es", func(at string) string {
+		if when, err := time.Parse(time.RFC3339, at); err == nil && h.loc != nil {
+			return when.In(h.loc).Format("15:04")
+		}
+		return at
+	})
+	if said == "" {
+		return noticeTitles[lang]["why:"+h.Outcome]
+	}
+	first, size := utf8.DecodeRuneInString(said)
+	return clip(string(unicode.ToUpper(first))+said[size:], 240)
 }
 
-// newsWindow is how far back kamar looks for news each time: long enough for a task's pull request to open after it
-// finished.
-const newsWindow = 3 * time.Minute
-
-// lookForNews tells the user what happened since it last looked, or since kamar started.
-func (s *Server) lookForNews(ctx context.Context) {
-	s.news.mu.Lock()
-	if s.news.started.IsZero() {
-		s.news.started = time.Now().Add(-2 * time.Second)
-	}
-	now := time.Now()
-	since := now.Add(-newsWindow)
-	if since.Before(s.news.started) {
-		since = s.news.started
-	}
-	s.news.mu.Unlock()
-
-	var found []happening
-	tasks, err := s.Store.FinishedSince(since)
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	for _, t := range tasks {
-		if h, ok := taskNews(t, now); ok {
-			found = append(found, h)
-		}
-	}
-	demoted, err := s.Store.DemotedSince(since)
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	for _, t := range demoted {
-		// Recommended carries how the task it went after ended, which the notice says in the device's language.
-		found = append(found, happening{Kind: hDemoted, Key: "demoted:" + t.ID + "@" + t.Demoted.At.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Task: t.ID,
-			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: t.Demoted.After, Recommended: string(t.Demoted.State)})
-	}
-	asking, err := s.Store.Asking()
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	for _, t := range asking {
-		if t.Created.Before(since.Truncate(time.Second)) {
-			continue
-		}
-		if t.Guard != "" {
-			// The guard that made it tells of it.
-			continue
-		}
-		name := t.Schedule
-		if sc, err := s.Store.GetSchedule(t.Schedule); err == nil {
-			name = sc.Name
-		}
-		found = append(found, happening{Kind: hScheduled, Key: "scheduled:" + t.ID, URL: "/?view=waits", Task: t.ID,
-			Repo: repo.Name(t.Source), Subject: firstLine(t.Text, 120), Detail: name})
-	}
-	fired, err := s.Store.GuardRunsSince(since)
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	for _, r := range fired {
-		if h, ok := s.guardNews(r); ok {
-			found = append(found, h)
-		}
-	}
-	props, err := s.Store.ProposedSince(since)
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	for _, p := range props {
-		if p.State == store.Pending && s.waitsForUser(p) {
-			found = append(found, proposalNews(p))
-		}
-	}
-
-	s.news.mu.Lock()
-	if s.news.told == nil {
-		s.news.told = map[string]time.Time{}
-	}
-	var fresh []happening
-	for _, h := range found {
-		if _, ok := s.news.told[h.Key]; !ok {
-			s.news.told[h.Key] = now
-			fresh = append(fresh, h)
-		}
-	}
-	for k, at := range s.news.told {
-		if now.Sub(at) > 2*newsWindow {
-			delete(s.news.told, k)
-		}
-	}
-	s.news.mu.Unlock()
-	for _, h := range fresh {
-		s.tell(ctx, h)
-	}
-	// Waking a conversation may start its agent, which the notifications do not wait for.
-	for _, h := range fresh {
-		s.wakeChats(ctx, h)
-	}
-}
-
-// taskNews is what to tell about a task that finished, if anything: not a task the user stopped, nor one whose pull
-// request is about to open. A task that asks the user something is told with its question.
+// taskNews is what a conversation that follows a task hears as it finishes, if anything: not a task the user stopped, nor
+// one whose pull request is about to open. A task that asks the user something is told with its question.
 func taskNews(t store.Task, now time.Time) (happening, bool) {
 	h := happening{Key: "task:" + t.ID + "@" + t.Finished.UTC().Format(time.RFC3339), URL: "/tasks/" + t.ID, Repo: repo.Name(t.Source),
 		Subject: firstLine(t.Text, 120), Task: t.ID, Pull: t.PRURL}
@@ -389,7 +397,7 @@ func pullPath(u string) string {
 }
 
 func proposalNews(p store.Proposal) happening {
-	h := happening{Kind: hProposal, Key: "proposal:" + p.ID, URL: "/", Detail: plain(p.Why, 160)}
+	h := happening{Kind: hProposal, Key: "proposal:" + p.ID, URL: "/?work=wait:proposal:" + p.ID, Detail: plain(p.Why, 160)}
 	for _, it := range p.Items {
 		if it.Kind != store.ItemTask {
 			h.Kind = hAsk
@@ -409,7 +417,7 @@ func (s *Server) tell(ctx context.Context, h happening) {
 	if s.Config != nil {
 		want = s.Config.Get().Notify
 	}
-	if !want.Wants(h.group()) {
+	if !want.Wants(h.typ()) {
 		return
 	}
 	s.tellChannels(ctx, h, want)
@@ -641,18 +649,22 @@ func firstLine(text string, n int) string {
 	return clip(strings.TrimSpace(line), n)
 }
 
-// guardNews is what to tell of a time a guard went off: where it shows, the task it made or the Inbox's notices.
+// guardNews is what to tell of a time a guard went off: where it shows, the task it made, its pull request or the guard.
+// An error that joined an incident already told says nothing, waiting for the cap or not, nor a CI that passed run again.
 func (s *Server) guardNews(r store.GuardRun) (happening, bool) {
 	g, err := s.Store.GetGuard(r.Guard)
 	if err != nil {
 		return happening{}, false
 	}
-	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/?view=notices", Repo: r.Repo, Subject: r.Subject, Detail: r.Detail,
+	if r.Outcome == store.GuardAdded || r.Outcome == store.GuardFlaky || r.Incident != "" && r.Key != r.Incident {
+		return happening{}, false
+	}
+	h := happening{Kind: hGuard, Key: fmt.Sprintf("guard:%d", r.Seq), URL: "/guards?open=" + g.ID, Repo: r.Repo, Project: s.projectOf(r.Repo), Subject: r.Subject, Detail: r.Detail,
 		Guard: g.Kind, Outcome: r.Outcome, Cause: r.Cause, Recommended: r.Who}
 	switch {
 	case r.Task != "":
 		h.URL, h.Task = "/tasks/"+r.Task, r.Task
-		if g.Start == store.Ask && r.Outcome != store.GuardAdded {
+		if g.Start == store.Ask {
 			h.Outcome = guardAsk
 		}
 	case g.Kind == store.GuardStale:
@@ -672,11 +684,7 @@ func (h happening) guardNotice(t map[string]string) (string, string) {
 	if title == "" {
 		title = t[hGuard+":"+h.Guard]
 	}
-	where := h.Repo
-	if h.Guard == store.GuardErrors && h.Recommended != "" {
-		where = h.Recommended
-	}
-	title = fmt.Sprintf(title, where)
+	title = fmt.Sprintf(title, h.where())
 	var body []string
 	switch h.Guard {
 	case store.GuardStale:
@@ -689,7 +697,11 @@ func (h happening) guardNotice(t map[string]string) (string, string) {
 		}
 		return title, strings.Join(body, " · ")
 	case store.GuardErrors:
+		// Who is the tracker that has it.
 		body = append(body, h.Subject)
+		if h.Recommended != "" {
+			body = append(body, h.Recommended)
+		}
 	default:
 		if h.Outcome == store.GuardBilling {
 			return title, h.Detail
