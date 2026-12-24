@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -630,6 +631,104 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 			at, _, _ := w.store.Flag(AskedAt("acme/api", 8))
 			if merges != c.merges || method != c.method || (at != "") != (c.moved || c.method != "") || !strings.Contains(strings.Join(said, "\n"), c.says) {
 				t.Errorf("merged %d times, left to be merged as %q at %q, and said %q", merges, method, at, said)
+			}
+		})
+	}
+}
+
+// What the user asked to merge and GitHub does not let in once its checks pass comes off, with why, and nothing of it is
+// left half done.
+func TestWhatCannotGoInAsTheUserAskedStaysOutWithWhy(t *testing.T) {
+	long, now := "2026-01-01T00:00:00Z", time.Now().UTC().Format(time.RFC3339)
+	for name, c := range map[string]struct {
+		state, review, refuses, ended string
+		mergeable                     string
+		draft, readied, stale         bool
+		failed                        bool
+		why                           string
+		did                           []string
+	}{
+		"with conflicts since":                   {state: "dirty", mergeable: "false", why: StayedConflicts},
+		"a draft with conflicts":                 {state: "draft", mergeable: "false", draft: true, why: StayedConflicts},
+		"while GitHub works out its conflicts":   {state: "unknown", mergeable: "null"},
+		"with a review GitHub asks for":          {state: "blocked", review: "REVIEW_REQUIRED", why: StayedReview},
+		"a draft somebody asked changes of":      {state: "draft", draft: true, review: "CHANGES_REQUESTED", why: StayedReview},
+		"behind its base":                        {state: "behind", why: StayedBehind},
+		"blocked for something else":             {state: "blocked", why: StayedBlocked},
+		"blocked as its checks have just ended":  {state: "blocked", ended: now},
+		"stale on its base":                      {state: "clean", stale: true, why: StayedStale},
+		"that GitHub refuses":                    {state: "clean", refuses: "Squash merges are not allowed", why: StayedBlocked, did: []string{"merge"}},
+		"as another goes into its base":          {state: "clean", refuses: "Base branch was modified. Review and try the merge again.", did: []string{"merge"}},
+		"a draft that can":                       {state: "draft", draft: true, did: []string{"ready"}},
+		"one kamar marked ready, blocked":        {state: "blocked", readied: true, why: StayedBlocked, did: []string{"draft"}},
+		"one kamar marked ready, with red after": {state: "clean", readied: true, failed: true, why: StayedChecks, did: []string{"draft"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var did []string
+			w.extra = func(rw http.ResponseWriter, r *http.Request) bool {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/check-runs"):
+					fmt.Fprintf(rw, `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":%q,"completed_at":%q}]}`,
+						map[bool]string{false: "success", true: "failure"}[c.failed], cmp.Or(c.ended, long))
+				case strings.HasSuffix(r.URL.Path, "/status"):
+					fmt.Fprint(rw, `{"statuses":[]}`)
+				case r.URL.Path == "/repos/acme/api/pulls/8" && r.Method == http.MethodGet:
+					fmt.Fprintf(rw, `{"node_id":"N","state":"open","draft":%t,"mergeable":%s,"mergeable_state":%q,"head":{"sha":%q}}`,
+						c.draft, cmp.Or(c.mergeable, "true"), c.state, w.head8)
+				case r.URL.Path == "/repos/acme/api/pulls/8/merge":
+					did = append(did, "merge")
+					rw.WriteHeader(http.StatusMethodNotAllowed)
+					fmt.Fprintf(rw, `{"message":%q}`, c.refuses)
+				case r.URL.Path == "/graphql":
+					body, _ := io.ReadAll(r.Body)
+					switch {
+					case strings.Contains(string(body), "reviewDecision"):
+						fmt.Fprintf(rw, `{"data":{"node":{"reviewDecision":%q}}}`, c.review)
+						return true
+					case strings.Contains(string(body), "convertPullRequestToDraft"):
+						did = append(did, "draft")
+					default:
+						did = append(did, "ready")
+					}
+					fmt.Fprint(rw, `{"data":{}}`)
+				default:
+					return false
+				}
+				return true
+			}
+			if err := w.watcher.Sync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			w.watcher.Say = func(s string) { said = append(said, s) }
+			w.store.SetFlag(AutoMerge("acme/api", 8), "squash")
+			w.store.SetFlag(AskedAt("acme/api", 8), w.head8)
+			if c.readied {
+				w.store.SetFlag(Readied("acme/api", 8), "yes")
+			}
+			if c.stale {
+				w.store.SetFlag(StaleChecks("acme/api", 8), w.head8)
+			}
+			if err := w.watcher.Follow(context.Background()); err != nil && !strings.Contains(err.Error(), "Base branch was modified") {
+				t.Fatal(err)
+			}
+			method, _, _ := w.store.Flag(AutoMerge("acme/api", 8))
+			at, _, _ := w.store.Flag(AskedAt("acme/api", 8))
+			stayed, _, _ := w.store.Flag(Stayed("acme/api", 8))
+			readied, _, _ := w.store.Flag(Readied("acme/api", 8))
+			want, left := "", "squash"
+			if c.why != "" {
+				want, left = w.head8+" "+c.why, ""
+			}
+			if stayed != want || method != left || (at != "") != (c.why == "") || !slices.Equal(did, c.did) {
+				t.Errorf("stayed out as %q, left to be merged as %q at %q, and GitHub was asked to %v; kamar said %q", stayed, method, at, did, said)
+			}
+			if (readied != "") != (c.draft && c.why == "") {
+				t.Errorf("it says kamar marked it ready: %q", readied)
+			}
+			if c.why != "" && !strings.Contains(strings.Join(said, "\n"), "#8 is not merged as asked: ") {
+				t.Errorf("kamar said %q", said)
 			}
 		})
 	}

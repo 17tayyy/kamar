@@ -1,4 +1,5 @@
 import type { Column, Placed } from "./board";
+import type { Stayed } from "./prs";
 import type { Part, PullQuestions, PullView, TaskView } from "./work";
 
 // Work is a piece of work as GET /work answers it whole: a task with its pull request, or someone else's pull request.
@@ -12,9 +13,9 @@ export interface Work {
   // own says the pull request is of kamar or the user's, and auto who had it go in once its checks pass.
   own?: boolean;
   auto?: "user" | "kamar";
-  // moved says it was to go in so, until it got a commit the user had not seen, and counts that the bar has it while it is
-  // open and nothing merges it on its own.
-  moved?: boolean;
+  // stayed is why it did not go in as the user asked, and counts says that the bar has it while it is open and nothing
+  // merges it on its own.
+  stayed?: Stayed;
   counts?: boolean;
 }
 

@@ -20,6 +20,8 @@ export interface Prs {
   authors: string[];
 }
 
+export type Stayed = "moved" | "checks" | "stale" | "conflicts" | "review" | "behind" | "blocked";
+
 export interface PrRow {
   pull?: string;
   number?: number;
@@ -41,7 +43,8 @@ export interface PrRow {
   red?: boolean;
   pending?: boolean;
   auto?: "user" | "kamar";
-  moved?: boolean;
+  // stayed is why one the user asked to merge did not go in.
+  stayed?: Stayed;
   // draft says a closed one was a draft, as it is again once it is reopened.
   draft?: boolean;
   mine?: boolean;
@@ -166,17 +169,17 @@ export function did(pull: string, what: Did): Change {
     const page = path.split("?")[0];
     if (page === "/prs")
       return moved(data as Prs, is, (r) => {
-        if (what === "merged") return { group: "merged", row: { ...r, state, auto: undefined, moved: undefined, at: new Date().toISOString(), alone: false } };
-        if (what === "closed") return { group: "closed", row: { ...r, state, auto: undefined, moved: undefined, draft: r.state === "draft" } };
-        if (what === "waits") return { group: "working", row: { ...r, auto: "user", moved: undefined }, last: true };
+        if (what === "merged") return { group: "merged", row: { ...r, state, auto: undefined, stayed: undefined, at: new Date().toISOString(), alone: false } };
+        if (what === "closed") return { group: "closed", row: { ...r, state, auto: undefined, stayed: undefined, draft: r.state === "draft" } };
+        if (what === "waits") return { group: "working", row: { ...r, auto: "user", stayed: undefined }, last: true };
         const row: PrRow = { ...r, auto: undefined, draft: undefined, state: what !== "reopened" ? r.state : r.draft ? "draft" : "open" };
         return { group: homeOf(row), row };
       });
     if (page.startsWith("/work/")) {
       const work = data as Work;
       if (work.pull?.pull !== pull) return data;
-      if (what === "waits" || what === "held") return { ...work, auto: what === "waits" ? "user" : undefined, moved: undefined };
-      return { ...work, auto: undefined, moved: undefined, pull: { ...work.pull, state } };
+      if (what === "waits" || what === "held") return { ...work, auto: what === "waits" ? "user" : undefined, stayed: undefined };
+      return { ...work, auto: undefined, stayed: undefined, pull: { ...work.pull, state } };
     }
     if (page === "/board" && (what === "merged" || what === "closed")) {
       const b = data as Board;

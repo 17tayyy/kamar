@@ -75,9 +75,8 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 			return "", why
 		}
 	}
-	waits := func() (string, error) { return landWaits, s.whenReady(repo, number, in.method, st.HeadSHA) }
 	if read.Pending > 0 && read.Failed == 0 {
-		return waits()
+		return landWaits, s.whenReady(repo, number, in.method, st.HeadSHA)
 	}
 	defer s.Work.Start(busy.Merge)()
 	if st.Draft {
@@ -92,7 +91,7 @@ func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, nu
 		// Being ready may have started other checks.
 		if checks, cerr := c.Checks(ctx, repo, st.HeadSHA); cerr == nil {
 			if now := watch.CheckedOf(st.HeadSHA, checks); now.Pending > 0 && now.Failed == 0 {
-				return waits()
+				return landWaits, errors.Join(s.whenReady(repo, number, in.method, st.HeadSHA), s.Store.SetFlag(watch.Readied(repo.String(), number), "yes"))
 			}
 		}
 		if back := c.Draft(ctx, repo, number, st.NodeID); back != nil {
@@ -137,8 +136,8 @@ func (s *Server) sureOf(repo github.Repo, number int, checks []github.Check) *re
 
 // whenReady leaves a pull request to be merged once its checks pass, as the user asked, at the commit they saw.
 func (s *Server) whenReady(repo github.Repo, number int, method, sha string) error {
-	return errors.Join(s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""), s.Store.SetFlag(watch.AskedAt(repo.String(), number), sha),
-		s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
+	return errors.Join(watch.Unasked(s.Store, repo.String(), number), s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""),
+		s.Store.SetFlag(watch.AskedAt(repo.String(), number), sha), s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
 }
 
 // hold takes a pull request off what is merged on its own. One of a task stays off, as kamar would put it there again.

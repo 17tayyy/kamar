@@ -67,10 +67,10 @@ type prRow struct {
 	Checks  *prChecks `json:"checks,omitempty"`
 	Red     bool      `json:"red,omitempty"`
 	Pending bool      `json:"pending,omitempty"`
-	// Auto says it is merged once its checks pass, asked by the user or by kamar, and Moved that it was to be, until it got
-	// a commit the user had not seen.
-	Auto  string `json:"auto,omitempty"`
-	Moved bool   `json:"moved,omitempty"`
+	// Auto says it is merged once its checks pass, asked by the user or by kamar, and Stayed why one the user asked to merge
+	// did not go in, by its code in watch.
+	Auto   string `json:"auto,omitempty"`
+	Stayed string `json:"stayed,omitempty"`
 	// Draft says one that is closed was a draft, as it is again once it is reopened.
 	Draft bool `json:"draft,omitempty"`
 	// Mine says the user opened it, and Robot that a robot did.
@@ -234,11 +234,11 @@ type prReads struct {
 	me string
 	// repos are kamar's, by their names in lower case.
 	repos map[string]config.Repo
-	// checked, auto, askedAt and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar merged by
-	// itself.
-	checked, auto, askedAt, byKamar map[string]string
-	stale, moved                    map[string]string
-	alone                           map[string]bool
+	// checked, auto, askedAt, stayed and byKamar are flags of the pull requests, by pullKeyOf, and alone the ones kamar
+	// merged by itself.
+	checked, auto, askedAt, stayed, byKamar map[string]string
+	stale, moved                            map[string]string
+	alone                                   map[string]bool
 	// justDone are the pull requests the user merged, closed or opened again and kamar still keeps as they were, as they
 	// are now.
 	justDone     []store.Pull
@@ -264,7 +264,7 @@ func (s *Server) prReads(ctx context.Context, project string, f prFilter) (*prRe
 	}
 	var alone map[string]string
 	for prefix, into := range map[string]*map[string]string{watch.ChecksRead("", 0): &b.checked, watch.AutoMerge("", 0): &b.auto, watch.AskedAt("", 0): &b.askedAt, watch.ByKamar("", 0): &b.byKamar,
-		watch.StaleChecks("", 0): &b.stale, watch.BasePending("", 0): &b.moved,
+		watch.StaleChecks("", 0): &b.stale, watch.BasePending("", 0): &b.moved, watch.Stayed("", 0): &b.stayed,
 		watch.MergedAlone: &alone, watch.Undoing: &b.undo, watch.Undone: &b.undone} {
 		flags, err := s.Store.FlagsWith(strings.TrimSuffix(prefix, "#0"))
 		if err != nil {
@@ -535,7 +535,11 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 			r.Auto = autoKamar
 		}
 	}
-	r.Moved = moved
+	if sha, why, ok := strings.Cut(b.stayed[key], " "); moved {
+		r.Stayed = watch.StayedMoved
+	} else if ok && sha == p.Pull.HeadSHA && r.Auto == "" {
+		r.Stayed = why
+	}
 	if task == nil {
 		return r, nil
 	}
@@ -555,7 +559,7 @@ func (b *prReads) row(p store.Pull) (prRow, *store.Task) {
 		}
 		lacks := watch.Lacks(rp, p, *task, read, watch.BaseState(p, b.stale[key], b.moved[key]))
 		if b.byKamar[key] != watch.Declined && watch.OnlyWaits(lacks) {
-			r.Auto, r.Moved = autoKamar, false
+			r.Auto, r.Stayed = autoKamar, ""
 		} else if len(lacks) > 0 {
 			r.Misses = &lacks[0]
 		}

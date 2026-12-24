@@ -110,6 +110,11 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	k.onGitHub(18, "ana", "", nil)
 	k.flag(watch.AutoMerge("acme/api", 18), "squash")
 	k.flag(watch.AskedAt("acme/api", 18), "of before")
+	// One that stayed out says why, until it gets another commit.
+	k.onGitHub(19, "ana", "", nil)
+	k.flag(watch.Stayed("acme/api", 19), "abc conflicts")
+	k.onGitHub(20, "ana", "", nil)
+	k.flag(watch.Stayed("acme/api", 20), "older review")
 	// Of a repository kamar no longer has.
 	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/gone", Pull: github.Pull{Number: 30, State: "open"}}); err != nil {
 		t.Fatal(err)
@@ -118,7 +123,7 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	v := k.prs("")
 	for what, c := range map[string]struct{ got, want []int }{
 		"yours, those that did not make it last": {numbers(v.Yours), []int{14, 10, 1, 4, 3}},
-		"others, the drafts last":                {numbers(v.Others), []int{18, 17, 11, 12}},
+		"others, the drafts last":                {numbers(v.Others), []int{20, 19, 18, 17, 11, 12}},
 		"robots":                                 {numbers(v.Bots), []int{13}},
 		"merged":                                 {numbers(v.Merged), []int{15}},
 		"closed with no filter":                  {numbers(v.Closed), nil},
@@ -145,8 +150,15 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	if n, c := v.Yours[4], v.Yours[3]; n.Stopped != stoppedFailed || n.Why != "the gates fail" || c.Stopped != stoppedCancelled {
 		t.Errorf("those that did not make it = %+v and %+v", n, c)
 	}
-	if moved, red := v.Others[0], v.Others[1]; !moved.Moved || moved.Auto != "" || red.Moved || red.Auto != "" || !red.Red {
+	if moved, red := v.Others[2], v.Others[3]; moved.Stayed != watch.StayedMoved || moved.Auto != "" || red.Stayed != "" || red.Auto != "" || !red.Red {
 		t.Errorf("one with another commit and one in red = %+v and %+v", moved, red)
+	}
+	if out, again := v.Others[1], v.Others[0]; out.Stayed != watch.StayedConflicts || again.Stayed != "" {
+		t.Errorf("one that stayed out and one with another commit since = %+v and %+v", out, again)
+	}
+	var work struct{ Stayed string }
+	if _, body := k.do("GET", "/api/work/acme/api/19", ""); json.Unmarshal([]byte(body), &work) != nil || work.Stayed != watch.StayedConflicts {
+		t.Errorf("its work = %s", body)
 	}
 	counted := 0
 	for _, c := range k.board("").Waiting {
@@ -154,10 +166,10 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 			counted++
 		}
 	}
-	if counted != 8 {
+	if counted != 10 {
 		t.Errorf("the board has %d of those the bar counts", counted)
 	}
-	if f := k.frame(); f.Pulls != 8 {
+	if f := k.frame(); f.Pulls != 10 {
 		t.Errorf("the frame counts %d, want yours and the others that are ready", f.Pulls)
 	}
 }

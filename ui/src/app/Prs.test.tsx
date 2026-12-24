@@ -183,7 +183,8 @@ test("what a row says when kamar would merge it and something is missing, or it 
   expect(lineOf(pr(1, { reverts: 9 }))).toBe("Undoes PR 9");
   // One at work again says so, though it was left to go in on its own.
   expect(lineOf(pr(1, { task: "a", auto: "user", task_state: "running", phase: "review", round: 2 }))).toContain("round 2");
-  expect(lineOf(pr(1, { moved: true, summary: "Never this" }))).toBe("Another commit came since you asked to merge it");
+  expect(lineOf(pr(1, { stayed: "moved", summary: "Never this" }))).toBe("Another commit came since you asked to merge it");
+  expect(lineOf(pr(1, { stayed: "conflicts", misses: { code: "review" } }))).toBe("It did not go in: it had conflicts with its base");
 });
 
 test("J and K go through the whole list as it is seen, and closing goes back to the page", async () => {
@@ -421,21 +422,27 @@ const still = () => {
   for (const path of Object.keys(answers)) if (/^\/(prs|frame|work)/.test(path)) delete answers[path];
 };
 
-test("one that got another commit says so, and is merged with the one there is now", async () => {
+test.each([
+  ["moved", "Another commit came"],
+  ["conflicts", "it had conflicts with its base"],
+  ["review", "GitHub asked for a review"],
+  ["behind", "it was behind its base"],
+] as const)("one that stayed out for %s says so, and is merged as it is now", async (stayed, says) => {
   const all = page();
-  all.others[0].moved = true;
+  all.others[0].stayed = stayed;
   answers["/prs"] = all;
-  answers["/work/acme/shop/4"] = { ...(answers["/work/acme/shop/4"] as object), moved: true };
+  answers["/work/acme/shop/4"] = { ...(answers["/work/acme/shop/4"] as object), stayed };
   await open("/pulls?work=acme/shop/4");
-  expect(line("acme/shop/4")).toContain("Another commit came");
-  expect($("[data-foot]")?.textContent).toContain("Another commit came");
+  expect(inGroup("others")).toContain("acme/shop/4");
+  expect(line("acme/shop/4")).toContain(says);
+  expect($("[data-foot]")?.textContent).toContain(says);
   still();
   reply = () => Response.json({ done: "waits" });
   await click(deed("merge"));
   await settle(20);
   expect(sent.at(-1)?.body).toEqual({ action: "land", method: "squash", sha: "abc" });
   expect(line("acme/shop/4")).toBe("4 · Goes in on its own once its checks end");
-  expect($("[data-foot]")?.textContent).not.toContain("Another commit came");
+  expect($("[data-foot]")?.textContent).not.toContain(says);
 });
 
 test("what kamar refuses to undo, open again, hold back or approve goes back with the reason", async () => {

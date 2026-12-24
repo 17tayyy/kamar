@@ -701,9 +701,9 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
   }
   return (
     <footer className="shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]" data-foot="">
-      {!sure && !asking && (has("hold") || (work.moved && has("merge"))) && (
+      {!sure && !asking && (has("hold") || (work.stayed && has("merge"))) && (
         <p className={cn("mb-2 text-app-mut text-app-sm", full && "text-end")} role="status">
-          {t(has("hold") ? "prs.waits" : "prs.moved")}
+          {t(has("hold") ? "prs.waits" : `prs.stayed.${work.stayed!}`)}
         </p>
       )}
       {shown}

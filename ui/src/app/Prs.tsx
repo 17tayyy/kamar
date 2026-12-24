@@ -46,7 +46,7 @@ export function lineOf(r: PrRow): string {
   if (r.task_state === "stopping") return t("prs.stopping");
   if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
   if (r.auto) return t("prs.waits");
-  if (r.moved) return t("prs.moved");
+  if (r.stayed) return t(`prs.stayed.${r.stayed}`);
   if (r.stopped === "cancelled") return t("prs.cancelled");
   if (r.stopped) {
     const why = whyText(r.why);

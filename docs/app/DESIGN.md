@@ -165,8 +165,9 @@ again.
   on without it.
 - One button merges, "Merge", on the foot and in the menus. A draft is marked ready and merged with that press. One whose
   checks still run goes in once they pass: its foot and its row say so, and it can be taken off.
-- Only the commit the user saw goes in. If another comes while it waits, or a check fails, it goes back to its group with
-  "Merge" again, and with another commit it says so.
+- Only the commit the user saw goes in. If another comes while it waits, a check fails, or GitHub does not let it in once
+  they pass, for its conflicts, a review or its base, it goes back to its group with "Merge" again and says why it did not
+  go in. A draft kamar marked ready for it is a draft again.
 - Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
   a review GitHub asks for, it says why and leaves nothing half done.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
