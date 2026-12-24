@@ -351,20 +351,21 @@ func editSchedule(ctx context.Context, s *Server, args json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	was := sc.On
-	timing, err := s.apply(ctx, &sc, a)
-	if err != nil {
-		return nil, err
-	}
-	if err := sc.When.Check(); err != nil {
-		return nil, err
-	}
-	if timing || (sc.On && !was) {
-		if err := s.next(&sc); err != nil {
-			return nil, err
+	sc, err = s.Store.ChangeSchedule(sc.ID, func(sc *store.Schedule) error {
+		was := sc.On
+		timing, err := s.apply(ctx, sc, a)
+		if err != nil {
+			return err
 		}
-	}
-	if err := s.Store.UpdateSchedule(sc); err != nil {
+		if err := sc.When.Check(); err != nil {
+			return err
+		}
+		if timing || (sc.On && !was) {
+			return s.next(sc)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.scheduleView(ctx, sc, 1)

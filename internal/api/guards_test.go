@@ -166,12 +166,26 @@ func TestAStoppedGuardReachesTheInboxAndTryingAgainClearsIt(t *testing.T) {
 	if code, body = k.do("POST", "/api/alerts/retry", `{"key":"`+key+`"}`); code == 200 {
 		t.Fatalf("trying again what runs: %d %s", code, body)
 	}
-	raise()
-	if code, body = k.do("POST", "/api/guards/"+g.ID+"/edit", `{"name":"New error in prod"}`); code != 200 || strings.Contains(body, `"stopped"`) {
-		t.Fatalf("editing it: %d %s", code, body)
-	}
-	if a, _ := k.s.Store.AlertOf(key); a != nil {
-		t.Fatalf("editing the guard kept its alert: %+v", a)
+	k.s.Config.Update(func(c *config.Config) error {
+		c.Errors = append(c.Errors, config.ErrorTracker{Name: "stage", URL: "https://stage.example", Token: "ERRORS_TOKEN"})
+		return nil
+	})
+	// Only what may be what it needed has it look again: another tracker or other repositories, or turning it on.
+	for _, c := range []struct {
+		edit    string
+		stopped bool
+	}{
+		{`{"name":"New error in prod"}`, true}, {`{"start":"auto","cap":2,"machine":"server"}`, true}, {`{"source":"prod","repos":["api"]}`, true},
+		{`{"source":"nope"}`, true}, {`{"source":"stage"}`, false}, {`{"on":false}`, false}, {`{"on":true}`, false},
+	} {
+		raise()
+		code, body = k.do("POST", "/api/guards/"+g.ID+"/edit", c.edit)
+		if refused := strings.Contains(c.edit, "nope"); (code != 200) != refused {
+			t.Fatalf("editing it with %s: %d %s", c.edit, code, body)
+		}
+		if a, _ := k.s.Store.AlertOf(key); (a != nil) != c.stopped {
+			t.Errorf("after %s its alert is %+v", c.edit, a)
+		}
 	}
 }
 
