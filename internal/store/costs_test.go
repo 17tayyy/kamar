@@ -99,6 +99,27 @@ func TestWhatATaskCostIsKeptHoweverItEnds(t *testing.T) {
 	}
 	want(gone, 2.75, true, "one its kamar left running")
 
+	asked := started()
+	if err := s.Finish(asked, Waiting, json.RawMessage(spentReport), ""); err != nil {
+		t.Fatal(err)
+	}
+	want(asked, 0, false, "one that waits for an answer")
+	if err := s.Drop(asked, Stop{By: StopByUser}); err != nil {
+		t.Fatal(err)
+	}
+	want(asked, 2.75, true, "one dropped as it waited")
+	queued := started()
+	if err := s.Finish(queued, Waiting, json.RawMessage(spentReport), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(queued, "go on"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Cancel(queued, Stop{By: StopByUser}); err != nil {
+		t.Fatal(err)
+	}
+	want(queued, 2.75, true, "one cancelled in the queue")
+
 	if err := s.Delete(gone); err != nil {
 		t.Fatal(err)
 	}

@@ -306,7 +306,7 @@ func (b boardReads) worksBy(from, to time.Time, shipping *mcp.Shipping) (map[str
 	if err != nil {
 		return nil, err
 	}
-	rows, err := h.rows(from, to)
+	rows, err := h.ended(from, to)
 	if err != nil {
 		return nil, err
 	}

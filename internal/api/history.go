@@ -200,7 +200,8 @@ type historyReads struct {
 	projects map[string]string
 	shipping *mcp.Shipping
 	// alone are the tasks whose pull request kamar merged with nobody asking.
-	alone  map[string]string
+	alone map[string]string
+	// These are read by more, for what is no work.
 	pages  []store.Page
 	guards map[string]string
 	brain  []strange.LibrarianRun
@@ -219,25 +220,29 @@ func (s *Server) historyReads(ctx context.Context, project string, shipping *mcp
 	if h.alone, err = s.Store.FlagsWith(watch.MergedAlone); err != nil {
 		return nil, err
 	}
-	if h.pages, err = s.Store.Pages("", ""); err != nil {
-		return nil, err
+	return h, nil
+}
+
+// more reads what the history tells beyond the works.
+func (h *historyReads) more() error {
+	var err error
+	if h.pages, err = h.Store.Pages("", ""); err != nil {
+		return err
 	}
-	guards, err := s.Store.Guards()
+	guards, err := h.Store.Guards()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, g := range guards {
 		h.guards[g.ID] = g.Name
 	}
-	h.brain = strange.LibrarianRuns(s.Store, time.Time{})
-	return h, nil
+	h.brain = strange.LibrarianRuns(h.Store, time.Time{})
+	return nil
 }
 
 // today is when the day starts where the user is, as the board has it.
-func (h *historyReads) today() time.Time { return h.dayOf(h.now) }
-
-func (h *historyReads) dayOf(at time.Time) time.Time {
-	y, m, d := at.In(h.loc).Date()
+func (h *historyReads) today() time.Time {
+	y, m, d := h.now.In(h.loc).Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, h.loc)
 }
 
@@ -251,9 +256,11 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 	if err != nil {
 		return historyView{}, err
 	}
+	if err := h.more(); err != nil {
+		return historyView{}, err
+	}
 	v := historyView{Days: []historyDay{}}
-	today := h.today()
-	end := today.AddDate(0, 0, 1)
+	end := h.today().AddDate(0, 0, 1)
 	var recent []historyDay
 	if a.Before.IsZero() {
 		if recent, err = h.days(end.AddDate(0, 0, -historyBars), end); err != nil {
@@ -468,6 +475,28 @@ func (h *historyReads) here(project string) bool { return h.project == "" || pro
 
 // rows are what ended or happened from from until to, each pull request of robots apart.
 func (h *historyReads) rows(from, to time.Time) ([]historyRow, error) {
+	ended, err := h.ended(from, to)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := h.published(from, to)
+	if err != nil {
+		return nil, err
+	}
+	happened, err := h.happened(from, to)
+	if err != nil {
+		return nil, err
+	}
+	return h.within(from, to, slices.Concat(ended, pages, happened)), nil
+}
+
+// within are the rows from from until to of the project asked for.
+func (h *historyReads) within(from, to time.Time, rows []historyRow) []historyRow {
+	return slices.DeleteFunc(rows, func(r historyRow) bool { return r.At.Before(from) || !r.At.Before(to) || !h.here(r.Project) })
+}
+
+// ended are the tasks and the pull requests that ended from from until to.
+func (h *historyReads) ended(from, to time.Time) ([]historyRow, error) {
 	pulls, err := h.Store.PullsEnded(from, to)
 	if err != nil {
 		return nil, err
@@ -487,17 +516,7 @@ func (h *historyReads) rows(from, to time.Time) ([]historyRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	happened, err := h.happened(from, to)
-	if err != nil {
-		return nil, err
-	}
-	pages, err := h.published(from, to)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(slices.Concat(works, other, pages, happened), func(r historyRow) bool {
-		return r.At.Before(from) || !r.At.Before(to) || !h.here(r.Project)
-	}), nil
+	return h.within(from, to, append(works, other...)), nil
 }
 
 // works are the rows of tasks, and those of the pull requests of pulls that are of none of them. Which pull request a

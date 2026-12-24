@@ -758,15 +758,19 @@ func (s *Store) Cancel(id string, by Stop) (stopping bool, err error) {
 	at := time.Now()
 	now, stop := stamp(at), by.json(at)
 	res, err := s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ?, `+keepsWorktree+` WHERE id = ? AND state IN (?, ?)`, Cancelled, now, stop, id, Queued, Backlog)
-	if n, err := rows(res, err); err != nil || n > 0 {
+	if n, err := rows(res, err); err != nil {
 		return false, err
+	} else if n > 0 {
+		return false, keepCost(s.db, id)
 	}
 	res, err = s.db.Exec(`UPDATE tasks SET stop_asked = ?, stopped = ?, moving = 0 WHERE id = ? AND state = ?`, now, stop, id, Running)
 	if n, err := rows(res, err); err != nil || n > 0 {
 		return n > 0, err
 	}
-	if n, err := rows(s.drop(id, now, stop)); err != nil || n > 0 {
+	if n, err := rows(s.drop(id, now, stop)); err != nil {
 		return false, err
+	} else if n > 0 {
+		return false, keepCost(s.db, id)
 	}
 	res, err = s.db.Exec(`UPDATE tasks SET state = ?, finished_at = ?, stopped = ? WHERE id = ? AND state IN (?, ?) AND EXISTS (SELECT 1 FROM own_issues WHERE task = tasks.id)`,
 		Cancelled, now, stop, id, Failed, NotDone)
@@ -796,7 +800,10 @@ func rows(res sql.Result, err error) (int64, error) {
 func (s *Store) Drop(id string, by Stop) error {
 	at := time.Now()
 	res, err := s.drop(id, stamp(at), by.json(at))
-	return affected(res, err, fmt.Errorf("task %s does not wait for a person", id))
+	if err := affected(res, err, fmt.Errorf("task %s does not wait for a person", id)); err != nil {
+		return err
+	}
+	return keepCost(s.db, id)
 }
 
 func (s *Store) drop(id, now, stop string) (sql.Result, error) {

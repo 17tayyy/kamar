@@ -78,13 +78,14 @@ func (s *Store) AllReleases() ([]Release, error) {
 	})
 }
 
-// HistoryFrom is when the first thing the history tells ended, zero when nothing has.
+// HistoryFrom is when the first thing the history tells ended, zero when nothing has. What says it was before this
+// century never kept when it was.
 func (s *Store) HistoryFrom() (time.Time, error) {
-	firsts, err := many(s.read, `SELECT COALESCE(MIN(finished_at), '') FROM tasks WHERE state IN `+endedStates+` AND finished_at != ''
-		UNION ALL SELECT COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', MIN(`+endedAt+`)), '') FROM pulls
-		UNION ALL SELECT COALESCE(MIN(at), '') FROM releases
-		UNION ALL SELECT COALESCE(MIN(updated_at), '') FROM pages
-		UNION ALL SELECT COALESCE(MIN(at), '') FROM guard_runs`, func(row scanner) (time.Time, error) {
+	firsts, err := many(s.read, `SELECT COALESCE(MIN(finished_at), '') FROM tasks WHERE state IN `+endedStates+` AND finished_at > '2000'
+		UNION ALL SELECT COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', MIN(`+endedAt+`)), '') FROM pulls WHERE `+endedAt+` > julianday('2000-01-01')
+		UNION ALL SELECT COALESCE(MIN(at), '') FROM releases WHERE at > '2000'
+		UNION ALL SELECT COALESCE(MIN(updated_at), '') FROM pages WHERE updated_at > '2000'
+		UNION ALL SELECT COALESCE(MIN(at), '') FROM guard_runs WHERE at > '2000'`, func(row scanner) (time.Time, error) {
 		var at string
 		err := row.Scan(&at)
 		return parseNano(at), err
