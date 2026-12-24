@@ -22,7 +22,8 @@ whole. No page shows them yet: they are asked for with `$V api`.
 ## Driving it with verify-kamar
 
 Preconditions: `$V launch --no-web` and `$V doctor` with no `FAIL`. The seed has a few notes of the shelf `demo`, those its tasks
-were given and what they said of them, but few of each type and no `remotes.yaml`: until it has one, `demo` is in `others`.
+were given and what they said of them, but few of each type and no `remotes.yaml`. Until it has one, `demo` is of the project for its
+name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the repository in `given.repos` without `start`.
 
 - **Several of each type.** They come as a computer brings them, with the shelf tied to the repository:
 
@@ -62,7 +63,7 @@ were given and what they said of them, but few of each type and no `remotes.yaml
 - **A search.** `$V api GET "/brain?q=quotes"`: `quotes-in-names` first, with no `days`. After
   `$V api POST /wong/notes/archive '{"path":"projects/demo/quotes-in-names.md"}'` it is in `archived`, and `$V api GET /brain` has one note less.
 - **A note.** `$V api GET "/brain/note?ref=greeting-comments-say-hola"`: `tasks` has the seeded ones it was given to, with what each said,
-  one with `repeated`; `reads` has `file` and `prompt`; `given` is the project's, with `greet.sh` among its files.
+  one with `repeated`; `reads` has `file` and `prompt`; `given` has `verify-kamar-seed/demo` in `repos`, now with `start`, and `greet.sh` among its files.
   `$V api GET "/brain/note?ref=dark-screens"` is given to `nobody`, with `sessions`. The origin of `plain-words` is a computer.
 - **A path of before.** After the archiving, `$V api GET "/brain/note?ref=projects/demo/quotes-in-names.md"` gives it in the archive, with
   `archived` and `created` in its `changes`.
@@ -82,7 +83,8 @@ were given and what they said of them, but few of each type and no `remotes.yaml
 ## Gotchas
 
 - More than 20 new notes of one computer within a minute are its first upload: they have no day, and go last under `before`.
-- A shelf is not a project: only `remotes.yaml` says whose it is, whatever its name.
+- A shelf is of the repositories whose tasks get its notes, not of a whole project: those `remotes.yaml` ties to it, and one it
+  ties to none when the shelf is named after its project, whose tasks get them only on their files and as they search.
 - `used` counts tasks, once each and those that go on now with them; how many times sessions read a note is only in `reads`.
 - Pushing a note on the subject of another is refused, with an `error` in its result, and the rest go in.
 - What each origin says is in `internal/api/brainpage_test.go`; how fast it answers, with a thousand notes, in `brainspeed_test.go`, with
