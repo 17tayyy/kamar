@@ -1,18 +1,23 @@
 import { ArrowUpRight, ChevronRight, FileQuestion, Play, RotateCw } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { placeName } from "~/components/work/MachinePicker";
-import { autoAddress, idOf, type Auto, type AutoGuard, type AutoItem, type AutoRun, type AutoSchedule } from "~/data/auto";
-import { t, tn } from "~/i18n";
+import { useEffect, useState } from "react";
+import { answers } from "~/data/api";
+import { autoAddress, idOf, isNew, type Auto, type AutoGuard, type AutoItem, type AutoRun, type AutoSchedule } from "~/data/auto";
+import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { link, navigate } from "~/router";
 import { shortRepo } from "~/work/format";
 import { Dot, Switch } from "./AutoBits";
-import { aboutSays, change, dayText, doesSays, opens, retry, runNow, runSays, switchOn, whenSays } from "./autoView";
+import { editGuard, editSchedule } from "./autoEdit";
+import { GuardFields, ScheduleFields } from "./AutoFields";
+import { AutoNew } from "./AutoNew";
+import { aboutSays, dayText, opens, retry, runNow, runSays, switchOn } from "./autoView";
 import { isPlace, type Beside } from "./beside";
+import { Answered, Editable } from "./Editable";
 import { Loading } from "./Loading";
 import { focus, mainButton, plainButton } from "./look";
 import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { usePressed } from "./pressed";
 import { box, H3, item as line } from "./WorkParts";
 
 interface Props {
@@ -45,9 +50,11 @@ export function AutoPanel({ id, data, beside: { page, known, at: place, list, ad
   }, [id, full, phone, known, seen]);
   useFocusBack();
   const item = place?.auto;
+  const fresh = isNew(id);
+  const presses = usePressed();
   return (
     <aside
-      aria-label={place?.title || t("frame.auto")}
+      aria-label={fresh ? t("auto.new") : place?.title || t("frame.auto")}
       className={cn(
         "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
         phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
@@ -66,19 +73,23 @@ export function AutoPanel({ id, data, beside: { page, known, at: place, list, ad
         phone={phone}
         setWide={setWide}
         step={step}
-        where={item ? t(item.is === "schedule" ? "auto.schedules" : "auto.guards") : t("frame.auto")}
+        where={fresh ? t("auto.new") : item ? t(item.is === "schedule" ? "auto.schedules" : "auto.guards") : t("frame.auto")}
         wide={full}
       />
-      {item && data ? (
+      {fresh && data ? (
+        <AutoNew data={data} full={full} is={id === "new" ? undefined : id === "schedule:new" ? "schedule" : "watch"} />
+      ) : item && data ? (
         <>
-          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]">
+          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" {...presses}>
             <div className={cn("relative px-5 pt-1.5 pb-7 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>
-              <Shown item={item} key={id} today={data.today} />
+              <Answered value={answers("/auto", data)}>
+                <Shown all={data} item={item} key={id} />
+              </Answered>
             </div>
           </div>
-          <Foot full={full} item={item} />
+          {item.is === "schedule" && <Foot full={full} schedule={item.of} />}
         </>
-      ) : known ? (
+      ) : known && !fresh ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
           <FileQuestion className="size-5" />
           <p>{t("auto.gone")}</p>
@@ -96,14 +107,28 @@ function standsAt(item: AutoItem, today: string): string {
   return item.of.next ? t("auto.nextIs", { at: dayText(item.of.next, today) }) : "";
 }
 
-function Shown({ item, today }: { item: AutoItem; today: string }) {
+function Shown({ item, all }: { item: AutoItem; all: Auto }) {
   const { of } = item;
+  const { today } = all;
+  const edit = item.is === "schedule" ? editSchedule(item.of, all) : editGuard(item.of, all);
   const waiting = item.is === "watch" ? item.of.waiting : undefined;
   const from = idOf(item);
   return (
     <>
       <div className="flex items-start gap-3">
-        <h2 className="min-w-0 flex-1 text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{of.name}</h2>
+        <div className="min-w-0 flex-1">
+          <Editable
+            className="font-semibold text-lg leading-[1.32] tracking-[-.016em]"
+            draft={edit.draft!("name")}
+            line
+            name={t("auto.f.name")}
+            needed
+            onSave={async (name) => (await edit.set({ name })) === "took"}
+            value={of.name}
+          >
+            <h2 className="text-pretty font-semibold text-lg leading-[1.32] tracking-[-.016em] wrap-anywhere">{of.name}</h2>
+          </Editable>
+        </div>
         <span className="mt-0.75 flex">
           <Switch label={of.name} on={of.on} set={(on) => void switchOn(item, on)} />
         </span>
@@ -112,7 +137,13 @@ function Shown({ item, today }: { item: AutoItem; today: string }) {
         {standsAt(item, today)}
       </p>
       {item.is === "watch" && <Trouble guard={item.of} today={today} />}
-      <dl data-says="">{item.is === "schedule" ? <ScheduleSays s={item.of} /> : <GuardSays g={item.of} />}</dl>
+      {item.is === "schedule" ? (
+        <ScheduleFields edit={editSchedule(item.of, all)} options={all.options}>
+          <Long text={item.of.text} />
+        </ScheduleFields>
+      ) : (
+        <GuardFields edit={editGuard(item.of, all)} options={all.options} />
+      )}
       {!!waiting?.length && (
         <div data-waiting="">
           <H3 more={waiting.length}>{t("auto.waits")}</H3>
@@ -145,15 +176,6 @@ function Trouble({ guard: g, today }: { guard: AutoGuard; today: string }) {
   );
 }
 
-function Says({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-2 py-1.25">
-      <dt className="text-app-mut">{label}</dt>
-      <dd className="min-w-0 wrap-anywhere">{children}</dd>
-    </div>
-  );
-}
-
 // A text of more than these, in lines or in characters, comes cut until the user asks for it whole.
 const [mostLines, mostText] = [5, 280];
 
@@ -176,39 +198,6 @@ function Long({ text }: { text: string }) {
           {t(whole ? "auto.less" : "auto.whole")}
         </button>
       )}
-    </>
-  );
-}
-
-const whereSays = (machine?: string) => (machine ? placeName(machine) : t("auto.where.settings"));
-
-function ScheduleSays({ s }: { s: AutoSchedule }) {
-  return (
-    <>
-      <Says label={t("auto.f.when")}>{whenSays({ is: "schedule", of: s })}</Says>
-      <Says label={t("auto.f.does")}>
-        <Long text={s.text} />
-      </Says>
-      <Says label={t("auto.f.start")}>{t(s.start === "ask" ? "auto.start.ask" : "auto.alone")}</Says>
-      <Says label={t("auto.f.ends")}>{t(s.report ? "auto.ends.report" : "auto.ends.pull")}</Says>
-      <Says label={t("auto.f.repo")}>{s.repo}</Says>
-      <Says label={t("auto.f.where")}>{whereSays(s.machine)}</Says>
-    </>
-  );
-}
-
-function GuardSays({ g }: { g: AutoGuard }) {
-  const tells = g.start === "notify";
-  return (
-    <>
-      <Says label={t("auto.f.trigger")}>{whenSays({ is: "watch", of: g })}</Says>
-      <Says label={t("auto.f.does")}>{doesSays(g)}</Says>
-      <Says label={t("auto.f.start")}>{t(tells ? "auto.tells" : g.start === "ask" ? "auto.start.ask" : "auto.alone")}</Says>
-      {!tells && <Says label={t("auto.f.cap")}>{tn("auto.cap", g.cap || 1)}</Says>}
-      <Says label={t("auto.f.repos")}>{g.repos.length ? g.repos.join(", ") : t("auto.allRepos")}</Says>
-      {!tells && <Says label={t("auto.f.where")}>{whereSays(g.machine)}</Says>}
-      {g.kind === "errors" && g.source && <Says label={t("auto.f.source")}>{g.source}</Says>}
-      {g.kind === "stale_pulls" && <Says label={t("auto.f.days")}>{tn("auto.days", g.days || 3)}</Says>}
     </>
   );
 }
@@ -263,8 +252,7 @@ function Time({ run: r, today, from }: { run: AutoRun; today: string; from: stri
   );
 }
 
-function Foot({ item, full }: { item: AutoItem; full: boolean }) {
-  const busy = item.is === "schedule" ? item.of.busy : undefined;
+function Foot({ schedule: s, full }: { schedule: AutoSchedule; full: boolean }) {
   return (
     <footer
       className={cn(
@@ -273,21 +261,17 @@ function Foot({ item, full }: { item: AutoItem; full: boolean }) {
       )}
       data-foot=""
     >
-      {item.is === "schedule" &&
-        (busy ? (
-          <a className={cn(plainButton, focus)} data-busy={busy.how} {...link(autoAddress({ work: busy.task, of: idOf(item) }))}>
-            {t(`auto.busy.${busy.how}`)}
-            <ChevronRight />
-          </a>
-        ) : (
-          <button className={cn(mainButton, focus)} data-deed="run" onClick={() => void runNow(item.of)} type="button">
-            <Play />
-            {t("auto.run")}
-          </button>
-        ))}
-      <button className={cn(plainButton, focus)} data-deed="change" onClick={() => change(item)} type="button">
-        {t("auto.change")}
-      </button>
+      {s.busy ? (
+        <a className={cn(plainButton, focus)} data-busy={s.busy.how} {...link(autoAddress({ work: s.busy.task, of: idOf({ is: "schedule", of: s }) }))}>
+          {t(`auto.busy.${s.busy.how}`)}
+          <ChevronRight />
+        </a>
+      ) : (
+        <button className={cn(mainButton, focus)} data-deed="run" onClick={() => void runNow(s)} type="button">
+          <Play />
+          {t("auto.run")}
+        </button>
+      )}
     </footer>
   );
 }

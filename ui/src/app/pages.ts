@@ -2,7 +2,7 @@ import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type Lucid
 import { createElement, type ReactNode } from "react";
 import type { FrameData } from "~/data/frame";
 import { brainPath } from "~/work/notes";
-import { autoMoved, isEdit } from "~/data/auto";
+import { autoMoved } from "~/data/auto";
 import { historyAddress, historyPath } from "~/data/history";
 import { prsPath } from "~/data/prs";
 import { AutoPage, AutoTop } from "./Auto";
@@ -36,8 +36,6 @@ export interface Whole {
   phoneTop?: boolean | "words";
   // moved is where an address opens that the page of before had with what follows its path.
   moved?: (address: string) => string | undefined;
-  // before says that an address of the page still opens the one of before, inside the frame.
-  before?: (address: string) => boolean;
   // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
   own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
@@ -114,7 +112,6 @@ export const appPages: AppPage[] = [
       top: () => createElement(AutoTop),
       phoneTop: "words",
       moved: autoMoved,
-      before: isEdit,
       useBeside: useAutoBeside,
     },
   },

@@ -96,8 +96,7 @@ func TestTheWeekSaysWhatComesDueOfEachSortOfWhen(t *testing.T) {
 	k.scheduled("hours", config.When{Kind: "every", Every: "6h"}, historyNow)
 	k.scheduled("days", config.When{Kind: "every", Every: "3d"}, historyNow)
 	off := k.scheduled("off", config.When{Kind: "week", Days: []string{"wed"}, At: "10:00"}, historyNow)
-	off.On = false
-	if err := k.s.Store.UpdateSchedule(off); err != nil {
+	if _, err := k.s.Store.ChangeSchedule(off.ID, func(sc *store.Schedule) error { sc.On = false; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	k.ended("a1", store.Done, historyNow.Add(-2*time.Hour), map[string]any{"report_only": 1})
@@ -343,6 +342,8 @@ func TestTheFirstSentenceLeavesTitlesAndFormatOut(t *testing.T) {
 		"# Only a title": "",
 		"## Resumen\n\nHay 3.5 veces más, p. ej. en `pagos`. Lo demás va bien.": "Hay 3.5 veces más, p. ej. en pagos.",
 		"Informe\n=======\n\n- [x] **Todo** _va_ bien\n- Lo demás":              "Todo va bien",
+		"**Todo va bien.**\n\nLo demás, igual.":                                 "Todo va bien.",
+		"**Resumen:**\n__Nada roto. Nada que hacer.__\nY más.":                  "Nada roto.",
 		"**Resumen**\n\nUna línea\nque sigue. Otra.":                            "Una línea que sigue.",
 		"---\n\n| a | b |\n|---|---|\n\n```\ncode here\n```\n> ¿Va? Sí.":        "¿Va?",
 		strings.Repeat("palabra ", 60):                                          strings.TrimSpace(strings.Repeat("palabra ", 25)) + "…",
@@ -350,5 +351,36 @@ func TestTheFirstSentenceLeavesTitlesAndFormatOut(t *testing.T) {
 		if got := firstSentence(text); got != want {
 			t.Errorf("%q gives %q, not %q", text, got, want)
 		}
+	}
+}
+
+func TestThePageBringsWhatEachCanBeChangedTo(t *testing.T) {
+	k := setupHistory(t)
+	if err := k.s.Config.Update(func(c *config.Config) error {
+		c.Errors = []config.ErrorTracker{{Name: "prod", URL: "https://errors.example", Token: "ERRORS_TOKEN"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, slots := range map[string]int{"desk": 2, "talks": 0} {
+		d, _, err := k.s.Store.AddDevice(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.Store.SetMachine(d.ID, name, slots); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o := k.auto().Options
+	if len(o.Repos) == 0 || o.Repos[0].Repo == "" {
+		t.Errorf("its repositories: %+v", o.Repos)
+	}
+	// A computer that takes no tasks is none to run one on.
+	if !slices.Equal(o.Machines, []string{"desk"}) || !slices.Equal(o.Trackers, []string{"prod"}) {
+		t.Errorf("its computers and trackers: %+v", o)
+	}
+	want := []autoKind{{Kind: "ci", Start: "auto", Cap: 1}, {Kind: "errors", Start: "ask", Cap: 3}, {Kind: "stale_pulls", Start: "notify", Days: 3}}
+	if !slices.Equal(o.Kinds, want) {
+		t.Errorf("what a new guard is: %+v", o.Kinds)
 	}
 }
