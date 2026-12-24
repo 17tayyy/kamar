@@ -635,6 +635,15 @@ export function NowPage() {
 
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
 
+  // The row a notification is about, which its address names as the board does, opens as if picked.
+  const about = new URLSearchParams(useAddress().split("?")[1] || "").get("work")?.replace(/^wait:/, "");
+  const listsAbout = !!about && items.some((i) => i.key === about);
+  useEffect(() => {
+    if (!listsAbout) return;
+    setPicked(about);
+    if (phone()) setSheet("open");
+  }, [about, listsAbout]);
+
   // What shows after the user takes one off is not read until they move to it.
   const shownAfter = useRef<string>(undefined);
   // Opening a notice reads it; the first one, shown before the user picks anything, stays unread.

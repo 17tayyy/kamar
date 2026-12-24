@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -396,5 +397,111 @@ func TestLookingWithNothingNewWritesNothing(t *testing.T) {
 	}
 	if after, _ := k.s.Store.Version(); after != before {
 		t.Errorf("looking moved the version from %v to %v: the open apps would read again", before, after)
+	}
+}
+
+func TestTheWebhookGetsEachTypeButTheOneThatIsOff(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	srv, calls := newHookReceiver(t)
+	now := time.Now().Truncate(time.Second)
+	k.at(now)
+	k.s.lookForNews(t.Context())
+	if code, body := k.do("POST", "/api/settings", `{"notify":{"on":{"report":false},"webhook":{"url":"`+srv.URL+`"}}}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	happens := k.happens(now.Add(10 * time.Second))
+	six := []string{config.NoticeFailed, config.NoticePull, config.NoticeQuestion, config.NoticeReport, config.NoticeSecret, config.NoticeSerious}
+	for _, typ := range six {
+		happens[typ]()
+	}
+	k.at(now.Add(20 * time.Second))
+	k.s.lookForNews(t.Context())
+	k.s.news.out.Wait()
+	kinds := map[string]string{}
+	for _, c := range calls() {
+		var h struct{ Kind, Group, Type string }
+		if err := json.Unmarshal(c.body, &h); err != nil {
+			t.Fatal(err)
+		}
+		kinds[h.Type] = h.Kind + " " + h.Group
+	}
+	want := map[string]string{config.NoticeFailed: "failed tasks", config.NoticePull: hPull + " tasks", config.NoticeQuestion: hWaiting + " tasks",
+		config.NoticeSecret: hWaiting + " tasks", config.NoticeSerious: hGuard + " guards"}
+	if !maps.Equal(kinds, want) {
+		t.Errorf("the webhook got %v, want %v", kinds, want)
+	}
+}
+
+func TestTheSwitchesOfBeforeLeaveTheTypesAsTheyAre(t *testing.T) {
+	k := setupLists(t)
+	save := func(notify string) config.Notify {
+		t.Helper()
+		if code, body := k.do("POST", "/api/settings", `{"notify":`+notify+`}`); code != 200 {
+			t.Fatalf("saving %s: %d %s", notify, code, body)
+		}
+		return k.s.Config.Get().Notify
+	}
+	wants := func(n config.Notify) (on []string) {
+		for _, typ := range config.NoticeTypes {
+			if n.Wants(typ) {
+				on = append(on, typ)
+			}
+		}
+		return on
+	}
+	without := func(off ...string) []string {
+		return slices.DeleteFunc(slices.Clone(config.NoticeTypes), func(typ string) bool { return slices.Contains(off, typ) })
+	}
+	tasks := []string{config.NoticeQuestion, config.NoticeSecret, config.NoticePull, config.NoticeFailed, config.NoticeReport, config.NoticeStart}
+	for _, c := range []struct {
+		what, notify string
+		want         []string
+	}{
+		{"one type off", `{"on":{"report":false}}`, without(config.NoticeReport)},
+		{"another switch of the earlier app", `{"off":["proposals"]}`, without(config.NoticeReport, config.NotifyProposals)},
+		{"its tasks off", `{"off":["proposals","tasks"]}`, without(append(tasks, config.NotifyProposals)...)},
+		{"its tasks on again", `{"off":["proposals"]}`, without(config.NotifyProposals)},
+		{"its guards off", `{"off":["guards"]}`, without(config.NoticeSerious, config.NoticeGuards)},
+		{"all on", `{"off":[]}`, without()},
+	} {
+		if got := wants(save(c.notify)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: on are %v, want %v", c.what, got, c.want)
+		}
+	}
+}
+
+func TestAConversationHearsOnceOfATaskWhoseNoticeIsOff(t *testing.T) {
+	k, ps, now := newsKit(t)
+	c := k.slow(k.chats())
+	if err := k.s.Store.SetChatSession(c.ID, "sess-follows", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.s.Store.Follow("sess-follows", store.FollowTask, "00000401"); err != nil {
+		t.Fatal(err)
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.Notify.Off = []string{config.NoticePull}; return nil })
+	k.pullOf("00000401", 71, now, onePage)
+	k.look(ps, now.Add(10*time.Second))
+	k.green(71)
+	k.look(ps, now.Add(time.Minute))
+	k.restart()
+	if got := k.look(ps, now.Add(2*time.Hour)); len(got) != 0 {
+		t.Errorf("with its type off, the phone got %+v", got)
+	}
+	if got := k.viewOf(c.ID).queued(); strings.Count(got, noticeTag) != 1 || !strings.Contains(got, `<kamar-notice task="00000401" kind="pull">`) {
+		t.Errorf("the conversation heard %q", got)
+	}
+}
+
+func TestTheSummaryIsOffUntilAskedFor(t *testing.T) {
+	k, ps := summaryKit(t)
+	k.s.Config.Update(func(c *config.Config) error { c.Notify.Summary = ""; return nil })
+	mergedAlone(t, k.s.Store, "t1", "o/api#7", inMadrid(26, 8, 0))
+	if k.s.summarize(t.Context(), inMadrid(26, 9, 0)) || len(ps.take()) != 0 {
+		t.Error("a summary nobody asked for")
+	}
+	if code, body := k.do("GET", "/api/settings", ""); code != 200 || !strings.Contains(body, `"summary":"off"`) {
+		t.Errorf("the settings do not show it off: %d %s", code, body)
 	}
 }
