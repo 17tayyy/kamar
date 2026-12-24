@@ -4,6 +4,7 @@ import { toast } from "~/components/Toast";
 import { lasting, send as sendDraft, setDraft, useCameBack, useDraft } from "~/data/drafts";
 import { addFiles, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
+import { firstLine } from "~/data/own";
 import { issueWork, workAddress } from "~/data/whole";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
@@ -11,8 +12,8 @@ import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 import { Captures, take, useFiles } from "./Captures";
 import { focus, iconButton, touchButton } from "./look";
-import { note, type Noting } from "./noting";
-import { atBoard, createIssue, ownOf, saveIdea } from "./ownActions";
+import { isFree, note, overPanel, type Noting } from "./noting";
+import { createIssue, ownOf, saveIdea } from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
 
 function Choice({ on, phone, onClick, children }: { on: boolean; phone: boolean; onClick: () => void; children: ReactNode }) {
@@ -76,6 +77,8 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const opened = useRef(open);
+  opened.current = open;
   const own = ownOf(projects);
   const project = own.find((p) => p.name === (picked || shown)) ?? (own.length === 1 && picked !== none ? own[0] : undefined);
   const repo = project?.repos.length === 1 ? project.repos[0] : project?.repos.find((r) => r === repoPicked);
@@ -90,7 +93,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     field.current?.focus();
     const key = (e: KeyboardEvent) => {
       // What is open over the panel closes first.
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], [data-pop]')) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(overPanel)) return;
       e.preventDefault();
       e.stopPropagation();
       close.current();
@@ -103,8 +106,8 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   }, [open]);
   useEffect(() => setLacks(""), [project, repo, noting]);
 
-  // send closes the panel at once, and opens it again with all that was written when kamar does not take it. Whoever went
-  // elsewhere meanwhile stays there, also with what they are writing.
+  // send closes the panel at once, and opens it again with all that was written when kamar does not take it. Whoever does
+  // something else meanwhile goes on with it, and what comes next is a press away.
   async function send(what: Noting) {
     if (what === "issue" ? !text.trim() : !text.trim() && !files.length) return;
     if (what === "issue" && (!project || (project.repos.length > 1 && !repo))) return setLacks(project ? "own.needsRepo" : "own.needsProject");
@@ -113,9 +116,11 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     onClose();
     const took = await sendFiles<boolean | string | undefined>(filesKey, files, () => (what === "idea" ? saveIdea(written) : createIssue(written)));
     sent.forEach((settle) => settle(!!took));
-    if (!atBoard()) return;
-    if (!took) note(what);
-    else if (typeof took === "string") navigate(workAddress(issueWork("kamar", took)));
+    if (!took) return void (isFree() && note(what));
+    if (typeof took !== "string") return;
+    const show = () => navigate(workAddress(issueWork("kamar", took)));
+    if (isFree() && !opened.current) show();
+    else toast(t("own.created"), { sub: firstLine(written.text), ms: 4_000, open: show });
   }
 
   if (!open) return null;

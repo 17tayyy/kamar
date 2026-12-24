@@ -837,6 +837,57 @@ for (const [where, leave] of elsewhere)
       expect([($("textarea") as HTMLTextAreaElement).value, captures(note()!)]).toEqual(["Loyalty points", ["points.png"]]);
     });
 
+for (const [where, start] of [
+  ["searching", async () => (await key("/"), $('[role="combobox"]')!)],
+  ["answering a question", async () => card("w1").querySelector("input")!],
+] as [string, () => Promise<HTMLElement>][])
+  test(`an idea kamar does not take opens nothing over who is ${where}`, async () => {
+    answers["/board"] = { ...board, waiting: [{ key: "w1", kind: "question", task: "w1", title: "Say goodbye", project: "shop", question: "Which word?" }] };
+    await open();
+    const ends = slowly();
+    await key("c");
+    await type($("textarea"), "Loyalty points");
+    await click($('[data-note="idea"]'));
+    const field = await start();
+    await act(async () => field.focus());
+    await type(field, "good");
+    await act(async () => ends[0](false));
+    await settle(30);
+    expect([document.activeElement === field, (field as HTMLInputElement).value, $('[data-panel="idea"]')]).toEqual([true, "good", null]);
+    expect(alerts()).toContain("The idea was not saved: no room");
+    await click(openIn("alert"));
+    await settle(30);
+    expect(($('[data-panel="idea"] textarea') as HTMLTextAreaElement).value).toBe("Loyalty points");
+  });
+
+test("an issue created leaves who writes another idea or is elsewhere there, and is a press away", async () => {
+  await open();
+  const ends = slowly();
+  answers["POST /issues"] = issue;
+  const create = async () => {
+    await key("c");
+    await type($("textarea"), "Coupons that expire");
+    await click(button("shop", $('[data-panel="idea"]')!));
+    await click($('[data-note="issue"]'));
+  };
+  await create();
+  await key("c");
+  await type($("textarea"), "Another one");
+  await act(async () => ends[0](true));
+  await settle(30);
+  expect([here(), ($("textarea") as HTMLTextAreaElement).value]).toEqual(["/", "Another one"]);
+  expect(document.body.textContent).toContain("Issue created");
+  await type($("textarea"), "");
+  await create();
+  await click($('[data-page="history"]'));
+  const at = here();
+  await act(async () => ends[1](true));
+  await settle(30);
+  expect(here()).toBe(at);
+  await click(openIn("status"));
+  expect(here()).toBe("/?work=issue:kamar:SHO-4");
+});
+
 test("an idea can be opened from what says it was noted, wherever one is, once kamar has it", async () => {
   await open();
   const ends = slowly();

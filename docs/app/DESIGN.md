@@ -193,8 +193,9 @@ again.
   they were on their way. What was not taken is where it was written, marked, and is sent again or left with a press.
   What kamar did take is not marked, nor what another open tab is still sending. Of a text or a point changed twice, only
   the last one comes back.
-- An idea or an issue that kamar does not take opens its panel again on the board. Who is on another page or reads
-  something else stays there: the notice that says why has an "Open" that leads to it, as the one of an idea noted does.
+- An idea or an issue that kamar does not take opens its panel again, and an issue created opens by itself, for who does
+  nothing else on the board. Who is on another page, reads something else, searches or writes stays there: the notice
+  has an "Open" that leads to it, as the one of an idea noted does.
 - Undoing something taken out brings back only that, beside what was written since.
 - An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. One
   that has its task opens as that task's work.

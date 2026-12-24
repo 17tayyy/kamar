@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { typing } from "~/lib/shortcuts";
+import { path, query } from "~/router";
 
 // What the user writes down beside the board: an idea, or an issue at once.
 export type Noting = "idea" | "issue";
@@ -7,6 +9,16 @@ const listeners = new Set<(what: Noting) => void>();
 
 // note opens the panel to write one down.
 export const note = (what: Noting) => listeners.forEach((l) => l(what));
+
+// overPanel is what opens over the panel, as the search and the menus do.
+export const overPanel = '[role="dialog"], [role="menu"], [data-pop]';
+
+// isFree says whether something may open by itself without taking the user from what they do: they are at the board, with
+// nothing open beside it nor over it, and write nowhere but in the panel.
+export function isFree(): boolean {
+  const at = document.activeElement;
+  return path() === "/" && !query("work") && !document.querySelector(overPanel) && (!typing(at) || !!at.closest('[data-panel="idea"]'));
+}
 
 export function useNote(open: (what: Noting) => void) {
   const latest = useRef(open);

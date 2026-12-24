@@ -10,9 +10,9 @@ import type { Change } from "~/data/live";
 import { firstLine, isDefined, type Capture, type Definition, type IdeaView, type IssueView } from "~/data/own";
 import { ideaWork, issueWork, workAddress, workPath, type IssueKind, type Item } from "~/data/whole";
 import { t } from "~/i18n";
-import { navigate, path, query } from "~/router";
+import { navigate } from "~/router";
 import { choose, type Choice } from "./Choose";
-import { note, type Noting } from "./noting";
+import { isFree, note, type Noting } from "./noting";
 import { ProjectMark } from "./ProjectMark";
 
 // ownOf are the projects whose ideas and issues are kept in kamar: those of the others go in Linear.
@@ -258,12 +258,10 @@ export interface Written {
   files: Attached[];
 }
 
-// atBoard says whether the user is at the board with nothing open beside it, where the panel to write opens by itself.
-export const atBoard = () => path() === "/" && !query("work");
-
-// notTaken says what kamar did not take and why. What was written is back in its panel, a press away for who is elsewhere.
+// notTaken says what kamar did not take and why. What was written is back in its panel, which opens by itself or, for who
+// does something else by then, with a press.
 const notTaken = (what: Noting, sub: string) => (why: string) =>
-  void toast(t(what === "idea" ? "frame.ideaFailed" : "own.createFailed", { why }), { kind: "error", sub, open: atBoard() ? undefined : () => note(what) });
+  void toast(t(what === "idea" ? "frame.ideaFailed" : "own.createFailed", { why }), { kind: "error", sub, open: isFree() ? undefined : () => note(what) });
 
 // saveIdea and createIssue keep what the user wrote, and say whether kamar took it.
 export async function saveIdea({ text, project, files }: Written): Promise<boolean> {
