@@ -246,7 +246,11 @@ test("on a phone a row has its switch, its name and when, and the mark is on Mor
 
 test("a switch turns it on and off without opening it, and what is off leaves the week", async () => {
   await open();
+  // With kamar not answering yet, what was pressed already shows.
+  delete answers["/auto"];
   await click(rowOf("schedule:s1")!.querySelector('[role="switch"]'));
+  expect(rowOf("schedule:s1")!.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+  expect(all('[data-due="s1"]')).toHaveLength(0);
   expect(sent).toEqual([{ path: "/schedules/s1/switch", body: { on: false } }]);
   expect(at()).toBe("/schedules");
   await click(rowOf("watch:g1")!.querySelector('[role="switch"]'));
