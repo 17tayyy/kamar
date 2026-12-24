@@ -320,7 +320,7 @@ var Options = []Option{
 
 	// Connections.
 	{Key: "github.web", Page: PageGitHub,
-		Section: SectionConnections, Takes: Takes{Kind: KindText, Form: FormHTTPS},
+		Section: SectionConnections, Takes: Takes{Kind: KindText, Form: FormSite},
 		En: Text{Label: "Address of GitHub",
 			Desc: "Where you open GitHub: the public one unless you change it, or the address of your company's GitHub Enterprise. kamar clones, pushes and opens pull requests only there. While kamar is connected it does not change, so that your token never reaches another GitHub."},
 		Es: Text{Label: "Dirección de GitHub",

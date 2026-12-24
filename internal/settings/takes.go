@@ -29,10 +29,12 @@ const (
 
 // What a text or a list has to be, beyond its length.
 const (
-	// FormAddress is one that starts with http:// or https://; FormHTTPS with https://, or http:// on this computer; and
-	// FormContact with mailto: or https://.
+	// FormAddress is one that starts with http:// or https://, and FormContact with mailto: or https://. FormHTTPS is one
+	// that starts with https://, or http:// on this computer, with no user, query or fragment; and FormSite is one of those
+	// with no path either.
 	FormAddress  = "address"
 	FormHTTPS    = "https"
+	FormSite     = "site"
 	FormContact  = "contact"
 	FormFolder   = "folder"
 	FormModel    = "model"
