@@ -41,13 +41,17 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
   server is only asked for `/api/auto`.
 - **Off and on.** `"click=[data-row=\"schedule:<id>\"] [data-switch]" "gone=[data-due=\"<id>\"]"`, and again to have it back in
   the week; the address does not change.
-- **Now, its work and back.** `"click=[data-row=\"schedule:<id>\"] [data-title]" "click=[data-deed=run]" "wait=[data-busy]"
-  "click=[data-time] >> nth=0" "wait=[data-from=schedule]" press=Escape "wait=[data-work=\"schedule:<id>\"]"`.
+- **Now, its work and back.** `"click=[data-row=\"schedule:<id>\"] [data-title]" "click=[data-deed=run]" "click=[data-busy]"
+  "wait=[data-from=schedule]" "click=role=button[name=\"Start now\"]" sleep=600 press=Escape "wait=[data-work=\"schedule:<id>\"]"
+  "wait=[data-deed=run]"`. Its task waits in the queue, as the seed's plan is at 88 % of the week, until it is started there.
+- **At its hour.** With `next_at` of its row in `$RUN/server/data/kamar.db` a minute ago, kamar does it by itself within half
+  a minute, and `[data-due="<id>"] [data-bar]` is there today.
 - **Delete and undo.** `"rclick=[data-row=\"schedule:<id>\"]" "click=[data-does=delete]" "gone=[data-row=\"schedule:<id>\"]"
   "click=role=button[name=/^Undo/]" "wait=[data-row=\"schedule:<id>\"]"`.
-- **A stopped guard.** One of the kind `errors` whose tracker does not answer is stopped after five looks. To draw it at once,
-  `"answer=/auto::<file>"` and `"answer=/frame::<file>"` before the first `goto`, with `stopped` in the guard and in the frame.
-  `"click=[data-deed=retry]"` sends the real request.
+- **A stopped guard.** One of the kind `errors` whose tracker does not answer is stopped after five looks. To have it at once,
+  write what kamar would in the table `flags` of `$RUN/server/data/kamar.db`: `alert:guard:<id>` with the JSON of a
+  `store.Alert`, and `guard-problem:<id>` with a text for one that could not look. `"click=[data-deed=retry]"
+  "gone=[data-trouble=stopped]" "gone=[data-stopped]"`: kamar looks again at once, and the seed's says it has no tracker.
 - **The addresses of before.** `"goto=/guards?open=<id>" "wait=[data-work=\"watch:<id>\"]"`, and `"goto=/schedules?open=new"
   "wait=#sched-name"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
@@ -56,7 +60,8 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
 
 ## Gotchas
 
-- The days and the hours are those of the zone in kamar's settings, and today is its today, not the browser's.
+- The days and the hours are those of the zone in kamar's settings, and today is its today, not the browser's. The first page
+  opened sets that zone: open one before making a scheduled task, or its next time is still in the zone of before.
 - `watch:<id>` is a guard here; `guard:<n>` is one time a guard did something, in [the history](./new-history.md).
 - A project chosen in the bar filters the page, the week too; a guard of every repository is in all of them.
 - A task that ended without changing anything is failed on the board and in the history, and here «There was nothing to
