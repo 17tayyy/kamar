@@ -257,6 +257,28 @@ again.
 - Deleting a work asks first, in a window: it cannot be undone.
 - On a phone, a page with its title at the top has the chosen project beside it, which opens the list of projects.
 
+## What is automatic
+
+- It is drawn from one answer: the next seven days, "At its time", the scheduled tasks, and "When something happens", the
+  guards. The days and the hours are those of kamar's zone. At midnight today is the new day.
+- The week has what comes due each day, with its hour. What already went today says how. What goes round in less than a day
+  is there once a day, "every 6 h". What is off is not there, nor what was done by hand. With nothing on, there is no week.
+- A row has its switch, pressed without opening it, its name, its projects or "all", "Asks you" or "Only tells" when it does
+  not start on its own, and when it goes or what sets it off.
+- Its last twelve times are bars, the latest at the right, and say how many of each under the pointer: `app-chart-green` went
+  well, `app-track` had nothing to do, `app-on` was a one-off failure, `app-blue` is under way and `app-chart-red` did not
+  work out.
+- How a time went is said by what happened, the first sentence of its report or its pull request, and never by its task's id.
+- A guard kamar stopped says so in its row, in the place of what sets it off, and the icon of the page has a red dot,
+  whichever the project; on a phone, "More" and its row have it. One that could not look this time says it with no dot.
+- One opens at the right of the page, where a work does: its name, its switch and its next time, then what it says, and its
+  last thirty times. Each opens its work in the same place, and closing that goes back. A long text comes cut, with "See it
+  whole".
+- "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
+- Deleting one is undone for some seconds, so it does not ask first.
+- With the room of a narrow page, how the last time went is left to the panel. A phone has the switch, the name and when, and
+  the week goes sideways.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -287,5 +309,6 @@ again.
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
-With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests or the
-history, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.
+With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
+history or what is automatic, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks.
+In a field, the first `Esc` leaves it.
