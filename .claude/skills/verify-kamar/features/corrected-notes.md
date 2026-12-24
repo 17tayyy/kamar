@@ -16,9 +16,11 @@ by that name or another, until the user recovers it. The app has no button for a
 - Forgetting and recovering: `POST /api/wong/notes/forget` and `/recover`.
 - What the user said of a note: `GET /api/wong/words?path=<path>`, or every note's without `path`: the words, when, and
   for a correction `waiting` (with `held` when it is for the plan), `rewriting`, `done` or `failed` (with `why`).
-- What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page.
+- What a task learned against it: dropped with the reason `corregida` or `olvidada`, on the task's page. A note merged
+  with the forgotten one counts as bringing it back.
+- A note over 12,000 bytes, which agents are not shown whole: what a task learned for it is dropped with `larga`.
 - The user's computers: kamar's note wins over a change made without knowing of the correction, and the computer's copy
-  is kept aside.
+  is kept aside. The session of Claude Code that was starting there is told to leave the note as it is.
 
 ## How to get to it (user POV)
 
@@ -74,6 +76,7 @@ note at `rewriting`.
   under them, what waited goes within a minute.
 - `$V api` hides why kamar refuses something: call the API with `curl` and the token of `$V seed` to read it.
 - Correcting a note again before it is rewritten puts the new words in place of the first ones.
-- Undoing refuses with 409 once somebody changed the note after the correction, and leaves it as it is. The day kamar
-  last found it to hold, its `verified`, is no change.
+- Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
+  and leaves it as it is. The day kamar last found it to hold, its `verified`, is no change.
+- The sync's last line counts the notes kept as the user left them on kamar apart from those changed on both sides.
 - The double writes whatever the words say: it proves kamar's path, not that a real agent keeps the rest of the note.
