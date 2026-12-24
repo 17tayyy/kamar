@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Inbox, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
@@ -835,7 +835,10 @@ function LabelsEdited({ labels, known, boxes, add, remove }: LabelsEditedProps) 
 function LabelField({ draft, known, has, add }: { draft: string; known: string[]; has: (label: string) => boolean; add: (label: string) => Promise<boolean> }) {
   const [writing, setWriting] = useState(false);
   const text = useWritten(draft, (w) => !writing && has(w));
+  // Leaving the field sends what was typed, and not again what kamar did not take as it was.
+  const typed = useRef(false);
   const put = async (written: string) => {
+    typed.current = false;
     const label = written.trim();
     if (!label || has(label)) return setDraft(draft, "");
     const settle = send(draft, label, "more");
@@ -849,9 +852,13 @@ function LabelField({ draft, known, has, add }: { draft: string; known: string[]
         className="h-6.5 w-28 min-w-0 rounded-app-badge bg-transparent px-1.5 font-normal outline-none placeholder:text-app-mut hover:bg-app-hov focus:bg-app-hov phone:h-app-touch phone:text-base"
         onBlur={() => {
           setWriting(false);
-          void put(text);
+          if (typed.current) void put(text);
         }}
-        onChange={(e) => (e.target.value.endsWith(",") ? void put(e.target.value.slice(0, -1)) : setDraft(draft, e.target.value))}
+        onChange={(e) => {
+          typed.current = true;
+          if (e.target.value.endsWith(",")) void put(e.target.value.slice(0, -1));
+          else setDraft(draft, e.target.value);
+        }}
         onFocus={() => setWriting(true)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.nativeEvent.isComposing) return;

@@ -690,19 +690,24 @@ test("a label is written and there it is, and leaves when kamar refuses it", asy
   expect(sent).toEqual([{ path: "/issues/SHO-4", body: { labels: ["prices", "checkout"] } }]);
   expect(labels()).toEqual(["prices"]);
   expect(alerts()).toContain("it is not open");
-  // What was written is back in its field, to be sent again.
+  // What was written is back in its field, to be sent again: leaving the field alone does not.
   expect(written()).toEqual(["checkout"]);
-  await act(async () => (field as HTMLElement).focus());
-  await act(async () => (field as HTMLElement).blur());
+  await act(async () => field.focus());
+  await act(async () => field.blur());
   await settle(30);
-  expect([written(), panel()!.querySelectorAll("[data-unsaved]").length]).toEqual([["checkout"], 1]);
+  expect([written(), panel()!.querySelectorAll("[data-unsaved]").length, sent.length]).toEqual([["checkout"], 1, 1]);
+  await act(async () => field.focus());
+  await type(field, "checkouts");
+  await act(async () => field.blur());
+  await settle(30);
+  expect([written(), sent[1].body]).toEqual([["checkouts"], { labels: ["prices", "checkouts"] }]);
   refuse = "";
-  const now = { ...issue, labels: ["prices", "checkout"] };
+  const now = { ...issue, labels: ["prices", "checkouts"] };
   answers["POST /issues/SHO-4"] = answers["/issues/one?ref=SHO-4&kind=kamar"] = now;
   await click(button("Save", panel()!));
   await settle(30);
   expect(sent).toHaveLength(3);
-  expect([labels(), written(), panel()!.querySelector("[data-unsaved]")]).toEqual([["prices", "checkout"], [""], null]);
+  expect([labels(), written(), panel()!.querySelector("[data-unsaved]")]).toEqual([["prices", "checkouts"], [""], null]);
 });
 
 test("a label half written is in its field when the app opens again, and leaves once it is let go", async () => {
