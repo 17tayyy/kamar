@@ -238,6 +238,10 @@ test("the page comes whole with one request, each day with its heading and its r
   expect($(`[data-day="${dayAgo(1)}"] h2`)?.textContent).toBe("Yesterday1 piece of work");
   expect(all("[data-bar]")).toHaveLength(14);
   expect($(`[data-bar="${dayAgo(0)}"]`)?.getAttribute("aria-label")).toBe("Today: 13 finished, 1 did not work out");
+  // Under the bars, a date, and the last two as they are said.
+  const under = all("[data-under]").map((e) => e.textContent);
+  expect(under.slice(-2)).toEqual(["Yesterday", "Today"]);
+  expect(under[0]).toMatch(/^[A-Z][a-z]{2} \d+$/);
   // The cost says it is an estimate, and one not known is blank and not 0.
   expect(rowOf("task:t1")!.querySelector("[data-cost]")?.textContent).toBe("$1.50");
   expect(rowOf("task:t1")!.querySelector("[data-cost] [title]")?.getAttribute("title")).toContain("estimate");

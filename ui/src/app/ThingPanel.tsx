@@ -193,7 +193,7 @@ function Release({ id, address }: { id: string; address: string }) {
           <div className={box}>
             {r.pulls.map((p) => (
               <a
-                className={cn(item, "items-start hover:bg-app-hov", focus, "focus-visible:-outline-offset-2")}
+                className={cn(item, "hover:bg-app-hov", !notes && p.summary && "items-start", focus, "focus-visible:-outline-offset-2")}
                 data-release-pull={p.number}
                 key={p.number}
                 {...link(historyAddress(filterOf(address), { work: p.task || `${r.repo}/${p.number}`, of: id }))}

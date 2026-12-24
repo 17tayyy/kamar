@@ -40,9 +40,9 @@ const line =
 // A day comes as a date alone, which is the same one wherever it is read.
 const dateOf = (day: string) => new Date(day + "T00:00:00Z");
 const long = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-const short = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", timeZone: "UTC" });
-const number = new Intl.DateTimeFormat(locale, { day: "numeric", timeZone: "UTC" });
+const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
 const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+const dayAndHour = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 
 const dateHere = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
 
@@ -292,7 +292,6 @@ const Legend = ({ color, children }: { color: string; children: string }) => (
 
 // Bars are the last two weeks, those of the project of the bar when there is one. A day pressed is gone to.
 function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
-  const phone = usePhone();
   const most = Math.max(...bars.map((b) => b.works), 1);
   const high = (n: number) => `${(n / most) * 52}px`;
   return (
@@ -307,6 +306,7 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
       <div aria-label={t("history.chart")} className="flex h-23.5" role="group">
         {bars.map((b, i) => {
           const name = dayName(b.day, bars.at(-1)!.day);
+          const under = i > 11 ? name : short.format(dateOf(b.day));
           const says = t(b.failed ? "history.bar.failed" : "history.bar", { day: name, n: b.works - b.failed, failed: b.failed });
           return (
             <button
@@ -330,7 +330,10 @@ function Bars({ bars, day }: { bars: HistoryHead[]; day: string }) {
                   />
                 )}
               </span>
-              <span className="whitespace-nowrap py-0.75 text-2xs text-app-mut tabular-nums">{(phone ? number : short).format(dateOf(b.day))}</span>
+              {/* With little room every other day has its date, today among them. */}
+              <span className={cn("whitespace-nowrap py-0.75 text-2xs text-app-mut tabular-nums", i % 2 === 0 && "@max-[800px]:invisible")} data-under="">
+                {under}
+              </span>
             </button>
           );
         })}
@@ -345,14 +348,15 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
   const shown = filters.filter((f) => counts[f] > 0 || filter.filter === f);
   if (!shown.length) return null;
   return (
-    <div className="-mx-1 mt-5.5 -mb-3 overflow-x-auto px-1 [scrollbar-width:none]">
-      <div aria-label={t("history.filters")} className="flex w-max gap-px rounded-app-row bg-app-soft p-0.5" role="group">
+    <div className="-mx-2.25 mt-5.5 -mb-2.5 overflow-x-auto phone:-mx-3 [scrollbar-width:none]">
+      <div aria-label={t("history.filters")} className="flex w-max gap-px" role="group">
         {([undefined, ...shown] as const).map((f) => (
           <button
             aria-pressed={filter.filter === f}
             className={cn(
-              "flex h-6 cursor-pointer items-center gap-1.25 whitespace-nowrap rounded-[5.5px] px-2.25 font-medium text-app-mut text-app-sm hover:text-app-fg aria-pressed:bg-app-card aria-pressed:text-app-fg aria-pressed:shadow-app phone:h-app-touch phone:px-3 phone:text-app",
+              "flex h-6.75 cursor-pointer items-center gap-1.75 whitespace-nowrap rounded-app-row px-2.25 font-medium text-app-mut hover:text-app-fg aria-pressed:bg-app-sel aria-pressed:text-app-fg phone:h-app-touch phone:px-3 phone:text-app-touch",
               focus,
+              "focus-visible:-outline-offset-2",
             )}
             data-history-filter={f || "all"}
             key={f || "all"}
@@ -360,7 +364,7 @@ function Filters({ counts, filter }: { counts: NonNullable<History["counts"]>; f
             type="button"
           >
             {t(f ? `history.filter.${f}` : "history.all")}
-            {f && <span className="text-app-xs tabular-nums opacity-70">{counts[f]}</span>}
+            {f && <span className="text-app-sm tabular-nums opacity-80">{counts[f]}</span>}
           </button>
         ))}
       </div>
@@ -379,6 +383,11 @@ function checkTodo(repo: string, { item, what }: HistoryRelease["todo"][number])
   }).then((took) => took && toast(t("history.todoSaid"), { sub: what, ms: 5000, undo: () => void act(() => check(false)) }));
 }
 
+function sinceWhen(at: string) {
+  const d = new Date(at);
+  return (d.toDateString() === new Date().toDateString() ? hour : dayAndHour).format(d);
+}
+
 // Release is what waits for the next version of a repository: its pull requests and what is left to do for it.
 function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameData }) {
   return (
@@ -387,7 +396,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
         <Mark frame={frame} name={r.project} />
         {shortRepo(r.repo)}
         <span className="font-normal text-app-mut">
-          {[t("history.latest", { name: r.after, when: ago(r.after_at) }), r.since && t("history.waitsSince", { when: whenIs(r.since) })].filter(Boolean).join(" · ")}
+          {[t("history.latest", { name: r.after, when: ago(r.after_at) }), r.since && t("history.waitsSince", { when: sinceWhen(r.since) })].filter(Boolean).join(" · ")}
         </span>
       </h2>
       <div className={box}>
@@ -403,7 +412,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
               <li className="flex min-h-9.5 items-start gap-2.5 border-app-line border-b px-3.5 py-2 last:border-b-0 phone:min-h-app-touch phone:items-center" key={x.item}>
                 <button
                   aria-label={t("history.todoDone", { what: x.what })}
-                  className={cn("group -m-1 grid shrink-0 cursor-pointer place-items-center p-1 phone:-my-2 phone:size-app-touch phone:-ms-3 phone:me-0", focus)}
+                  className={cn("group -m-1 grid shrink-0 cursor-pointer place-items-center p-1 phone:-my-2 phone:size-app-touch phone:-ms-3 phone:-me-2.5", focus)}
                   data-todo={x.item}
                   onClick={() => checkTodo(r.repo, x)}
                   type="button"
@@ -466,7 +475,8 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const repos = frame.projects.filter((p) => !project || p.name === project).flatMap((p) => p.repos);
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none] [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]"
+      // relative: what only a screen reader reads is out of the flow, and would make the frame around scroll too.
+      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto text-app [overflow-anchor:none] [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]"
       data-history=""
       onScroll={scrolled}
       ref={page}
