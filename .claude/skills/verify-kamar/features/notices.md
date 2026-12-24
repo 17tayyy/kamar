@@ -58,7 +58,9 @@ Preconditions:
 - **The search.** In `/settings`, looking for the name of a type leads to `/settings/notifications#opt-notify-off-tasks`
   or its kind's.
 - **Quiet.** In a launch without `--github` and with nothing going on, an open app does not read `/api/status` again: kamar
-  looks for news each minute and writes only when there is some.
+  looks for news each minute and writes only when there is some. Open it first and see that it did read once: with
+  `--no-web` there may be no app to read anything. Count from two minutes after the last task ended, as the conversations
+  hear of it then.
 
 ## Gotchas
 
@@ -67,5 +69,7 @@ Preconditions:
   with no check on GitHub, stops going in alone after five minutes, and tells.
 - With `--github`, kamar keeps the checks it reads every 5 seconds, so the open apps read again that often: measure the
   quiet without it. A minute after launch the seed's next release tells of its high risk, once.
+- A page kept open to catch the notices loses its dark scheme once a `$V browse` joins the same browser: set
+  `localStorage["kamar:theme"]` to `dark` in it instead.
 - While a page of kamar is in sight, the devices keep quiet; the webhook does not.
 - A device's own push needs `ServiceWorker.deliverPushMessage`, as [the interface](./new-interface.md) says.
