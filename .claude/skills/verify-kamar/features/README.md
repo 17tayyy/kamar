@@ -72,6 +72,8 @@ labeled bullets pairing each action with its exact command and what proves it) a
 - [The librarian](./librarian.md): what kamar's librarian does to a shelf of the brain on its own (keys, descriptions,
   archiving what nobody used, the map) and undoes, in Settings › Brain › Health and in the Inbox, and what it proposes
   (merges, fixes, notes of state), through the API.
+- [Notes the user corrects and forgets](./corrected-notes.md): the user's words in a note at once and an agent that
+  writes it again, undoing it, forgetting a note and recovering it, and a computer that had it changed, through the API.
 - [Conversations with Claude Code](./chat-conversations.md): a conversation on the worker that uses Bash, asks a
   permission, is stopped in the middle and goes on after kamar worker restarts; the server's slots; and the queue of
   what is said in the middle of a turn and a worktree for a conversation, through the API.

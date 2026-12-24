@@ -230,7 +230,9 @@ keeps each call's prompt and arguments in `$RUN/agent/`:
   those notes it keeps the first and drops the second as `ya-en-docs`. If the task's text says `[notes-used]`, it also
   says a note it was given whose name has `useful` helped, one with `misleading` confused it and the rest went unused;
   with `[repeat-note]`, its first review gives a minor finding that names the `useful` note, or else the first it was
-  given (features/note-utility.md).
+  given (features/note-utility.md);
+- asked to rewrite a note the user corrected, it writes their words as the note's, or, with `[unclear]` in them, says it
+  cannot tell what they mean (features/corrected-notes.md).
 
 - given `--mcp-config`, as the agent of a task whose repository has MCP servers, it first calls the first tool of each
   HTTP one with the config's headers, and keeps where the config was, its mode, the `--allowedTools` and the answer in
