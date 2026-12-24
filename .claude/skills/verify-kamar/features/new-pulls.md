@@ -15,8 +15,8 @@ pressing `[data-older]` while the closed ones are shown under them.
   pass, and that can be taken off.
 - `pulls-talk`: the Conversation tab: read it, comment, approve and ask for changes.
 - `pulls-filter`: words, repository, author and those closed without merging, in all that kamar keeps.
-- `pulls-menu`: right click or a long press: merge, open on GitHub and copy the link. Close and reopen are in the menu of
-  the panel.
+- `pulls-menu`: right click or a long press: merge, or keep out one that goes in on its own, open on GitHub and copy the
+  link. Close and reopen are in the menu of the panel.
 
 ## How to get to it (user POV)
 
@@ -40,7 +40,7 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 
 - The handles: `[data-prs]`; `[data-group=yours|others|working|merged|closed]`; `[data-pr="<task id>"]` or
   `[data-pr="<owner>/<name>/<n>"]`, with `[data-line]` for its sentence; `[data-bots]`; `[data-review]`; `[data-day]`;
-  `[data-older]`; `[data-filter-button]`, `[data-filter]` and `[data-unfilter]`; `[data-does=merge|github|link]` in a menu;
+  `[data-older]`; `[data-filter-button]`, `[data-filter]` and `[data-unfilter]`; `[data-does=merge|hold|github|link]` in a menu;
   `[data-panel=work] header [aria-haspopup=menu]` for the menu of the panel, with `[data-does=close|reopen]`;
   `[data-work-tab=talk]` and `[data-talk-does=comment|approve|changes]`; `[data-deed=merge|hold|sure]`; `[data-confirm]`;
   `[data-github]` once the panel has read GitHub.

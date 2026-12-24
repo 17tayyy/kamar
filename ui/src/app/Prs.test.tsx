@@ -247,6 +247,19 @@ test("one whose checks run is left to go in on its own", async () => {
   expect(inGroup("yours")).toContain("t1");
 });
 
+test("one that goes in on its own is held back from its menu too", async () => {
+  await open();
+  reply = () => Response.json({});
+  delete answers["/prs"];
+  expect(await menuOf("t9")).toContain("hold");
+  await click($('[data-does="hold"]'));
+  await settle(20);
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/9/act", body: { action: "hold" } });
+  expect(inGroup("working")).not.toContain("t9");
+  expect(inGroup("yours")).toContain("t9");
+  expect(await menuOf("t9")).toContain("merge");
+});
+
 test("a merge kamar cannot do goes back with the reason", async () => {
   reply = () => Response.json({ error: "conflicts", code: "conflicts" }, { status: 409 });
   await open("/pulls?work=t1");
@@ -260,7 +273,7 @@ test("a merge kamar cannot do goes back with the reason", async () => {
 test("the menu has only what can be done, and asks before a merge with a high risk", async () => {
   await open();
   expect(await menuOf("t8")).toEqual(["github", "link"]);
-  expect(await menuOf("t9")).toEqual(["github", "link"]);
+  expect(await menuOf("t9")).toEqual(["hold", "github", "link"]);
   expect(await menuOf("acme/shop/10")).toEqual(["github", "link"]);
   expect(await menuOf("t2")).toEqual(["merge", "github", "link"]);
   await click($('[data-does="merge"]'));

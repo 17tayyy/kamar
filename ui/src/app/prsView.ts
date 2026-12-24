@@ -4,7 +4,7 @@ import { aliasOf, filterOf, groups, idOf, isRow, ofProject, olderPath, prsAddres
 import { t, type Key } from "~/i18n";
 import { copyAddress, type Action } from "./boardActions";
 import type { Around, Beside, Place } from "./beside";
-import { landFrom } from "./land";
+import { hold, landFrom } from "./land";
 import { pullStanding, type Standing } from "./StateIcon";
 
 // What the page of the pull requests has besides its answer: the days before it brought, and what is unfolded.
@@ -98,6 +98,7 @@ export function actionsOfRow(r: PrRow): Action[] {
       run: () =>
         landFrom({ pull: r.pull!, title: r.title, sha: r.head_sha, high: r.risk === "high", unsure: r.red || (!!r.checks && r.checks.passed < r.checks.of), pending: r.pending }),
     });
+  if (r.pull && r.auto && !r.task_state) out.push({ does: "hold", label: "prs.hold", run: () => hold({ pull: r.pull!, title: r.title }) });
   if (r.url) out.push({ does: "github", label: "prs.github", run: () => window.open(r.url, "_blank", "noopener") });
   out.push({ does: "link", label: "board.menu.link", run: () => copyAddress(prsAddress({}, { work: idOf(r) })) });
   return out;
