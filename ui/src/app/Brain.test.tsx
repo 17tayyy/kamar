@@ -386,11 +386,15 @@ test("its work and its pull request open in the same place, and closing them goe
 });
 
 test("a note opened from a work goes back to it, on any page, and from there to what was under it", async () => {
+  const learned = [
+    { name: "limit", description: "The limit of the store", outcome: "kept", path: limit.path },
+    { name: "trivial", outcome: "dropped" },
+  ];
+  answers["/work/t1"] = { task: { ...task("t1").task, notes: learned } };
   await open("/?work=t1");
+  expect(all("[data-learned]").map((n) => n.textContent)).toEqual(["The limit of the store"]);
+  await click($("[data-learned]"));
   const { openOver } = await import("~/data/brainPage");
-  const { navigate } = await import("~/router");
-  await act(async () => navigate(openOver("note:" + limit.path, location.pathname + location.search)));
-  await settle(20);
   expect(at()).toBe(`/?work=note:${limit.path}&of=t1`);
   expect(panel()!.querySelector("h2")!.textContent).toBe("About limit");
   // A link to another note opens it in the same place, and the work is still what comes back.

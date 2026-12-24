@@ -1,27 +1,37 @@
-# The brain of the new app, what the server answers
+# The brain of the new app
 
-What the page Brain of the new app is drawn from: `GET /api/brain`, the page in one answer, and `GET /api/brain/note`, a note
-whole. No page shows them yet: they are asked for with `$V api`.
+The page at `/brain` of the new app: what kamar knows, to search and read. It is drawn from one answer, `GET /api/brain`, and a
+note, which opens beside any page of the new app, from another, `GET /api/brain/note`.
 
 ## Sub-features
 
 - `brain-page`: how many notes there are and how many times tasks were given them, since which day; a card for the user's
   own, one for each project with notes and `others`, each with its types and what it is about; how many of each type; and the
   rows by day, those that came as a computer was connected at the end, with `before`.
-- `brain-filters`: `project=<name>`, `card=me|others`, `kind=pitfall|decision|preference|other` and `limit`: every number is of
-  what meets them. `after=<next>` gives the rows that follow.
+- `brain-filters`: `project=<name>`, `card=me|others|<project>`, `kind=pitfall|decision|preference|other` and `limit`: `notes` and
+  `used` are of what meets them; `kinds`, of what meets the others whatever the type; and `cards`, all those of the project
+  asked for, whatever else is. `after=<next>` gives the rows that follow.
 - `brain-search`: `q=<words>`, the rows by how well they answer and how many they are, and the archived ones in `archived`, whose
   following rows are asked for with `archived=1&after=<archived.next>`.
 - `brain-note`: `ref=<path, name, or a path or a name it had>`: what it says, who it is given to, where it comes from, the tasks that had it
   and what they said, how many times sessions read it, its changes and the notes around. One that is gone says `gone`.
 
+- `brain-look`: the page with its search, cards, filter and days; `kind=how` in its address is `other` for the server, and
+  `about` is the card.
+- `brain-panel`: a note beside the page, with `J`, `K`, `F` and `Esc`; from it to its work or its pull request, and back on closing.
+- `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app; `/brain` opens
+  Settings › Brain in the app of before.
+
 ## How to get to it (user POV)
 
-- Nowhere yet: the page is to come. The brain of today is in Settings › Brain.
+- With the new app on, «Brain» in the bar, or its tab on a phone.
+- A note in the search, one mentioned in a conversation, or one of Settings › Performance.
+- «What it learned», in the summary of a work that left notes.
 
 ## Driving it with verify-kamar
 
-Preconditions: `$V launch --no-web` and `$V doctor` with no `FAIL`. The seed has a few notes of the shelf `demo`, those its tasks
+Preconditions: `$V launch`, or `$V launch --no-web` for what the server answers alone, and `$V doctor` with no `FAIL`. For the
+page, the new app on, as in [the board](./new-board.md); `ON=("goto=/" "click=[role=switch]" "wait=[data-board]")`. The seed has a few notes of the shelf `demo`, those its tasks
 were given and what they said of them, but few of each type and no `remotes.yaml`. Until it has one, `demo` is of the project for its
 name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the repository in `given.repos` without `start`.
 
@@ -53,7 +63,29 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   ```
 
   No result has an `error`.
-- **The page.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
+- The handles: `[data-brain]`; `[data-brain-search]`, a field, and `[data-brain-count]`; `[data-card=me|<project>|other]`, or
+  `[data-own]` with a project in the bar; `[data-brain-kind=all|pitfall|decision|preference|how]`, `[data-brain-changes]` and
+  `[data-brain-health]`; `[data-group=today|yesterday|week|last|<month as 2026-01>|before]`, or `[data-found]` in a search and
+  `[data-archived]` with its button; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
+  `[data-body]`, `[data-files]`, `[data-origin=task|pull|computer|none]`, `[data-note-task=<id>]`, `[data-tasks-more]`,
+  `[data-reads]`, `[data-change=<seq>]`, `[data-more]` and `[data-markdown]` in it; `[data-gone]` and `[data-find]` for one that
+  is not there; `[data-learned="<path>"]` in the summary of a work.
+- **One request.** `$V browse brain "${ON[@]}" "click=[data-page=brain]" "wait=[data-brain] [data-row]"`: of the page, the server
+  is only asked for `/api/brain`, and for `/api/brain/note` once a note opens.
+- **Search, filter and the keyboard.** `"fill=[data-brain-search]::quotes" "wait=[data-found]" "fill=[data-brain-search]::"
+  "wait=[data-group]" "click=[data-brain-kind=pitfall]" "url=/brain" "click=[data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k
+  press=f "wait=[data-wide]" press=f press=Escape "gone=[data-panel=work]"`.
+- **A note, its work and back.** `"goto=/brain?work=note:projects/demo/greeting-comments-say-hola.md" "click=[data-note-task] >> nth=0"
+  "wait=[data-work-body]" press=Escape "wait=[data-work^=\"note:\"]" press=Escape "gone=[data-panel=work]"`.
+- **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`; and with the
+  switch off, `"goto=/brain"` shows Settings › Brain.
+- **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
+- **A thousand notes.** Push them as above, in several uploads of the shelf `demo`: they come fifty at a time on going down, and
+  `"glide=[data-brain]::100"` says how it scrolls. All of one minute go under «Before».
+- **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: the page, with a project,
+  searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. With no notes, `"answer=/brain::<file>"`
+  before the first `goto`, with the JSON of an empty page: `{"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"days":[]}`.
+- **The page, as the server answers it.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
   `queue-order`; `notes` is what `kinds` adds up to and what the cards do; `since` is the day of the first task that was given one; the rows
   are under today.
 - **A filter.** `$V api GET "/brain?project=demo&kind=decision&limit=1"`: `notes` is all the decisions of `demo`, with one row, and
