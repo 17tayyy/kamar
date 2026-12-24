@@ -31,12 +31,16 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer.
 - **Refused.** `$V api` hides the body of an error, so ask with `curl` and the `TOKEN` and `PORT` of the run's state file:
   `curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"key":"rounds","value":11}'
   "http://127.0.0.1:$PORT/api/settings/one"` answers `"code":"limits","data":{"max":10,"min":1}`.
+- **By hand, another way.** Write `pull_decisions: {mode: off}` and `autostart: {fallback: attic}` in the run's `kamar.yaml`.
+  Saving `pull_decisions.mode` as `"recommended"` answers `recommended` and takes the block out; saving `autostart.linear` as
+  `true` is not refused for the computer that is not there, whose line stays.
 - **A kamar.yaml that is wrong.** Write `rounds: [` at the end of the run's `kamar.yaml`: the window still answers, with
   `problem`, and saving answers the code `file`. Take the line out and both go.
 - **GitHub and Linear silent.** With `launch --github --linear`, `.agents.sources` is `unknown` the first time and `saved`, with
   `who` and `at`, a second later. `kill -STOP` the `GITHUB_PID` and `LINEAR_PID` of the state file and make what kamar kept old
   (`UPDATE cached SET at = '2026-01-01T00:00:00Z' WHERE key LIKE 'whose:%'` in `$RUN/server/data/kamar.db`): the window
-  answers the same, as fast. `kill -CONT` both, and `at` is new a second later.
+  answers the same, as fast. `kill -CONT` both, and `at` is new a second later; the open apps hear `changed` only when whose
+  the key is changed.
 - **Today's page.** `$V browse settings-today goto=/settings/factory 'wait=#opt-rounds input' sleep=400 shot=factory
   'fill=#opt-rounds input::6' press=Tab sleep=1200 shot=changed goto=/settings/brain sleep=400 shot=brain`, and again with
   `VK_SIZE=390x844 VK_TOUCH=1`: they show what was saved, and what is changed there is in `get_settings`.
