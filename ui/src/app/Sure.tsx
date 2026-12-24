@@ -4,7 +4,7 @@ import { t } from "~/i18n";
 import { useEscape } from "~/lib/escape";
 import { cn } from "~/lib/utils";
 import { focus, mainButton, plainButton } from "./look";
-import { askSure, sureNow, watchSure } from "./sure";
+import { askSure, sureNow, watchSure } from "./askSure";
 
 // Sure is the window that asks before what cannot be undone, such as deleting a work.
 export function Sure() {

@@ -6,7 +6,7 @@ import { t, type Key } from "~/i18n";
 import { copyAddress, type Action } from "./boardActions";
 import type { Around, Beside, Place } from "./beside";
 import { hold, landFrom } from "./land";
-import { useWatched } from "./older";
+import { useWatched } from "./useWatched";
 import { pullStanding, type Standing } from "./StateIcon";
 
 // What the page of the pull requests has besides its answer: how far the days before were opened, and what is unfolded.

@@ -7,9 +7,9 @@ import { t } from "~/i18n";
 import { navigate, query } from "~/router";
 import { copyAddress, type Action } from "./boardActions";
 import type { Around, Beside, Place } from "./beside";
-import { useWatched } from "./older";
+import { useWatched } from "./useWatched";
 import type { Standing } from "./StateIcon";
-import { askSure } from "./sure";
+import { askSure } from "./askSure";
 
 // What the page has besides its answer: how many pages of the days before were asked for, of which filter, the robots'
 // rows unfolded, whether the filter is open and how many times a day was pressed.
