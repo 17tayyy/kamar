@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { toast } from "~/components/Toast";
 import { anyMachine, placeName } from "~/components/work/MachinePicker";
 import type { AutoOptions } from "~/data/auto";
@@ -13,16 +13,17 @@ import type { Edit, GuardForm, ScheduleForm, Went } from "./autoEdit";
 import { doesSays, whenSays } from "./autoView";
 import type { Choice } from "./Choose";
 import { Editable, Unsaved, useWritten } from "./Editable";
-import { Pick } from "./ItemPanel";
+import { Pick as PickOne } from "./ItemPanel";
 import { focus } from "./look";
 import { repoChoices } from "./ownActions";
 import { field } from "./WorkParts";
 
-function Says({ label, children }: { label: string; children: ReactNode }) {
+// Says is a thing one says under its name. With text it is words to read, whose first line is at the height of the name.
+function Says({ label, text, children }: { label: string; text?: boolean; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[116px_minmax(0,1fr)] gap-2 py-1.5 phone:grid-cols-1 phone:gap-1 phone:py-2">
       <dt className="flex min-h-7 items-center self-start text-app-mut phone:min-h-0">{label}</dt>
-      <dd className="flex min-h-7 min-w-0 flex-col justify-center gap-2 wrap-anywhere">{children}</dd>
+      <dd className={cn("min-w-0 wrap-anywhere", text ? "py-1 phone:py-0" : "flex min-h-7 flex-col justify-center gap-2")}>{children}</dd>
     </div>
   );
 }
@@ -106,6 +107,13 @@ function Small({ name, type, value, max, draft = "", set }: SmallProps) {
     </>
   );
 }
+
+// Pick is as wide as what it says, and not as its column.
+const Pick = (props: ComponentProps<typeof PickOne>) => (
+  <div className="flex min-w-0">
+    <PickOne {...props} />
+  </div>
+);
 
 const Row = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">{children}</div>;
 
@@ -291,7 +299,7 @@ function Does({ edit, children }: { edit: Edit<ScheduleForm>; children?: ReactNo
 export function ScheduleFields({ edit, options, named, children }: { edit: Edit<ScheduleForm>; options: AutoOptions; named?: ReactNode; children?: ReactNode }) {
   const f = edit.form;
   const does = (
-    <Says label={t("auto.f.does")}>
+    <Says label={t("auto.f.does")} text={!!edit.draft}>
       <Does edit={edit}>{children}</Does>
     </Says>
   );
@@ -356,8 +364,12 @@ export function GuardFields({ edit, options, named }: { edit: Edit<GuardForm>; o
   return (
     <dl data-says="">
       {named}
-      <Says label={t("auto.f.trigger")}>{whenSays({ is: "watch", of: f })}</Says>
-      <Says label={t("auto.f.does")}>{doesSays(f)}</Says>
+      <Says label={t("auto.f.trigger")} text>
+        {whenSays({ is: "watch", of: f })}
+      </Says>
+      <Says label={t("auto.f.does")} text>
+        {doesSays(f)}
+      </Says>
       {f.kind === "errors" && <Tracker edit={edit} options={options} />}
       {f.kind === "stale_pulls" && (
         <Says label={t("auto.f.days")}>
