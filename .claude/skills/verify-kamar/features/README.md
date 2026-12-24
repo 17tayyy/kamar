@@ -98,7 +98,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   last times went, one done now and its work opened, each changed where it is read, a new one of each made or left
   halfway, a stopped guard tried again, and the old addresses that lead there.
 - [The brain of the new app](./new-brain.md): the page and a note beside it, and what the server answers for both, with several
-  notes of each type: the cards, the filters, the rows that follow, a search with the archived apart, a note to its work and
+  notes of each type: the cards, the filters, the lists by how its notes serve, the rows that follow, a search with the archived apart, a note to its work and
   back, where a note comes from, one that is gone, a thousand notes, and the old addresses that lead there.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

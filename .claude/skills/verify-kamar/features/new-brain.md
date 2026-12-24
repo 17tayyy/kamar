@@ -19,6 +19,10 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
 - `brain-look`: the page with its search, cards, filter and days; `kind=how` in its address is `other` for the server, and
   `about` is the card.
 - `brain-panel`: a note beside the page, with `J`, `K`, `F` and `Esc`; from it to its work or its pull request, and back on closing.
+- `brain-lists`: `by=useful|unused|failing`, along with the project, the card, the type and the words: `rows` with `helped`, with
+  `unused` (`not_given` or `ignored`) and `read`, or with `fails`, the last time each failed; `weeks`, those of `note_use`.
+- `work-notes`: `notes` in `GET /api/work/<id>`: `knew`, with `so_far` while it goes on, and `learned`; in the page, in the summary
+  of a work.
 - `brain-moved`: `/settings/brain?view=notes`, with `note=` or `find=`, and `/memory` open here in the new app; `/brain` opens
   Settings › Brain in the app of before.
 
@@ -26,7 +30,8 @@ note, which opens beside any page of the new app, from another, `GET /api/brain/
 
 - With the new app on, «Brain» in the bar, or its tab on a phone.
 - A note in the search, one mentioned in a conversation, or one of Settings › Performance.
-- «What it learned», in the summary of a work that left notes.
+- «What it has learned» and «What it already knew», in the summary of a work.
+- «Latest first», at the right of the filter, for the lists; or the tab «Notes» of Settings › Performance.
 
 ## Driving it with verify-kamar
 
@@ -69,7 +74,10 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `[data-archived]` with its button; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
   `[data-body]`, `[data-files]`, `[data-origin=task|pull|computer|none]`, `[data-note-task=<id>]`, `[data-tasks-more]`,
   `[data-reads]`, `[data-change=<seq>]`, `[data-more]`, `[data-around="<path>"]` and `[data-markdown]` in it; `[data-gone]` and `[data-find]` for one that
-  is not there; `[data-learned="<path>"]` in the summary of a work.
+  is not there; `[data-learned="<path>"]`, `[data-not-kept]`, a button, `[data-knew="<path>"]`, with
+  `[data-said=helped|confused]`, and `[data-knew-more]` in the summary of a work, the path empty for one that leads nowhere; `[data-brain-by=recent|useful|unused|failing]`, a button, with
+  `[data-by-choice=<the same>]`; `[data-list=useful|unused|failing]`, with `[data-counted="<day>"]`, `[data-helped=<n>]`, `[data-unused=not_given|ignored]`,
+  `[data-fails=confused|repeated]` and `[data-fail-task=<id>]` in it.
 - **One request.** `$V browse brain "${ON[@]}" "click=[data-page=brain]" "wait=[data-brain] [data-row]"`: of the page, the server
   is only asked for `/api/brain`, and for `/api/brain/note` once a note opens.
 - **Search, filter and the keyboard.** `"fill=[data-brain-search]::quotes" "wait=[data-found]" "fill=[data-brain-search]::"
@@ -77,6 +85,16 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   press=f "wait=[data-wide]" press=f press=Escape "gone=[data-panel=work]"`.
 - **A note, its work and back.** `"goto=/brain?work=note:projects/demo/greeting-comments-say-hola.md" "click=[data-note-task] >> nth=0"
   "wait=[data-work-body]" press=Escape "wait=[data-work^=\"note:\"]" press=Escape "gone=[data-panel=work]"`.
+- **A work, one of its notes and back.** The seed's done tasks were given notes. `$V browse work-notes "${ON[@]}" "goto=/tasks?work=<id of one>"
+  "wait=[data-knew]" "click=[data-knew] >> nth=0" "wait=[data-work^=\"note:\"]" press=Escape "wait=[data-knew]"`. For one that goes on and one that learned
+  something, the task of «A task from its start to its end» below, while it waits and once it is `done`; `[data-not-kept]` is there when the
+  reviewer of the notes turned one down. A flag `learned:<id>` written with `sqlite3`, with the server stopped, gives any task the ones it needs.
+- **The lists.** `"click=[data-page=brain]" "click=[data-brain-by]" "click=[data-by-choice=useful]" "wait=[data-list=useful] [data-helped]"
+  "click=[data-brain-by]" "click=[data-by-choice=failing]" "click=[data-fail-task] >> nth=0" "wait=[data-work-body]" press=Escape
+  "click=[data-brain-by]" "click=[data-by-choice=unused]" "wait=[data-list=unused]"`. «Not used» has the two of the seed of two months ago, `releases-go-by-tags` and `old-greeting-was-bash`,
+  which sessions did read, and none of those pushed today. Empty, `"answer=/brain?by=useful::<file>"`
+  with the JSON of an empty list: `{"today":"2026-01-31","by":"useful","notes":0,"used":0,"cards":[{"place":"me","notes":1,"kinds":{"pitfall":0,"decision":0,"preference":1,"other":0}}],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"rows":[]}`.
+- **From the performance.** `"goto=/settings/performance?tab=notes" "wait=[data-list=useful]"` in the new app; with the switch off, the tab itself.
 - **The addresses.** `"goto=/settings/brain?view=notes&find=plain-words" "wait=[data-work=\"note:me/plain-words.md\"]"`; and with the
   switch off, `"goto=/brain"` shows Settings › Brain.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `[aria-label="Back"]` to close a note.
@@ -90,7 +108,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `$V api GET /brain` given an `about` in each card, `["Prices","The cart"]`, and its rows shared out among several `days`.
 - **The page, as the server answers it.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
   `queue-order`; `notes` is what `kinds` adds up to and what the cards do; `since` is the day of the first task that was given one; the rows
-  are under today.
+  are under today, but the two of the seed of two months ago.
 - **A filter.** `$V api GET "/brain?project=demo&kind=decision&limit=1"`: `notes` is all the decisions of `demo`, with one row, and
   `next`. `$V api GET "/brain?project=demo&kind=decision&limit=1&after=<next>"` gives another.
 - **While a note comes in.** Between those two, `$V api POST /wong/notes/new '{"shelf":"demo","name":"tabs-not-spaces","description":"Scripts
