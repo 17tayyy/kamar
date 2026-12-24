@@ -138,7 +138,7 @@ export function Notifications({ s }: { s: Settings }) {
             const label = t(("notify.kind." + k) as Key);
             const on = !n.off.includes(k);
             return (
-              <Field desc={t(("notify.kind." + k + "Desc") as Key)} key={k} label={label}>
+              <Field desc={t(("notify.kind." + k + "Desc") as Key)} id={anchor("notify.off." + k)} key={k} label={label}>
                 <Switch label={label} on={on} onChange={(next) => put({ off: next ? n.off.filter((x) => x !== k) : [...n.off, k] })} />
               </Field>
             );

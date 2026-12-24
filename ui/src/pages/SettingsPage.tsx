@@ -37,7 +37,7 @@ import type { Settings } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link, navigate, useAddress, useHash } from "~/router";
-import { anchor, search, textOf } from "~/work/options";
+import { anchor, search, switchOf, textOf } from "~/work/options";
 import { usePhone } from "~/work/phone";
 import { Message } from "./Message";
 import { Agents } from "./settings/Agents";
@@ -189,7 +189,7 @@ function Found({ q, onPick }: { q: string; onPick: () => void }) {
           <a
             className="block rounded-md px-2 py-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:px-3"
             key={o.key}
-            {...link(`/settings/${o.page}#${anchor(o.key)}`)}
+            {...link(`/settings/${o.page}#${anchor(switchOf(o.key))}`)}
           >
             <span className="block truncate text-sm">{textOf(o, lang).label}</span>
             <span className="block truncate text-muted-foreground text-xs">
