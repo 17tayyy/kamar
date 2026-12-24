@@ -266,8 +266,8 @@ again.
 - A row has its switch, pressed without opening it, its name, its projects or "all", "Asks you" or "Only tells" when it does
   not start on its own, and when it goes or what sets it off.
 - Its last twelve times are bars, the latest at the right, and say how many of each under the pointer: `app-chart-green` went
-  well, `app-track` had nothing to do, `app-on` was a one-off failure, `app-blue` is under way and `app-chart-red` did not
-  work out.
+  well, `app-mut` at 40 % had nothing to do, `app-on` was a one-off failure, `app-blue` is under way and `app-chart-red` did
+  not work out.
 - How a time went is said by what happened, the first sentence of its report or its pull request, and never by its task's id.
 - A guard kamar stopped says so in its row, in the place of what sets it off, and the icon of the page has a red dot,
   whichever the project; on a phone, "More" and its row have it. One that could not look this time says it with no dot.
@@ -276,8 +276,8 @@ again.
   whole".
 - "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
 - Deleting one is undone for some seconds, so it does not ask first.
-- With the room of a narrow page, how the last time went is left to the panel. A phone has the switch, the name and when, and
-  the week goes sideways.
+- With little room, the names leave the week, and with even less how the last time went is left to the panel. A phone has the
+  switch, the name and when, and the week goes sideways.
 
 ## The plan
 

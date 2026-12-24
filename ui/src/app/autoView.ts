@@ -86,7 +86,8 @@ export function aboutSays(r: AutoRun): string {
 
 export const barColor: Record<Bar, string> = {
   good: "bg-app-chart-green",
-  nothing: "bg-app-track",
+  // Darker than app-track, which is not seen over a row that is open.
+  nothing: "bg-app-mut/40",
   flaky: "bg-app-on",
   going: "bg-app-blue",
   bad: "bg-app-chart-red",
