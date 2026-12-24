@@ -511,8 +511,10 @@ type taskLine struct {
 	State string `json:"state"`
 	Repo  string `json:"repo"`
 	Issue string `json:"issue,omitempty"`
-	Task  string `json:"task"`
-	PR    string `json:"pr,omitempty"`
+	// IssueKind is the source of Issue: kamar, github or linear.
+	IssueKind string `json:"issue_kind,omitempty"`
+	Task      string `json:"task"`
+	PR        string `json:"pr,omitempty"`
 	// WantsPR says kamar opens a pull request for it once it is done.
 	WantsPR bool `json:"wants_pr,omitempty"`
 	// PRState is where its pull request stands, as kamar last read it: open, draft, merged or closed.
@@ -630,7 +632,7 @@ func (s *Server) taskLine(ctx context.Context, t store.Task) taskLine {
 		state = "stopping"
 	}
 	r, ok := outline(t)
-	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), Task: clip(firstLine(t.Text), 120),
+	l := taskLine{ID: t.ID, State: state, Repo: s.repoOf(ctx, t.Source), Issue: t.IssueRef(), IssueKind: t.IssueKind(), Task: clip(firstLine(t.Text), 120),
 		PR: t.PRURL, WantsPR: t.WantsPR, Created: at(t.Created), Started: at(t.Started), Ended: at(t.Finished), Machine: t.Machine,
 		Placed: t.Placed, NextMachine: t.Next, WorkedOn: workedOn(t), Moving: t.Moving,
 		Publishing: t.Publishing && t.PRURL == "", Stopped: t.Stopped, Start: string(t.Start), After: t.After, Demoted: t.Demoted,

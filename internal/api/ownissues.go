@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,23 +30,10 @@ import (
 
 // The sources of an issue: kamar itself, GitHub and Linear.
 const (
-	kindOwn    = "kamar"
-	kindGitHub = "github"
-	kindLinear = "linear"
+	kindOwn    = store.KindOwn
+	kindGitHub = store.KindGitHub
+	kindLinear = store.KindLinear
 )
-
-// kindOf is the source of a task's issue, or none without one.
-func kindOf(t store.Task) string {
-	switch {
-	case t.OwnIssue != "":
-		return kindOwn
-	case strings.Contains(t.Issue, "#"):
-		return kindGitHub
-	case t.Issue != "":
-		return kindLinear
-	}
-	return ""
-}
 
 // priorityLabel is what Linear calls a priority.
 func priorityLabel(p int) string {
@@ -107,6 +95,30 @@ type ownCard struct {
 	Position *int            `json:"position,omitempty"`
 	Demoted  *store.Demotion `json:"demoted,omitempty"`
 	Created  time.Time       `json:"created"`
+	// ProjectLabels are those the issues of its project have, the most used first.
+	ProjectLabels []string `json:"project_labels,omitempty"`
+}
+
+// labelsOf are the labels the issues of a project have, the most used first.
+func (s *Server) labelsOf(project string) ([]string, error) {
+	all, err := s.ownIssues()
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]int{}
+	for _, i := range all {
+		if i.Project == project {
+			for _, l := range i.Labels {
+				used[l]++
+			}
+		}
+	}
+	return slices.SortedFunc(maps.Keys(used), func(a, b string) int {
+		if used[a] != used[b] {
+			return used[b] - used[a]
+		}
+		return strings.Compare(a, b)
+	}), nil
 }
 
 // ownIssues are the issues of kamar's own, each with the project its repository is of now.
@@ -883,9 +895,10 @@ func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) 
 	}
 	cfg := s.Config.Get()
 	v := linearView(i, cfg)
-	v.Body = i.Description
-	if rp := (linearTaker(s.Config)).RepoFor(i); rp != nil {
-		v.Repo = repoName(ctx, rp.Source)
+	// Its project is kamar's, as its card says on the board, and not the one it has in Linear.
+	v.Body, v.Project = i.Description, ""
+	if rp := s.linearRepo(i, cfg.Repos); rp != nil {
+		v.Repo, v.Project = repoName(ctx, rp.Source), rp.InProject()
 	}
 	out := issueCard{issueView: v}
 	said, err := c.Comments(ctx, i.Identifier, 100)
@@ -933,6 +946,9 @@ func (s *Server) ownCardOf(ctx context.Context, ref string) (issueCard, error) {
 		}
 		t, _ := s.Store.Glance(a)
 		own.After = append(own.After, boardRef{Task: a, Title: firstLine(t.Text, 120)})
+	}
+	if own.ProjectLabels, err = s.labelsOf(i.Project); err != nil {
+		return issueCard{}, err
 	}
 	if i.Idea != "" {
 		if idea, err := s.Store.GetIdea(i.Idea); err == nil {

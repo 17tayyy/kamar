@@ -20,6 +20,8 @@ export interface TaskLine {
   state: TaskState;
   repo: string;
   issue?: string;
+  // issue_kind is the source of issue: kamar, github or linear.
+  issue_kind?: "kamar" | "github" | "linear";
   task: string;
   pr?: string;
   pr_state?: "open" | "draft" | "merged" | "closed";

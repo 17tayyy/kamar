@@ -1,9 +1,9 @@
-import { Brain, Repeat, Search as SearchIcon, Settings, X, type LucideIcon } from "lucide-react";
+import { Brain, Repeat, Search as SearchIcon, Settings, Undo2, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "~/data/api";
 import type { BrainNote } from "~/data/brain";
 import { projectOf, type FrameData } from "~/data/frame";
-import { pullWork, workAddress } from "~/data/whole";
+import { ideaWork, issueWork, pullWork, workAddress } from "~/data/whole";
 import type { Guard, PullLine, Schedule, TaskLine } from "~/data/work";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -12,7 +12,8 @@ import { navigate } from "~/router";
 import { subText } from "~/work/guards";
 import { notePath } from "~/work/notes";
 import { Layer } from "./Layer";
-import { touchButton } from "./look";
+import { focus, touchButton } from "./look";
+import { restoreIdea, restoreIssue } from "./ownActions";
 import type { AppPage } from "./pages";
 import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 
@@ -25,6 +26,46 @@ interface Hit {
   kind: string;
   repo?: string;
   to: string;
+  // restore brings back one that was dropped.
+  restore?: () => Promise<boolean>;
+  // issue is the one it is, of GitHub or Linear, or the one its task carries out, as a work.
+  issue?: string;
+}
+
+// Kept is an idea or an issue as GET /search gives it; "issue" is one of GitHub.
+interface Kept {
+  kind: "idea" | "kamar" | "issue" | "linear";
+  ref: string;
+  title: string;
+  state: string;
+}
+
+const kept = (kind: Kept["kind"], asked: string) =>
+  api<{ items: Kept[] | null; errors?: Record<string, string> }>(`/search?kind=${kind}&q=${asked}`).then(({ items, errors }) => {
+    if (errors?.[kind]) throw new Error(errors[kind]);
+    return items;
+  });
+
+// One that became an issue, or a task, is found as that.
+const goesOn = new Set(["open", "dropped"]);
+
+function ownHit({ kind, ref, title, state }: Kept): Hit {
+  const dropped = state === "dropped";
+  const idea = kind === "idea";
+  const says = t(idea ? "frame.state.idea" : "frame.state.issue");
+  return {
+    key: kind + ref,
+    standing: idea ? { state: "idea", place: "ideas" } : { state: "issue", place: "issues" },
+    text: title,
+    kind: [idea ? says : `${says} ${ref}`, dropped && t("own.isDropped").toLowerCase()].filter(Boolean).join(" · "),
+    to: workAddress(idea ? ideaWork(ref) : issueWork("kamar", ref)),
+    restore: dropped ? () => (idea ? restoreIdea({ id: ref, title }) : restoreIssue({ issue: ref, title })) : undefined,
+  };
+}
+
+function theirHit({ kind, ref, title }: Kept): Hit {
+  const issue = issueWork(kind === "linear" ? "linear" : "github", ref);
+  return { key: kind + ref, standing: { state: "issue", place: "issues" }, text: title, kind: `${t("frame.state.issue")} ${ref}`, to: workAddress(issue), issue };
 }
 
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
@@ -34,12 +75,22 @@ const latest = 30;
 interface Found {
   q: string;
   hits: Hit[];
+  // theirs are the issues of GitHub and Linear, once they answer.
+  theirs?: Hit[];
   error?: string;
 }
 
 const work = (x: TaskLine): Hit => {
   const standing = taskStanding(x);
-  return { key: "t" + x.id, standing, text: x.task, kind: t(`frame.place.${standing.place}`), repo: x.repo, to: workAddress(x.id) };
+  return {
+    key: "t" + x.id,
+    standing,
+    text: x.task,
+    kind: t(`frame.place.${standing.place}`),
+    repo: x.repo,
+    to: workAddress(x.id),
+    issue: x.issue && x.issue_kind && x.state !== "cancelled" ? issueWork(x.issue_kind, x.issue) : undefined,
+  };
 };
 
 interface Auto {
@@ -66,18 +117,26 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
     );
   }
   const asked = encodeURIComponent(q);
-  const [tasks, pulls, notes, auto] = await Promise.allSettled([
+  const [ideas, issues, tasks, pulls, notes, auto] = await Promise.allSettled([
+    kept("idea", asked),
+    kept("kamar", asked),
     api<TaskLine[] | null>(`/tasks?limit=${each}&q=${asked}`),
     api<PullLine[] | null>(`/pulls?state=all&limit=${each}&q=${asked}`),
     api<BrainNote[] | null>(`/memory/notes?q=${asked}`),
     autos(),
   ]);
   const got = <T,>(r: PromiseSettledResult<T[] | null>) => (r.status === "fulfilled" && r.value) || [];
-  const failed = [tasks, pulls, notes, auto].find((r) => r.status === "rejected");
+  const failed = [ideas, issues, tasks, pulls, notes, auto].find((r) => r.status === "rejected");
   return {
     q,
     error: failed && String((failed.reason as Error).message),
     hits: [
+      ...[got(ideas), got(issues)].flatMap((found) =>
+        found
+          .filter((x) => goesOn.has(x.state))
+          .slice(0, each)
+          .map(ownHit),
+      ),
       ...got(tasks).map(work),
       ...got(pulls).map((x) => ({
         key: "p" + x.pull,
@@ -97,8 +156,22 @@ async function find(q: string, autos: () => Promise<Auto[]>): Promise<Found> {
   };
 }
 
-// Search finds tasks, pull requests, notes, what is automatic and settings by their words, and with none has the pages
-// and the latest tasks. What kamar finds comes all together.
+// elsewhere finds the issues of GitHub and Linear, which are asked for there and take longer than what kamar has.
+async function elsewhere(q: string): Promise<{ hits: Hit[]; error?: string }> {
+  const got = await Promise.allSettled((["issue", "linear"] as const).map((kind) => kept(kind, encodeURIComponent(q))));
+  const failed = got.find((r) => r.status === "rejected");
+  return { hits: got.flatMap((r) => (r.status === "fulfilled" && r.value ? r.value.slice(0, each).map(theirHit) : [])), error: failed && String((failed.reason as Error).message) };
+}
+
+// withTheirs adds to what kamar found the issues that live elsewhere, but for those whose task is there already.
+function withTheirs(found: Found, { hits, error }: { hits: Hit[]; error?: string }): Found {
+  const taken = new Set(found.hits.flatMap((h) => h.issue?.toLowerCase() ?? []));
+  return { ...found, theirs: hits.filter((h) => !taken.has(h.issue!.toLowerCase())), error: found.error ?? error };
+}
+
+// Search finds ideas and issues, also those dropped, tasks, pull requests, notes, what is automatic and settings by their
+// words, and with none has the pages and the latest tasks. What kamar has comes all together, and the issues of GitHub and
+// Linear come later and go last: nothing moves from under the row that is chosen.
 export function Search({ open, onClose, pages, phone, projects }: { open: boolean; onClose: () => void; pages: AppPage[]; phone: boolean; projects: FrameData["projects"] }) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found>({ q: "", hits: [] });
@@ -122,7 +195,14 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
         autos.current = undefined;
         throw e;
       }));
-    const timer = window.setTimeout(() => void find(q, all).then((f) => !gone && setFound(f)), q ? 150 : 0);
+    const ask = async () => {
+      const theirs = q ? elsewhere(q) : undefined;
+      const own = await find(q, all);
+      if (!gone) setFound(own);
+      const more = await theirs;
+      if (!gone && more) setFound((f) => (f.q === q ? withTheirs(f, more) : f));
+    };
+    const timer = window.setTimeout(() => void ask(), q ? 150 : 0);
     return () => {
       gone = true;
       window.clearTimeout(timer);
@@ -138,12 +218,19 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
   );
   const answered = found.q === q;
   const known = answered ? found.hits : [];
-  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q)))] : [...places.slice(0, pages.length), ...known];
+  const theirs = (answered && found.theirs) || [];
+  const hits: Hit[] = q ? [...known, ...places.filter((p) => plain(p.text).includes(plain(q))), ...theirs] : [...places.slice(0, pages.length), ...known];
   const hot = Math.min(at, hits.length - 1);
 
   const go = (to: string) => {
     onClose();
     navigate(to);
+  };
+  // bring brings back one that was dropped, and stays in the search: it says so at once.
+  const bring = async (h: Hit) => {
+    const now = (as: Partial<Hit>) => setFound((f) => ({ ...f, hits: f.hits.map((x) => (x.key === h.key ? { ...x, ...as } : x)) }));
+    now({ restore: undefined, kind: h.kind.split(" · ")[0] });
+    if (!(await h.restore!())) now(h);
   };
   const move = (by: number) => {
     if (!hits.length) return;
@@ -186,28 +273,44 @@ export function Search({ open, onClose, pages, phone, projects }: { open: boolea
       </div>
       <div className="min-h-0 overflow-y-auto p-1.25" id="found" ref={list} role="listbox">
         {hits.map((h, i) => (
-          <button
-            aria-selected={i === hot}
-            className={cn(
-              "flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-app-row px-2.5 text-start aria-selected:bg-app-hov",
-              phone ? "min-h-app-touch text-app-touch" : "min-h-9",
+          <div className="flex items-center gap-1" key={h.key} role="presentation">
+            <button
+              aria-selected={i === hot}
+              className={cn(
+                "flex flex-1 min-w-0 cursor-pointer items-center gap-2.5 rounded-app-row px-2.5 text-start aria-selected:bg-app-hov",
+                phone ? "min-h-app-touch text-app-touch" : "min-h-9",
+              )}
+              id={"found-" + i}
+              onClick={() => go(h.to)}
+              onPointerMove={() => i !== hot && setAt(i)}
+              role="option"
+              tabIndex={-1}
+              type="button"
+            >
+              <span className="grid size-4 shrink-0 place-items-center text-app-mut">
+                {h.standing ? <StateIcon standing={h.standing} /> : h.icon && <h.icon className="size-4" />}
+              </span>
+              <span className="min-w-0 flex-1 truncate font-medium">{h.text}</span>
+              <span className="max-w-1/2 shrink-0 truncate text-app-mut text-app-sm">{h.repo ? `${projectOf(projects, h.repo)} · ${h.kind}` : h.kind}</span>
+            </button>
+            {h.restore && (
+              <button
+                className={cn(
+                  "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-app-row border border-app-line px-2.25 font-medium text-app-sm hover:bg-app-hov phone:h-app-touch phone:w-app-touch phone:justify-center phone:px-0 [&>svg]:size-3.25 phone:[&>svg]:size-4.5",
+                  focus,
+                )}
+                aria-label={`${t("own.restore")}: ${h.text}`}
+                data-restore={h.key}
+                onClick={() => void bring(h)}
+                type="button"
+              >
+                <Undo2 />
+                {!phone && t("own.restore")}
+              </button>
             )}
-            id={"found-" + i}
-            key={h.key}
-            onClick={() => go(h.to)}
-            onPointerMove={() => i !== hot && setAt(i)}
-            role="option"
-            tabIndex={-1}
-            type="button"
-          >
-            <span className="grid size-4 shrink-0 place-items-center text-app-mut">
-              {h.standing ? <StateIcon standing={h.standing} /> : h.icon && <h.icon className="size-4" />}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-medium">{h.text}</span>
-            <span className="max-w-1/2 shrink-0 truncate text-app-mut text-app-sm">{h.repo ? `${projectOf(projects, h.repo)} · ${h.kind}` : h.kind}</span>
-          </button>
+          </div>
         ))}
-        {q && answered && !hits.length && !found.error && <p className="p-5.5 text-center text-app-mut">{t("frame.searchNone")}</p>}
+        {q && answered && found.theirs && !hits.length && !found.error && <p className="p-5.5 text-center text-app-mut">{t("frame.searchNone")}</p>}
         {answered && found.error && (
           <p className="px-2.5 py-3 text-app-red" role="alert">
             {t("frame.searchFailed", { why: found.error })}

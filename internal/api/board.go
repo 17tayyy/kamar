@@ -49,7 +49,9 @@ type boardCard struct {
 	Repo    string `json:"repo,omitempty"`
 	Project string `json:"project,omitempty"`
 	Issue   string `json:"issue,omitempty"`
-	Machine string `json:"machine,omitempty"`
+	// IssueKind is the source of its issue: kamar, github or linear.
+	IssueKind string `json:"issue_kind,omitempty"`
+	Machine   string `json:"machine,omitempty"`
 }
 
 // How an issue of the board starts.
@@ -61,7 +63,9 @@ const (
 
 // boardIdea is an open idea.
 type boardIdea struct {
-	ID      string    `json:"id"`
+	ID string `json:"id"`
+	// Title is the first line of its text.
+	Title   string    `json:"title"`
 	Text    string    `json:"text"`
 	Project string    `json:"project,omitempty"`
 	Files   int       `json:"files,omitempty"`
@@ -123,7 +127,9 @@ const (
 	boardSecret   = "secret"
 )
 
-// boardWait is something that waits for the user. Key is the one the inbox marks it with.
+// boardWait is a work that waits for the user, once however many things it waits for: with a question it is that, and
+// Pull its pull request; a pull request with decisions to settle has them in Decisions. Key is the one the inbox marks
+// the first of them with.
 type boardWait struct {
 	boardCard
 	Key  string `json:"key"`
@@ -352,7 +358,7 @@ func (b boardReads) has(name string) bool {
 
 func (b boardReads) card(t store.Task) boardCard {
 	name := b.Tools.RepoOf(b.ctx, t.Source)
-	return boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.IssueRef(),
+	return boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: b.projects[strings.ToLower(name)], Issue: t.IssueRef(), IssueKind: t.IssueKind(),
 		Machine: store.MachineKey(t.Machine)}
 }
 
@@ -365,7 +371,7 @@ func (b boardReads) ideas() ([]boardIdea, error) {
 	out := []boardIdea{}
 	for _, i := range all {
 		if b.project == "" || i.Project == b.project {
-			out = append(out, boardIdea{ID: i.ID, Text: clip(i.Text, ideaTextMost), Project: i.Project, Files: len(i.Files), From: i.Origin, Session: i.Session, At: i.Created})
+			out = append(out, boardIdea{ID: i.ID, Title: firstLine(i.Text, 120), Text: clip(i.Text, ideaTextMost), Project: i.Project, Files: len(i.Files), From: i.Origin, Session: i.Session, At: i.Created})
 		}
 	}
 	return out, nil
@@ -409,7 +415,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if t.State != store.Backlog || !ok || b.waits[t.ID] {
 			continue
 		}
-		c := boardIssue{boardCard: b.card(t), Kind: kindOf(t), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
+		c := boardIssue{boardCard: b.card(t), Kind: t.IssueKind(), Starts: startsPerson, Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
 		c.Machine = store.MachineKey(o.Machine)
 		if o.Waits == queue.WaitsAfter {
 			c.Starts = startsAfter
@@ -426,7 +432,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if !ok || b.project != "" && i.Project != b.project {
 			continue
 		}
-		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: b.repoOf(b.ctx, i.Source), Project: i.Project, Issue: i.Ref, Machine: store.MachineKey(o.Machine)}, Kind: kindOwn,
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: b.repoOf(b.ctx, i.Source), Project: i.Project, Issue: i.Ref, IssueKind: kindOwn, Machine: store.MachineKey(o.Machine)}, Kind: kindOwn,
 			Defined: !i.Definition.Empty(), Files: len(i.Files), Labels: i.Labels, Priority: i.Priority, PriorityLabel: priorityLabel(i.Priority), Starts: startsPerson,
 			Waits: o.Waits, Until: moment(o.Until), After: b.refs(o.After, own)}
 		if o.Waits == queue.WaitsAfter {
@@ -452,7 +458,7 @@ func (b boardReads) issues(look queue.Look, list openList) ([]boardIssue, error)
 		if taken[strings.ToLower(i.Ref)] {
 			continue
 		}
-		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref}, Kind: i.Kind, Starts: startsPerson}
+		c := boardIssue{boardCard: boardCard{Title: i.Title, Repo: i.Repo, Project: b.projects[strings.ToLower(i.Repo)], Issue: i.Ref, IssueKind: i.Kind}, Kind: i.Kind, Starts: startsPerson}
 		c.of(i)
 		out = append(out, c)
 	}
@@ -619,46 +625,67 @@ func (b boardReads) waiting(all []store.Task) ([]boardWait, error) {
 		return nil, err
 	}
 	out := []boardWait{}
-	for _, w := range in.left(marks.Gone) {
-		c := boardWait{Key: w.key, Kind: string(w.kind)}
-		switch w.kind {
-		case waitTask, waitChat:
-			continue
-		case waitAsk:
-			b.ask(&c, in.Status.Waiting[w.at].ID)
-		case waitScheduled:
-			t := b.byID[in.Status.Asking[w.at].ID]
-			c.boardCard, c.Since = b.card(t), moment(t.Created)
-		case waitProposal:
-			p := in.Status.Proposals[w.at]
-			c.Proposal, c.Title, c.Since = p.ID, firstLine(p.why, 120), moment(p.at)
-			for _, it := range p.Items {
-				if it.Kind == store.ItemNote {
-					continue
+	mine := slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat })
+	for _, work := range in.byWork(mine) {
+		// A pull request is what its decisions are of.
+		first := work[0]
+		if i := slices.IndexFunc(work, func(w wait) bool { return w.kind == waitPull }); i > 0 && first.kind == waitDecisions {
+			first = work[i]
+		}
+		c := b.wait(in, first)
+		for _, w := range work {
+			if w != first {
+				also := b.wait(in, w)
+				if c.Pull == nil {
+					c.Pull = also.Pull
 				}
-				if c.Repo = it.repo; it.task != "" {
-					c.Title = firstLine(it.task, 120)
+				if c.Decisions == nil {
+					c.Decisions = also.Decisions
 				}
-				break
 			}
-		case waitDecisions:
-			pq := in.Decisions[w.at]
-			c.Title, c.Task, c.Repo, c.Since, c.Decisions = pq.Title, pq.Task, pq.Repo, moment(pq.Updated), &pq
-		case waitSetup:
-			sg := in.Suggestions[w.at]
-			at, _ := time.Parse(time.RFC3339, sg.At)
-			c.Title, c.Repo, c.Since, c.Setup = sg.Repo, sg.Repo, moment(at), sg.State
-		case waitPull:
-			b.pull(&c, in.Open[w.at])
+			// A pull request's decisions wait along with it, or once it closed, when its task ended.
+			if w.kind != waitDecisions && c.Task != "" {
+				b.waits[c.Task] = true
+			}
 		}
 		c.Project = b.projects[strings.ToLower(c.Repo)]
-		// A pull request's decisions wait along with it, or once it closed, when its task ended.
-		if w.kind != waitDecisions && c.Task != "" {
-			b.waits[c.Task] = true
-		}
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// wait is the card of one thing that waits.
+func (b boardReads) wait(in inboxReads, w wait) boardWait {
+	c := boardWait{Key: w.key, Kind: string(w.kind)}
+	switch w.kind {
+	case waitAsk:
+		b.ask(&c, in.Status.Waiting[w.at].ID)
+	case waitScheduled:
+		t := b.byID[in.Status.Asking[w.at].ID]
+		c.boardCard, c.Since = b.card(t), moment(t.Created)
+	case waitProposal:
+		p := in.Status.Proposals[w.at]
+		c.Proposal, c.Title, c.Since = p.ID, firstLine(p.why, 120), moment(p.at)
+		for _, it := range p.Items {
+			if it.Kind == store.ItemNote {
+				continue
+			}
+			if c.Repo = it.repo; it.task != "" {
+				c.Title = firstLine(it.task, 120)
+			}
+			break
+		}
+	case waitDecisions:
+		pq := in.Decisions[w.at]
+		c.Title, c.Task, c.Repo, c.Since, c.Decisions = pq.Title, pq.Task, pq.Repo, moment(pq.Updated), &pq
+	case waitSetup:
+		sg := in.Suggestions[w.at]
+		at, _ := time.Parse(time.RFC3339, sg.At)
+		c.Title, c.Repo, c.Since, c.Setup = sg.Repo, sg.Repo, moment(at), sg.State
+	case waitPull:
+		b.pull(&c, in.Open[w.at])
+	}
+	return c
 }
 
 // ask is the question of a task, or the secret it lacks.
@@ -685,7 +712,7 @@ func (b boardReads) pull(c *boardWait, read pullRead) {
 	c.Pull = &boardPull{Pull: read.Pull, Number: p.Pull.Number, URL: p.Pull.URL, Author: p.Pull.Author, State: read.State, Additions: read.Additions,
 		Deletions: read.Deletions, HeadSHA: p.Pull.HeadSHA, Risk: riskOf(p), Counts: counts, Auto: row.Auto, Pending: row.Pending, Red: row.Red}
 	if t, ok := b.byID[p.TaskID]; ok {
-		c.Issue, c.Machine, c.Pull.Rounds = t.IssueRef(), store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
+		c.Issue, c.IssueKind, c.Machine, c.Pull.Rounds = t.IssueRef(), t.IssueKind(), store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
 		c.Pull.Image = b.image(t.ID, c.Pull.Rounds)
 	}
 }

@@ -114,11 +114,14 @@ async function send(key: string, run: (text: string) => Promise<unknown>, said: 
 
 export const tell = (task: TaskView) => send(task.id, (text) => api(`/tasks/${task.id}/say`, { text }), { says: t("detail.told"), sub: task.task });
 
+// left has the frame count a task that goes on out of what waits, unless its pull request still does.
+const left = (task: TaskView) => (task.pr_state === "open" || task.pr_state === "draft" ? (_: string, data: unknown) => data : oneLess);
+
 // giveSecret shows the task going on only once kamar has the key: before, its field would leave with what was written.
 export async function giveSecret(task: TaskView, value: string) {
   const took = await act(() => api(`/tasks/${task.id}/secret`, { name: task.secret, value }));
   if (!took) return false;
-  apply(both(answered(task.id), oneLess)).done();
+  apply(both(answered(task.id), left(task))).done();
   toast(t("secret.saved", { name: task.secret! }), { sub: task.task });
   return true;
 }
@@ -127,7 +130,7 @@ export async function giveSecret(task: TaskView, value: string) {
 export function goWithout(task: TaskView) {
   const name = task.secret!;
   undoable(t("detail.withoutSaid", { name }), () => api(`/tasks/${task.id}/answer`, { answer: t("detail.withoutSays", { name }) }), {
-    change: both(answered(task.id), oneLess),
+    change: both(answered(task.id), left(task)),
     sub: task.task,
   });
 }
@@ -162,23 +165,25 @@ const settled = (pull: string, id: string, choice: "keep" | "change" | "talk"): 
     if (path.split("?")[0] !== "/board") return data;
     const board = data as Board;
     const waiting = board.waiting.flatMap((w) => {
-      if (w.kind !== "decisions" || w.decisions?.pull !== pull) return [w];
+      if (w.decisions?.pull !== pull) return [w];
       const decisions = chosen(w.decisions, id, choice);
-      return pending(decisions).length ? [{ ...w, decisions }] : [];
+      if (pending(decisions).length) return [{ ...w, decisions }];
+      // With them settled, the pull request or the question they came with still waits.
+      return w.kind === "decisions" ? [] : [{ ...w, decisions: undefined }];
     });
     return { ...board, waiting };
   };
 };
 
 // decide settles a decision of a pull request, and says whether nothing else of them waits but what the user left to
-// talk over.
-export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof choicesOf>[number]): boolean {
+// talk over. alone says its work waits for nothing but its decisions.
+export function decide(pq: PullQuestions, q: PullQuestion, o: ReturnType<typeof choicesOf>[number], alone = true): boolean {
   const note = draftOf(whyKey(pq, q)).trim();
   const left = pending(chosen(pq, q.id, o.do));
   const change = settled(pq.pull, q.id, o.do);
   setDraft(whyKey(pq, q), "");
   undoable(t("pd.chose", { label: o.label }), () => api(`/pulls/${pq.repo}/${pq.number}/decisions/${q.id}`, note ? { option: o.option, note } : { option: o.option }), {
-    change: left.length ? change : both(change, oneLess),
+    change: left.length || !alone ? change : both(change, oneLess),
     sub: pq.title,
     undone: () => note && giveBack(whyKey(pq, q), note),
   });

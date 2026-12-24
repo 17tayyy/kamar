@@ -61,6 +61,8 @@ type pullRead struct {
 	State     string `json:"state"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
+	// task is the one that opened it, only for the board.
+	task string
 }
 
 type setupRead struct {
@@ -114,6 +116,42 @@ func (in inboxReads) keys() []string {
 // left is what waits for the user, less what they took off the inbox.
 func (in inboxReads) left(gone []string) []wait {
 	return slices.DeleteFunc(in.waits(), func(w wait) bool { return slices.Contains(gone, w.key) })
+}
+
+// workOf is the work a wait is of: its task, or a pull request no task of kamar's opened; none for a proposal or a setup.
+func (in inboxReads) workOf(w wait) string {
+	task, pull := "", ""
+	switch w.kind {
+	case waitAsk:
+		task = in.Status.Waiting[w.at].ID
+	case waitScheduled:
+		task = in.Status.Asking[w.at].ID
+	case waitDecisions:
+		task, pull = in.Decisions[w.at].Task, in.Decisions[w.at].Pull
+	case waitPull:
+		task, pull = in.Open[w.at].task, in.Open[w.at].Pull
+	}
+	if task != "" {
+		return task
+	}
+	return strings.ToLower(pull)
+}
+
+// byWork puts together what waits of the same work, such as a question and the pull request of its task: the board has
+// it in one card, and the frame counts it once.
+func (in inboxReads) byWork(all []wait) [][]wait {
+	var out [][]wait
+	at := map[string]int{}
+	for _, w := range all {
+		work := in.workOf(w)
+		if i, ok := at[work]; ok && work != "" {
+			out[i] = append(out[i], w)
+			continue
+		}
+		at[work] = len(out)
+		out = append(out, []wait{w})
+	}
+	return out
 }
 
 func (in inboxReads) waits() []wait {

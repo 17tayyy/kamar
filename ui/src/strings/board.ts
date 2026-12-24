@@ -1,9 +1,11 @@
 // The words of the board of the new app.
 export const en = {
+  "board.ideas": "Ideas",
   "board.issues": "Issues",
   "board.working": "Running",
   "board.waiting": "Waits for you",
   "board.ended": "Finished",
+  "board.none.ideas": "No idea to sort out",
   "board.none.issues": "No issues",
   "board.none.working": "Nothing running",
   "board.none.waiting": "Nothing waits for you",
@@ -90,10 +92,12 @@ export const en = {
 };
 
 export const es: Record<keyof typeof en, string> = {
+  "board.ideas": "Ideas",
   "board.issues": "Issues",
   "board.working": "En marcha",
   "board.waiting": "Te espera",
   "board.ended": "Terminado",
+  "board.none.ideas": "Ninguna idea por filtrar",
   "board.none.issues": "No hay issues",
   "board.none.working": "Nada en marcha",
   "board.none.waiting": "Nada te espera",

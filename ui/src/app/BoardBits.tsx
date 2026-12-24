@@ -7,7 +7,9 @@ import {
   FilePenLine,
   FlaskConical,
   Globe,
+  Image as ImageIcon,
   LoaderCircle,
+  Pencil,
   Search,
   ShieldCheck,
   Terminal,
@@ -15,15 +17,17 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import { useTick } from "~/components/work/TaskRow";
-import type { BoardCard, BoardEnded, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
-import { locale, t, type Key } from "~/i18n";
+import type { BoardCard, BoardEnded, BoardIdea, BoardIssue, BoardPull, BoardWait, BoardWork, Placed } from "~/data/board";
+import { locale, t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { useAgentParts } from "~/work/agents";
 import { at, clock, took, whyText } from "~/work/format";
 import { behind } from "./boardActions";
-import { SourceMark } from "./SourceMark";
+import { toneOf } from "./labels";
+import { SourceMark, sourceOf } from "./SourceMark";
 import type { Standing } from "./StateIcon";
 
 // The small things a card says, the same in the columns and in the list.
@@ -36,6 +40,8 @@ export type Phase = (typeof phases)[number];
 // standingOf is the icon of a card.
 export function standingOf(p: Placed): Standing {
   switch (p.column) {
+    case "ideas":
+      return { state: "idea", place: "ideas" };
     case "issues":
       return { state: "issue", place: "issues" };
     case "working":
@@ -59,8 +65,8 @@ export function Ref({ card }: { card: BoardCard & { pull?: BoardPull | string } 
   const [, github] = /#(\d+)$/.exec(card.issue || "") || [];
   if (card.issue)
     return (
-      <span className={cn(bit, "min-w-0 tabular-nums")} data-ref="">
-        <SourceMark kind={github ? "github" : "linear"} />
+      <span className={cn(bit, "min-w-0 tabular-nums")} data-ref={sourceOf(card.issue, card.issue_kind)}>
+        <SourceMark kind={sourceOf(card.issue, card.issue_kind)} />
         {github ? "#" + github : card.issue}
       </span>
     );
@@ -99,6 +105,7 @@ export function Clock({ since }: { since?: string }) {
 }
 
 const heights = ["h-1", "h-1.75", "h-2.5"];
+const ranks: Record<number, Key> = { 1: "own.priority.1", 2: "own.priority.2", 3: "own.priority.3", 4: "own.priority.4" };
 
 export function Risk({ level }: { level: NonNullable<BoardPull["risk"]> }) {
   const n = { low: 1, medium: 2, high: 3 }[level];
@@ -112,11 +119,63 @@ export function Risk({ level }: { level: NonNullable<BoardPull["risk"]> }) {
   );
 }
 
-// Linear's priorities go from 1, urgent, to 4, low.
-export function Priority({ issue }: { issue: BoardIssue }) {
+// Label is a label with the color of its name.
+export function Label({ name, children }: { name: string; children?: ReactNode }) {
+  return (
+    <span
+      className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-app-badge border border-app-line px-1.5 font-medium text-app-fg2 text-app-xs phone:text-app"
+      data-label={name}
+    >
+      <i aria-hidden="true" className={cn("size-1.75 shrink-0 rounded-full bg-current", toneOf(name))} />
+      <span className="min-w-0 truncate">{name}</span>
+      {children}
+    </span>
+  );
+}
+
+const origins = { app: Pencil, session: Terminal };
+
+// From is where an idea came from.
+export function From({ idea }: { idea: BoardIdea }) {
+  const Icon = origins[idea.from] ?? Pencil;
+  return (
+    <span className={cn(bit, "min-w-0 shrink")}>
+      <Icon />
+      <span className="min-w-0 truncate">{t(`own.from.${idea.from}`)}</span>
+    </span>
+  );
+}
+
+export function Files({ n }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <span aria-label={tn("own.filesOn", n)} className={cn(bit, "tabular-nums")} role="img" title={tn("own.filesOn", n)}>
+      <ImageIcon />
+      {n}
+    </span>
+  );
+}
+
+export function NotedAt({ idea }: { idea: BoardIdea }) {
+  return (
+    <time className="shrink-0 tabular-nums" dateTime={idea.at} title={at(idea.at)}>
+      {ago(idea.at)}
+    </time>
+  );
+}
+
+// Undefined says that nobody has defined an issue of kamar's own yet.
+export const isUndefined = (issue: BoardIssue) => issue.kind === "kamar" && !issue.task && !issue.defined;
+
+export function Undefined({ issue }: { issue: BoardIssue }) {
+  return isUndefined(issue) ? <span className={bit}>{t("own.undefined")}</span> : null;
+}
+
+// Priorities are Linear's: from 1, urgent, to 4, low.
+export function Priority({ issue }: { issue: Pick<BoardIssue, "priority" | "priority_label"> }) {
   if (!issue.priority) return null;
   const n = issue.priority <= 2 ? 3 : issue.priority === 3 ? 2 : 1;
-  const says = t("board.priority", { name: issue.priority_label || String(issue.priority) });
+  const says = t("board.priority", { name: issue.priority in ranks ? t(ranks[issue.priority]) : issue.priority_label || String(issue.priority) });
   return (
     <span aria-label={says} className="inline-flex h-2.75 shrink-0 items-end gap-0.5" role="img" title={says}>
       {heights.map((h, i) => (

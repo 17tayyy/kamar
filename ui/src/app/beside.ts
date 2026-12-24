@@ -1,4 +1,4 @@
-import { cardsOf, goesIn, ofProject, waitsFor, type Board, type Column, type Placed } from "~/data/board";
+import { cardsOf, goesIn, ofProject, type Board, type Column, type Placed } from "~/data/board";
 import type { FrameData } from "~/data/frame";
 import { workAddress, workOf } from "~/data/whole";
 import { t } from "~/i18n";
@@ -31,8 +31,6 @@ export interface Beside {
   // list is what J and K go through, and review what waits for the user, one after another.
   list: Place[];
   review: Place[];
-  // rest says something waits that does not open here.
-  rest?: boolean;
   address: (p: Place, reviewing: boolean) => string;
   closed: string;
   // seen finds the row or the card of the open work, to bring it into sight.
@@ -53,7 +51,7 @@ export interface Around {
 
 export const isPlace = (p: Place, id: string) => p.id === id || p.alias === id;
 
-const order: Column[] = ["waiting", "working", "issues", "ended"];
+const order: Column[] = ["waiting", "working", "issues", "ideas", "ended"];
 const opened = (board: Board, column: Column) => cardsOf(board, column).filter(workOf);
 const waits = (board: Board) => opened(board, "waiting").filter((p) => p.column !== "waiting" || !goesIn(p.card));
 
@@ -73,29 +71,36 @@ export function firstWait(board: Board): string | undefined {
   return first && workAddress(workOf(first)!, "waiting", true);
 }
 
+const placeOf = (placed: Placed, all: Board, frame: FrameData): Place => ({
+  id: workOf(placed)!,
+  title: titleOf(placed),
+  project: placed.card.project,
+  standing: standingOf(placed),
+  where: t(`board.${placed.column}`),
+  actions: () => actionsOf(placed, { frame, first: all.issues[0] === placed.card || all.ideas[0] === placed.card }),
+  placed,
+});
+
+// onBoard is a work as the board has it, whatever page it is open beside.
+export function onBoard(all: Board | undefined, id: string, frame: FrameData): Place | undefined {
+  const card = cardOf(all, id);
+  return card && placeOf(card, all!, frame);
+}
+
 // boardBeside is the board as the page a work opens beside: next to it are those of its column.
 export function boardBeside(all: Board | undefined, { id, column, project, frame }: Around): Beside {
   const board = all && ofProject(all, project);
-  const placeOf = (placed: Placed): Place => ({
-    id: workOf(placed)!,
-    title: titleOf(placed),
-    project: placed.card.project,
-    standing: standingOf(placed),
-    where: t(`board.${placed.column}`),
-    actions: () => actionsOf(placed, { computers: frame.computers.length, first: board?.issues[0] === placed.card }),
-    placed,
-  });
+  const place = (p: Placed) => placeOf(p, all!, frame);
   const card = cardOf(board, id, column) ?? cardOf(all, id, column);
   const next = card?.column ?? column;
-  const list = board && next && order.includes(next as Column) ? opened(board, next as Column).map(placeOf) : [];
-  const review = board ? waits(board).map(placeOf) : [];
+  const list = board && next && order.includes(next as Column) ? opened(board, next as Column).map(place) : [];
+  const review = board ? waits(board).map(place) : [];
   return {
     page: "board",
     known: !!board,
-    at: card && placeOf(card),
+    at: card && place(card),
     list: list.filter((p, i) => list.findIndex((o) => o.id === p.id) === i),
     review,
-    rest: !!board && waitsFor(board).length > review.length,
     address: (p, reviewing) => workAddress(p.id, p.placed!.column, reviewing),
     closed: "/",
     seen: '[data-board] [aria-current="true"]',

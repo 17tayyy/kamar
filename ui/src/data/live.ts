@@ -61,6 +61,11 @@ export class Live {
     return this.lists.get(path)?.state ?? none;
   }
 
+  // answers says whether this is what kamar last answered to a path, with nothing over it that the user did since.
+  answers(path: string, data: unknown): boolean {
+    return data !== undefined && this.lists.get(path)?.answered === data;
+  }
+
   // loaded is what the paths of a page have answered, whatever their parameters, the last one asked for first.
   loaded(page: string): unknown[] {
     return [...this.lists]

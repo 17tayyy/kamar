@@ -1,6 +1,6 @@
 import type { Activity } from "~/components/work/PullActivity";
 import { loaded, peek } from "./api";
-import type { Board } from "./board";
+import { goesIn, type Board, type BoardWait } from "./board";
 import type { FrameData } from "./frame";
 import type { Change } from "./live";
 import type { AutoMerge, TaskLine, TaskState } from "./work";
@@ -104,7 +104,7 @@ export function prsAddress(filter: Filter, more: { work?: string; review?: boole
   if (more.work) all.set("work", more.work);
   if (more.review) all.set("review", "1");
   if (more.tab) all.set("tab", more.tab);
-  const text = all.toString().replaceAll("%2F", "/");
+  const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":");
   return "/pulls" + (text && "?" + text);
 }
 
@@ -192,10 +192,16 @@ export function did(pull: string, what: Did): Change {
   const { now, back } = countOf(pull);
   const counted = Number((what === "held" || what === "reopened") && back) - Number(now);
   const board = peek("/board").data as Board | undefined;
-  const card = board?.waiting.find((w) => w.pull?.pull === pull)?.pull;
+  const card = board?.waiting.find((w) => w.pull?.pull === pull);
+  const auto = what === "waits" ? ("user" as const) : undefined;
+  // left is what its card is then: a question of its task still waits once it is merged or closed.
+  const left = (w: BoardWait): BoardWait[] => {
+    if (what !== "merged" && what !== "closed") return [{ ...w, pull: { ...w.pull!, auto } }];
+    return w.kind === "pull" ? [] : [{ ...w, pull: undefined }];
+  };
   // waited and waits say whether the board counts it among what waits for the user, before and after.
-  const waited = board ? !!card && !card.auto : now;
-  const waits = what === "held" ? (board ? !!card : back) : what === "reopened" && waited;
+  const waited = board ? !!card && !goesIn(card) : now;
+  const waits = what === "reopened" ? waited : board ? !!card && left(card).some((w) => !goesIn(w)) : what === "held" && back;
   const state = what === "merged" ? "merged" : what === "closed" ? "closed" : "open";
   return (path, data) => {
     const page = path.split("?")[0];
@@ -215,9 +221,7 @@ export function did(pull: string, what: Did): Change {
     }
     if (page === "/board" && what !== "reopened") {
       const b = data as Board;
-      if (what === "merged" || what === "closed") return { ...b, waiting: b.waiting.filter((w) => w.pull?.pull !== pull) };
-      const auto = what === "waits" ? ("user" as const) : undefined;
-      return { ...b, waiting: b.waiting.map((w) => (w.pull?.pull === pull ? { ...w, pull: { ...w.pull, auto } } : w)) };
+      return { ...b, waiting: b.waiting.flatMap((w) => (w.pull?.pull === pull ? left(w) : [w])) };
     }
     if (page === "/frame") {
       const frame = data as FrameData;
