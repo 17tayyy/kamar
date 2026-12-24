@@ -41,7 +41,14 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 			p := "projects/" + shelves[i%4] + "/" + name + ".md"
 			content := brainNote(name, "About "+words[i%len(words)]+" "+name, kinds[i/4%4], text(i, v), fmt.Sprintf("tags: [%s, %s]\nsources:\n  - file:api/internal/%s.go\n", words[i%20], words[(i+3)%20], words[i%20]))
 			at := historyNow.AddDate(0, 0, v-90).Add(time.Duration(i) * time.Minute).Format(time.RFC3339)
-			exec(`INSERT INTO brain_history (path, sha, base, content, at, machine, op) VALUES (?, ?, '', ?, ?, 'laptop', 'push')`, p, store.Sha([]byte(content)), []byte(content), at)
+			by, op := "laptop", "push"
+			if i%10 == 1 {
+				by, op = "reviewer", fmt.Sprintf("%s:%d", []string{"create", "reviewed"}[min(v, 1)], v*notes+i)
+			}
+			exec(`INSERT INTO brain_history (path, sha, base, content, at, machine, op) VALUES (?, ?, '', ?, ?, ?, ?)`, p, store.Sha([]byte(content)), []byte(content), at, by, op)
+			if v == 0 && i%10 == 1 {
+				exec(`INSERT INTO flags (name, value, updated_at) VALUES (?, ?, ?)`, fmt.Sprintf("learned:%08x", i), fmt.Sprintf(`[{"name":%q,"shelf":%q,"outcome":"kept","path":%q,"at":%q}]`, name, shelves[i%4], p, at), at)
+			}
 			if v == versions/notes-1 {
 				exec(`INSERT INTO brain_files (path, sha, content, updated_at, machine) VALUES (?, ?, ?, ?, 'laptop')`, p, store.Sha([]byte(content)), []byte(content), at)
 			}
@@ -60,6 +67,10 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	times := 3
+	if os.Getenv("KAMAR_SPEED") != "" {
+		times = 20
+	}
 	ask := func(path string) time.Duration {
 		t.Helper()
 		from := time.Now()
@@ -71,6 +82,9 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 		return took
 	}
 	t.Logf("the first request, that reads the brain: %v", ask("/api/brain").Round(time.Millisecond))
+	if o := k.open("note-0021").Origin; o == nil || o.Task != "00000015" {
+		t.Fatalf("the note a task learned comes from %+v", o)
+	}
 	changed := func(i int) {
 		k.note(fmt.Sprintf("projects/backend/later-%d.md", i), "pitfall", "It came later.", "", 0)
 	}
@@ -82,20 +96,21 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 		{"the page of a project", "/api/brain?project=Shop&kind=pitfall", nil},
 		{"a search", "/api/brain?q=cache+retry", nil},
 		{"a search as one types", "/api/brain?q=relea", nil},
-		{"a note", "/api/brain/note?ref=note-0008", nil},
+		{"a note of a computer", "/api/brain/note?ref=note-0008", nil},
+		{"a note a task learned", "/api/brain/note?ref=note-0021", nil},
 		{"the page after a note changed", "/api/brain", changed},
 	} {
 		var all []time.Duration
-		for i := range 20 {
+		for i := range times {
 			if m.before != nil {
 				m.before(i)
 			}
 			all = append(all, ask(m.path))
 		}
 		slices.Sort(all)
-		t.Logf("%s: %v in the middle, %v at most", m.what, all[10].Round(100*time.Microsecond), all[19].Round(100*time.Microsecond))
-		if os.Getenv("KAMAR_SPEED") != "" && all[19] > 200*time.Millisecond {
-			t.Errorf("%s took %v", m.what, all[19])
+		t.Logf("%s: %v in the middle, %v at most", m.what, all[times/2].Round(100*time.Microsecond), all[times-1].Round(100*time.Microsecond))
+		if os.Getenv("KAMAR_SPEED") != "" && all[times-1] > 200*time.Millisecond {
+			t.Errorf("%s took %v", m.what, all[times-1])
 		}
 	}
 }
