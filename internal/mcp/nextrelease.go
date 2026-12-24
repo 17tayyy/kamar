@@ -245,7 +245,11 @@ func (s *Server) branchOf(ctx context.Context, r config.Repo) string {
 	}
 	dir := repo.CloneDir(s.Data, r.Source)
 	if _, err := os.Stat(dir); err != nil {
-		return ""
+		// kamar clones a repository on its first task there: until then, one on this computer says it itself.
+		if !repo.IsCheckout(r.Source) {
+			return ""
+		}
+		dir = r.Source
 	}
 	s.mu.Lock()
 	b, ok := s.branches[dir]

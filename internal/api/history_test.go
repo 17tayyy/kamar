@@ -556,6 +556,32 @@ func TestWhatWaitsForAReleaseIsWhatItsNumberCounts(t *testing.T) {
 	}
 }
 
+// kamar has no clone of a repository until its first task there.
+func TestAMergeIntoAnotherBranchIsNotInProductionBeforeTheFirstTask(t *testing.T) {
+	k := setupHistory(t)
+	k.s.Tools.Data = t.TempDir()
+	dir := t.TempDir()
+	git := gitIn(t, dir)
+	git("init", "--quiet", "--initial-branch=trunk")
+	git("commit", "--quiet", "--allow-empty", "-m", "init")
+	git("remote", "add", "origin", "https://github.com/acme/local.git")
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Repos = append(c.Repos, config.Repo{Source: dir}); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	k.closed("acme/local", 1, "", "ann", "trunk", historyNow.Add(-5*time.Hour))
+	k.closed("acme/local", 2, "", "ann", "feature", historyNow.Add(-6*time.Hour))
+	k.release("acme/local", "v1", historyNow.Add(-4*time.Hour), 1)
+	k.closed("acme/local", 3, "", "ann", "feature", historyNow.Add(-3*time.Hour))
+	k.closed("acme/local", 4, "", "ann", "trunk", historyNow.Add(-2*time.Hour))
+	want := "pull:acme/local#4=to_release pull:acme/local#3=merged release:acme/local@v1= pull:acme/local#1=production pull:acme/local#2=merged"
+	if got := keysOf(k.history("?day=2026-12-22").Days); got != want {
+		t.Errorf("the day has\n%s\nnot\n%s", got, want)
+	}
+	if v := k.toRelease(""); v.Count != 1 {
+		t.Errorf("%d wait for a release, not 1", v.Count)
+	}
+}
+
 func TestThePullRequestsOfRobotsOfADayGoTogether(t *testing.T) {
 	k := setupHistory(t)
 	k.closed("acme/web", 1, "", "dependabot[bot]", "main", historyNow.Add(-3*time.Hour))
