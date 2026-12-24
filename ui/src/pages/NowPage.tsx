@@ -67,7 +67,7 @@ import { locale, t, tn, type Key } from "~/i18n";
 import { waitsOf, type Waiting } from "~/data/waits";
 import { applied, runSays } from "~/work/librarian";
 import { scoped, useProject } from "~/work/project";
-import { link, navigate, path, useAddress } from "~/router";
+import { link, navigate, path, useAddress, useQuery } from "~/router";
 import { pullPath, reviewPath } from "~/work/review";
 import { taskPath, type TaskTab } from "~/work/tasktab";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -635,8 +635,8 @@ export function NowPage() {
 
   const phone = () => window.matchMedia("(max-width: 820px)").matches;
 
-  // The row a notification is about, which its address names as the board does, opens as if picked.
-  const about = new URLSearchParams(useAddress().split("?")[1] || "").get("work")?.replace(/^wait:/, "");
+  // The row a notification is about, which its address names, opens as if picked.
+  const about = useQuery("open");
   const listsAbout = !!about && items.some((i) => i.key === about);
   useEffect(() => {
     if (!listsAbout) return;
