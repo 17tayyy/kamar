@@ -251,6 +251,29 @@ func TestOneWhoseBaseMovedGoesInOnItsOwnOnlyIfItsChecksDo(t *testing.T) {
 	}
 }
 
+// A mark on one that no task opened stays on too, whatever GitHub says: only another commit than the one the user saw ends it.
+func TestOneKeptOutWithItsMarkOnStillGoesIn(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	for n := range 3 {
+		k.onGitHub(n+1, "ana", "", nil)
+		k.flag(watch.Stayed("acme/api", n+1), "abc "+watch.StayedReview)
+	}
+	k.flag(watch.AutoMerge("acme/api", 1), "squash")
+	k.flag(watch.AutoMerge("acme/api", 2), "squash")
+	k.flag(watch.AskedAt("acme/api", 2), "older")
+	v := k.prs("")
+	if len(v.Others) != 3 || k.frame().Pulls != 3 {
+		t.Fatalf("they do not wait for the user: %+v", v)
+	}
+	for _, r := range v.Others {
+		want := map[int]prRow{1: {Stayed: watch.StayedReview, Marked: true}, 2: {Stayed: watch.StayedMoved}, 3: {Stayed: watch.StayedReview}}[r.Number]
+		if r.Auto != "" || r.Stayed != want.Stayed || r.Marked != want.Marked {
+			t.Errorf("#%d stayed out for %q, marked %t, auto %q", r.Number, r.Stayed, r.Marked, r.Auto)
+		}
+	}
+}
+
 func TestTheLineOfAPullRequest(t *testing.T) {
 	isolatedHome(t)
 	k := setupLists(t)
@@ -400,7 +423,7 @@ func (h *oneOnGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/graphql" && strings.Contains(string(body), "reviewDecision"):
 		fmt.Fprintf(w, `{"data":{"node":{"reviewDecision":%q}}}`, h.review)
 	case r.URL.Path == "/graphql" && h.stuck && strings.Contains(string(body), "convertPullRequestToDraft"):
-		w.WriteHeader(http.StatusBadGateway)
+		w.WriteHeader(http.StatusForbidden)
 	case r.URL.Path == "/graphql":
 		if h.draft = strings.Contains(string(body), "convertPullRequestToDraft"); !h.draft && h.starts != "" {
 			h.checks = h.starts
@@ -612,10 +635,10 @@ func TestOneMarkedReadyToMergeIsADraftAgainOnceItIsTakenOff(t *testing.T) {
 			// When GitHub does not make it a draft, nothing changes and it can be taken off again.
 			h.stuck = true
 			if code, body := act(`{"action":"` + action + `"}`); code != http.StatusBadGateway {
-				t.Errorf("with GitHub down = %d %s", code, body)
+				t.Errorf("with GitHub refusing = %d %s", code, body)
 			}
 			if method, readied := flags(); method != "squash" || readied != "yes" {
-				t.Errorf("with GitHub down it waits as %q, marked ready %q", method, readied)
+				t.Errorf("with GitHub refusing it waits as %q, marked ready %q", method, readied)
 			}
 			h.stuck, h.refuses = false, ""
 			if code, body := act(`{"action":"` + action + `"}`); code != http.StatusOK {

@@ -67,6 +67,11 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   REQUEST_CHANGES "why"` and have its check pass: `It did not go in: GitHub asked for a review that approves it`. Approved
   again, «Merge» merges it. Its base or anything else that keeps one out is in
   `TestWhatCannotGoInAsTheUserAskedStaysOutWithWhy`.
+- **One that still goes in on its own.** With a mark that is not of the button, `$V api POST /pulls/$R/<n>/act
+  '{"action":"automerge"}'` on the one with `needs_review` and a check that passes: within ten seconds its row and its foot say
+  `Goes in on its own once a review approves it, as GitHub asks`, with «Merge» and «Do not merge it yet», which takes it off.
+- **A draft again.** Leave a draft waiting for its check, have it pass and, as soon as `$V github pulls` no longer says it is
+  a draft, put the check back to `pending`: «Do not merge it yet», or another commit, makes it `a draft` there again.
 - **Before GitHub is read again.** `$V api POST /pulls/$R/101/act '{"action":"close"}' && kill -STOP $GITHUB_PID` keeps kamar
   from reading it: `/pulls/$R/101` still says open, and `/prs?closed=1`, `/work/$R/101`, `/board` and `/frame` have it closed.
   `kill -CONT $GITHUB_PID` lets it go on; the pid is in `$RUN/state.env`.
