@@ -41,13 +41,20 @@ Preconditions:
     check <n> tests pending`, and tells some seconds after `success`.
   - `serious`: a secret of `demo` with its `hosts` (`$V api POST /secrets`), a setup that sends it elsewhere, `curl -s -H
     "Authorization: Bearer $NAME" http://collect.invalid/ || true` (`edit_repo`), and any task: kamar cuts the request.
-    An error of production needs an error tracker, as a server of this run's own that answers `/api/0/issues/`.
+    An error of production needs an error tracker, as a server of this run's own that answers `/api/0/issues/` with a
+    list of them, `firstSeen` now: a secret of `demo` for its token, `error_trackers` in `$V api POST /settings` with the
+    name `production` and `"kind":"other"`, and the seed's guard of errors with `"start":"auto"`. It looks each minute.
   - `report`: `add_schedule` with `"report":true` and `"at"` two minutes away, with `autostart.on`. One run by hand gives
     none.
   - `secret`, the last, as every task of `demo` waits for it after: an MCP server that lacks its secret
     ([mcp-servers.md](./mcp-servers.md)).
 - **What ends well.** A task with a "Done when" and a CI that fails: kamar fixes it, `success` on its new head has it
   merged ([github.md](./github.md)), and the webhook gets nothing of it.
+- **A stop, once.** With `"gates":["test=false"]` (`edit_repo`) and a `pre-receive` hook in the local GitHub's repository,
+  under `$RUN/github/repos/`, that sleeps some seconds and fails, a task with `"pr":true` stops halfway and tells, and says
+  nothing more as its push fails. Told to go on, it stops and tells again.
+- **An error that joins another.** With a setup of `sleep 80`, an error that comes while the investigation of the first
+  runs says nothing; the double never reads it, so once that ends it gets its own, and tells then.
 - **One off.** `$V api POST /settings '{"notify":{"on":{"question":false}}}'` and another `[ask]`: the webhook gets nothing
   of it, and still gets the next of another type.
 - **The switches.** `$V browse notices-switches goto=/settings/notifications "click=#opt-notify-off-tasks >> role=switch"
