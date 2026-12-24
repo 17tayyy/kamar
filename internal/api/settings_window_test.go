@@ -459,7 +459,14 @@ func TestGitHubWithTokensOnlyForSomeOwnersIsNotMissing(t *testing.T) {
 	k := setup(t)
 	k.pair()
 	own := filepath.Join(home, ".config", "kamar", "github-token")
-	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return own, nil }, Who: func(context.Context, string) (string, error) { return "octocat", nil }}}
+	var expired atomic.Value
+	expired.Store("")
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return own, nil }, Who: func(_ context.Context, key string) (string, error) {
+		if strings.Contains(expired.Load().(string), key) {
+			return "", errors.New(key + " has expired")
+		}
+		return "octocat", nil
+	}}}
 	sources := func() sourceView {
 		v, _ := k.window()
 		k.s.Settle()
@@ -480,6 +487,35 @@ func TestGitHubWithTokensOnlyForSomeOwnersIsNotMissing(t *testing.T) {
 	sources()
 	if v := sources(); v.State != "saved" || v.Who != "octocat" || v.At == nil {
 		t.Errorf("with a token for an owner: %+v", v)
+	}
+
+	// Nor does one that worked and no longer does, though it is the first.
+	again := func(expire string) sourceView {
+		expired.Store(expire)
+		for name, key := range k.s.allKeys() {
+			if _, stamp, not := readKeyFile(key); not == nil {
+				k.s.stale("whose:" + name + ":" + stamp)
+			}
+		}
+		sources()
+		return sources()
+	}
+	for _, owner := range []string{"acme", "globex"} {
+		if err := os.WriteFile(own+"-"+owner, []byte("key-of-"+owner+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(own+"-"+owner, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := again(""); v.State != "saved" || v.Problem != "" {
+		t.Errorf("with tokens that work for two owners: %+v", v)
+	}
+	if v := again("key-of-acme"); v.State != "saved" || v.Problem != "" || v.At == nil {
+		t.Errorf("with the first of two tokens expired: %+v", v)
+	}
+	if v := again("key-of-acme key-of-globex"); v.State != "saved" || !strings.Contains(v.Problem, "key-of-acme has expired") {
+		t.Errorf("with both tokens expired: %+v", v)
 	}
 }
 

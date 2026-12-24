@@ -216,13 +216,24 @@ func (s *Server) sourcesNow() sourcesView {
 		v.GitHub = sourceView{State: "saved", Who: u.Login}
 		return v
 	}
-	// With tokens only for some owners, it is as the first that works, or else as the first.
+	// With tokens only for some owners, it is as the first that works, or else as the first that once did, or the first.
 	for i, name := range ownerKeyNames(keys) {
-		if owner := s.sourceNow(name, keys); i == 0 || v.GitHub.State != "saved" && owner.State == "saved" {
+		if owner := s.sourceNow(name, keys); i == 0 || owner.works() > v.GitHub.works() {
 			v.GitHub = owner
 		}
 	}
 	return v
+}
+
+// works is 2 for a key that works, 1 for one that did until something went wrong, as when it expires, and 0 for the rest.
+func (v sourceView) works() int {
+	switch {
+	case v.State != "saved":
+		return 0
+	case v.Problem != "":
+		return 1
+	}
+	return 2
 }
 
 func (s *Server) sourceNow(name string, keys map[string]Key) sourceView {
