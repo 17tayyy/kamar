@@ -582,6 +582,39 @@ func TestANoteSaysWhichRepositoriesGetIt(t *testing.T) {
 	}
 }
 
+func TestTheNotesRelatedToOne(t *testing.T) {
+	k := setupBrain(t)
+	k.note("projects/backend/one.md", "pitfall", "It reads `internal/store/x.go`, as [[linked]] says.", "tags: [db, limits]\nsources:\n  - file:api/store.go\n", 0)
+	k.note("projects/backend/linked.md", "pitfall", "Linked.", "tags: [db]\nsources:\n  - file:api/store.go\n", 0)
+	k.note("projects/backend/twin.md", "pitfall", "A tag.", "tags: [DB]\n", 0)
+	k.note("projects/frontend/twin.md", "pitfall", "A file and a tag.", "tags: [limits]\nsources:\n  - file:api/store.go\n", 0)
+	k.note("projects/frontend/text.md", "pitfall", "It is in `internal/store/x.go`.", "", 0)
+	k.note("projects/frontend/other.md", "pitfall", "It is in `internal/store/y.go`.", "tags: [colors]\n", 0)
+	k.note("projects/frontend/archive/past.md", "pitfall", "Past.", "tags: [db, limits]\n", 0)
+	k.file("projects/backend/broken.md", "tags: [db]", "laptop", "push", historyNow)
+	related := func() string {
+		var out []string
+		for _, a := range k.open("one").Around {
+			out = append(out, a.How+" "+a.Path)
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := related(); got != "links projects/backend/linked.md, related projects/frontend/twin.md, related projects/frontend/text.md, related projects/backend/twin.md" {
+		t.Errorf("around: %s", got)
+	}
+	k.note("projects/frontend/text.md", "pitfall", "It is nowhere now.", "", 0)
+	k.note("projects/frontend/other.md", "pitfall", "It is in `internal/store/x.go`.", "", 0)
+	if got := related(); got != "links projects/backend/linked.md, related projects/frontend/twin.md, related projects/frontend/other.md, related projects/backend/twin.md" {
+		t.Errorf("around once two changed: %s", got)
+	}
+	for i := range 8 {
+		k.note(fmt.Sprintf("projects/frontend/more-%d.md", i), "pitfall", "One more.", "tags: [db]\n", 0)
+	}
+	if n := len(k.open("one").Around); n != 1+brainRelated {
+		t.Errorf("%d around", n)
+	}
+}
+
 func TestANoteWhole(t *testing.T) {
 	k := setupBrain(t)
 	k.fill()

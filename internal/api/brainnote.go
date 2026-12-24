@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/note"
 
 	"github.com/17tayyy/kamar/internal/github"
@@ -22,6 +21,9 @@ import (
 
 // brainTasks is how many of the tasks that were given a note its answer lists: those that go on now and the latest.
 const brainTasks = 100
+
+// brainRelated is how many notes that share something with one its answer lists, besides those either names.
+const brainRelated = 6
 
 // Where a note comes from.
 const (
@@ -379,17 +381,48 @@ func (r *brainReads) around(k *keptNote) []brainAround {
 	add("links", e.Links)
 	add("mentions", e.Mentions)
 	if e.Error == "" {
-		var related []string
-		for _, line := range r.sn.Graph().Related(graph.Note{Path: k.path, Note: k.note}, 6) {
-			if m := note.WikiLinkRE.FindStringSubmatch(line); m != nil {
-				if p, ok := r.sn.Resolve(m[1]); ok {
-					related = append(related, p)
-				}
-			}
-		}
-		add("related", related)
+		add("related", r.related(k, func(o *keptNote) bool {
+			return o == k || slices.ContainsFunc(out, func(a brainAround) bool { return a.Path == o.path })
+		}))
 	}
 	return out
+}
+
+// related are the live notes that cite what a note cites or share its tags, those that share the most first, but the ones
+// left out: as graph.Related scores them, which reads the text of every note each time it is asked.
+func (r *brainReads) related(k *keptNote, left func(*keptNote) bool) []string {
+	type scored struct {
+		path  string
+		score int
+	}
+	var all []scored
+	for _, o := range r.live.notes {
+		if o.parses != "" || left(o) {
+			continue
+		}
+		score := 0
+		for _, c := range o.cites {
+			if slices.Contains(k.cites, c) {
+				score += 2
+			}
+		}
+		for _, t := range o.note.Tags {
+			if slices.ContainsFunc(k.note.Tags, func(tag string) bool { return strings.EqualFold(tag, t) }) {
+				score++
+			}
+		}
+		if score > 0 {
+			all = append(all, scored{o.path, score})
+		}
+	}
+	slices.SortFunc(all, func(a, b scored) int {
+		return gocmp.Or(gocmp.Compare(b.score, a.score), strings.Compare(a.path, b.path))
+	})
+	var paths []string
+	for _, s := range all[:min(len(all), brainRelated)] {
+		paths = append(paths, s.path)
+	}
+	return paths
 }
 
 // origin is where a note comes from, or nil when nothing says it: the pull request whose decision wrote what it says, the

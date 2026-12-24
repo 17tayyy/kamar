@@ -20,7 +20,7 @@ func TestTheBrainAnswersFastWithAThousandNotes(t *testing.T) {
 	words := strings.Fields("cache store price order stock mail queue retry index search limit token page board release worker server note brain task")
 	text := func(i, v int) string {
 		var b strings.Builder
-		for j := range 120 {
+		for j := range 400 {
 			b.WriteString(words[(i*7+j*(i%5+1)+v)%len(words)] + " ")
 		}
 		return fmt.Sprintf("Fact %d, version %d. See [[note-%04d]].\n\n%s", i, v, (i+1)%notes, b.String())

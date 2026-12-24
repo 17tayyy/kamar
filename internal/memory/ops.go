@@ -73,6 +73,9 @@ type Snapshot struct {
 type parsedNote struct {
 	note *note.Note
 	err  error
+	// links are the names its text links to, once linked says they were read.
+	links  []string
+	linked bool
 }
 
 // parse is the note of a file, which is shared: nobody changes it. A file that is not in the brain yet has no version to
@@ -87,6 +90,23 @@ func (sn *Snapshot) parse(f store.BrainFile) (*note.Note, error) {
 		sn.parsed[f.Sha] = p
 	}
 	return p.note, p.err
+}
+
+// linksOf are the names the text of a file's note links to, read once for each version as parse reads the note.
+func (sn *Snapshot) linksOf(f store.BrainFile, n *note.Note) []string {
+	p := sn.parsed[f.Sha]
+	if p.linked {
+		return p.links
+	}
+	var names []string
+	for _, m := range note.WikiLinkRE.FindAllStringSubmatch(note.WithoutCode(n.Description+"\n"+n.Body), -1) {
+		names = append(names, m[1])
+	}
+	if f.Sha != "" {
+		p.links, p.linked = names, true
+		sn.parsed[f.Sha] = p
+	}
+	return names
 }
 
 // Snapshot reads the brain's files as they are now.

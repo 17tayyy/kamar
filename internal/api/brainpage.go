@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/17tayyy/wong/memory/check"
 	"github.com/17tayyy/wong/memory/note"
 	"github.com/17tayyy/wong/memory/search"
 
@@ -139,12 +140,15 @@ type keptNote struct {
 	note                           *note.Note
 	// parses is why its frontmatter does not, when it does not.
 	parses string
-	life   *memory.Life
+	// cites are the issues, files and commits it cites.
+	cites []string
+	life  *memory.Life
 }
 
 // readNote is what a file of the brain takes long to say, kept while it is the same.
 type readNote struct {
 	sha, says, folded string
+	cites             []string
 	doc               search.Doc
 }
 
@@ -239,10 +243,10 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 		r, ok := last.read[e.Path]
 		if !ok || r.sha != e.Sha {
 			f := now.sn.Files[e.Path]
-			r = readNote{sha: e.Sha, says: memory.FirstSentence(e.Note, brainSaysMost), folded: search.Fold(string(f.Content) + " " + f.Path), doc: search.FileDoc(e.Note, f.Path)}
+			r = readNote{sha: e.Sha, says: memory.FirstSentence(e.Note, brainSaysMost), cites: check.References(e.Note), folded: search.Fold(string(f.Content) + " " + f.Path), doc: search.FileDoc(e.Note, f.Path)}
 		}
 		now.read[e.Path], now.lib[e.Path] = r, e
-		k := &keptNote{path: e.Path, shelf: e.Shelf, archived: e.Archived, kind: brainKind(e.Note), title: memory.TitleOf(e.Note), says: r.says, note: e.Note, parses: e.Error,
+		k := &keptNote{path: e.Path, shelf: e.Shelf, archived: e.Archived, kind: brainKind(e.Note), title: memory.TitleOf(e.Note), says: r.says, cites: r.cites, note: e.Note, parses: e.Error,
 			at: now.sn.Files[e.Path].Updated, life: now.lives.Now(e.Path)}
 		if k.life != nil {
 			k.at, k.seq, k.before = k.life.Text.At, k.life.Text.Seq, k.life.Undated
