@@ -417,7 +417,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   // The page is asked for with the frame and not after it, though it shows once both can.
   const pathOf = (w: Whole, at: string) => (typeof w.path === "string" ? w.path : w.path(at, project));
   const asks = whole ? pathOf(whole, address) : null;
-  const answer = useKept<unknown>(asks, often, !whole || asks === pathOf(whole, ""));
+  const answer = useKept<unknown>(asks, whole?.pace ?? often, !whole || asks === pathOf(whole, ""));
   // While what a filter finds comes, the page keeps what it had.
   const had = useRef<{ page?: string; data?: unknown }>({});
   if (answer.data !== undefined) had.current = { page: page?.name, data: answer.data };

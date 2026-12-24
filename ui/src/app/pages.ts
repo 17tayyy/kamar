@@ -1,9 +1,11 @@
 import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
+import { seldom } from "~/data/api";
 import type { FrameData } from "~/data/frame";
 import { brainPath } from "~/work/notes";
 import { autoMoved, isEdit } from "~/data/auto";
 import { historyAddress, historyPath } from "~/data/history";
+import { isNotes, performanceMoved, performancePath } from "~/data/performance";
 import { prsPath } from "~/data/prs";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
@@ -12,6 +14,8 @@ import { BoardPage, BoardTop } from "./Board";
 import { HistoryPage, HistoryTop } from "./History";
 import { useHistoryBeside } from "./historyView";
 import { OpenTask } from "./OpenTask";
+import { PerformancePage } from "./Performance";
+import { usePerformanceBeside } from "./performanceView";
 import { PrsPage, PrsTop } from "./Prs";
 import { usePrsBeside } from "./prsView";
 
@@ -29,6 +33,8 @@ export interface AppPage {
 export interface Whole {
   // path is what it asks kamar for, by its address and the project of the bar when it takes them.
   path: string | ((address: string, project: string) => string);
+  // pace is how often it is asked for again at most, in milliseconds, when what it answers takes kamar more to say.
+  pace?: number;
   show: (data: never, frame: FrameData) => ReactNode;
   // top is what the page puts in its header: on a computer, and with phoneTop on a phone too.
   top?: (data: never) => ReactNode;
@@ -119,7 +125,20 @@ export const appPages: AppPage[] = [
     },
   },
   { name: "brain", to: brainPath, icon: Brain, has: under(brainPath) },
-  { name: "performance", to: "/settings/performance", icon: Gauge, has: under("/settings/performance") },
+  {
+    name: "performance",
+    to: "/settings/performance",
+    icon: Gauge,
+    has: under("/settings/performance"),
+    whole: {
+      path: performancePath,
+      pace: seldom,
+      show: (data, frame) => createElement(PerformancePage, { data, frame }),
+      moved: performanceMoved,
+      before: isNotes,
+      useBeside: usePerformanceBeside,
+    },
+  },
 ];
 
 // On a phone these have a tab at the foot, and the others are under More.
