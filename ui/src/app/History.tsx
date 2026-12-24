@@ -44,6 +44,8 @@ const short = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric"
 const number = new Intl.DateTimeFormat(locale, { day: "numeric", timeZone: "UTC" });
 const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 
+const dateHere = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
+
 // dayName is a day as its heading says it, by which one is today for kamar.
 export function dayName(day: string, today: string) {
   const before = Math.round((dateOf(today).getTime() - dateOf(day).getTime()) / 86_400_000);
@@ -255,6 +257,12 @@ function Head({ head: d }: { head: HistoryHead }) {
   );
 }
 
+const None = ({ says }: { says: string }) => (
+  <p className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-5 text-center text-app-mut [h2+&]:mt-0" data-none="" role="status">
+    {says}
+  </p>
+);
+
 function Day({ day: d, today, frame, none }: { day: HistoryDay; today: string; frame: FrameData; none: string }) {
   return (
     <section data-day={d.day}>
@@ -269,9 +277,7 @@ function Day({ day: d, today, frame, none }: { day: HistoryDay; today: string; f
           ))}
         </div>
       ) : (
-        <p className="rounded-app-card border border-app-line border-dashed px-4 py-5 text-center text-app-mut" data-none="" role="status">
-          {none}
-        </p>
+        <None says={none} />
       )}
     </section>
   );
@@ -417,7 +423,7 @@ function Release({ release: r, frame }: { release: HistoryRelease; frame: FrameD
 }
 
 const Nothing = ({ children, hint }: { children: string; hint?: string }) => (
-  <div className="mt-7 rounded-app-card border border-app-line border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
+  <div className="mt-7 rounded-app-card border border-app-line2 border-dashed px-4 py-8 text-center text-app-mut" data-empty="">
     <p>{children}</p>
     {hint && <p className="mt-1 text-app-sm">{hint}</p>}
   </div>
@@ -435,7 +441,9 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const scrolled = useHold(page, drawn, of);
   const bars = data.bars ?? [];
   const today = bars.at(-1)?.day ?? new Date().toISOString().slice(0, 10);
-  const day = data.releases ? "" : dayIn(data, address);
+  const day = dayIn(data, address);
+  // What waits for a release goes by repository: a day pressed is gone to by the first that merged in it.
+  const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => dateHere.format(new Date(r.at)) === day);
   const work = useQuery("work");
   const narrowed = !!filter.filter || !!filter.q || !!filter.repo;
 
@@ -446,10 +454,10 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
     if (!pressed && day === there.current.day) return;
     if (day && (pressed || !work)) {
       if (!reached) return;
-      page.current?.querySelector(`[data-day="${day}"]`)?.scrollIntoView?.({ block: "start" });
+      page.current?.querySelector(waited ? `[data-row="${waited.key}"]` : `[data-day="${day}"]`)?.scrollIntoView?.({ block: waited ? "center" : "start" });
     }
     there.current = { day, went };
-  }, [day, went, reached, work, days]);
+  }, [day, went, reached, work, days, waited]);
 
   const head = bars.find((b) => b.day === day) ?? { day, works: 0, alone: 0, failed: 0 };
   // The day gone to says that it has nothing, in its place.
@@ -468,9 +476,10 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
           <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={repos} value={filter.repo} />
         </FilterRow>
       )}
-      <div className="@container mx-auto w-full max-w-245 px-7 pt-5 pb-15 phone:px-4 phone:pt-1 phone:pb-10">
+      <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-17.5 phone:px-4 phone:pt-1 phone:pb-10">
         {bars.some((b) => b.works > 0) && <Bars bars={bars} day={day} />}
         {data.counts && <Filters counts={data.counts} filter={filter} />}
+        {data.releases && day && !waited && <None says={none} />}
         {data.releases ? (
           data.releases.length ? (
             data.releases.map((r) => <Release frame={frame} key={r.repo} release={r} />)

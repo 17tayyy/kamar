@@ -419,6 +419,17 @@ test("what waits for a release goes by repository, and what is left to do is mar
   expect(all("[data-bar]")).toHaveLength(14);
   expect($('[data-release="acme/shop"] h2')?.textContent).toMatch(/shopLatest version: v5\.2, .+ · The next one waits since /);
   expect(rowOf("task:t2")).not.toBeNull();
+  // A day pressed goes to what merged in it, and one with nothing says so.
+  const went: (string | undefined)[] = [];
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    went.push(this.dataset.row);
+  };
+  await click($(`[data-bar="${dayAgo(0)}"]`));
+  expect(went).toEqual(["task:t2"]);
+  expect($("[data-none]")).toBeNull();
+  await click($(`[data-bar="${dayAgo(4)}"]`));
+  expect(at()).toBe(`/tasks?filter=to_release&day=${dayAgo(4)}`);
+  expect($("[data-none]")?.textContent).toBe("Nothing that day with this filter");
   answers["/history?filter=to_release&by=repo"] = { ...waits(), releases: waits().releases!.map((r) => ({ ...r, todo: r.todo.slice(1) })) };
   await click($('[data-todo="deploy:2:1"]'));
   expect(sent).toEqual([{ path: "/next/acme/shop/check", body: { item: "deploy:2:1", done: true } }]);
