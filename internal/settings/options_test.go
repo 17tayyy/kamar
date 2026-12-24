@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/config"
 )
@@ -20,8 +21,10 @@ import (
 // pull_decisions.mode does.
 var noSection = []string{"strange.effort", "pull_decisions.on"}
 
-// noLimits are the lists that end nowhere: kamar checks each error tracker, and not how many there are.
-var noLimits = []string{"error_trackers"}
+// noLimits are the settings that say none because kamar keeps none: it checks each error tracker, and not how many there
+// are, and takes any text for a label, for the command of the notices and for the model and the effort of before the agents
+// had their own.
+var noLimits = []string{"error_trackers", "linear.label", "github.label", "notify.desktop.command", "strange.model", "strange.effort"}
 
 func TestEverySettingHasItsSectionItsTypeAndItsLimits(t *testing.T) {
 	sections := []string{SectionGeneral, SectionNotices, SectionAgents, SectionAuto, SectionAccounts, SectionComputers, SectionConnections}
@@ -40,6 +43,12 @@ func TestEverySettingHasItsSectionItsTypeAndItsLimits(t *testing.T) {
 		k := o.Takes
 		if !slices.Contains(kinds, k.Kind) {
 			t.Errorf("%s has no type: %q", o.Key, k.Kind)
+		}
+		// The type of the others says all they take, or their limits are looked at below.
+		if k.Kind == KindText || k.Kind == KindList {
+			if none := k.Min == nil && k.Max == nil && k.Form == "" && len(k.Options) == 0; none && !slices.Contains(noLimits, o.Key) {
+				t.Errorf("%s says neither how much nor what it may be", o.Key)
+			}
 		}
 		fits := false
 		switch def := defaults[o.Key]; k.Kind {
@@ -68,9 +77,6 @@ func TestEverySettingHasItsSectionItsTypeAndItsLimits(t *testing.T) {
 			fits = ok && slices.Contains(k.Options, s)
 		case KindList:
 			_, fits = def.([]any)
-			if len(k.Options) == 0 && k.Max == nil && !slices.Contains(noLimits, o.Key) {
-				t.Errorf("%s says neither what it may have nor how much", o.Key)
-			}
 		}
 		if !fits {
 			t.Errorf("%s comes as %v, which is not the %s it says it takes: %+v", o.Key, defaults[o.Key], k.Kind, k)
@@ -96,6 +102,18 @@ func noComputers(name string) (string, error) {
 
 func TestTheLimitsASettingSaysAreThoseKamarKeeps(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	// What a text of each form may be, and what it may not.
+	forms := map[string]struct{ in, out []any }{
+		"":          {},
+		FormAddress: {in: []any{"http://a.example.com", "https://a.example.com"}, out: []any{"a.example.com", "mailto:me@example.com"}},
+		FormHTTPS:   {in: []any{"https://a.example.com", "http://127.0.0.1:3000"}, out: []any{"a.example.com", "http://a.example.com"}},
+		FormContact: {in: []any{"mailto:me@example.com", "https://a.example.com"}, out: []any{"me@example.com", "http://a.example.com"}},
+		FormFolder:  {in: []any{"~/.claude-work", "/srv/claude"}, out: []any{"work"}},
+		FormModel:   {in: []any{"opus"}, out: []any{"two words"}},
+		FormSecret:  {in: []any{"anything goes"}},
+		FormSize:    {in: []any{"4G"}, out: []any{"a lot"}},
+		FormZone:    {in: []any{"Europe/Madrid"}, out: []any{"Mars/Olympus"}},
+	}
 	// The apps never let these go past, while kamar.yaml may.
 	open999 := []string{"notify.release.pulls", "notify.release.days"}
 	for _, o := range Options {
@@ -119,6 +137,23 @@ func TestTheLimitsASettingSaysAreThoseKamarKeeps(t *testing.T) {
 				}
 			}
 			out = []any{"nothing-like-it"}
+		case KindText:
+			form, ok := forms[o.Takes.Form]
+			if !ok {
+				t.Errorf("%s has the form %q, which nothing here tries", o.Key, o.Takes.Form)
+			}
+			in, out = form.in, form.out
+			for _, option := range o.Takes.Options {
+				in = append(in, option)
+			}
+			if most, ok := o.Takes.Max.(int); ok {
+				in, out = append(in, strings.Repeat("x", most)), append(out, strings.Repeat("x", most+1))
+			} else if slices.Contains(noLimits, o.Key) {
+				in = append(in, strings.Repeat("any text ", 100)+"goes")
+			}
+			if o.Takes.Min != nil {
+				in, out = append(in, o.Takes.Min), append(out, "1M")
+			}
 		default:
 			continue
 		}
@@ -126,7 +161,7 @@ func TestTheLimitsASettingSaysAreThoseKamarKeeps(t *testing.T) {
 			raw, _ := json.Marshal(v)
 			if _, after, err := Set(open(t), o.Key, raw, noComputers); err != nil {
 				t.Errorf("%s says it takes %s, and kamar refuses it: %v", o.Key, raw, err)
-			} else if o.Takes.Kind == KindNumber && after != v {
+			} else if (o.Takes.Kind == KindNumber || o.Takes.Kind == KindText && o.Takes.Form != FormSecret) && after != v {
 				t.Errorf("%s given %s is %v", o.Key, raw, after)
 			}
 		}
@@ -135,12 +170,18 @@ func TestTheLimitsASettingSaysAreThoseKamarKeeps(t *testing.T) {
 			_, after, err := Set(open(t), o.Key, raw, noComputers)
 			var refused *Refusal
 			if err != nil {
-				if !errors.As(err, &refused) || refused.Code != RefusedLimits && refused.Code != RefusedOptions && refused.Code != RefusedComputer {
+				if !errors.As(err, &refused) || refused.Code != RefusedLimits && refused.Code != RefusedOptions && refused.Code != RefusedComputer && refused.Code != RefusedForm {
 					t.Errorf("%s given %s: %v (%+v)", o.Key, raw, err, refused)
 				}
 				continue
 			}
 			// Some take 0 for how kamar comes, or keep the most there is: what is kept is within the limits all the same.
+			if text, ok := after.(string); ok && o.Takes.Kind == KindText {
+				if most, ok := o.Takes.Max.(int); !ok || utf8.RuneCountInString(text) > most {
+					t.Errorf("%s says it takes %+v, and kamar keeps %s as %q", o.Key, o.Takes, raw, text)
+				}
+				continue
+			}
 			n, ok := after.(float64)
 			if !slices.Contains(open999, o.Key) && (!ok || n < o.Takes.Min.(float64) || n > o.Takes.Max.(float64)) {
 				t.Errorf("%s says it takes %v to %v, and kamar keeps %s as %v", o.Key, o.Takes.Min, o.Takes.Max, raw, after)
@@ -176,8 +217,9 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		{"pull_decisions.kinds", `["product","legal"]`, RefusedOptions, `{"options":["product","design","technical"],"value":"legal"}`},
 		{"pull_decisions.kinds", `[]`, RefusedEmpty, `null`},
 		{"strange.zone", `"Mars/Olympus"`, RefusedForm, `{"form":"zone"}`},
-		{"github.web", `"github"`, RefusedForm, `{"form":"address"}`},
-		{"notify.contact", `"me"`, RefusedForm, `{"form":"address"}`},
+		{"github.web", `"github"`, RefusedForm, `{"form":"https"}`},
+		{"notify.webhook.url", `"hooks"`, RefusedForm, `{"form":"address"}`},
+		{"notify.contact", `"me"`, RefusedForm, `{"form":"contact"}`},
 		{"claude_config", `"work"`, RefusedForm, `{"form":"folder"}`},
 		{"memory", `"a lot"`, RefusedForm, `{"form":"size"}`},
 		{"agents.task.model", `"two words"`, RefusedForm, `{"form":"model"}`},

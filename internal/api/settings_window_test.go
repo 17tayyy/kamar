@@ -219,11 +219,14 @@ func TestARefusedSettingAnswersItsCode(t *testing.T) {
 
 	good, _ := os.ReadFile(k.s.Config.Path())
 	os.WriteFile(k.s.Config.Path(), []byte("rounds: [\n"), 0o600)
-	if code, body := k.one("rounds", `3`); code != http.StatusBadRequest || !strings.Contains(body, `"code":"file","data":{"problem":"kamar.yaml has to be fixed`) {
-		t.Errorf("over a kamar.yaml that cannot be read: %d %s", code, body)
-	}
-	if v, _ := k.window(); v.Problem == "" || len(v.General.Settings) == 0 {
+	v, _ := k.window()
+	if v.Problem == "" || len(v.General.Settings) == 0 {
 		t.Errorf("the settings do not say kamar.yaml is wrong: %+v", v)
+	}
+	// Refused, it says the same of the file as the window, and the agents read what to do besides.
+	if code, body := k.one("rounds", `3`); code != http.StatusBadRequest || !strings.Contains(body, `"code":"file","data":{"problem":`+mustJSON(t, v.Problem)+`}`) ||
+		!strings.Contains(body, mustJSON(t, "kamar.yaml has to be fixed by hand first: "+v.Problem)) {
+		t.Errorf("over a kamar.yaml that cannot be read: %d %s", code, body)
 	}
 	if broken, _ := os.ReadFile(k.s.Config.Path()); string(broken) != "rounds: [\n" {
 		t.Errorf("kamar wrote over a kamar.yaml it cannot read:\n%s", broken)

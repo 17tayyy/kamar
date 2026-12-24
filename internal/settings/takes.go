@@ -29,7 +29,11 @@ const (
 
 // What a text or a list has to be, beyond its length.
 const (
+	// FormAddress is one that starts with http:// or https://; FormHTTPS with https://, or http:// on this computer; and
+	// FormContact with mailto: or https://.
 	FormAddress  = "address"
+	FormHTTPS    = "https"
+	FormContact  = "contact"
 	FormFolder   = "folder"
 	FormModel    = "model"
 	FormSecret   = "secret"
@@ -96,7 +100,7 @@ const (
 	// RefusedTracker is an error tracker that is wrong: Data has its "number", from 1, and the "field"; "repeats" is the
 	// number of the one that has its name already.
 	RefusedTracker = "tracker"
-	// RefusedFile is any change while kamar cannot read kamar.yaml: Data has the "problem".
+	// RefusedFile is any change while kamar cannot read kamar.yaml: Data has the "problem" with it.
 	RefusedFile = "file"
 	// RefusedOther is one kamar only has words for.
 	RefusedOther = "other"
@@ -121,9 +125,10 @@ func refusal(o Option, value json.RawMessage, err error) error {
 	var path *fs.PathError
 	var rename *os.LinkError
 	var tracker *config.TrackerError
+	var broken *config.BrokenError
 	switch {
-	case errors.Is(err, config.ErrBroken):
-		return &Refusal{Code: RefusedFile, Data: map[string]any{"problem": err.Error()}, err: err}
+	case errors.As(err, &broken):
+		return &Refusal{Code: RefusedFile, Data: map[string]any{"problem": broken.Err.Error()}, err: err}
 	case errors.As(err, &path) || errors.As(err, &rename):
 		return err
 	case errors.As(err, &known):

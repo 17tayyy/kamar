@@ -35,7 +35,7 @@ Preconditions: `$V launch` and `$V doctor` all `ok`; `jq` on the computer.
   Saving `pull_decisions.mode` as `"recommended"` answers `recommended` and takes the block out; saving `autostart.linear` as
   `true` is not refused for the computer that is not there, whose line stays.
 - **A kamar.yaml that is wrong.** Write `rounds: [` at the end of the run's `kamar.yaml`: the window still answers, with
-  `problem`, and saving answers the code `file`. Take the line out and both go.
+  `problem`, and saving answers the code `file` with the same `problem`. Take the line out and both go.
 - **GitHub and Linear silent.** With `launch --github --linear`, `.agents.sources` is `unknown` the first time and `saved`, with
   `who` and `at`, a second later. `kill -STOP` the `GITHUB_PID` and `LINEAR_PID` of the state file and make what kamar kept old
   (`UPDATE cached SET at = '2026-01-01T00:00:00Z' WHERE key LIKE 'whose:%'` in `$RUN/server/data/kamar.db`): the window

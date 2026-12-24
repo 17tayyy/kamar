@@ -147,8 +147,14 @@ func (l *Live) tell() {
 	}
 }
 
-// ErrBroken is why kamar saves nothing while its file is one it cannot read.
-var ErrBroken = errors.New("kamar.yaml has to be fixed by hand first")
+// BrokenError is why kamar saves nothing while its file is one it cannot read: Err is what is wrong with it.
+type BrokenError struct{ Err error }
+
+func (e *BrokenError) Error() string {
+	return fmt.Sprintf("kamar.yaml has to be fixed by hand first: %v", e.Err)
+}
+
+func (e *BrokenError) Unwrap() error { return e.Err }
 
 // Update changes the config with change and keeps it, refusing a change that leaves it one kamar cannot work with.
 // It starts from the file as it is on disk, so that it never undoes what someone wrote there by hand.
@@ -165,7 +171,7 @@ func (l *Live) Update(change func(*Config) error) error {
 	}
 	l.refresh()
 	if l.err != nil {
-		return fmt.Errorf("%w: %w", ErrBroken, l.err)
+		return &BrokenError{l.err}
 	}
 	c := l.c.clone()
 	if err := change(&c); err != nil {
