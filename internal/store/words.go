@@ -88,6 +88,15 @@ func (s *Store) WordsOn(path string) (*Words, error) {
 	return &w, err
 }
 
+// WordsBefore is what the user had said of a note that w took the place of, or nil.
+func (s *Store) WordsBefore(w Words) (*Words, error) {
+	was, err := scanWords(s.read.QueryRow(`SELECT `+wordsColumns+` FROM note_words WHERE id = ?`, w.Replaces))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &was, err
+}
+
 // SayOfNote writes files as one operation, as ApplyBrain does, and with them what the user said of the note at w.Path, in the
 // place of what they had said of it.
 func (s *Store) SayOfNote(writes []BrainWrite, machine, op string, w Words) ([]string, error) {

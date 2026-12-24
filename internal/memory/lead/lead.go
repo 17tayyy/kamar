@@ -44,18 +44,20 @@ func (l Labels) InBody(said string) string {
 	var b strings.Builder
 	b.WriteString("\n" + l.said + "\n\n")
 	quote := Quote(said)
-	for range 4 {
-		left := note.WithoutCode(quote)
-		i, j := strings.Index(left, "```"), strings.Index(left, "~~~")
-		switch {
-		case i >= 0 && (j < 0 || i < j):
-			quote += "> ```\n"
-		case j >= 0:
-			quote += "> ~~~\n"
+	for _, end := range []string{"", "> ```\n", "> ~~~\n", "> ```\n> ~~~\n", "> ~~~\n> ```\n"} {
+		if closed(quote + end) {
+			quote += end
+			break
 		}
 	}
 	b.WriteString(quote + "\n" + l.before + "\n")
 	return b.String()
+}
+
+// closed says whether the blocks of code of a text that follows this one are read as they are without it.
+func closed(text string) bool {
+	const after = "\na\n```\nb\n```\nc\n~~~\nd\n~~~\ne\n"
+	return strings.HasSuffix(note.WithoutCode(text+after), note.WithoutCode(after))
 }
 
 // Quote is a text as a quote in Markdown, line by line.

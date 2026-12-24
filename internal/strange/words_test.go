@@ -856,6 +856,18 @@ func TestSayingTheSameOfANoteAlreadyWrittenAgainCorrectsItAgain(t *testing.T) {
 	if w := wordsOn(t, s, portPath); w.Op != first.Op || w.State != store.WordsDone || content(t, s, portPath) != rewritten {
 		t.Errorf("undoing the second = %+v\n%s", w, content(t, s, portPath))
 	}
+
+	// An agent that finds nothing else to change in the note leaves it as the first correction did.
+	correct(t, s, said)
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.Op != first.Op || w.State != store.WordsDone || content(t, s, portPath) != rewritten {
+		t.Errorf("written the same = %+v\n%s", w, content(t, s, portPath))
+	}
+	correct(t, s, "Es el 9090.")
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.Said != "Es el 9090." || w.State != store.WordsWaiting || w.Why == "" {
+		t.Errorf("other words left out of the note = %+v", w)
+	}
 }
 
 func TestUndoingAnUndoHasTheCorrectionHoldAgain(t *testing.T) {

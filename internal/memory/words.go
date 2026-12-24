@@ -269,7 +269,7 @@ func (b Brain) RewriteCorrected(machine string, w store.Words, base string, r Re
 		return refuse(ErrInvalid, "%v", err)
 	}
 	sha := store.Sha(data)
-	if sha == w.BeforeSha || len(data) > wongmemory.MaxFileSize {
+	if sha == w.BeforeSha && !b.repeated(w) || len(data) > wongmemory.MaxFileSize {
 		return refuse(ErrInvalid, "The note was left as it was before the correction, or too large.")
 	}
 	if !b.asCorrected(w, f) {
@@ -278,6 +278,13 @@ func (b Brain) RewriteCorrected(machine string, w store.Words, base string, r Re
 	}
 	return changed(b.Store.Rewritten(w.ID, sha, sn.reindexed([]store.BrainWrite{{Path: w.Path, Base: base, Content: data}}),
 		machine, store.NewOp(OpRewrite)))
+}
+
+// repeated says whether the user only said again what the note had been written from: an agent may then find nothing else
+// to change in it, and what they had said holds as it did.
+func (b Brain) repeated(w store.Words) bool {
+	was, err := b.Store.WordsBefore(w)
+	return err == nil && was != nil && was.Kind == store.Corrected && was.Said == w.Said && was.State == store.WordsDone
 }
 
 // Forget removes a note as the user asks, with the links other notes have to it, and keeps it for Recover and for
