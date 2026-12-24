@@ -527,7 +527,6 @@ interface SummaryProps {
   settled: () => void;
 }
 
-// Summary is what matters of a work where it stands.
 // Learned are the notes it left in the brain, which open over the work.
 function Learned({ task }: { task: TaskView }) {
   const address = useAddress();
@@ -548,6 +547,7 @@ function Learned({ task }: { task: TaskView }) {
   );
 }
 
+// Summary is what matters of a work where it stands.
 export function Summary({ work, card, behind, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
   const proved = last(task, (r) => r.proofs?.length);

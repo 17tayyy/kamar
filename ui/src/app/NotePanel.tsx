@@ -329,12 +329,19 @@ function givenTo({ given: g }: NoteWhole): string {
   return (g.repos ?? []).map((r) => t(r.start ? "knows.given.start" : "knows.given.files", { repo: shortRepo(r.repo) })).join(" · ");
 }
 
+// How a note reached the user's sessions that read it.
+const readVias = ["prompt", "file", "search", "index", "other"] as const;
+
 function More({ note: n, address }: { note: NoteWhole; address: string }) {
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(false);
   const said = (["helped", "unused", "confused", "repeated"] as const)
     .filter((k) => n.said[k])
     .map((k) => `${t(`knows.said.${k}`)}: ${n.said[k]}`)
+    .join(" · ");
+  const reads = readVias
+    .filter((v) => n.reads[v])
+    .map((v) => `${t(`metrics.notes.via.${v}`)}: ${n.reads[v]}`)
     .join(" · ");
   return (
     <div className="mt-5.5" data-more="">
@@ -358,6 +365,7 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
             {!!n.sources?.length && <Fact label={t("knows.f.sources")}>{n.sources.join(", ")}</Fact>}
             <Fact label={t("knows.f.given")}>{givenTo(n)}</Fact>
             {said && <Fact label={t("knows.f.said")}>{said}</Fact>}
+            {reads && <Fact label={t("knows.f.reads")}>{reads}</Fact>}
             {n.verified && <Fact label={t("knows.f.verified")}>{day(n.verified)}</Fact>}
             {n.checked && <Fact label={t("knows.f.checked")}>{ago(n.checked)}</Fact>}
             {n.error && <Fact label={t("knows.f.error")}>{n.error}</Fact>}
@@ -381,7 +389,13 @@ function More({ note: n, address }: { note: NoteWhole; address: string }) {
                   return (
                     <a className={pressed} data-around={x.path} key={x.path} {...link(noteHere(x.path, address))}>
                       <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />
-                      <span className="min-w-0 flex-1 wrap-anywhere">{x.title}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block wrap-anywhere", x.archived && "text-app-mut")}>{x.title}</span>
+                        <span className="block text-app-mut text-app-sm">
+                          {t(`knows.around.${x.how}`)}
+                          {x.archived && ` · ${t("knows.isArchived")}`}
+                        </span>
+                      </span>
                     </a>
                   );
                 })}

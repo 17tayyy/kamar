@@ -68,7 +68,7 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   `[data-brain-health]`; `[data-group=today|yesterday|week|last|<month as 2026-01>|before]`, or `[data-found]` in a search and
   `[data-archived]` with its button; `[data-row="<path>"]`; `[data-empty]`; `[data-panel=work][data-work="note:<path>"]`, with
   `[data-body]`, `[data-files]`, `[data-origin=task|pull|computer|none]`, `[data-note-task=<id>]`, `[data-tasks-more]`,
-  `[data-reads]`, `[data-change=<seq>]`, `[data-more]` and `[data-markdown]` in it; `[data-gone]` and `[data-find]` for one that
+  `[data-reads]`, `[data-change=<seq>]`, `[data-more]`, `[data-around="<path>"]` and `[data-markdown]` in it; `[data-gone]` and `[data-find]` for one that
   is not there; `[data-learned="<path>"]` in the summary of a work.
 - **One request.** `$V browse brain "${ON[@]}" "click=[data-page=brain]" "wait=[data-brain] [data-row]"`: of the page, the server
   is only asked for `/api/brain`, and for `/api/brain/note` once a note opens.
@@ -86,6 +86,8 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`: the page, with a project,
   searching, `"fill=[data-brain-search]::zzz"` with nothing found, and a note open. With no notes, `"answer=/brain::<file>"`
   before the first `goto`, with the JSON of an empty page: `{"today":"2026-01-31","learns":true,"notes":0,"used":0,"cards":[],"kinds":{"pitfall":0,"decision":0,"preference":0,"other":0},"days":[]}`.
+  The seed has no subjects on its cards nor notes of other days: for how those look, `answer=` too, with the JSON of
+  `$V api GET /brain` given an `about` in each card, `["Prices","The cart"]`, and its rows shared out among several `days`.
 - **The page, as the server answers it.** `$V api GET /brain | python3 -m json.tool`: a card `me`, one of the project `demo` and one `others`, with
   `queue-order`; `notes` is what `kinds` adds up to and what the cards do; `since` is the day of the first task that was given one; the rows
   are under today.

@@ -323,9 +323,12 @@ again.
 - A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
   title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
   it now before the others, how many times the user's sessions read it, and its changes, each of which opens in the page of
-  before, where it is undone. What else is known of it is folded in "More details", the only place with the name of its file.
+  before, where it is undone. What else is known of it is folded in "More details", the only place with the name of its file:
+  among it, how the sessions that read it came to it, and the notes around it, each with how it stands to this one, "It
+  replaces this one", and whether it is archived.
 - A decision kamar took alone says so: "kamar decided it on its own in PR 209".
-- A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other. A link to
+- A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other, also when
+  the note was opened from that same work, and to the review when the user was going through what waits. A link to
   another note takes its place. When the path of a note is another by now, the address is put right with no step back.
 - All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
   `me`, a project or `other`; and `work`. `by`, what the list is looked at by, and `view=changes` with `change`, what has

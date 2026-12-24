@@ -179,23 +179,34 @@ const besides = ["/", "/pulls", "/tasks", "/schedules", brainHome];
 
 const fromsOf = (all: URLSearchParams) => all.getAll("of");
 
+// placed is an address with a work open and, behind it, what closing goes back to. While something is over the work the
+// user was reviewing, review has its id in place of 1, so that going back to it goes on with the review.
+function placed(address: string, id: string, behind: string[]): string {
+  const all = queryOf(address);
+  const reviewed = all.get("review") === "1" ? all.get("work") : all.get("review");
+  for (const k of ["of", "review", "tab"]) all.delete(k);
+  all.set("work", id);
+  if (reviewed === id) all.set("review", "1");
+  else if (reviewed && behind.includes(reviewed)) all.set("review", reviewed);
+  for (const f of behind) all.append("of", f);
+  return address.split("?")[0] + "?" + written(all);
+}
+
 // openOver opens a note, or what a note leads to, in the place of what is open beside the page, which stays in the
 // address for closing to go back to it. Anywhere else it opens beside the brain.
 export function openOver(id: string, address: string): string {
-  const [page] = address.split("?");
-  if (!besides.includes(page)) return brainAddress({}, { work: id });
+  if (!besides.includes(address.split("?")[0])) return brainAddress({}, { work: id });
   const all = queryOf(address);
   const now = all.get("work");
   const from = fromsOf(all);
-  all.delete("of");
   // A note opened from another takes its place: what comes back is what the first was opened from.
   const over = now && now !== id && !(isNote(now) && isNote(id)) ? [now, ...from] : from;
-  all.set("work", id);
-  all.delete("review");
-  all.delete("tab");
-  // Closing goes back one at a time: what is already behind does not go again behind it.
-  for (const f of over.slice(over.indexOf(id) + 1)) all.append("of", f);
-  return page + "?" + written(all);
+  // Each is there once: what was behind and opens again leaves its place there, and the others stay.
+  return placed(
+    address,
+    id,
+    over.filter((f) => f !== id),
+  );
 }
 
 // backFrom is where closing goes when what is open was opened from a note or is a note opened from something.
@@ -203,10 +214,7 @@ export function backFrom(address: string): string | undefined {
   const all = queryOf(address);
   const [last, ...rest] = fromsOf(all);
   if (!last || !(isNote(last) || isNote(all.get("work") || "") || rest.length)) return undefined;
-  all.delete("of");
-  all.set("work", last);
-  for (const f of rest) all.append("of", f);
-  return address.split("?")[0] + "?" + written(all);
+  return placed(address, last, rest);
 }
 
 // renamed is the same address with a note at the path it has now.

@@ -416,8 +416,55 @@ test("a note opened from a work goes back to it, on any page, and from there to 
   expect(panel()!.dataset.work).toBe("t1");
   // On the history, what the work was opened from is still behind it.
   expect(openOver("note:me/a.md", "/tasks?work=t5&of=release:acme/shop@v1")).toBe("/tasks?work=note:me/a.md&of=t5&of=release:acme/shop@v1");
-  expect(openOver("t1", "/tasks?work=note:me/a.md&of=t1&of=release:acme/shop@v1")).toBe("/tasks?work=t1&of=release:acme/shop@v1");
+  expect(openOver("t1", "/tasks?work=note:me/a.md&of=t1&of=release:acme/shop@v1")).toBe("/tasks?work=t1&of=note:me/a.md&of=release:acme/shop@v1");
   expect(openOver("note:me/a.md", "/chat/c1")).toBe("/brain?work=note:me/a.md");
+});
+
+test("a note opened from the work that learned it goes to that work and back to the note", async () => {
+  answers["/work/t1"] = { task: { ...task("t1").task, notes: [{ name: "limit", description: "The limit", outcome: "kept", path: limit.path }] } };
+  answers[noteAt(limit.path)] = note(limit, { origin: { from: "task", task: "t1", title: "Job t1", state: "done" } });
+  await open("/?work=t1");
+  await click($("[data-learned]"));
+  await click($('[data-origin="task"] a'));
+  expect(at()).toBe(`/?work=t1&of=note:${limit.path}`);
+  expect(panel()!.dataset.work).toBe("t1");
+  // Round and round, each is behind only once.
+  await click($("[data-learned]"));
+  expect(at()).toBe(`/?work=note:${limit.path}&of=t1`);
+  await click($('[data-origin="task"] a'));
+  await key("Escape");
+  expect(at()).toBe("/?work=note:" + limit.path);
+  expect(panel()!.querySelector("h2")!.textContent).toBe("About limit");
+  await key("Escape");
+  expect(at()).toBe("/");
+});
+
+test("a note opened while reviewing leaves the review as it was once it closes", async () => {
+  const waits = ["t1", "t2"].map((id) => ({
+    key: "question:" + id,
+    kind: "question",
+    question: "Which?",
+    repo: "acme/shop",
+    project: "shop",
+    task: id,
+    title: "Job " + id,
+    at: "",
+  }));
+  answers["/board"] = { ideas: [], issues: [], working: [], waiting: waits, ended: [] };
+  answers["/work/t1"] = { task: { ...task("t1").task, notes: [{ name: "limit", description: "The limit", outcome: "kept", path: limit.path }] } };
+  await open("/?work=t1&in=waiting&review=1");
+  expect(panel()!.hasAttribute("data-wide")).toBe(true);
+  await click($("[data-learned]"));
+  expect(at()).toBe(`/?work=note:${limit.path}&in=waiting&review=t1&of=t1`);
+  expect(panel()!.hasAttribute("data-wide")).toBe(false);
+  // Through another note and another work, it is still the first work that was being reviewed.
+  await click(panel()!.querySelector("[data-body] a"));
+  const { openOver } = await import("~/data/brainPage");
+  expect(openOver("t2", at())).toBe(`/?work=t2&in=waiting&review=t1&of=note:${short.path}&of=t1`);
+  await key("Escape");
+  expect(at()).toBe("/?work=t1&in=waiting&review=1");
+  expect(panel()!.hasAttribute("data-wide")).toBe(true);
+  expect(panel()!.textContent).toContain("going through them");
 });
 
 test("the work that used it: five, those that have it now first, with what each said, and the rest on a press", async () => {
@@ -436,6 +483,16 @@ test("the work that used it: five, those that have it now first, with what each 
 });
 
 test("its changes open in the page of before, and its file is only among more details", async () => {
+  answers[noteAt(limit.path)] = note(limit, {
+    reads: { file: 2, prompt: 3 },
+    around: [
+      { path: "projects/shop/limit-200.md", title: "The limit is 200", kind: "pitfall", how: "superseded_by" },
+      { path: "projects/shop/limit-50.md", title: "The limit was 50", kind: "pitfall", how: "supersedes", archived: true },
+      { path: short.path, title: "Short", kind: "preference", how: "links" },
+      { path: coupons.path, title: "Coupons", kind: "decision", how: "mentions" },
+      { path: "projects/shop/cart.md", title: "The cart", kind: "other", how: "related" },
+    ],
+  });
   await open("/brain?work=note:" + limit.path);
   const change = $('[data-change="12"]')!;
   expect(change.textContent).toMatch(/^Written · kamar/);
@@ -444,6 +501,15 @@ test("its changes open in the page of before, and its file is only among more de
   await click($("[data-more] button"));
   expect($("[data-more]")!.textContent).toContain(limit.path);
   expect($("[data-more]")!.textContent).toContain("shop, from the start");
+  // How the notes around it stand to it, and how the sessions that read it came to it.
+  expect(all("[data-around]").map((x) => x.textContent)).toEqual([
+    "The limit is 200It replaces this one",
+    "The limit was 50This one replaces it · Archived",
+    "ShortThis one links to it",
+    "CouponsIt links to this one",
+    "The cartThey share sources or tags",
+  ]);
+  expect($("[data-more]")!.textContent).toContain("With your message: 3 · On touching a file: 2");
   await click($("[data-markdown]"));
   expect($("[data-more] pre")!.textContent).toContain("The file whole");
 });
