@@ -62,7 +62,7 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
         <div
           className={cn(
             "relative flex min-h-23 min-w-0 flex-col gap-1 border-app-line border-s px-1.75 pt-2 pb-2.25 first:border-s-0 phone:shrink-0 phone:basis-29.5",
-            !i && "bg-app-side",
+            !i && "bg-app-soft",
           )}
           data-day={d.day}
           key={d.day}
@@ -94,7 +94,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
   return (
     <div
       aria-current={work === id || from === id || undefined}
-      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[520px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
+      className="relative grid w-full cursor-pointer grid-cols-[34px_minmax(0,1.5fr)_84px_minmax(0,1fr)_28px] items-center gap-3 border-app-line border-b py-2.75 ps-3.5 pe-2.5 last:border-b-0 hover:bg-app-hov aria-[current=true]:bg-app-sel @max-[760px]:grid-cols-[34px_minmax(0,1fr)_84px_28px] phone:grid-cols-[38px_minmax(0,1fr)_44px]! phone:gap-2.75 phone:py-2 phone:ps-3.25 phone:pe-1"
       data-row={id}
       {...contextMenu(menu)}
       onClick={(e) => {
@@ -119,7 +119,7 @@ function Row({ item, today, frame }: { item: AutoItem; today: string; frame: Fra
           <span className={cn("flex justify-end", dim)}>
             <Bars runs={of.runs} />
           </span>
-          <div className={cn("min-w-0 text-app-sm @max-[520px]:hidden", dim)} data-last="">
+          <div className={cn("min-w-0 text-app-sm @max-[760px]:hidden", dim)} data-last="">
             {last ? (
               <p className="flex min-w-0 items-center gap-1.5">
                 <Dot run={last} />

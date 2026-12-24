@@ -276,8 +276,8 @@ again.
   whole".
 - "Do it now" says what came of it. While its task has not ended, how that is takes the place of the button and leads to it.
 - Deleting one is undone for some seconds, so it does not ask first.
-- With little room, the names leave the week, and with even less how the last time went is left to the panel. A phone has the
-  switch, the name and when, and the week goes sideways.
+- With little room, as with one open, the names leave the week and how the last time went is left to the panel. A phone has the
+  switch, the name and when, and the week goes sideways. In its header, the chosen project is only its mark.
 
 ## The plan
 

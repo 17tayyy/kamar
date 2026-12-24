@@ -234,6 +234,7 @@ test("on a phone a row has its switch, its name and when, and the mark is on Mor
   expect(row.querySelector('[role="switch"]')).not.toBeNull();
   expect(row.querySelector("[data-when]")?.textContent).toBe("Stopped: it kept failing");
   expect(text("[data-new-auto]")).toBe("New");
+  expect($("[data-phone-project]")).toBeNull();
   expect(text('[data-pop-opens="more"] [data-stopped]')).toBe("1 guard is stopped");
   await click($('[data-pop-opens="more"]'));
   expect($('[data-pop] [data-page="auto"] [data-stopped]')).not.toBeNull();
@@ -360,6 +361,14 @@ test("the addresses of before open here, but for the editor", async () => {
   }
   await open("/schedules?open=nobody");
   expect(panel()?.textContent).toContain("kamar no longer has it");
+});
+
+test("on a phone the chosen project is its mark alone, beside the button of a new one", async () => {
+  phone = true;
+  localStorage.setItem("kamar.project", "blog");
+  await open();
+  expect($("[data-phone-project]")?.getAttribute("aria-label")).toContain("blog");
+  expect(text("[data-phone-project]")).toBe("B");
 });
 
 test("the page is of the chosen project, with the guards of every repository", async () => {

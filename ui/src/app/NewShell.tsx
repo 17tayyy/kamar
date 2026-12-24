@@ -228,7 +228,7 @@ function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "pro
   );
 }
 
-function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, children }: Parts & { children?: ReactNode }) {
+function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, tight, children }: Parts & { tight?: boolean; children?: ReactNode }) {
   const at = frame.projects.findIndex((p) => p.name === project);
   return (
     <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
@@ -239,13 +239,13 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, childr
           {project && (
             <button
               aria-label={`${t("frame.projects")}: ${project}`}
-              className={cn("ms-1 flex h-app-touch min-w-7 cursor-pointer items-center gap-1.25 px-1 font-medium text-app-fg2 text-app-sm", focus)}
+              className={cn("ms-1 flex h-app-touch cursor-pointer", tight ? "shrink-0" : "min-w-7", "items-center gap-1.25 px-1 font-medium text-app-fg2 text-app-sm", focus)}
               data-phone-project=""
               type="button"
               {...toggles(pop, "projects", setPop)}
             >
               <ProjectMark at={at} name={project} />
-              <span className="min-w-0 truncate">{project}</span>
+              {!tight && <span className="min-w-0 truncate">{project}</span>}
             </button>
           )}
         </>
@@ -484,7 +484,13 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   };
   return (
     <div className={cn("flex h-full overflow-hidden text-app text-app-fg", phone ? "flex-col bg-app-bg" : "bg-app-side")} data-frame="new">
-      {phone ? <PhoneTop {...parts}>{whole?.phoneTop && top}</PhoneTop> : <Bar {...parts} />}
+      {phone ? (
+        <PhoneTop {...parts} tight={whole?.phoneTop === "words"}>
+          {whole?.phoneTop && top}
+        </PhoneTop>
+      ) : (
+        <Bar {...parts} />
+      )}
       <main
         className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-sm", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
       >

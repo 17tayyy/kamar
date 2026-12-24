@@ -32,7 +32,8 @@ export interface Whole {
   show: (data: never, frame: FrameData) => ReactNode;
   // top is what the page puts in its header: on a computer, and with phoneTop on a phone too.
   top?: (data: never) => ReactNode;
-  phoneTop?: boolean;
+  // With "words" it takes most of that of a phone, where the chosen project is only its mark.
+  phoneTop?: boolean | "words";
   // moved is where an address opens that the page of before had with what follows its path.
   moved?: (address: string) => string | undefined;
   // before says that an address of the page still opens the one of before, inside the frame.
@@ -111,7 +112,7 @@ export const appPages: AppPage[] = [
       path: "/auto",
       show: (data, frame) => createElement(AutoPage, { data, frame }),
       top: () => createElement(AutoTop),
-      phoneTop: true,
+      phoneTop: "words",
       moved: autoMoved,
       before: isEdit,
       useBeside: useAutoBeside,
