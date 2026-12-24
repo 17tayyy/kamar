@@ -82,7 +82,8 @@ note at `rewriting`.
   under them, what waited goes within a minute.
 - `$V api` hides why kamar refuses something: call the API with `curl` and the token of `$V seed` to read it.
 - Correcting a note again before it is rewritten puts the new words in place of the first ones. With the same words it
-  only asks for the rewriting again, but once the note is rewritten it is a new correction.
+  only asks for the rewriting again, but once the note is rewritten it is a new correction: `waiting`, with the words in
+  front again. The double then writes the same note, so the first correction holds as before, `done`.
 - A merge that waited when the user corrects a note it would put aside is dropped with `corregida`.
 - Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
   and leaves it as it is. The day kamar last found it to hold, its `verified`, is no change.
