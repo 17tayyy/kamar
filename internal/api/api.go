@@ -277,6 +277,8 @@ func (s *Server) Handler() http.Handler {
 	// The app reads the status whole: the status tool gives it in short to a Claude Code session.
 	paired("GET /api/status", s.tool("status", whole(query("project"))))
 	paired("GET /api/board", s.getBoard)
+	paired("GET /api/history", s.getHistory)
+	paired("GET /api/history/to-release", s.getHistoryToRelease)
 	paired("GET /api/work/{id}", s.getWork)
 	paired("GET /api/work/{owner}/{name}/{number}", s.getPullWork)
 	paired("GET /api/happened", s.tool("what_happened", query("since", "repo", "project", "whole")))

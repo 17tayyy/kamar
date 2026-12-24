@@ -205,10 +205,12 @@ type Server struct {
 	// minute when zero.
 	PublishWait time.Duration
 
-	now    func() time.Time
-	mu     sync.Mutex
-	names  map[string]string
-	client string
+	now   func() time.Time
+	mu    sync.Mutex
+	names map[string]string
+	// branches are the main branches of the clones, by their folders.
+	branches map[string]mainBranch
+	client   string
 }
 
 // Serve reads one JSON-RPC message per line from in and writes each answer as a line to out, until in ends.
