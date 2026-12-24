@@ -55,9 +55,34 @@ func (s *Strange) RewriteAgain(ref string) error {
 // ForgetNote removes a note as the user asks, and drops what anyone proposed to change in it.
 func (s *Strange) ForgetNote(machine, ref string) (string, string, error) {
 	p, op, err := s.brain().Forget(machine, ref)
-	if err != nil {
-		return p, op, err
+	if err == nil {
+		s.dropProposed(p)
 	}
+	return p, op, err
+}
+
+// Undo reverts a change of the history, as the brain does, and goes on from what the user said that holds again with it:
+// an agent writes the note of a correction, and what was proposed for one forgotten is dropped.
+func (s *Strange) Undo(seq int64, machine string) (string, error) {
+	op, err := s.brain().Undo(seq, machine)
+	if err != nil {
+		return op, err
+	}
+	all, err := s.Store.NoteWords()
+	if err != nil {
+		log.Printf("reading what the user said of the notes: %v", err)
+	}
+	for _, w := range all {
+		if w.Op == op && w.Kind == store.Forgotten {
+			s.dropProposed(w.Path)
+		}
+	}
+	s.rewriteSoon()
+	return op, nil
+}
+
+// dropProposed drops what anyone proposed to change in the note at p, which the user had forgotten.
+func (s *Strange) dropProposed(p string) {
 	about := map[string][]string{}
 	if _, err := s.Store.Prune(func(o store.Proposal, i int) (string, bool) {
 		at := notePath(o.Items[i])
@@ -72,7 +97,6 @@ func (s *Strange) ForgetNote(machine, ref string) (string, string, error) {
 	for task, dropped := range about {
 		s.forgotLearned(task, p, dropped)
 	}
-	return p, op, nil
 }
 
 // takesIn says whether an item of a proposal writes a note with what the one at p said, as merging the two does.

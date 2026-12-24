@@ -629,7 +629,7 @@ func refused(w http.ResponseWriter, err error) {
 
 func (s *Server) undoChange(w http.ResponseWriter, r *http.Request) {
 	seq, _ := strconv.ParseInt(r.PathValue("seq"), 10, 64)
-	op, err := s.brain().Undo(seq, writer(r))
+	op, err := s.Strange.Undo(seq, writer(r))
 	if err != nil {
 		refused(w, err)
 		return
@@ -645,7 +645,7 @@ func (s *Server) undoOp(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, errors.New("no such change"))
 		return
 	}
-	op, err := s.brain().Undo(vs[0].Seq, writer(r))
+	op, err := s.Strange.Undo(vs[0].Seq, writer(r))
 	if err != nil {
 		refused(w, err)
 		return

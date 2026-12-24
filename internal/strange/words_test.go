@@ -912,12 +912,19 @@ func TestUndoingARecoveryHasTheNoteForgottenAgain(t *testing.T) {
 	if err != nil || content(t, s, portPath) != portNote || content(t, s, proxyPath) != linked {
 		t.Fatalf("recovered: %v\n%s", err, content(t, s, proxyPath))
 	}
+	waits, err := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemNote, Path: portPath, Note: portNote}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	vs, _ := s.Store.BrainOp(op)
-	if _, err := s.brain().Undo(vs[0].Seq, "phone"); err != nil {
+	if _, err := s.Undo(vs[0].Seq, "phone"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Store.BrainFile(portPath); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the note is still there: %v", err)
+	}
+	if p, _ := s.Store.GetProposal(waits.ID); p.State != store.Superseded {
+		t.Errorf("what was proposed for it = %+v", p)
 	}
 	if w := wordsOn(t, s, portPath); w.Kind != store.Forgotten {
 		t.Errorf("what the user said = %+v", w)
