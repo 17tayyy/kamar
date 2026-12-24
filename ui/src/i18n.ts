@@ -3,6 +3,7 @@ import { en as detailEn, es as detailEs } from "./strings/detail";
 import { en as brainEn, es as brainEs } from "./strings/brain";
 import { en as connectionsEn, es as connectionsEs } from "./strings/connections";
 import { en as frameEn, es as frameEs } from "./strings/frame";
+import { en as historyEn, es as historyEs } from "./strings/history";
 import { en as performanceEn, es as performanceEs } from "./strings/performance";
 import { en as pagesEn, es as pagesEs } from "./strings/pages";
 import { en as prsEn, es as prsEs } from "./strings/prs";
@@ -20,6 +21,7 @@ const en = {
   ...boardEn,
   ...detailEn,
   ...frameEn,
+  ...historyEn,
   ...performanceEn,
   ...prsEn,
   ...pullsEn,
@@ -288,6 +290,7 @@ const es: Record<Key, string> = {
   ...boardEs,
   ...detailEs,
   ...frameEs,
+  ...historyEs,
   ...performanceEs,
   ...prsEs,
   ...pullsEs,

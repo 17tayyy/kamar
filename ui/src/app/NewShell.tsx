@@ -31,6 +31,7 @@ import { appPages, tabs, type AppPage, type Whole } from "./pages";
 import { accountName, Plan, Ring } from "./Plan";
 import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
+import { Sure } from "./Sure";
 import { usePop } from "./usePop";
 import { WholePage } from "./WholePage";
 import { OpenWork } from "./WorkPanel";
@@ -217,7 +218,22 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, childr
   return (
     <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
       {title ? (
-        <h1 className="min-w-0 truncate text-app-title">{title}</h1>
+        <>
+          <h1 className="shrink-0 text-app-title">{title}</h1>
+          {/* What the page is filtered by, which no bar says here. */}
+          {project && (
+            <button
+              aria-label={`${t("frame.projects")}: ${project}`}
+              className={cn("ms-1 flex h-app-touch min-w-7 cursor-pointer items-center gap-1.25 px-1 font-medium text-app-fg2 text-app-sm", focus)}
+              data-phone-project=""
+              type="button"
+              {...toggles(pop, "projects", setPop)}
+            >
+              <ProjectMark at={at} name={project} />
+              <span className="min-w-0 truncate">{project}</span>
+            </button>
+          )}
+        </>
       ) : (
         <button className={cn("flex h-app-touch min-w-0 cursor-pointer items-center gap-1.75 text-app-project", focus)} type="button" {...toggles(pop, "projects", setPop)}>
           {project ? <ProjectMark at={at} name={project} /> : <KamarMark className="size-5" />}
@@ -490,7 +506,9 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
         <div className="relative flex min-h-0 flex-1">
           <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
             <PageBoundary at={path}>
-              <Suspense fallback={<Loading />}>{whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : <Before path={path} />}</Suspense>
+              <Suspense fallback={<Loading />}>
+                {whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : (page?.whole?.own?.(path) ?? <Before path={path} />)}
+              </Suspense>
             </PageBoundary>
           </div>
           {work && (
@@ -526,6 +544,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
       <StopTask />
       <LandSure />
+      <Sure />
       <MoveTask />
       <StartPanel />
       <ContextMenuHost />

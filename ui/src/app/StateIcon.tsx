@@ -3,7 +3,7 @@ import type { PullLine, TaskLine } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 
-type State = "issue" | "queued" | "running" | "asks" | "key" | "review" | "other" | "done" | "merged" | "production" | "failed" | "report";
+type State = "issue" | "queued" | "running" | "asks" | "key" | "review" | "other" | "done" | "merged" | "production" | "failed" | "cancelled" | "report";
 type Place = "issues" | "running" | "waiting" | "done";
 
 // Standing is where a piece of work stands: its state, which is its icon, and the column of the board it is in.
@@ -92,6 +92,7 @@ const drawn: Record<Exclude<State, "running">, [string, ReactNode]> = {
   ],
   production: ["text-app-violet", disc("M4.2 7.2 6.2 9.2 9.9 5.2")],
   failed: ["text-app-red", disc("M4.9 4.9l4.2 4.2M9.1 4.9 4.9 9.1")],
+  cancelled: ["text-app-mut", disc("M4.4 7h5.2")],
   report: ["text-app-blue", disc("M4.6 5h4.8M4.6 7.1h4.8M4.6 9.2h2.6")],
 };
 

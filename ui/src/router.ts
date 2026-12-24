@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
+import { newAppKey, stored } from "./lib/stored";
 import { brainMoved, brainPath } from "./work/notes";
 
 const listeners = new Set<() => void>();
@@ -29,12 +30,19 @@ const pagesMoved: Record<string, string> = {
   "/settings/routines": "/schedules",
 };
 
+// releaseMoved is where the page of a release opens in the new app, and that of the next one of a repository.
+function releaseMoved(page: string): string {
+  if (page.startsWith("/releases/next")) return "/tasks?filter=to_release";
+  const [, repo, name] = /^\/releases\/([^/]+\/[^/]+)\/(.+)$/.exec(page) || [];
+  return repo ? `/tasks?work=release:${repo}@${name}` : "/tasks";
+}
+
 // moved is where an address opens here.
 export function moved(to: string): string {
   const [, page, search = "", hash = ""] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to) || ["", to];
   if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);
   if (page === brainPath) return to;
-  if (page === "/releases" || page.startsWith("/releases/")) return "/pulls";
+  if (page === "/releases" || page.startsWith("/releases/")) return stored(newAppKey) === "on" ? releaseMoved(page) : "/pulls";
   const q = new URLSearchParams(search);
   if (page === "/tasks" && q.get("tab") === "schedules") {
     const guard = q.get("guard");

@@ -239,7 +239,7 @@ function Sources({ board }: { board: Board }) {
   });
 }
 
-// Yesterday leads to what ended before, in the page of tasks until the history has its own.
+// Yesterday leads to that day of the history.
 function Yesterday({ n }: { n: number }) {
   if (!n) return null;
   return (
@@ -249,7 +249,7 @@ function Yesterday({ n }: { n: number }) {
         focus,
       )}
       data-slot="yesterday"
-      {...link("/tasks#done")}
+      {...link("/tasks?day=yesterday")}
     >
       {tn("board.yesterday", n)}
       <ArrowRight />

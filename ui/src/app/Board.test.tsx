@@ -636,11 +636,11 @@ test("with one computer there is nowhere to move a task to", async () => {
   expect(await menuOf("r1")).toEqual(["open", "link", "stop"]);
 });
 
-test("what finished yesterday leads to the tasks that ended", async () => {
+test("what finished yesterday leads to that day of the history", async () => {
   await open();
   expect($('[data-slot="yesterday"]')?.textContent).toBe("30 finished yesterday");
   await click($('[data-slot="yesterday"]'));
-  expect(location.pathname + location.hash).toBe("/tasks#done");
+  expect(location.pathname + location.search).toBe("/tasks?day=yesterday");
 });
 
 test("a phone has a column per screen and opens on what ended, under what waits", async () => {

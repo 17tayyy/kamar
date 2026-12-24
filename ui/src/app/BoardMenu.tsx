@@ -1,6 +1,7 @@
 import {
   ArrowUpToLine,
   CircleSlash,
+  Copy,
   ExternalLink,
   GitMerge,
   GitPullRequest,
@@ -10,6 +11,7 @@ import {
   Play,
   RotateCcw,
   Square,
+  Trash2,
   Undo2,
   type LucideIcon,
 } from "lucide-react";
@@ -31,6 +33,8 @@ const icons: Record<Does, LucideIcon> = {
   reopen: GitPullRequest,
   revert: Undo2,
   stop: Square,
+  duplicate: Copy,
+  delete: Trash2,
 };
 
 // BoardMenu is what can be done with a card or a row, and nothing else.
@@ -39,7 +43,7 @@ export function BoardMenu({ actions, close }: { actions: Action[]; close: () => 
     const Icon = icons[a.does];
     return (
       <button
-        className={cn("whitespace-nowrap phone:h-app-touch", a.does === "stop" && "text-app-red [&_svg]:text-app-red!")}
+        className={cn("whitespace-nowrap phone:h-app-touch", (a.does === "stop" || a.does === "delete") && "text-app-red [&_svg]:text-app-red!")}
         data-does={a.does}
         key={a.does}
         onClick={() => {

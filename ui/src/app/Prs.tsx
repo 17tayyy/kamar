@@ -1,18 +1,5 @@
-import {
-  ChevronRight,
-  CircleCheck,
-  CircleX,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-  Layers,
-  ListFilter,
-  Users,
-  X,
-  type LucideIcon,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, CircleCheck, CircleX, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Layers, Users, type LucideIcon } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import type { FrameData } from "~/data/frame";
 import { filterKeys, filterOf, idOf, isRow, moreClosed, prsAddress, type Filter, type PrGroup, type PrRow, type Prs } from "~/data/prs";
@@ -24,7 +11,9 @@ import { whyText } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
-import { focus, iconButton, plainButton, touchButton } from "./look";
+import { FilterRow, FilterTop, Pick } from "./Filter";
+import { focus } from "./look";
+import { Older } from "./Older";
 import { ProjectMark } from "./ProjectMark";
 import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
 import { goesInOf, undoneOf } from "./workActions";
@@ -214,7 +203,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
   }, [data.merged, together]);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" data-prs="">
-      {(filtering || filtered) && <FilterRow data={all} filter={filter} />}
+      {(filtering || filtered) && <PrsFilter data={all} filter={filter} />}
       {!data.yours.length && !filtered && (
         <p className="mx-4.5 my-4 rounded-app-card border border-app-line border-dashed px-4 py-6 text-center text-app-mut phone:mx-4" data-empty="">
           {t(some ? "prs.none" : "prs.noneAtAll")}
@@ -296,114 +285,25 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
   );
 }
 
-// Older brings the days before as it comes into sight, or only when asked: with the closed ones under it, they would never
-// be reached.
-function Older({ asks, bringing, load, n }: { asks: boolean; bringing: string; load: () => void; n: number }) {
-  const at = useRef<HTMLButtonElement>(null);
-  const run = useRef(load);
-  run.current = load;
-  useEffect(() => {
-    if (asks || bringing || !at.current || typeof IntersectionObserver === "undefined") return;
-    const seen = new IntersectionObserver((all) => all.some((x) => x.isIntersecting) && run.current(), { rootMargin: "400px" });
-    seen.observe(at.current);
-    return () => seen.disconnect();
-  }, [asks, bringing, n]);
-  return (
-    <button className={cn("min-h-11 w-full cursor-pointer px-4 text-center text-app-mut text-app-sm hover:text-app-fg", focus)} data-older="" onClick={load} ref={at} type="button">
-      {t(bringing === "failed" ? "prs.retry" : asks && !bringing ? "prs.older" : "prs.loading")}
-    </button>
-  );
-}
-
 // go puts a filter in the address, and leaves open what is.
 const go = (filter: Filter) => navigate(prsAddress(filter, { work: new URLSearchParams(location.search).get("work") || undefined }), true);
 
-function FilterRow({ data, filter }: { data: Prs; filter: Filter }) {
-  const [words, setWords] = useState(filter.q || "");
-  const now = useRef(filter);
-  now.current = filter;
-  useEffect(() => {
-    if (words.trim() === (now.current.q || "")) return;
-    const timer = window.setTimeout(() => go({ ...now.current, q: words.trim() }), 250);
-    return () => window.clearTimeout(timer);
-  }, [words]);
-  // Taken off from the button of the header, the words go too.
-  useEffect(() => {
-    if (!filter.q) setWords("");
-  }, [filter.q]);
-  const box = cn(
-    "h-7.5 min-w-0 rounded-app-row border border-app-line bg-app-card px-2.25 text-app-fg outline-none placeholder:text-app-mut phone:h-app-touch phone:text-base",
-    focus,
-  );
-  const pick = (key: "repo" | "author", label: string, all: string, of: string[]) => (
-    <select aria-label={label} className={cn(box, "max-w-55 phone:max-w-none phone:flex-1")} onChange={(e) => go({ ...filter, [key]: e.target.value })} value={filter[key] || ""}>
-      <option value="">{all}</option>
-      {[...new Set([...of, ...(filter[key] ? [filter[key]!] : [])])].map((x) => (
-        <option key={x} value={x}>
-          {x}
-        </option>
-      ))}
-    </select>
-  );
+function PrsFilter({ data, filter }: { data: Prs; filter: Filter }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-app-line border-b px-4.5 py-2 phone:px-4" data-filter="" role="search">
-      <input
-        aria-label={t("prs.words")}
-        autoFocus={!filterKeys.some((k) => filter[k])}
-        className={cn(box, "w-60 phone:w-full")}
-        onChange={(e) => setWords(e.target.value)}
-        placeholder={t("prs.words")}
-        type="search"
-        value={words}
-      />
-      {pick("repo", t("prs.repo"), t("prs.allRepos"), data.repos)}
-      {pick("author", t("prs.author"), t("prs.allAuthors"), data.authors)}
+    <FilterRow go={(q) => go({ ...filter, q })} on={filterKeys.some((k) => filter[k])} q={filter.q}>
+      <Pick all={t("prs.allRepos")} go={(repo) => go({ ...filter, repo })} label={t("prs.repo")} of={data.repos} value={filter.repo} />
+      <Pick all={t("prs.allAuthors")} go={(author) => go({ ...filter, author })} label={t("prs.author")} of={data.authors} value={filter.author} />
       <label className="flex cursor-pointer items-center gap-1.75 text-app-fg2 phone:min-h-app-touch phone:w-full">
         <input checked={!!filter.closed} onChange={(e) => go({ ...filter, closed: e.target.checked ? "1" : "" })} type="checkbox" />
         {t("prs.withClosed")}
       </label>
-    </div>
+    </FilterRow>
   );
 }
 
-// PrsTop is the filter in the header: how to open it, that there is one, and how to take it off with one press.
+// PrsTop is the filter in the header.
 export function PrsTop() {
   const { filtering } = useView();
-  const phone = usePhone();
   const filter = filterOf(useAddress());
-  const on = filterKeys.some((k) => filter[k]);
-  const button = cn(phone ? touchButton : iconButton, focus);
-  return (
-    <>
-      {!phone && <span className="flex-1" />}
-      {on && (
-        <button
-          aria-label={t("prs.unfilter")}
-          className={cn(plainButton, "h-6.5 px-2 text-app-sm phone:px-2.5", focus)}
-          data-unfilter=""
-          onClick={() => {
-            showFilter(false);
-            go({});
-          }}
-          title={t("prs.unfilter")}
-          type="button"
-        >
-          {!phone && t("prs.filtering")}
-          <X />
-        </button>
-      )}
-      <button
-        aria-label={t("prs.filter")}
-        aria-pressed={on || filtering}
-        className={cn(button, "relative aria-pressed:bg-app-sel aria-pressed:text-app-fg")}
-        data-filter-button=""
-        onClick={() => showFilter(!filtering)}
-        title={t("prs.filter")}
-        type="button"
-      >
-        <ListFilter />
-        {on && <i aria-hidden="true" className="absolute end-1 top-1 size-1.5 rounded-full bg-app-on" />}
-      </button>
-    </>
-  );
+  return <FilterTop clear={() => go({})} on={filterKeys.some((k) => filter[k])} open={filtering} show={showFilter} />;
 }

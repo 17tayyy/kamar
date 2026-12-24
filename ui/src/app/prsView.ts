@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
-import { again, peek, seldom, watchAll } from "~/data/api";
+import { useMemo, useReducer, useSyncExternalStore } from "react";
+import { again, peek } from "~/data/api";
 import type { Loaded } from "~/data/live";
 import { aliasOf, filterOf, groups, idOf, isRow, ofProject, olderPath, prsAddress, type MergedPage, type PrGroup, type PrRow, type Prs } from "~/data/prs";
 import { t, type Key } from "~/i18n";
 import { copyAddress, type Action } from "./boardActions";
 import type { Around, Beside, Place } from "./beside";
 import { hold, landFrom } from "./land";
+import { useWatched } from "./older";
 import { pullStanding, type Standing } from "./StateIcon";
 
 // What the page of the pull requests has besides its answer: how far the days before were opened, and what is unfolded.
@@ -67,24 +68,7 @@ function useOlder(from: string, pages: number, address: string, project: string)
   // turn says one of the pages has another answer.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const older = useMemo(() => olderOf(from, pages, address, project), [from, pages, address, project, turn]);
-  const watched = useRef(new Map<string, () => void>());
-  // Each page is watched for as long as it is there, so that one more does not ask for all of them again.
-  useEffect(() => {
-    const all = watched.current;
-    for (const path of older.paths) if (!all.has(path)) all.set(path, watchAll([path], seldom, redraw));
-    for (const [path, stop] of all) {
-      if (older.paths.includes(path)) continue;
-      stop();
-      all.delete(path);
-    }
-  }, [older.paths]);
-  useEffect(() => {
-    const all = watched.current;
-    return () => {
-      all.forEach((stop) => stop());
-      all.clear();
-    };
-  }, []);
+  useWatched(older.paths, redraw);
   return older;
 }
 
