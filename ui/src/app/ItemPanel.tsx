@@ -35,6 +35,7 @@ import {
   takeOut,
   type IssueEdit,
 } from "./ownActions";
+import { usePressed } from "./pressed";
 import { ProjectMark } from "./ProjectMark";
 import { StateIcon } from "./StateIcon";
 import { Datum, H3, prose } from "./WorkParts";
@@ -87,6 +88,7 @@ interface SheetProps {
 
 function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
   const { over, takes } = useFiles(onFiles);
+  const presses = usePressed();
   return (
     <>
       <div
@@ -96,6 +98,7 @@ function Sheet({ full, rail, foot, onFiles, children }: SheetProps) {
           over && "bg-app-soft outline outline-app-line2 -outline-offset-4",
         )}
         data-work-body=""
+        {...presses}
         {...takes}
       >
         <div className={cn("min-w-0 flex-1 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5")}>

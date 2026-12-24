@@ -776,6 +776,21 @@ test("a label taken out while it was on its way is not offered again", async () 
   expect([labels(), written()]).toEqual([["prices"], [""]]);
 });
 
+test("a press counts though what it is on moves as the field being written closes", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const picker = panel()!.querySelector('[data-picks="Project"]')!;
+  // The browser gives the click to what holds where the press began and where it ended.
+  const mouse = (on: Element, type: string, at: number) =>
+    act(async () => void on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, clientX: 40, clientY: at })));
+  const picks = () => document.querySelectorAll("[data-pick]").length;
+  await mouse(picker, "mousedown", 90);
+  await mouse(panel()!.querySelector("[data-rail]")!, "click", 140);
+  expect(picks()).toBe(0);
+  await mouse(picker, "mousedown", 90);
+  await mouse(panel()!.querySelector("[data-rail]")!, "click", 90);
+  expect(picks()).toBeGreaterThan(0);
+});
+
 test("an issue that was discarded is brought back from where it is read", async () => {
   answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, state: "dropped" };
   await open("/?work=issue:kamar:SHO-4");
