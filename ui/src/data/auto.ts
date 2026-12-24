@@ -10,6 +10,14 @@ export interface Auto {
   week: AutoDay[];
   schedules: AutoSchedule[];
   guards: AutoGuard[];
+  options: AutoOptions;
+}
+
+export interface AutoOptions {
+  repos: { repo: string; project?: string }[];
+  machines: string[];
+  trackers: string[];
+  kinds: { kind: GuardKind; start: AutoGuard["start"]; cap?: number; days?: number }[];
 }
 
 export interface Moment {
@@ -106,7 +114,9 @@ export interface AutoGuard {
 export type AutoItem = { is: "schedule"; of: AutoSchedule } | { is: "watch"; of: AutoGuard };
 
 // What is open goes by schedule:<id> or watch:<id>: guard:<n> is a time one went off, in the history.
-export const isAuto = (id: string) => /^(schedule|watch):/.test(id);
+// new is one that is not there yet, before it is said which of the two it is, and then schedule:new or watch:new.
+export const isAuto = (id: string) => /^(schedule|watch):|^new$/.test(id);
+export const isNew = (id: string) => /^((schedule|watch):)?new$/.test(id);
 export const idOf = ({ is, of }: AutoItem) => `${is}:${of.id}`;
 
 export const itemsOf = (data: Auto): AutoItem[] => [...data.schedules.map((of): AutoItem => ({ is: "schedule", of })), ...data.guards.map((of): AutoItem => ({ is: "watch", of }))];
@@ -138,14 +148,10 @@ export function workFrom(work: string, search: string) {
   return autoAddress({ work, of: isAuto(now) ? now : all.get("of") || undefined });
 }
 
-// The editor of before opens in the frame, for a new one and to change one that is there.
-export const editAddress = (is: AutoItem["is"], id?: string) => (is === "schedule" ? "/schedules" : "/guards") + (id ? `?open=${encodeURIComponent(id)}&edit=1` : "?open=new");
-export const isEdit = (address: string) => /^\/(schedules|guards)\?/.test(address) && /[?&](open=new|edit=1)(&|$)/.test(address);
-
-// autoMoved is where the addresses of before open: those of the two pages, and of one of each.
+// autoMoved is where the addresses of before open: those of the two pages, of one of each and of a new one.
 export function autoMoved(address: string): string | undefined {
   const [, page, search = ""] = /^\/(schedules|guards)(?:\?(.*))?$/.exec(address) || [];
-  if (!page || isEdit(address)) return undefined;
+  if (!page) return undefined;
   const id = new URLSearchParams(search).get("open");
   if (id) return autoAddress({ work: (page === "schedules" ? "schedule:" : "watch:") + id });
   return page === "guards" ? autoAddress() : undefined;
@@ -157,7 +163,7 @@ export function onAuto(item: AutoItem, to: (x: AutoItem["of"]) => AutoItem["of"]
   const { id } = item.of;
   const before = onOne<Schedule | Guard>(`/${list}`, id, (x) => {
     const next = to(item.of);
-    return next && { ...x, on: next.on };
+    return next && { ...x, name: next.name, on: next.on };
   });
   return (path, data) => {
     if (path === "/auto") {

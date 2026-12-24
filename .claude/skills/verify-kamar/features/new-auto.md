@@ -16,8 +16,12 @@ seven days, what goes at its time and what goes when something happens. It is dr
   why, what can be done and «Try again».
 - `auto-menu`: turn on or off, do it now, open and delete, which is undone for some seconds.
 - `auto-from`: a work that one of them made says which, and leads to it.
-- `auto-moved`: `/schedules?open=<id>` and `/guards?open=<id>` open here. `?open=new`, and `&edit=1` after an id, still open
-  the editor of before, inside the frame.
+- `auto-change`: all that the panel says is changed where it is read, with no button to save. What kamar does not accept is as
+  it was, with why; what it could not be told stays in its field, «Not saved yet».
+- `auto-new`: «New» asks when it has to act, and then has the same fields with what is usual. Nothing is made until «Create
+  it», and what was written is still there after closing it.
+- `auto-moved`: `/schedules?open=<id>` and `/guards?open=<id>` open here, also with `&edit=1` after the id, and `?open=new`
+  opens «New» with its sort chosen. Nothing in the new app leads to the editor of before.
 
 ## How to get to it (user POV)
 
@@ -34,8 +38,11 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
 - The handles: `[data-auto]`; `[data-week]`, `[data-day=<day>]` and `[data-due=<schedule>]`; `[data-row="schedule:<id>"]` and
   `[data-row="watch:<id>"]`, with `[data-switch]`, `[data-when]`, `[data-bars]`, `[data-last]` and `[data-more]` in it;
   `[data-panel=work]` with `[data-work="schedule:<id>"]`, `[data-stands]`, `[data-says]`, `[data-trouble=stopped|problem]`,
-  `[data-waiting]`, `[data-time=<how it went>]`, `[data-busy]` and `[data-deed=run|change|retry]`; `[data-new-auto]` and
-  `[data-new=schedule|watch]`; `[data-does=open|start|on|off|delete]` in a menu; `[data-stopped]` for the mark;
+  `[data-waiting]`, `[data-time=<how it went>]`, `[data-busy]` and `[data-deed=run|retry]`; in `[data-says]`,
+  `[data-shown="<label>"]` for a text that a press turns into its field, `[data-set=<value>]` for one of a few,
+  `[data-weekday=mon]`, `[data-repo="<owner/name>"]` (empty for all of them), `[data-small=time|number]` by its `aria-label`,
+  `[data-picks="<label>"]` with `[data-pick="<value>"]` in its menu, and `[data-unsaved]`; `[data-new-auto]`,
+  `[data-sort=schedule|watch]`, `[data-half]`, `[data-new-text]`, `[data-new-name]` and `[data-deed=make]`; `[data-does=open|start|on|off|delete]` in a menu; `[data-stopped]` for the mark;
   `[data-from=schedule|watch]` in a work.
 - **One request.** `$V browse auto "${ON[@]}" "click=[data-page=auto]" "wait=[data-auto] [data-row]"`: of the page, the
   server is only asked for `/api/auto`.
@@ -52,8 +59,19 @@ whose answer has its id. `$V api GET /auto` has the ids of all.
   write what kamar would in the table `flags` of `$RUN/server/data/kamar.db`: `alert:guard:<id>` with the JSON of a
   `store.Alert`, and `guard-problem:<id>` with a text for one that could not look. `"click=[data-deed=retry]"
   "gone=[data-trouble=stopped]" "gone=[data-stopped]"`: kamar looks again at once, and the seed's says it has no tracker.
-- **The addresses of before.** `"goto=/guards?open=<id>" "wait=[data-work=\"watch:<id>\"]"`, and `"goto=/schedules?open=new"
-  "wait=#sched-name"`.
+- **The addresses of before.** `"goto=/guards?open=<id>" "wait=[data-work=\"watch:<id>\"]"`, and `"goto=/guards?open=new"
+  "wait=[data-work=\"watch:new\"]" "wait=[data-sort=watch][aria-pressed=true]"`.
+- **Change a scheduled task.** With it open, `"click=[data-weekday=wed]" "fill=[data-small=time]::18:30" press=Enter
+  'click=[data-shown="What it does"]' 'fill=textarea[aria-label="What it does"]::Look at the logs' press=Control+Enter
+  "expect=[data-row=\"schedule:<id>\"] [data-when]::Monday and Wednesday at 18:30"`; `$V api GET /schedules/<id>` has the three.
+  `"click=[data-set=month]" "click=[data-set=every]"` changes the sort whole, and `[data-stands]` says the next time.
+- **Change a guard.** `"click=[data-set=ask]" 'fill=[aria-label="At most"]::5' press=Enter`, and pressing its only
+  `[data-repo]` leaves it and says why. `'fill=[aria-label="At most"]::50' press=Enter`: kamar refuses it, and it has what it had.
+  The same with `0`, `2.5` and `-3`, which are not sent, and all four in a new one, where nothing is.
+- **A new one, left halfway.** `"click=[data-new-auto]" "click=[data-sort=schedule]" "fill=[data-new-text]::List the files. Say how
+  many." press=Escape press=Escape "gone=[data-new]" "click=[data-new-auto]" "wait=[data-half]" "click=[data-sort=schedule]"
+  "expect=[data-new-text]::List the files" "click=[data-deed=make]" "expect=[data-panel=work] h2::List the files"`. The same
+  with `[data-sort=watch]`, which needs nothing written.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
   `"click=[data-pop-opens=more]" "click=[data-pop] [data-page=auto]"` to get there; `"longpress=[data-row=…]"` for the menu.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`.
