@@ -280,6 +280,29 @@ again.
 - With little room, as with one open, the names leave the week and how the last time went is left to the panel. A phone has the
   switch, the name and when, and the week goes sideways. In its header, the chosen project is only its mark.
 
+## The performance
+
+- It is drawn from one answer, a week at a time: that of today on opening, "so far", with arrows to those before and one
+  press to come back. The week is in the address, and the charts have eight, up to today's or up to the chosen one when it
+  is older. While another comes, what there is stays.
+- A piece of work counts in the week it ended, by the same rule as the history. What was cancelled, or closed on purpose,
+  only counts in the cost.
+- "How much kamar does without you" has four figures: without you stepping in, 85 %; right the first time, 70 %; PRs that go
+  in alone, 80 %; and from issue to production, 24 h or less, with the stretch that takes the longest. Each says of how many
+  it comes, the week before, and "On target", in `app-green` with a tick, or its goal.
+- Under each, its line in `app-chart` with the goal in dashes of `app-line2`. A week pressed on it is chosen; on a phone only
+  the bars of the cost are pressed, since a week of a line is too narrow for a finger.
+- With fewer than five it says "3 of 4" and no goal, and its point is hollow. A week with nothing is a gap, never a 0.
+- "PRs that go in alone" says "Off" only when no repository in sight has it on and none went in alone.
+- "By project" chooses a project in the bar when one is pressed. With one chosen it goes by repository, and is not there when
+  it has only one. A repository pressed stays in the address, marked beside the week with a cross that takes it off. Those
+  kamar no longer has are together, last.
+- The estimated cost has the eight weeks in bars, the total and the median of the chosen one, where it goes in eight parts at
+  most, and the five that cost the most, which open at the right as in the history. Reading how the plan is used is apart, in
+  a line, with no project chosen.
+- A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two.
+- At the foot, a line leads to whether the notes of the brain serve, still in the page of before.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -311,5 +334,5 @@ again.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
 With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
-history or what is automatic, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks.
+history, what is automatic or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks.
 In a field, the first `Esc` leaves it.
