@@ -253,6 +253,12 @@ func TestEachThingIsOnTheDayItMergedOrElseEnded(t *testing.T) {
 	// It went on, and failed yesterday: once, by its last end.
 	k.addRaw("00000004", store.Failed, "", day(6), nil)
 	k.exec(`UPDATE tasks SET finished_at = ? WHERE id = '00000004'`, day(1).Format(time.RFC3339))
+	// These went on after their pull request merged, and did not make it: the day they last ended, not the one it merged.
+	for number, state := range map[int]store.State{5: store.Failed, 6: store.NeedsHuman, 7: store.NotDone} {
+		id := fmt.Sprintf("%08d", number)
+		k.ended(id, state, day(1), pr("acme/api", number))
+		k.closed("acme/api", number, id, "kamar", "main", day(3))
+	}
 	k.page("page0001", "", "", 2, day(3))
 	got := map[string]string{}
 	for _, query := range []string{"", "?filter=cancelled"} {
@@ -266,15 +272,19 @@ func TestEachThingIsOnTheDayItMergedOrElseEnded(t *testing.T) {
 		}
 	}
 	want := map[string]string{"task:00000001": "2026-12-20", "release:acme/api@v1": "2026-12-22", "task:00000002": "2026-12-18", "pull:acme/api#3": "2026-12-17",
-		"task:00000004": "2026-12-21", "page:page0001": "2026-12-19"}
+		"task:00000004": "2026-12-21", "task:00000005": "2026-12-21", "task:00000006": "2026-12-21", "task:00000007": "2026-12-21", "page:page0001": "2026-12-19"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("the days are\n%v\nnot\n%v", got, want)
+	}
+	bars := k.history("").Bars
+	if merge, last := bars[historyBars-4], bars[historyBars-2]; merge.Works != 0 || last.Works != 4 || last.Failed != 4 || k.board("").EndedYesterday != 4 {
+		t.Errorf("the day they merged has %+v, the one they failed %+v, and the board says %d ended", merge, last, k.board("").EndedYesterday)
 	}
 	// Once it goes on it has not ended.
 	if err := k.s.Store.Answer("00000004", "try again"); err != nil {
 		t.Fatal(err)
 	}
-	if got := keysOf(k.history("?day=2026-12-21").Days); got != "" {
+	if got := keysOf(k.history("?day=2026-12-21&q=number+4").Days); got != "" {
 		t.Errorf("a task that goes on is still told: %s", got)
 	}
 }
@@ -519,6 +529,9 @@ func TestWhatWaitsForAReleaseIsWhatItsNumberCounts(t *testing.T) {
 			var keys []string
 			for _, row := range r.Rows {
 				keys = append(keys, row.Key)
+				if row.Type == rowBots || row.Bot != (row.Key == "pull:acme/api#5") {
+					t.Errorf("%s is a row of type %s, of a robot %v", row.Key, row.Type, row.Bot)
+				}
 				if row.Kind != historyToRelease {
 					t.Errorf("%s waits for a release and is %s", row.Key, row.Kind)
 				}
@@ -593,7 +606,13 @@ func TestThePullRequestsOfRobotsOfADayGoTogether(t *testing.T) {
 		for _, d := range k.history(query).Days {
 			for _, r := range d.Rows {
 				one := r.Key + "=" + r.Kind + ":" + r.Repo
+				if r.Type != rowBots || r.Bot {
+					t.Errorf("%s is a row of type %s", r.Key, r.Type)
+				}
 				for _, p := range r.Pulls {
+					if p.Type != rowPull || !p.Bot {
+						t.Errorf("%s is a row of type %s", p.Key, p.Type)
+					}
 					one += " " + p.Pull + "=" + p.Kind
 				}
 				out = append(out, one)
@@ -701,8 +720,38 @@ func TestATaskGoesByThePullRequestOfItsThatWentIn(t *testing.T) {
 	if got, want := keysOf(k.history("").Days), "task:00000003=production pull:acme/web#4=production task:00000001=production"; got != want {
 		t.Errorf("the history has\n%s\nnot\n%s", got, want)
 	}
-	if got, want := keysOf(k.history("?filter=cancelled").Days), "pull:acme/web#1=cancelled"; got != want {
-		t.Errorf("cancelled has %s, not %s", got, want)
+	// The one that closed is of a task that went in: nothing was cancelled.
+	if got := keysOf(k.history("?filter=cancelled").Days); got != "" {
+		t.Errorf("cancelled has %s", got)
+	}
+}
+
+func TestATaskWithSeveralPullRequestsIsOneWork(t *testing.T) {
+	k := setupHistory(t)
+	yesterday := historyNow.AddDate(0, 0, -1)
+	k.closed("acme/api", 1, "", "ann", "main", yesterday.AddDate(0, 0, -5))
+	k.release("acme/api", "v1", yesterday.AddDate(0, 0, -4), 1)
+	k.ended("00000003", store.Done, yesterday, pr("acme/api", 3))
+	k.closed("acme/api", 2, "00000003", "kamar", "main", yesterday.Add(-time.Hour))
+	k.closed("acme/api", 3, "00000003", "kamar", "main", yesterday)
+	// It failed after its pull request merged, which waits for the release all the same.
+	k.ended("00000004", store.Failed, historyNow, pr("acme/api", 4))
+	k.closed("acme/api", 4, "", "kamar", "main", yesterday.Add(-2*time.Hour))
+	v := k.history("?day=2026-12-21")
+	if got, want := keysOf(v.Days), "task:00000003=to_release"; got != want || v.Days[0].Works != 1 {
+		t.Errorf("yesterday has %s and %d works, not %s", got, v.Days[0].Works, want)
+	}
+	if b := k.board(""); b.EndedYesterday != 1 {
+		t.Errorf("the board says %d ended yesterday", b.EndedYesterday)
+	}
+	// Each of them waits for the release, with its task.
+	list := k.toRelease("")
+	var got []string
+	for _, r := range list.Repos[0].Rows {
+		got = append(got, r.Key+" of "+r.Task)
+	}
+	if got, want := strings.Join(got, ", "), "task:00000003 of 00000003, pull:acme/api#2 of 00000003, pull:acme/api#4 of 00000004"; got != want || list.Count != 3 {
+		t.Errorf("what waits is %d: %s, not %s", list.Count, got, want)
 	}
 }
 

@@ -44,10 +44,10 @@ const (
 
 // What a row of the history is.
 const (
-	// rowWork is a task of kamar's, and rowPull a pull request of the user's or their team's with no task.
+	// rowWork is a task of kamar's, and rowPull a pull request on its own, of a person or of a robot.
 	rowWork = "work"
 	rowPull = "pull"
-	// rowBots are the pull requests of robots of a day, together.
+	// rowBots are the pull requests of robots of a day, together, each a rowPull in Pulls.
 	rowBots = "bots"
 	rowPage = "page"
 	// These happened, and are no work: a release, a failure a guard ran again and passed, and the brain gone through.
@@ -114,6 +114,8 @@ type historyRow struct {
 	Pull      string   `json:"pull,omitempty"`
 	URL       string   `json:"url,omitempty"`
 	Author    string   `json:"author,omitempty"`
+	// Bot says a robot opened the pull request.
+	Bot bool `json:"bot,omitempty"`
 	// Pulls are those of a row of robots.
 	Pulls []historyRow `json:"pulls,omitempty"`
 	// Page is the page an agent published, with its latest version, and Chat the conversation it is of.
@@ -379,9 +381,9 @@ func (d *historyHead) add(rows []historyRow) {
 	}
 }
 
-// isWork says whether a row counts as a work: a task, or a pull request with none, that nobody cancelled.
+// isWork says whether a row counts as a work: a task, or a pull request of a person with none, that nobody cancelled.
 func (r historyRow) isWork() bool {
-	return (r.Type == rowWork || r.Type == rowPull) && r.Kind != historyCancelled
+	return (r.Type == rowWork || r.Type == rowPull && !r.Bot) && r.Kind != historyCancelled
 }
 
 // together puts the pull requests of robots of a day in one row, apart from those closed with no merge.
@@ -390,7 +392,7 @@ func (h *historyReads) together(day string, rows []historyRow) []historyRow {
 	merged, closed := historyRow{Key: "bots:" + day}, historyRow{Key: "bots-closed:" + day}
 	for _, r := range rows {
 		switch {
-		case r.Type != rowBots:
+		case !r.Bot:
 			out = append(out, r)
 		case r.Kind == historyCancelled:
 			closed.Pulls = append(closed.Pulls, r)
@@ -550,8 +552,8 @@ func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, oth
 	for _, p := range came {
 		byTask[p.TaskID] = append(byTask[p.TaskID], p)
 	}
-	// taken are the pull requests a task goes by, and shown the tasks with a row.
-	taken, known, shown := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	// taken are the pull requests a task goes by, and known the tasks there are.
+	taken, known := map[string]bool{}, map[string]bool{}
 	for _, t := range tasks {
 		known[t.ID] = true
 		p, ok := pullOfTask(byKey, own[t.ID], byTask[t.ID])
@@ -562,13 +564,12 @@ func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, oth
 			if usd, ok := costs[t.ID]; ok {
 				r.Cost = &usd
 			}
-			shown[t.ID] = true
 			works = append(works, r)
 		}
 	}
 	for _, p := range pulls {
-		// One of a task that goes on is told with it, once it ends.
-		if taken[pullKeyOf(p.Repo, p.Pull.Number)] || known[p.TaskID] && !shown[p.TaskID] {
+		// One of a task is told with it, once it ends, even when the task goes by another.
+		if taken[pullKeyOf(p.Repo, p.Pull.Number)] || known[p.TaskID] {
 			continue
 		}
 		if project, ok := h.projects[strings.ToLower(p.Repo)]; ok {
@@ -612,14 +613,15 @@ func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyR
 	if followed {
 		r.Pull, r.URL = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL
 	}
-	merged := followed && p.Pull.Merged != nil
+	// One that went on after its pull request merged and did not make it is told by that last end.
+	merged := followed && p.Pull.Merged != nil && (t.State == store.Done || t.State == store.Cancelled)
 	if merged {
 		r.At, r.Alone = *p.Pull.Merged, h.alone[t.ID] != ""
 	}
 	byKamar := t.Stopped != nil && t.Stopped.By == store.StopByKamar
 	switch t.State {
 	case store.Failed, store.NotDone, store.NeedsHuman:
-		r.Kind, r.Alone = historyFailed, false
+		r.Kind = historyFailed
 	case store.Cancelled:
 		switch {
 		case merged:
@@ -679,15 +681,12 @@ func linesOf(r factory.Report, p store.Pull) (additions, deletions int) {
 	return additions, deletions
 }
 
-// pullRow is the row of a pull request with no task of kamar's.
+// pullRow is the row of a pull request on its own.
 func (h *historyReads) pullRow(p store.Pull, project string) historyRow {
 	key := pullKeyOf(p.Repo, p.Pull.Number)
-	r := historyRow{Key: "pull:" + key, Type: rowPull, Kind: historyCancelled, At: p.Pull.Updated, Pull: key, URL: p.Pull.URL, Author: p.Pull.Author,
+	r := historyRow{Key: "pull:" + key, Type: rowPull, Kind: historyCancelled, At: p.Pull.Updated, Pull: key, URL: p.Pull.URL, Author: p.Pull.Author, Bot: isBot(p.Pull.Author),
 		boardCard: boardCard{Title: p.Pull.Title, Repo: p.Repo, Project: project}}
 	r.Additions, r.Deletions = linesOf(factory.Report{}, p)
-	if isBot(p.Pull.Author) {
-		r.Type = rowBots
-	}
 	if p.Pull.Merged != nil {
 		r.Kind, r.At = h.shipping.Of(p), *p.Pull.Merged
 	} else if p.Pull.Closed != nil {
@@ -854,8 +853,8 @@ func (s *Server) historyToRelease(ctx context.Context, a historyAsk) (historyToR
 	return v, nil
 }
 
-// waiting are the rows of the pull requests that wait for a release, in their order, each with its task's when it has
-// one.
+// waiting are the rows of the pull requests that wait for a release, in their order: that of its task for the one the
+// task goes by, and its own, which names the task when it has one, for any other.
 func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
 	var ids, urls []string
 	for _, p := range next {
@@ -874,6 +873,12 @@ func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	// of has the task of a pull request, by the id it came with and by its address.
+	of := map[string]string{}
+	for _, t := range tasks {
+		of[t.ID], of[t.PRURL] = t.ID, t.ID
+	}
+	delete(of, "")
 	byPull := map[string]historyRow{}
 	for _, r := range works {
 		if r.Kind == historyToRelease {
@@ -885,6 +890,9 @@ func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
 		r, ok := byPull[pullKeyOf(p.Repo, p.Pull.Number)]
 		if !ok {
 			r = h.pullRow(p, h.projects[strings.ToLower(p.Repo)])
+			if r.Task = of[p.TaskID]; r.Task == "" {
+				r.Task = of[p.Pull.URL]
+			}
 		}
 		out = append(out, r)
 	}
