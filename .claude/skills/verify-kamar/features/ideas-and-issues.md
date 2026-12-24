@@ -2,8 +2,8 @@
 
 kamar keeps the ideas the user notes, with their captures, and issues of its own, for the projects whose issues are not
 in Linear. An issue has a definition and no task until it starts, by hand or on its own; its task then runs with the
-definition and the captures, and the issue is done once its pull request gets in. There are no screens for them yet:
-they go through the API and, from a session, through the MCP tools.
+definition and the captures, and the issue is done once its pull request gets in. The board of the new app has them, and
+from a session the MCP tools do; the first steps below go through the API.
 
 ## Sub-features
 
@@ -22,6 +22,10 @@ they go through the API and, from a session, through the MCP tools.
 - `GET /api/board` has the open ideas and the issues; `GET /api/issues/one?ref=DEM-1` has one whole, of any source, with
   `&kind=linear` for one of Linear called the same.
 - `list_issues` in a session, and `kamar tasks`, which shows the issue of each task.
+- In the new app, `[data-card="<id or ref>"]` is a card of the board and `/?work=idea:<id>` or `/?work=issue:kamar:DEM-1`
+  opens it. `C` opens the panel to note one, `[data-panel="idea"]`, with `[data-note="idea"]` and `[data-note="issue"]`.
+  A right click on a card has its actions in `[data-does]`, what kamar asks comes as `[data-choice]`, and one dropped has
+  `[data-restore]` in the search.
 
 ## Driving it with verify-kamar
 
@@ -57,6 +61,18 @@ Preconditions:
 - **A clash with Linear.** `$V linear issue DEM-3 "Of Linear" "theirs"` when kamar has a DEM-3: `/issues/one?ref=DEM-3` gives kamar's and
   `&kind=linear` that of Linear, and `/issues/take` with `"kind":"linear"` starts that one. The board and `/issues` have both, a minute
   later, once that of Linear has `"assignee": "Verify"` and no label in `$RUN/linear/issues.json`.
+- **On the board.** With `DEM-1` defined and not started, and an idea `I`, in the new app (`click=[role=switch]`):
+  - `click=[data-card=DEM-1] [data-title]` opens it beside the board. `click=[data-picks="Priority"]` and `click=[data-pick="1"]`
+    set its priority; `click=[data-point] [data-shown]` opens a point of its «done when», which `Control+Enter` keeps.
+  - `drag=[data-card=DEM-1]::[data-board-column=working]` starts it. On a phone nothing is dragged: a long press has «Start».
+  - `press=c`, a text and `press=Control+Enter` keep an idea. `[data-capture]` is each capture pasted in the panel.
+  - `rclick=[data-card="<I>"]` and `click=[data-does=drop]` drop it, 5 s later; `press=/` finds it and `click=[data-restore]` brings
+    it back. `drag=[data-card="<I>"]::[data-board-column=issues]` makes it an issue.
+  - The search finds an issue of Linear by its reference, such as `demo-41`, and by words of its title in any order.
+  - A point added while its answer never comes, with the app opened again, is in the issue once and is not marked as not
+    saved. In a second tab it is not marked either while the first one, still open, has it on its way.
+  - `/pulls?work=issue:kamar:DEM-1` and `/pulls?work=idea:<I>` open them beside the pull requests, and what is pressed in them
+    opens there too.
 - **From a session.** `$V mcp` calls the tools as a session of the server and `$V mcp --worker` as one of another computer, whose
   `kamar mcp` sends the captures. Put a PNG in `$RUN/tmp/card.png`, and then, each answer giving what the next one needs:
   1. `$V mcp --worker --session s1 idea add_idea '{"text":"Sell gift cards in the shop","captures":["'$RUN'/tmp/card.png"]}'` gives the

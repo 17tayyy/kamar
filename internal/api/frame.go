@@ -13,7 +13,7 @@ import (
 // frameView is all that the app draws around its pages, in one answer.
 type frameView struct {
 	Projects []frameProject `json:"projects"`
-	// Waiting is how many things wait for the user on the board, and Pulls how many pull requests wait on their page.
+	// Waiting is how many works wait for the user on the board, and Pulls how many pull requests wait on their page.
 	Waiting   int             `json:"waiting"`
 	Pulls     int             `json:"pulls"`
 	Computers []frameComputer `json:"computers"`
@@ -25,6 +25,8 @@ type frameProject struct {
 	Name    string   `json:"name"`
 	Repos   []string `json:"repos"`
 	Running int      `json:"running"`
+	// Linear says its ideas and issues go in its team of Linear, and not in kamar.
+	Linear bool `json:"linear,omitempty"`
 }
 
 // frameComputer is kamar's server, with no name, or one of the user's computers. Slots is 0 when kamar does not know, and
@@ -73,6 +75,7 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 			}
 			p := &v.Projects[i]
 			p.Repos = append(p.Repos, s.repoName(ctx, rp.Source))
+			p.Linear = p.Linear || rp.LinearTeam() != ""
 			for _, t := range running {
 				if t.Source == rp.Source {
 					p.Running++
@@ -89,9 +92,9 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		return v, err
 	}
 	v.Waiting, v.Pulls = len(waits), pulls
-	for _, w := range waits {
-		// One that goes in on its own waits for nobody.
-		if w.kind == waitPull && goIn[open[w.at].Pull] {
+	for _, work := range waits {
+		// One that goes in on its own waits for nobody, unless something else of its work does.
+		if len(work) == 1 && work[0].kind == waitPull && goIn[open[work[0].at].Pull] {
 			v.Waiting--
 		}
 	}
@@ -138,8 +141,9 @@ func (s *Server) repoName(ctx context.Context, source string) string {
 }
 
 // boardWaits is what waits for the user on the board: what waitingCount counts, but for the conversations and the tasks
-// that did not work out, which the board shows without asking for anything. open are the pull requests it speaks of.
-func (s *Server) boardWaits(ctx context.Context) (waits []wait, open []pullRead, err error) {
+// that did not work out, which the board shows without asking for anything; and by work, each once. open are the pull
+// requests it speaks of.
+func (s *Server) boardWaits(ctx context.Context) (waits [][]wait, open []pullRead, err error) {
 	if s.Config == nil || s.Tools == nil {
 		return nil, nil, nil
 	}
@@ -151,7 +155,8 @@ func (s *Server) boardWaits(ctx context.Context) (waits []wait, open []pullRead,
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat }), in.Open, nil
+	left := slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat })
+	return in.byWork(left), in.Open, nil
 }
 
 // frameAccounts are the Claude accounts the computers are signed in to, each once, those of the tasks first. Before any

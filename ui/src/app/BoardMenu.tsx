@@ -1,5 +1,6 @@
 import {
   ArrowUpToLine,
+  CircleDot,
   CircleSlash,
   Copy,
   ExternalLink,
@@ -21,6 +22,7 @@ import type { Action, Does } from "./boardActions";
 
 const icons: Record<Does, LucideIcon> = {
   open: ExternalLink,
+  issue: CircleDot,
   start: Play,
   first: ArrowUpToLine,
   again: RotateCcw,
@@ -35,6 +37,7 @@ const icons: Record<Does, LucideIcon> = {
   stop: Square,
   duplicate: Copy,
   delete: Trash2,
+  drop: Trash2,
 };
 
 // BoardMenu is what can be done with a card or a row, and nothing else.
@@ -43,7 +46,7 @@ export function BoardMenu({ actions, close }: { actions: Action[]; close: () => 
     const Icon = icons[a.does];
     return (
       <button
-        className={cn("whitespace-nowrap phone:h-app-touch", (a.does === "stop" || a.does === "delete") && "text-app-red [&_svg]:text-app-red!")}
+        className={cn("whitespace-nowrap phone:h-app-touch", ["stop", "delete", "drop"].includes(a.does) && "text-app-red [&_svg]:text-app-red!")}
         data-does={a.does}
         key={a.does}
         onClick={() => {

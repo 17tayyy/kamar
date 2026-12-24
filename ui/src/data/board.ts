@@ -4,6 +4,7 @@ import type { Part, PullQuestions, TaskLine, TaskState } from "./work";
 
 // The board of the new app, as GET /board answers it whole. internal/api/board.go says what each field is.
 export interface Board {
+  ideas: BoardIdea[];
   issues: BoardIssue[];
   working: BoardWork[];
   waiting: BoardWait[];
@@ -20,19 +21,41 @@ export interface BoardCard {
   repo?: string;
   project?: string;
   issue?: string;
+  // issue_kind is the source of its issue: a reference may read the same in kamar and in Linear.
+  issue_kind?: "kamar" | "github" | "linear";
   // machine is "server" for kamar's server and "any" for the first that can.
   machine?: string;
 }
 
+export interface BoardIdea extends BoardCard {
+  id: string;
+  text: string;
+  // files is how many captures it has.
+  files?: number;
+  from: "app" | "session";
+  session?: string;
+  at: string;
+}
+
+// After is what an issue goes behind: a task, or an issue of kamar's own.
+export interface After {
+  task?: string;
+  issue?: string;
+  title?: string;
+}
+
 export interface BoardIssue extends BoardCard {
-  // kind is the source of its issue, none for a task of no issue: a reference may read the same in kamar and in Linear.
+  // kind is the source of its issue, none for a task of no issue.
   kind?: "kamar" | "github" | "linear";
+  // defined says one of kamar's own has a definition, and files how many captures it has.
+  defined?: boolean;
+  files?: number;
   url?: string;
   labels?: string[];
   priority?: number;
   priority_label?: string;
   starts: "alone" | "person" | "after";
-  after?: { task: string; title?: string }[];
+  after?: After[];
   waits?: string;
   until?: string;
 }
@@ -107,12 +130,17 @@ export interface BoardEnded extends BoardCard {
 
 // A card with the column it is in, which says what its other fields are.
 export type Placed =
-  { column: "issues"; card: BoardIssue } | { column: "working"; card: BoardWork } | { column: "waiting"; card: BoardWait } | { column: "ended"; card: BoardEnded };
+  | { column: "ideas"; card: BoardIdea }
+  | { column: "issues"; card: BoardIssue }
+  | { column: "working"; card: BoardWork }
+  | { column: "waiting"; card: BoardWait }
+  | { column: "ended"; card: BoardEnded };
 
 export type Column = Placed["column"];
 
 // goesIn says whether what waits is a pull request that goes in on its own, which waits for nobody: it is under the others.
-export const goesIn = (w: BoardWait) => !!w.pull?.auto;
+// One whose work asks for something else waits for that.
+export const goesIn = (w: BoardWait) => !!w.pull?.auto && w.kind === "pull" && !w.decisions;
 export const waitsFor = (board: Board) => board.waiting.filter((w) => !goesIn(w));
 // cardsOf are the cards of a column in the order they are seen.
 export const cardsOf = (board: Board, column: Column) =>
@@ -123,6 +151,7 @@ const ofTask = (p: Placed) => p.column !== "waiting" || p.card.kind === "questio
 
 function stateOf(p: Placed): TaskState {
   switch (p.column) {
+    case "ideas":
     case "issues":
       return "backlog";
     case "working":
@@ -142,12 +171,13 @@ export function lineOf(p: Placed): TaskLine | undefined {
   return { id: task, state: stateOf(p), repo, issue, task: title, created: "", machine: machine === "server" ? undefined : machine };
 }
 
-const queued = ({ task, title, repo, project, issue, machine }: BoardCard): BoardWork => ({
+const queued = ({ task, title, repo, project, issue, issue_kind, machine }: BoardCard): BoardWork => ({
   task,
   title,
   repo,
   project,
   issue,
+  issue_kind,
   machine,
   state: "queued",
   additions: 0,
@@ -170,8 +200,10 @@ export function withTasks(board: Board, ids: string[], to: (t: TaskLine) => Task
       if (!now || now.state === "cancelled") return [];
       if (now.state === was.state) return [{ ...card, machine }];
       if (column === "working") return [{ ...card, machine, state: now.state }];
-      if (now.state === "queued") starting.push(queued({ ...card, machine }));
-      return now.state === "queued" ? [] : [card];
+      if (now.state !== "queued") return [card];
+      starting.push(queued({ ...card, machine }));
+      // Its pull request still waits.
+      return "pull" in card && typeof card.pull === "object" ? [{ ...card, kind: "pull" as const, key: "pull:" + card.pull.pull }] : [];
     });
   }
   const next = {
@@ -196,9 +228,35 @@ export function taken({ issue: ref, kind }: Pick<BoardIssue, "issue" | "kind">):
     const board = data as Board;
     const issue = board.issues.find((i) => i.issue === ref && i.kind === kind && !i.task);
     if (!issue) return data;
-    return { ...board, issues: board.issues.filter((i) => i !== issue), working: [...board.working, queued(issue)] };
+    return { ...board, issues: board.issues.filter((i) => i !== issue), working: [...board.working, queued({ ...issue, issue_kind: kind })] };
   };
 }
+
+const onBoard =
+  (to: (board: Board) => Board): Change =>
+  (path, data) =>
+    path.split("?")[0] === "/board" ? to(data as Board) : data;
+
+// noted is an idea as the user keeps it, first of all.
+export const noted = (idea: BoardIdea): Change => onBoard((b) => ({ ...b, ideas: [idea, ...b.ideas] }));
+
+// made is an issue of kamar's own as the user makes it, out of an idea when it comes from one. It has no reference until
+// kamar gives it one.
+export const made = (issue: BoardIssue, idea?: string): Change => onBoard((b) => ({ ...b, ideas: b.ideas.filter((i) => i.id !== idea), issues: [issue, ...b.issues] }));
+
+export const withoutIdea = (id: string): Change => onBoard((b) => ({ ...b, ideas: b.ideas.filter((i) => i.id !== id) }));
+
+export const ideaFirst = (id: string): Change => onBoard((b) => ({ ...b, ideas: [...b.ideas.filter((i) => i.id === id), ...b.ideas.filter((i) => i.id !== id)] }));
+
+export const onIdea = (id: string, to: (idea: BoardIdea) => BoardIdea): Change => onBoard((b) => ({ ...b, ideas: b.ideas.map((i) => (i.id === id ? to(i) : i)) }));
+
+const isOwn = (ref: string) => (i: BoardIssue) => i.kind === "kamar" && i.issue === ref && !i.task;
+
+// onOwn changes an open issue of kamar's own, or takes it off the board when to gives nothing.
+export const onOwn = (ref: string, to: (issue: BoardIssue) => BoardIssue | undefined): Change =>
+  onBoard((b) => ({ ...b, issues: b.issues.flatMap((i) => (isOwn(ref)(i) ? (to(i) ?? []) : [i])) }));
+
+export const ownFirst = (ref: string): Change => onBoard((b) => ({ ...b, issues: [...b.issues.filter(isOwn(ref)), ...b.issues.filter((i) => !isOwn(ref)(i))] }));
 
 // oneLess has the frame count one thing less that waits for the user.
 export const oneLess: Change = (path, data) => {
@@ -206,6 +264,9 @@ export const oneLess: Change = (path, data) => {
   const frame = data as FrameData;
   return { ...frame, waiting: Math.max(0, frame.waiting - 1) };
 };
+
+// answeredOne is oneLess for a question, whose task may still wait with its pull request, unless that goes in on its own.
+export const answeredOne = (wait?: Pick<BoardWait, "kind" | "pull">): Change => (wait?.pull && !wait.pull.auto && wait.kind !== "pull" ? (_, data) => data : oneLess);
 
 export const both =
   (...changes: Change[]): Change =>
@@ -218,6 +279,7 @@ export function ofProject(board: Board, project: string): Board {
   const of = <T extends BoardCard>(cards: T[]) => cards.filter((c) => c.project === project);
   return {
     ...board,
+    ideas: of(board.ideas),
     issues: of(board.issues),
     working: of(board.working),
     waiting: of(board.waiting),

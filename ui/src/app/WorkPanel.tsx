@@ -1,23 +1,27 @@
 import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, Undo2 } from "lucide-react";
-import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
-import { again, load, useData } from "~/data/api";
-import type { BoardIssue, BoardWork, Placed } from "~/data/board";
+import { again, answers, load, peek, useData } from "~/data/api";
+import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
 import { isThing } from "~/data/history";
-import { codePath, logPath, workOf, workPath, type Work } from "~/data/whole";
+import { taskOf, type IdeaView, type IssueView } from "~/data/own";
+import { workHere } from "~/data/prs";
+import { codePath, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 import { ago } from "~/work/format";
-import { isPlace, type Around, type Beside, type Place } from "./beside";
+import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
 import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
-import { answerText, answerWith, tryAgain } from "./boardActions";
+import { answerText, answerWith, tryAgain, type Action } from "./boardActions";
 import { Code } from "./Code";
+import { Answered } from "./Editable";
+import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
 import { focus, mainButton as main, plainButton as plain } from "./look";
@@ -52,6 +56,8 @@ import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Cho
 const session = () => import("~/components/work/TaskSession");
 const TaskSession = lazy(session);
 
+const itemStanding: Record<string, Standing | undefined> = { idea: { state: "idea", place: "ideas" }, issue: { state: "issue", place: "issues" } };
+
 interface Props {
   id: string;
   // beside is what the page it opens on gives it, and reviewing says the user goes through what waits.
@@ -75,8 +81,20 @@ export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | 
 
 // WorkPanel is a piece of work, open at the right of a page, on all of it or on all of a phone: drawn whole from one
 // answer, with its code and its session asked for behind it.
-export function WorkPanel({ id, beside: { page, known, at: place, list, review, rest, address, closed, seen }, reviewing, first = "summary", frame, phone, wide, setWide }: Props) {
-  const { data: work, error, status } = useData<Work>(workPath(id));
+export function WorkPanel({ id, beside: { page, known, at: found, list, review, address, closed, seen }, reviewing, first = "summary", frame, phone, wide, setWide }: Props) {
+  const item = useMemo(() => itemOf(id), [id]);
+  const path = workPath(id);
+  const { data, error, status } = useData<Work | IdeaView | IssueView>(path);
+  const work = item ? undefined : (data as Work | undefined);
+  const view = item && (data as IdeaView | IssueView | undefined);
+  // An issue with a task is that task's work by now, wherever it lives.
+  const runs = view && "ref" in view ? taskOf(view)?.id : undefined;
+  useEffect(() => {
+    if (runs) navigate(workHere(runs), true);
+  }, [runs]);
+  // The board is what knows of an idea or an issue on any page: the others have only work.
+  const { data: board, error: unread } = useData<Board>(item ? "/board" : null);
+  const place = found ?? (item && onBoard(board, id, frame));
   const placed = place?.placed;
   const [tab, setTab] = useState<Tab>(first);
   const body = useRef<HTMLDivElement>(null);
@@ -103,7 +121,7 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
     const to = left(here < 0 ? was.current : here + 1) ?? left(0);
     if (to) return open(to);
     if (more) return;
-    toast(t("detail.reviewed"), rest ? { sub: t("detail.reviewedRest"), open: () => navigate("/inbox") } : {});
+    toast(t("detail.reviewed"));
     close();
   };
   const gone = reviewing && known && here < 0;
@@ -137,10 +155,10 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
     card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card?.scrollIntoView?.({ block: "nearest" });
   }, [id, wide, phone, known, seen]);
-  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) ? workPath(p.id) : "")).join(" ");
+  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) && workPath(p.id)) || "").join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
-  const drawn = !!work;
+  const drawn = !!data || path === null;
   // What GitHub has of its pull request comes the last.
   const [behindIn, setBehindIn] = useState("");
   // Those beside it come first, so that passing to them shows no wait; then its code and its session.
@@ -163,14 +181,17 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
   const deeds = work ? deedsOf(work, !!behind) : [];
   // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
   const settled = (talked = false) => {
-    const kinds = waiting.flatMap(({ placed: p }) => (p?.column === "waiting" && workOf(p) === id ? [p.card.kind] : []));
-    if (!kinds.includes("decisions") || shown.current !== id) return;
+    const waits = waiting.flatMap(({ placed: p }) => (p?.column === "waiting" && workOf(p) === id ? [p.card] : []));
+    if (!waits.some((w) => w.decisions) || shown.current !== id) return;
     if (talked) decided.current.add(id);
-    pass(!talked && kinds.some((kind) => kind !== "decisions"));
+    pass(!talked && waits.some((w) => w.kind !== "decisions"));
   };
   const choose = (q: PullQuestion, i: number) => {
     const o = choicesOf(work!.decisions!, q)[i];
-    if (o && decide(work!.decisions!, q, o)) settled(o.do === "talk");
+    // Without its decisions, one that goes in on its own waits for nobody.
+    const still = (card: BoardWait) => card.kind !== "decisions" && !goesIn({ ...card, decisions: undefined });
+    const alone = !(peek("/board").data as Board | undefined)?.waiting.some((card) => still(card) && workOf({ column: "waiting", card }) === id);
+    if (o && decide(work!.decisions!, q, o, alone)) settled(o.do === "talk");
   };
   const tabs = work ? tabsOf(work) : [];
   const now = tabs.some((x) => x.tab === tab) ? tab : "summary";
@@ -198,13 +219,24 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
-  const read = work?.task ? taskStanding(work.task) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : undefined;
+  const read = work?.task ? taskStanding(work.task) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : item && itemStanding[item.is];
   // A card of the board does not know that a pull request with no task is the user's own.
   const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
-  const column = standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
-  const where = place?.where ?? (page !== "board" ? t(`frame.${page}`) : column && t(`board.${column}`));
+  const column = standing && ({ ideas: "ideas", issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
+  const where = place?.where ?? (page !== "board" && !item ? t(`frame.${page}`) : column && t(`board.${column}`));
+  const openWork = (to: string) => navigate(workHere(to), true);
+  // What an idea or an issue becomes opens in its place, and one dropped leaves it.
+  const follows = (a: Action): Action => ({
+    ...a,
+    run: async () => {
+      const to = await a.run();
+      if (shown.current !== id) return;
+      if (a.does === "drop") done();
+      else if (item && typeof to === "string") openWork(to);
+    },
+  });
   // The foot has the merge.
-  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge");
+  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge").map(follows);
   const full = wide && !phone;
   return (
     <aside
@@ -236,8 +268,17 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
         }
         wide={wide}
       />
-      {!work && error ? (
-        <Failed gone={status === 404} path={workPath(id)} why={error} />
+      {!data && error ? (
+        <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t("detail.gone") : error} />
+      ) : item && (view || placed) ? (
+        <Answered.Provider value={answers(path, view)}>
+          <ItemPanel board={board} done={() => done()} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} view={view} />
+        </Answered.Provider>
+      ) : item?.is === "wait" && board ? (
+        // Only the board has what is decided in the inbox: once it is, nothing else is to come.
+        <Failed why={t("own.wait.gone")} />
+      ) : item?.is === "wait" && unread ? (
+        <Failed path="/board" why={unread} />
       ) : !work && !place ? (
         <Loading />
       ) : (
@@ -328,13 +369,14 @@ const cardOf = ({ task }: Work, placed?: Placed): BoardWork =>
     ? { ...placed.card, state: task?.state === "stopping" ? "stopping" : placed.card.state, phase: task?.phase ?? placed.card.phase }
     : { task: task?.id, title: task?.task || "", state: task?.state === "stopping" ? "stopping" : "running", phase: task?.phase, additions: 0, deletions: 0 };
 
-function Failed({ gone, path, why }: { gone: boolean; path: string; why: string }) {
-  const Icon = gone ? FileQuestion : PlugZap;
+// Failed says why there is nothing to show. path is what to ask for again; without it, what was open is there no more.
+function Failed({ path, why }: { path?: string; why: string }) {
+  const Icon = path ? PlugZap : FileQuestion;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
       <Icon className="size-5" />
-      <p className="wrap-anywhere">{gone ? t("detail.gone") : why}</p>
-      {!gone && (
+      <p className="wrap-anywhere">{why}</p>
+      {path && (
         <button className={cn(plain, focus)} onClick={() => again(path)} type="button">
           {t("gate.retry")}
         </button>
@@ -350,7 +392,7 @@ function Head({ work, title: named = "", wide }: { work?: Work; title?: string; 
   const since = task?.ended ?? pull?.created;
   return (
     <>
-      <h2 className={cn("mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere", wide ? "text-[22px]" : "text-lg")}>{title}</h2>
+      <h2 className={cn(wide ? "text-[22px]" : "text-lg", "mb-1.75 text-pretty font-semibold leading-[1.32] tracking-[-.016em] wrap-anywhere")}>{title}</h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-3.25 gap-y-1.5 text-app-mut text-app-sm">
         {pull && (
           <span className="flex items-center gap-1.25">
@@ -358,7 +400,7 @@ function Head({ work, title: named = "", wide }: { work?: Work; title?: string; 
             PR {pull.pull.split("#")[1]}
           </span>
         )}
-        {task?.issue && <Ref card={{ title: "", issue: task.issue }} />}
+        {task?.issue && <Ref card={{ title: "", issue: task.issue, issue_kind: task.issue_kind }} />}
         {!task && pull && <span>{pull.author}</span>}
         {task && <MachineOf always machine={task.machine || "server"} />}
         {task?.state === "running" ? <Clock since={task.started} /> : since && <span>{ago(since)}</span>}
@@ -375,7 +417,7 @@ interface BodyProps {
   work: Work;
   tab: Tab;
   card: BoardWork;
-  // behind are the tasks it starts after.
+  // behind are the works it starts after.
   behind?: BoardIssue["after"];
   go: (tab: Tab) => void;
   pick: (i: number) => void;

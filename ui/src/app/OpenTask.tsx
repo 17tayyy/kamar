@@ -28,7 +28,7 @@ export function OpenTask({ id }: { id: string }) {
   if (!error || known) return <Loading />;
   return (
     <Message icon={PlugZap} text={error} title={t("frame.failed")}>
-      <Button className="phone:h-app-touch" onClick={() => again(workPath(id))}>
+      <Button className="phone:h-app-touch" onClick={() => again(workPath(id)!)}>
         {t("gate.retry")}
       </Button>
     </Message>

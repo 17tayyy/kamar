@@ -266,7 +266,6 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 					}
 				}
 			}
-			taker := linearTaker(s.Config)
 			for _, i := range issues {
 				// Within a project, an issue shows when one of its repositories takes the issue's team, or when
 				// kamar.yaml ties no team to any repository, and kamar cannot tell.
@@ -275,10 +274,8 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 				}
 				v := linearView(i, cfg)
 				v.Body = body(i.Identifier, i.Description)
-				if rp := taker.RepoFor(i); rp != nil {
+				if rp := s.linearRepo(i, repos); rp != nil {
 					v.Repo = repoName(ctx, rp.Source)
-				} else if len(repos) == 1 {
-					v.Repo = shown[0]
 				}
 				out = append(out, v)
 			}
@@ -306,6 +303,18 @@ func (s *Server) openIssues(ctx context.Context, project, whole string, keep rea
 }
 
 func linearTaker(cfg *config.Live) *intake.Linear { return &intake.Linear{Config: cfg} }
+
+// linearRepo is the repository an issue of Linear goes to: the one kamar.yaml says, or the only one of repos; nil when
+// kamar cannot tell.
+func (s *Server) linearRepo(i linear.Issue, repos []config.Repo) *config.Repo {
+	if rp := linearTaker(s.Config).RepoFor(i); rp != nil {
+		return rp
+	}
+	if len(repos) == 1 {
+		return &repos[0]
+	}
+	return nil
+}
 
 // linearView is an issue of Linear without its body and its repository.
 func linearView(i linear.Issue, cfg config.Config) issueView {

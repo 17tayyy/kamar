@@ -35,7 +35,8 @@ export function keyLabels(keys: string, mac = isMac()): string[] {
   return keys.split(/[ +]/).map((k) => named[k] ?? k.toUpperCase());
 }
 
-function typing(target: EventTarget | null): boolean {
+// typing says whether what is written goes to this element.
+export function typing(target: EventTarget | null): target is HTMLElement {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 

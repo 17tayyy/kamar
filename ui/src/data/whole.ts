@@ -1,4 +1,4 @@
-import type { Column, Placed } from "./board";
+import type { BoardIssue, Column, Placed } from "./board";
 import type { Stayed } from "./prs";
 import type { Part, PullQuestions, PullView, TaskView } from "./work";
 
@@ -20,19 +20,46 @@ export interface Work {
   counts?: boolean;
 }
 
+// The board opens beside it what is no work yet by an id of its own: idea:<id>, issue:<source>:<reference>, or wait:<key>
+// for a proposal and a setup, which are decided in the inbox.
+export type Item = { is: "idea"; id: string } | { is: "issue"; kind: IssueKind; ref: string } | { is: "wait"; key: string };
+export type IssueKind = NonNullable<BoardIssue["kind"]>;
+
+export const ideaWork = (id: string) => "idea:" + id;
+export const issueWork = (kind: IssueKind, ref: string) => `issue:${kind}:${ref}`;
+
+export function itemOf(work: string): Item | undefined {
+  const [, is, rest = ""] = /^(idea|issue|wait):(.+)$/s.exec(work) || [];
+  if (is === "idea") return { is, id: rest };
+  if (is === "wait") return { is, key: rest };
+  const [, kind, ref] = /^(kamar|github|linear):(.+)$/.exec(rest) || [];
+  return is === "issue" && kind ? { is, kind: kind as IssueKind, ref } : undefined;
+}
+
 export const pullWork = (pull: string) => pull.replace("#", "/");
 
-// workOf is the work a card opens, a task's id or a pull request as owner/name/number; none for what has no work yet.
+// workOf is what a card opens: a task's id, a pull request as owner/name/number, or the id of an Item; none for an idea or
+// an issue kamar has not taken yet.
 export function workOf(p: Placed): string | undefined {
   if (p.card.task) return p.card.task;
-  if (p.column === "waiting") return p.card.pull ? pullWork(p.card.pull.pull) : p.card.decisions && pullWork(p.card.decisions.pull);
+  if (p.column === "ideas") return p.card.id ? ideaWork(p.card.id) : undefined;
+  if (p.column === "issues") return p.card.kind && p.card.issue ? issueWork(p.card.kind, p.card.issue) : undefined;
+  if (p.column === "waiting") return p.card.pull ? pullWork(p.card.pull.pull) : p.card.decisions ? pullWork(p.card.decisions.pull) : "wait:" + p.card.key;
   return p.column === "ended" && p.card.pull ? pullWork(p.card.pull) : undefined;
 }
 
-export const workPath = (id: string) => "/work/" + id;
+// workPath is the one request that has all of a work; none for what the board already says whole.
+export function workPath(id: string): string | null {
+  const item = itemOf(id);
+  if (!item) return "/work/" + id;
+  if (item.is === "wait") return null;
+  return item.is === "idea" ? "/ideas/" + item.id : `/issues/one?ref=${encodeURIComponent(item.ref)}&kind=${item.kind}`;
+}
+
+const inAddress = (id: string) => id.replace(/[^\w./:-]/g, encodeURIComponent);
 
 // workAddress opens a work beside the board. The column says which others are next to it.
-export const workAddress = (id: string, column?: Column, review?: boolean) => `/?work=${id}${column ? "&in=" + column : ""}${review ? "&review=1" : ""}`;
+export const workAddress = (id: string, column?: Column, review?: boolean) => `/?work=${inAddress(id)}${column ? "&in=" + column : ""}${review ? "&review=1" : ""}`;
 
 // pageOf is the page of before that has what an address of the new app opens.
 export function pageOf(address: string): string | undefined {
@@ -40,6 +67,7 @@ export function pageOf(address: string): string | undefined {
   if (!id) return undefined;
   if (id.startsWith("page:")) return "/pages/" + id.slice(5);
   if (/^(release|guard|brain):/.test(id)) return "/tasks";
+  if (itemOf(id)) return itemOf(id)!.is === "wait" ? "/inbox" : "/tasks";
   return id.includes("/") ? "/pulls/" + id : "/tasks/" + id;
 }
 

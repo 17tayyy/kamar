@@ -24,7 +24,7 @@ import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { workHere } from "~/data/prs";
-import type { Work } from "~/data/whole";
+import { issueWork, type Work } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -34,7 +34,7 @@ import { stopText, usd, whyText } from "~/work/format";
 import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
 import { focus } from "./look";
-import { SourceMark } from "./SourceMark";
+import { SourceMark, sourceOf } from "./SourceMark";
 import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
 
 const tabNames = ["summary", "proofs", "rounds", "changes", "talk", "session"] as const;
@@ -560,8 +560,12 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
         <>
           <H3>{t("detail.after")}</H3>
           {behind.map((a) => (
-            <a className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)} key={a.task} {...link(workHere(a.task))}>
-              {a.title || a.task}
+            <a
+              className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)}
+              key={a.issue ?? a.task}
+              {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}
+            >
+              {a.title || a.issue || a.task}
             </a>
           ))}
         </>
@@ -685,7 +689,7 @@ export function Rounds({ task }: { task: TaskView }) {
   );
 }
 
-function Datum({ label, children }: { label: string; children: ReactNode }) {
+export function Datum({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid min-h-7.5 grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
       <dt className="text-app-mut">{label}</dt>
@@ -713,7 +717,7 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
       </Datum>
       {issue && (
         <Datum label={t("detail.issue")}>
-          <SourceMark kind={issue.includes("#") ? "github" : "linear"} />
+          <SourceMark kind={sourceOf(issue, task.issue_kind)} />
           <span className="truncate">{issue}</span>
         </Datum>
       )}

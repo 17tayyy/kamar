@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Board } from "~/data/board";
+import { endTimers } from "./endTimers";
 
 type Root = import("react-dom/client").Root;
 
@@ -20,6 +21,7 @@ const frame = {
 const shop = { repo: "acme/shop", project: "shop", machine: "server" };
 const blog = { repo: "acme/blog", project: "blog", machine: "desk" };
 const board: Board = {
+  ideas: [],
   issues: [
     { ...shop, task: "i1", title: "Coupons that expire", issue: "SHO-4", priority: 2, priority_label: "High", labels: ["prices"], starts: "alone" },
     { ...blog, task: "i2", title: "Reading mode", starts: "after", after: [{ task: "r1", title: "Search with typos" }] },
@@ -101,6 +103,7 @@ let box: HTMLElement;
 let act: typeof import("react").act;
 let copied = "";
 
+endTimers();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
@@ -193,9 +196,9 @@ function hold() {
   return () => act(async () => answer());
 }
 
-test("the board shows its four columns with all a card says", async () => {
+test("the board shows its columns with all a card says", async () => {
   await open();
-  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["issues", "working", "waiting", "ended"]);
+  expect([...document.querySelectorAll("[data-board-column]")].map((c) => (c as HTMLElement).dataset.boardColumn)).toEqual(["ideas", "issues", "working", "waiting", "ended"]);
   expect(cards("issues")).toEqual(["i1", "i2", "acme/blog#57"]);
   expect(cards("working")).toEqual(["r1", "q1"]);
   expect(cards("waiting")).toEqual(["w1", "w2", "w3", "p1"]);
@@ -412,6 +415,7 @@ test("a task moved to another computer says it at once, or goes back", async () 
 test("the menu has only what can be done with each card", async () => {
   await open();
   expect(await menuOf("i1")).toEqual(["open", "start", "move", "link"]);
+  // A task is not discarded from here: it could not be brought back.
   expect(await menuOf("i2")).toEqual(["open", "first", "move", "link"]);
   expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
@@ -650,10 +654,10 @@ test("a phone has a column per screen and opens on what ended, under what waits"
   expect($("[data-board]")?.dataset.board).toBe("phone");
   expect($('[aria-selected="true"]')?.dataset.tab).toBe("ended");
   const scroller = column("ended").parentElement!;
-  expect(scroller.scrollLeft).toBe(3 * 390);
+  expect(scroller.scrollLeft).toBe(4 * 390);
   expect(cards("ended")).toEqual(["w1", "w2", "w3", "p1", "e1", "e2"]);
   expect(column("ended").textContent).toContain("4 wait for you");
-  scroller.scrollLeft = 390;
+  scroller.scrollLeft = 2 * 390;
   await act(async () => void scroller.dispatchEvent(new Event("scroll", { bubbles: true })));
   await settle(80);
   expect($('[aria-selected="true"]')?.dataset.tab).toBe("working");
@@ -670,6 +674,24 @@ test("a long press opens the menu on a phone", async () => {
   await act(async () => void card("e2").dispatchEvent(touch));
   await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
   expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does)).toEqual(["open", "again", "move", "link"]);
+});
+
+test("the menu of a long press stays when the list moves under the finger, and closes with a touch elsewhere", async () => {
+  phone = true;
+  await open();
+  vi.useFakeTimers();
+  const touch = () => Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
+  const mouse = (type: string) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+  await act(async () => void card("e2").dispatchEvent(touch()));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+  const before = location.href;
+  // What the browser sends when the finger lifts lands on the card that is there now.
+  await act(async () => void card("e1").dispatchEvent(mouse("mousedown")));
+  await act(async () => void card("e1").querySelector("[data-title]")!.dispatchEvent(mouse("click")));
+  expect($("[data-does]")).not.toBeNull();
+  expect(location.href).toBe(before);
+  await act(async () => void card("e1").dispatchEvent(touch()));
+  expect($("[data-does]")).toBeNull();
 });
 
 test("a long column draws more as the user goes down it, with no button", async () => {
@@ -693,9 +715,24 @@ test("a long column draws more as the user goes down it, with no button", async 
 });
 
 test("an empty board says so in each column, and why the issues could not be read", async () => {
-  answers["/board"] = { issues: [], working: [], waiting: [], ended: [], ended_yesterday: 0, github: { state: "error", problem: "bad token" }, linear: { state: "none" } };
+  answers["/board"] = {
+    ideas: [],
+    issues: [],
+    working: [],
+    waiting: [],
+    ended: [],
+    ended_yesterday: 0,
+    github: { state: "error", problem: "bad token" },
+    linear: { state: "none" },
+  };
   await open();
-  for (const [name, words] of Object.entries({ issues: "No issues", working: "Nothing running", waiting: "Nothing waits for you", ended: "Nothing has finished today" }))
+  for (const [name, words] of Object.entries({
+    ideas: "No idea to sort out",
+    issues: "No issues",
+    working: "Nothing running",
+    waiting: "Nothing waits for you",
+    ended: "Nothing has finished today",
+  }))
     expect(column(name).textContent).toContain(words);
   expect(column("issues").textContent).toContain("The issues of GitHub could not be read: bad token");
 });
