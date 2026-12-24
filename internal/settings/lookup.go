@@ -93,16 +93,25 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 		if err != nil {
 			return nil, nil, refusal(o, value, err)
 		}
-		if err := in.check(was, machine); err != nil {
-			return nil, nil, refusal(o, value, err)
-		}
 		// The same block with nothing changed, to tell what the value changes from what a block writes of itself, such as
-		// a default nobody set. What is wrong with it is not for this change to say.
+		// a default nobody set.
 		same, err := changeOf(was, key, nil)
 		if err != nil {
 			return nil, nil, err
 		}
-		_ = same.check(was, machine)
+		already := same.check(was, machine)
+		err = in.check(was, machine)
+		if err != nil && already != nil {
+			// Another setting of the block was wrong before, such as a computer that is no longer paired: that is not for
+			// this change to say, so its value is checked with the rest of the block as kamar comes.
+			alone, wrong := changeOf(factory(), key, value)
+			if err = wrong; err == nil {
+				err = alone.check(was, machine)
+			}
+		}
+		if err != nil {
+			return nil, nil, refusal(o, value, err)
+		}
 		// The computers are looked up in the store, so the change is checked before Update holds kamar.yaml, and
 		// made again when it is no longer over what kamar.yaml has.
 		err = live.Update(func(c *config.Config) error {
@@ -113,6 +122,13 @@ func Set(live *config.Live, key string, value json.RawMessage, machine Machines)
 			same.apply(&without)
 			in.apply(&with)
 			keepChanged(reflect.ValueOf(c).Elem(), reflect.ValueOf(without), reflect.ValueOf(with))
+			shows := func(c config.Config) any {
+				v, _ := Value(c, key)
+				return v
+			}
+			if !reflect.DeepEqual(shows(*c), shows(with)) {
+				keepShown(reflect.ValueOf(c).Elem(), reflect.ValueOf(with), func() any { return shows(*c) })
+			}
 			return nil
 		})
 		if errors.Is(err, errMoved) {
@@ -138,6 +154,28 @@ func keepChanged(to, without, with reflect.Value) {
 		if to.Field(i).CanSet() {
 			keepChanged(to.Field(i), without.Field(i), with.Field(i))
 		}
+	}
+}
+
+// keepShown writes in to each field with has otherwise, but only when shows, what the setting saved reads as, changes with
+// it. What was written by hand may say a setting in a way kamar does not write, which without leaves out as with does: the
+// decisions of pull requests are off with mode: off, and kamar writes off: true.
+func keepShown(to, with reflect.Value, shows func() any) {
+	if to.Kind() == reflect.Struct {
+		for i := range to.NumField() {
+			if to.Field(i).CanSet() {
+				keepShown(to.Field(i), with.Field(i), shows)
+			}
+		}
+		return
+	}
+	if reflect.DeepEqual(to.Interface(), with.Interface()) {
+		return
+	}
+	before, was := shows(), reflect.New(to.Type()).Elem()
+	was.Set(to)
+	if to.Set(with); reflect.DeepEqual(shows(), before) {
+		to.Set(was)
 	}
 }
 

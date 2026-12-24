@@ -166,14 +166,21 @@ func (e ErrorTracker) Search() string {
 
 var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-// TrackerError is what is wrong with an error tracker: which, counting from 1, and which of its fields.
+// TrackerError is what is wrong with an error tracker: which, counting from 1, and which of its fields. Repeats is the
+// one before it with the same name, when that is what is wrong.
 type TrackerError struct {
-	Number int
-	Field  string
-	err    error
+	Number  int
+	Field   string
+	Repeats int
+	err     error
 }
 
-func (e *TrackerError) Error() string { return fmt.Sprintf("error_trackers %d: %v", e.Number, e.err) }
+func (e *TrackerError) Error() string {
+	if e.Repeats > 0 {
+		return e.err.Error()
+	}
+	return fmt.Sprintf("error_trackers %d: %v", e.Number, e.err)
+}
 
 func (e *TrackerError) Unwrap() error { return e.err }
 
@@ -1703,15 +1710,15 @@ func (c *Config) check() error {
 			return fmt.Errorf("notify.summary %q: give a time of day such as %s, or %s", at, DefaultSummary, SummaryOff)
 		}
 	}
-	trackers := map[string]bool{}
+	trackers := map[string]int{}
 	for i, e := range c.Errors {
 		if field, err := e.check(); err != nil {
 			return &TrackerError{Number: i + 1, Field: field, err: err}
 		}
-		if trackers[e.Name] {
-			return fmt.Errorf("two error trackers are named %q", e.Name)
+		if n := trackers[e.Name]; n > 0 {
+			return &TrackerError{Number: i + 1, Field: "name", Repeats: n, err: fmt.Errorf("two error trackers are named %q", e.Name)}
 		}
-		trackers[e.Name] = true
+		trackers[e.Name] = i + 1
 	}
 	if u := c.Notify.Webhook.URL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return fmt.Errorf("notify.webhook.url %q: give an http or https address", u)

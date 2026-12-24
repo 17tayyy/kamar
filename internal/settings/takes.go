@@ -93,7 +93,8 @@ const (
 	RefusedComputer = "computer"
 	// RefusedConnected is the address of GitHub while kamar is connected to the one at "address".
 	RefusedConnected = "connected"
-	// RefusedTracker is an error tracker that is wrong: Data has its "number", from 1, and the "field".
+	// RefusedTracker is an error tracker that is wrong: Data has its "number", from 1, and the "field"; "repeats" is the
+	// number of the one that has its name already.
 	RefusedTracker = "tracker"
 	// RefusedFile is any change while kamar cannot read kamar.yaml: Data has the "problem".
 	RefusedFile = "file"
@@ -131,7 +132,11 @@ func refusal(o Option, value json.RawMessage, err error) error {
 		}
 		return known
 	case errors.As(err, &tracker):
-		return &Refusal{Code: RefusedTracker, Data: map[string]any{"number": tracker.Number, "field": tracker.Field}, err: err}
+		data := map[string]any{"number": tracker.Number, "field": tracker.Field}
+		if tracker.Repeats > 0 {
+			data["repeats"] = tracker.Repeats
+		}
+		return &Refusal{Code: RefusedTracker, Data: data, err: err}
 	}
 	code, data := o.Takes.refuses(value)
 	return &Refusal{Code: code, Data: data, err: err}

@@ -184,7 +184,7 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		{"machine", `"nowhere"`, RefusedComputer, `null`},
 		{"autostart.fallback", `"nowhere"`, RefusedComputer, `null`},
 		{"error_trackers", `[` + tracker + `,{"name":"other","url":"errors.example.com","token":"OTHER"}]`, RefusedTracker, `{"field":"url","number":2}`},
-		{"error_trackers", `[` + tracker + `,` + tracker + `]`, RefusedOther, `null`},
+		{"error_trackers", `[` + tracker + `,` + tracker + `]`, RefusedTracker, `{"field":"name","number":2,"repeats":1}`},
 	} {
 		live := open(t)
 		was := live.Get()
@@ -199,6 +199,46 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		}
 		if before, _ := Every(was); fmt.Sprint(before) != fmt.Sprint(mustEvery(t, live)) {
 			t.Errorf("%s refused changed the settings", c.key)
+		}
+	}
+	// What no setting's type tells of has only its words.
+	var refused *Refusal
+	if err := refusal(Option{Takes: yesNo()}, json.RawMessage(`true`), errors.New("not now")); !errors.As(err, &refused) || refused.Code != RefusedOther || refused.Data != nil || err.Error() != "not now" {
+		t.Errorf("what kamar only has words for: %+v", refused)
+	}
+}
+
+func TestASettingIsNotRefusedForAnotherThatWasWrongAlready(t *testing.T) {
+	const byHand = "autostart:\n  fallback: attic\nstrange:\n  zone: Mars/Olympus\nchat:\n  claude_config: work\n"
+	for _, c := range []struct{ key, value, line string }{
+		{"autostart.on", `true`, "  on: true\n"},
+		{"autostart.manual", `true`, "  manual: true\n"},
+		{"autostart.linear", `true`, "  linear: true\n"},
+		{"autostart.github", `true`, "  github: true\n"},
+		{"strange.language", `"español"`, "  language: español\n"},
+		{"chat.idle", `"45m"`, "  idle: 45m\n"},
+	} {
+		live, path := over(t, byHand)
+		_, after, err := Set(live, c.key, json.RawMessage(c.value), noComputers)
+		if got, _ := json.Marshal(after); err != nil || string(got) != c.value {
+			t.Errorf("%s to %s is %s: %v", c.key, c.value, got, err)
+		}
+		yaml, _ := os.ReadFile(path)
+		if without := strings.Replace(string(yaml), c.line, "", 1); !strings.Contains(string(yaml), c.line) || without != byHand {
+			t.Errorf("%s to %s leaves\n%s", c.key, c.value, yaml)
+		}
+	}
+	for _, c := range []struct{ key, value, code string }{
+		{"autostart.fallback", `"cellar"`, RefusedComputer},
+		{"strange.zone", `"Venus"`, RefusedForm},
+		{"chat.idle", `"10s"`, RefusedLimits},
+		{"chat.permission", `"anything"`, RefusedOptions},
+	} {
+		live, path := over(t, byHand)
+		_, _, err := Set(live, c.key, json.RawMessage(c.value), noComputers)
+		var refused *Refusal
+		if yaml, _ := os.ReadFile(path); !errors.As(err, &refused) || refused.Code != c.code || string(yaml) != byHand {
+			t.Errorf("%s to %s: %+v\n%s", c.key, c.value, refused, yaml)
 		}
 	}
 }
@@ -266,7 +306,7 @@ func TestASettingSavedWritesNothingElse(t *testing.T) {
 			continue
 		}
 		changed, _ := os.ReadFile(path)
-		if string(changed) == other && o.Key != "pull_decisions.on" {
+		if string(changed) == other {
 			t.Errorf("%s to %s wrote nothing", o.Key, to)
 		}
 		back, _ := json.Marshal(defaults[o.Key])
@@ -302,6 +342,101 @@ func TestWhatIsWrittenByHandStaysThoughItIsHowKamarComes(t *testing.T) {
 	want := strings.NewReplacer("min_score: 8", "min_score: 9", "idle: 30m", "idle: 45m").Replace(byHand)
 	if yaml, _ := os.ReadFile(path); string(yaml) != want {
 		t.Errorf("kamar.yaml is\n%s\nnot\n%s", yaml, want)
+	}
+}
+
+func over(t *testing.T, yaml string) (live *config.Live, path string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "kamar.yaml")
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live, err := config.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return live, path
+}
+
+func TestTheModeOfTheDecisionsIsTheOneAskedForHoweverItWasWritten(t *testing.T) {
+	for _, c := range []struct{ byHand, key, value, mode, yaml string }{
+		{"  mode: off\n", "pull_decisions.mode", `"recommended"`, config.DecideRecommended, ""},
+		{"  mode: off\n", "pull_decisions.on", `true`, config.DecideRecommended, ""},
+		{"  mode: off\n", "pull_decisions.mode", `"ask"`, config.DecideAsk, "  mode: ask\n"},
+		{"  off: true\n  mode: ask\n", "pull_decisions.mode", `"recommended"`, config.DecideRecommended, ""},
+		{"  off: true\n  mode: ask\n", "pull_decisions.mode", `"ask"`, config.DecideAsk, "  mode: ask\n"},
+		{"  off: true\n  mode: ask\n", "pull_decisions.mode", `"off"`, config.DecideOff, "  off: true\n  mode: ask\n"},
+		{"  mode: recommended # on purpose\n", "pull_decisions.kinds", `["technical"]`, config.DecideRecommended, "  mode: recommended # on purpose\n  kinds:\n    - technical\n"},
+		{"  mode: off\n  kinds: [product, design] # as it comes\n", "pull_decisions.mode", `"recommended"`, config.DecideRecommended, "  kinds: [product, design] # as it comes\n"},
+	} {
+		live, path := over(t, "learn: false\npull_decisions:\n"+c.byHand)
+		_, after, err := Set(live, c.key, json.RawMessage(c.value), noComputers)
+		if got, _ := json.Marshal(after); err != nil || string(got) != c.value || live.Get().PullDecisions.Decide() != c.mode {
+			t.Errorf("over\n%s%s to %s answers %s (%v) and leaves %s", c.byHand, c.key, c.value, got, err, live.Get().PullDecisions.Decide())
+		}
+		want := "learn: false\n"
+		if c.yaml != "" {
+			want += "pull_decisions:\n" + c.yaml
+		}
+		if yaml, _ := os.ReadFile(path); string(yaml) != want {
+			t.Errorf("over\n%s%s to %s leaves\n%s\nnot\n%s", c.byHand, c.key, c.value, yaml, want)
+		}
+	}
+}
+
+func TestASettingSavedAloneIsAsWithItsWholeBlock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaults, err := Defaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, byHand := range map[string]string{
+		"nothing": "",
+		"what comes, written": "rounds: 3\nlearn: true\nci_fix: true\npull_decisions: {mode: recommended, kinds: [design, product]}\nchat: {permission: auto, idle: 30m, dictation: true}\n" +
+			"librarian: {at: \"04:00\"}\nlinear: {plan: true}\ngithub: {web: \"https://github.com\", api: \"https://api.github.com\", plan: true}\n" +
+			"agents: {task: {model: claude-opus-5-5, effort: medium}}\nerror_trackers: [{name: a, kind: sentry, url: \"https://a.example.com\", token: A}]\n",
+		"past what it says": "chat: {server_slots: 99, attach_mb: 9999, permission: none, idle: 1s}\nbrain: {index_kb: 9999, most_read: 9999}\nlibrarian: {idle_weeks: 9999, at: \"4\"}\n" +
+			"live_changes: {every: 1s, max_mb: 9999}\ninbox_review: {batch: 9999, small_lines: 99999, max: 9999, notices: 9999}\nnote_use: {unused_weeks: 9999, repeat_score: 1, half_life_weeks: 9999, search_weight: 9, ignored_after: 9999}\n" +
+			"learn_notes: 9999\noom_score_adj: 5000\ndiff: {fold_lines: 9999999}\npull_decisions: {mode: other, kinds: [other]}\n",
+		"off twice":       "pull_decisions: {off: true, mode: off}\nbrain: {off: true}\nlibrarian: {off: true}\nprompt_notes: {off: true}\nlive_changes: {off: true}\nnote_use: {search_off: true}\nnotify: {summary: \"off\", webhook: {secret: x}}\n",
+		"off another way": "pull_decisions: {mode: off}\nstrange: {model: opus}\nagents: {librarian: {model: opus}, fix_notes: {model: claude-opus-5-5}}\ngithub: {web: \"https://a.example.com\", api: \"https://a.example.com/api/v3\"}\n",
+		"off and asking":  "pull_decisions: {off: true, mode: ask}\ngithub: {api: \"https://a.example.com/api/v3\"}\n",
+	} {
+		live, _ := over(t, byHand)
+		was := live.Get()
+		for _, o := range Options {
+			values := []any{defaults[o.Key]}
+			switch o.Takes.Kind {
+			case KindYesNo:
+				values = []any{true, false}
+			case KindNumber, KindDuration:
+				if values = append(values, o.Takes.Min); o.Takes.Max != nil {
+					values = append(values, o.Takes.Max)
+				}
+			case KindOne, KindList:
+				for _, option := range o.Takes.Options {
+					if o.Takes.Kind == KindList {
+						values = append(values, []string{option})
+					} else if option != "any" {
+						values = append(values, option)
+					}
+				}
+			}
+			for _, v := range values {
+				value, _ := json.Marshal(v)
+				alone, whole := config.Fixed(was), config.Fixed(was)
+				_, after, err := Set(alone, o.Key, value, noComputers)
+				in, notWhole := changeOf(whole.Get(), o.Key, value)
+				if notWhole == nil {
+					notWhole = Save(whole, in, noComputers)
+				}
+				if (err == nil) != (notWhole == nil) {
+					t.Errorf("over %s, %s to %s: %v, and with its block: %v", name, o.Key, value, err, notWhole)
+				} else if want := mustEvery(t, whole)[o.Key]; err == nil && fmt.Sprint(after) != fmt.Sprint(want) {
+					t.Errorf("over %s, %s to %s is %v, and with its block %v", name, o.Key, value, after, want)
+				}
+			}
+		}
 	}
 }
 
