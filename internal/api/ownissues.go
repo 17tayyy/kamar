@@ -21,6 +21,7 @@ import (
 	"github.com/17tayyy/kamar/internal/factory"
 	"github.com/17tayyy/kamar/internal/gates"
 	"github.com/17tayyy/kamar/internal/linear"
+	"github.com/17tayyy/kamar/internal/mcp"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/strange"
@@ -149,8 +150,8 @@ func inProjects(cfg config.Config, all []store.OwnIssue) {
 	}
 }
 
-// followProjects has the ideas and issues follow a project that changed its name.
-func (s *Server) followProjects() {
+// FollowProjects has the ideas and issues follow a project that changed its name.
+func (s *Server) FollowProjects() {
 	projects := map[string][]string{}
 	for _, rp := range s.Config.Get().Repos {
 		projects[rp.InProject()] = append(projects[rp.InProject()], rp.Source)
@@ -185,8 +186,8 @@ func (e inLinear) Error() string {
 	return fmt.Sprintf("the ideas and the issues of %s go in Linear, in its team %s, not in kamar", e.project, e.team)
 }
 
-// ownProject says whether a project may have ideas and issues in kamar.
-func (s *Server) ownProject(project string) error {
+// Keeps says why kamar keeps no ideas nor issues of a project, such as one whose issues are in Linear, or nothing when it does.
+func (s *Server) Keeps(project string) error {
 	if project == "" {
 		return nil
 	}
@@ -324,16 +325,15 @@ func (s *Server) workCapture(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listIdeas(w http.ResponseWriter, r *http.Request) {
-	s.followProjects()
-	all, err := s.Store.Ideas()
+	all, err := s.Ideas(r.URL.Query().Get("all") == "1")
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	project, whole := r.URL.Query().Get("project"), r.URL.Query().Get("all") == "1"
+	project := r.URL.Query().Get("project")
 	out := []ideaView{}
 	for _, i := range all {
-		if (project == "" || i.Project == project) && (whole || i.State == store.IdeaOpen) {
+		if project == "" || i.Project == project {
 			out = append(out, viewOfIdea(i))
 		}
 	}
@@ -362,30 +362,46 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.ownProject(in.Project); err != nil {
-		ownFail(w, err)
-		return
-	}
-	files, err := s.keepCaptures(nil, in.Files)
-	if err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	s.followProjects()
-	i := store.Idea{Text: strings.TrimSpace(in.Text), Files: files, Project: in.Project, Session: in.Session, Origin: store.FromApp}
+	i := store.Idea{Text: in.Text, Project: in.Project, Session: in.Session, Origin: store.FromApp}
 	if in.Session != "" {
 		i.Origin = store.FromSession
 	}
-	if i, err = s.Store.AddIdea(i); err == nil {
-		err = s.know(i.Project)
-	}
+	i, err := s.AddIdea(i, in.Files)
 	if err != nil {
-		s.dropCaptures(files)
 		ownFail(w, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	s.giveIdea(w, i.ID)
+}
+
+// AddIdea notes an idea down with its captures.
+func (s *Server) AddIdea(i store.Idea, captures []chat.Attachment) (store.Idea, error) {
+	if err := s.Keeps(i.Project); err != nil {
+		return i, err
+	}
+	files, err := s.keepCaptures(nil, captures)
+	if err != nil {
+		return i, err
+	}
+	s.FollowProjects()
+	i.Text, i.Files = strings.TrimSpace(i.Text), files
+	if i, err = s.Store.AddIdea(i); err == nil {
+		err = s.know(i.Project)
+	}
+	if err != nil {
+		s.dropCaptures(files)
+	}
+	return i, err
+}
+
+// Ideas are the open ideas in their order, or all of them, whatever became of each.
+func (s *Server) Ideas(all bool) ([]store.Idea, error) {
+	s.FollowProjects()
+	if all {
+		return s.Store.Ideas()
+	}
+	return s.Store.OpenIdeas()
 }
 
 // know notes the repositories of a project, for its ideas and issues to follow it when its name changes.
@@ -398,48 +414,48 @@ func (s *Server) know(project string) error {
 }
 
 func (s *Server) editIdea(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Text    *string `json:"text"`
-		Project *string `json:"project"`
-		// Keep are the captures it keeps, by their ids, all of them when it is left out, and Files those it gets.
-		Keep  *[]string         `json:"keep"`
-		Files []chat.Attachment `json:"files"`
-	}
+	var in mcp.IdeaChange
 	if err := s.readSaid(w, r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.followProjects()
-	i, err := s.Store.GetIdea(r.PathValue("id"))
-	if err != nil {
-		ownFail(w, err)
-		return
-	}
-	if in.Text != nil {
-		i.Text = strings.TrimSpace(*in.Text)
-	}
-	if in.Project != nil {
-		if err := s.ownProject(*in.Project); err != nil {
-			ownFail(w, err)
-			return
-		}
-		i.Project = *in.Project
-	}
-	files, err := s.keepCaptures(kept(i.Files, in.Keep), in.Files)
-	if err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	if err = s.Store.EditIdea(i.ID, i.Text, files, i.Project); err == nil {
-		err = s.know(i.Project)
-	}
-	s.dropCaptures(append(files, i.Files...))
+	i, err := s.EditIdea(r.PathValue("id"), in)
 	if err != nil {
 		ownFail(w, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	s.giveIdea(w, i.ID)
+}
+
+// EditIdea changes what in says of an open idea.
+func (s *Server) EditIdea(id string, in mcp.IdeaChange) (store.Idea, error) {
+	s.FollowProjects()
+	i, err := s.Store.GetIdea(id)
+	if err != nil {
+		return i, err
+	}
+	if in.Text != nil {
+		i.Text = strings.TrimSpace(*in.Text)
+	}
+	if in.Project != nil {
+		if err := s.Keeps(*in.Project); err != nil {
+			return i, err
+		}
+		i.Project = *in.Project
+	}
+	files, err := s.keepCaptures(kept(i.Files, in.Keep), in.Files)
+	if err != nil {
+		return i, err
+	}
+	if err = s.Store.EditIdea(i.ID, i.Text, files, i.Project); err == nil {
+		err = s.know(i.Project)
+	}
+	s.dropCaptures(append(files, i.Files...))
+	if err != nil {
+		return i, err
+	}
+	return s.Store.GetIdea(i.ID)
 }
 
 // changeIdea does something to the idea of the request and gives it back.
@@ -475,25 +491,8 @@ func (s *Server) orderIdea(w http.ResponseWriter, r *http.Request) {
 	s.changeIdea(w, r, func(i store.Idea) error { return s.Store.MoveIdea(i.ID, *in.Position) })
 }
 
-// issueIn is what a request says of an issue of kamar's own: what it leaves out stays as it is.
-type issueIn struct {
-	Title      *string           `json:"title"`
-	Text       *string           `json:"text"`
-	Project    *string           `json:"project"`
-	Repo       *string           `json:"repo"`
-	Priority   *int              `json:"priority"`
-	Labels     *[]string         `json:"labels"`
-	Definition *store.Definition `json:"definition"`
-	StartMode  *string           `json:"start_mode"`
-	After      *[]string         `json:"after"`
-	// Machine is where its task runs, as the settings name it; empty, where they say.
-	Machine *string           `json:"machine"`
-	Keep    *[]string         `json:"keep"`
-	Files   []chat.Attachment `json:"files"`
-}
-
 // into puts what the request says in i, with the files it sends kept.
-func (s *Server) into(ctx context.Context, in issueIn, i store.OwnIssue) (store.OwnIssue, error) {
+func (s *Server) into(ctx context.Context, in mcp.IssueChange, i store.OwnIssue) (store.OwnIssue, error) {
 	if in.Title != nil {
 		i.Title = *in.Title
 	}
@@ -507,7 +506,7 @@ func (s *Server) into(ctx context.Context, in issueIn, i store.OwnIssue) (store.
 	if i.Project == "" {
 		return i, errors.New("an issue is of a project: say which")
 	}
-	if err := s.ownProject(i.Project); err != nil {
+	if err := s.Keeps(i.Project); err != nil {
 		return i, err
 	}
 	if in.Repo != nil {
@@ -598,81 +597,91 @@ func (s *Server) ranks(ctx context.Context) map[string]int {
 	return out
 }
 
-// keepIssue makes i an issue with what the request says of it.
-func (s *Server) keepIssue(w http.ResponseWriter, r *http.Request, in issueIn, i store.OwnIssue) {
+// makeIssue makes i an issue with what in says of it.
+func (s *Server) makeIssue(ctx context.Context, in mcp.IssueChange, i store.OwnIssue) (store.OwnIssue, error) {
 	had := i.Files
-	i, err := s.into(r.Context(), in, i)
-	if err == nil {
-		if i, err = s.Store.AddOwnIssue(i, s.taken(r.Context()), s.ranks(r.Context())); err == nil {
-			err = s.know(i.Project)
-		} else {
-			s.dropCaptures(slices.DeleteFunc(slices.Clone(i.Files), func(c store.Capture) bool { return slices.Contains(had, c) }))
-		}
+	i, err := s.into(ctx, in, i)
+	if err != nil {
+		return i, err
 	}
+	files := i.Files
+	if i, err = s.Store.AddOwnIssue(i, s.taken(ctx), s.ranks(ctx)); err != nil {
+		s.dropCaptures(slices.DeleteFunc(slices.Clone(files), func(c store.Capture) bool { return slices.Contains(had, c) }))
+		return i, err
+	}
+	return i, s.know(i.Project)
+}
+
+// AddIssue keeps an issue of kamar's own; with idea, made of that idea, with its text and captures, and called as its first
+// line unless in says.
+func (s *Server) AddIssue(ctx context.Context, idea string, in mcp.IssueChange) (store.OwnIssue, error) {
+	s.FollowProjects()
+	if idea == "" {
+		return s.makeIssue(ctx, in, store.OwnIssue{})
+	}
+	i, err := s.Store.GetIdea(idea)
+	if err != nil {
+		return store.OwnIssue{}, err
+	}
+	if i.Project == "" && (in.Project == nil || *in.Project == "") {
+		return store.OwnIssue{}, fmt.Errorf("%w: the idea has no project, and an issue needs one: give it one first", store.ErrState)
+	}
+	return s.makeIssue(ctx, in, store.OwnIssue{Title: firstLine(i.Text, 120), Text: i.Text, Files: i.Files, Project: i.Project, Idea: i.ID})
+}
+
+func (s *Server) addIssue(w http.ResponseWriter, r *http.Request) { s.keepIssue(w, r, "") }
+
+func (s *Server) ideaToIssue(w http.ResponseWriter, r *http.Request) {
+	s.keepIssue(w, r, r.PathValue("id"))
+}
+
+func (s *Server) keepIssue(w http.ResponseWriter, r *http.Request, idea string) {
+	var in mcp.IssueChange
+	if err := s.readSaid(w, r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	i, err := s.AddIssue(r.Context(), idea, in)
 	if err != nil {
 		ownFail(w, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	s.giveIssue(w, r, i.Ref)
-}
-
-func (s *Server) addIssue(w http.ResponseWriter, r *http.Request) {
-	var in issueIn
-	if err := s.readSaid(w, r, &in); err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	s.followProjects()
-	s.keepIssue(w, r, in, store.OwnIssue{})
-}
-
-// ideaToIssue makes an issue of an idea, with its text and captures, called as its first line unless the request says.
-func (s *Server) ideaToIssue(w http.ResponseWriter, r *http.Request) {
-	var in issueIn
-	if err := s.readSaid(w, r, &in); err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	s.followProjects()
-	i, err := s.Store.GetIdea(r.PathValue("id"))
-	if err != nil {
-		ownFail(w, err)
-		return
-	}
-	if i.Project == "" && (in.Project == nil || *in.Project == "") {
-		ownFail(w, fmt.Errorf("%w: the idea has no project, and an issue needs one: give it one first", store.ErrState))
-		return
-	}
-	s.keepIssue(w, r, in, store.OwnIssue{Title: firstLine(i.Text, 120), Text: i.Text, Files: i.Files, Project: i.Project, Idea: i.ID})
 }
 
 func (s *Server) editIssue(w http.ResponseWriter, r *http.Request) {
-	var in issueIn
+	var in mcp.IssueChange
 	if err := s.readSaid(w, r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.followProjects()
-	was, err := s.Store.GetOwnIssue(r.PathValue("ref"))
-	if err != nil {
-		ownFail(w, err)
-		return
-	}
-	s.inItsProject(&was)
-	i, err := s.into(r.Context(), in, was)
-	if err == nil {
-		if err = s.Store.EditOwnIssue(i); err == nil {
-			err = s.know(i.Project)
-		}
-		s.dropCaptures(append(i.Files, was.Files...))
-	}
+	i, err := s.EditIssue(r.Context(), r.PathValue("ref"), in)
 	if err != nil {
 		ownFail(w, err)
 		return
 	}
 	s.Hub.Publish(Event{Type: "changed"})
 	s.giveIssue(w, r, i.Ref)
+}
+
+// EditIssue changes what in says of an open issue of kamar's own.
+func (s *Server) EditIssue(ctx context.Context, ref string, in mcp.IssueChange) (store.OwnIssue, error) {
+	s.FollowProjects()
+	was, err := s.Store.GetOwnIssue(ref)
+	if err != nil {
+		return was, err
+	}
+	s.inItsProject(&was)
+	i, err := s.into(ctx, in, was)
+	if err != nil {
+		return i, err
+	}
+	if err = s.Store.EditOwnIssue(i); err == nil {
+		err = s.know(i.Project)
+	}
+	s.dropCaptures(append(i.Files, was.Files...))
+	return i, err
 }
 
 // changeIssue does something to the issue of the request and gives it back.
@@ -726,29 +735,39 @@ func (s *Server) startIssue(w http.ResponseWriter, r *http.Request) {
 
 // startOwn has an issue of kamar's own carried out, on the computer the user picked, or its own.
 func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name string, on *string) {
-	ctx := r.Context()
-	s.followProjects()
-	i, err := s.Store.GetOwnIssue(ref)
-	if err != nil {
+	t, overlaps, err := s.StartIssue(r.Context(), ref, name, on, "")
+	if err != nil && t.ID == "" {
 		ownFail(w, err)
 		return
+	}
+	s.Hub.Publish(Event{Type: "changed"})
+	out := map[string]any{"id": t.ID, "state": t.State, "issue": t.OwnIssue}
+	sayOverlaps(out, overlaps, err)
+	reply(w, http.StatusOK, out)
+}
+
+// StartIssue makes the task that carries an open issue of kamar's own out, in the repository of its project called name, or
+// its own, on the computer on names, or its own, and for the conversation chat when one asked for it. It gives the other work
+// on the files the task is to touch; an error with a task is only of reading that.
+func (s *Server) StartIssue(ctx context.Context, ref, name string, on *string, chat string) (store.Task, []factory.Overlap, error) {
+	s.FollowProjects()
+	i, err := s.Store.GetOwnIssue(ref)
+	if err != nil {
+		return store.Task{}, nil, err
 	}
 	s.inItsProject(&i)
 	if name != "" {
 		source, err := s.ownRepo(ctx, i.Project, name)
 		if err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
+			return store.Task{}, nil, err
 		}
 		if source != i.Source {
 			i.Source = source
 			if err := s.Store.EditOwnIssue(i); err != nil {
-				ownFail(w, err)
-				return
+				return store.Task{}, nil, err
 			}
 			if i, err = s.Store.GetOwnIssue(ref); err != nil {
-				ownFail(w, err)
-				return
+				return store.Task{}, nil, err
 			}
 		}
 	}
@@ -759,18 +778,15 @@ func (s *Server) startOwn(w http.ResponseWriter, r *http.Request, ref, name stri
 			t.Machine, err = s.Store.PlaceFor(t.Machine, true, i.Source)
 		}
 	}
-	if err == nil {
-		t, err = s.Store.StartOwnIssue(i, t)
-	}
 	if err != nil {
-		ownFail(w, err)
-		return
+		return store.Task{}, nil, err
 	}
-	s.Hub.Publish(Event{Type: "changed"})
-	out := map[string]any{"id": t.ID, "state": t.State, "issue": i.Ref}
-	overlaps, oerr := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t)
-	sayOverlaps(out, overlaps, oerr)
-	reply(w, http.StatusOK, out)
+	t.Chat = chat
+	if t, err = s.Store.StartOwnIssue(i, t); err != nil {
+		return store.Task{}, nil, err
+	}
+	overlaps, err := watch.OverlapsAtStart(s.Store, repoName(ctx, t.Source), t)
+	return t, overlaps, err
 }
 
 // HasRepo says whether a repository, by its source, is one of kamar's.
@@ -897,11 +913,25 @@ func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) 
 
 // giveIssue gives an issue of kamar's own whole.
 func (s *Server) giveIssue(w http.ResponseWriter, r *http.Request, ref string) {
-	s.followProjects()
+	c, err := s.ownCardOf(r.Context(), ref)
+	switch {
+	case errors.Is(err, store.ErrNoIssue):
+		ownFail(w, err)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	default:
+		reply(w, http.StatusOK, c)
+	}
+}
+
+// Issue is an issue of kamar's own whole.
+func (s *Server) Issue(ctx context.Context, ref string) (any, error) { return s.ownCardOf(ctx, ref) }
+
+func (s *Server) ownCardOf(ctx context.Context, ref string) (issueCard, error) {
+	s.FollowProjects()
 	i, err := s.Store.GetOwnIssue(ref)
 	if err != nil {
-		ownFail(w, err)
-		return
+		return issueCard{}, err
 	}
 	s.inItsProject(&i)
 	own := ownCard{Text: i.Text, Files: captures(i.Files), Definition: i.Definition, StartMode: i.Start, After: []boardRef{}, Demoted: i.Demoted, Created: i.Created}
@@ -918,8 +948,7 @@ func (s *Server) giveIssue(w http.ResponseWriter, r *http.Request, ref string) {
 		own.After = append(own.After, boardRef{Task: a, Title: firstLine(t.Text, 120)})
 	}
 	if own.ProjectLabels, err = s.labelsOf(i.Project); err != nil {
-		fail(w, http.StatusInternalServerError, err)
-		return
+		return issueCard{}, err
 	}
 	if i.Idea != "" {
 		if idea, err := s.Store.GetIdea(i.Idea); err == nil {
@@ -930,12 +959,11 @@ func (s *Server) giveIssue(w http.ResponseWriter, r *http.Request, ref string) {
 	if i.State == store.IssueOpen {
 		at, err := s.Store.PlaceOf(i.Ref)
 		if err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
+			return issueCard{}, err
 		}
 		own.Position = &at
 	}
-	reply(w, http.StatusOK, issueCard{issueView: s.ownView(r.Context(), i), Own: &own})
+	return issueCard{issueView: s.ownView(ctx, i), Own: &own}, nil
 }
 
 // ownIssues and ideas are those kept in kamar as the user searches them, the dropped ones too, which their state says.

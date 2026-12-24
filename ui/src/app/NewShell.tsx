@@ -1,5 +1,5 @@
 import { ChevronDown, Ellipsis, Pencil, PlugZap, Plus, Search as SearchIcon, Settings, Timer, Undo2, WifiOff, X } from "lucide-react";
-import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KamarMark } from "~/components/KamarMark";
 import { PageBoundary } from "~/components/PageBoundary";
 import { Toaster } from "~/components/Toast";
@@ -21,21 +21,21 @@ import { newAppKey, projectKey, store, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
-import type { Board } from "~/data/board";
 import { link, navigate, query, useAddress, usePath } from "~/router";
 import { usePhone } from "~/work/phone";
 import { Choose } from "./Choose";
 import { Idea } from "./Idea";
 import { Loading } from "./Loading";
 import { badge, focus, iconButton, popRow, row, touchButton } from "./look";
-import { appPages, tabs, type AppPage } from "./pages";
+import { LandSure } from "./LandSure";
+import { appPages, tabs, type AppPage, type Whole } from "./pages";
 import { useNote, type Noting } from "./noting";
 import { accountName, Plan, Ring } from "./Plan";
 import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
 import { usePop } from "./usePop";
 import { WholePage } from "./WholePage";
-import { WorkPanel } from "./WorkPanel";
+import { OpenWork } from "./WorkPanel";
 
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 const goBefore = () => store(newAppKey, "");
@@ -214,7 +214,7 @@ function PageTop({ frame, project, title, children }: Pick<Parts, "frame" | "pro
   );
 }
 
-function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title }: Parts) {
+function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title, children }: Parts & { children?: ReactNode }) {
   const at = frame.projects.findIndex((p) => p.name === project);
   return (
     <header className="flex h-app-top-phone shrink-0 items-center ps-4 pe-1">
@@ -228,6 +228,7 @@ function PhoneTop({ frame, project, pop, setPop, onSearch, onIdea, title }: Part
         </button>
       )}
       <span className="flex-1" />
+      {children}
       <button
         aria-label={t("frame.plan")}
         className={cn("flex h-app-touch min-w-app-touch shrink-0 cursor-pointer items-center justify-center gap-1.25 px-2", focus)}
@@ -388,8 +389,11 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [pop, setPop] = useState<Pop>("");
   const [searching, setSearching] = useState(false);
   const [noting, setNoting] = useState<Noting | "">("");
-  // A work opens beside the board, by the address.
-  const work = path === "/" ? query("work") : "";
+  const page = pages.find((p) => p.has(path));
+  const moved = page?.whole?.moved?.(address);
+  const whole = page?.to === path && !moved ? page.whole : undefined;
+  // A work opens beside the page, by the address.
+  const work = whole?.useBeside ? query("work") : "";
   const reviewing = !!work && query("review") === "1";
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => setWide(reviewing), [reviewing, !work]);
@@ -397,18 +401,21 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
     if (work) setNoting("");
   }, [work]);
   const full = !!work && wide && !phone;
-  const page = pages.find((p) => p.has(path));
-  const moved = page?.whole?.moved?.(address);
-  const whole = page?.to === path && !moved ? page.whole : undefined;
   useLayoutEffect(() => {
     if (moved) navigate(moved, true);
   }, [moved]);
 
   // The page is asked for with the frame and not after it, though it shows once both can.
-  const asked = useKept<unknown>(whole?.path ?? null, often);
+  const pathOf = (w: Whole, at: string) => (typeof w.path === "string" ? w.path : w.path(at, project));
+  const asks = whole ? pathOf(whole, address) : null;
+  const answer = useKept<unknown>(asks, often, !whole || asks === pathOf(whole, ""));
+  // While what a filter finds comes, the page keeps what it had.
+  const had = useRef<{ page?: string; data?: unknown }>({});
+  if (answer.data !== undefined) had.current = { page: page?.name, data: answer.data };
+  const asked = answer.data === undefined && !answer.error && had.current.page === page?.name ? { ...answer, data: had.current.data } : answer;
   useAround(path, frame.waiting, !!frame.paused);
   useAhead(
-    pages.flatMap((p) => (p.whole && p.whole !== whole ? [p.whole.path] : [])),
+    pages.flatMap((p) => (p.whole && p.whole !== whole ? [pathOf(p.whole, "")] : [])),
     loaded.fresh,
   );
   usePop(!!pop, () => setPop(""));
@@ -453,6 +460,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
     );
   // What is shown is old when kamar answers with an error, and not only when it does not answer.
   const failed = loaded.error || (asked.data !== undefined && asked.error);
+  const top = asked.data !== undefined && whole?.top?.(asked.data as never);
   const parts: Parts = {
     frame,
     pages,
@@ -467,7 +475,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   };
   return (
     <div className={cn("flex h-full overflow-hidden text-app text-app-fg", phone ? "flex-col bg-app-bg" : "bg-app-side")} data-frame="new">
-      {phone ? <PhoneTop {...parts} /> : <Bar {...parts} />}
+      {phone ? <PhoneTop {...parts}>{whole?.phoneTop && top}</PhoneTop> : <Bar {...parts} />}
       <main
         className={cn("app-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app-bg text-sm", !phone && "my-2 me-2 rounded-app-main border border-app-line shadow-app")}
       >
@@ -480,24 +488,24 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             {!connected ? t("live.off") : t("frame.old", { why: failed || "" })}
           </p>
         )}
-        {!phone && !full && parts.title && <PageTop {...parts}>{asked.data !== undefined && whole?.top?.(asked.data as never)}</PageTop>}
+        {!phone && !full && parts.title && <PageTop {...parts}>{top}</PageTop>}
         <BeforeTabs page={page} path={path} />
         <div className="relative flex min-h-0 flex-1">
           <div className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto", full && "hidden")}>
             <PageBoundary at={path}>
-              <Suspense fallback={<Loading />}>{whole ? <WholePage frame={frame} key={path} loaded={asked} whole={whole} /> : <Before path={path} />}</Suspense>
+              <Suspense fallback={<Loading />}>{whole ? <WholePage frame={frame} key={path} loaded={asked} path={asks!} whole={whole} /> : <Before path={path} />}</Suspense>
             </PageBoundary>
           </div>
           {work && (
-            <WorkPanel
-              board={asked.data as Board | undefined}
-              column={query("in") || undefined}
-              frame={frame}
-              id={work}
+            <OpenWork
+              around={{ id: work, column: query("in") || undefined, reviewing, project, frame, address }}
+              data={asked.data}
+              first={query("tab") === "changes" ? "changes" : undefined}
+              key={page!.name}
               phone={phone}
-              project={project}
               reviewing={reviewing}
               setWide={setWide}
+              use={whole!.useBeside!}
               wide={wide}
             />
           )}
@@ -521,6 +529,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
       <Choose phone={phone} />
       <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
       <StopTask />
+      <LandSure />
       <MoveTask />
       <StartPanel />
       <ContextMenuHost />

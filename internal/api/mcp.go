@@ -29,7 +29,7 @@ func (s *Server) userMCP(w http.ResponseWriter, r *http.Request) {
 		_ = s.Store.TouchMachine(d.ID)
 		ctx = mcp.WithMachine(ctx, d.Name)
 	}
-	// A call to show_file from another computer carries its file, of up to 10 MB, in base64.
+	// A call to show_file, or with captures, from another computer carries its files, of up to 10 MB in all, in base64.
 	message, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)

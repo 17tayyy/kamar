@@ -1,4 +1,20 @@
-import { ArrowUpToLine, CircleDot, ExternalLink, Link2, Monitor, Play, RotateCcw, Square, Trash2, type LucideIcon } from "lucide-react";
+import {
+  ArrowUpToLine,
+  CircleDot,
+  CircleSlash,
+  ExternalLink,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  Link2,
+  Monitor,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { Action, Does } from "./boardActions";
@@ -10,7 +26,13 @@ const icons: Record<Does, LucideIcon> = {
   first: ArrowUpToLine,
   again: RotateCcw,
   move: Monitor,
+  merge: GitMerge,
+  hold: CircleSlash,
+  github: ExternalLink,
   link: Link2,
+  close: GitPullRequestClosed,
+  reopen: GitPullRequest,
+  revert: Undo2,
   stop: Square,
   drop: Trash2,
 };

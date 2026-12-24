@@ -343,12 +343,17 @@ notify:
   kamar proposed,
   with `list_repos`, `add_repo` and `edit_repo`, each change once you agree to it; removing a
   repository, its secrets and its automerge stay in Settings.
+- An idea you mention while you work is noted in kamar (`add_idea`), with its captures, and what you
+  want done is defined with you before anyone starts it: `create_issue` keeps an issue only with why,
+  what changes, when it is done and how each point is proved, what is left out and who decided what.
+  The plugin's skill `kamar:define-issue` has the method. A project whose issues are in Linear keeps
+  both there.
 - Each Claude Code session hears only of the tasks it queued or chose to follow: `kamar watch`,
   run from the session, prints a line when one of them is done, asks you something, stops
   short or is cancelled, and nothing for the rounds in between. `--task`, `--repo`,
   `--project` and `--all` watch something else, and `--on` picks which of those lines to print.
   It remembers where it was, so that started again it prints what happened meanwhile, once.
-  While a session has none running, what `add_task`, `start_task`, `answer_task` and `follow`
+  While a session has none running, what `add_task`, `start_task`, `start_issue`, `answer_task` and `follow`
   give back reminds it to start one with Monitor. Without a watch running, the plugin's hooks add the same lines to the session's context with
   your next message, and say how its tasks stand when it starts or resumes; neither repeats
   what the other told. If kamar does not answer within two seconds, they add nothing.

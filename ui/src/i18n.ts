@@ -6,6 +6,7 @@ import { en as frameEn, es as frameEs } from "./strings/frame";
 import { en as ownEn, es as ownEs } from "./strings/own";
 import { en as performanceEn, es as performanceEs } from "./strings/performance";
 import { en as pagesEn, es as pagesEs } from "./strings/pages";
+import { en as prsEn, es as prsEs } from "./strings/prs";
 import { en as pullsEn, es as pullsEs } from "./strings/pulls";
 import { en as schedulesEn, es as schedulesEs } from "./strings/schedules";
 import { en as settingsEn, es as settingsEs } from "./strings/settings";
@@ -22,6 +23,7 @@ const en = {
   ...detailEn,
   ...frameEn,
   ...performanceEn,
+  ...prsEn,
   ...pullsEn,
   ...schedulesEn,
   ...settingsEn,
@@ -290,6 +292,7 @@ const es: Record<Key, string> = {
   ...detailEs,
   ...frameEs,
   ...performanceEs,
+  ...prsEs,
   ...pullsEs,
   ...schedulesEs,
   ...settingsEs,

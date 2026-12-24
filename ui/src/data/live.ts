@@ -66,6 +66,14 @@ export class Live {
     return data !== undefined && this.lists.get(path)?.answered === data;
   }
 
+  // loaded is what the paths of a page have answered, whatever their parameters, the last one asked for first.
+  loaded(page: string): unknown[] {
+    return [...this.lists]
+      .filter(([path, list]) => path.split("?")[0].startsWith(page) && list.state.data !== undefined)
+      .sort(([, a], [, b]) => b.seen - a.seen)
+      .map(([, list]) => list.state.data);
+  }
+
   // watch keeps a path loaded, asking for it again at most once per pace, until the function it returns is called.
   watch(path: string, pace: number, changed: () => void): () => void {
     let list = this.lists.get(path);
@@ -125,15 +133,20 @@ export class Live {
   changed(now = false) {
     for (const [path, list] of this.lists) {
       list.stale = true;
-      if (now) list.asked = -Infinity;
+      if (now) {
+        list.asked = -Infinity;
+        // One that already waits for its pace would go on waiting.
+        clearTimeout(list.timer);
+        list.timer = undefined;
+      }
       this.plan(path, list);
     }
   }
 
-  // boardMoved marks as old only the board and what is open of it, which move every few seconds while something runs.
+  // boardMoved marks as old only the board, the pull requests and what is open of them, which move every few seconds while something runs.
   private boardMoved() {
     for (const [path, list] of this.lists) {
-      if (path.split("?")[0] !== "/board" && !path.startsWith("/work/")) continue;
+      if (!["/board", "/prs"].includes(path.split("?")[0]) && !path.startsWith("/work/")) continue;
       list.stale = true;
       this.plan(path, list);
     }

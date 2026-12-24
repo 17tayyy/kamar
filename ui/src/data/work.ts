@@ -575,6 +575,7 @@ export interface PullLine {
   // reverted_by, on one kamar merged by itself, is the number of the pull request that undoes it; reverts, on that
   // one, the number of the one it undoes.
   reverted_by?: number;
+  undoing?: boolean;
   reverts?: number;
 }
 

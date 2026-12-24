@@ -9,7 +9,8 @@ import { draftOf, draftsUnder, lasting, send, setDraft, useDraftsUnder } from "~
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView, type Point } from "~/data/own";
-import { ideaWork, issueWork, workAddress, type Item } from "~/data/whole";
+import { workHere } from "~/data/prs";
+import { ideaWork, issueWork, type Item } from "~/data/whole";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { link } from "~/router";
@@ -221,7 +222,7 @@ function Idea({ idea, item, frame, full, phone, open, done }: ItemProps & { idea
           </button>
         ) : idea.state === "issue" ? (
           idea.issue && (
-            <a className={main} data-deed="open" {...link(workAddress(issueWork("kamar", idea.issue)))}>
+            <a className={main} data-deed="open" {...link(workHere(issueWork("kamar", idea.issue)))}>
               {t("own.openIssue")}
             </a>
           )
@@ -764,10 +765,7 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
         <span className="flex min-w-0 flex-col items-start py-1">
           {own.after.map((a) => (
             <span className="flex max-w-full items-center gap-1" data-after={nameOf(a)} key={nameOf(a)}>
-              <a
-                className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)}
-                {...link(workAddress(a.issue ? issueWork("kamar", a.issue) : a.task!))}
-              >
+              <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}>
                 {a.title || nameOf(a)}
               </a>
               {save && (
@@ -793,7 +791,7 @@ function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
       </Datum>
       {own.idea && (
         <Datum label={t("own.idea")}>
-          <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} data-idea={own.idea.id} {...link(workAddress(ideaWork(own.idea.id)))}>
+          <a className={cn("min-w-0 truncate underline decoration-app-line2 underline-offset-3", focus)} data-idea={own.idea.id} {...link(workHere(ideaWork(own.idea.id)))}>
             {firstLine(own.idea.text) || t("own.ideaText")}
           </a>
         </Datum>

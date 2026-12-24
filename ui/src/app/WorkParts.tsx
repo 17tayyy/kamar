@@ -23,7 +23,8 @@ import { PullDecide } from "~/components/work/PullDecision";
 import { Viewer } from "~/components/work/Viewer";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
-import { issueWork, workAddress, type Work } from "~/data/whole";
+import { workHere } from "~/data/prs";
+import { issueWork, type Work } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -34,12 +35,12 @@ import { pointed, sequence } from "~/work/viewer";
 import { Clock, Doing, Lines, MachineOf, phases, Risk, Steps } from "./BoardBits";
 import { focus } from "./look";
 import { SourceMark, sourceOf } from "./SourceMark";
-import { chosen, choicesOf, drafting, inWords, nextOf, optionsOf, pending, unsettled, whyKey } from "./workActions";
+import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
 
-export type Tab = "summary" | "proofs" | "rounds" | "changes" | "session";
+export type Tab = "summary" | "proofs" | "rounds" | "changes" | "talk" | "session";
 
-const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
-const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
+export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
+export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";
 export const prose = "wrap-anywhere text-app-fg2 leading-[1.55] [&_p]:my-0 [&_p+p]:mt-2";
 export const field =
   "block w-full resize-none rounded-lg border border-app-line bg-app-card px-2.75 py-2 leading-normal outline-none placeholder:text-app-mut focus:border-app-mut phone:text-base";
@@ -53,7 +54,7 @@ export function H3({ children, more }: { children: ReactNode; more?: ReactNode }
   );
 }
 
-function Point({ icon: Icon, color, children, after }: { icon: LucideIcon; color?: string; children: ReactNode; after?: ReactNode }) {
+export function Point({ icon: Icon, color, children, after }: { icon: LucideIcon; color?: string; children: ReactNode; after?: ReactNode }) {
   return (
     <div className="flex items-start gap-2.25 py-1.25 leading-normal">
       <Icon className={cn("mt-0.75 size-3.5 shrink-0", color || "text-app-mut")} />
@@ -80,6 +81,7 @@ export function tabsOf({ task, pull, lines }: Work): { tab: Tab; n?: number }[] 
     { tab: "proofs", n: gates + left, has: gates + left },
     { tab: "rounds", n: rounds, has: rounds },
     { tab: "changes", n: files || undefined, has: files || task?.changes || task?.commits?.length || lines },
+    { tab: "talk", has: pull },
     { tab: "session", has: task?.started && task.state !== "backlog" },
   ];
   return all.filter((x) => x.has).map(({ tab, n }) => ({ tab, n }));
@@ -344,7 +346,7 @@ function Fact({ label, to, children }: { label: string; to?: () => void; childre
 const levels = ["high", "medium", "low"] as const;
 const levelOf = (risks?: BriefRisk[]): BoardPull["risk"] => levels.find((l) => risks?.some((r) => r.level === l));
 
-function Facts({ work: { task, pull }, go }: { work: Work; go: (tab: Tab) => void }) {
+function Facts({ work: { task, pull, own }, go }: { work: Work; go: (tab: Tab) => void }) {
   const gates = last(task, (r) => r.gates?.length)?.gates;
   const passed = gates?.filter((g) => g.passed || g.skipped).length || 0;
   const reviewed = last(task, (r) => r.review);
@@ -363,7 +365,7 @@ function Facts({ work: { task, pull }, go }: { work: Work; go: (tab: Tab) => voi
         )}
       </Fact>
       <Fact label={t("detail.reviewer")} to={reviewed && (() => go("rounds"))}>
-        {!task ? (
+        {!task && !own && !pull?.reverts ? (
           <>
             <User className="text-app-mut" />
             {t("detail.reviewer.person")}
@@ -499,7 +501,7 @@ function Before({ pull }: { pull: NonNullable<Work["pull"]> }) {
         ))}
       {overlaps.map((n) => (
         <Point color="text-app-amber" icon={Layers} key={n}>
-          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(workAddress(`${repo}/${n}`))}>
+          <a className={cn("underline decoration-app-line2 underline-offset-3", focus)} {...link(workHere(`${repo}/${n}`))}>
             {t("detail.overlaps", { n })}
           </a>
         </Point>
@@ -557,7 +559,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
             <a
               className={cn("block py-1 underline decoration-app-line2 underline-offset-3 wrap-anywhere", focus)}
               key={a.issue ?? a.task}
-              {...link(workAddress(a.issue ? issueWork("kamar", a.issue) : a.task!))}
+              {...link(workHere(a.issue ? issueWork("kamar", a.issue) : a.task!))}
             >
               {a.title || a.issue || a.task}
             </a>
@@ -698,7 +700,14 @@ export function Rail({ work: { task, pull }, project, state }: { work: Work; pro
   const issue = task?.issue;
   return (
     <dl data-rail="">
-      <Datum label={t("detail.state")}>{state}</Datum>
+      <Datum label={t("detail.state")}>
+        {state}
+        {pull && undoneOf(pull) && (
+          <span className="min-w-0 truncate text-app-mut" data-undone="">
+            {undoneOf(pull)}
+          </span>
+        )}
+      </Datum>
       <Datum label={t("detail.project")}>
         <span className="truncate">{project}</span>
       </Datum>

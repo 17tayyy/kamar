@@ -127,6 +127,8 @@ as its `aria-label`, since no state is told by color alone.
 
 Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
 
+A pull request the user opened, or one that undoes another, is to review too, and has no reviewer.
+
 The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
 
 The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Board
@@ -155,17 +157,22 @@ again.
 - What is pressed or dropped changes at once. If kamar refuses it, it goes back to its place and a notice says why. An
   answer can be undone for 5 s.
 - A menu has only what can be done with that card. An issue behind another does not start: it stays and says which one.
+- A pull request that goes in on its own waits for nobody: it is at the end of Waits for you, under "kamar goes on with
+  them", out of its number, and its menu takes it off.
 - A long column draws more as the user goes down it, with no button.
 - On a phone each column takes the screen. It opens on Finished, with what waits for the user on top.
 
 ## A work
 
-- A task and its pull request are one work, which opens at the right of the board, `app-aside` wide, at `/?work=` with
-  its id, or with `owner/name/number` for someone else's pull request. `F` gives it the whole page; a phone always does.
+- A task and its pull request are one work, which opens at the right of the page the user is at, `app-aside` wide, with
+  `?work=` and its id, or `owner/name/number` for someone else's pull request. The page gives it its list, its name and
+  its address: the board that of its column, and the pull requests all of theirs. `F` gives it the whole page; a phone always does.
   Its card is outlined in `app-fg` and its column comes into sight.
 - It is drawn whole from one answer. Its code and its session are asked for behind it, and so are the works beside it in
   its column, so that passing to them shows no wait.
-- Its tabs are Summary, Proofs, Rounds, Changes and Session, and only those with something come out.
+- Its tabs are Summary, Proofs, Rounds, Changes, Conversation and Session, and only those with something come out.
+- The Conversation is that of the pull request on GitHub: read it, comment, approve and ask for changes. One's own takes
+  neither of the last two, and in one of kamar "Request changes" goes to its agent. What is written is kept until sent.
 - What can be done with it is at its foot, by its state, the main one first and in `app-primary`. What cannot be done is
   not there, not even turned off.
 - A question says what the work is, what has happened and what each option does, the recommended one first. So does each
@@ -173,14 +180,21 @@ again.
   leaves a comment to check, and is settled once the user publishes it or drops it.
 - A key is written in its field and goes to the secrets. The app neither keeps it nor shows it again. The agent can also go
   on without it.
-- Merging asks first only when the risk is high or a check is red, and says which.
+- One button merges, "Merge", on the foot and in the menus. A draft is marked ready and merged with that press. One whose
+  checks still run goes in once they pass: its foot and its row say so, and it can be taken off.
+- Only the commit the user saw goes in. If another comes while it waits, a check fails, or GitHub does not let it in once
+  they pass, for its conflicts, a review or its base, it goes back to its group with "Merge" again and says why it did not
+  go in. A draft kamar marked ready for it is a draft again, also when the user takes it off. One kamar is to merge on its
+  own still goes in once GitHub lets it: its row and its foot say when, and it can be merged now or taken off.
+- Merging asks first only when the risk is high or a check is red, and says which. When it cannot be, for its conflicts or
+  a review GitHub asks for, it says why and leaves nothing half done.
 - "Go through them", over what waits, opens it one at a time on the whole page; what is decided gives way to the next.
 - A line of code wraps. A long change is drawn in blocks as they come near.
 
 ## An idea and an issue
 
-- They open where a work does, at `/?work=idea:` with the id or `/?work=issue:` with the source and the reference, drawn
-  whole from one answer.
+- They open where a work does, beside the page the user is at: `work=idea:` with the id or `work=issue:` with the source and
+  the reference, drawn whole from one answer. What they lead to opens beside that page too.
 - An idea is its text and its captures, with its project and where it came from beside. Its foot has "Make it an issue"
   and "Discard".
 - An issue of kamar's own reads from top to bottom: its title, why, what changes, when it is done, each point with how it
@@ -201,6 +215,21 @@ again.
   project and its repository are kamar's, the same its card has. One that has its task opens as that task's work.
 - A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
 - A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
+
+## The pull requests
+
+- Each one is in one group, in this order, and a group with nothing is not there: those that wait for the user's OK, other
+  people's, those kamar goes on with and the merged ones. The drafts of other people go last, and the robots' in one line.
+- A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
+  On a phone it takes one line and is cut.
+- The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
+  the name of the day, or on a press while the closed ones are under them, and are kept up to date as the rest. It never
+  says that the user merged one, only that a person did.
+- The filter is a button at the right of the header, on a phone too. It looks in all that kamar keeps, lives in the
+  address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
+  them come on a press.
+- Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
+- "Go through them" passes only by the first group, and `J` and `K` by the whole list as it is seen.
 
 ## The plan
 
@@ -232,5 +261,5 @@ again.
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
-With a work open, `J` and `K` pass to the next and the previous of its column, `F` gives it the whole page and back, and
+With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, `F` gives it the whole page and back, and
 `1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.

@@ -36,6 +36,14 @@ test("a task stands where the board has it", () => {
   expect(taskStanding({ state: "running" }).phase).toBe("setup");
 });
 
+test("an open pull request of the user's own, or that undoes another, is to review too", () => {
+  expect([pullStanding({ state: "open", own: true }), pullStanding({ state: "open", reverts: 4 }), pullStanding({ state: "merged", own: true })].map((s) => s.state)).toEqual([
+    "review",
+    "review",
+    "merged",
+  ]);
+});
+
 test("an open pull request is one of kamar's to review or somebody else's", () => {
   expect(
     [pullStanding({ state: "open", task: "t1" }), pullStanding({ state: "draft" }), pullStanding({ state: "merged" }), pullStanding({ state: "closed" })].map((s) => s.state),

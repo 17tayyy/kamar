@@ -77,33 +77,19 @@ func readShown(path string) ([]byte, error) {
 // WithFile has a call to show_file carry the file it names, read on this computer, for a kamar's server that runs on
 // another, or why it could not be read, which the server tells the agent; any other line goes as it came.
 func WithFile(line []byte) []byte {
-	var msg message
-	var p params
-	if json.Unmarshal(line, &msg) != nil || msg.Method != "tools/call" || json.Unmarshal(msg.Params, &p) != nil || p.Name != showFileTool.Name {
-		return line
-	}
-	var a fileArgs
-	if json.Unmarshal(p.Arguments, &a) != nil || len(a.Data) > 0 {
-		return line
-	}
-	data, err := readShown(strings.TrimSpace(a.Path))
-	var whole map[string]json.RawMessage
-	var ps map[string]json.RawMessage
-	if json.Unmarshal(line, &whole) != nil || json.Unmarshal(whole["params"], &ps) != nil {
-		return line
-	}
-	if err != nil {
-		a.Unread = err.Error()
-	} else {
-		a.Data = data
-	}
-	ps["arguments"], _ = json.Marshal(a)
-	whole["params"], _ = json.Marshal(ps)
-	out, err := json.Marshal(whole)
-	if err != nil {
-		return line
-	}
-	return out
+	return withArguments(line, []string{showFileTool.Name}, func(args map[string]json.RawMessage) bool {
+		var a fileArgs
+		raw, _ := json.Marshal(args)
+		if json.Unmarshal(raw, &a) != nil || len(a.Data) > 0 {
+			return false
+		}
+		if data, err := readShown(strings.TrimSpace(a.Path)); err != nil {
+			args["unread"], _ = json.Marshal(err.Error())
+		} else {
+			args["data"], _ = json.Marshal(data)
+		}
+		return true
+	})
 }
 
 func showFile(ctx context.Context, s *Server, args json.RawMessage) (any, error) {

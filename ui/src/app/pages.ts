@@ -3,7 +3,11 @@ import { createElement, type ReactNode } from "react";
 import type { FrameData } from "~/data/frame";
 import type { Key } from "~/i18n";
 import { brainPath } from "~/work/notes";
+import { prsPath } from "~/data/prs";
+import { boardBeside, type Around, type Beside } from "./beside";
 import { BoardPage, BoardTop } from "./Board";
+import { PrsPage, PrsTop } from "./Prs";
+import { usePrsBeside } from "./prsView";
 
 // AppPage is a page of the new app. One that is made has whole: the one path it asks kamar for, and how it shows what
 // that answers. Until then, its address opens the page of before inside the new frame.
@@ -13,17 +17,35 @@ export interface AppPage {
   icon: LucideIcon;
   // has says which other addresses are of the page.
   has: (path: string) => boolean;
-  // top is what the page puts in its header, on a computer.
-  // moved is where an address opens that the page of before had with what follows its path.
-  whole?: { path: string; show: (data: never, frame: FrameData) => ReactNode; top?: (data: never) => ReactNode; moved?: (address: string) => string | undefined };
+  whole?: Whole;
   // before are the pages of before that this one takes the place of, when they are more than one.
   before?: { to: string; label: Key }[];
+}
+
+export interface Whole {
+  // path is what it asks kamar for, by its address and the project of the bar when it takes them.
+  path: string | ((address: string, project: string) => string);
+  show: (data: never, frame: FrameData) => ReactNode;
+  // top is what the page puts in its header: on a computer, and with phoneTop on a phone too.
+  top?: (data: never) => ReactNode;
+  phoneTop?: boolean;
+  // moved is where an address opens that the page of before had with what follows its path.
+  moved?: (address: string) => string | undefined;
+  // useBeside is what a work open beside the page takes from it; without it, none opens there.
+  useBeside?: (data: never, around: Around) => Beside;
 }
 
 const under = (to: string) => (path: string) => path === to || path.startsWith(to + "/");
 
 // inboxOf is where a view of the inbox opens, which was at / and which notifications and links still open there.
 const inboxOf = (address: string) => (/^\/\?(.*&)?(view|type|repo|show)=/.test(address) ? "/inbox" + address.slice(1) : undefined);
+
+// pullOf is where the address of a pull request opens, which had a page of its own.
+function pullOf(address: string) {
+  const [, id, rest = ""] = /^\/pulls\/([^/?]+\/[^/?]+\/\d+)\/?(\?.*)?$/.exec(address) || [];
+  if (!id) return undefined;
+  return `/pulls?work=${id}` + (new URLSearchParams(rest).get("tab") === "changes" ? "&tab=changes" : "");
+}
 
 // The six pages, in the bar's order, at the addresses the app of before has for the same things.
 export const appPages: AppPage[] = [
@@ -37,9 +59,23 @@ export const appPages: AppPage[] = [
       show: (data, frame) => createElement(BoardPage, { data, frame }),
       top: (data) => createElement(BoardTop, { data }),
       moved: inboxOf,
+      useBeside: boardBeside,
     },
   },
-  { name: "pulls", to: "/pulls", icon: GitPullRequest, has: under("/pulls") },
+  {
+    name: "pulls",
+    to: "/pulls",
+    icon: GitPullRequest,
+    has: under("/pulls"),
+    whole: {
+      path: prsPath,
+      show: (data, frame) => createElement(PrsPage, { data, frame }),
+      top: () => createElement(PrsTop),
+      phoneTop: true,
+      moved: pullOf,
+      useBeside: usePrsBeside,
+    },
+  },
   {
     name: "history",
     to: "/tasks",

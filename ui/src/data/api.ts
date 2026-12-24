@@ -67,6 +67,9 @@ export function answers(path: string | null, data: unknown): boolean {
   return !!path && live.answers(path, data);
 }
 
+// loaded is what the paths that start so have answered, the last one asked for first.
+export const loaded = <T>(page: string) => live.loaded(page) as T[];
+
 // load is what a path answers, asked for once unless the app has it already.
 export function load(path: string): Promise<Loaded> {
   const now = live.get(path);

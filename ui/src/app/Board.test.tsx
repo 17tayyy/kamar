@@ -75,6 +75,8 @@ const board: Board = {
         state: "open",
         additions: 240,
         deletions: 20,
+        head_sha: "abc",
+        counts: true,
         rounds: 2,
         risk: "medium",
         image: { round: 2, name: "cart.png", url: "/api/tasks/p1/evidence/2/cart.png" },
@@ -417,7 +419,7 @@ test("the menu has only what can be done with each card", async () => {
   expect(await menuOf("i2")).toEqual(["open", "first", "move", "link"]);
   expect(await menuOf("acme/blog#57")).toEqual(["open", "start", "link"]);
   expect(await menuOf("r1")).toEqual(["open", "move", "link", "stop"]);
-  expect(await menuOf("p1")).toEqual(["open", "link"]);
+  expect(await menuOf("p1")).toEqual(["open", "merge", "link"]);
   expect(await menuOf("e1")).toEqual(["open", "link"]);
   expect(await menuOf("e2")).toEqual(["open", "again", "move", "link"]);
   await choose("e1", "link");
@@ -425,6 +427,83 @@ test("the menu has only what can be done with each card", async () => {
   expect(copied).toBe(location.origin + "/?work=e1&in=ended");
   await click(card("p1").querySelector("a"));
   expect(location.pathname + location.search).toBe("/?work=p1&in=waiting");
+});
+
+const inBar = () => $('[data-page="pulls"] [title]')?.textContent;
+
+test("a pull request is merged from its card's menu, and comes back with the reason when it cannot be", async () => {
+  await open();
+  const answer = hold();
+  refuse = "GitHub is down";
+  await choose("p1", "merge");
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc" } }]);
+  expect(cards("waiting")).not.toContain("p1");
+  expect(inBar()).toBeFalsy();
+  await answer();
+  await settle();
+  expect(cards("waiting")).toContain("p1");
+  expect(inBar()).toBe("1");
+  expect(alerts()).toContain("GitHub is down");
+
+  refuse = "";
+  delete answers["/board"];
+  await choose("p1", "merge");
+  await settle();
+  expect(cards("waiting")).not.toContain("p1");
+});
+
+test("one left to go in on its own waits for nobody on the board, and can be taken off from its menu", async () => {
+  await open();
+  const waits = () => column("waiting").querySelector("header")!.textContent;
+  const bar = () => document.querySelector('[data-page="board"]')!.textContent;
+  expect(waits()).toContain("4");
+  const one = board.waiting.find((w) => w.pull)!;
+  const left = { ...board, waiting: board.waiting.map((w) => (w === one ? { ...w, pull: { ...w.pull!, auto: "user" as const } } : w)) };
+  answers["/board"] = left;
+  answers["/frame"] = { ...frame, waiting: 3, pulls: 1 };
+  vi.stubGlobal(
+    "fetch",
+    ((ask) => async (url: string, init?: RequestInit) => (url.endsWith("/act") && !String(init?.body).includes("hold") ? Response.json({ done: "waits" }) : ask(url, init)))(fetch),
+  );
+  await choose("p1", "merge");
+  await settle(20);
+  expect(card("p1").textContent).toContain("Goes in on its own once its checks end");
+  expect(column("waiting").textContent).toContain("kamar goes on with them");
+  expect(waits()).toContain("3");
+  expect(bar()).toContain("3");
+  expect(await menuOf("p1")).toEqual(["open", "hold", "link"]);
+  // What the user does shows before kamar answers.
+  delete answers["/board"];
+  delete answers["/frame"];
+  await choose("p1", "hold");
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/214/act", body: { action: "hold" } });
+  expect(card("p1").textContent).not.toContain("Goes in on its own");
+  expect(waits()).toContain("4");
+  expect(bar()).toContain("4");
+});
+
+test("the number of the pull requests stays when one it does not have is merged", async () => {
+  const card = board.waiting.at(-1)!;
+  answers["/board"] = { ...board, waiting: [{ ...card, task: undefined, issue: undefined, pull: { ...card.pull!, author: "dependabot[bot]", counts: undefined } }] };
+  await open();
+  delete answers["/board"];
+  delete answers["/frame"];
+  await choose("pull:acme/shop#214", "merge");
+  await settle();
+  expect(cards("waiting")).toEqual([]);
+  expect(inBar()).toBe("1");
+});
+
+test("one with a high risk is asked about before it is merged from its card's menu", async () => {
+  const card = board.waiting.at(-1)!;
+  answers["/board"] = { ...board, waiting: [{ ...card, pull: { ...card.pull!, risk: "high" } }] };
+  await open();
+  await choose("p1", "merge");
+  expect(sent).toEqual([]);
+  expect($("[data-confirm]")).toBeTruthy();
+  await click($('[data-deed="sure"]'));
+  await settle();
+  expect(sent).toEqual([{ path: "/pulls/acme/shop/214/act", body: { action: "land", method: "squash", sha: "abc", sure: true } }]);
 });
 
 test("one whose agent cannot go on is not tried again, and its question takes only what does not reach the agent", async () => {

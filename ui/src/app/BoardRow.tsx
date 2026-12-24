@@ -89,6 +89,7 @@ export function BoardRow({ placed, setting }: { placed: Placed; setting: Setting
         )}
         {placed.column === "waiting" && placed.card.pull && (
           <>
+            {placed.card.pull.auto && <span>{t("prs.waits")}</span>}
             {placed.card.task && <Rounds n={placed.card.pull.rounds} />}
             <Lines added={placed.card.pull.additions} taken={placed.card.pull.deletions} />
             {placed.card.pull.risk && <Risk level={placed.card.pull.risk} />}

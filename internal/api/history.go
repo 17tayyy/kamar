@@ -1,0 +1,922 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/mcp"
+	"github.com/17tayyy/kamar/internal/reason"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/strange"
+	"github.com/17tayyy/kamar/internal/watch"
+)
+
+const (
+	// historyBars is how many days the bars and the numbers of the filters count, today with them.
+	historyBars = 14
+	// historyDays is how many days with something a request gives unless it says, and historyMostDays the most it may ask.
+	historyDays     = 7
+	historyMostDays = 31
+)
+
+// How something of the history ended, which is also the filter it is in. Those merged or done are only in the whole
+// history, and those cancelled only in their filter.
+const (
+	historyProduction = mcp.ShippedProduction
+	historyToRelease  = mcp.ShippedToRelease
+	historyMerged     = mcp.ShippedMerged
+	historyFailed     = endedFailed
+	historyReport     = endedReport
+	historyCancelled  = "cancelled"
+	historyDone       = endedDone
+)
+
+// What a row of the history is.
+const (
+	// rowWork is a task of kamar's, and rowPull a pull request on its own, of a person or of a robot.
+	rowWork = "work"
+	rowPull = "pull"
+	// rowBots are the pull requests of robots of a day, together, each a rowPull in Pulls.
+	rowBots = "bots"
+	rowPage = "page"
+	// These happened, and are no work: a release, a failure a guard ran again and passed, and the brain gone through.
+	rowRelease = "release"
+	rowFlaky   = "flaky"
+	rowBrain   = "brain"
+)
+
+// historyView is the history of kamar's app: the bars and the numbers of the filters, of the last two weeks, and the days
+// with their rows, the latest first. One that asks for the days before another has the days alone.
+type historyView struct {
+	Bars   []historyHead  `json:"bars,omitempty"`
+	Counts *historyCounts `json:"counts,omitempty"`
+	Days   []historyDay   `json:"days"`
+	// Next is the day to ask for the ones before, when there are any.
+	Next string `json:"next,omitempty"`
+}
+
+// historyCounts are how many rows each filter has in the last two weeks, and how many pull requests wait for a release,
+// whenever they merged.
+type historyCounts struct {
+	Production int `json:"production"`
+	ToRelease  int `json:"to_release"`
+	Failed     int `json:"failed"`
+	Report     int `json:"report"`
+	Cancelled  int `json:"cancelled"`
+}
+
+// historyHead is what a day adds up to, whatever filter is on: its works, how many went in alone and how many did not
+// make it, and what they cost, when any says.
+type historyHead struct {
+	Day    string   `json:"day"`
+	Works  int      `json:"works"`
+	Alone  int      `json:"alone"`
+	Failed int      `json:"failed"`
+	Cost   *float64 `json:"cost_usd,omitempty"`
+}
+
+type historyDay struct {
+	historyHead
+	Rows []historyRow `json:"rows"`
+}
+
+// historyRow is something that ended, or happened, in a day. Key tells it from any other.
+type historyRow struct {
+	boardCard
+	Key  string `json:"key"`
+	Type string `json:"type"`
+	// Kind is how it ended; none for what only happened.
+	Kind  string      `json:"kind,omitempty"`
+	At    time.Time   `json:"at"`
+	State store.State `json:"state,omitempty"`
+	// Why is why it did not make it, or was cancelled, and By who cancelled it, when known.
+	Why     string      `json:"why,omitempty"`
+	WhyCode reason.Code `json:"why_code,omitempty"`
+	By      *store.Stop `json:"by,omitempty"`
+	// Alone says kamar merged it with nobody asking.
+	Alone     bool     `json:"alone,omitempty"`
+	Rounds    int      `json:"rounds,omitempty"`
+	Additions int      `json:"additions,omitempty"`
+	Deletions int      `json:"deletions,omitempty"`
+	Worked    int64    `json:"worked,omitempty"`
+	Cost      *float64 `json:"cost_usd,omitempty"`
+	Pull      string   `json:"pull,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	Author    string   `json:"author,omitempty"`
+	// Bot says a robot opened the pull request.
+	Bot bool `json:"bot,omitempty"`
+	// Pulls are those of a row of robots.
+	Pulls []historyRow `json:"pulls,omitempty"`
+	// Page is the page an agent published, with its latest version, and Chat the conversation it is of.
+	Page    string `json:"page,omitempty"`
+	Version int    `json:"version,omitempty"`
+	Chat    string `json:"chat,omitempty"`
+	// Changes are how many pull requests a release carried, or how many notes changed as the brain was gone through.
+	Changes int `json:"changes,omitempty"`
+	// Guard is the one that ran a failure again, and Detail what failed.
+	Guard  string `json:"guard,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	// Undone says the user undid what changed as the brain was gone through.
+	Undone bool `json:"undone,omitempty"`
+}
+
+// historyAsk is what a request asks of the history: only the rows depend on Filter, Words and Repo.
+type historyAsk struct {
+	Project, Filter, Repo string
+	Words                 []string
+	// Day is the one asked for alone, and Before the one whose days before are asked for, as dateOf gives them; zero when
+	// not.
+	Day, Before time.Time
+	Days        int
+}
+
+var errHistory = errors.New("the history cannot say that")
+
+func readHistoryAsk(q url.Values) (historyAsk, error) {
+	a := historyAsk{Project: q.Get("project"), Filter: q.Get("filter"), Repo: q.Get("repo"), Words: strings.Fields(strings.ToLower(q.Get("q"))), Days: historyDays}
+	switch a.Filter {
+	case "all":
+		a.Filter = ""
+	case "", historyProduction, historyToRelease, historyFailed, historyReport, historyCancelled:
+	default:
+		return a, fmt.Errorf("%w: no filter %q", errHistory, a.Filter)
+	}
+	for name, day := range map[string]*time.Time{"day": &a.Day, "before": &a.Before} {
+		if v := q.Get(name); v != "" {
+			at, err := time.Parse(time.DateOnly, v)
+			if err != nil {
+				return a, fmt.Errorf("%w: %s is a day such as 2026-01-31, not %q", errHistory, name, v)
+			}
+			*day = at
+		}
+	}
+	if v := q.Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > historyMostDays {
+			return a, fmt.Errorf("%w: days goes from 1 to %d, not %q", errHistory, historyMostDays, v)
+		}
+		a.Days = n
+	}
+	return a, nil
+}
+
+func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
+	a, err := readHistoryAsk(r.URL.Query())
+	var v historyView
+	if err == nil {
+		v, err = s.historyOf(r.Context(), a)
+	}
+	answerHistory(w, v, err)
+}
+
+func answerHistory(w http.ResponseWriter, v any, err error) {
+	switch {
+	case errors.Is(err, errNoProject), errors.Is(err, errHistory):
+		fail(w, http.StatusBadRequest, err)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	default:
+		reply(w, http.StatusOK, v)
+	}
+}
+
+// historyReads is what the rows of the history are made of.
+type historyReads struct {
+	*Server
+	ctx     context.Context
+	project string
+	cfg     config.Config
+	loc     *time.Location
+	now     time.Time
+	// projects are those of all of kamar's repositories, by their names in lower case.
+	projects map[string]string
+	shipping *mcp.Shipping
+	// alone are the tasks whose pull request kamar merged with nobody asking.
+	alone map[string]string
+	// These are read by more, for what is no work.
+	pages  []store.Page
+	guards map[string]string
+	brain  []strange.LibrarianRun
+}
+
+func (s *Server) historyReads(ctx context.Context, project string, shipping *mcp.Shipping) (*historyReads, error) {
+	h := &historyReads{Server: s, ctx: ctx, project: project, cfg: s.Config.Get(), now: s.now(), projects: map[string]string{}, shipping: shipping, guards: map[string]string{}}
+	h.loc = zoneOf(h.cfg)
+	if project != "" && !slices.Contains(h.cfg.ProjectNames(), project) {
+		return nil, fmt.Errorf("%w: %q", errNoProject, project)
+	}
+	for _, rp := range h.cfg.Repos {
+		h.projects[strings.ToLower(s.Tools.RepoOf(ctx, rp.Source))] = rp.InProject()
+	}
+	var err error
+	if h.alone, err = s.Store.FlagsWith(watch.MergedAlone); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// more reads what the history tells beyond the works.
+func (h *historyReads) more() error {
+	var err error
+	if h.pages, err = h.Store.Pages("", ""); err != nil {
+		return err
+	}
+	guards, err := h.Store.Guards()
+	if err != nil {
+		return err
+	}
+	for _, g := range guards {
+		h.guards[g.ID] = g.Name
+	}
+	h.brain = strange.LibrarianRuns(h.Store, time.Time{})
+	return nil
+}
+
+// dateOf is the day at is of in loc, as a date alone: its midnight in UTC, where every day has one.
+func dateOf(at time.Time, loc *time.Location) time.Time {
+	y, m, d := at.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// startOf is when the day of a date starts in loc: at midnight, or as the clocks go forward where they skip it.
+func startOf(date time.Time, loc *time.Location) time.Time {
+	y, m, d := date.Date()
+	at := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if dateOf(at, loc).Before(date) {
+		_, at = at.ZoneBounds()
+	}
+	return at
+}
+
+func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, error) {
+	shipping, err := s.Tools.Shipping(ctx)
+	if err != nil {
+		return historyView{}, err
+	}
+	h, err := s.historyReads(ctx, a.Project, shipping)
+	if err != nil {
+		return historyView{}, err
+	}
+	if err := h.more(); err != nil {
+		return historyView{}, err
+	}
+	v := historyView{Days: []historyDay{}}
+	end := dateOf(h.now, h.loc).AddDate(0, 0, 1)
+	var recent []historyDay
+	if a.Before.IsZero() {
+		if recent, err = h.days(end.AddDate(0, 0, -historyBars), end); err != nil {
+			return v, err
+		}
+		v.Counts = h.counts(recent)
+		for _, d := range slices.Backward(recent) {
+			v.Bars = append(v.Bars, d.historyHead)
+		}
+	}
+	if !a.Day.IsZero() {
+		days, err := h.days(a.Day, a.Day.AddDate(0, 0, 1))
+		if err != nil {
+			return v, err
+		}
+		for _, d := range days {
+			d.Rows = a.pick(d.Rows)
+			v.Days = append(v.Days, d)
+		}
+		return v, nil
+	}
+	first, err := h.first()
+	if err != nil {
+		return v, err
+	}
+	if !a.Before.IsZero() && a.Before.Before(end) {
+		end = a.Before
+	}
+	for ; startOf(end, h.loc).After(first); end = end.AddDate(0, 0, -historyBars) {
+		days := recent
+		if recent = nil; days == nil {
+			if days, err = h.days(end.AddDate(0, 0, -historyBars), end); err != nil {
+				return v, err
+			}
+		}
+		for _, d := range days {
+			if d.Rows = a.pick(d.Rows); len(d.Rows) == 0 {
+				continue
+			}
+			if len(v.Days) == a.Days {
+				v.Next = v.Days[a.Days-1].Day
+				return v, nil
+			}
+			v.Days = append(v.Days, d)
+		}
+	}
+	return v, nil
+}
+
+// first is when the first thing the history tells ended.
+func (h *historyReads) first() (time.Time, error) {
+	first, err := h.Store.HistoryFrom()
+	for _, r := range h.brain {
+		if first.IsZero() || r.At.Before(first) {
+			first = r.At
+		}
+	}
+	if first.IsZero() {
+		first = h.now
+	}
+	return first, err
+}
+
+// days are the days from the date from until the date to, each of them, the latest first, with all their rows, those
+// cancelled too.
+func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
+	rows, err := h.rows(startOf(from, h.loc), startOf(to, h.loc))
+	if err != nil {
+		return nil, err
+	}
+	var out []historyDay
+	at := map[string]int{}
+	for d := to.AddDate(0, 0, -1); !d.Before(from); d = d.AddDate(0, 0, -1) {
+		day := d.Format(time.DateOnly)
+		at[day] = len(out)
+		out = append(out, historyDay{historyHead: historyHead{Day: day}, Rows: []historyRow{}})
+	}
+	for _, r := range rows {
+		d := &out[at[dateOf(r.At, h.loc).Format(time.DateOnly)]]
+		d.Rows = append(d.Rows, r)
+	}
+	for i := range out {
+		d := &out[i]
+		d.Rows = h.together(d.Day, d.Rows)
+		slices.SortStableFunc(d.Rows, latestRow)
+		d.add(d.Rows)
+	}
+	return out, nil
+}
+
+func latestRow(x, y historyRow) int {
+	if n := y.At.Compare(x.At); n != 0 {
+		return n
+	}
+	return strings.Compare(x.Key, y.Key)
+}
+
+// add counts the works of rows in the header of their day.
+func (d *historyHead) add(rows []historyRow) {
+	for _, r := range rows {
+		if !r.isWork() {
+			continue
+		}
+		d.Works++
+		if r.Alone {
+			d.Alone++
+		}
+		if r.Kind == historyFailed {
+			d.Failed++
+		}
+		if r.Cost != nil {
+			sum := *r.Cost
+			if d.Cost != nil {
+				sum += *d.Cost
+			}
+			d.Cost = &sum
+		}
+	}
+}
+
+// isWork says whether a row counts as a work: a task, or a pull request of a person with none, that nobody cancelled.
+func (r historyRow) isWork() bool {
+	return (r.Type == rowWork || r.Type == rowPull && !r.Bot) && r.Kind != historyCancelled
+}
+
+// together puts the pull requests of robots of a day in one row, apart from those closed with no merge.
+func (h *historyReads) together(day string, rows []historyRow) []historyRow {
+	out := []historyRow{}
+	merged, closed := historyRow{Key: "bots:" + day}, historyRow{Key: "bots-closed:" + day}
+	for _, r := range rows {
+		switch {
+		case !r.Bot:
+			out = append(out, r)
+		case r.Kind == historyCancelled:
+			closed.Pulls = append(closed.Pulls, r)
+		default:
+			merged.Pulls = append(merged.Pulls, r)
+		}
+	}
+	for _, b := range []historyRow{merged, closed} {
+		if len(b.Pulls) > 0 {
+			b.Type = rowBots
+			out = append(out, b.summed())
+		}
+	}
+	return out
+}
+
+// summed has a row of robots say what its pull requests do: what all share, how far the one that got least did, and when
+// the last of them ended.
+func (r historyRow) summed() historyRow {
+	slices.SortStableFunc(r.Pulls, latestRow)
+	first := r.Pulls[0]
+	r.At, r.Repo, r.Project, r.Author, r.Kind, r.Additions, r.Deletions = first.At, first.Repo, first.Project, first.Author, first.Kind, 0, 0
+	for _, p := range r.Pulls {
+		r.Additions, r.Deletions = r.Additions+p.Additions, r.Deletions+p.Deletions
+		if p.Repo != r.Repo {
+			r.Repo = ""
+		}
+		if p.Project != r.Project {
+			r.Project = ""
+		}
+		if p.Author != r.Author {
+			r.Author = ""
+		}
+		if p.Kind == historyToRelease || p.Kind == historyMerged && r.Kind == historyProduction {
+			r.Kind = p.Kind
+		}
+	}
+	return r
+}
+
+// pick are the rows a request asks for; of the pull requests of robots, those it does.
+func (a historyAsk) pick(rows []historyRow) []historyRow {
+	out := []historyRow{}
+	for _, r := range rows {
+		if r.Type == rowBots {
+			if r.Pulls = slices.DeleteFunc(slices.Clone(r.Pulls), func(p historyRow) bool { return !a.wants(p) }); len(r.Pulls) > 0 {
+				out = append(out, r.summed())
+			}
+		} else if a.wants(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (a historyAsk) wants(r historyRow) bool {
+	if a.Filter == "" && r.Kind == historyCancelled || a.Filter != "" && r.Kind != a.Filter || a.Repo != "" && !strings.EqualFold(r.Repo, a.Repo) {
+		return false
+	}
+	said := strings.ToLower(strings.Join([]string{r.Title, r.Repo, r.Project, r.Issue, r.Pull, r.Author, r.Task, r.Why, r.Guard, r.Detail}, "\n"))
+	return !slices.ContainsFunc(a.Words, func(w string) bool { return !strings.Contains(said, w) })
+}
+
+func (h *historyReads) counts(days []historyDay) *historyCounts {
+	c := &historyCounts{}
+	for filter, n := range map[string]*int{historyProduction: &c.Production, historyFailed: &c.Failed, historyReport: &c.Report, historyCancelled: &c.Cancelled} {
+		for _, d := range days {
+			*n += len(historyAsk{Filter: filter}.pick(d.Rows))
+		}
+	}
+	for name, project := range h.projects {
+		if h.project == "" || project == h.project {
+			c.ToRelease += len(h.shipping.Next(name))
+		}
+	}
+	return c
+}
+
+// here says whether what is of a project is in the history asked for.
+func (h *historyReads) here(project string) bool { return h.project == "" || project == h.project }
+
+// rows are what ended or happened from from until to, each pull request of robots apart.
+func (h *historyReads) rows(from, to time.Time) ([]historyRow, error) {
+	ended, err := h.ended(from, to)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := h.published(from, to)
+	if err != nil {
+		return nil, err
+	}
+	happened, err := h.happened(from, to)
+	if err != nil {
+		return nil, err
+	}
+	return h.within(from, to, slices.Concat(ended, pages, happened)), nil
+}
+
+// within are the rows from from until to of the project asked for.
+func (h *historyReads) within(from, to time.Time, rows []historyRow) []historyRow {
+	return slices.DeleteFunc(rows, func(r historyRow) bool { return r.At.Before(from) || !r.At.Before(to) || !h.here(r.Project) })
+}
+
+// ended are the tasks and the pull requests that ended from from until to.
+func (h *historyReads) ended(from, to time.Time) ([]historyRow, error) {
+	pulls, err := h.Store.PullsEnded(from, to)
+	if err != nil {
+		return nil, err
+	}
+	var ids, urls []string
+	for _, p := range pulls {
+		if p.TaskID != "" {
+			ids = append(ids, p.TaskID)
+		}
+		urls = append(urls, p.Pull.URL)
+	}
+	tasks, err := h.Store.TasksEnded(from, to, ids, slices.DeleteFunc(urls, func(u string) bool { return u == "" }))
+	if err != nil {
+		return nil, err
+	}
+	works, other, err := h.works(tasks, pulls)
+	if err != nil {
+		return nil, err
+	}
+	return h.within(from, to, append(works, other...)), nil
+}
+
+// works are the rows of tasks, and those of the pull requests of pulls that are of none of them. Which pull request a
+// task goes by never depends on the days asked for.
+func (h *historyReads) works(tasks []store.Task, pulls []store.Pull) (works, other []historyRow, err error) {
+	var ids []string
+	var refs []store.PullRef
+	own := map[string]string{}
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+		if name, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok && t.PRNumber != 0 {
+			refs = append(refs, store.PullRef{Repo: name.String(), Number: t.PRNumber})
+			own[t.ID] = pullKeyOf(name.String(), t.PRNumber)
+		}
+	}
+	named, err := h.Store.PullsNamed(refs)
+	if err != nil {
+		return nil, nil, err
+	}
+	came, err := h.Store.PullsOfTasks(ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	costs, err := h.Store.Costs(ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	byKey, byTask := map[string]store.Pull{}, map[string][]store.Pull{}
+	for _, p := range named {
+		byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
+	}
+	for _, p := range came {
+		byTask[p.TaskID] = append(byTask[p.TaskID], p)
+	}
+	// taken are the pull requests a task goes by, and known the tasks there are.
+	taken, known := map[string]bool{}, map[string]bool{}
+	for _, t := range tasks {
+		known[t.ID] = true
+		p, ok := pullOfTask(byKey, own[t.ID], byTask[t.ID])
+		if ok {
+			taken[pullKeyOf(p.Repo, p.Pull.Number)] = true
+		}
+		if r, ends := h.work(t, p, ok); ends {
+			if usd, ok := costs[t.ID]; ok {
+				r.Cost = &usd
+			}
+			works = append(works, r)
+		}
+	}
+	for _, p := range pulls {
+		// One of a task is told with it, once it ends, even when the task goes by another.
+		if taken[pullKeyOf(p.Repo, p.Pull.Number)] || known[p.TaskID] {
+			continue
+		}
+		if project, ok := h.projects[strings.ToLower(p.Repo)]; ok {
+			other = append(other, h.pullRow(p, project))
+		}
+	}
+	return works, other, nil
+}
+
+// pullOfTask is the pull request a task goes by: its own, unless that closed and another of the task's went in.
+func pullOfTask(byKey map[string]store.Pull, own string, came []store.Pull) (store.Pull, bool) {
+	p, ok := byKey[own]
+	if ok && (p.Pull.Merged != nil || p.Pull.Open()) {
+		return p, true
+	}
+	for _, c := range came {
+		if c.Pull.Merged != nil && (p.Pull.Merged == nil || c.Pull.Merged.After(*p.Pull.Merged)) {
+			p, ok = c, true
+		}
+	}
+	if !ok && own == "" && len(came) > 0 {
+		return came[len(came)-1], true
+	}
+	return p, ok
+}
+
+// work is the row of a task, by its pull request when kamar follows it, and whether it ended.
+func (h *historyReads) work(t store.Task, p store.Pull, followed bool) (historyRow, bool) {
+	name := h.Tools.RepoOf(h.ctx, t.Source)
+	project, ours := h.projects[strings.ToLower(name)]
+	out := outlineOf(t)
+	r := historyRow{Key: "task:" + t.ID, Type: rowWork, State: t.State, At: t.Finished, Rounds: len(out.Rounds), Worked: int64(t.Worked / time.Second),
+		boardCard: boardCard{Task: t.ID, Title: firstLine(t.Text, 120), Repo: name, Project: project, Issue: t.IssueRef(), Machine: machineOf(t)}}
+	r.Additions, r.Deletions = linesOf(out, p)
+	if t.PRNumber != 0 {
+		r.URL = t.PRURL
+		if at, ok := github.ParseRemote(strings.SplitN(t.PRURL, "/pull/", 2)[0]); ok {
+			r.Pull = pullKeyOf(at.String(), t.PRNumber)
+		}
+	}
+	if followed {
+		r.Pull, r.URL = pullKeyOf(p.Repo, p.Pull.Number), p.Pull.URL
+	}
+	merged := followed && p.Pull.Merged != nil
+	if merged {
+		r.At, r.Alone = *p.Pull.Merged, h.alone[t.ID] != ""
+	}
+	byKamar := t.Stopped != nil && t.Stopped.By == store.StopByKamar
+	switch t.State {
+	case store.Failed, store.NotDone, store.NeedsHuman:
+		if wentIn(t, p) {
+			r.Kind = h.shipping.Of(p)
+			return r, true
+		}
+		// One that went on after its pull request merged is told by that last end.
+		r.Kind, r.At, r.Alone = historyFailed, t.Finished, false
+	case store.Cancelled:
+		switch {
+		case merged:
+			r.Kind = h.shipping.Of(p)
+		case byKamar:
+			r.Kind = historyFailed
+		default:
+			r.Kind, r.By = historyCancelled, t.Stopped
+			if t.Stopped != nil {
+				r.Why = t.Stopped.Reason
+			}
+			return r, true
+		}
+	case store.Done:
+		switch {
+		case merged:
+			r.Kind = h.shipping.Of(p)
+		case followed && p.Pull.Open(), t.Publishing, !followed && t.PRNumber != 0 && ours:
+			// Its pull request is open, or was just opened and kamar has not read it yet.
+			return r, false
+		case followed:
+			r.Kind = historyCancelled
+		case t.ReportOnly:
+			r.Kind = historyReport
+		default:
+			r.Kind = historyDone
+		}
+	default:
+		return r, false
+	}
+	if r.Why = t.Error; r.Why == "" && r.Kind == historyFailed {
+		r.Why = out.Why
+	}
+	r.WhyCode = reason.CodeOf(r.Why)
+	return r, true
+}
+
+// wentIn says whether a task that ended went in with p, its pull request, also when it did not make it and that merged
+// after: one that went on after the merge and did not make it is told by that last end.
+func wentIn(t store.Task, p store.Pull) bool {
+	return p.Pull.Merged != nil && (t.State == store.Done || t.State == store.Cancelled || !t.Finished.After(*p.Pull.Merged))
+}
+
+// machineOf is the computer a task ran on, or the one it was for when it never ran.
+func machineOf(t store.Task) string {
+	if t.RanOn != "" {
+		return t.RanOn
+	}
+	return store.MachineKey(t.Machine)
+}
+
+// linesOf are the lines a task changed, as its report says, or else its pull request.
+func linesOf(r factory.Report, p store.Pull) (additions, deletions int) {
+	for _, c := range r.Changes {
+		additions, deletions = additions+c.Additions, deletions+c.Deletions
+	}
+	if additions+deletions > 0 {
+		return additions, deletions
+	}
+	for _, f := range p.Files {
+		additions, deletions = additions+f.Additions, deletions+f.Deletions
+	}
+	return additions, deletions
+}
+
+// pullRow is the row of a pull request on its own.
+func (h *historyReads) pullRow(p store.Pull, project string) historyRow {
+	key := pullKeyOf(p.Repo, p.Pull.Number)
+	r := historyRow{Key: "pull:" + key, Type: rowPull, Kind: historyCancelled, At: p.Pull.Updated, Pull: key, URL: p.Pull.URL, Author: p.Pull.Author, Bot: isBot(p.Pull.Author),
+		boardCard: boardCard{Title: p.Pull.Title, Repo: p.Repo, Project: project}}
+	r.Additions, r.Deletions = linesOf(factory.Report{}, p)
+	if p.Pull.Merged != nil {
+		r.Kind, r.At = h.shipping.Of(p), *p.Pull.Merged
+	} else if p.Pull.Closed != nil {
+		r.At = *p.Pull.Closed
+	}
+	return r
+}
+
+// isBot says whether who opened a pull request is a robot: GitHub ends the names of its apps so.
+func isBot(author string) bool {
+	return strings.HasSuffix(author, "[bot]") || slices.Contains([]string{"dependabot", "renovate", "renovate-bot"}, strings.ToLower(author))
+}
+
+// published are the pages the agents published, each by its latest version.
+func (h *historyReads) published(from, to time.Time) ([]historyRow, error) {
+	var pages []store.Page
+	var ids []string
+	for _, p := range h.pages {
+		if p.Version > 0 && !p.Updated.Before(from) && p.Updated.Before(to) {
+			pages, ids = append(pages, p), append(ids, p.Task)
+		}
+	}
+	if len(pages) == 0 {
+		return nil, nil
+	}
+	tasks, err := h.Store.TasksNamed(ids)
+	if err != nil {
+		return nil, err
+	}
+	sources := map[string]string{}
+	for _, t := range tasks {
+		sources[t.ID] = t.Source
+	}
+	var out []historyRow
+	for _, p := range pages {
+		source := sources[p.Task]
+		if p.Chat != "" {
+			// A conversation no longer there leaves its page with no project.
+			if c, err := h.Store.GetChat(p.Chat); err == nil {
+				source = c.Repo
+			}
+		}
+		r := historyRow{Key: "page:" + p.ID, Type: rowPage, Kind: historyReport, At: p.Updated, Page: p.ID, Version: p.Version, Chat: p.Chat,
+			boardCard: boardCard{Task: p.Task, Title: p.Title}}
+		if source != "" {
+			r.Repo = h.Tools.RepoOf(h.ctx, source)
+			r.Project = h.projects[strings.ToLower(r.Repo)]
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// mergeRelease is the name kamar gives each merge into the branch a repository publishes from.
+var mergeRelease = regexp.MustCompile(`^#\d+$`)
+
+// happened is what happened that is no work.
+func (h *historyReads) happened(from, to time.Time) ([]historyRow, error) {
+	var out []historyRow
+	for _, r := range h.shipping.Releases {
+		project, ours := h.projects[strings.ToLower(r.Repo)]
+		if !ours || mergeRelease.MatchString(r.Name) || r.At.Before(from) || !r.At.Before(to) {
+			continue
+		}
+		out = append(out, historyRow{Key: "release:" + r.Repo + "@" + r.Name, Type: rowRelease, At: r.At, Changes: len(r.Pulls),
+			boardCard: boardCard{Title: r.Name, Repo: r.Repo, Project: project}})
+	}
+	runs, err := h.Store.GuardRunsSince(from)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range runs {
+		project, ours := h.projects[strings.ToLower(g.Repo)]
+		if g.Outcome != store.GuardFlaky || !ours {
+			continue
+		}
+		out = append(out, historyRow{Key: fmt.Sprintf("guard:%d", g.Seq), Type: rowFlaky, At: g.At, Guard: h.guards[g.Guard], Detail: g.Detail, URL: g.URL,
+			boardCard: boardCard{Title: g.Subject, Repo: g.Repo, Project: project}})
+	}
+	for _, b := range h.brain {
+		notes, changed := map[string]bool{}, false
+		for _, k := range b.Shelves {
+			of, any := k.Changed()
+			changed = changed || any
+			for _, n := range of {
+				notes[k.Shelf+"/"+n] = true
+			}
+		}
+		if changed {
+			out = append(out, historyRow{Key: "brain:" + b.At.UTC().Format(time.RFC3339Nano), Type: rowBrain, At: b.At, Changes: len(notes), Undone: !b.Undone.IsZero()})
+		}
+	}
+	return out, nil
+}
+
+// historyRelease is what waits for the next release of a repository.
+type historyRelease struct {
+	Repo    string `json:"repo"`
+	Project string `json:"project"`
+	// After is its latest release, and Since when the first of its pull requests merged.
+	After   string     `json:"after"`
+	AfterAt *time.Time `json:"after_at"`
+	Since   *time.Time `json:"since"`
+	// Todo is what is left to do on deploying it.
+	Todo []string     `json:"todo"`
+	Rows []historyRow `json:"rows"`
+}
+
+// historyToReleaseView is what waits for a release, by repository, the one that waits the longest first. Count is how
+// many pull requests wait, the number the history gives of the filter.
+type historyToReleaseView struct {
+	Count int              `json:"count"`
+	Repos []historyRelease `json:"repos"`
+}
+
+func (s *Server) getHistoryToRelease(w http.ResponseWriter, r *http.Request) {
+	var v historyToReleaseView
+	a, err := readHistoryAsk(r.URL.Query())
+	if err == nil {
+		v, err = s.historyToRelease(r.Context(), a)
+	}
+	answerHistory(w, v, err)
+}
+
+func (s *Server) historyToRelease(ctx context.Context, a historyAsk) (historyToReleaseView, error) {
+	v := historyToReleaseView{Repos: []historyRelease{}}
+	shipping, err := s.Tools.Shipping(ctx)
+	if err != nil {
+		return v, err
+	}
+	h, err := s.historyReads(ctx, a.Project, shipping)
+	if err != nil {
+		return v, err
+	}
+	for _, rp := range h.cfg.Repos {
+		name := s.Tools.RepoOf(ctx, rp.Source)
+		next := shipping.Next(name)
+		if len(next) == 0 || !h.here(rp.InProject()) {
+			continue
+		}
+		v.Count += len(next)
+		if a.Repo != "" && !strings.EqualFold(a.Repo, name) {
+			continue
+		}
+		digests, err := s.Tools.ReleaseDigests(ctx, rp.Source)
+		if err != nil {
+			return v, err
+		}
+		if len(digests) == 0 {
+			return v, fmt.Errorf("the next release of %s could not be read", name)
+		}
+		d := digests[0]
+		one := historyRelease{Repo: name, Project: rp.InProject(), After: d.After, AfterAt: d.AfterAt, Since: next[len(next)-1].Pull.Merged, Todo: d.Pending}
+		rows, err := h.waiting(next)
+		if err != nil {
+			return v, err
+		}
+		a.Filter = historyToRelease
+		if one.Rows = slices.DeleteFunc(rows, func(r historyRow) bool { return !a.wants(r) }); len(one.Rows) > 0 {
+			v.Repos = append(v.Repos, one)
+		}
+	}
+	slices.SortStableFunc(v.Repos, func(x, y historyRelease) int { return x.Since.Compare(*y.Since) })
+	return v, nil
+}
+
+// waiting are the rows of the pull requests that wait for a release, in their order: that of its task for the one the
+// task goes by, and its own, which names the task when it has one, for any other.
+func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
+	var ids, urls []string
+	for _, p := range next {
+		if p.TaskID != "" {
+			ids = append(ids, p.TaskID)
+		}
+		if p.Pull.URL != "" {
+			urls = append(urls, p.Pull.URL)
+		}
+	}
+	tasks, err := h.Store.TasksEnded(time.Time{}, time.Time{}, ids, urls)
+	if err != nil {
+		return nil, err
+	}
+	works, _, err := h.works(tasks, nil)
+	if err != nil {
+		return nil, err
+	}
+	// of has the task of a pull request, by the id it came with and by its address.
+	of := map[string]string{}
+	for _, t := range tasks {
+		of[t.ID], of[t.PRURL] = t.ID, t.ID
+	}
+	delete(of, "")
+	byPull := map[string]historyRow{}
+	for _, r := range works {
+		if r.Kind == historyToRelease {
+			byPull[r.Pull] = r
+		}
+	}
+	var out []historyRow
+	for _, p := range next {
+		r, ok := byPull[pullKeyOf(p.Repo, p.Pull.Number)]
+		if !ok {
+			r = h.pullRow(p, h.projects[strings.ToLower(p.Repo)])
+			if r.Task = of[p.TaskID]; r.Task == "" {
+				r.Task = of[p.Pull.URL]
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}

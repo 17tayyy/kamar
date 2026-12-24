@@ -12,3 +12,8 @@ export const popRow =
   "flex h-app-touch w-full min-w-0 cursor-pointer items-center gap-3 rounded-app-badge px-2 text-start font-medium text-app-touch active:bg-app-hov aria-pressed:bg-app-sel [&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-app-mut";
 
 export const focus = "outline-none focus-visible:outline-2 focus-visible:outline-app-on focus-visible:outline-offset-1";
+
+const pressed =
+  "flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:text-app-touch [&>svg]:size-3.5";
+export const mainButton = pressed + " bg-app-primary text-app-primary-fg hover:opacity-88";
+export const plainButton = pressed + " border border-app-line bg-app-card hover:bg-app-hov";

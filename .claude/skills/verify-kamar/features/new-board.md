@@ -53,6 +53,10 @@ Preconditions:
   "expect=[data-board-column=ended] [data-card=\"$F\"]::Done::15"`.
 - **What comes in.** With the board open, a task added with `[ask]` in its text puts its question first in Waits for you,
   over the decision and the pull request #8 of the seed, which stay one card each; its field answers it in words.
+- **One left to go in.** With a pull request of [the page of them](./new-pulls.md) whose check is `pending`, `N` its card,
+  `pull:<key>` or its task: `"rclick=[data-card*=\"$N\"]" "click=[data-does=merge]"`. It goes under «kamar goes on with
+  them», at the end of Waits for you, says `Goes in on its own once its checks end` and is no longer counted there nor in the
+  bar. Its menu has `[data-does=hold]`, which puts it back.
 - **The menu.** `"rclick=[data-card=\"$B\"]" "wait=[data-does=start]" "gone=[data-does=stop]" press=Escape`.
 - **A press anywhere.** `"click=[data-card=\"$H\"]" "wait=[data-work=\"$H\"]"` presses the middle of the card, over what it says
   under its title; only its buttons, options and field are apart.
