@@ -885,16 +885,19 @@ func (s *Strange) mergeShelf(ctx context.Context, ls *librarianState, notes []li
 			continue
 		}
 		var list strings.Builder
+		var paths []string
 		for _, l := range group {
+			paths = append(paths, l.file.Path)
 			list.WriteString(shelfNoteText(l))
 			if w, ok := corrected[l.file.Path]; ok {
 				list.WriteString(memory.SaidText(w))
 			}
 		}
+		which := strings.Join(paths, ", ")
 		var a struct{ Verdict, Keep, Note, Summary string }
 		prompt := strings.NewReplacer("{{language}}", s.language(), "{{notes}}", list.String()).Replace(mergePrompt)
 		if err := agents.ask(ctx, prompt, mergeSchema, &a); err != nil {
-			log.Printf("the librarian, merging %s: %v", key, err)
+			log.Printf("the librarian, merging %s: %v", which, err)
 			continue
 		}
 		ls.Asked[key] = version
@@ -902,12 +905,12 @@ func (s *Strange) mergeShelf(ctx context.Context, ls *librarianState, notes []li
 			continue
 		}
 		if stays != "" && a.Keep != stays {
-			log.Printf("the librarian, merging %s: it would not leave %s, which the user corrected", key, stays)
+			log.Printf("the librarian, merging %s: it would not leave %s, which the user corrected", which, stays)
 			continue
 		}
 		items, err := mergeItems(group, a.Keep, a.Note, clip(strings.TrimSpace(a.Summary), 300))
 		if err != nil {
-			log.Printf("the librarian, merging %s: %v", key, err)
+			log.Printf("the librarian, merging %s: %v", which, err)
 			continue
 		}
 		out = append(out, items)
