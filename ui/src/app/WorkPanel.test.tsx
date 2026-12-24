@@ -99,10 +99,13 @@ let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
 
+let timers: { mock: { results: { value: unknown }[] }; mockRestore(): void };
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   [sent, asked, refuse, phone] = [[], [], "", false];
+  timers = vi.spyOn(window, "setTimeout");
   answers = {
     "/me": {},
     "/frame": frame,
@@ -139,6 +142,9 @@ afterEach(async () => {
   vi.useRealTimers();
   if (root) await act(async () => root!.unmount());
   root = undefined;
+  // What waits for its time to be undone is not sent in the middle of another test.
+  for (const { value } of timers.mock.results) clearTimeout(value as number);
+  timers.mockRestore();
   box?.remove();
   vi.unstubAllGlobals();
 });

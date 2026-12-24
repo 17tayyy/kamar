@@ -65,8 +65,11 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 
 ## Gotchas
 
-- `kamar` holds a merge or a close for ten minutes until it reads GitHub again: `GET /api/prs` may say merged before
-  `GET /api/pulls` does.
+- `kamar` holds a merge, a close or a reopening for ten minutes until it reads GitHub again: `GET /api/prs`, `GET /api/work`
+  and the board say it before `GET /api/pulls` does. The local GitHub answers at once, so that is hardly seen here:
+  `TestWhatTheUserDidStandsBeforeGitHubIsReadAgain` has it.
+- That one left to go in is not merged with another commit, nor once a check fails, has no recipe here yet: it is in
+  `TestWhatTheUserAskedToMergeIsTheCommitTheySaw`.
 - The changes and the conversation of a pull request of the seed answer 404: only those of `$V github pull` and of a task
   run there are on the local GitHub.
 - The brief of a pull request needs an agent that writes it: it is in `ui/src/app/Prs.test.tsx`, with the high risk that
