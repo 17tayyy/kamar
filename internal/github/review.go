@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -346,24 +347,50 @@ func (c Client) Ready(ctx context.Context, r Repo, number int) error {
 	if err != nil {
 		return err
 	}
-	q := map[string]any{"query": `mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`,
-		"variables": map[string]string{"id": st.NodeID}}
+	return c.graph(ctx, fmt.Sprintf("marking %s#%d ready", r, number), st.NodeID,
+		`mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`, nil)
+}
+
+// Draft makes a pull request a draft again, by its node.
+func (c Client) Draft(ctx context.Context, r Repo, number int, node string) error {
+	return c.graph(ctx, fmt.Sprintf("making %s#%d a draft", r, number), node,
+		`mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }`, nil)
+}
+
+// ReviewDecision is what the reviews of a pull request amount to, by its node: APPROVED, CHANGES_REQUESTED or
+// REVIEW_REQUIRED, or nothing where its branch asks for none.
+func (c Client) ReviewDecision(ctx context.Context, node string) (string, error) {
 	var out struct {
+		Node struct {
+			ReviewDecision string `json:"reviewDecision"`
+		} `json:"node"`
+	}
+	err := c.graph(ctx, "reading the reviews it needs", node, `query($id: ID!) { node(id: $id) { ... on PullRequest { reviewDecision } } }`, &out)
+	return out.Node.ReviewDecision, err
+}
+
+// graph asks GraphQL about the node id, and reads the data it answers into data when there is one.
+func (c Client) graph(ctx context.Context, what, id, query string, data any) error {
+	var out struct {
+		Data   json.RawMessage `json:"data"`
 		Errors []struct {
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
-	status, body, err := c.call(ctx, http.MethodPost, "/graphql", q, &out)
+	status, body, err := c.call(ctx, http.MethodPost, "/graphql", map[string]any{"query": query, "variables": map[string]string{"id": id}}, &out)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
-		return fmt.Errorf("github: marking %s#%d ready: %d %s", r, number, status, message(body))
+		return fmt.Errorf("github: %s: %d %s", what, status, message(body))
 	}
 	if len(out.Errors) > 0 {
-		return fmt.Errorf("github: marking %s#%d ready: %s", r, number, out.Errors[0].Message)
+		return fmt.Errorf("github: %s: %s", what, out.Errors[0].Message)
 	}
-	return nil
+	if data == nil || len(out.Data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(out.Data, data)
 }
 
 // Review leaves a review on a pull request: APPROVE, REQUEST_CHANGES or COMMENT, with a body.
@@ -396,6 +423,11 @@ func (c Client) Comment(ctx context.Context, r Repo, number int, text string) er
 
 // message is what GitHub says in an error's body, short.
 func message(body string) string {
+	// The name of a check comes between quotes of its own.
+	var said struct{ Message string }
+	if json.Unmarshal([]byte(body), &said) == nil && said.Message != "" {
+		return said.Message
+	}
 	if i := strings.Index(body, `"message":"`); i >= 0 {
 		rest := body[i+len(`"message":"`):]
 		if j := strings.Index(rest, `"`); j >= 0 {

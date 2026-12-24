@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/store"
@@ -33,6 +34,8 @@ type shipsFrom struct {
 	// branch is its main one, empty when kamar cannot tell, and publishes the one whose merges are each a release.
 	branch, publishes string
 	onMerge, releases bool
+	// latest is when its newest release was made.
+	latest time.Time
 }
 
 // Shipping reads how the repositories reach production and what waits for a release. Its lists are those of
@@ -57,6 +60,9 @@ func (s *Server) Shipping(ctx context.Context) (*Shipping, error) {
 	for _, r := range c.Repos {
 		name := s.repoOf(ctx, r.Source)
 		f := shipsFrom{branch: s.branchOf(ctx, r), publishes: r.Release.Branch, onMerge: c.ShipsOnMerge(r, name), releases: len(of[name]) > 0}
+		if f.releases {
+			f.latest = of[name][0].At
+		}
 		sh.repos[strings.ToLower(name)] = f
 		if f.onMerge || !f.releases {
 			continue
@@ -91,7 +97,8 @@ func (sh *Shipping) Of(p store.Pull) string {
 		return ShippedProduction
 	case !f.releases:
 		return ShippedMerged
-	case sh.waiting[ref]:
+	case sh.waiting[ref], p.Pull.Merged != nil && p.Pull.Merged.After(f.latest):
+		// One just merged may not be kept as such yet, and no release was made since.
 		return ShippedToRelease
 	}
 	return ShippedProduction

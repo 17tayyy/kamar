@@ -1,7 +1,7 @@
 import { ArrowRight, ListChecks, SquareKanban, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Board, BoardIssue, Column, Placed } from "~/data/board";
-import { ofProject } from "~/data/board";
+import { cardsOf, goesIn, ofProject, waitsFor } from "~/data/board";
 import type { FrameData } from "~/data/frame";
 import { t, tn } from "~/i18n";
 import { boardViewKey, projectKey, store, useStored } from "~/lib/stored";
@@ -13,7 +13,7 @@ import { BoardRow } from "./BoardRow";
 import { startIssue } from "./boardActions";
 import { focus } from "./look";
 import { StateIcon, type Standing } from "./StateIcon";
-import { firstWait } from "./WorkPanel";
+import { firstWait } from "./beside";
 
 const columns: Column[] = ["issues", "working", "waiting", "ended"];
 const headed: Record<Column, Standing> = {
@@ -26,8 +26,9 @@ const headed: Record<Column, Standing> = {
 // A task may wait twice, as with a question and with its pull request: what waits has a key of its own.
 const keyOf = ({ card }: Placed) =>
   ("key" in card && card.key) || card.task || (card.issue && ("kind" in card ? card.kind + " " : "") + card.issue) || ("pull" in card && String(card.pull)) || card.title;
-const place = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed);
-const isQueued = (p: Placed) => p.column === "working" && p.card.state === "queued";
+// isUnder says a card goes at the end of its column, under a heading: a task in the queue, and a pull request that goes in on
+// its own, which waits for nobody.
+const isUnder = (p: Placed) => (p.column === "working" && p.card.state === "queued") || (p.column === "waiting" && goesIn(p.card));
 
 // What a long column draws at first, and what each step adds before its end is in sight.
 const step = 40;
@@ -59,7 +60,7 @@ function counts(board: Board) {
   return {
     issues: board.issues.length,
     working: board.working.filter((w) => w.state !== "queued").length,
-    waiting: board.waiting.length,
+    waiting: waitsFor(board).length,
     ended: board.ended.length,
   };
 }
@@ -173,10 +174,10 @@ function Columns({ board, setting }: Whole) {
 }
 
 function ColumnBody({ board, column, setting, drag, children }: Whole & { column: Column; drag?: Drag; children?: ReactNode }) {
-  const all = place(board, column);
+  const all = cardsOf(board, column);
   const { ref, shown, onScroll } = useGrowing(all.length);
   const cards = all.slice(0, shown);
-  const queue = cards.filter(isQueued);
+  const queue = cards.filter(isUnder);
   const draw = (p: Placed) => <Card drag={drag} key={keyOf(p)} placed={p} setting={{ ...setting, first: p.card === setting.next }} />;
   return (
     <div
@@ -188,11 +189,11 @@ function ColumnBody({ board, column, setting, drag, children }: Whole & { column
       {children}
       {column === "issues" && <Sources board={board} />}
       {!all.length && <Nothing>{t(`board.none.${column}`)}</Nothing>}
-      {cards.filter((p) => !isQueued(p)).map(draw)}
+      {cards.filter((p) => !isUnder(p)).map(draw)}
       {queue.length > 0 && (
         <h3 className="flex shrink-0 items-center gap-1.75 px-1 pt-2.25 pb-px font-medium text-app-mut text-app-xs after:h-px after:flex-1 after:bg-app-line phone:text-app">
-          {t("board.queue")}
-          <span className="tabular-nums">{all.filter(isQueued).length}</span>
+          {t(column === "waiting" ? "prs.working" : "board.queue")}
+          <span className="tabular-nums">{all.filter(isUnder).length}</span>
         </h3>
       )}
       {queue.map(draw)}
@@ -283,7 +284,7 @@ function PhoneColumns({ board, setting }: Whole) {
       if (el?.clientWidth) setColumn(columns[Math.round(el.scrollLeft / el.clientWidth)] || "ended");
     }, 60);
   };
-  const waiting = place(board, "waiting");
+  const waiting = cardsOf(board, "waiting").filter((p) => !isUnder(p));
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-board="phone">
       <div className="-mt-1.25 flex shrink-0 gap-1.5 overflow-x-auto px-4 pb-1.25 [scrollbar-width:none]" ref={tabs} role="tablist">
@@ -336,7 +337,7 @@ function PhoneColumns({ board, setting }: Whole) {
 
 // Listed is the board as a list, what ended first.
 function Listed({ board, setting }: Whole) {
-  const all = columns.toReversed().map((column) => ({ column, cards: place(board, column) }));
+  const all = columns.toReversed().map((column) => ({ column, cards: cardsOf(board, column) }));
   const { ref, shown, onScroll } = useGrowing(all.reduce((n, g) => n + g.cards.length, 0));
   let left = shown;
   return (
@@ -361,7 +362,7 @@ function Listed({ board, setting }: Whole) {
                 <StateIcon standing={headed[column]} />
               </span>
               {t(`board.${column}`)}
-              <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length}</span>
+              <span className="flex-1 font-normal text-app-mut text-app-sm tabular-nums">{cards.length - (column === "waiting" ? cards.filter(isUnder).length : 0)}</span>
               {column === "waiting" && <Review board={board} />}
             </h2>
             {drawn.map((p) => (

@@ -39,6 +39,9 @@ type Watcher struct {
 	Say     func(string)
 	// Closed, when set, hears of each pull request of a task's that got merged or closed, by the task's id, once.
 	Closed func(ctx context.Context, task string)
+	// Merged, when set, hears of each pull request kamar merges when ready, by "owner/name" and number, before kamar reads
+	// it again from GitHub.
+	Merged func(repo string, number int)
 	// Decisions, when set, are the decision notes of the user's brain for a repository, by "owner/name", which the
 	// briefer compares a change's decisions with.
 	Decisions func(ctx context.Context, repo string) []memory.DecisionNote

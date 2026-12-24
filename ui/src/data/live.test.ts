@@ -38,6 +38,20 @@ test("a burst of changes asks for each list once per pace", async () => {
   expect(asked("/status")).toBe(6);
 });
 
+test("what the user did asks at once also for a list that waits for its pace", async () => {
+  const { live, asked } = kamar({ "/guards": [] });
+  live.watch("/guards", 20_000, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  live.take({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(asked("/guards")).toBe(1);
+  live.changed(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(asked("/guards")).toBe(2);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked("/guards")).toBe(2);
+});
+
 test("what nothing shows is not asked for", async () => {
   const { live, asked } = kamar({ "/chats": [] });
   const stop = live.watch("/chats", 2_000, () => {});

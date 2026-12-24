@@ -99,10 +99,13 @@ let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
 
+let timers: { mock: { results: { value: unknown }[] }; mockRestore(): void };
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   [sent, asked, refuse, phone] = [[], [], "", false];
+  timers = vi.spyOn(window, "setTimeout");
   answers = {
     "/me": {},
     "/frame": frame,
@@ -139,6 +142,9 @@ afterEach(async () => {
   vi.useRealTimers();
   if (root) await act(async () => root!.unmount());
   root = undefined;
+  // What waits for its time to be undone is not sent in the middle of another test.
+  for (const { value } of timers.mock.results) clearTimeout(value as number);
+  timers.mockRestore();
   box?.remove();
   vi.unstubAllGlobals();
 });
@@ -197,12 +203,14 @@ test("a card opens its work with one request, beside the board, and its code and
   // All it draws is in that one answer: the others of the column come behind it, for when the user passes to them.
   expect(asked[0]).toBe("/work/w3");
   expect(whole()).toEqual(["/work/w3", "/work/w2", "/work/acme/shop/9"]);
-  expect(asked.some((p) => /^\/(tasks\/w3$|pulls\/acme\/shop\/7$|pulls.*activity|pulls.*decisions)/.test(p))).toBe(false);
+  expect(asked.some((p) => /^\/(tasks\/w3$|pulls\/acme\/shop\/7$|pulls.*decisions)/.test(p))).toBe(false);
   await settle(20);
   expect(asked).toContain("/tasks/w3/changes");
   expect(asked).toContain("/tasks/w3/log?events=1");
+  // What GitHub says of its pull request comes the last.
+  expect(asked.indexOf("/pulls/acme/shop/7/activity")).toBeGreaterThan(asked.indexOf("/tasks/w3/log?events=1"));
   for (const words of ["Job w3", "It keeps the cart.", "1 of 1", "First time", "The cart stays", "It is small"]) expect(panel()?.textContent).toContain(words);
-  expect(tabs()).toEqual(["summary", "proofs", "rounds", "changes", "session"]);
+  expect(tabs()).toEqual(["summary", "proofs", "rounds", "changes", "talk", "session"]);
 });
 
 test("passing to the next of the column shows no wait", async () => {
@@ -228,7 +236,7 @@ test("only the tabs with something come out", async () => {
   expect(tabs()).toEqual([]);
   await act(async () => (await import("~/router")).navigate("/?work=acme/shop/9"));
   await settle();
-  expect(tabs()).toEqual(["summary", "changes"]);
+  expect(tabs()).toEqual(["summary", "changes", "talk"]);
   await act(async () => (await import("~/router")).navigate("/?work=r1"));
   await settle();
   expect(tabs()).toEqual(["summary", "session"]);
@@ -397,6 +405,16 @@ test("two decisions of a task's pull request to change both go to kamar", async 
   expect(sent).toEqual(["d1", "d2"].map((id) => ({ path: "/pulls/acme/shop/9/decisions/" + id, body: { option: 2 } })));
 });
 
+test("a pull request the user opened is to review, from the board too", async () => {
+  await open("/?work=acme/shop/9&in=waiting");
+  expect(panel()?.textContent).toContain("Someone else's PR");
+  await act(async () => root!.unmount());
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], own: true };
+  await open("/?work=acme/shop/9&in=waiting");
+  expect(panel()?.textContent).toContain("PR to review");
+  expect(panel()?.textContent).not.toContain("Someone else");
+});
+
 test("a change to someone else's pull request stays until its comment is published or dropped", async () => {
   const one = { ...questions, questions: [decision("d1", 2)] };
   asksOf9(one);
@@ -480,7 +498,7 @@ test("going through what waits passes to the next as each is decided, and ends w
   expect($("[data-at]")?.textContent).toBe("2 of 3");
   await click(deed("merge"));
   await settle(20);
-  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/7/act", body: { action: "merge", method: "squash", sha: "abc" } });
+  expect(sent.at(-1)).toEqual({ path: "/pulls/acme/shop/7/act", body: { action: "land", method: "squash", sha: "abc" } });
   expect(panel()?.dataset.work).toBe("acme/shop/9");
   await click(deed("changes"));
   await type($("[data-foot] textarea"), "Fewer colors");
@@ -524,14 +542,15 @@ test("a merge asks first when a check is red, and only then", async () => {
 
 test("a merge whose checks GitHub does not give stops there", async () => {
   await open("/?work=w3&in=waiting");
-  const answered = fetch;
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-    url.endsWith("/activity") ? Promise.resolve(Response.json({ error: "GitHub is down" }, { status: 502 })) : answered(url, init),
-  );
+  // kamar reads them itself before it merges, and answers why it does not.
+  refuse = "GitHub is down";
   await click(deed("merge"));
   await settle(20);
-  expect(sent).toEqual([]);
+  expect(sent).toHaveLength(1);
   expect(document.body.textContent).toContain("GitHub is down");
+  expect(panel()?.dataset.work).toBe("w3");
+  expect(deed("merge")).toBeTruthy();
+  expect($('[data-card="w3"]')).toBeTruthy();
 });
 
 test("each state has its deeds at the foot, and they go to kamar", async () => {

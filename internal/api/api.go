@@ -154,6 +154,8 @@ type Server struct {
 	// them, and logins how the last signing in of each computer went, kept only here as they hold Claude's address.
 	orders map[string][]account.Order
 	logins map[string]account.Login
+	// settledPulls is what the user just did on pull requests, by pullKeyOf, until kamar reads them again.
+	settledPulls map[string]settledPull
 	// addLogins are how the last signing in of each computer to another account of its own went.
 	addLogins map[string]account.Login
 	// chatTurns are the locks of lockChat, by conversation.
@@ -277,6 +279,8 @@ func (s *Server) Handler() http.Handler {
 	// The app reads the status whole: the status tool gives it in short to a Claude Code session.
 	paired("GET /api/status", s.tool("status", whole(query("project"))))
 	paired("GET /api/board", s.getBoard)
+	paired("GET /api/prs", s.getPrs)
+	paired("GET /api/prs/merged", s.getMergedPrs)
 	paired("GET /api/history", s.getHistory)
 	paired("GET /api/history/to-release", s.getHistoryToRelease)
 	paired("GET /api/work/{id}", s.getWork)

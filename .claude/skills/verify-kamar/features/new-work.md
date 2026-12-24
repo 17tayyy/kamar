@@ -1,12 +1,13 @@
 # A work beside the board
 
 A task with its pull request, or someone else's pull request, open at the right of the new app's board, at
-`/?work=<task id>` or `/?work=<owner>/<name>/<number>`. It is drawn from one answer, `GET /api/work/…`.
+`/?work=<task id>` or `/?work=<owner>/<name>/<number>`. It is drawn from one answer, `GET /api/work/…`. It opens the same
+beside [the pull requests](./new-pulls.md), at `/pulls?work=…`, where `J` and `K` pass along that list.
 
 ## Sub-features
 
 - `work-open`: a card opens it; `F` gives it the whole page, `J` and `K` pass along its column, `Esc` closes it.
-- `work-tabs`: Summary, Proofs, Rounds, Changes and Session, only those with something.
+- `work-tabs`: Summary, Proofs, Rounds, Changes, Conversation and Session, only those with something.
 - `work-foot`: what can be done with it, by its state.
 - `work-review`: «Go through them», over what waits, opens it one at a time; what is decided gives way to the next.
 - `work-secret`: the key a task lacks, written in its field.
@@ -15,8 +16,8 @@ A task with its pull request, or someone else's pull request, open at the right 
 ## Driving it with verify-kamar
 
 - It opens as the board does, with the new app on: see [the board](./new-board.md).
-- The handles: `[data-panel=work]`, with `data-work` and `data-wide`; `[data-work-tab=summary|proofs|rounds|changes|session]`;
-  `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|ready|changes|send|resume]`; `[data-decision=<id>]`; `[data-confirm]`;
+- The handles: `[data-panel=work]`, with `data-work` and `data-wide`; `[data-work-tab=summary|proofs|rounds|changes|talk|session]`;
+  `[data-option=<n>]`; `[data-deed=start|tell|stop|answer|secret|without|merge|sure|hold|changes|send|resume]`; `[data-decision=<id>]`; `[data-confirm]`;
   `[data-file="<path>"]`; `[data-slot=review]`.
 - Merging needs a GitHub: `$V launch --github`, or the tests of `ui/src/app/WorkPanel.test.tsx`.
 - `P`, `B` and `A` are the ids of the seeded `done`, `big` and `asks`; `ON="goto=/ click=[role=switch] wait=[data-board]"`.

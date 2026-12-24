@@ -28,7 +28,7 @@ const cases: [string, Work, Deed[]][] = [
   ["a key whose agent cannot go on is only given", { task: task("waiting", { secret: "MAIL_KEY", can_go_on: false }) }, ["secret"]],
   ["one done is merged or changed", { task: task("done"), pull: pull("open") }, ["merge", "changes"]],
   ["one done whose agent cannot go on is only merged", { task: task("done", { can_go_on: false }), pull: pull("open") }, ["merge"]],
-  ["a draft is marked ready first", { task: task("done"), pull: pull("draft") }, ["ready", "changes"]],
+  ["a draft is merged with the same button", { task: task("done"), pull: pull("draft") }, ["merge", "changes"]],
   ["one merged has nothing to do", { task: task("done"), pull: pull("merged") }, []],
   ["one closed has nothing to do", { task: task("done"), pull: pull("closed") }, []],
   ["one done with no pull request is changed", { task: task("done") }, ["changes"]],
@@ -43,8 +43,11 @@ const cases: [string, Work, Deed[]][] = [
   ["a cancelled one with its pull request open is merged too", { task: task("cancelled"), pull: pull("open") }, ["merge", "resume"]],
   ["a cancelled one that cannot go on has nothing to do", { task: task("cancelled", { can_go_on: false }) }, []],
   ["someone else's is merged or changed", { pull: pull("open") }, ["merge", "changes"]],
-  ["someone else's draft is marked ready", { pull: pull("draft") }, ["ready", "changes"]],
+  ["someone else's draft is merged or changed", { pull: pull("draft") }, ["merge", "changes"]],
   ["someone else's merged has nothing to do", { pull: pull("merged") }, []],
+  ["one of the user without a task takes no review", { pull: pull("open"), own: true }, ["merge"]],
+  ["one that goes in once its checks pass can be held", { task: task("done"), pull: pull("open"), auto: "user" }, ["hold", "changes"]],
+  ["one that still goes in on its own is merged now, or held", { task: task("done"), pull: pull("open"), stayed: "review", marked: true }, ["merge", "hold", "changes"]],
   ["someone else's closed has nothing to do", { pull: pull("closed") }, []],
 ];
 

@@ -868,6 +868,18 @@ func (s *Store) Get(id string) (Task, error) { return s.get(id, columns, scan) }
 // Glance is Get without the whole report, as a list gives the task: for whoever only asks where it stands.
 func (s *Store) Glance(id string) (Task, error) { return s.get(id, lineColumns, scanLine) }
 
+// Glances is Glance for the tasks with these whole ids, all at once: those it does not find are left out.
+func (s *Store) Glances(ids []string) ([]Task, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	all, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return many(s.read, `SELECT `+lineColumns+` FROM tasks WHERE id IN (SELECT value FROM json_each(?))`, scanLine, string(all))
+}
+
 func (s *Store) get(id, columns string, scan func(scanner) (Task, error)) (Task, error) {
 	found, err := many(s.read, `SELECT `+columns+` FROM tasks WHERE id LIKE ? ESCAPE '\' LIMIT 2`, scan, likePrefix(id))
 	switch {

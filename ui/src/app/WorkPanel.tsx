@@ -16,48 +16,51 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { again, load, useData } from "~/data/api";
-import { ofProject, type Board, type BoardIssue, type BoardWork, type Column, type Placed } from "~/data/board";
+import type { BoardIssue, BoardWork, Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
-import { codePath, logPath, workAddress, workOf, workPath, type Work } from "~/data/whole";
+import { codePath, logPath, workOf, workPath, type Work } from "~/data/whole";
 import type { PullQuestion } from "~/data/work";
 import { t } from "~/i18n";
 import { useShortcuts } from "~/lib/keyboard";
 import { cn } from "~/lib/utils";
 import { navigate } from "~/router";
 import { ago } from "~/work/format";
-import { Clock, Lines, MachineOf, Ref, standingOf, titleOf } from "./BoardBits";
-import { actionsOf, answerText, answerWith, tryAgain } from "./boardActions";
+import { isPlace, type Around, type Beside, type Place } from "./beside";
+import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
+import { answerText, answerWith, tryAgain } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
 import { Code } from "./Code";
 import { Loading } from "./Loading";
-import { focus, iconButton, touchButton } from "./look";
-import { pullStanding, StateIcon, taskStanding } from "./StateIcon";
+import { ask, hold, land, surely, type Sure } from "./land";
+import { focus, iconButton, mainButton as main, plainButton as plain, touchButton } from "./look";
+import type { Whole } from "./pages";
+import { AskBrief, OnGitHub, Talk } from "./PullParts";
+import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 import {
   askChanges,
   asksOf,
   changesKey,
-  checked,
   choicesOf,
   decide,
   deedsOf,
+  goesInOf,
   giveSecret,
   goWithout,
   inWords,
-  merge,
   nextOf,
   optionsOf,
-  ready,
+  pullActions,
   start,
+  targetOf,
   tell,
   waitOf,
   type Deed,
-  type Sure,
 } from "./workActions";
 import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Choose, type Tab } from "./WorkParts";
 
@@ -65,79 +68,63 @@ import { Ask, field, H3, Proofs, Rail, Rounds, Secret, Summary, tabsOf, type Cho
 const session = () => import("~/components/work/TaskSession");
 const TaskSession = lazy(session);
 
-const order: Column[] = ["waiting", "working", "issues", "ended"];
-const placesOf = (board: Board, column: Column) => board[column].map((card) => ({ column, card }) as Placed).filter(workOf);
-
-// placeOf is the card of a work: in the column it was opened from, or else in the one it is now.
-function placeOf(board: Board | undefined, id: string, column?: string): Placed | undefined {
-  if (!board) return undefined;
-  for (const c of [...order].sort((x, y) => Number(y === column) - Number(x === column))) {
-    const found = placesOf(board, c).find((p) => workOf(p) === id);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-// firstWait is where going through what waits starts; none when nothing of it opens here.
-export function firstWait(board: Board): string | undefined {
-  const first = placesOf(board, "waiting")[0];
-  return first && workAddress(workOf(first)!, "waiting", true);
-}
-
 interface Props {
   id: string;
-  // column is the one it was opened from, and reviewing says the user goes through what waits.
-  column?: string;
+  // beside is what the page it opens on gives it, and reviewing says the user goes through what waits.
+  beside: Beside;
   reviewing: boolean;
-  board?: Board;
-  project: string;
+  // first is the tab it opens at.
+  first?: Tab;
   frame: FrameData;
   phone: boolean;
   wide: boolean;
   setWide: (wide: boolean) => void;
 }
 
-// WorkPanel is a piece of work, open at the right of the board, on the whole page or on all of a phone: drawn whole from
-// one answer, with its code and its session asked for behind it.
-export function WorkPanel({ id, column, reviewing, board: all, project, frame, phone, wide, setWide }: Props) {
-  const board = useMemo(() => all && ofProject(all, project), [all, project]);
+// OpenWork is the panel with what its page gives it, by the project of the bar and what the address says.
+export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; use: NonNullable<Whole["useBeside"]>; around: Around }) {
+  const useBeside = use;
+  return <WorkPanel {...rest} beside={useBeside(data as never, around)} frame={around.frame} id={around.id} />;
+}
+
+// WorkPanel is a piece of work, open at the right of a page, on all of it or on all of a phone: drawn whole from one
+// answer, with its code and its session asked for behind it.
+export function WorkPanel({ id, beside: { page, known, at: place, list, review, rest, address, closed, seen }, reviewing, first = "summary", frame, phone, wide, setWide }: Props) {
   const { data: work, error, status } = useData<Work>(workPath(id));
-  const placed = placeOf(board, id, column) ?? placeOf(all, id, column);
-  const [tab, setTab] = useState<Tab>("summary");
+  const placed = place?.placed;
+  const [tab, setTab] = useState<Tab>(first);
   const body = useRef<HTMLDivElement>(null);
 
-  const next = placed?.column ?? column;
-  const beside = board && next ? placesOf(board, next as Column).filter((p, i, list) => list.findIndex((o) => workOf(o) === workOf(p)) === i) : [];
-  const at = beside.findIndex((p) => workOf(p) === id);
-  const open = (p: Placed) => navigate(workAddress(workOf(p)!, p.column, reviewing), true);
+  const at = list.findIndex((p) => isPlace(p, id));
+  const open = (p: Place) => navigate(address(p, reviewing), true);
   const step = (by: number) => {
-    const to = at < 0 ? undefined : beside[at + by];
+    const to = at < 0 ? undefined : list[at + by];
     if (to) open(to);
   };
-  const close = () => navigate("/");
+  const close = () => navigate(closed);
 
   // Going through what waits, each one decided gives way to the next, whether the user decided it here or it left by itself.
   // decided are those kamar took, which may still wait: a pull request is there until kamar reads it again from GitHub.
   const decided = useRef(new Set<string>());
   const was = useRef(0);
-  const waiting = reviewing && board ? placesOf(board, "waiting") : [];
-  const here = waiting.findIndex((p) => workOf(p) === id);
+  const waiting = reviewing ? review : [];
+  const here = waiting.findIndex((p) => isPlace(p, id));
   if (here >= 0) was.current = here;
   // Of what is open, something else may still wait, such as merging it once its decisions are settled: with nothing else
   // left, that is what comes next.
   const pass = (more = false) => {
-    const left = (from: number) => waiting.slice(from).find((p) => workOf(p) !== id && !decided.current.has(workOf(p)!));
+    const left = (from: number) => waiting.slice(from).find((p) => !isPlace(p, id) && !decided.current.has(p.id));
     const to = left(here < 0 ? was.current : here + 1) ?? left(0);
     if (to) return open(to);
     if (more) return;
-    toast(t("detail.reviewed"), board!.waiting.length > waiting.length ? { sub: t("detail.reviewedRest"), open: () => navigate("/inbox") } : {});
+    toast(t("detail.reviewed"), rest ? { sub: t("detail.reviewedRest"), open: () => navigate("/inbox") } : {});
     close();
   };
-  const gone = reviewing && !!board && here < 0;
+  const gone = reviewing && known && here < 0;
   useEffect(() => {
     if (gone) pass();
   }, [gone, id]);
-  // done follows what the user decided: the next one, or the board again. It may come once they passed to another.
+  // done follows what the user decided: the next one, or the page again. It may come once they passed to another.
   const shown = useRef<string>(undefined);
   useLayoutEffect(() => {
     shown.current = id;
@@ -146,48 +133,51 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
     };
   }, [id]);
   const done = (taken = false) => {
-    if (taken) decided.current.add(id);
+    if (taken) decided.current.add(place?.id ?? id);
     if (shown.current !== id) return;
     if (reviewing) pass();
     else close();
   };
 
-  useEffect(() => setTab("summary"), [id]);
+  useEffect(() => setTab(first), [id, first]);
   // In braces: a browser whose scrollTo gives a promise would have React take it for the effect's cleanup.
   useEffect(() => {
     body.current?.scrollTo?.(0, 0);
   }, [id, tab]);
-  // The board makes room for the panel: the card of what is open comes back into sight.
-  const drawnBoard = !!board;
+  // The page makes room for the panel: what is open comes back into sight.
   useEffect(() => {
-    if (wide || phone || !drawnBoard) return;
-    const card = document.querySelector('[data-board] [aria-current="true"]');
+    if (wide || phone || !known) return;
+    const card = document.querySelector(seen);
     card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card?.scrollIntoView?.({ block: "nearest" });
-  }, [id, wide, phone, drawnBoard]);
-  const near = [beside[at - 1], beside[at + 1]].map((p) => (p && at >= 0 ? workPath(workOf(p)!) : "")).join(" ");
+  }, [id, wide, phone, known, seen]);
+  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 ? workPath(p.id) : "")).join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
   const drawn = !!work;
+  // What GitHub has of its pull request comes the last.
+  const [behindIn, setBehindIn] = useState("");
   // Those beside it come first, so that passing to them shows no wait; then its code and its session.
   useEffect(() => {
     if (!drawn) return;
     let left = false;
     void (async () => {
       await Promise.all(near.split(" ").filter(Boolean).map(load));
+      if (left) return;
       if (log) void session();
       for (const path of [code, log]) if (path && !left) await load(path);
+      if (!left) setBehindIn(id);
     })();
     return () => {
       left = true;
     };
-  }, [drawn, near, code, log]);
+  }, [drawn, near, code, log, id]);
 
   const behind = placed?.column === "issues" && placed.card.starts === "after" ? placed.card.after : undefined;
   const deeds = work ? deedsOf(work, !!behind) : [];
   // Once the last decision that waited is settled, what waits next takes its place; opened to look at, it stays.
   const settled = (talked = false) => {
-    const kinds = waiting.flatMap((p) => (workOf(p) === id && p.column === "waiting" ? [p.card.kind] : []));
+    const kinds = waiting.flatMap(({ placed: p }) => (p?.column === "waiting" && workOf(p) === id ? [p.card.kind] : []));
     if (!kinds.includes("decisions") || shown.current !== id) return;
     if (talked) decided.current.add(id);
     pass(!talked && kinds.some((kind) => kind !== "decisions"));
@@ -226,15 +216,19 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
   }, []);
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
-  const named = placed?.card.project || (repo ? projectOf(frame.projects, repo) : "");
-  const standing = placed ? standingOf(placed) : work?.task ? taskStanding(work.task) : work?.pull ? pullStanding(work.pull) : undefined;
-  const where = placed?.column ?? (standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place]);
-  const actions = placed ? actionsOf(placed, { computers: frame.computers.length, first: board?.issues[0] === placed.card }).filter((a) => a.does !== "open") : [];
+  const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
+  const read = work?.task ? taskStanding(work.task) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : undefined;
+  // A card of the board does not know that a pull request with no task is the user's own.
+  const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
+  const column = standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
+  const where = place?.where ?? (page !== "board" ? t(`frame.${page}`) : column && t(`board.${column}`));
+  // The foot has the merge.
+  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge");
   const full = wide && !phone;
   const button = cn(phone ? touchButton : iconButton, "disabled:cursor-default disabled:opacity-35", focus);
   return (
     <aside
-      aria-label={work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? t("detail.data")}
+      aria-label={work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? t("detail.data")}
       className={cn(
         "flex min-w-0 flex-col bg-app-bg text-app text-app-fg",
         phone ? "fixed inset-0 z-40 text-[15px]" : full ? "flex-1" : "w-app-aside shrink-0 border-app-line border-s",
@@ -259,24 +253,24 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
           {full && (
             <>
               <button className={cn("cursor-pointer hover:text-app-fg", focus)} onClick={() => setWide(false)} type="button">
-                {t("frame.board")}
+                {t(`frame.${page}`)}
               </button>
               <ChevronRight className="size-3 shrink-0" />
             </>
           )}
           {standing && <StateIcon standing={standing} />}
-          {where && t(`board.${where}`)}
+          {where}
           {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
         </span>
-        {at >= 0 && beside.length > 1 && (
+        {at >= 0 && list.length > 1 && (
           <>
             <span className="me-0.5 shrink-0 text-app-mut text-app-xs tabular-nums" data-at="">
-              {t("detail.at", { n: at + 1, of: beside.length })}
+              {t("detail.at", { n: at + 1, of: list.length })}
             </span>
             <button aria-label={t("detail.previous")} className={button} disabled={at === 0} onClick={() => step(-1)} title={t("detail.previous") + "  K"} type="button">
               <ChevronUp />
             </button>
-            <button aria-label={t("detail.next")} className={button} disabled={at === beside.length - 1} onClick={() => step(1)} title={t("detail.next") + "  J"} type="button">
+            <button aria-label={t("detail.next")} className={button} disabled={at === list.length - 1} onClick={() => step(1)} title={t("detail.next") + "  J"} type="button">
               <ChevronDown />
             </button>
           </>
@@ -312,7 +306,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
       </header>
       {!work && error ? (
         <Failed gone={status === 404} path={workPath(id)} why={error} />
-      ) : !work && !placed ? (
+      ) : !work && !place ? (
         <Loading />
       ) : (
         <div
@@ -325,7 +319,7 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
           ref={body}
         >
           <div className={cn("min-w-0 px-5 pt-1.5 pb-2.5 phone:px-4", full && "mx-auto w-full max-w-198 px-9 pt-7.5", now === "session" ? "shrink-0 pb-0" : "flex-1")}>
-            <Head placed={placed} wide={full} work={work} />
+            <Head title={place?.title} wide={full} work={work} />
             {tabs.length > 1 && (
               <div className="mt-3.5 mb-4 flex gap-4.5 overflow-x-auto border-app-line border-b [scrollbar-width:none]" role="tablist">
                 {tabs.map((x) => (
@@ -348,12 +342,24 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
               </div>
             )}
             {work && now !== "session" && (
-              <Body behind={behind} card={cardOf(work, placed)} choose={choose} done={done} go={setTab} pick={pick} settled={() => settled()} tab={now} work={work} />
+              <Body
+                github={behindIn === id}
+                behind={behind}
+                card={cardOf(work, placed)}
+                choose={choose}
+                done={done}
+                go={setTab}
+                id={id}
+                pick={pick}
+                settled={() => settled()}
+                tab={now}
+                work={work}
+              />
             )}
             {work && !full && now === "summary" && (
               <div className="pb-5">
                 <H3>{t("detail.data")}</H3>
-                <Rail project={named} state={standing && <State standing={standing} />} work={work} />
+                <Rail project={named} state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />} work={work} />
               </div>
             )}
           </div>
@@ -365,21 +371,21 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
           {work && full && now !== "session" && (
             <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
               <H3>{t("detail.data")}</H3>
-              <Rail project={named} state={standing && <State standing={standing} />} work={work} />
+              <Rail project={named} state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />} work={work} />
             </div>
           )}
         </div>
       )}
-      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} work={work} />}
+      {work && deeds.length > 0 && <Foot deeds={deeds} done={done} full={full} key={id} reviewing={reviewing} work={work} />}
     </aside>
   );
 }
 
-function State({ standing }: { standing: NonNullable<ReturnType<typeof standingOf>> }) {
+function State({ standing, closed }: { standing: Standing; closed?: boolean }) {
   return (
     <>
       <StateIcon standing={standing} />
-      {t(standing.state === "running" ? `frame.phase.${standing.phase || "setup"}` : `frame.state.${standing.state}`)}
+      {t(closed ? "board.closed" : standing.state === "running" ? `frame.phase.${standing.phase || "setup"}` : `frame.state.${standing.state}`)}
     </>
   );
 }
@@ -405,11 +411,10 @@ function Failed({ gone, path, why }: { gone: boolean; path: string; why: string 
   );
 }
 
-function Head({ work, placed, wide }: { work?: Work; placed?: Placed; wide: boolean }) {
+function Head({ work, title: named = "", wide }: { work?: Work; title?: string; wide: boolean }) {
   const { task, pull } = work ?? {};
   const asks = task && isAsked({ task });
-  const title =
-    (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || (placed ? titleOf(placed) : "");
+  const title = (task && asks && (task.secret ? t("detail.secretTitle") : (asksOf(task)?.question ?? task.question))) || task?.task || pull?.title || named;
   const since = task?.ended ?? pull?.created;
   return (
     <>
@@ -432,6 +437,9 @@ function Head({ work, placed, wide }: { work?: Work; placed?: Placed; wide: bool
 }
 
 interface BodyProps {
+  id: string;
+  // github says what GitHub has of its pull request can be asked for.
+  github: boolean;
   work: Work;
   tab: Tab;
   card: BoardWork;
@@ -447,14 +455,25 @@ interface BodyProps {
 // isAsked says whether a task waits for an answer or a key, which its Summary asks for in place of the rest.
 const isAsked = ({ task }: Work) => !!task && (task.state === "waiting" || !!asksOf(task));
 
-function Body({ work, tab, card, behind, go, pick, done, choose, settled }: BodyProps) {
-  const { task } = work;
+function Body({ id, github, work, tab, card, behind, go, pick, done, choose, settled }: BodyProps) {
+  const { task, pull } = work;
+  if (tab === "talk" && pull) return <Talk key={pull.pull} own={!!task || !!work.own} pull={pull} />;
   if (tab === "proofs" && task) return <Proofs task={task} />;
   if (tab === "rounds" && task) return <Rounds task={task} />;
   if (tab === "changes") return <Code key={codePath(work)} path={codePath(work)!} running={task?.state === "running"} />;
   if (task?.state === "waiting" && task.secret) return <Key done={done} key={task.id} task={task} />;
   if (task && isAsked(work)) return <Ask pick={pick} task={task} />;
-  return <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} work={work} />;
+  return (
+    <>
+      <Summary behind={behind} card={card} choose={choose} go={go} settled={settled} work={work} />
+      {pull && (pull.state === "open" || pull.state === "draft") && (
+        <>
+          <AskBrief id={id} pull={pull} />
+          {github && <OnGitHub pull={pull} />}
+        </>
+      )}
+    </>
+  );
 }
 
 // The key a task lacks is written in the panel and saved from its foot, and forgotten as it leaves: only these two hold it.
@@ -486,13 +505,8 @@ function Key({ task, done }: { task: NonNullable<Work["task"]>; done: (taken?: b
   );
 }
 
-const pressed =
-  "flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-app-row px-3 font-medium disabled:cursor-default disabled:opacity-42 phone:h-app-touch phone:text-app-touch [&>svg]:size-3.5";
-const main = cn(pressed, "bg-app-primary text-app-primary-fg hover:opacity-88");
-const plain = cn(pressed, "border border-app-line bg-app-card hover:bg-app-hov");
-
 // Foot is what can be done with the work as it stands, always in sight.
-function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: boolean; done: (taken?: boolean) => void }) {
+function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[]; full: boolean; reviewing: boolean; done: (taken?: boolean) => void }) {
   const { task } = work;
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState<Sure>();
@@ -506,21 +520,30 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
     if (await what()) then?.();
     setBusy(false);
   };
-  const doMerge = () =>
-    run(
-      () => merge(work),
-      () => done(true),
-    );
-  const tryMerge = () =>
+  // The foot leaves as the merge shows, and a yes it takes then is asked for in a window.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const doMerge = (yes = false) =>
     run(
       async () => {
-        const why = await checked(work);
-        if (why) setSure(why);
-        return why === undefined && (await merge(work));
+        const on = targetOf(work);
+        const out = await land(on, yes);
+        if (typeof out === "object") {
+          if (here.current) setSure(out);
+          else ask({ on, why: out });
+        }
+        return out === "merged" || (out === "waits" && reviewing);
       },
       () => done(true),
     );
   const row = cn("flex items-center gap-2 [&>button]:flex-1", full && "justify-end [&>button]:min-w-30 [&>button]:flex-none");
+  // Buttons whose words do not fit in equal parts of a phone's width take what each needs, in two lines if they must.
+  const uneven = !full && "flex-wrap [&>button]:flex-[1_0_auto]";
   const write = (hint: string, send: () => void) => ({
     "aria-label": hint,
     onChange: (e: { target: { value: string } }) => setDraft(key, e.target.value),
@@ -545,11 +568,9 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
   if (sure)
     shown = (
       <div data-confirm="" role="alert">
-        <p className="mb-2 wrap-anywhere">
-          {[sure.high && t("detail.sure.high"), sure.red.length > 0 && t("detail.sure.red", { names: sure.red.join(", ") })].filter(Boolean).join(" ")}
-        </p>
-        <div className={row}>
-          <button className={cn(main, focus)} data-deed="sure" disabled={busy} onClick={() => void doMerge()} type="button">
+        <p className="mb-2 wrap-anywhere">{surely(sure)}</p>
+        <div className={cn(row, uneven)}>
+          <button className={cn(main, focus)} data-deed="sure" disabled={busy} onClick={() => void doMerge(true)} type="button">
             <GitMerge />
             {t("detail.mergeAnyway")}
           </button>
@@ -639,15 +660,14 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
         </button>
       ),
       merge: () => (
-        <button className={look("merge")} data-deed="merge" disabled={busy} onClick={() => void tryMerge()} type="button">
+        <button className={look("merge")} data-deed="merge" disabled={busy} onClick={() => void doMerge()} type="button">
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : <GitMerge />}
           {t("detail.merge")}
         </button>
       ),
-      ready: () => (
-        <button className={look("ready")} data-deed="ready" disabled={busy} onClick={() => void run(() => ready(work))} type="button">
-          <GitPullRequest />
-          {t("detail.ready")}
+      hold: () => (
+        <button className={cn(plain, focus)} data-deed="hold" disabled={busy} onClick={() => void run(() => hold(work.pull!))} type="button">
+          {t("prs.hold")}
         </button>
       ),
       changes: () => (
@@ -676,8 +696,9 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
     };
     const drawn = deeds.map((d) => [d, buttons[d]()] as const).filter(([, b]) => b);
     if (!drawn.length) return null;
+    // Three of them do not fit side by side on a phone.
     shown = (
-      <div className={row}>
+      <div className={cn(row, drawn.length > 2 && uneven)}>
         {drawn.map(([d, b]) => (
           <Fragment key={d}>{b}</Fragment>
         ))}
@@ -686,6 +707,11 @@ function Foot({ work, deeds, full, done }: { work: Work; deeds: Deed[]; full: bo
   }
   return (
     <footer className="shrink-0 border-app-line border-t px-5 py-2.75 phone:px-4 phone:pt-2.5 phone:pb-[calc(12px+env(safe-area-inset-bottom))]" data-foot="">
+      {!sure && !asking && (has("hold") || has("merge")) && goesInOf(work) && (
+        <p className={cn("mb-2 text-app-mut text-app-sm", full && "text-end")} role="status">
+          {goesInOf(work)}
+        </p>
+      )}
       {shown}
     </footer>
   );

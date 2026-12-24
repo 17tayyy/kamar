@@ -13,7 +13,7 @@ import (
 // frameView is all that the app draws around its pages, in one answer.
 type frameView struct {
 	Projects []frameProject `json:"projects"`
-	// Waiting is how many things wait for the user on the board, and Pulls how many of them are pull requests.
+	// Waiting is how many things wait for the user on the board, and Pulls how many pull requests wait on their page.
 	Waiting   int             `json:"waiting"`
 	Pulls     int             `json:"pulls"`
 	Computers []frameComputer `json:"computers"`
@@ -80,14 +80,19 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 			}
 		}
 	}
-	waits, err := s.boardWaits(ctx)
+	waits, open, err := s.boardWaits(ctx)
 	if err != nil {
 		return v, err
 	}
-	v.Waiting = len(waits)
+	pulls, goIn, err := s.pullsWaiting(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.Waiting, v.Pulls = len(waits), pulls
 	for _, w := range waits {
-		if w.kind == waitPull {
-			v.Pulls++
+		// One that goes in on its own waits for nobody.
+		if w.kind == waitPull && goIn[open[w.at].Pull] {
+			v.Waiting--
 		}
 	}
 	machines, err := s.Store.Machines()
@@ -133,20 +138,20 @@ func (s *Server) repoName(ctx context.Context, source string) string {
 }
 
 // boardWaits is what waits for the user on the board: what waitingCount counts, but for the conversations and the tasks
-// that did not work out, which the board shows without asking for anything.
-func (s *Server) boardWaits(ctx context.Context) ([]wait, error) {
+// that did not work out, which the board shows without asking for anything. open are the pull requests it speaks of.
+func (s *Server) boardWaits(ctx context.Context) (waits []wait, open []pullRead, err error) {
 	if s.Config == nil || s.Tools == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	in, err := s.inboxNow(ctx, s.now())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	marks, err := s.Store.Marks()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat }), nil
+	return slices.DeleteFunc(in.left(marks.Gone), func(w wait) bool { return w.kind == waitTask || w.kind == waitChat }), in.Open, nil
 }
 
 // frameAccounts are the Claude accounts the computers are signed in to, each once, those of the tasks first. Before any

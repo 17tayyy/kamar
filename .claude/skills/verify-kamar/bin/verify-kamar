@@ -298,7 +298,7 @@ on_github() { # on_github METHOD PATH [JSON]
 
 json_of() { python3 -c 'import json,sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' "$@"; }
 
-cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG] | review N EVENT [BODY] | pulls | requests
+cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG] | review N EVENT [BODY] | pull USER TITLE [NAME=VALUE…] | pulls | requests
 	load
 	[ -n "${GITHUB_WEB:-}" ] || die "this run has no local GitHub: verify-kamar launch --github"
 	local what="${1:-}"
@@ -310,13 +310,16 @@ cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG]
 	review:*)
 		[ $# -ge 3 ] || die "verify-kamar github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY]"
 		on_github POST "/api/v3/repos/$DEMO/pulls/$2/reviews" "$(json_of event="$3" body="${4:-}" as=teammate)"; echo ;;
+	pull:*)
+		[ $# -ge 3 ] || die "verify-kamar github pull USER TITLE [draft=1] [needs_review=1] [path=FILE] [words=TEXT] [body=TEXT]"
+		on_github POST /_verify/pull "$(json_of repo="$DEMO" user="$2" title="$3" "${@:4}")"; echo ;;
 	pulls:*)
 		python3 -c 'import json,sys
 for p in json.load(open(sys.argv[1]))["pulls"]:
     how = "merged (%s) as %s" % (p["merge_method"], p["merge_commit"][:7]) if p["merged_at"] else p["state"] + (", a draft" if p["draft"] else "")
     print("#%d %s  %s -> %s at %s: %s" % (p["number"], p["title"], p["head"], p["base"], p["head_sha"][:7], how))' "$RUN/github/state.json" ;;
 	requests:*) cat "$RUN/github/requests.log" ;;
-	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pulls, or github requests" ;;
+	*) die "verify-kamar github check N NAME success|failure|pending [SUMMARY], github run BRANCH NAME success|failure|pending [LOG], github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY], github pull USER TITLE [NAME=VALUE…], github pulls, or github requests" ;;
 	esac
 }
 

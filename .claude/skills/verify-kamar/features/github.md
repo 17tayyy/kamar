@@ -38,6 +38,9 @@ Preconditions:
   to fix it (1 of 2)`, the head of the pull request moves in `$V github pulls`, and `$V github check <n> tests success` on
   the new head has it merged.
 - **A review.** `$V github review <n> REQUEST_CHANGES "Say why."` shows in the pull request's Conversation.
+- **Somebody else's pull request.** `$V github pull ana "Say good evening"` opens it with one file on a branch of its own;
+  `draft=1`, `needs_review=1` (GitHub refuses the merge until somebody approves), `path=FILE`, `words=TEXT` and `body=TEXT`
+  change it. A robot's is `"dependabot[bot]"`. What the page does with them: [new-pulls.md](./new-pulls.md).
 - **The CI of main.** The seed's guard `Main's CI in red` watches it. `$V github run main ci failure "boom"`: within a minute
   `$RUN/logs/server.log` says `it runs again the jobs that failed`, and `$V github requests` has `rerun-failed-jobs`. The same
   command again ends that second attempt: failed, the guard makes a task; with `success`, it calls the run flaky.
