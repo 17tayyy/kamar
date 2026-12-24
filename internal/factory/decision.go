@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // Decision is a question for the user as a choice: short, with a line or two of context, from two to four options, of
@@ -96,12 +97,12 @@ func (d Decision) Text() string {
 // Chosen is what the agent hears when the user picks option n, numbered from 1, with what they add in note.
 func (d Decision) Chosen(n int, note string) string {
 	o := d.Options[n-1]
-	say := "The user chose: " + o.Label
+	say := store.UserChose + o.Label
 	if o.Say != "" {
 		say += "\n\n" + strings.TrimSpace(o.Say)
 	}
 	if note = strings.TrimSpace(note); note != "" {
-		say += "\n\nThe user adds: " + note
+		say += store.UserAdds + note
 	}
 	return say
 }

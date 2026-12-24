@@ -16,6 +16,10 @@ const (
 	// and their words up to the closing tag.
 	PageCommentOpens  = "<kamar-page-comment page="
 	PageCommentCloses = "\n</kamar-page-comment>"
+	// UserChose is the option of a decision the user picked, by its label on the same line. What the option has the agent do
+	// may follow, and the user's note, after UserAdds, is last.
+	UserChose = "The user chose: "
+	UserAdds  = "\n\nThe user adds: "
 )
 
 // intros go before what the user says of the changes of a task and which findings of its reviewer they want fixed, in each
@@ -36,6 +40,11 @@ func asked(told string) string {
 		_, text, _ := strings.Cut(told, ":\n")
 		text, _, _ = strings.Cut(text, PageCommentCloses)
 		return strings.TrimSpace(text)
+	case strings.HasPrefix(told, UserChose):
+		if i := strings.LastIndex(told, UserAdds); i >= 0 {
+			return told[i+len(UserAdds):]
+		}
+		return strings.TrimPrefix(told, UserChose)
 	}
 	for _, intro := range intros {
 		if rest, ok := strings.CutPrefix(told, intro+"\n"); ok {

@@ -83,6 +83,8 @@ func TestWhatKamarPutsInWordsIsKeptByWhatTheUserAsked(t *testing.T) {
 		keep   = WantsKept + "\nIt decided: The greeting is in uppercase.\nkamar asked to change it to: lowercase"
 		last   = "\nLeave the rest of the change as it is."
 		page   = PageCommentOpens + `"p1" version="2"`
+		again  = "The user chose: Another round all the same\n\nDo another round on this.\n\n- lint, exit 1"
+		goOn   = "The user chose: Go on where it was\n\n" + CutGoOn
 	)
 	alone := reason.DecisionsAgainst.Text() + "decisions it made.\n\nIt decided: a"
 	for told, want := range map[string]string{
@@ -96,8 +98,13 @@ func TestWhatKamarPutsInWordsIsKeptByWhatTheUserAsked(t *testing.T) {
 		"Comments on the changes:\n\n- greet.sh:3\n  > echo HELLO\n  Say it lower\n  please\n\n- a.sh:1\n  > b\n  c":                                             "Say it lower",
 		"Comentarios sobre los cambios:\n\nMejor sin mayúsculas":                                                                                                 "Mejor sin mayúsculas",
 		"From what the reviewer found, fix these:\n- greet.sh:3: It shouts\n- a.sh:1: b":                                                                         "greet.sh:3: It shouts",
-		"Fix these:\n- the button":                                     "Fix these:",
-		ComputerBack + toldBefore + keep + "\nWhy: It is fine." + last: "It is fine.",
+		"Fix these:\n- the button":                                                      "Fix these:",
+		ComputerBack + toldBefore + keep + "\nWhy: It is fine." + last:                  "It is fine.",
+		"The user chose: hasta luego":                                                   "hasta luego",
+		"The user chose: hasta luego\n\nThe user adds: Keep it lower case.\nAll of it.": "Keep it lower case.",
+		again: "Another round all the same",
+		again + "\n\nThe user adds: The lint is wrong here":                                                            "The lint is wrong here",
+		goOn + toldBefore + "The user chose: hasta luego\n\nThe user adds: Lower case.\n\nThe user adds: And test it.": "And test it.",
 	} {
 		m, _ := measureOf(`{"Rounds":[{},{"Told":` + quoted(told) + `},{"Told":` + quoted(alone+userAlso+told) + `}]}`)
 		if got := m.Rounds[1].Said; got != want {
