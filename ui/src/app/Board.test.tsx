@@ -595,6 +595,24 @@ test("a long press opens the menu on a phone", async () => {
   expect([...document.querySelectorAll<HTMLElement>("[data-does]")].map((b) => b.dataset.does)).toEqual(["open", "again", "move", "link"]);
 });
 
+test("the menu of a long press stays when the list moves under the finger, and closes with a touch elsewhere", async () => {
+  phone = true;
+  await open();
+  vi.useFakeTimers();
+  const touch = () => Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: 5, clientY: 5 }] });
+  const mouse = (type: string) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+  await act(async () => void card("e2").dispatchEvent(touch()));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+  const before = location.href;
+  // What the browser sends when the finger lifts lands on the card that is there now.
+  await act(async () => void card("e1").dispatchEvent(mouse("mousedown")));
+  await act(async () => void card("e1").querySelector("[data-title]")!.dispatchEvent(mouse("click")));
+  expect($("[data-does]")).not.toBeNull();
+  expect(location.href).toBe(before);
+  await act(async () => void card("e1").dispatchEvent(touch()));
+  expect($("[data-does]")).toBeNull();
+});
+
 test("a long column draws more as the user goes down it, with no button", async () => {
   answers["/board"] = { ...board, ended: Array.from({ length: 130 }, (_, i) => ({ ...board.ended[0], task: "n" + i })) };
   const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(4_000);
