@@ -52,6 +52,21 @@ func TestEachRoundIsMeasuredByWhyItWasNeeded(t *testing.T) {
 	}
 }
 
+func TestWhatTheUserSaysAsATaskStartsAgainIsKeptWithItsFirstRound(t *testing.T) {
+	for told, want := range map[string]string{
+		"":                                    "",
+		" Use the new key\nand try once more": "Use the new key",
+		ComputerBack + toldBefore + "Make it red": "Make it red",
+		ComputerBack: "",
+		"Kamar: the CI of your pull request failed": "",
+	} {
+		m, _ := measureOf(`{"Rounds":[{"Told":` + quoted(told) + `}]}`)
+		if rd := m.Rounds[0]; rd.Why != WhyTask || rd.Said != want {
+			t.Errorf("a first round told %q is for %q, with %q said and not %q", told, rd.Why, rd.Said, want)
+		}
+	}
+}
+
 func TestTheFirstRoundIsApprovedByWhatJudgedIt(t *testing.T) {
 	for rounds, want := range map[string]string{
 		`{"Gates":[{"OK":true}],"Review":{"findings":[{"severity":"minor"}]}}`:                 FirstApproved,

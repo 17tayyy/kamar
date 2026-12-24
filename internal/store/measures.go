@@ -150,11 +150,13 @@ func (rd measuredRound) approved() bool {
 	})
 }
 
-// whyRound is why a round was needed, and the first line of what the user asked in it.
+// whyRound is why a round was needed, and the first line of what the user asked in it: also in the first one, when the task
+// starts again with something they said because it could not start before.
 func whyRound(rounds []measuredRound, i int) (why, said string) {
 	rd := rounds[i]
 	if i == 0 {
-		return WhyTask, ""
+		_, said = whyTold(rd.Told)
+		return WhyTask, said
 	}
 	if rd.Told != "" {
 		return whyTold(rd.Told)
