@@ -334,5 +334,5 @@ again.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
 With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
-history, what is automatic or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks.
-In a field, the first `Esc` leaves it.
+history, what is automatic or what cost the most, `F` gives it the whole page and back, and `1` to `4` pick an option of
+what its Summary asks. In a field, the first `Esc` leaves it.
