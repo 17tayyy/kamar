@@ -85,7 +85,7 @@ export function standingOfRow(r: PrRow): Standing {
   if (r.task_state === "queued") return { state: "queued", place: "running" };
   if (r.task_state === "waiting") return { state: "asks", place: "waiting" };
   if (r.task_state) return { state: "running", place: "running", phase: r.phase || "setup" };
-  return pullStanding({ state: r.state ?? "open", task: r.task });
+  return pullStanding({ state: r.state ?? "open", task: r.task, reverts: r.reverts, own: r.mine });
 }
 
 // actionsOfRow are what the menu of a row has: only what can be done.

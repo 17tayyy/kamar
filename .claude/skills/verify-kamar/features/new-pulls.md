@@ -86,7 +86,8 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   "fill=[data-filter] input[type=search]::rewrite" "click=[data-unfilter]" "gone=[data-group=closed]"`.
   Of more than 200 closed ones the group says how many there are, and `[data-more-closed]` brings 200 more.
 - **Undo.** `$V automerge` has one task go in on its own. In the menu of its panel, `"click=[data-does=revert]"` opens the
-  pull request that undoes it, at the head of `[data-group=yours]`, and its row says `PR <n> undoes it`; meanwhile the row and
+  pull request that undoes it, at the head of `[data-group=yours]`, whose panel says `PR to review` here and from the board,
+  as one the user opened does, and its row says `PR <n> undoes it`; meanwhile the row and
   `[data-undone]` say `kamar is undoing it`, and the menu no longer offers it. Close that one, with
   `$V api POST /pulls/$R/<n>/act '{"action":"close"}'`: the row no longer says it, and the menu has «Undo» again.
 - **Released.** `git -C $RUN/github/repos/$R.git tag v0.3.0 main`: once `$V mcp releases list_releases '{"repo":"demo"}'` has

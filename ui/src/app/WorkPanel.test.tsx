@@ -405,6 +405,16 @@ test("two decisions of a task's pull request to change both go to kamar", async 
   expect(sent).toEqual(["d1", "d2"].map((id) => ({ path: "/pulls/acme/shop/9/decisions/" + id, body: { option: 2 } })));
 });
 
+test("a pull request the user opened is to review, from the board too", async () => {
+  await open("/?work=acme/shop/9&in=waiting");
+  expect(panel()?.textContent).toContain("Someone else's PR");
+  await act(async () => root!.unmount());
+  answers["/work/acme/shop/9"] = { ...works["acme/shop/9"], own: true };
+  await open("/?work=acme/shop/9&in=waiting");
+  expect(panel()?.textContent).toContain("PR to review");
+  expect(panel()?.textContent).not.toContain("Someone else");
+});
+
 test("a change to someone else's pull request stays until its comment is published or dropped", async () => {
   const one = { ...questions, questions: [decision("d1", 2)] };
   asksOf9(one);

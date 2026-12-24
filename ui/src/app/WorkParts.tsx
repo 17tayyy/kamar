@@ -346,7 +346,7 @@ function Fact({ label, to, children }: { label: string; to?: () => void; childre
 const levels = ["high", "medium", "low"] as const;
 const levelOf = (risks?: BriefRisk[]): BoardPull["risk"] => levels.find((l) => risks?.some((r) => r.level === l));
 
-function Facts({ work: { task, pull }, go }: { work: Work; go: (tab: Tab) => void }) {
+function Facts({ work: { task, pull, own }, go }: { work: Work; go: (tab: Tab) => void }) {
   const gates = last(task, (r) => r.gates?.length)?.gates;
   const passed = gates?.filter((g) => g.passed || g.skipped).length || 0;
   const reviewed = last(task, (r) => r.review);
@@ -365,7 +365,7 @@ function Facts({ work: { task, pull }, go }: { work: Work; go: (tab: Tab) => voi
         )}
       </Fact>
       <Fact label={t("detail.reviewer")} to={reviewed && (() => go("rounds"))}>
-        {!task ? (
+        {!task && !own && !pull?.reverts ? (
           <>
             <User className="text-app-mut" />
             {t("detail.reviewer.person")}

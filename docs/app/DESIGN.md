@@ -127,6 +127,8 @@ as its `aria-label`, since no state is told by color alone.
 
 Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
 
+A pull request the user opened, or one that undoes another, is to review too, and has no reviewer.
+
 The five phases are Prepare, Build, Check, Try and Review: Preparar, Programar, Comprobar, Probar and Revisar.
 
 The other icons are Lucide's, 16 px in the bar and 20 px in the tabs of a phone. A page keeps its icon everywhere: Board

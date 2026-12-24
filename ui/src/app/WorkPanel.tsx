@@ -217,7 +217,9 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
-  const standing: Standing | undefined = place ? place.standing : work?.task ? taskStanding(work.task) : work?.pull ? pullStanding(work.pull) : undefined;
+  const read = work?.task ? taskStanding(work.task) : work?.pull ? pullStanding({ ...work.pull, own: work.own }) : undefined;
+  // A card of the board does not know that a pull request with no task is the user's own.
+  const standing: Standing | undefined = !place || (place.standing?.state === "other" && read?.state === "review") ? read : place.standing;
   const column = standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
   const where = place?.where ?? (page !== "board" ? t(`frame.${page}`) : column && t(`board.${column}`));
   // The foot has the merge.

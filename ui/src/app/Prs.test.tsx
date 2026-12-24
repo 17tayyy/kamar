@@ -358,6 +358,26 @@ test("one of kamar takes no approval, and its changes go to its agent", async ()
   expect(deed("changes")).toBeTruthy();
 });
 
+test("the user's own, and one that undoes another, are theirs to review and not someone else's", async () => {
+  const all = page();
+  const [mine, undoes] = [pr(20, { mine: true }), pr(21, { reverts: 10 })];
+  all.yours.push(mine, undoes);
+  answers["/prs"] = all;
+  answers["/work/acme/shop/20"] = { pull: pullView(mine), own: true, counts: true };
+  answers["/work/acme/shop/21"] = { pull: pullView(undoes), counts: true };
+  await open();
+  for (const n of [20, 21]) {
+    await click($(`[data-pr="acme/shop/${n}"]`));
+    await settle(20);
+    expect(panel()?.dataset.work).toBe("acme/shop/" + n);
+    expect(panel()?.textContent).toContain("PR to review");
+    expect(panel()?.textContent).not.toContain("Someone else");
+  }
+  await click($('[data-pr="acme/shop/4"]'));
+  await settle(20);
+  expect(panel()?.textContent).toContain("Someone else's PR");
+});
+
 test("the days before come by their name", async () => {
   await open();
   await click($("[data-older]"));

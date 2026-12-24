@@ -40,10 +40,12 @@ export function taskStanding(task: Pick<TaskLine, "state" | "start" | "secret" |
   }
 }
 
-export function pullStanding(pull: Pick<PullLine, "state" | "task">): Standing {
+// pullStanding says how a pull request stands. The user's own, and one that undoes another, are theirs to review as those of
+// kamar are.
+export function pullStanding(pull: Pick<PullLine, "state" | "task" | "reverts"> & { own?: boolean }): Standing {
   if (pull.state === "merged") return { state: "merged", place: "done" };
   if (pull.state === "closed") return { state: "failed", place: "done" };
-  return { state: pull.task ? "review" : "other", place: "waiting" };
+  return { state: pull.task || pull.own || pull.reverts ? "review" : "other", place: "waiting" };
 }
 
 const ring = (dashes?: string) => <circle cx="7" cy="7" fill="none" r="6" stroke="currentColor" strokeDasharray={dashes} strokeWidth="1.6" />;
