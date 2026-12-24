@@ -436,11 +436,17 @@ var (
 )
 
 // FirstSentence is the first sentence of what a note says, in plain text and up to most characters: past its headings
-// and code, what every decision of a pull request begins with, and a sentence that only repeats its title.
+// and code, what every decision of a pull request begins with, and a sentence that only repeats its title. What such a
+// decision turned down keeps its label, or it would read as what was decided.
 func FirstSentence(n *note.Note, most int) string {
 	body := n.Body
 	if KindOf(n) == note.Decision {
-		body = pullWordsRE.ReplaceAllString(body, "")
+		body = pullWordsRE.ReplaceAllStringFunc(body, func(words string) string {
+			if !strings.HasSuffix(words, ":") || words == "It stays:" || words == "Se queda:" {
+				return ""
+			}
+			return "\n" + words
+		})
 	}
 	title := strings.TrimRight(TitleOf(n), " .…")
 	var paragraph []string

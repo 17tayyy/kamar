@@ -188,10 +188,15 @@ func TestTheFirstSentenceOfANote(t *testing.T) {
 			t.Errorf("of %q: %q, not %q", body, got, want)
 		}
 	}
-	decided := &note.Note{Name: "n", Description: "Prices in cents", Kind: note.Decision,
-		Body: "Decided on reviewing https://github.com/acme/api/pull/4 (\"Prices\").\n\nIt stays: Prices in cents\nTurned down: Prices as floats\n"}
-	if got := FirstSentence(decided, 240); strings.Contains(got, "Decided on") || got == "" {
-		t.Errorf("a decision says %q", got)
+	for title, want := range map[string]string{
+		"Prices in cents":             "Turned down: Prices as floats, as now",
+		"How prices are kept, in all": "Prices in cents.",
+	} {
+		decided := &note.Note{Name: "n", Description: title, Kind: note.Decision,
+			Body: "Decided on reviewing https://github.com/acme/api/pull/4 (\"Prices\").\n\nIt stays: Prices in cents.\nTurned down: Prices as floats, as now\n\nWhy: They add up.\n"}
+		if got := FirstSentence(decided, 240); got != want {
+			t.Errorf("a decision called %q says %q, not %q", title, got, want)
+		}
 	}
 	if got := FirstSentence(&note.Note{Body: strings.Repeat("word ", 100)}, 20); len([]rune(got)) > 21 {
 		t.Errorf("%q is long", got)
