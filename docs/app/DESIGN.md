@@ -269,6 +269,7 @@ again.
   well, `app-mut` at 40 % had nothing to do, `app-on` was a one-off failure, `app-blue` is under way and `app-chart-red` did
   not work out.
 - How a time went is said by what happened, the first sentence of its report or its pull request, and never by its task's id.
+  Why one did not work out is said only in kamar's own words: the error of a program, as it came, is in its work.
 - A guard kamar stopped says so in its row, in the place of what sets it off, and the icon of the page has a red dot,
   whichever the project; on a phone, "More" and its row have it. One that could not look this time says it with no dot.
 - One opens at the right of the page, where a work does: its name, its switch and its next time, then what it says, and its

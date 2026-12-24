@@ -2,7 +2,7 @@ import { CalendarClock, Check, CircleX, Ellipsis, Eye, LoaderCircle, Minus, Plus
 import { useEffect } from "react";
 import { closeMenu, contextMenu, openMenu } from "~/components/work/ContextMenu";
 import { again } from "~/data/api";
-import { autoAddress, editAddress, idOf, ofProject, type Auto, type AutoDay, type AutoDue, type AutoItem, type Bar } from "~/data/auto";
+import { autoAddress, editAddress, idOf, ofProject, type Auto, type AutoDay, type AutoDue, type AutoItem, type AutoSchedule, type Bar } from "~/data/auto";
 import type { FrameData } from "~/data/frame";
 import { locale, t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
@@ -52,10 +52,7 @@ function Due({ due: d, name, daily }: { due: AutoDue; name: string; daily: boole
 
 function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
   const of = new Map(data.schedules.map((s) => [s.id, s]));
-  const daily = (id: string) => {
-    const { kind, days, every } = of.get(id)!.when;
-    return kind === "week" ? days?.length === 7 : kind === "every" && (every === "1d" || every!.endsWith("h"));
-  };
+  const daily = ({ when: { kind, days, every } }: AutoSchedule) => (kind === "week" ? days?.length === 7 : kind === "every" && (every === "1d" || !!every?.endsWith("h")));
   return (
     <section aria-label={t("auto.week")} className={cn(box, "grid grid-cols-7 phone:flex phone:overflow-x-auto [scrollbar-width:none]")} data-week="">
       {week.map((d, i) => (
@@ -70,9 +67,10 @@ function Week({ week, data }: { week: AutoDay[]; data: Auto }) {
           <h3 className="px-0.75 pb-0.5 text-app-mut text-app-xs">
             {i ? weekday.format(dateOf(d.day)) : <b className="font-semibold text-app-fg">{t("auto.today")}</b>} {Number(d.day.slice(8))}
           </h3>
-          {d.due.map((e) => (
-            <Due daily={daily(e.schedule)} due={e} key={e.schedule + e.at} name={of.get(e.schedule)!.name} />
-          ))}
+          {d.due.map((e) => {
+            const s = of.get(e.schedule);
+            return s && <Due daily={daily(s)} due={e} key={e.schedule + e.at} name={s.name} />;
+          })}
         </div>
       ))}
     </section>

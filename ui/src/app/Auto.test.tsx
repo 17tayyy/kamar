@@ -258,7 +258,7 @@ test("a scheduled task opens with what it says, and one of its times opens its w
   await click(rowOf("schedule:s1")!.querySelector("[data-title]"));
   expect(at()).toBe("/schedules?work=schedule:s1");
   expect(text("[data-says]")).toBe(
-    "WhenEvery Monday at 09:00What it doesLook at the pricesHow it startsStarts on its ownEnds withA reportRepositoryacme/shopComputerThe one in Settings",
+    "WhenEvery Monday at 9:00What it doesLook at the pricesHow it startsStarts on its ownEnds withA reportRepositoryacme/shopComputerThe one in Settings",
   );
   expect(all("[data-time]").map((r) => [r.dataset.time, r.tagName])).toEqual([
     ["report", "A"],
@@ -389,11 +389,51 @@ test("with nothing it says so, and with none on there is no week", async () => {
 });
 
 test("a long text comes cut until it is asked for whole", async () => {
-  answers["/auto"] = { ...auto(), schedules: [{ ...weekly(), text: "One line\n".repeat(12) }] };
+  answers["/auto"] = { ...auto(), schedules: [{ ...weekly(), text: "One line\n".repeat(12) }, hourly(), off()] };
   await open("/schedules?open=s1");
+  expect(all("[data-day]")).toHaveLength(7);
   expect($("[data-cut]")).not.toBeNull();
   await click($("[data-whole]"));
   expect($("[data-cut]")).toBeNull();
+});
+
+test("what comes due of one that is not in the list is left out, and the page is still there", async () => {
+  answers["/auto"] = { ...auto(), schedules: [weekly()] };
+  await open();
+  expect([...new Set(all("[data-due]").map((d) => d.dataset.due))]).toEqual(["s1"]);
+  expect(rowOf("schedule:s1")).not.toBeNull();
+});
+
+test("why a time did not work out is said in kamar's own words, in the reader's language", async () => {
+  vi.stubGlobal("navigator", { ...navigator, language: "es-ES" });
+  const failed = (key: string, day: number, why?: string) => run(key, day, { bar: "bad", how: "failed", why, task: key });
+  const runs = [
+    failed("f1", 22, "writing the config of its MCP servers: open /x: permission denied"),
+    failed("f2", 21, "the agent did not finish: exit status 2"),
+    failed("f3", 20, "the gates still fail after 3 rounds: lint, test"),
+    failed("f4", 19, "it broke; updating its pull request: refused"),
+    failed("f5", 18),
+  ];
+  const week = auto().week.map((d, i) => (i ? d : { ...d, due: [{ schedule: "s1", ...moment(22), run: runs[0] }] }));
+  answers["/auto"] = { ...auto(), week, schedules: [{ ...weekly(), runs }, hourly(), off()] };
+  await open("/schedules?open=s1");
+  expect(all("[data-time] .line-clamp-2").map((x) => x.textContent)).toEqual([
+    "No salió",
+    "No salió: el agente no terminó",
+    "No salió: las comprobaciones siguen fallando tras 3 rondas: lint, test",
+    "No salió: no se pudo actualizar su pull request",
+    "No salió",
+  ]);
+  expect(rowOf("schedule:s1")!.querySelector("[data-last]")?.textContent).toContain("No salió");
+  expect($('[data-day="2026-12-22"] [data-due="s1"]')?.title).toBe("Schedule s1\n9:00: No salió");
+  expect(document.body.textContent).not.toMatch(/MCP servers|exit status|it broke|refused/);
+});
+
+test("an hour is written the same in when it comes due and in its next time", async () => {
+  await open("/schedules?open=s1");
+  expect(rowOf("schedule:s1")!.querySelector("[data-when]")?.textContent).toBe("Every Monday at 9:00");
+  expect(text("[data-stands]")).toBe("Next: Mon 28, 9:00");
+  expect(text("[data-says]")).toContain("Every Monday at 9:00");
 });
 
 test("at midnight the page is asked for again", async () => {

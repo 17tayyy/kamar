@@ -21,7 +21,7 @@ import { pullWork } from "~/data/whole";
 import { retryAlert, type ScheduleRun } from "~/data/work";
 import { locale, t, tn } from "~/i18n";
 import { navigate, query } from "~/router";
-import { whyText } from "~/work/format";
+import { whyWords } from "~/work/format";
 import { whenText } from "~/work/schedules";
 import { isPlace, type Around, type Beside, type Place } from "./beside";
 import type { Action } from "./boardActions";
@@ -32,7 +32,6 @@ const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "U
 // shortDay is a day of these weeks, "Mon 28" in every language.
 export const shortDay = (day: string) => `${weekday.format(dateOf(day))} ${Number(day.slice(8))}`;
 const far = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export const hourOf = (m: Pick<Moment, "hour">) => m.hour.replace(/^0(?=\d)/, "");
 
@@ -46,7 +45,10 @@ export function dayText(m: Moment, today: string): string {
 
 // whenSays is when a scheduled task comes due, or what sets a guard off.
 export function whenSays(item: AutoItem): string {
-  if (item.is === "schedule") return whenText(item.of.when);
+  if (item.is === "schedule") {
+    const { when } = item.of;
+    return whenText({ ...when, at: when.at && hourOf({ hour: when.at }) });
+  }
   const { kind, source, days } = item.of;
   if (kind === "errors") return source ? t("auto.when.errors", { source }) : t("auto.when.errors.none");
   return kind === "stale_pulls" ? tn("auto.when.stale_pulls", days || 3) : t("auto.when.ci");
@@ -71,8 +73,9 @@ export function runSays(r: AutoRun): string {
     case "flaky":
       return r.says ? t("auto.how.flaky.what", { what: r.says }) : t("auto.how.flaky");
     case "failed": {
-      const why = whyText(r.why);
-      return why ? t("auto.how.failed.why", { why: lower(why) }) : t("auto.how.failed");
+      // Its work has the whole reason, with the error as it was.
+      const why = whyWords(r.why);
+      return why ? t("auto.how.failed.why", { why }) : t("auto.how.failed");
     }
   }
   return t(`auto.how.${r.how}`);
