@@ -11,6 +11,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/settings"
+	"github.com/17tayyy/kamar/internal/store"
 )
 
 // windowView is all that the settings of the new app show, in one answer that waits for nobody: what is slow to know
@@ -205,16 +206,27 @@ type sourceView struct {
 const sourceUnknown = "unknown"
 
 func (s *Server) sourcesNow() sourcesView {
-	v := sourcesView{GitHub: s.sourceNow("github"), Linear: s.sourceNow("linear")}
-	if u, ok := github.ReadUser(); ok && v.GitHub.State == "missing" {
+	keys := s.allKeys()
+	v := sourcesView{GitHub: s.sourceNow("github", keys), Linear: s.sourceNow("linear", keys)}
+	if v.GitHub.State != "missing" {
+		return v
+	}
+	if u, ok := github.ReadUser(); ok {
 		// Connected with the user's own account, it needs no key.
 		v.GitHub = sourceView{State: "saved", Who: u.Login}
+		return v
+	}
+	// With tokens only for some owners, it is as the first that works, or else as the first.
+	for i, name := range ownerKeyNames(keys) {
+		if owner := s.sourceNow(name, keys); i == 0 || v.GitHub.State != "saved" && owner.State == "saved" {
+			v.GitHub = owner
+		}
 	}
 	return v
 }
 
-func (s *Server) sourceNow(name string) sourceView {
-	k, ok := s.Keys[name]
+func (s *Server) sourceNow(name string, keys map[string]Key) sourceView {
+	k, ok := keys[name]
 	if !ok {
 		return sourceView{State: "missing"}
 	}
@@ -222,25 +234,33 @@ func (s *Server) sourceNow(name string) sourceView {
 	if not != nil {
 		return sourceView{State: not.State, Problem: not.Problem}
 	}
-	type heard struct {
-		Who string    `json:"who"`
-		At  time.Time `json:"at"`
+	type whose struct {
+		Who string `json:"who"`
 	}
-	kept, ok, err := s.lastKept("whose:"+name+":"+stamp, 10*time.Minute, func(ctx context.Context) ([]byte, error) {
+	of := name + ":" + stamp
+	kept, ok, err := s.lastKept("whose:"+of, 10*time.Minute, func(ctx context.Context) ([]byte, error) {
 		who, err := k.Who(ctx, key)
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(heard{Who: who, At: time.Now().UTC()})
+		// When it answered is kept apart: the apps are told when what is kept changes, and the time always does.
+		if err := s.Store.SetCached("heard:"+of, store.Cached{Value: []byte{}, At: time.Now().UTC()}); err != nil {
+			return nil, err
+		}
+		return json.Marshal(whose{Who: who})
 	})
 	v := sourceView{State: sourceUnknown}
 	if err != nil || !ok {
 		return v
 	}
 	v.Problem = kept.Error
-	var last heard
-	if json.Unmarshal(kept.Value, &last) == nil && !last.At.IsZero() {
-		v.State, v.Who, v.At = "saved", last.Who, &last.At
+	var last whose
+	if json.Unmarshal(kept.Value, &last) != nil {
+		return v
+	}
+	v.State, v.Who = "saved", last.Who
+	if heard, ok, err := s.Store.Cached("heard:" + of); err == nil && ok {
+		v.At = &heard.At
 	}
 	return v
 }

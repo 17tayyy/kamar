@@ -19,6 +19,7 @@ import (
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/settings"
+	"github.com/17tayyy/kamar/internal/store"
 	"github.com/17tayyy/kamar/internal/vault"
 )
 
@@ -189,6 +190,8 @@ func TestARefusedSettingAnswersItsCode(t *testing.T) {
 		{"no_such", `1`, `"code":"unknown"`},
 		{"machine", `"nowhere"`, `"code":"computer"`},
 		{"error_trackers", `[{"name":"production","url":"https://errors.example.com","secret_name":"not a name"}]`, `"code":"tracker","data":{"field":"secret_name","number":1}`},
+		{"error_trackers", `[{"name":"production","url":"https://errors.example.com","secret_name":"ERRORS"},{"name":"production","url":"https://other.example.com","secret_name":"ERRORS"}]`,
+			`"code":"tracker","data":{"field":"name","number":2,"repeats":1}`},
 	} {
 		code, body := k.one(c.key, c.value)
 		if code != http.StatusBadRequest || !strings.Contains(body, c.want) {
@@ -393,6 +396,91 @@ func TestTheSettingsDoNotWaitForGitHubNorLinear(t *testing.T) {
 	}
 	k.stop()
 	k.s.Settle()
+}
+
+// aKey is a key kept in a file, whose who says.
+func aKey(t *testing.T, path string, who func() string) Key {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Key{File: func() (string, error) { return path, nil }, Who: func(context.Context, string) (string, error) { return who(), nil }}
+}
+
+func TestTheAppsAreToldOfAKeyOnlyWhenWhatItSaysChanges(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	k := setup(t)
+	k.pair()
+	var who atomic.Value
+	who.Store("Ada")
+	key := aKey(t, filepath.Join(t.TempDir(), "linear"), func() string { return who.Load().(string) })
+	k.s.Keys = map[string]Key{"linear": key}
+	k.window()
+	k.s.Settle()
+	_, stamp, _ := readKeyFile(key)
+	if err := k.s.Store.SetCached("heard:linear:"+stamp, store.Cached{Value: []byte{}, At: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := k.window()
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	again := func() (sourceView, int) {
+		k.s.stale("whose:linear:" + stamp)
+		k.window()
+		k.s.Settle()
+		told := len(events)
+		for range told {
+			<-events
+		}
+		v, _ := k.window()
+		return v.Agents.Sources.Linear, told
+	}
+	was := first.Agents.Sources.Linear
+	if was.Who != "Ada" || was.At == nil {
+		t.Fatalf("Linear once it answered: %+v", was)
+	}
+	if now, told := again(); told != 0 || now.Who != "Ada" || now.At == nil || !now.At.After(*was.At) {
+		t.Errorf("the same key read again: %+v after %s, and the apps told %d times", now, was.At, told)
+	}
+	who.Store("Grace")
+	if now, told := again(); told != 1 || now.Who != "Grace" {
+		t.Errorf("the key of another: %+v, and the apps told %d times", now, told)
+	}
+}
+
+func TestGitHubWithTokensOnlyForSomeOwnersIsNotMissing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	k := setup(t)
+	k.pair()
+	own := filepath.Join(home, ".config", "kamar", "github-token")
+	k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return own, nil }, Who: func(context.Context, string) (string, error) { return "octocat", nil }}}
+	sources := func() sourceView {
+		v, _ := k.window()
+		k.s.Settle()
+		return v.Agents.Sources.GitHub
+	}
+	if v := sources(); v.State != "missing" {
+		t.Errorf("with no token: %+v", v)
+	}
+	// One that others can read does not hide the one that works.
+	aKey(t, own+"-acme", nil)
+	if err := os.Chmod(own+"-acme", 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if v := sources(); v.State != "open" || v.Problem == "" {
+		t.Errorf("with a token for an owner that others can read: %+v", v)
+	}
+	aKey(t, own+"-globex", nil)
+	sources()
+	if v := sources(); v.State != "saved" || v.Who != "octocat" || v.At == nil {
+		t.Errorf("with a token for an owner: %+v", v)
+	}
 }
 
 func TestTheAppsHearOfASettingAnotherKamarSaves(t *testing.T) {
