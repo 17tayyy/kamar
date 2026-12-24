@@ -10,8 +10,9 @@ of the bars is pressed. «To release» asks with `filter=to_release&by=repo` and
   the releases, the checks that passed when run again and the brain put in order. The robots' go in one row that unfolds.
 - `history-bars`: a day pressed is gone to, with the filter as it is; one with nothing says so in its place.
 - `history-filters`: in production, to release, did not work out, reports and cancelled, each only with something in it.
-- `history-open`: a row opens at the right; `J` and `K` pass by the whole list. A release has its notes, its pull requests
-  and «Write the notes» when it has none; a page has its versions and comments, and opens whole.
+- `history-open`: a row opens at the right; `J` and `K` pass by the whole list, bringing the days before near its end. A
+  release has its notes, its pull requests and «Write the notes» when it has none; a page has its versions and comments, and
+  opens whole. `F` gives a work all the width, and what `J` and `K` pass to keeps it.
 - `history-to-release`: the latest version, since when the next one waits, its pull requests and what is left to do, which
   is marked as done.
 - `history-menu`: right click or a long press on a work: open its pull request on GitHub, copy the link, duplicate it and
@@ -56,7 +57,10 @@ open, so it is on the board. There is no page: publish one as a task, with
 - **Delete.** `"rclick=[data-row=\"task:<failed>\"]" "click=[data-does=delete]" "wait=[data-confirm]" "click=[data-deed=sure]"
   "gone=[data-row=\"task:<failed>\"]"`; `$V api GET /tasks/<failed>` answers 404.
 - **The addresses of before.** `"goto=/tasks/<first_pass>"`, `"goto=/tasks/<asks>"`, which goes to the board,
-  `"goto=/releases/$R/v0.2.0"` and `"goto=/releases/next/$R"`.
+  `"goto=/releases/$R/v0.2.0"` and `"goto=/releases/next/$R"`. `?tab=proofs`, `rounds`, `changes` or `session` after a task
+  opens it there.
+- **At all the width.** With a page published by `<minors>`, which is the first row: `"click=[data-row=\"task:<failed>\"]" press=f
+  "wait=[data-wide]"`, and `press=k` until `"wait=[data-work^=\"page:\"][data-wide]"`: the page has all the width too.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch,
   `"longpress=[data-row=…]"` for the menu, `[data-phone-project]` for the chosen project and `[aria-label="Back"]` to go back.
 - **Beside the mockup.** `VK_LOCALE=es-ES`, at `1440x900` and `390x844`, in `VK_SCHEME=light` and `dark`. To fill the page, to
