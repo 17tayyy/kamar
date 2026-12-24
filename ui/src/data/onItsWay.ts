@@ -30,18 +30,30 @@ export function leave(start: string, what: object): string {
 
 export const arrive = (at: string) => store(at, "");
 
+// isAfter says whether something left after another one.
+export function isAfter(at: string, other: string): boolean {
+  const [a, b] = [at, other].map((x) => x.slice(x.indexOf(":") + 1).split("."));
+  return (Number(a[0]) - Number(b[0]) || Number(a[1]) - Number(b[1])) > 0;
+}
+
 function written(start: string): string[] {
   try {
     // The latest first: what goes before it comes after.
     return Object.keys(localStorage)
       .filter((k) => k.startsWith(start))
-      .sort()
-      .reverse();
+      .sort((a, b) => (isAfter(a, b) ? -1 : 1));
   } catch {
     // A browser that keeps nothing has nothing to give back.
     return [];
   }
 }
+
+// left is all that is on its way, from any page.
+export const left = <T>(start: string) =>
+  written(start).flatMap((at) => {
+    const what = stored(at);
+    return what ? [{ at, what: JSON.parse(what) as T }] : [];
+  });
 
 // giveBackAll hands to back each thing that a page now closed left on its way, and later what other tabs leave when they
 // close.

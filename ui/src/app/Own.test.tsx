@@ -770,6 +770,30 @@ test("what was on its way when the app closed is there when it opens again, with
   expect([($("textarea") as HTMLTextAreaElement).value, captures($('[data-panel="idea"]')!)]).toEqual(["", []]);
 });
 
+test("an idea kamar does not take comes back with its project when it takes the next one", async () => {
+  await open();
+  const ends: ((took: boolean) => void)[] = [];
+  const now = fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url.endsWith("/ideas") && init?.method === "POST"
+      ? new Promise((done) => ends.push((took) => done(took ? now(url, init) : Response.json({ error: "no room" }, { status: 400 }))))
+      : now(url, init),
+  );
+  await key("c");
+  await type($("textarea"), "Loyalty points");
+  await click(button("blog", $('[data-panel="idea"]')!));
+  await click($('[data-note="idea"]'));
+  await key("c");
+  await type($("textarea"), "A shorter menu");
+  await click($('[data-note="idea"]'));
+  await act(async () => ends[0](false));
+  await act(async () => ends[1](true));
+  await settle(30);
+  const note = $('[data-panel="idea"]')!;
+  expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points");
+  expect(button("blog", note)?.getAttribute("aria-pressed")).toBe("true");
+});
+
 test("captures given to an issue stay when kamar refuses them or the app closes, and are sent again", async () => {
   const at = "/?work=issue:kamar:SHO-4";
   const left = () => panel()!.querySelector("[data-unsent]");
@@ -1064,8 +1088,9 @@ function held() {
       ? new Promise<Response>((done, failed) => waiting.push({ take: () => done(now(url, init)), fail: () => failed(new Error("the network is down")) }))
       : now(url, init),
   );
-  const next = async (how: "take" | "fail") => {
-    await act(async () => waiting.shift()![how]());
+  // which is the one that ends, the first by default: they may end in any order.
+  const next = async (how: "take" | "fail", which = 0) => {
+    await act(async () => waiting.splice(which, 1)[0][how]());
     await settle(30);
   };
   return { waiting, next };
@@ -1140,6 +1165,95 @@ test("another point is added beside one that failed and is still in sight", asyn
   await next("fail");
   await next("fail");
   expect(waits().sort()).toEqual(["It says so by mail.", "It says so in the cart.", "Old coupons cost money."]);
+});
+
+const both = [
+  ["the older first", [0, 0]],
+  ["the newer first", [1, 0]],
+] as const;
+const edit = async (name: string, words: string) => {
+  await click(button("Edit: " + name, panel()!));
+  await write(document.activeElement, words);
+};
+
+for (const [name, order] of both) {
+  test(`the last of two changes of the same field comes back when both fail, ${name}`, async () => {
+    await open("/?work=issue:kamar:SHO-4");
+    const { waiting, next } = held();
+    await edit("Why", "Old coupons cost money.");
+    await edit("Why", "Old coupons cost a lot of money.");
+    expect(waiting).toHaveLength(2);
+    for (const i of order) await next("fail", i);
+    expect(waits()).toEqual(["Old coupons cost a lot of money."]);
+    await close();
+    await open("/?work=issue:kamar:SHO-4");
+    await settle(30);
+    expect(waits()).toEqual(["Old coupons cost a lot of money."]);
+  });
+
+  test(`a point changed twice comes back once, in its place and as it was last, when both fail, ${name}`, async () => {
+    const now = remembers();
+    await open("/?work=issue:kamar:SHO-4");
+    const { waiting, next } = held();
+    await edit("What changes", "Two and a half.");
+    await edit("What changes", "Almost three.");
+    await click(button("Edit: Done when", panel()!));
+    await write(panel()!.querySelector('textarea[aria-label="How it is checked"]'), "two tests");
+    await click(button("Edit: Done when", panel()!));
+    await write(panel()!.querySelector('textarea[aria-label="How it is checked"]'), "three tests");
+    expect(waiting).toHaveLength(4);
+    for (const i of [...order.map((i) => i + 2), ...order]) await next("fail", i);
+    expect(waits()).toEqual(["Almost three.", "An old coupon is refused / three tests"]);
+    await click(button("Save", part("What changes")));
+    await next("take");
+    await settle(300);
+    expect(now().what).toEqual(["One.", "Two.", "Almost three."]);
+    expect(waits()).toEqual(["An old coupon is refused / three tests"]);
+  });
+}
+
+test("a point changed twice comes back once when the app closed with both on their way", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  remembers();
+  await open(at);
+  hang = true;
+  await edit("What changes", "Two and a half.");
+  await edit("What changes", "Almost three.");
+  await click(button("Add: What changes", panel()!));
+  await write(document.activeElement, "Four.");
+  await close();
+  hang = false;
+  await open(at);
+  await settle(30);
+  expect(waits()).toEqual(["Almost three.", "Four."]);
+  expect(kept()).toHaveLength(2);
+});
+
+test("a change of a point that failed is not offered once kamar takes a later one", async () => {
+  const now = remembers();
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  await edit("What changes", "Two and a half.");
+  await edit("What changes", "Almost three.");
+  await next("fail");
+  await next("take");
+  await settle(300);
+  expect(now().what).toEqual(["One.", "Two.", "Almost three."]);
+  expect([waits(), kept()]).toEqual([[], []]);
+});
+
+test("a field that was empty has what was written once, also when it is written the same while it is on its way", async () => {
+  remembers({ why: "" });
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  await click(button("Add: Why", panel()!));
+  await write(document.activeElement, "Old coupons cost money.");
+  await click(button("Edit: Why", panel()!));
+  await type(document.activeElement, "Old coupons cost money. And");
+  await type(document.activeElement, "Old coupons cost money.");
+  await next("fail");
+  expect(waits()).toEqual(["Old coupons cost money."]);
+  expect(kept()).toHaveLength(1);
 });
 
 test("undoing brings back only the point taken out, beside what was written since, and leaves", async () => {

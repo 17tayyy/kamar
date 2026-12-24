@@ -5,7 +5,7 @@ import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
-import { draftOf, lasting, setDraft, useDraftsUnder } from "~/data/drafts";
+import { draftOf, draftsUnder, lasting, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
@@ -330,6 +330,13 @@ function named<T>(list: T[]) {
 }
 // had is whether a draft says what is in a list already.
 const had = (list: unknown[]) => (written: string) => list.some((x) => written === (typeof x === "string" ? x : "what" in (x as object) ? (x as Decided).what : JSON.stringify(x)));
+// saidAs is the name, as named gives it, of what a draft of each list says once it is there.
+const saidAs = {
+  what: (written: string) => JSON.stringify(written),
+  done: (written: string) => written,
+  out: (written: string) => JSON.stringify(written),
+  decided: (written: string) => JSON.stringify({ what: written, by: "person" }),
+};
 const instead = <T,>(list: T[], i: number, x: T) => list.map((o, j) => (j === i ? x : o));
 
 function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps & { issue: IssueView }) {
@@ -364,6 +371,30 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     if (answered && taken) taken.split("\0").forEach((k) => setDraft(k, ""));
   }, [answered, taken]);
 
+  // A point written twice before kamar had it has each version in a box of its own, for a box goes by what its point says.
+  // later is the box where what a draft says was written over: if kamar took neither, only the last one is left, in the
+  // place of the first.
+  const later = (part: keyof typeof saidAs, written: string) => draft(`${part}:${saidAs[part](written)}`);
+  const twice = (["what", "done", "out", "decided"] as const)
+    .flatMap((part) => {
+      const free = new Set(loose(part, part === "done" ? lists.done_when : lists[part]));
+      return drafts.filter((k) => k.startsWith(draft(part + ":"))).flatMap((k) => (free.has(later(part, draftOf(k))) ? [[k, later(part, draftOf(k))]] : []));
+    })
+    .find(([first, last]) => first !== last)
+    ?.join("\0");
+  useEffect(() => {
+    if (!answered || !twice) return;
+    const [first, last] = twice.split("\0");
+    setDraft(first, draftOf(last));
+    setDraft(last, "");
+  }, [answered, twice]);
+  // over keeps a point written over another one. Once kamar has it, what it was written over is not offered again.
+  const over = async (part: keyof typeof saidAs, id: string, edit: Partial<Definition>) => {
+    const took = await define(edit);
+    if (took) for (const k of draftsUnder(draft(part + ":"))) if (later(part, draftOf(k)) === draft(`${part}:${id}`)) setDraft(k, "");
+    return took;
+  };
+
   const lines = (key: "what" | "out", name: string) => {
     const list = lists[key];
     if (!list.length && !isOpen) return null;
@@ -375,7 +406,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
               draft={draft(`${key}:${id}`)}
               name={name}
               onRemove={() => void takeOut(issue, key, i)}
-              onSave={can((said: string) => define({ [key]: said ? instead(list, i, said) : without(list, i) }))}
+              onSave={can((said: string) => over(key, id, { [key]: said ? instead(list, i, said) : without(list, i) }))}
               value={x}
             >
               <Markdown className={said} text={x} />
@@ -383,11 +414,11 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
           </Bullet>
         ))}
         {strays(key, list).map((k) => (
-          <Editable draft={k} key={k} name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" />
+          <Editable draft={k} key={k} more name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" />
         ))}
         {isOpen && (
           <Add draft={draft(key + ":new")} had={had(list)} name={name}>
-            {(now) => <Editable draft={draft(key + ":new")} name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" {...now} />}
+            {(now) => <Editable draft={draft(key + ":new")} more name={name} onSave={(said) => define({ [key]: [...list, said] })} value="" {...now} />}
           </Add>
         )}
       </Part>
@@ -410,7 +441,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
                   name={name}
                   onRemove={() => void takeOut(issue, "decided", i)}
                   // What the user writes over is theirs from then on.
-                  onSave={can((what: string) => define({ decided: what ? instead(all, i, { what, by: "person" }) : without(all, i) }))}
+                  onSave={can((what: string) => over("decided", id, { decided: what ? instead(all, i, { what, by: "person" }) : without(all, i) }))}
                   value={d.what}
                 >
                   <Markdown className={said} text={d.what} />
@@ -418,10 +449,13 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
               </Bullet>
             ),
         )}
-        {by === "person" && strays("decided", all).map((k) => <Editable draft={k} key={k} name={name} onSave={(what) => define({ decided: [...all, { what, by }] })} value="" />)}
+        {by === "person" &&
+          strays("decided", all).map((k) => <Editable draft={k} key={k} more name={name} onSave={(what) => define({ decided: [...all, { what, by }] })} value="" />)}
         {by === "person" && isOpen && (
           <Add draft={draft("decided:new")} had={had(all)} name={t("own.decided")}>
-            {(now) => <Editable draft={draft("decided:new")} name={t("own.decided")} onSave={(what) => define({ decided: [...all, { what, by: "person" }] })} value="" {...now} />}
+            {(now) => (
+              <Editable draft={draft("decided:new")} more name={t("own.decided")} onSave={(what) => define({ decided: [...all, { what, by: "person" }] })} value="" {...now} />
+            )}
           </Add>
         )}
       </div>
@@ -492,7 +526,7 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
                 <EditablePoint
                   draft={draft(`done:${id}`)}
                   onRemove={() => void takeOut(issue, "done_when", i)}
-                  onSave={can((p) => define({ done_when: instead(lists.done_when, i, p) }))}
+                  onSave={can((p) => over("done", id, { done_when: instead(lists.done_when, i, p) }))}
                   value={p}
                 >
                   <Markdown className={said} text={p.point} />
@@ -502,11 +536,11 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
             </div>
           ))}
           {strays("done", lists.done_when).map((k) => (
-            <EditablePoint draft={k} key={k} onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
+            <EditablePoint draft={k} key={k} more onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} />
           ))}
           {isOpen && (
             <Add draft={draft("done:new")} had={had(lists.done_when)} name={t("own.doneWhen")}>
-              {(now) => <EditablePoint draft={draft("done:new")} onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} {...now} />}
+              {(now) => <EditablePoint draft={draft("done:new")} more onSave={(p) => define({ done_when: [...lists.done_when, p] })} value={{ point: "", proof: "" }} {...now} />}
             </Add>
           )}
         </Part>

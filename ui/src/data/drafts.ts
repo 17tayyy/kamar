@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { store, stored } from "~/lib/stored";
-import { arrive, giveBackAll, leave } from "./onItsWay";
+import { arrive, giveBackAll, isAfter, leave, left } from "./onItsWay";
 
 // What the user writes to a task is kept here and not in its box: the box leaves as the answer is sent, and the one that
 // comes back when kamar does not take it has what they wrote.
@@ -22,34 +22,31 @@ export function setDraft(key: string, text: string) {
   watchers.forEach((w) => w());
 }
 
-// giveBack returns to its box what was sent and not taken, before anything the user wrote there since.
+// giveBack returns to its box what was sent and not taken, before anything the user wrote there since, if it is not the
+// same.
 export function giveBack(key: string, text: string) {
-  setDraft(key, [text, draftOf(key)].filter(Boolean).join("\n\n"));
+  if (draftOf(key) !== text) setDraft(key, [text, draftOf(key)].filter(Boolean).join("\n\n"));
 }
 
 // What is on its way to kamar waits apart from its box until kamar has it.
 const onItsWay = "kamar.sending:";
+// As is what a text is to the others of its box: a version of what a field says, of which only the last one counts; one
+// more of a list; a thing apart, as each idea noted in the same panel; or what goes with one of those, as its project.
+export type As = "version" | "more" | "apart" | "with";
 interface Sent {
   key: string;
   text: string;
-  // joins says that it is put before what was written since, and not left for it: they are two things and not one.
-  joins: boolean;
+  as: As;
 }
-
-const fields = (text: string): Record<string, string> | undefined => {
-  try {
-    const all = JSON.parse(text) as unknown;
-    return all && typeof all === "object" ? (all as Record<string, string>) : undefined;
-  } catch {
-    return undefined;
-  }
-};
+// last is the last thing this page sent from each box.
+const last = new Map<string, string>();
 
 // beside is a free box beside the one of the next of a list.
 function beside(key: string): string {
+  const next = key.replace(/:new\d+$/, ":new");
   let n = 2;
-  while (draftOf(key + n)) n++;
-  return key + n;
+  while (draftOf(next + n)) n++;
+  return next + n;
 }
 
 // setAside leaves what waits in the box of the next of a list beside it, for another to be written there.
@@ -60,35 +57,37 @@ export function setAside(key: string) {
   setDraft(key, "");
 }
 
-function comeBack({ key, text, joins }: Sent) {
-  const since = draftOf(key);
-  if (!since) return setDraft(key, text);
+// isOld says whether a later version left the same box, from here or from another tab: it was written over this one.
+const isOld = (key: string, at: string) => isAfter(last.get(key) ?? "", at) || left<Sent>(onItsWay).some((other) => other.what.key === key && isAfter(other.at, at));
+
+// comeBack returns to its box what kamar did not take. What is in the box by then was written after it left, or left
+// after it and came back before.
+function comeBack({ key, text, as }: Sent, at: string) {
+  const now = draftOf(key);
+  if (now === text || (now && as === "with") || (as === "version" && (now || isOld(key, at)))) return;
   // One more of a list waits by itself, beside the next one: kamar may have taken one of them and not the other.
-  if (key.endsWith(":new")) return setDraft(beside(key), text);
-  if (!joins) return;
-  const [a, b] = [fields(text), fields(since)];
-  // A draft of several fields joins each with its own.
-  if (a && b) setDraft(key, JSON.stringify(Object.fromEntries(Object.keys(a).map((k) => [k, [a[k], b[k]].filter(Boolean).join("\n\n")]))));
+  if (as === "more" && now) setDraft(beside(key), text);
   else giveBack(key, text);
 }
 
 // send empties a box whose text goes to kamar, and keeps it here meanwhile. What it gives is told whether kamar took it:
-// what it did not take is back in its box.
-export function send(key: string, text: string, joins = false): (took: boolean) => void {
-  const sent: Sent = { key, text, joins };
+// what it did not take is back in its box, but for a version of a field with a later one.
+export function send(key: string, text: string, as: As = "version"): (took: boolean) => void {
+  const sent: Sent = { key, text, as };
   const at = leave(onItsWay, sent);
+  last.set(key, at);
   setDraft(key, "");
   return (took) => {
     arrive(at);
-    if (!took) comeBack(sent);
+    if (!took) comeBack(sent, at);
   };
 }
 
 // cameBack are the boxes with something that was on its way when the app closed: kamar may not have it.
 const cameBack = new Set<string>();
-giveBackAll<Sent>(onItsWay, (sent) => {
+giveBackAll<Sent>(onItsWay, (sent, at) => {
   cameBack.add(sent.key);
-  comeBack(sent);
+  comeBack(sent, at);
 });
 
 // useCameBack says once that something came back to a box.
@@ -103,23 +102,24 @@ export function useCameBack(key: string, say: () => void) {
   }, [key]);
 }
 
-// useDraftsUnder are the lasting drafts whose keys start so, as they are kept.
+// draftsUnder are the lasting drafts whose keys start so, as they are kept.
+export function draftsUnder(start: string): string[] {
+  try {
+    return Object.keys(localStorage)
+      .filter((k) => k.startsWith(start))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 export function useDraftsUnder(start: string): string[] {
   const all = useSyncExternalStore(
     (w) => {
       watchers.add(w);
       return () => watchers.delete(w);
     },
-    () => {
-      try {
-        return Object.keys(localStorage)
-          .filter((k) => k.startsWith(start))
-          .sort()
-          .join("\0");
-      } catch {
-        return "";
-      }
-    },
+    () => draftsUnder(start).join("\0"),
   );
   return all ? all.split("\0") : [];
 }

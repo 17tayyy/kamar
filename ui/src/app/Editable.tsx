@@ -74,6 +74,8 @@ interface EditableProps {
   line?: boolean;
   adding?: boolean;
   needed?: boolean;
+  // more says it is one more of a list, and not what a field says.
+  more?: boolean;
   className?: string;
   children?: ReactNode;
 }
@@ -95,7 +97,7 @@ function useWritten(draft: string, same: (written: string) => boolean): string {
 
 // Editable is a text that is edited where it is read. Leaving its field saves it, and what kamar does not take comes
 // back to it.
-export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, adding, needed, className, children }: EditableProps) {
+export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, adding, needed, more, className, children }: EditableProps) {
   const written = useWritten(draft, (w) => w === value);
   const [editing, setEditing] = useState(!!adding);
   const [focused, setFocused] = useState(false);
@@ -118,7 +120,7 @@ export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, 
   const save = async () => {
     const said = text.trim();
     if (said === value.trim() || (!said && needed)) return close();
-    const settle = send(draft, said, !value);
+    const settle = send(draft, said, more ? "more" : "version");
     close();
     settle(await onSave!(said));
   };
@@ -210,11 +212,12 @@ interface PointProps {
   onRemove?: () => void;
   onLeave?: () => void;
   adding?: boolean;
+  more?: boolean;
   children?: ReactNode;
 }
 
 // EditablePoint is one of those that say when an issue is done: what has to be so and how it is checked, both needed.
-export function EditablePoint({ draft, value, onSave, onRemove, onLeave, adding, children }: PointProps) {
+export function EditablePoint({ draft, value, onSave, onRemove, onLeave, adding, more, children }: PointProps) {
   const written = parse(useWritten(draft, (w) => same(parse(w), value)));
   const [editing, setEditing] = useState(!!adding);
   const [focused, setFocused] = useState(false);
@@ -234,7 +237,7 @@ export function EditablePoint({ draft, value, onSave, onRemove, onLeave, adding,
     const said = { point: now.point.trim(), proof: now.proof.trim() };
     if (!written || (!said.point && !said.proof) || same(said, value)) return close();
     if (!said.point || !said.proof) return setLacks(true);
-    const settle = send(draft, JSON.stringify(said), !value.point);
+    const settle = send(draft, JSON.stringify(said), more ? "more" : "version");
     close();
     settle(await onSave!(said));
   };

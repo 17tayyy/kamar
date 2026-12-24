@@ -108,7 +108,7 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     if (what === "issue" ? !text.trim() : !text.trim() && !files.length) return;
     if (what === "issue" && (!project || (project.repos.length > 1 && !repo))) return setLacks(project ? "own.needsRepo" : "own.needsProject");
     const written = { text: text.trim(), project: project?.name ?? "", repo, files };
-    const sent = [sendDraft(textKey, written.text, true), sendDraft(projectDraft, picked)];
+    const sent = [sendDraft(textKey, written.text, "apart"), sendDraft(projectDraft, picked, "with")];
     onClose();
     const took = await sendFiles<boolean | string | undefined>(filesKey, files, () => (what === "idea" ? saveIdea(written) : createIssue(written)));
     sent.forEach((settle) => settle(!!took));
