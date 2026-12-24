@@ -5,7 +5,7 @@ import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
-import { draftOf, draftsUnder, lasting, setDraft, useDraftsUnder } from "~/data/drafts";
+import { draftOf, draftsUnder, lasting, send, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
@@ -18,7 +18,7 @@ import { Label, Priority, Ref } from "./BoardBits";
 import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
-import { Add, Answered, Editable, EditablePoint, Unsaved } from "./Editable";
+import { Add, Answered, Editable, EditablePoint, Unsaved, useWritten } from "./Editable";
 import { focus } from "./look";
 import {
   dropCapture,
@@ -336,6 +336,7 @@ const saidAs = {
   done: (written: string) => written,
   out: (written: string) => JSON.stringify(written),
   decided: (written: string) => JSON.stringify({ what: written, by: "person" }),
+  label: (written: string) => written.toLowerCase(),
 };
 // replaced is when kamar took what was done to a point, by the box it had, and turns gives each thing sent its order.
 const replaced = new Map<string, number>();
@@ -401,11 +402,13 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     for (const k of draftsUnder(draft(part + ":"))) if (later(part, draftOf(k)) === box) setDraft(k, "");
     return true;
   };
-  // put keeps a point as it is written, and says whether kamar has it, or what was done to it since.
-  const put = async (part: keyof typeof saidAs, written: string, edit: Partial<Definition>) => {
+  // put keeps a point, or a label, as it is written, and says whether kamar has it, or what was done to it since.
+  const put = async (part: keyof typeof saidAs, written: string, edit: Partial<Definition> | { labels: string[] }) => {
     const turn = ++turns;
-    return (await define(edit)) || (replaced.get(later(part, written)) ?? 0) > turn;
+    return (await ("labels" in edit ? save(edit) : define(edit))) || (replaced.get(later(part, written)) ?? 0) > turn;
   };
+  const labels = issue.labels ?? [];
+  const labelBoxes = [...new Set([draft("label:new"), ...drafts.filter((k) => k.startsWith(draft("label:")))])];
 
   const lines = (key: "what" | "out", name: string) => {
     const list = lists[key];
@@ -495,7 +498,21 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
       }
       full={full}
       onFiles={isOpen ? given.add : undefined}
-      rail={<OwnRail board={board} frame={frame} issue={issue} save={isOpen ? save : undefined} />}
+      rail={
+        <OwnRail board={board} frame={frame} issue={issue} save={isOpen ? save : undefined}>
+          {isOpen ? (
+            <LabelsEdited
+              add={(label) => put("label", label, { labels: [...labels, label] })}
+              boxes={labelBoxes}
+              known={own.project_labels ?? []}
+              labels={labels}
+              remove={(label) => void over("label", saidAs.label(label), () => save({ labels: labels.filter((l) => l !== label) }))}
+            />
+          ) : (
+            <Labels labels={labels} />
+          )}
+        </OwnRail>
+      }
     >
       <Editable
         className={cn("font-semibold", full ? "text-[22px]" : "text-lg")}
@@ -650,7 +667,16 @@ function Start({ card, frame, open }: { card: BoardIssue; frame: FrameData; open
 // nameOf is what an issue goes behind, a task or another issue, by the id kamar knows it by.
 const nameOf = (a: After) => a.issue ?? a.task ?? "";
 
-function OwnRail({ issue, board, frame, save }: { issue: IssueView; board?: Board; frame: FrameData; save?: (edit: IssueEdit) => Promise<boolean> }) {
+interface OwnRailProps {
+  issue: IssueView;
+  board?: Board;
+  frame: FrameData;
+  save?: (edit: IssueEdit) => Promise<boolean>;
+  // children are its labels, which are written as its points are.
+  children: ReactNode;
+}
+
+function OwnRail({ issue, board, frame, save, children }: OwnRailProps) {
   const own = issue.own!;
   const change = <T,>(edit: (value: T) => IssueEdit) => save && ((value: T) => void save(edit(value)));
   const repos = frame.projects.find((p) => p.name === issue.project)?.repos ?? [];
@@ -680,9 +706,7 @@ function OwnRail({ issue, board, frame, save }: { issue: IssueView; board?: Boar
           )}
         </Pick>
       </Datum>
-      <Datum label={t("own.labels")}>
-        <Labels known={own.project_labels ?? []} labels={issue.labels ?? []} onChange={change((labels: string[]) => ({ labels }))} />
-      </Datum>
+      <Datum label={t("own.labels")}>{children}</Datum>
       <Project frame={frame} name={issue.project} pick={change((project: string) => ({ project }))} />
       {repos.length > 1 && (
         <Datum label={t("own.repo")}>
@@ -762,61 +786,83 @@ function OwnRail({ issue, board, frame, save }: { issue: IssueView; board?: Boar
   );
 }
 
-// Labels are written and there they are; those its project uses are a press away.
-function Labels({ labels, known, onChange }: { labels: string[]; known: string[]; onChange?: (labels: string[]) => void }) {
-  const [text, setText] = useState("");
-  const [writing, setWriting] = useState(false);
-  if (!onChange)
-    return labels.length ? (
-      <span className="flex flex-wrap gap-1 py-1">
-        {labels.map((l) => (
-          <Label key={l} name={l} />
-        ))}
-      </span>
-    ) : (
-      <Mut>{t("own.nothing")}</Mut>
-    );
-  const add = (name: string) => {
-    const label = name.trim();
-    setText("");
-    if (label && !labels.some((l) => l.toLowerCase() === label.toLowerCase())) onChange([...labels, label]);
-  };
-  const near = known.filter((l) => !labels.includes(l) && l.toLowerCase().includes(text.trim().toLowerCase())).slice(0, 6);
+function Labels({ labels }: { labels: string[] }) {
+  if (!labels.length) return <Mut>{t("own.nothing")}</Mut>;
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-1.5 py-1">
-      <span className="flex flex-wrap items-center gap-1">
-        {labels.map((l) => (
-          <Label key={l} name={l}>
-            <button
-              aria-label={t("own.remove", { name: l })}
-              className={cn("-me-1 grid size-4.5 cursor-pointer place-items-center rounded-[4px] text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-8", focus)}
-              onClick={() => onChange(labels.filter((o) => o !== l))}
-              type="button"
-            >
-              <X className="size-3!" />
-            </button>
-          </Label>
-        ))}
-        <input
-          aria-label={t("own.label")}
-          className="h-6.5 w-28 min-w-0 rounded-app-badge bg-transparent px-1.5 font-normal outline-none placeholder:text-app-mut hover:bg-app-hov focus:bg-app-hov phone:h-app-touch phone:text-base"
-          onBlur={() => {
-            setWriting(false);
-            add(text);
-          }}
-          onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value.slice(0, -1)) : setText(e.target.value))}
-          onFocus={() => setWriting(true)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-            e.preventDefault();
-            add(text);
-          }}
-          placeholder={t("own.label")}
-          value={text}
-        />
-      </span>
+    <span className="flex flex-wrap gap-1 py-1">
+      {labels.map((l) => (
+        <Label key={l} name={l} />
+      ))}
+    </span>
+  );
+}
+
+interface LabelsEditedProps {
+  labels: string[];
+  // known are those its project uses, and boxes where one is written until kamar has it: the next one's, and those of
+  // each one it did not take.
+  known: string[];
+  boxes: string[];
+  add: (label: string) => Promise<boolean>;
+  remove: (label: string) => void;
+}
+
+// LabelsEdited are written and there they are; those its project uses are a press away.
+function LabelsEdited({ labels, known, boxes, add, remove }: LabelsEditedProps) {
+  const has = (label: string) => labels.some((l) => l.toLowerCase() === label.trim().toLowerCase());
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-1">
+      {labels.map((l) => (
+        <Label key={l} name={l}>
+          <button
+            aria-label={t("own.remove", { name: l })}
+            className={cn("-me-1 grid size-4.5 cursor-pointer place-items-center rounded-[4px] text-app-mut hover:bg-app-hov hover:text-app-fg phone:size-8", focus)}
+            onClick={() => remove(l)}
+            type="button"
+          >
+            <X className="size-3!" />
+          </button>
+        </Label>
+      ))}
+      {boxes.map((k) => (
+        <LabelField add={add} draft={k} has={has} key={k} known={known} />
+      ))}
+    </div>
+  );
+}
+
+// LabelField is where a label is written. Leaving it adds the label, and what kamar does not take comes back to it.
+function LabelField({ draft, known, has, add }: { draft: string; known: string[]; has: (label: string) => boolean; add: (label: string) => Promise<boolean> }) {
+  const [writing, setWriting] = useState(false);
+  const text = useWritten(draft, (w) => !writing && has(w));
+  const put = async (written: string) => {
+    const label = written.trim();
+    if (!label || has(label)) return setDraft(draft, "");
+    const settle = send(draft, label, "more");
+    settle(await add(label));
+  };
+  const near = known.filter((l) => !has(l) && l.toLowerCase().includes(text.trim().toLowerCase())).slice(0, 6);
+  return (
+    <>
+      <input
+        aria-label={t("own.label")}
+        className="h-6.5 w-28 min-w-0 rounded-app-badge bg-transparent px-1.5 font-normal outline-none placeholder:text-app-mut hover:bg-app-hov focus:bg-app-hov phone:h-app-touch phone:text-base"
+        onBlur={() => {
+          setWriting(false);
+          void put(text);
+        }}
+        onChange={(e) => (e.target.value.endsWith(",") ? void put(e.target.value.slice(0, -1)) : setDraft(draft, e.target.value))}
+        onFocus={() => setWriting(true)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          void put(text);
+        }}
+        placeholder={t("own.label")}
+        value={text}
+      />
       {writing && near.length > 0 && (
-        <span className="flex flex-wrap gap-1" data-labels="known">
+        <span className="flex w-full flex-wrap gap-1 pt-0.5" data-labels="known">
           {near.map((l) => (
             <button
               className={cn("cursor-pointer rounded-app-badge opacity-80 hover:opacity-100 phone:py-1.5", focus)}
@@ -824,9 +870,9 @@ function Labels({ labels, known, onChange }: { labels: string[]; known: string[]
               // It takes the press before the field loses the focus, which would add what was half written.
               onMouseDown={(e) => {
                 e.preventDefault();
-                add(l);
+                void put(l);
               }}
-              onClick={(e) => e.detail === 0 && add(l)}
+              onClick={(e) => e.detail === 0 && void put(l)}
               type="button"
             >
               <Label name={l} />
@@ -834,7 +880,12 @@ function Labels({ labels, known, onChange }: { labels: string[]; known: string[]
           ))}
         </span>
       )}
-    </span>
+      {text && !writing && (
+        <div className="w-full">
+          <Unsaved forget={() => setDraft(draft, "")} save={() => void put(text)} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -845,7 +896,6 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
   const source = sources[issue.kind];
   const card: BoardIssue =
     placed?.column === "issues" ? placed.card : { title: issue.title, issue: issue.ref, kind: issue.kind, repo: issue.repo, project: issue.project, starts: "person" };
-  const repos = issue.repo ? undefined : <Mut>{t("own.noRepo")}</Mut>;
   return (
     <Sheet
       foot={!taskOf(issue) && <Start card={card} frame={frame} open={open} />}
@@ -860,13 +910,13 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
           )}
           {!!issue.labels?.length && (
             <Datum label={t("own.labels")}>
-              <Labels known={[]} labels={issue.labels} />
+              <Labels labels={issue.labels} />
             </Datum>
           )}
           {issue.project && <Project frame={frame} name={issue.project} />}
           <Datum label={t("own.repo")}>
             <FolderGit2 />
-            {repos ?? <span className="truncate">{issue.repo}</span>}
+            {issue.repo ? <span className="truncate">{issue.repo}</span> : <Mut>{t("own.noRepo")}</Mut>}
           </Datum>
           {issue.creator && <Datum label={t("detail.author")}>{issue.creator}</Datum>}
         </dl>

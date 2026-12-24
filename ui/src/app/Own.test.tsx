@@ -663,17 +663,100 @@ test("a capture taken out comes back when undone or refused, and kamar is told o
   expect(alerts()).toContain("it is not open");
 });
 
+const labels = () => [...panel()!.querySelectorAll<HTMLElement>("[data-label]")].map((l) => l.dataset.label);
+const labelFields = () => [...panel()!.querySelectorAll<HTMLInputElement>('input[aria-label="New label"]')];
+const enter = (field: Element) => act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+const written = () => labelFields().map((f) => f.value);
+
 test("a label is written and there it is, and leaves when kamar refuses it", async () => {
   await open("/?work=issue:kamar:SHO-4");
-  const labels = () => [...panel()!.querySelectorAll<HTMLElement>("[data-label]")].map((l) => l.dataset.label);
-  const field = panel()!.querySelector('input[aria-label="New label"]')!;
+  const field = labelFields()[0];
   refuse = "it is not open";
   await type(field, "checkout");
-  await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+  await enter(field);
   await settle();
   expect(sent).toEqual([{ path: "/issues/SHO-4", body: { labels: ["prices", "checkout"] } }]);
   expect(labels()).toEqual(["prices"]);
   expect(alerts()).toContain("it is not open");
+  // What was written is back in its field, to be sent again.
+  expect(written()).toEqual(["checkout"]);
+  await act(async () => (field as HTMLElement).focus());
+  await act(async () => (field as HTMLElement).blur());
+  await settle(30);
+  expect([written(), panel()!.querySelectorAll("[data-unsaved]").length]).toEqual([["checkout"], 1]);
+  refuse = "";
+  const now = { ...issue, labels: ["prices", "checkout"] };
+  answers["POST /issues/SHO-4"] = answers["/issues/one?ref=SHO-4&kind=kamar"] = now;
+  await click(button("Save", panel()!));
+  await settle(30);
+  expect(sent).toHaveLength(3);
+  expect([labels(), written(), panel()!.querySelector("[data-unsaved]")]).toEqual([["prices", "checkout"], [""], null]);
+});
+
+test("a label half written is in its field when the app opens again, and leaves once it is let go", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  await open(at);
+  await act(async () => labelFields()[0].focus());
+  await type(labelFields()[0], "check");
+  await close();
+  await open(at);
+  expect([written(), sent]).toEqual([["check"], []]);
+  await click(button("Leave it as it was", panel()!));
+  expect([written(), panel()!.querySelector("[data-unsaved]")]).toEqual([[""], null]);
+  await close();
+  await open(at);
+  expect(written()).toEqual([""]);
+});
+
+test("a label that was on its way when the app closed is in its field, unless kamar has it by now", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  await open(at);
+  hang = true;
+  await type(labelFields()[0], "checkout");
+  await enter(labelFields()[0]);
+  expect(labels()).toEqual(["prices", "checkout"]);
+  await close();
+  await open(at);
+  await settle(30);
+  expect([labels(), written()]).toEqual([["prices"], ["checkout"]]);
+  await close();
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, labels: ["prices", "Checkout"] };
+  await open(at);
+  await settle(30);
+  expect([labels(), written()]).toEqual([["prices", "Checkout"], [""]]);
+  // Taken out later, it is not offered again.
+  answers["/issues/one?ref=SHO-4&kind=kamar"] = issue;
+  await close();
+  await open(at);
+  await settle(30);
+  expect([labels(), written()]).toEqual([["prices"], [""]]);
+});
+
+test("two labels kamar does not take wait each in a field of its own, beside one half written", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  const field = labelFields()[0];
+  await act(async () => field.focus());
+  for (const label of ["checkout", "mail"]) {
+    await type(field, label);
+    await enter(field);
+  }
+  await type(field, "half");
+  await next("fail");
+  await next("fail");
+  expect([labels(), written()]).toEqual([["prices"], ["half", "checkout", "mail"]]);
+  expect(document.activeElement).toBe(field);
+});
+
+test("a label taken out while it was on its way is not offered again", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  await type(labelFields()[0], "checkout");
+  await enter(labelFields()[0]);
+  await click(button("Take out: checkout", panel()!));
+  await next("take", 1);
+  await next("fail");
+  expect([labels(), written()]).toEqual([["prices"], [""]]);
 });
 
 test("an issue that was discarded is brought back from where it is read", async () => {

@@ -85,7 +85,7 @@ export const Answered = createContext(false);
 
 // useWritten is what waits in a field; none while what is shown says the same. It is forgotten once kamar says it, as
 // when it took it and the app closed before, and not for something on its way that says it too: that may come back.
-function useWritten(draft: string, same: (written: string) => boolean): string {
+export function useWritten(draft: string, same: (written: string) => boolean): string {
   const written = useDraft(draft);
   const has = !!written && same(written);
   const took = useContext(Answered) && has;
