@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -313,5 +314,28 @@ func TestThePerformanceReadsNoWholeReport(t *testing.T) {
 	k.exec(`ALTER TABLE tasks RENAME COLUMN report TO gone`)
 	if code, got := k.do("GET", "/api/performance", ""); code != http.StatusOK || got != want {
 		t.Errorf("without the whole reports the page is %d\n%s\nand with them\n%s", code, got, want)
+	}
+}
+
+// TestMeasurePerformance says how long the page takes over 1,500 tasks that ended in its weeks, more than kamar has done
+// in as many, and that it is under 200 ms. It runs only when asked with KAMAR_MEASURE_LISTS=1.
+func TestMeasurePerformance(t *testing.T) {
+	if os.Getenv("KAMAR_MEASURE_LISTS") == "" {
+		t.Skip("KAMAR_MEASURE_LISTS=1 measures the page")
+	}
+	k := setupPerformance(t)
+	report := reportJSON(t, longReport(3, 10_500))
+	for i := range 1500 {
+		id := fmt.Sprintf("%08d", i+1)
+		at := historyNow.Add(-time.Duration(i) * time.Hour)
+		k.addRaw(id, store.Done, report, at.Add(-time.Hour), pr("acme/api", i+1))
+		k.closed("acme/api", i+1, id, "kamar", "main", at)
+	}
+	k.remeasure()
+	if v := k.performance(""); v.Weeks[0].Untouched.Of < 100 {
+		t.Fatalf("the first week has only %d works", v.Weeks[0].Untouched.Of)
+	}
+	if took := k.measured("/api/performance"); took > 200*time.Millisecond {
+		t.Errorf("the page takes %v", took)
 	}
 }
