@@ -2,6 +2,7 @@ import {
   ArrowUpToLine,
   CircleDot,
   CircleSlash,
+  Copy,
   ExternalLink,
   GitMerge,
   GitPullRequest,
@@ -34,6 +35,8 @@ const icons: Record<Does, LucideIcon> = {
   reopen: GitPullRequest,
   revert: Undo2,
   stop: Square,
+  duplicate: Copy,
+  delete: Trash2,
   drop: Trash2,
 };
 
@@ -43,7 +46,7 @@ export function BoardMenu({ actions, close }: { actions: Action[]; close: () => 
     const Icon = icons[a.does];
     return (
       <button
-        className={cn("whitespace-nowrap phone:h-app-touch", (a.does === "stop" || a.does === "drop") && "text-app-red [&_svg]:text-app-red!")}
+        className={cn("whitespace-nowrap phone:h-app-touch", ["stop", "delete", "drop"].includes(a.does) && "text-app-red [&_svg]:text-app-red!")}
         data-does={a.does}
         key={a.does}
         onClick={() => {

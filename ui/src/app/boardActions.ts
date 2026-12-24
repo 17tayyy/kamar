@@ -112,7 +112,8 @@ export function copyAddress(to: string) {
   else copyLink(to, done);
 }
 
-export type Does = "open" | "issue" | "start" | "first" | "again" | "move" | "merge" | "hold" | "github" | "link" | "close" | "reopen" | "revert" | "stop" | "drop";
+export type Does =
+  "open" | "issue" | "start" | "first" | "again" | "move" | "merge" | "hold" | "github" | "link" | "close" | "reopen" | "revert" | "stop" | "drop" | "duplicate" | "delete";
 
 export interface Action {
   does: Does;

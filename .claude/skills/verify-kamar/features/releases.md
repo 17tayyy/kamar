@@ -9,7 +9,7 @@ and from Claude Code, and `/releases` and its pages lead to Pull requests.
 - `releases-cli` lists them with `kamar releases`.
 - `releases-mcp` lists them with `list_releases`, with each release's pull requests and notes.
 - `releases-gone-from-app`: `/releases`, `/releases/<owner>/<name>/<tag>` and `/releases/next/<owner>/<name>` open
-  `/pulls`.
+  `/pulls`. With the new app on they open in [its history](./new-history.md).
 
 ## How to get to it (user POV)
 

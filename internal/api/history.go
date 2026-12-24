@@ -64,6 +64,9 @@ type historyView struct {
 	Days   []historyDay   `json:"days"`
 	// Next is the day to ask for the ones before, when there are any.
 	Next string `json:"next,omitempty"`
+	// Releases take the place of the days when what waits for a release is asked for by repository: none, and not missing,
+	// when nothing waits.
+	Releases []historyRelease `json:"releases,omitzero"`
 }
 
 // historyCounts are how many rows each filter has in the last two weeks, and how many pull requests wait for a release,
@@ -97,8 +100,10 @@ type historyRow struct {
 	Key  string `json:"key"`
 	Type string `json:"type"`
 	// Kind is how it ended; none for what only happened.
-	Kind  string      `json:"kind,omitempty"`
-	At    time.Time   `json:"at"`
+	Kind string    `json:"kind,omitempty"`
+	At   time.Time `json:"at"`
+	// Day is the one it ended in, only of what waits for a release: any other row comes under its day.
+	Day   string      `json:"day,omitempty"`
 	State store.State `json:"state,omitempty"`
 	// Why is why it did not make it, or was cancelled, and By who cancelled it, when known.
 	Why     string      `json:"why,omitempty"`
@@ -129,6 +134,9 @@ type historyRow struct {
 	Detail string `json:"detail,omitempty"`
 	// Undone says the user undid what changed as the brain was gone through.
 	Undone bool `json:"undone,omitempty"`
+	// Shelves are what was done on each shelf of the brain, and Held why it did not go through all of it.
+	Shelves []strange.ShelfKept `json:"shelves,omitempty"`
+	Held    string              `json:"held,omitempty"`
 }
 
 // historyAsk is what a request asks of the history: only the rows depend on Filter, Words and Repo.
@@ -139,6 +147,8 @@ type historyAsk struct {
 	// not.
 	Day, Before time.Time
 	Days        int
+	// ByRepo asks for what waits for a release by repository, in the place of its days.
+	ByRepo bool
 }
 
 var errHistory = errors.New("the history cannot say that")
@@ -151,6 +161,13 @@ func readHistoryAsk(q url.Values) (historyAsk, error) {
 	case "", historyProduction, historyToRelease, historyFailed, historyReport, historyCancelled:
 	default:
 		return a, fmt.Errorf("%w: no filter %q", errHistory, a.Filter)
+	}
+	switch by := q.Get("by"); {
+	case by == "":
+	case by == "repo" && a.Filter == historyToRelease:
+		a.ByRepo = true
+	default:
+		return a, fmt.Errorf("%w: only what waits for a release goes by repository", errHistory)
 	}
 	for name, day := range map[string]*time.Time{"day": &a.Day, "before": &a.Before} {
 		if v := q.Get(name); v != "" {
@@ -282,6 +299,11 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		for _, d := range slices.Backward(recent) {
 			v.Bars = append(v.Bars, d.historyHead)
 		}
+	}
+	if a.ByRepo {
+		waits, err := s.historyToRelease(ctx, a)
+		v.Releases = waits.Repos
+		return v, err
 	}
 	if !a.Day.IsZero() {
 		days, err := h.days(a.Day, a.Day.AddDate(0, 0, 1))
@@ -798,7 +820,7 @@ func (h *historyReads) happened(from, to time.Time) ([]historyRow, error) {
 			}
 		}
 		if changed {
-			out = append(out, historyRow{Key: "brain:" + b.At.UTC().Format(time.RFC3339Nano), Type: rowBrain, At: b.At, Changes: len(notes), Undone: !b.Undone.IsZero()})
+			out = append(out, historyRow{Key: "brain:" + b.At.UTC().Format(time.RFC3339Nano), Type: rowBrain, At: b.At, Changes: len(notes), Undone: !b.Undone.IsZero(), Shelves: b.Shelves, Held: b.Held})
 		}
 	}
 	return out, nil
@@ -813,8 +835,8 @@ type historyRelease struct {
 	AfterAt *time.Time `json:"after_at"`
 	Since   *time.Time `json:"since"`
 	// Todo is what is left to do on deploying it.
-	Todo []string     `json:"todo"`
-	Rows []historyRow `json:"rows"`
+	Todo []mcp.LeftToDo `json:"todo"`
+	Rows []historyRow   `json:"rows"`
 }
 
 // historyToReleaseView is what waits for a release, by repository, the one that waits the longest first. Count is how
@@ -861,7 +883,7 @@ func (s *Server) historyToRelease(ctx context.Context, a historyAsk) (historyToR
 			return v, fmt.Errorf("the next release of %s could not be read", name)
 		}
 		d := digests[0]
-		one := historyRelease{Repo: name, Project: rp.InProject(), After: d.After, AfterAt: d.AfterAt, Since: next[len(next)-1].Pull.Merged, Todo: d.Pending}
+		one := historyRelease{Repo: name, Project: rp.InProject(), After: d.After, AfterAt: d.AfterAt, Since: next[len(next)-1].Pull.Merged, Todo: d.Left}
 		rows, err := h.waiting(next)
 		if err != nil {
 			return v, err
@@ -916,6 +938,7 @@ func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
 				r.Task = of[p.Pull.URL]
 			}
 		}
+		r.Day = dateOf(r.At, h.loc).Format(time.DateOnly)
 		out = append(out, r)
 	}
 	return out, nil

@@ -1,29 +1,12 @@
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  CornerDownLeft,
-  Ellipsis,
-  FileQuestion,
-  GitMerge,
-  GitPullRequest,
-  KeyRound,
-  LoaderCircle,
-  Maximize2,
-  Minimize2,
-  PlugZap,
-  Undo2,
-  X,
-} from "lucide-react";
+import { CornerDownLeft, FileQuestion, GitMerge, GitPullRequest, KeyRound, LoaderCircle, PlugZap, Undo2 } from "lucide-react";
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
 import { again, answers, load, peek, useData } from "~/data/api";
 import { goesIn, type Board, type BoardIssue, type BoardWait, type BoardWork, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
+import { isThing } from "~/data/history";
 import { taskOf, type IdeaView, type IssueView } from "~/data/own";
 import { workHere } from "~/data/prs";
 import { codePath, itemOf, logPath, workOf, workPath, type Work } from "~/data/whole";
@@ -36,14 +19,15 @@ import { ago } from "~/work/format";
 import { isPlace, onBoard, type Around, type Beside, type Place } from "./beside";
 import { Clock, Lines, MachineOf, Ref } from "./BoardBits";
 import { answerText, answerWith, tryAgain, type Action } from "./boardActions";
-import { BoardMenu } from "./BoardMenu";
 import { Code } from "./Code";
 import { Answered } from "./Editable";
 import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { ask, hold, land, surely, type Sure } from "./land";
-import { focus, iconButton, mainButton as main, plainButton as plain, touchButton } from "./look";
+import { focus, mainButton as main, plainButton as plain } from "./look";
 import type { Whole } from "./pages";
+import { leaveField, PanelTop, useFocusBack } from "./PanelTop";
+import { ThingPanel } from "./ThingPanel";
 import { AskBrief, OnGitHub, Talk } from "./PullParts";
 import { pullStanding, StateIcon, taskStanding, type Standing } from "./StateIcon";
 import {
@@ -90,7 +74,9 @@ interface Props {
 // OpenWork is the panel with what its page gives it, by the project of the bar and what the address says.
 export function OpenWork({ data, use, around, ...rest }: Omit<Props, "beside" | "id" | "frame"> & { data: unknown; use: NonNullable<Whole["useBeside"]>; around: Around }) {
   const useBeside = use;
-  return <WorkPanel {...rest} beside={useBeside(data as never, around)} frame={around.frame} id={around.id} />;
+  const beside = useBeside(data as never, around);
+  if (isThing(around.id)) return <ThingPanel address={around.address} beside={beside} id={around.id} key={around.id} phone={rest.phone} setWide={rest.setWide} wide={rest.wide} />;
+  return <WorkPanel {...rest} beside={beside} frame={around.frame} id={around.id} />;
 }
 
 // WorkPanel is a piece of work, open at the right of a page, on all of it or on all of a phone: drawn whole from one
@@ -169,7 +155,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     card?.closest("[data-board-column]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card?.scrollIntoView?.({ block: "nearest" });
   }, [id, wide, phone, known, seen]);
-  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && workPath(p.id)) || "").join(" ");
+  const near = [list[at - 1], list[at + 1]].map((p) => (p && at >= 0 && !isThing(p.id) && workPath(p.id)) || "").join(" ");
   const code = work && tabsOf(work).some((x) => x.tab === "changes") ? codePath(work) : undefined;
   const log = work?.task?.started ? logPath(work.task.id) : undefined;
   const drawn = !!data || path === null;
@@ -229,12 +215,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     { keys: "escape", run: close },
     ...[0, 1, 2, 3].map((i) => ({ keys: String(i + 1), run: () => pick(i) })),
   ]);
-  useEffect(() => {
-    const from = document.activeElement;
-    return () => {
-      if (from instanceof HTMLElement && document.activeElement === document.body) from.focus();
-    };
-  }, []);
+  useFocusBack();
 
   const repo = work?.task?.repo ?? work?.pull?.pull.split("#")[0];
   const named = place?.project || (repo ? projectOf(frame.projects, repo) : "");
@@ -257,7 +238,6 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
   // The foot has the merge.
   const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge").map(follows);
   const full = wide && !phone;
-  const button = cn(phone ? touchButton : iconButton, "disabled:cursor-default disabled:opacity-35", focus);
   return (
     <aside
       aria-label={work?.task?.task ?? work?.pull?.title ?? placed?.card.title ?? place?.title ?? t("detail.data")}
@@ -268,74 +248,26 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
       data-panel="work"
       data-wide={full || undefined}
       data-work={id}
-      onKeyDown={(e) => {
-        // The first Escape leaves the field, where the keys of the panel do nothing.
-        if (e.key !== "Escape" || !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
-        e.preventDefault();
-        e.target.blur();
-      }}
+      onKeyDown={leaveField}
     >
-      <header className={cn("flex shrink-0 items-center", phone ? "h-app-top-phone px-1" : cn("h-app-top gap-0.5 ps-5 pe-2.5", full && "border-app-line border-b"))}>
-        {phone && (
-          <button aria-label={t("common.back")} className={button} onClick={close} type="button">
-            <ChevronLeft />
-          </button>
-        )}
-        <span className="me-2 flex min-w-0 flex-1 items-center gap-1.75 overflow-hidden whitespace-nowrap font-medium text-app-mut">
-          {full && (
-            <>
-              <button className={cn("cursor-pointer hover:text-app-fg", focus)} onClick={() => setWide(false)} type="button">
-                {t(`frame.${page}`)}
-              </button>
-              <ChevronRight className="size-3 shrink-0" />
-            </>
-          )}
-          {standing && <StateIcon standing={standing} />}
-          {where}
-          {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
-        </span>
-        {at >= 0 && list.length > 1 && (
+      <PanelTop
+        actions={actions}
+        at={at}
+        close={close}
+        n={list.length}
+        page={page}
+        phone={phone}
+        setWide={setWide}
+        standing={standing}
+        step={step}
+        where={
           <>
-            <span className="me-0.5 shrink-0 text-app-mut text-app-xs tabular-nums" data-at="">
-              {t("detail.at", { n: at + 1, of: list.length })}
-            </span>
-            <button aria-label={t("detail.previous")} className={button} disabled={at === 0} onClick={() => step(-1)} title={t("detail.previous") + "  K"} type="button">
-              <ChevronUp />
-            </button>
-            <button aria-label={t("detail.next")} className={button} disabled={at === list.length - 1} onClick={() => step(1)} title={t("detail.next") + "  J"} type="button">
-              <ChevronDown />
-            </button>
+            {where}
+            {reviewing && <span className="truncate font-normal text-app-sm">· {t("detail.reviewing")}</span>}
           </>
-        )}
-        {actions.length > 0 && (
-          <button
-            aria-haspopup="menu"
-            aria-label={t("board.more")}
-            className={button}
-            onClick={(e) => openMenu(e.currentTarget, () => <BoardMenu actions={actions} close={closeMenu} />)}
-            title={t("board.more")}
-            type="button"
-          >
-            <Ellipsis />
-          </button>
-        )}
-        {!phone && (
-          <>
-            <button
-              aria-label={t(full ? "detail.narrow" : "detail.wide")}
-              className={button}
-              onClick={() => setWide(!wide)}
-              title={t(full ? "detail.narrow" : "detail.wide") + "  F"}
-              type="button"
-            >
-              {full ? <Minimize2 /> : <Maximize2 />}
-            </button>
-            <button aria-label={t("common.close")} className={button} onClick={close} title={t("common.close") + "  Esc"} type="button">
-              <X />
-            </button>
-          </>
-        )}
-      </header>
+        }
+        wide={wide}
+      />
       {!data && error ? (
         <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t("detail.gone") : error} />
       ) : item && (view || placed) ? (

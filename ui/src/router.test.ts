@@ -25,3 +25,17 @@ test("a page of a task opens in the app with its tab, and a file of its evidence
   expect(location.pathname + location.search).toBe("/tasks/1a2b?tab=proofs");
   expect(link("/api/tasks/1a2b/evidence/1/page.png")).toEqual({ href: "/api/tasks/1a2b/evidence/1/page.png" });
 });
+
+test("the pages of the releases open in the history of the new app", () => {
+  localStorage.setItem("kamar.app.new", "on");
+  expect(moved("/releases/acme/api/v1.2")).toBe("/tasks?work=release:acme/api@v1.2");
+  expect(moved("/releases/next/acme/api")).toBe("/tasks?filter=to_release");
+  // A name keeps every sign it has, and only next is the one that is not out.
+  expect(moved("/releases/acme/api/v1.0+b1")).toBe("/tasks?work=release:acme/api@v1.0%2Bb1");
+  expect(moved("/releases/acme/api/v1.0%2Bb1")).toBe("/tasks?work=release:acme/api@v1.0%2Bb1");
+  expect(moved("/releases/acme/api/%239")).toBe("/tasks?work=release:acme/api@%239");
+  expect(moved("/releases/acme/api/100%")).toBe("/tasks?work=release:acme/api@100%25");
+  expect(moved("/releases/nextcloud/server/v1")).toBe("/tasks?work=release:nextcloud/server@v1");
+  expect(moved("/releases")).toBe("/tasks");
+  localStorage.clear();
+});

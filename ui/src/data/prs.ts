@@ -2,6 +2,7 @@ import type { Activity } from "~/components/work/PullActivity";
 import { loaded, peek } from "./api";
 import { goesIn, type Board, type BoardWait } from "./board";
 import type { FrameData } from "./frame";
+import { filterOf as historyFilter, historyAddress } from "./history";
 import type { Change } from "./live";
 import type { AutoMerge, TaskLine, TaskState } from "./work";
 import { pullWork, workAddress, type Work } from "./whole";
@@ -112,7 +113,10 @@ export function prsAddress(filter: Filter, more: { work?: string; review?: boole
 export const moreClosed = (filter: Filter, work?: string) => prsAddress({ ...filter, closed: String(Number(filter.closed) + 1) }, { work });
 
 // workHere opens a work beside the page the user is at.
-export const workHere = (id: string) => (location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id));
+export function workHere(id: string) {
+  if (location.pathname === "/tasks") return historyAddress(historyFilter(location.search), { work: id });
+  return location.pathname === "/pulls" ? prsAddress(filterOf(location.search), { work: id }) : workAddress(id);
+}
 
 // ofProject is the page with only what is of a project, or all of it without one.
 export function ofProject(data: Prs, project: string): Prs {

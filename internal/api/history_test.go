@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -778,6 +779,69 @@ func TestThePullRequestsOfRobotsOfADayGoTogether(t *testing.T) {
 	}
 }
 
+func TestWhatWaitsForAReleaseComesWithTheBarsAndIsCheckedByItsItem(t *testing.T) {
+	k := setupHistory(t)
+	k.release("acme/api", "v1", historyNow.AddDate(0, 0, -9))
+	k.closed("acme/api", 3, "", "ann", "main", historyNow.AddDate(0, 0, -2))
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Repos[0].Release.Files = []string{"*.go"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	v := k.history("?filter=to_release&by=repo")
+	if len(v.Bars) != historyBars || v.Counts == nil || v.Counts.ToRelease != 1 || len(v.Days) != 0 || len(v.Releases) != 1 {
+		t.Fatalf("the page of what waits is %+v", v)
+	}
+	r := v.Releases[0]
+	if r.Repo != "acme/api" || r.After != "v1" || len(r.Rows) != 1 || len(r.Todo) == 0 {
+		t.Fatalf("what waits is %+v", r)
+	}
+	for _, d := range r.Todo {
+		if d.Item == "" || d.What == "" {
+			t.Errorf("%+v cannot be checked or read", d)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"item": r.Todo[0].Item, "done": true})
+	if code, _ := k.do("POST", "/api/next/acme/api/check", string(body)); code != http.StatusOK {
+		t.Fatalf("checking it answered %d", code)
+	}
+	if left := k.history("?filter=to_release&by=repo").Releases[0].Todo; len(left) != len(r.Todo)-1 {
+		t.Errorf("once one is done, %d are left of %d", len(left), len(r.Todo))
+	}
+	if code, _ := k.do("GET", "/api/history?by=repo", ""); code != http.StatusBadRequest {
+		t.Errorf("all the history by repository answered %d", code)
+	}
+}
+
+func TestWhatWaitsForAReleaseSaysItsDayWhereTheUserIs(t *testing.T) {
+	k := setupHistory(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Midnight in Tokyo is 15:00 in UTC.
+	midnight := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	k.at(midnight.Add(time.Hour))
+	k.release("acme/api", "v1", midnight.AddDate(0, 0, -9))
+	k.closed("acme/api", 3, "", "ann", "main", midnight.Add(-time.Second))
+	k.closed("acme/api", 4, "", "ann", "main", midnight)
+	days := map[string]string{}
+	for _, r := range k.history("?filter=to_release&by=repo").Releases[0].Rows {
+		days[r.Pull] = r.Day
+	}
+	if want := map[string]string{"acme/api#3": "2026-12-22", "acme/api#4": "2026-12-23"}; !maps.Equal(days, want) {
+		t.Errorf("their days are %v, not %v", days, want)
+	}
+}
+
+func TestNothingThatWaitsForAReleaseIsAnEmptyList(t *testing.T) {
+	k := setupHistory(t)
+	k.release("acme/api", "v1", historyNow)
+	if _, body := k.do("GET", "/api/history?filter=to_release&by=repo", ""); !strings.Contains(body, `"releases":[]`) {
+		t.Errorf("with nothing that waits, it answers %s", body)
+	}
+	if _, body := k.do("GET", "/api/history", ""); strings.Contains(body, `"releases"`) {
+		t.Errorf("the history by days answers %s", body)
+	}
+}
+
 func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	k := setupHistory(t)
 	at := historyNow.Add(-time.Hour)
@@ -816,6 +880,9 @@ func TestTheHistoryTellsWhatHappenedThatIsNoWork(t *testing.T) {
 	}
 	if v.Days[0].Works != 0 || v.Counts.Report != 2 {
 		t.Errorf("it counts as %d works, and %d reports", v.Days[0].Works, v.Counts.Report)
+	}
+	if b := v.Days[0].Rows[2]; len(b.Shelves) != 2 || b.Shelves[0].Shelf != "projects/api" {
+		t.Errorf("going through the brain says it did %+v", b.Shelves)
 	}
 	// With a project, neither the brain nor what has none.
 	if got, want := keysOf(k.history("?project=api").Days), "release:acme/api@v2= guard:1= page:page0001=report"; got != want {
