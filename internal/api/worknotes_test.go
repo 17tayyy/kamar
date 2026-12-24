@@ -100,6 +100,21 @@ func TestAWorkFollowsItsNotesWhereverTheyAre(t *testing.T) {
 	}
 }
 
+func TestAWorkLearnedANoteWhereAnotherWas(t *testing.T) {
+	k := setupBrain(t)
+	k.fill()
+	p, at := "projects/backend/cents.md", historyNow.Add(-time.Hour)
+	k.file(p, "", "laptop", "push", at.Add(-time.Hour))
+	k.file(p, brainNote("cents", "Prices go in euros", "pitfall", "Never in cents.", ""), "kamar", "note", at)
+	k.addRaw("dddd0001", store.Done, `{"Rounds":[]}`, at.Add(-time.Hour), nil)
+	if err := k.s.Store.SetLearned("dddd0001", []store.LearnedNote{{Name: "cents", Outcome: store.NoteKept, Path: p, At: at.Add(-5 * time.Second)}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := k.workNotes("dddd0001"); n.Learned[0].Path != p || n.Learned[0].Title != "Prices go in euros" || n.Learned[0].Changed {
+		t.Errorf("learned %+v", n.Learned[0])
+	}
+}
+
 func TestAWorkSaysWhatItLearned(t *testing.T) {
 	k := setupBrain(t)
 	k.fill()

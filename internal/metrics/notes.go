@@ -20,8 +20,8 @@ import (
 const mostReceived = 10
 
 // ShelfUse is how the notes of a shelf of the brain served: in the weeks measured, the notes most tasks received and
-// how many tasks received any; the notes no task received in the last UnusedWeeks weeks, as Unused says; the findings of the reviewer
-// that repeat a note their task had received; and how the notes the user's sessions read had reached them.
+// how many tasks received any; the notes no task received in the last UnusedWeeks weeks, as Unused says; the findings of
+// the reviewer that repeat a note their task had received; and how the notes the user's sessions read had reached them.
 type ShelfUse struct {
 	Shelf string `json:"shelf"`
 	// Notes are the notes on it a task can receive: on me, the preferences; on a project's shelf, all.

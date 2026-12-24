@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/memory/noteuse"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -89,7 +90,7 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 	}
 	seen := map[string]bool{}
 	for _, p := range paths {
-		n := now.noteAt(p, at)
+		n := now.noteOf(now.lifeAt(p, at))
 		if n.Title == "" {
 			n.Title = strings.TrimSuffix(pathpkg.Base(p), ".md")
 		}
@@ -116,8 +117,8 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 	for _, w := range wrote {
 		n := learnedNote{Outcome: w.Outcome, Reason: w.Reason, Proposal: w.Proposal}
 		if i := slices.IndexFunc(settled, func(l store.LearnedNote) bool { return l.Name == w.Name && l.Path == w.Path }); i >= 0 && inBrain(w.Outcome) {
-			n.workNote = now.noteAt(w.Path, settled[i].At)
-			life := now.lives.At(w.Path, settled[i].At)
+			life := now.lifeAt(w.Path, settled[i].At)
+			n.workNote = now.noteOf(life)
 			// The day of a version has no fractions of a second.
 			n.Changed = life != nil && life.Born.At.Before(settled[i].At.Truncate(time.Second))
 		}
@@ -136,14 +137,18 @@ func (s *Server) notesOf(t store.Task, learned json.RawMessage) (*workNotes, err
 
 func inBrain(outcome string) bool { return outcome == store.NoteKept || outcome == store.NoteAccepted }
 
-// noteAt is the note a path meant at a moment, as it is now, wherever that is: with no path when it is gone, and with
-// nothing when the brain never had it.
-func (b *brainNow) noteAt(p string, at time.Time) workNote {
-	life := b.lives.At(p, at)
-	if now := b.lives.Now(p); now != nil && (life == nil || life.Gone && now.Born.At.Sub(at).Abs() < time.Minute) {
-		// One is written a moment after the task says so, where another may have been.
-		life = now
+// lifeAt is the note a path meant at a moment; nil when the brain never had it. A note is written a moment after its task
+// settles it, where another may have been.
+func (b *brainNow) lifeAt(p string, at time.Time) *memory.Life {
+	life, now := b.lives.At(p, at), b.lives.Now(p)
+	if now != nil && life != nil && life.Gone && now.Born.At.Sub(at).Abs() < time.Minute {
+		return now
 	}
+	return life
+}
+
+// noteOf is a note as it is now, wherever that is: with no path when it is gone.
+func (b *brainNow) noteOf(life *memory.Life) workNote {
 	if life == nil {
 		return workNote{}
 	}
