@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -227,6 +228,87 @@ func TestTheBrainSyncTakesWhatTheUserSaidOfANoteThisComputerChangedWithoutKnowin
 	sync()
 	if w, _ := st.WordsOn("me/coffee.md"); w != nil {
 		t.Errorf("a note written again on purpose is still forgotten: %+v", w)
+	}
+}
+
+func TestTheBrainSyncDoesNotBringBackAForgottenNoteThisComputerMoved(t *testing.T) {
+	cfg, state := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", state)
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
+	defer srv.Close()
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+	brain := t.TempDir()
+	at := func(rel string) string { return filepath.Join(brain, "me", filepath.FromSlash(rel)+".md") }
+	text := func(name, body string) []byte {
+		own := name + "1 " + name + "2 " + name + "3 " + name + "4"
+		return []byte("---\nname: " + name + "\ndescription: " + own + "\nkind: preference\nscope: global\n---\n\n" + body + "\n")
+	}
+	os.MkdirAll(filepath.Join(brain, "me", "archive"), 0o755)
+	os.MkdirAll(filepath.Join(brain, "projects", "api"), 0o755)
+	names := []string{"coffee", "trains", "boats", "shoes", "editor"}
+	for _, name := range names {
+		os.WriteFile(at(name), text(name, "about "+name), 0o644)
+	}
+	sync := func() string {
+		t.Helper()
+		out, err := execute(t, "brain", "sync", "--dir", brain)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	sync()
+	b := memory.Brain{Store: st}
+	for _, name := range names[:4] {
+		if _, _, err := b.Forget("phone", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := b.Correct("phone", "editor", "It is another one.", false); err != nil {
+		t.Fatal(err)
+	}
+	// Archived, moved to another shelf and changed, renamed, and named otherwise only in its file.
+	os.Rename(at("coffee"), at("archive/coffee"))
+	os.Remove(at("trains"))
+	os.WriteFile(filepath.Join(brain, "projects", "api", "trains.md"), text("trains", "changed too"), 0o644)
+	os.Remove(at("boats"))
+	os.WriteFile(at("ships"), []byte(strings.Replace(string(text("boats", "about boats")), "name: boats", "name: ships", 1)), 0o644)
+	os.Rename(at("shoes"), at("boots"))
+	os.Rename(at("editor"), at("archive/editor"))
+	os.WriteFile(at("tea"), text("tea", "a new one"), 0o644)
+	out := sync()
+	for _, rel := range []string{"me/archive/coffee.md", "projects/api/trains.md", "me/ships.md", "me/boots.md", "me/archive/editor.md"} {
+		if _, err := os.Stat(filepath.Join(brain, filepath.FromSlash(rel))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s stays here: %v", rel, err)
+		}
+		if _, err := st.BrainFile(rel); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s went up: %v", rel, err)
+		}
+		if found, _ := filepath.Glob(filepath.Join(state, "kamar", "brain-conflicts", filepath.FromSlash(rel)+".*")); len(found) != 1 {
+			t.Errorf("the copies of %s kept aside: %v", rel, found)
+		}
+	}
+	for _, name := range names[:4] {
+		if w, err := st.WordsOn("me/" + name + ".md"); err != nil || w == nil || w.Kind != store.Forgotten {
+			t.Errorf("%s is no longer forgotten: %+v, %v", name, w, err)
+		}
+	}
+	if data, _ := os.ReadFile(at("editor")); !strings.Contains(string(data), "> It is another one.") {
+		t.Errorf("the corrected note here =\n%s\n%s", data, out)
+	}
+	if _, err := st.BrainFile("me/tea.md"); err != nil {
+		t.Errorf("a new note did not go up: %v", err)
+	}
+	if out := sync(); !strings.Contains(out, "0 down, 0 up") {
+		t.Errorf("a sync once settled: %s", out)
 	}
 }
 

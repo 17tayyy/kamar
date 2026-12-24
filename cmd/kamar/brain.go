@@ -211,7 +211,21 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 				return did, rerr
 			}
 			known := st.Files[c.Path]
+			moved := ""
+			if c.Said > *st.Knew && known != "" && here == "" {
+				if moved, err = b.setAsideMoved(st, c.Path); err != nil {
+					return did, err
+				}
+			}
+			if _, archived := memory.ShelfOf(moved); moved != "" && !archived {
+				shelves[path.Dir(moved)] = true
+			}
 			switch {
+			case moved != "" && c.Sha == "":
+				did.overruled = append(did.overruled, overruled{path: c.Path, gone: true})
+				did.applied++
+				delete(st.Files, c.Path)
+				b.say(fmt.Sprintf("the user had %s forgotten on kamar: this computer's copy, now at %s, is kept aside", c.Path, moved))
 			case here == c.Sha && c.Sha == "":
 				delete(st.Files, c.Path)
 			case here == c.Sha:
@@ -275,6 +289,63 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err er
 			return did, nil
 		}
 	}
+}
+
+// setAsideMoved looks for the note that was at rel when it moved here since the last sync, as when it is archived or
+// renamed, and keeps that copy aside instead of leaving it to go up as a new note. It returns where it was, or none.
+func (b brainSync) setAsideMoved(st *brainState, rel string) (string, error) {
+	at, content := "", []byte(nil)
+	err := filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		to, _ := filepath.Rel(b.dir, p)
+		to = filepath.ToSlash(to)
+		if d.IsDir() {
+			if to != "." && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if st.Files[to] != "" || !syncedFile(to) || !memory.IsNote(to) {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if local, _ := note.KeptLocal(data); !local && sameNote(to, data, rel, st.Files[rel]) {
+			at, content = to, data
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if err != nil || at == "" {
+		return "", err
+	}
+	if err := b.keepAside(at, content); err != nil {
+		return "", err
+	}
+	return at, os.Remove(filepath.Join(b.dir, filepath.FromSlash(at)))
+}
+
+// sameNote says whether the file at to is the note that was at rel, with the content sha: it has its name, or what it
+// said under another.
+func sameNote(to string, data []byte, rel, sha string) bool {
+	if path.Base(to) == path.Base(rel) || store.Sha(data) == sha {
+		return true
+	}
+	n, err := note.Parse(data)
+	if err != nil {
+		return false
+	}
+	name := strings.TrimSuffix(path.Base(rel), ".md")
+	if n.Name == name {
+		return true
+	}
+	n.Name = name
+	was, err := n.Marshal()
+	return err == nil && store.Sha(was) == sha
 }
 
 // take has this computer's copy of a file be kamar's, or go when it is gone there.
