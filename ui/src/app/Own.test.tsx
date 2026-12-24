@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Board } from "~/data/board";
-import type { IdeaView, IssueView } from "~/data/own";
+import type { Definition, IdeaView, IssueView } from "~/data/own";
 
 type Root = import("react-dom/client").Root;
 
@@ -988,8 +988,8 @@ test("what a tab was sending is given back in another that was open before", asy
 });
 
 // remembers has kamar keep what an issue is told, as it does.
-function remembers() {
-  let now = { ...issue, own: { ...issue.own!, definition: { ...issue.own!.definition, what: ["One.", "Two.", "Three."] } } };
+function remembers(has: Partial<Definition> = { what: ["One.", "Two.", "Three."] }) {
+  let now = { ...issue, own: { ...issue.own!, definition: { ...issue.own!.definition, ...has } } };
   Object.defineProperty(answers, "/issues/one?ref=SHO-4&kind=kamar", { get: () => now, configurable: true });
   Object.defineProperty(answers, "POST /issues/SHO-4", {
     get: () => {
@@ -1000,6 +1000,60 @@ function remembers() {
   });
   return () => now.own.definition;
 }
+
+test("what kamar did take of several added at once is not offered again when it is taken out or changed later", async () => {
+  const at = "/?work=issue:kamar:SHO-4";
+  const def = issue.own!.definition;
+  const unsaved = () => panel()!.querySelectorAll("[data-unsaved]").length;
+  await open(at);
+  hang = true;
+  for (const [part, words] of [
+    ["What", "In the cart."],
+    ["What", "By mail."],
+    ["Decided", "Nobody is told."],
+    ["Decided", "It is free."],
+  ]) {
+    await click(button("Add: " + part, panel()!));
+    await type(document.activeElement, words);
+    await act(async () => (document.activeElement as HTMLElement).blur());
+  }
+  expect(sent).toHaveLength(4);
+  await close();
+  hang = false;
+  const by = "person" as const;
+  const now = remembers({
+    what: ["In the cart.", "By mail."],
+    decided: [
+      { what: "Nobody is told.", by },
+      { what: "It is free.", by },
+    ],
+  });
+  await open(at);
+  await settle(30);
+  expect(unsaved()).toBe(0);
+  const first = (does: string, part: string) => panel()!.querySelector(`[aria-label="${does}: ${part}"]`);
+  await click(first("Take out", "What changes"));
+  await settle();
+  await click(first("Edit", "What you said"));
+  const field = panel()!.querySelector("[data-decided] textarea")!;
+  await type(field, "Everybody is told.");
+  await act(async () => (field as HTMLElement).blur());
+  await settle(30);
+  expect(now()).toEqual({
+    ...def,
+    what: ["By mail."],
+    decided: [
+      { what: "Everybody is told.", by },
+      { what: "It is free.", by },
+    ],
+  });
+  expect(unsaved()).toBe(0);
+  await close();
+  await open(at);
+  await settle(30);
+  expect(unsaved()).toBe(0);
+  expect(Object.keys(localStorage).filter((k) => k.startsWith("kamar.draft:issue:"))).toEqual([]);
+});
 
 test("undoing brings back only the point taken out, beside what was written since, and leaves", async () => {
   const now = remembers();

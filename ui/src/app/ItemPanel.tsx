@@ -5,7 +5,7 @@ import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
 import type { Attached } from "~/chat/files";
 import type { After, Board, BoardIssue, Placed } from "~/data/board";
-import { draftOf, lasting, useDraftsUnder } from "~/data/drafts";
+import { draftOf, lasting, setDraft, useDraftsUnder } from "~/data/drafts";
 import { isFromBefore, removeFiles, sendFiles, useKeptFiles } from "~/data/fileDrafts";
 import type { FrameData } from "~/data/frame";
 import { firstLine, isDefined, taskOf, type Capture, type Decided, type Definition, type IdeaView, type IssueView } from "~/data/own";
@@ -346,12 +346,20 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
     placed?.column === "issues" ? placed.card : { title: issue.title, issue: ref, kind: "kamar", repo: issue.repo, project: issue.project, starts: "person" };
   const isDefinedNow = isDefined(def);
 
-  // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
   const drafts = useDraftsUnder(draft(""));
-  const strays = (part: string, list: unknown[]) => {
+  const loose = (part: string, list: unknown[]) => {
     const mine = new Set(["new", ...named(list).map((x) => x.name)].map((name) => draft(`${part}:${name}`)));
-    return isOpen ? drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k) && !had(list)(draftOf(k))) : [];
+    return drafts.filter((k) => k.startsWith(draft(part + ":")) && !mine.has(k));
   };
+  // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
+  const strays = (part: string, list: unknown[]) => (isOpen ? loose(part, list).filter((k) => !had(list)(draftOf(k))) : []);
+  // Those kamar has already go, and not only out of sight: once that is taken out, they would be offered again.
+  const taken = Object.entries({ what: lists.what, done: lists.done_when, out: lists.out, decided: lists.decided })
+    .flatMap(([part, list]) => loose(part, list).filter((k) => had(list)(draftOf(k))))
+    .join("\0");
+  useEffect(() => {
+    if (taken) taken.split("\0").forEach((k) => setDraft(k, ""));
+  }, [taken]);
 
   const lines = (key: "what" | "out", name: string) => {
     const list = lists[key];
