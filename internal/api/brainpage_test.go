@@ -168,16 +168,18 @@ func TestTheNumbersOfTheBrainWithEachFilter(t *testing.T) {
 		"":                              {9, 3, brainKinds{3, 1, 2, 3}, "me:2 projectShop:4 projectdocs:1 others:2"},
 		"?project=Shop":                 {4, 2, brainKinds{2, 1, 0, 1}, "projectShop:4"},
 		"?project=docs":                 {1, 0, brainKinds{0, 0, 0, 1}, "projectdocs:1"},
-		"?card=me":                      {2, 1, brainKinds{0, 0, 2, 0}, "me:2"},
-		"?card=others":                  {2, 0, brainKinds{1, 0, 0, 1}, "others:2"},
-		"?kind=pitfall":                 {3, 2, brainKinds{3, 0, 0, 0}, "projectShop:2 others:1"},
-		"?kind=other&project=Shop":      {1, 0, brainKinds{0, 0, 0, 1}, "projectShop:1"},
+		"?card=me":                      {2, 1, brainKinds{0, 0, 2, 0}, "me:2 projectShop:4 projectdocs:1 others:2"},
+		"?card=Shop":                    {4, 2, brainKinds{2, 1, 0, 1}, "me:2 projectShop:4 projectdocs:1 others:2"},
+		"?card=others":                  {2, 0, brainKinds{1, 0, 0, 1}, "me:2 projectShop:4 projectdocs:1 others:2"},
+		"?kind=pitfall":                 {3, 2, brainKinds{3, 1, 2, 3}, "me:2 projectShop:4 projectdocs:1 others:2"},
+		"?kind=pitfall&card=others":     {1, 0, brainKinds{1, 0, 0, 1}, "me:2 projectShop:4 projectdocs:1 others:2"},
+		"?kind=other&project=Shop":      {1, 0, brainKinds{2, 1, 0, 1}, "projectShop:4"},
 		"?limit=1":                      {9, 3, brainKinds{3, 1, 2, 3}, "me:2 projectShop:4 projectdocs:1 others:2"},
-		"?q=cache":                      {2, 0, brainKinds{2, 0, 0, 0}, "projectShop:1 others:1"},
-		"?q=cache&project=Shop&limit=1": {1, 0, brainKinds{1, 0, 0, 0}, "projectShop:1"},
+		"?q=cache":                      {2, 0, brainKinds{2, 0, 0, 0}, "me:2 projectShop:4 projectdocs:1 others:2"},
+		"?q=cache&project=Shop&limit=1": {1, 0, brainKinds{1, 0, 0, 0}, "projectShop:4"},
 	} {
 		v := k.brain(query)
-		if v.Notes != want.notes || v.Used != want.used || v.Kinds != want.kinds || v.cards() != want.cards || v.Since != "2026-12-19" {
+		if v.Notes != want.notes || v.Used != want.used || v.Kinds != want.kinds || v.cards() != want.cards || v.Since != "2026-12-19" || v.Today != historyNow.Format(time.DateOnly) || !v.Learns {
 			t.Errorf("the brain%s has %d notes, used %d since %s, %+v, %s", query, v.Notes, v.Used, v.Since, v.Kinds, v.cards())
 		}
 	}
@@ -599,14 +601,17 @@ func TestANoteSaysWhichRepositoriesGetIt(t *testing.T) {
 		t.Errorf("%s", v.cards())
 	}
 	// Of a project that shares a shelf with another, the numbers are its own, with no card of the other.
-	for query, want := range map[string]string{
-		"?project=Kit":              "projectKit:2",
-		"?project=Shop":             "projectShop:4",
-		"?project=Kit&kind=pitfall": "projectKit:1",
-		"?project=Kit&q=rows":       "projectKit:1",
+	for query, want := range map[string]struct {
+		cards string
+		notes int
+	}{
+		"?project=Kit":              {"projectKit:2", 2},
+		"?project=Shop":             {"projectShop:4", 4},
+		"?project=Kit&kind=pitfall": {"projectKit:2", 1},
+		"?project=Kit&q=rows":       {"projectKit:2", 1},
 	} {
-		if v := k.brain(query); v.cards() != want || v.Cards[0].Notes != v.Notes {
-			t.Errorf("%s has %d notes in %s, not %s", query, v.Notes, v.cards(), want)
+		if v := k.brain(query); v.cards() != want.cards || v.Notes != want.notes {
+			t.Errorf("%s has %d notes in %s, not %+v", query, v.Notes, v.cards(), want)
 		}
 	}
 	// Each note says what the tasks of each repository are given, the ones they start with and the ones on their files.

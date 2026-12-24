@@ -267,14 +267,7 @@ test("the switch in today's bar opens the new app at the same address, and the n
 
 test("the bar has the six pages, what waits and the projects with what runs", async () => {
   await open();
-  expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual([
-    "/",
-    "/pulls",
-    "/tasks",
-    "/schedules",
-    "/settings/brain",
-    "/settings/performance",
-  ]);
+  expect([...document.querySelectorAll("[data-page]")].map((p) => p.getAttribute("href"))).toEqual(["/", "/pulls", "/tasks", "/schedules", "/brain", "/settings/performance"]);
   expect($('[data-page="board"]')?.textContent).toContain("3 things wait for you");
   expect($('[data-project="shop"]')?.textContent).toContain("2 running");
   await click($('[data-project="blog"]'));

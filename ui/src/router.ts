@@ -1,7 +1,8 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
 import { historyAddress, releaseId } from "./data/history";
 import { newAppKey, stored } from "./lib/stored";
-import { brainMoved, brainPath } from "./work/notes";
+import { brainHome } from "./data/brainPage";
+import { brainMoved, brainPath, notesMoved } from "./work/notes";
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
@@ -15,7 +16,7 @@ export function path(): string {
 // own are the addresses this app has a page for; the others are of no page of kamar's, such as what its API serves.
 const own = [
   /^\/$/,
-  /^\/(tasks|pulls|pages|review|inbox|schedules|guards|settings|chat)$/,
+  /^\/(tasks|pulls|pages|review|inbox|schedules|guards|settings|chat|brain)$/,
   /^\/(tasks|chat|pages)\/[^/]+$/,
   /^\/pulls\/[^/]+\/[^/]+\/\d+$/,
   /^\/settings\/[^/]+$/,
@@ -51,7 +52,7 @@ function releaseMoved(page: string): string {
 export function moved(to: string): string {
   const [, page, search = "", hash = ""] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to) || ["", to];
   if (page === "/memory" || page.startsWith("/memory/")) return brainMoved(page, search);
-  if (page === brainPath) return to;
+  if (page === brainPath || page === brainHome) return notesMoved(to);
   if (page === "/releases" || page.startsWith("/releases/")) return stored(newAppKey) === "on" ? releaseMoved(page) : "/pulls";
   const q = new URLSearchParams(search);
   if (page === "/tasks" && q.get("tab") === "schedules") {
