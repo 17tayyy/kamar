@@ -879,9 +879,10 @@ func (s *Server) linearCard(ctx context.Context, ref string) (issueCard, error) 
 	}
 	cfg := s.Config.Get()
 	v := linearView(i, cfg)
-	v.Body = i.Description
-	if rp := (linearTaker(s.Config)).RepoFor(i); rp != nil {
-		v.Repo = repoName(ctx, rp.Source)
+	// Its project is kamar's, as its card says on the board, and not the one it has in Linear.
+	v.Body, v.Project = i.Description, ""
+	if rp := s.linearRepo(i, cfg.Repos); rp != nil {
+		v.Repo, v.Project = repoName(ctx, rp.Source), rp.InProject()
 	}
 	out := issueCard{issueView: v}
 	said, err := c.Comments(ctx, i.Identifier, 100)

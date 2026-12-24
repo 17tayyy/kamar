@@ -178,6 +178,51 @@ func TestAProjectOfLinearKeepsNoIdeasNorIssuesInKamar(t *testing.T) {
 	}
 }
 
+func TestAnIssueOfLinearSaysTheRepositoryAndTheProjectOfItsCard(t *testing.T) {
+	shop := config.Repo{Source: listSource, Project: "Shop"}
+	engine := config.Repo{Source: "https://github.com/acme/engine.git", Project: "Engine", Linear: config.LinearRepo{Team: "PAY"}}
+	untied := config.Repo{Source: engine.Source, Project: "Engine"}
+	for name, c := range map[string]struct {
+		repos         []config.Repo
+		repo, project string
+	}{
+		"the only one":              {[]config.Repo{shop}, "acme/api", "Shop"},
+		"the one of its team":       {[]config.Repo{shop, engine}, "acme/engine", "Engine"},
+		"none kamar can tell to be": {[]config.Repo{shop, untied}, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := setupLists(t)
+			if err := k.s.Config.Update(func(cfg *config.Config) error {
+				cfg.Repos = c.repos
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			lin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(data), "omments") {
+					fmt.Fprint(w, `{"data":{"issue":{"comments":{"nodes":[]}}}}`)
+					return
+				}
+				fmt.Fprint(w, `{"data":{"issue":{"identifier":"PAY-1","title":"Pay in two","team":{"key":"PAY"},"project":{"name":"Payments"},"state":{"name":"Todo","type":"unstarted"}}}}`)
+			}))
+			t.Cleanup(lin.Close)
+			t.Cleanup(k.s.Settle)
+			k.s.Sources = map[string]Source{"linear": LinearIssues{Config: k.s.Config, Key: func() (string, error) { return "lin", nil }, URL: lin.URL}}
+			if err := k.s.Store.SetCached(linearKey(k.s.Config.Get()), store.Cached{Value: []byte(`[{"identifier":"PAY-1","title":"Pay in two","team":"PAY","project":"Payments"}]`), At: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			card, ok := boardIssueOf(k.board(""), "PAY-1")
+			if !ok || card.Repo != c.repo || card.Project != c.project {
+				t.Errorf("its card has %q and %q, %v", card.Repo, card.Project, ok)
+			}
+			if got := ask[issueCard](k, 200, "GET", "/api/issues/one?ref=PAY-1&kind=linear", nil); got.Repo != c.repo || got.Project != c.project {
+				t.Errorf("read whole it has %q and %q", got.Repo, got.Project)
+			}
+		})
+	}
+}
+
 func TestAReferenceOfKamarsOwnIsNotTakenForOneOfLinear(t *testing.T) {
 	k := setupBloom(t)
 	var asked []string

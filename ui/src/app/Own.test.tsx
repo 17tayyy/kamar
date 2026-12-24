@@ -456,6 +456,18 @@ test("a link to an issue of GitHub or Linear that has its task opens its work, a
   expect(panel()!.querySelector('[data-deed="start"]')).not.toBeNull();
 });
 
+test("an issue of Linear says the project and the repository its card has, and starts there", async () => {
+  answers[ofLinear] = { ...linear, repo: undefined, project: "Payments" };
+  answers["/board"] = { ...board, issues: board.issues.map((i) => (i.issue === "BAN-9" ? { ...i, repo: "acme/blog", project: "blog" } : i)) };
+  await open("/?work=issue:linear:BAN-9");
+  const rail = panel()!.querySelector("[data-rail]")!;
+  // The mark of its project is in it, with its first letter.
+  expect(rail.textContent).toBe("ProjectBblogRepositoryacme/blog");
+  await click(panel()!.querySelector('[data-deed="start"]'));
+  await settle();
+  expect(sent[0]).toMatchObject({ path: "/issues/take", body: { ref: "BAN-9", repo: "acme/blog" } });
+});
+
 test("an issue dragged to Running while it is open leaves no way to start it twice, and has it back when kamar refuses it", async () => {
   answers[ofGitHub] = github;
   await open("/?work=issue:github:acme/blog%2357");

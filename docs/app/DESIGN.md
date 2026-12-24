@@ -197,8 +197,8 @@ again.
   nothing else on the board. Who is on another page, reads something else, searches or writes stays there: the notice
   has an "Open" that leads to it, as the one of an idea noted does.
 - Undoing something taken out brings back only that, beside what was written since.
-- An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. One
-  that has its task opens as that task's work.
+- An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. Its
+  project and its repository are kamar's, the same its card has. One that has its task opens as that task's work.
 - A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
 - A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
 

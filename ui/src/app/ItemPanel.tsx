@@ -913,10 +913,10 @@ function Theirs({ issue, placed, frame, full, open }: ItemProps & { issue: Issue
               <Labels labels={issue.labels} />
             </Datum>
           )}
-          {issue.project && <Project frame={frame} name={issue.project} />}
+          {card.project && <Project frame={frame} name={card.project} />}
           <Datum label={t("own.repo")}>
             <FolderGit2 />
-            {issue.repo ? <span className="truncate">{issue.repo}</span> : <Mut>{t("own.noRepo")}</Mut>}
+            {card.repo ? <span className="truncate">{card.repo}</span> : <Mut>{t("own.noRepo")}</Mut>}
           </Datum>
           {issue.creator && <Datum label={t("detail.author")}>{issue.creator}</Datum>}
         </dl>
