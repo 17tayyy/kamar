@@ -126,7 +126,7 @@ func (l *Lives) At(p string, at time.Time) *Life {
 // Arrived says whether a note came with all those of a computer as it was connected, whatever changed in it since.
 func (life *Life) Arrived() bool { return life.arrived }
 
-// Last is the last note a reference reached, by a path it had or by the name of its file; nil for none.
+// Last is the last note a reference reached, by a path it had, by its name or by that of its file; nil for none.
 func (l *Lives) Last(ref string) *Life {
 	ref = strings.TrimSpace(ref)
 	for _, p := range []string{ref, ref + ".md"} {
@@ -134,11 +134,16 @@ func (l *Lives) Last(ref string) *Life {
 			return hs[len(hs)-1].life
 		}
 	}
+	if ref == "" {
+		return nil
+	}
 	var last *Life
+	var seq int64
 	for _, life := range l.All {
-		if slices.ContainsFunc(life.Paths(), func(p string) bool { return strings.TrimSuffix(path.Base(p), ".md") == ref }) &&
-			(last == nil || last.Versions[len(last.Versions)-1].Seq < life.Versions[len(life.Versions)-1].Seq) {
-			last = life
+		for _, v := range life.Versions {
+			if v.Seq > seq && (v.Name == ref || strings.TrimSuffix(path.Base(v.Path), ".md") == ref) {
+				last, seq = life, v.Seq
+			}
 		}
 	}
 	return last
@@ -183,7 +188,7 @@ func digest(v store.BrainChange) store.NoteVersion {
 	body := string(v.Content)
 	d.Title = strings.TrimSuffix(path.Base(v.Path), ".md")
 	if n, err := note.Parse(v.Content); err == nil {
-		d.Title, body = TitleOf(n), n.Body
+		d.Name, d.Title, body = n.Name, TitleOf(n), n.Body
 	}
 	mark := func(s string) string {
 		sum := sha256.Sum256([]byte(s))

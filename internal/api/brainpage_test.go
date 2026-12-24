@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/17tayyy/wong/memory/graph"
 	"github.com/17tayyy/wong/memory/shelfindex"
 
 	"github.com/17tayyy/kamar/internal/config"
@@ -534,6 +536,37 @@ func TestANoteThatIsGoneSaysSo(t *testing.T) {
 	}
 }
 
+// Links use the name of a note, which need not be that of its file: one with spaces is found by it once renamed or gone.
+func TestANoteIsFoundByTheNamesItHad(t *testing.T) {
+	k := setupBrain(t)
+	k.file("projects/backend/the-big-box.md", brainNote("The big box", "Where it all runs", "pitfall", "It has two disks.", ""), "laptop", "push", historyNow)
+	b := memory.Brain{Store: k.s.Store}
+	if n := k.open("The big box"); n.Path != "projects/backend/the-big-box.md" || n.Name != "The big box" {
+		t.Errorf("by its name: %s %q", n.Path, n.Name)
+	}
+	if _, _, err := b.RenameNote("laptop", "The big box", "The old box"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"The old box", "The big box", "the-big-box", "projects/backend/the-big-box.md"} {
+		if n := k.open(ref); n.Path != "projects/backend/the-old-box.md" {
+			t.Errorf("%s, once renamed, is %s", ref, n.Path)
+		}
+	}
+	if _, err := b.DeleteNote("laptop", "The old box"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"The old box", "The big box", "the-old-box", "the-big-box"} {
+		code, body := k.do("GET", "/api/brain/note?ref="+url.QueryEscape(ref), "")
+		var g brainGone
+		if err := json.Unmarshal([]byte(body), &g); code != http.StatusOK || err != nil || !g.Gone || g.Title != "Where it all runs" || g.Path != "projects/backend/the-old-box.md" {
+			t.Errorf("%s, once gone = %d %s", ref, code, body)
+		}
+	}
+	if code, body := k.do("GET", "/api/brain/note?ref="+url.QueryEscape("The small box"), ""); code != http.StatusNotFound {
+		t.Errorf("a name no note had = %d %s", code, body)
+	}
+}
+
 // Who a note is given to is what the tasks of each repository get, and not all its project: one of two with a shelf each,
 // and one remotes.yaml ties to none, whose tasks get the shelf of its name on its files.
 func TestANoteSaysWhichRepositoriesGetIt(t *testing.T) {
@@ -564,6 +597,17 @@ func TestANoteSaysWhichRepositoriesGetIt(t *testing.T) {
 	// A note is on the card of the project whose tasks get it.
 	if v := k.brain(""); v.cards() != "me:2 projectShop:4 projectdocs:1 projecttools:2 projectKit:2 others:2" {
 		t.Errorf("%s", v.cards())
+	}
+	// Of a project that shares a shelf with another, the numbers are its own, with no card of the other.
+	for query, want := range map[string]string{
+		"?project=Kit":              "projectKit:2",
+		"?project=Shop":             "projectShop:4",
+		"?project=Kit&kind=pitfall": "projectKit:1",
+		"?project=Kit&q=rows":       "projectKit:1",
+	} {
+		if v := k.brain(query); v.cards() != want || v.Cards[0].Notes != v.Notes {
+			t.Errorf("%s has %d notes in %s, not %s", query, v.Notes, v.cards(), want)
+		}
 	}
 	// Each note says what the tasks of each repository are given, the ones they start with and the ones on their files.
 	for _, rp := range k.s.Config.Get().Repos {
@@ -612,6 +656,38 @@ func TestTheNotesRelatedToOne(t *testing.T) {
 	}
 	if n := len(k.open("one").Around); n != 1+brainRelated {
 		t.Errorf("%d around", n)
+	}
+}
+
+// The page keeps what each note cites to find those related to one, and the core reads it each time: both give the same.
+func TestTheRelatedNotesAreThoseOfTheCore(t *testing.T) {
+	k := setupBrain(t)
+	tags := []string{"db", "DB", "limits", "colors", "words"}
+	for i := range 60 {
+		name := fmt.Sprintf("n-%02d", i)
+		k.note("projects/"+[]string{"backend", "frontend", "backend/archive"}[i%3]+"/"+name+".md", "pitfall",
+			fmt.Sprintf("In `internal/x%d.go` and `api/s%d.go`, for ABC-%d, as [[n-%02d]] says.", i*7%6, i*5%9, i*11%8, (i*13+1)%60),
+			fmt.Sprintf("tags: [%s, %s]\nsources:\n  - file:api/s%d.go\n", tags[i%5], tags[(i*3+1)%5], i*i%9), 0)
+	}
+	now, err := k.s.brainNow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, some := regexp.MustCompile(`\]\] \(([^,]+), shares `), 0
+	for p, n := range now.notes {
+		var want []string
+		for _, line := range now.sn.Graph().Related(graph.Note{Path: p, Note: n.note}, brainRelated) {
+			want = append(want, path.FindStringSubmatch(line)[1])
+		}
+		// The core leaves out the notes this one names, and the page those too that name it, which it says apart.
+		got := (&brainReads{brainNow: now}).related(n, func(o *keptNote) bool { return o == n || slices.Contains(now.lib[p].Links, o.path) })
+		if !slices.Equal(got, want) {
+			t.Errorf("related to %s: %v, and the core says %v", p, got, want)
+		}
+		some += len(got)
+	}
+	if some < 60 {
+		t.Errorf("only %d related in all", some)
 	}
 }
 

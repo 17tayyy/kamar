@@ -126,6 +126,35 @@ func TestANoteIsFollowedWhereverItGoes(t *testing.T) {
 	}
 }
 
+// A name leads to the last note that had it, whatever happened later to the others.
+func TestANameLeadsToTheLastNoteThatHadIt(t *testing.T) {
+	b := livesBrain(t)
+	put := must[string](t)
+	put(b.Store.PutBrain("projects/api/big-box.md", noteOf("Big box", "One", "Text."), "", "laptop", "push"))
+	if _, _, err := b.RenameNote("laptop", "Big box", "Old box"); err != nil {
+		t.Fatal(err)
+	}
+	if life := b.lives(t).Last("Big box"); life == nil || life.Path != "projects/api/old-box.md" {
+		t.Fatalf("the name of before leads to %+v", life)
+	}
+	put(b.Store.PutBrain("projects/web/new.md", noteOf("Big box", "Two", "Another."), "", "laptop", "push"))
+	if _, err := b.DeleteNote("laptop", "projects/web/new.md"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := b.Store.BrainFile("projects/api/old-box.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(b.EditNote("laptop", f.Path, f.Sha, noteOf("Old box", "One", "Text, later."), Checks{}))
+	l := b.lives(t)
+	if life := l.Last("Big box"); life == nil || life.Path != "projects/web/new.md" || !life.Gone {
+		t.Errorf("a name another took leads to %+v", life)
+	}
+	if life := l.Last(" Old box "); life == nil || life.Path != "projects/api/old-box.md" || l.Last("") != nil {
+		t.Errorf("the name of now leads to %+v", life)
+	}
+}
+
 // More than twenty new notes of a computer within a minute are its first upload, wherever the minute of the clock ends.
 func TestTheNotesOfAComputerJustConnectedHaveNoDay(t *testing.T) {
 	at := time.Date(2026, 12, 1, 10, 0, 45, 0, time.UTC)

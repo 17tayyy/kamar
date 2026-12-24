@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// NoteVersion is a version of a note of the brain without its text: Sha is empty when it removed the note, Title is what
-// it was called, and Text and Bare tell its text from any other, Bare whatever notes its links name.
+// NoteVersion is a version of a note of the brain without its text: Sha is empty when it removed the note, Name is what
+// links called it and Title what the user reads, and Text and Bare tell its text from any other, Bare whatever notes its
+// links name.
 type NoteVersion struct {
 	Seq     int64
 	Path    string
@@ -17,6 +18,7 @@ type NoteVersion struct {
 	At      time.Time
 	Machine string
 	Op      string
+	Name    string
 	Title   string
 	Text    string
 	Bare    string
@@ -24,10 +26,10 @@ type NoteVersion struct {
 
 // NoteVersions are the versions of notes kept after one, in the order they were made.
 func (s *Store) NoteVersions(after int64) ([]NoteVersion, error) {
-	return many(s.read, `SELECT seq, path, sha, at, machine, op, title, text, bare FROM note_versions WHERE seq > ? ORDER BY seq`, func(row scanner) (NoteVersion, error) {
+	return many(s.read, `SELECT seq, path, sha, at, machine, op, name, title, text, bare FROM note_versions WHERE seq > ? ORDER BY seq`, func(row scanner) (NoteVersion, error) {
 		var v NoteVersion
 		var at string
-		err := row.Scan(&v.Seq, &v.Path, &v.Sha, &at, &v.Machine, &v.Op, &v.Title, &v.Text, &v.Bare)
+		err := row.Scan(&v.Seq, &v.Path, &v.Sha, &at, &v.Machine, &v.Op, &v.Name, &v.Title, &v.Text, &v.Bare)
 		v.At = parse(at)
 		return v, err
 	}, after)
@@ -48,8 +50,8 @@ func (s *Store) AddNoteVersions(vs []NoteVersion) error {
 	}
 	defer tx.Rollback()
 	for _, v := range vs {
-		if _, err := tx.Exec(`INSERT INTO note_versions (seq, path, sha, at, machine, op, title, text, bare) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (seq) DO NOTHING`, v.Seq, v.Path, v.Sha, stamp(v.At), v.Machine, v.Op, v.Title, v.Text, v.Bare); err != nil {
+		if _, err := tx.Exec(`INSERT INTO note_versions (seq, path, sha, at, machine, op, name, title, text, bare) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (seq) DO NOTHING`, v.Seq, v.Path, v.Sha, stamp(v.At), v.Machine, v.Op, v.Name, v.Title, v.Text, v.Bare); err != nil {
 			return err
 		}
 	}

@@ -12,7 +12,7 @@ whole. No page shows them yet: they are asked for with `$V api`.
   what meets them. `after=<next>` gives the rows that follow.
 - `brain-search`: `q=<words>`, the rows by how well they answer and how many they are, and the archived ones in `archived`, whose
   following rows are asked for with `archived=1&after=<archived.next>`.
-- `brain-note`: `ref=<path, name or a path it had>`: what it says, who it is given to, where it comes from, the tasks that had it
+- `brain-note`: `ref=<path, name, or a path or a name it had>`: what it says, who it is given to, where it comes from, the tasks that had it
   and what they said, how many times sessions read it, its changes and the notes around. One that is gone says `gone`.
 
 ## How to get to it (user POV)
@@ -70,10 +70,15 @@ name alone: `$V api GET "/brain/note?ref=greeting-comments-say-hola"` has the re
   Push a note on a shelf `web`, tied in `remotes.yaml`, and one on `tools`, tied to nothing. `given.repos` of the first is `web` alone, with `start`,
   and not `demo`, of the same project; of the second, `tools` without `start`. A task with `[ask]` on each has in its prompt just those that
   say so, and `$RUN/server/data/task-brain/<id>` has the one of `tools`.
+- **A shelf of two projects.** With `verify-kamar-seed/tools` tied to the shelf `demo` in `remotes.yaml`, `$V api GET /brain` counts its notes in
+  the cards of both projects, and `$V api GET "/brain?project=tools"` has the card of `tools` alone, with as many notes as `notes`.
 - **A path of before.** After the archiving, `$V api GET "/brain/note?ref=projects/demo/quotes-in-names.md"` gives it in the archive, with
   `archived` and `created` in its `changes`.
 - **One that is gone.** `$V api POST /wong/notes/delete '{"path":"projects/demo/exit-codes.md"}'` and
   `$V api GET "/brain/note?ref=exit-codes"`: `gone`, with its title. A name nobody ever had answers 404.
+- **A name that is not that of the file.** `$V api POST /wong/notes/new` with a `name` with spaces, `The big box`, which goes in
+  `the-big-box.md`; then `/wong/notes/rename` to `The old box`, and `/wong/notes/delete`. After each, `$V api GET "/brain/note?ref=The%20big%20box"`
+  finds it: at its path, at the new one, and `gone` with its title.
 - **A task from its start to its end.** With learning on, `$V api POST /settings '{"learn":true}'`, and the two notes of
   note-utility.md, queue a task that says `[ask] [learn] [notes-used] [repeat-note]`. While it waits, `$RUN/agent/prompt-1` has
   just the notes of `me` and `demo` whose `given` has `start`, and each has the task in `tasks`, `running`. Once answered and `done`, each has

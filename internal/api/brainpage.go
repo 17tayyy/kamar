@@ -258,7 +258,6 @@ func (s *Server) brainAfter(last *brainNow, cursor int64) (*brainNow, error) {
 		}
 		in.notes = append(in.notes, k)
 	}
-	now.sn.Graph()
 	for _, in := range []*foundIn{&now.live, &now.archived} {
 		slices.SortFunc(in.notes, func(a, b *keptNote) int { return a.spot().compare(b.spot()) })
 		docs := make([]search.Doc, len(in.notes))
@@ -513,7 +512,7 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 	if a.Words != "" {
 		live = r.pick(a, r.search(r.live, a.Words))
 	}
-	r.count(&v, live)
+	r.count(&v, a.Project, live)
 	if a.Words == "" {
 		return v, r.days(&v, a, live)
 	}
@@ -570,15 +569,16 @@ func (r *brainReads) utilities() search.Utilities {
 	return noteuse.Utilities(r.utility(), use)
 }
 
-// count fills the numbers of the page, of all the notes that meet what was asked.
-func (r *brainReads) count(v *brainView, notes []*keptNote) {
+// count fills the numbers of the page, of all the notes that meet what was asked. Of a project, the only card is its own:
+// those notes would be just some of the ones of another it shares a shelf with.
+func (r *brainReads) count(v *brainView, project string, notes []*keptNote) {
 	cards := map[brainPlace]*brainCard{}
 	for _, k := range notes {
 		v.Notes++
 		v.Used += r.used(k)
 		v.Kinds.add(k.kind)
-		places := []brainPlace{r.placeOf(k.shelf, "")}
-		if of := r.projects[k.shelf]; len(of) > 1 {
+		places := []brainPlace{r.placeOf(k.shelf, project)}
+		if of := r.projects[k.shelf]; project == "" && len(of) > 1 {
 			places = nil
 			for _, p := range of {
 				places = append(places, brainPlace{placeProject, p})
