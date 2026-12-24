@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -807,6 +808,26 @@ func TestWhatWaitsForAReleaseComesWithTheBarsAndIsCheckedByItsItem(t *testing.T)
 	}
 	if code, _ := k.do("GET", "/api/history?by=repo", ""); code != http.StatusBadRequest {
 		t.Errorf("all the history by repository answered %d", code)
+	}
+}
+
+func TestWhatWaitsForAReleaseSaysItsDayWhereTheUserIs(t *testing.T) {
+	k := setupHistory(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "Asia/Tokyo"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Midnight in Tokyo is 15:00 in UTC.
+	midnight := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	k.at(midnight.Add(time.Hour))
+	k.release("acme/api", "v1", midnight.AddDate(0, 0, -9))
+	k.closed("acme/api", 3, "", "ann", "main", midnight.Add(-time.Second))
+	k.closed("acme/api", 4, "", "ann", "main", midnight)
+	days := map[string]string{}
+	for _, r := range k.history("?filter=to_release&by=repo").Releases[0].Rows {
+		days[r.Pull] = r.Day
+	}
+	if want := map[string]string{"acme/api#3": "2026-12-22", "acme/api#4": "2026-12-23"}; !maps.Equal(days, want) {
+		t.Errorf("their days are %v, not %v", days, want)
 	}
 }
 

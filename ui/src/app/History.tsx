@@ -1,7 +1,7 @@
 import { Bot, Brain, Check, ChevronRight, Package, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
-import { toast } from "~/components/Toast";
+import { dismiss, toast } from "~/components/Toast";
 import { act } from "~/data/act";
 import { api } from "~/data/api";
 import type { FrameData } from "~/data/frame";
@@ -43,8 +43,6 @@ const long = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", 
 const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
 const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 const dayAndHour = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
-
-const dateHere = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
 
 // dayName is a day as its heading says it, by which one is today for kamar.
 export function dayName(day: string, today: string) {
@@ -378,7 +376,14 @@ function checkTodo(repo: string, { item, what }: HistoryRelease["todo"][number])
       const all = data as History;
       return { ...all, releases: all.releases?.map((r) => (r.repo === repo ? { ...r, todo: r.todo.filter((x) => x.item !== item) } : r)) };
     },
-  }).then((took) => took && toast(t("history.todoSaid"), { sub: what, ms: 5000, undo: () => void act(() => check(false)) }));
+  }).then((took) => {
+    if (!took) return;
+    const undo = () => {
+      dismiss(id);
+      void act(() => check(false));
+    };
+    const id = toast(t("history.todoSaid"), { sub: what, ms: 5000, undo });
+  });
 }
 
 // hourOf is the hour of something of today, with its day when it is of another.
@@ -451,7 +456,7 @@ export function HistoryPage({ data, frame }: { data: History; frame: FrameData }
   const today = bars.at(-1)?.day ?? new Date().toISOString().slice(0, 10);
   const day = dayIn(data, address);
   // What waits for a release goes by repository: a day pressed is gone to by the first that merged in it.
-  const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => dateHere.format(new Date(r.at)) === day);
+  const waited = day && data.releases?.flatMap((r) => r.rows).find((r) => r.day === day);
   const work = useQuery("work");
   const narrowed = !!filter.filter || !!filter.q || !!filter.repo;
 

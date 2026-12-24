@@ -32,6 +32,8 @@ export interface HistoryRow extends BoardCard {
   type: "work" | "pull" | "bots" | "page" | "release" | "flaky" | "brain";
   kind?: Kind;
   at: string;
+  // day is the one it ended in for kamar, only of what waits for a release: any other row comes under its day.
+  day?: string;
   state?: TaskState;
   why?: string;
   alone?: boolean;

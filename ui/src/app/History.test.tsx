@@ -113,7 +113,7 @@ const waits = (): History => ({
         { item: "deploy:2:1", what: "Run the migration" },
         { item: "deploy:2:2", what: "Tell the shops" },
       ],
-      rows: [work("t2", 0, { kind: "to_release" })],
+      rows: [work("t2", 0, { kind: "to_release", day: dayAgo(0) })],
     },
   ],
 });
@@ -473,6 +473,28 @@ test("what waits for a release goes by repository, and what is left to do is mar
   expect(sent).toEqual([{ path: "/next/acme/shop/check", body: { item: "deploy:2:1", done: true } }]);
   expect(all("[data-todo]").map((x) => x.dataset.todo)).toEqual(["deploy:2:2"]);
   expect(document.body.textContent).toContain("Marked as done");
+  // Undone, it is back in the list and nothing says it is done.
+  answers["/history?filter=to_release&by=repo"] = waits();
+  await click(all("button").find((b) => b.textContent!.trim().startsWith("Undo")));
+  await settle(200);
+  expect(sent[1]).toEqual({ path: "/next/acme/shop/check", body: { item: "deploy:2:1", done: false } });
+  expect(all("[data-todo]").map((x) => x.dataset.todo)).toEqual(["deploy:2:1", "deploy:2:2"]);
+  expect(document.body.textContent).not.toContain("Marked as done");
+});
+
+test("a day pressed goes to what merged in it as kamar counts the days, whatever the browser's zone", async () => {
+  const late = waits();
+  late.releases![0].rows[0].day = dayAgo(1);
+  answers["/history?filter=to_release&by=repo"] = late;
+  await open("/tasks?filter=to_release");
+  const went: (string | undefined)[] = [];
+  Element.prototype.scrollIntoView = function (this: HTMLElement) {
+    went.push(this.dataset.row);
+  };
+  await click($(`[data-bar="${dayAgo(1)}"]`));
+  expect([went, $("[data-none]")]).toEqual([["task:t2"], null]);
+  await click($(`[data-bar="${dayAgo(0)}"]`));
+  expect($("[data-none]")?.textContent).toBe("Nothing that day with this filter");
 });
 
 test("the menu of a work has what can be done, and deleting asks first", async () => {

@@ -100,8 +100,10 @@ type historyRow struct {
 	Key  string `json:"key"`
 	Type string `json:"type"`
 	// Kind is how it ended; none for what only happened.
-	Kind  string      `json:"kind,omitempty"`
-	At    time.Time   `json:"at"`
+	Kind string    `json:"kind,omitempty"`
+	At   time.Time `json:"at"`
+	// Day is the one it ended in, only of what waits for a release: any other row comes under its day.
+	Day   string      `json:"day,omitempty"`
 	State store.State `json:"state,omitempty"`
 	// Why is why it did not make it, or was cancelled, and By who cancelled it, when known.
 	Why     string      `json:"why,omitempty"`
@@ -936,6 +938,7 @@ func (h *historyReads) waiting(next []store.Pull) ([]historyRow, error) {
 				r.Task = of[p.Pull.URL]
 			}
 		}
+		r.Day = dateOf(r.At, h.loc).Format(time.DateOnly)
 		out = append(out, r)
 	}
 	return out, nil

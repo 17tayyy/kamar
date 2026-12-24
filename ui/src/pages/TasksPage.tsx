@@ -368,7 +368,7 @@ export function TasksPage() {
   const startable = picked.filter((x) => x.state === "backlog");
   const removable = picked.filter((x) => !["queued", "running", "waiting", "stopping"].includes(x.state));
   const filtered = !!(q || repo);
-  // The board of the new app leads to what ended, as /tasks#done.
+  // An old link may name a group of tasks, as /tasks#done.
   const asked = useHash().slice(1);
   const loaded = !!tasks;
   useEffect(() => {
