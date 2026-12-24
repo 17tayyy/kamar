@@ -314,8 +314,8 @@ again.
   it has only one. A repository pressed stays in the address, marked beside the week with a cross that takes it off, and goes
   as another project, or none, is chosen. Those kamar no longer has are together, last.
 - The estimated cost has the eight weeks in bars, the total and the median of the chosen one, where it goes in eight parts at
-  most, and the five that cost the most, which open at the right as in the history. Reading how the plan is used is apart, in
-  a line, with no project chosen.
+  most, and the five that cost the most, which open at the right as in the history and have its menu, without deleting.
+  Reading how the plan is used is apart, in a line, with no project chosen.
 - A phone leaves out of the table "right the first time" and the cost, and puts the figures two by two.
 - At the foot, a line leads to whether the notes of the brain serve, still in the page of before.
 

@@ -1,4 +1,4 @@
-import { aliasOf, idOf } from "~/data/history";
+import { aliasOf, idOf, type HistoryRow } from "~/data/history";
 import { mondayOf, performanceAddress, viewOf, weekFrom, type Performance } from "~/data/performance";
 import { t } from "~/i18n";
 import { navigate, query } from "~/router";
@@ -27,6 +27,9 @@ export function pickRepo(repo?: string) {
   navigate(performanceAddress({ ...viewOf(location.search), repo }, query("work")));
 }
 
+// actionsOfTop are what the menu of a costliest work has. Deleting one is for the history, which has it whatever it cost.
+export const actionsOfTop = (r: HistoryRow) => actionsOfRow(r).filter((a) => a.does !== "delete");
+
 // usePerformanceBeside is the page as the one something opens beside: J and K go through the works that cost the most.
 export function usePerformanceBeside(data: Performance | undefined, { id, address }: Around): Beside {
   const list = (data?.top ?? []).map((r): Place => ({
@@ -36,8 +39,7 @@ export function usePerformanceBeside(data: Performance | undefined, { id, addres
     project: r.project,
     standing: r.kind && standingOfKind(r.kind),
     where: t("perf.where"),
-    // Deleting one is for the history, which has it whatever it cost.
-    actions: () => actionsOfRow(r).filter((a) => a.does !== "delete"),
+    actions: () => actionsOfTop(r),
     row: r,
   }));
   const view = viewOf(address);

@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, CircleCheck, X } from "lucide-react";
+import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import type { FrameData } from "~/data/frame";
 import { idOf, isRow, type HistoryRow } from "~/data/history";
 import {
@@ -24,9 +25,10 @@ import { link, useAddress, useQuery } from "~/router";
 import { shortRepo, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
 import { Rounds } from "./BoardBits";
+import { BoardMenu } from "./BoardMenu";
 import { Mark, Said } from "./History";
 import { focus, iconButton } from "./look";
-import { askedWeek, goTo, pickRepo, step } from "./performanceView";
+import { actionsOfTop, askedWeek, goTo, pickRepo, step } from "./performanceView";
 import { ProjectMark } from "./ProjectMark";
 
 const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
@@ -357,6 +359,7 @@ function TopRow({ row: r, frame }: { row: HistoryRow; frame: FrameData }) {
       )}
       data-row={r.key}
       {...link(performanceAddress(view, idOf(r)))}
+      {...contextMenu(() => <BoardMenu actions={actionsOfTop(r)} close={closeMenu} />)}
     >
       <Said frame={frame} r={r} title={r.title} />
       <span className="flex shrink-0 text-app-mut text-app-sm tabular-nums phone:hidden @max-[760px]:hidden">

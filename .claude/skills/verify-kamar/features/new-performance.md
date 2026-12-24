@@ -12,7 +12,8 @@ and by repository, and what it cost. It is drawn from one answer, `GET /api/perf
 - `perf-table`: by project, or by repository with one chosen, which stays in the address and is taken off with a press, or as
   another project, or none, is chosen.
 - `perf-cost`: the bars, the total, the median, where it goes and the five that cost the most.
-- `perf-open`: one of those opens at the right, with `J`, `K`, `F` and `Esc` as in the history.
+- `perf-open`: one of those opens at the right, with `J`, `K`, `F` and `Esc` as in the history. Right click or a long press
+  on it has the menu of the history, without deleting.
 - `perf-moved`: `/metrics` and `?tab=summary|weeks|tasks` open here. `?tab=notes` still opens the page of before inside the
   frame, and the line at the foot leads to it.
 
@@ -40,7 +41,7 @@ start `kamar serve` again, which keeps the measure of those that have none.
   "click=header button[aria-label^=demo]" "wait=[data-table=project]"`. With a project of two repositories, leave it also with
   one of them on: `"wait=button[data-repo]"`, the same press, and `"gone=button[data-repo]" "url=/settings/performance"`.
 - **Its works.** `"click=[data-top] [data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k press=f press=f press=Escape
-  "gone=[data-panel=work]"`.
+  "gone=[data-panel=work]"`, and `"rclick=[data-top] [data-row] >> nth=0" "wait=[data-does=link]"` for its menu.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and
   `"goto=/settings/performance?tab=notes" "wait=[role=tab][aria-selected=true]"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and

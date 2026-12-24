@@ -356,6 +356,19 @@ test("a work opens beside the page, J and K go through the costliest, F widens i
   expect(panel()).toBeNull();
 });
 
+test("the menu of a costliest work has what its panel can do, and deleting is left to the history", async () => {
+  answers["/performance"] = performance({ top: [{ ...row("t1", 12), url: "https://github.com/acme/shop/pull/1" }, row("t2", 8)] });
+  await open();
+  const menuOf = async (id: string) => {
+    await act(async () => void $(`[data-row="task:${id}"]`)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })));
+    await settle();
+    return all("[data-does]").map((b) => b.dataset.does);
+  };
+  expect(await menuOf("t1")).toEqual(["github", "link", "duplicate"]);
+  expect(await menuOf("t2")).toEqual(["link", "duplicate"]);
+  expect(panel()).toBeNull();
+});
+
 test("on a phone only the cost chooses a week, and the table leaves out the first round and the cost", async () => {
   phone = true;
   answers["/performance?week=2026-11-30"] = performance({ week: "2026-11-30" });
