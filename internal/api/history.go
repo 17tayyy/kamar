@@ -135,14 +135,15 @@ type historyRow struct {
 type historyAsk struct {
 	Project, Filter, Repo string
 	Words                 []string
-	// Day is the one asked for alone, and Before the one whose days before are asked for; zero when not.
+	// Day is the one asked for alone, and Before the one whose days before are asked for, as dateOf gives them; zero when
+	// not.
 	Day, Before time.Time
 	Days        int
 }
 
 var errHistory = errors.New("the history cannot say that")
 
-func readHistoryAsk(q url.Values, loc *time.Location) (historyAsk, error) {
+func readHistoryAsk(q url.Values) (historyAsk, error) {
 	a := historyAsk{Project: q.Get("project"), Filter: q.Get("filter"), Repo: q.Get("repo"), Words: strings.Fields(strings.ToLower(q.Get("q"))), Days: historyDays}
 	switch a.Filter {
 	case "all":
@@ -153,7 +154,7 @@ func readHistoryAsk(q url.Values, loc *time.Location) (historyAsk, error) {
 	}
 	for name, day := range map[string]*time.Time{"day": &a.Day, "before": &a.Before} {
 		if v := q.Get(name); v != "" {
-			at, err := time.ParseInLocation(time.DateOnly, v, loc)
+			at, err := time.Parse(time.DateOnly, v)
 			if err != nil {
 				return a, fmt.Errorf("%w: %s is a day such as 2026-01-31, not %q", errHistory, name, v)
 			}
@@ -171,7 +172,7 @@ func readHistoryAsk(q url.Values, loc *time.Location) (historyAsk, error) {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
-	a, err := readHistoryAsk(r.URL.Query(), zoneOf(s.Config.Get()))
+	a, err := readHistoryAsk(r.URL.Query())
 	var v historyView
 	if err == nil {
 		v, err = s.historyOf(r.Context(), a)
@@ -242,10 +243,20 @@ func (h *historyReads) more() error {
 	return nil
 }
 
-// today is when the day starts where the user is, as the board has it.
-func (h *historyReads) today() time.Time {
-	y, m, d := h.now.In(h.loc).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, h.loc)
+// dateOf is the day at is of in loc, as a date alone: its midnight in UTC, where every day has one.
+func dateOf(at time.Time, loc *time.Location) time.Time {
+	y, m, d := at.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// startOf is when the day of a date starts in loc: at midnight, or as the clocks go forward where they skip it.
+func startOf(date time.Time, loc *time.Location) time.Time {
+	y, m, d := date.Date()
+	at := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if dateOf(at, loc).Before(date) {
+		_, at = at.ZoneBounds()
+	}
+	return at
 }
 
 func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, error) {
@@ -261,7 +272,7 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 		return historyView{}, err
 	}
 	v := historyView{Days: []historyDay{}}
-	end := h.today().AddDate(0, 0, 1)
+	end := dateOf(h.now, h.loc).AddDate(0, 0, 1)
 	var recent []historyDay
 	if a.Before.IsZero() {
 		if recent, err = h.days(end.AddDate(0, 0, -historyBars), end); err != nil {
@@ -290,7 +301,7 @@ func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, erro
 	if !a.Before.IsZero() && a.Before.Before(end) {
 		end = a.Before
 	}
-	for ; end.After(first); end = end.AddDate(0, 0, -historyBars) {
+	for ; startOf(end, h.loc).After(first); end = end.AddDate(0, 0, -historyBars) {
 		days := recent
 		if recent = nil; days == nil {
 			if days, err = h.days(end.AddDate(0, 0, -historyBars), end); err != nil {
@@ -325,9 +336,10 @@ func (h *historyReads) first() (time.Time, error) {
 	return first, err
 }
 
-// days are the days from from until to, each of them, the latest first, with all their rows, those cancelled too.
+// days are the days from the date from until the date to, each of them, the latest first, with all their rows, those
+// cancelled too.
 func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
-	rows, err := h.rows(from, to)
+	rows, err := h.rows(startOf(from, h.loc), startOf(to, h.loc))
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +351,7 @@ func (h *historyReads) days(from, to time.Time) ([]historyDay, error) {
 		out = append(out, historyDay{historyHead: historyHead{Day: day}, Rows: []historyRow{}})
 	}
 	for _, r := range rows {
-		d := &out[at[r.At.In(h.loc).Format(time.DateOnly)]]
+		d := &out[at[dateOf(r.At, h.loc).Format(time.DateOnly)]]
 		d.Rows = append(d.Rows, r)
 	}
 	for i := range out {
@@ -807,7 +819,7 @@ type historyToReleaseView struct {
 
 func (s *Server) getHistoryToRelease(w http.ResponseWriter, r *http.Request) {
 	var v historyToReleaseView
-	a, err := readHistoryAsk(r.URL.Query(), zoneOf(s.Config.Get()))
+	a, err := readHistoryAsk(r.URL.Query())
 	if err == nil {
 		v, err = s.historyToRelease(r.Context(), a)
 	}

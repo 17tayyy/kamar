@@ -322,8 +322,8 @@ func (b boardReads) worksBy(from, to time.Time, shipping *mcp.Shipping) (map[str
 // days are when today and yesterday start where the user is.
 func (b boardReads) days() (today, yesterday time.Time) {
 	loc := zoneOf(b.cfg)
-	y, m, d := b.now.In(loc).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, loc), time.Date(y, m, d-1, 0, 0, 0, 0, loc)
+	date := dateOf(b.now, loc)
+	return startOf(date, loc), startOf(date.AddDate(0, 0, -1), loc)
 }
 
 // here says whether what is of the repository called name is on the board: all of it without a project.

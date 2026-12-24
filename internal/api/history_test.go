@@ -327,6 +327,69 @@ func TestTheDaysOfTheHistoryChangeWhereTheUserIs(t *testing.T) {
 	}
 }
 
+// The clocks of Chile go forward at midnight: 2026-09-06 starts there at one, 04:00 in UTC.
+func TestADayWithNoMidnightIsADayLikeAnyOther(t *testing.T) {
+	k := setupHistory(t)
+	if err := k.s.Config.Update(func(c *config.Config) error { c.Strange.Zone = "America/Santiago"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	starts := time.Date(2026, 9, 6, 4, 0, 0, 0, time.UTC)
+	k.ended("00000001", store.Done, starts.Add(-time.Second), nil)
+	k.ended("00000002", store.Done, starts, nil)
+	k.ended("00000003", store.Failed, starts.Add(22*time.Hour), nil)
+	k.ended("00000004", store.Done, starts.Add(23*time.Hour), nil)
+	k.ended("00000005", store.Done, starts.Add(48*time.Hour), nil)
+	days := map[string]string{"2026-09-05": "task:00000001=done", "2026-09-06": "task:00000003=failed task:00000002=done", "2026-09-07": "task:00000004=done", "2026-09-08": "task:00000005=done"}
+	// The day itself, the one after, and with the day the clocks change as the last of two weeks.
+	for now, last := range map[time.Time]string{starts.Add(22 * time.Hour): "2026-09-06", starts.Add(24 * time.Hour): "2026-09-07", starts.Add(50 * time.Hour): "2026-09-08", starts.AddDate(0, 0, 13).Add(time.Hour): "2026-09-19"} {
+		k.at(now)
+		v := k.history("?days=31")
+		if len(v.Bars) != historyBars || v.Bars[historyBars-1].Day != last {
+			t.Fatalf("on %s the bars are %+v", last, v.Bars)
+		}
+		day, _ := time.Parse(time.DateOnly, last)
+		for i, b := range v.Bars {
+			if want := day.AddDate(0, 0, i+1-historyBars).Format(time.DateOnly); b.Day != want {
+				t.Errorf("on %s bar %d is of %s, not %s", last, i, b.Day, want)
+			}
+		}
+		for _, d := range v.Days {
+			if got := keysOf([]historyDay{d}); d.Day <= last && got != days[d.Day] {
+				t.Errorf("on %s, %s has %s, not %s", last, d.Day, got, days[d.Day])
+			}
+		}
+		if b := k.board("").EndedYesterday; b != v.Bars[historyBars-2].Works {
+			t.Errorf("on %s the board says %d ended yesterday, and the history %d", last, b, v.Bars[historyBars-2].Works)
+		}
+	}
+	for day, want := range days {
+		if v := k.history("?day=" + day); len(v.Days) != 1 || v.Days[0].Day != day || keysOf(v.Days) != want {
+			t.Errorf("%s is %+v, not %s", day, v.Days, want)
+		}
+	}
+	if got, want := keysOf(k.history("?before=2026-09-07").Days), days["2026-09-06"]+" "+days["2026-09-05"]; got != want {
+		t.Errorf("before the 7th there is %s, not %s", got, want)
+	}
+	if got, want := keysOf(k.history("?before=2026-09-06").Days), days["2026-09-05"]; got != want {
+		t.Errorf("before the 6th there is %s, not %s", got, want)
+	}
+}
+
+func TestADayStartsAtItsFirstMoment(t *testing.T) {
+	for _, zone := range []string{"UTC", "Europe/Madrid", "America/Santiago", "America/Havana", "Atlantic/Azores", "Asia/Beirut", "Africa/Cairo", "America/Asuncion", "America/Sao_Paulo", "Australia/Lord_Howe", "Asia/Tokyo"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for d := time.Date(2016, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() < 2028; d = d.AddDate(0, 0, 1) {
+			at := startOf(d, loc)
+			if !dateOf(at, loc).Equal(d) || !dateOf(at.Add(-time.Nanosecond), loc).Equal(d.AddDate(0, 0, -1)) {
+				t.Errorf("in %s, %s starts at %s", zone, d.Format(time.DateOnly), at)
+			}
+		}
+	}
+}
+
 func TestADayWithNothingIsOnlyInTheBars(t *testing.T) {
 	k := setupHistory(t)
 	if v := k.history(""); len(v.Days) != 0 || len(v.Bars) != historyBars || v.Next != "" {
