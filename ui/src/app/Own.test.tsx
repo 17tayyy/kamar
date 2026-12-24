@@ -505,8 +505,8 @@ test("the plus of each column opens its own, and an issue written there is creat
       body: { title: "Send receipts", text: "Send receipts\nBy mail.", project: "shop", repo: "acme/shop", files: [{ name: "receipt.png", type: "image/png", data: "YWJj" }] },
     },
   ]);
-  // Not taken, it is all back in its place.
-  expect(alerts()).toContain("no room");
+  // Not taken, it is all back in its place, with what was not done and why.
+  expect(alerts()).toContain("The issue was not created: no room");
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("Send receipts\nBy mail.");
   expect(note()!.querySelector('[data-capture="receipt.png"]')).not.toBeNull();
   refuse = "";
@@ -623,7 +623,8 @@ test("an idea kamar does not take comes back with what was written, and stays wh
   await settle(30);
   expect(sent).toEqual([{ path: "/ideas", body: { text: "Loyalty points", project: "", files: [] } }]);
   expect(cards("ideas")).toEqual(["d1", "d2"]);
-  expect(alerts()).toContain("no room");
+  expect(alerts()).toContain("The idea was not saved: no room");
+  expect(document.body.textContent).not.toContain("Noted in Ideas");
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points");
 });
 
@@ -772,15 +773,21 @@ test("what was on its way when the app closed is there when it opens again, with
   expect([($("textarea") as HTMLTextAreaElement).value, captures($('[data-panel="idea"]')!)]).toEqual(["", []]);
 });
 
-test("an idea kamar does not take comes back with its project when it takes the next one", async () => {
-  await open();
+// slowly has kamar answer what is noted only when told whether it takes it.
+function slowly() {
   const ends: ((took: boolean) => void)[] = [];
   const now = fetch;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-    url.endsWith("/ideas") && init?.method === "POST"
+    /\/(ideas|issues)$/.test(url) && init?.method === "POST"
       ? new Promise((done) => ends.push((took) => done(took ? now(url, init) : Response.json({ error: "no room" }, { status: 400 }))))
       : now(url, init),
   );
+  return ends;
+}
+
+test("an idea kamar does not take comes back with its project when it takes the next one", async () => {
+  await open();
+  const ends = slowly();
   await key("c");
   await type($("textarea"), "Loyalty points");
   await click(button("blog", $('[data-panel="idea"]')!));
@@ -794,6 +801,59 @@ test("an idea kamar does not take comes back with its project when it takes the 
   const note = $('[data-panel="idea"]')!;
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("Loyalty points");
   expect(button("blog", note)?.getAttribute("aria-pressed")).toBe("true");
+});
+
+const elsewhere: [string, () => Promise<unknown>][] = [
+  ["on another page", () => click($('[data-page="history"]'))],
+  ["reading something else", () => click(card("SHO-4").querySelector("a"))],
+];
+const here = () => location.pathname + location.search;
+const openIn = (role: string) => button("Open", [...document.querySelectorAll(`[role="${role}"]`)].findLast((n) => button("Open", n)) ?? document.createElement("p"));
+
+for (const [where, leave] of elsewhere)
+  for (const [what, says] of [
+    ["idea", "The idea was not saved: no room"],
+    ["issue", "The issue was not created: no room"],
+  ])
+    test(`an ${what} kamar does not take leaves who is ${where} there, with what they wrote a press away`, async () => {
+      await open();
+      const ends = slowly();
+      await key("c");
+      const note = () => $('[data-panel="idea"]');
+      await type($("textarea"), "Loyalty points");
+      await click(button("shop", note()!));
+      await paste(note()!, "points.png");
+      await click($(`[data-note="${what}"]`));
+      await leave();
+      const at = here();
+      expect(at).not.toBe("/");
+      await act(async () => ends[0](false));
+      await settle(30);
+      expect([here(), note()]).toEqual([at, null]);
+      expect(alerts()).toContain(says);
+      await click(openIn("alert"));
+      await settle(30);
+      expect([here(), note()!.getAttribute("aria-label")]).toEqual(["/", what === "issue" ? "New issue" : "Note an idea"]);
+      expect([($("textarea") as HTMLTextAreaElement).value, captures(note()!)]).toEqual(["Loyalty points", ["points.png"]]);
+    });
+
+test("an idea can be opened from what says it was noted, wherever one is, once kamar has it", async () => {
+  await open();
+  const ends = slowly();
+  answers["POST /ideas"] = idea;
+  await key("c");
+  await type($("textarea"), "Gift cards");
+  await click($('[data-note="idea"]'));
+  expect(document.body.textContent).toContain("Noted in Ideas");
+  expect(openIn("status")).toBeUndefined();
+  await click($('[data-page="history"]'));
+  await act(async () => ends[0](true));
+  await settle(30);
+  expect(here()).toMatch(/^\/tasks/);
+  await click(openIn("status"));
+  await settle();
+  expect(here()).toBe("/?work=idea:d1");
+  expect(panel()!.textContent).toContain("For a birthday.");
 });
 
 test("captures given to an issue stay when kamar refuses them or the app closes, and are sent again", async () => {

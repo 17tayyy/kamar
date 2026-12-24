@@ -8,11 +8,11 @@ import { issueWork, workAddress } from "~/data/whole";
 import { t } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
-import { navigate, path, query } from "~/router";
+import { navigate } from "~/router";
 import { Captures, take, useFiles } from "./Captures";
 import { focus, iconButton, touchButton } from "./look";
 import { note, type Noting } from "./noting";
-import { createIssue, ownOf, saveIdea } from "./ownActions";
+import { atBoard, createIssue, ownOf, saveIdea } from "./ownActions";
 import { ProjectMark } from "./ProjectMark";
 
 function Choice({ on, phone, onClick, children }: { on: boolean; phone: boolean; onClick: () => void; children: ReactNode }) {
@@ -103,7 +103,8 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
   }, [open]);
   useEffect(() => setLacks(""), [project, repo, noting]);
 
-  // send closes the panel at once, and opens it again with all that was written when kamar does not take it.
+  // send closes the panel at once, and opens it again with all that was written when kamar does not take it. Whoever went
+  // elsewhere meanwhile stays there, also with what they are writing.
   async function send(what: Noting) {
     if (what === "issue" ? !text.trim() : !text.trim() && !files.length) return;
     if (what === "issue" && (!project || (project.repos.length > 1 && !repo))) return setLacks(project ? "own.needsRepo" : "own.needsProject");
@@ -112,12 +113,9 @@ export function Idea({ noting, onClose, projects, phone, over }: Props) {
     onClose();
     const took = await sendFiles<boolean | string | undefined>(filesKey, files, () => (what === "idea" ? saveIdea(written) : createIssue(written)));
     sent.forEach((settle) => settle(!!took));
-    if (took) {
-      // Whoever went elsewhere meanwhile stays there.
-      if (typeof took === "string" && path() === "/" && !query("work")) navigate(workAddress(issueWork("kamar", took)));
-      return;
-    }
-    note(what);
+    if (!atBoard()) return;
+    if (!took) note(what);
+    else if (typeof took === "string") navigate(workAddress(issueWork("kamar", took)));
   }
 
   if (!open) return null;

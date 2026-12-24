@@ -8,9 +8,11 @@ import { both, ideaFirst, made, noted, onIdea, onOwn, ownFirst, withoutIdea, typ
 import type { FrameData, FrameProject } from "~/data/frame";
 import type { Change } from "~/data/live";
 import { firstLine, isDefined, type Capture, type Definition, type IdeaView, type IssueView } from "~/data/own";
-import { ideaWork, issueWork, workPath, type IssueKind, type Item } from "~/data/whole";
+import { ideaWork, issueWork, workAddress, workPath, type IssueKind, type Item } from "~/data/whole";
 import { t } from "~/i18n";
+import { navigate, path, query } from "~/router";
 import { choose, type Choice } from "./Choose";
+import { note, type Noting } from "./noting";
 import { ProjectMark } from "./ProjectMark";
 
 // ownOf are the projects whose ideas and issues are kept in kamar: those of the others go in Linear.
@@ -256,14 +258,27 @@ export interface Written {
   files: Attached[];
 }
 
+// atBoard says whether the user is at the board with nothing open beside it, where the panel to write opens by itself.
+export const atBoard = () => path() === "/" && !query("work");
+
+// notTaken says what kamar did not take and why. What was written is back in its panel, a press away for who is elsewhere.
+const notTaken = (what: Noting, sub: string) => (why: string) =>
+  void toast(t(what === "idea" ? "frame.ideaFailed" : "own.createFailed", { why }), { kind: "error", sub, open: atBoard() ? undefined : () => note(what) });
+
 // saveIdea and createIssue keep what the user wrote, and say whether kamar took it.
-export function saveIdea({ text, project, files }: Written) {
+export async function saveIdea({ text, project, files }: Written): Promise<boolean> {
   const title = firstLine(text) || files[0]?.name || "";
-  return act(() => api("/ideas", { text, project, files: sending(files) }), {
+  const says = t("frame.ideaSaved");
+  const said = toast(says, { sub: title });
+  let id = "";
+  const took = await act(async () => ({ id } = await api<IdeaView>("/ideas", { text, project, files: sending(files) })), {
     change: noted({ id: "", title, text, project: project || undefined, files: files.length, from: "app", at: new Date().toISOString() }),
-    says: t("frame.ideaSaved"),
-    sub: title,
+    failed: notTaken("idea", title),
   });
+  // It can be opened once kamar gives its name.
+  dismiss(said, true);
+  if (took) toast(says, { sub: title, ms: 4_000, open: () => navigate(workAddress(ideaWork(id))) });
+  return took;
 }
 
 export async function createIssue({ text, project, repo, files }: Written): Promise<string | undefined> {
@@ -271,6 +286,7 @@ export async function createIssue({ text, project, repo, files }: Written): Prom
   let ref: string | undefined;
   await act(async () => (ref = (await api<IssueView>("/issues", { title, text, project, repo, files: sending(files) })).ref), {
     change: made({ title, project, repo, files: files.length, kind: "kamar", issue_kind: "kamar", starts: "person" }),
+    failed: notTaken("issue", title),
   });
   return ref;
 }

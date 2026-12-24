@@ -350,6 +350,10 @@ test("C notes an idea, of a project or of none, and keeps what was written until
   await click(inside("Save the idea"));
   expect(sent).toEqual([{ path: "/ideas", body: { text: "Gift cards", project: "blog", files: [] } }]);
   expect(panel()).toBeNull();
+  // What it says it saved opens as any other work does.
+  answers["/ideas/t9"] = { id: "t9", text: "Gift cards", files: [], from: "app", state: "open", created: new Date().toISOString() };
+  await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Open"))!);
+  expect(location.pathname + location.search).toBe("/?work=idea:t9");
   await key("c");
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("");
 });
