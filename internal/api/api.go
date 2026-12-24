@@ -226,6 +226,7 @@ func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
 // would want to know.
 func (s *Server) watch(ctx context.Context, every time.Duration) {
 	last, _ := s.Store.Version()
+	byOthers := s.Config.ByOthers()
 	board := ""
 	var lapsed, summed, released time.Time
 	s.lookForNews(ctx)
@@ -255,6 +256,11 @@ func (s *Server) watch(ctx context.Context, every time.Duration) {
 			last = v
 			s.Hub.Publish(Event{Type: "changed"})
 			s.lookForNews(ctx)
+		}
+		// What this kamar saves of its settings, whoever saved it tells.
+		if n := s.Config.ByOthers(); n != byOthers {
+			byOthers = n
+			s.Hub.Publish(Event{Type: "changed"})
 		}
 		board = s.hearBoard(board)
 	}

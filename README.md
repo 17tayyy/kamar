@@ -125,7 +125,10 @@ out, and Settings changes them later, along with Linear and the keys. It
 runs queued tasks a few agents at a time, waits when the Claude plan nears its limits,
 takes GitHub and Linear issues that carry the `kamar` label, and follows every pull
 request and release of those repositories. The app keeps all of it in `kamar.yaml` in the same
-folder, which you can also write by hand; kamar reads it again when it changes:
+folder, which you can also write by hand; kamar reads it again when it changes. An agent changes
+one of kamar's own settings with `set_setting`, once you agree. One setting is saved at a time over
+what the file has at that moment, so two changed at once, from the app, an agent or by hand, are
+both kept:
 
 ```yaml
 repos:

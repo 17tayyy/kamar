@@ -394,3 +394,30 @@ func TestTheSettingsDoNotWaitForGitHubNorLinear(t *testing.T) {
 	k.stop()
 	k.s.Settle()
 }
+
+func TestTheAppsHearOfASettingAnotherKamarSaves(t *testing.T) {
+	k := setup(t)
+	go k.s.watch(k.s.ctx, 20*time.Millisecond)
+	events, stop := k.s.Hub.Subscribe()
+	defer stop()
+	other, err := config.Open(k.s.Config.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Once it looks, so that what it hears is the setting.
+	time.Sleep(100 * time.Millisecond)
+	for len(events) > 0 {
+		<-events
+	}
+	if _, _, err := settings.Set(other, "rounds", json.RawMessage(`4`), nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-events:
+		if e.Type != "changed" || k.s.Config.Get().ReviewRounds() != 4 {
+			t.Errorf("event = %+v, with %d rounds", e, k.s.Config.Get().ReviewRounds())
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the open apps are not told")
+	}
+}

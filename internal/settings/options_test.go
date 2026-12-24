@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -196,6 +198,38 @@ func TestWhatKamarRefusesSaysWhyWithACode(t *testing.T) {
 		}
 		if before, _ := Every(was); fmt.Sprint(before) != fmt.Sprint(mustEvery(t, live)) {
 			t.Errorf("%s refused changed the settings", c.key)
+		}
+	}
+}
+
+func TestTwoKamarsOnAComputerSavingAtOnceKeepBoth(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kamar.yaml")
+	// kamar serve and a kamar mcp each have the file open.
+	var kamars [2]*config.Live
+	for i := range kamars {
+		live, err := config.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kamars[i] = live
+	}
+	for n := 1; n <= 50; n++ {
+		n := n%9 + 1
+		var wg sync.WaitGroup
+		for i, key := range []string{"prompt_notes.max", "inbox_review.notices"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, _, err := Set(kamars[i], key, json.RawMessage(strconv.Itoa(n)), noComputers); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
+		for i, live := range kamars {
+			if c := live.Get(); c.PromptNotes.Most() != n || c.Review.Filled().Notices != n {
+				t.Fatalf("both saving %d, the kamar %d has %d and %d", n, i, c.PromptNotes.Most(), c.Review.Filled().Notices)
+			}
 		}
 	}
 }

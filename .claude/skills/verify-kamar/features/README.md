@@ -94,5 +94,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   row opens, what waits for a release with what is left to do, and the old addresses that lead there.
 - [What is automatic, in the new app](./new-auto.md): the week ahead, the scheduled tasks and the guards with how their
   last times went, one done now and its work opened, a stopped guard tried again, and the old addresses that lead there.
+- [The settings of the new app, in the server](./new-settings.md): all its window will show in one answer, one setting
+  saved at a time, also two at once from the app and an agent, and the code of why kamar does not take one.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.
