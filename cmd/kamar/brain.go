@@ -30,12 +30,14 @@ import (
 
 // This computer keeps a copy of the brain as files, which Claude Code reads, and syncs it with kamar's server: what
 // changed there comes down, what changed here goes up, and when both changed a file, the server's copy is kept
-// aside for the user to look at.
+// aside for the user to look at; or this computer's, when the server's is what the user said of a note since.
 
 // brainState is what this computer last synced of a brain folder: where it stands in the server's changes, and the
-// version of each file both sides had, and the version of each file it already said was too large for the server.
+// version of each file both sides had, and the version of each file it already said was too large for the server. Knew is
+// where it stood when a pull that did not end began, all it knew of the server when its copy changed.
 type brainState struct {
 	Cursor   int64             `json:"cursor"`
+	Knew     *int64            `json:"knew,omitempty"`
 	Files    map[string]string `json:"files"`
 	TooLarge map[string]string `json:"too_large,omitempty"`
 }
@@ -170,14 +172,31 @@ type brainSync struct {
 	say    func(string)
 }
 
+// pulled is what a pull did: how many files it brought down, the conflicts, which changed on both sides and stay as they
+// are here, and the notes overruled, whose copy here gave way to what the user said of them on kamar.
+type pulled struct {
+	applied   int
+	conflicts []string
+	overruled []overruled
+}
+
+// overruled is a note the user corrected on kamar, or had forgotten, that had changed here without knowing it.
+type overruled struct {
+	path string
+	gone bool
+}
+
 // pull brings down what changed on the server since the state's cursor.
-func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, conflicts []string, err error) {
+func (b brainSync) pull(ctx context.Context, st *brainState) (did pulled, err error) {
 	shelves := map[string]bool{}
+	if st.Knew == nil {
+		knew := st.Cursor
+		st.Knew = &knew
+	}
 	for {
-		since := st.Cursor
-		page, err := b.client.BrainChanges(ctx, since)
+		page, err := b.client.BrainChanges(ctx, st.Cursor)
 		if err != nil {
-			return applied, conflicts, err
+			return did, err
 		}
 		for _, c := range page.Changes {
 			if !syncedFile(c.Path) {
@@ -189,7 +208,7 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 			if rerr == nil {
 				here = store.Sha(local)
 			} else if !errors.Is(rerr, fs.ErrNotExist) {
-				return applied, conflicts, rerr
+				return did, rerr
 			}
 			known := st.Files[c.Path]
 			switch {
@@ -200,9 +219,9 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 			case c.Sha == known:
 			case here == known:
 				if err := b.take(st, c); err != nil {
-					return applied, conflicts, err
+					return did, err
 				}
-				applied++
+				did.applied++
 				if _, archived := memory.ShelfOf(c.Path); memory.IsNote(c.Path) && !archived {
 					shelves[path.Dir(c.Path)] = true
 				}
@@ -213,28 +232,28 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 				st.Files[c.Path] = c.Sha
 				shelves[path.Dir(c.Path)] = true
 				b.say(fmt.Sprintf("%s changed here and on kamar: it is written again from the notes", c.Path))
-			case c.Said > since:
+			case c.Said > *st.Knew:
 				// The user corrected the note, or had it forgotten, and this computer did not know when it changed its copy:
 				// kamar's holds, and this one stays aside.
-				conflicts = append(conflicts, c.Path)
+				did.overruled = append(did.overruled, overruled{path: c.Path, gone: c.Sha == ""})
 				if rerr == nil {
 					if err := b.keepAside(c.Path, local); err != nil {
-						return applied, conflicts, err
+						return did, err
 					}
 				}
 				if err := b.take(st, c); err != nil {
-					return applied, conflicts, err
+					return did, err
 				}
-				applied++
+				did.applied++
 				if _, archived := memory.ShelfOf(c.Path); !archived {
 					shelves[path.Dir(c.Path)] = true
 				}
 				b.say(fmt.Sprintf("the user corrected %s, or had it forgotten, on kamar: kamar's stays, and this computer's copy is kept aside", c.Path))
 			default:
 				// Both changed it: this computer's copy wins, and kamar's stays aside here and in its history.
-				conflicts = append(conflicts, c.Path)
+				did.conflicts = append(did.conflicts, c.Path)
 				if err := b.keepAside(c.Path, c.Content); err != nil {
-					return applied, conflicts, err
+					return did, err
 				}
 				if c.Sha == "" {
 					delete(st.Files, c.Path)
@@ -249,10 +268,11 @@ func (b brainSync) pull(ctx context.Context, st *brainState) (applied int, confl
 			// The notes that came down may leave a shelf's index behind, as one written by hand or by an older kamar.
 			for _, folder := range slices.Sorted(maps.Keys(shelves)) {
 				if err := brain.Reindex(filepath.Join(b.dir, filepath.FromSlash(folder))); err != nil {
-					return applied, conflicts, err
+					return did, err
 				}
 			}
-			return applied, conflicts, nil
+			st.Knew = nil
+			return did, nil
 		}
 	}
 }
@@ -452,8 +472,9 @@ func newBrainCmd() *cobra.Command {
 		Long: "Bring down what changed in the brain on kamar's server, and send up what changed in this computer's\n" +
 			"copy, a folder of notes Claude Code reads (~/.wong, or WONG_BRAIN, or --dir). A file that changed on\n" +
 			"both sides stays as it is here and goes up, and kamar's copy is kept aside in kamar's state folder, and\n" +
-			"in kamar's history of the file. It reaches the\n" +
-			"server as kamar worker does, with this computer's connection.",
+			"in kamar's history of the file. But a note you corrected on kamar, or had it forget, that had changed\n" +
+			"here before this computer knew stays as kamar has it, and the copy kept aside is this computer's. It\n" +
+			"reaches the server as kamar worker does, with this computer's connection.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if dir == "" {
@@ -480,7 +501,7 @@ func newBrainCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			applied, conflicts, err := b.pull(ctx, &st)
+			did, err := b.pull(ctx, &st)
 			if serr := st.save(dir); err == nil {
 				err = serr
 			}
@@ -494,11 +515,14 @@ func newBrainCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !quiet || applied+sent+len(conflicts) > 0 {
+			if !quiet || did.applied+sent+len(did.conflicts) > 0 {
 				var parts []string
-				parts = append(parts, fmt.Sprintf("%d down", applied), fmt.Sprintf("%d up", sent))
-				if len(conflicts) > 0 {
-					parts = append(parts, fmt.Sprintf("%d changed on both sides", len(conflicts)))
+				parts = append(parts, fmt.Sprintf("%d down", did.applied), fmt.Sprintf("%d up", sent))
+				if len(did.conflicts) > 0 {
+					parts = append(parts, fmt.Sprintf("%d changed on both sides", len(did.conflicts)))
+				}
+				if len(did.overruled) > 0 {
+					parts = append(parts, fmt.Sprintf("%d kept as you left them on kamar", len(did.overruled)))
 				}
 				fmt.Fprintf(out, "brain synced with %s: %s\n", wc.Server, strings.Join(parts, ", "))
 			}

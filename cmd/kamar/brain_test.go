@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
+	"github.com/17tayyy/wong/memory/hook"
 
 	"github.com/17tayyy/kamar/internal/api"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -223,6 +227,106 @@ func TestTheBrainSyncTakesWhatTheUserSaidOfANoteThisComputerChangedWithoutKnowin
 	sync()
 	if w, _ := st.WordsOn("me/coffee.md"); w != nil {
 		t.Errorf("a note written again on purpose is still forgotten: %+v", w)
+	}
+}
+
+// overruledFixture is a computer in step with a brain that changed its copy of a note, me/editor.md, while the user
+// corrected it on kamar, and then kamar changed as many files more as a page of changes takes, and the note again.
+func overruledFixture(t *testing.T, more int) (h *hookServer, corrected string, fail *atomic.Bool) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	fail = &atomic.Bool{}
+	kamar, first := (&api.Server{Store: st, Data: t.TempDir()}).Handler(), ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if since := r.URL.Query().Get("since"); fail.Load() && since != "" {
+			// The page after the first one does not come.
+			if first == "" {
+				first = since
+			}
+			if since != first {
+				http.Error(w, `{"error":"down"}`, http.StatusBadGateway)
+				return
+			}
+		}
+		kamar.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	_, token, _ := st.AddDevice("desk (worker)")
+	const editor = "---\nname: editor\ndescription: The editor they use\nkind: preference\nscope: global\n---\n\nvim\n"
+	write := func(writes ...store.BrainWrite) {
+		t.Helper()
+		if conflicts, err := st.ApplyBrain(writes, "app", store.NewOp("edit")); err != nil || len(conflicts) > 0 {
+			t.Fatal(conflicts, err)
+		}
+	}
+	write(store.BrainWrite{Path: "me/editor.md", Content: []byte(editor)}, store.BrainWrite{Path: "me/tea.md", Content: []byte(strings.ReplaceAll(editor, "editor", "tea"))})
+	h = &hookServer{sync: brainSync{client: remote.Client{Server: srv.URL, Token: token}, dir: t.TempDir(), say: func(string) {}}, wait: time.Second}
+	if _, _, err := h.Pull(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b := memory.Brain{Store: st}
+	if _, _, err := b.Correct("phone", "me/editor.md", "They use emacs.", false); err != nil {
+		t.Fatal(err)
+	}
+	var writes []store.BrainWrite
+	for i := range more {
+		writes = append(writes, store.BrainWrite{Path: fmt.Sprintf("projects/acme/n%03d.md", i), Content: []byte("x")})
+	}
+	if more > 0 {
+		write(writes...)
+	}
+	f, _ := st.BrainFile("me/editor.md")
+	if _, err := b.SetDescription("app", "me/editor.md", f.Sha, "They use emacs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.sync.dir, "me", "editor.md"), []byte(editor+"And tmux.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, _ = st.BrainFile("me/editor.md")
+	return h, string(f.Content), fail
+}
+
+func TestASessionIsToldToLeaveWhatTheUserCorrectedAsItIs(t *testing.T) {
+	h, corrected, _ := overruledFixture(t, 0)
+	text := hook.SessionStart(context.Background(), hook.Input{Cwd: t.TempDir()}, hook.Env{Agent: hook.Claude, Brain: h.sync.dir, Home: t.TempDir(), Server: h})
+	if strings.Contains(text, "changed both here and on") || strings.Contains(text, "This machine's version stays") {
+		t.Errorf("the session is told to bring the old text back:\n%s", text)
+	}
+	if !strings.Contains(text, "- me/editor.md (corrected)") || !strings.Contains(text, "do not bring back into them") {
+		t.Errorf("the session starts with\n%s", text)
+	}
+	if got, _ := os.ReadFile(filepath.Join(h.sync.dir, "me", "editor.md")); string(got) != corrected {
+		t.Errorf("the note here =\n%s", got)
+	}
+	if _, _, err := h.Pull(context.Background()); err != nil || h.Notices(context.Background()) != "" {
+		t.Errorf("the next session is told again: %v\n%s", err, h.Notices(context.Background()))
+	}
+}
+
+func TestTheBrainSyncKnowsWhatItDidNotKnowOverManyPages(t *testing.T) {
+	for _, cut := range []bool{false, true} {
+		h, corrected, fail := overruledFixture(t, 500)
+		if fail.Store(cut); cut {
+			if _, _, err := h.Pull(context.Background()); err == nil {
+				t.Fatal("the pull went on without its second page")
+			}
+			fail.Store(false)
+		}
+		conflicts, _, err := h.Pull(context.Background())
+		if err != nil || len(conflicts) > 0 || len(h.overruled) != 1 {
+			t.Errorf("cut %v: conflicts %v, overruled %v, %v", cut, conflicts, h.overruled, err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(h.sync.dir, "me", "editor.md")); string(got) != corrected {
+			t.Errorf("cut %v: the note here =\n%s", cut, got)
+		}
+		if st, err := loadBrainState(h.sync.dir); err != nil || st.Knew != nil {
+			t.Errorf("cut %v: once whole, the pull still goes on: %+v, %v", cut, st.Knew, err)
+		}
 	}
 }
 
