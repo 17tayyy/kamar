@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/17tayyy/wong/memory/note"
+
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/memory"
@@ -221,7 +223,7 @@ func TestUndoingACorrectionBringsTheNoteBackWhateverItsRewriting(t *testing.T) {
 		return err
 	}
 	for name, how := range map[string]func(*Strange) error{"by the note": undo, "from the history": fromHistory} {
-		for _, when := range []string{"before", "during", "after"} {
+		for _, when := range []string{"before", "during", "after", "verified"} {
 			s, state := saidFixture(t)
 			// Another note of the shelf changes its index meanwhile.
 			correct(t, s, said)
@@ -239,6 +241,22 @@ func TestUndoingACorrectionBringsTheNoteBackWhateverItsRewriting(t *testing.T) {
 				}
 				os.Remove(hold)
 				<-ended
+			case "verified":
+				rewriteNow(t, s)
+				// The night finds that it holds, and says when.
+				w := wordsOn(t, s, portPath)
+				n, err := note.Parse([]byte(content(t, s, portPath)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				n.Verified = time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+				data, _ := n.Marshal()
+				if _, err := s.Store.ApplyBrain([]store.BrainWrite{{Path: portPath, Base: w.Sha, Content: data}}, reviewerMachine, "reviewed:1"); err != nil {
+					t.Fatal(err)
+				}
+				if err := how(s); err != nil {
+					t.Fatal(err)
+				}
 			case "after":
 				rewriteNow(t, s)
 				fallthrough

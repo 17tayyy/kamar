@@ -63,6 +63,10 @@ note at `rewriting`.
 - The librarian: with the example shelf of librarian.md, correct `old-test-runner`, which it would archive, and set its
   `updated_at` in `brain_files` and its `at` in `brain_history` ten weeks back, as correcting makes it recent. After
   `$V api POST /brain/librarian '{}'` it is still on the shelf; with the correction undone and aged again, it is archived.
+  The run may have marked it `verified`, and its correction is undone all the same. That shelf also has two notes on one
+  subject, which the double merges into the first, `greet-prints-hello`: with `greet-says-hello` corrected, in words close
+  to its own, nothing is merged and `$RUN/logs/server.log` says why; with `greet-prints-hello` corrected instead, it stays
+  and the other one goes to the archive.
 
 ## Gotchas
 
@@ -70,5 +74,6 @@ note at `rewriting`.
   under them, what waited goes within a minute.
 - `$V api` hides why kamar refuses something: call the API with `curl` and the token of `$V seed` to read it.
 - Correcting a note again before it is rewritten puts the new words in place of the first ones.
-- Undoing refuses with 409 once somebody changed the note after the correction, and leaves it as it is.
+- Undoing refuses with 409 once somebody changed the note after the correction, and leaves it as it is. The day kamar
+  last found it to hold, its `verified`, is no change.
 - The double writes whatever the words say: it proves kamar's path, not that a real agent keeps the rest of the note.

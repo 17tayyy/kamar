@@ -762,7 +762,7 @@ func (b Brain) Latest(vs []store.BrainChange) bool {
 	if len(vs) > 0 {
 		if w := b.saidBy(vs[0].Op); w != nil {
 			f, err := b.Store.BrainFile(w.Path)
-			return w.Kind == store.Forgotten || err == nil && f.Sha == w.Sha
+			return w.Kind == store.Forgotten || err == nil && b.asCorrected(*w, f)
 		}
 	}
 	notes := slices.ContainsFunc(vs, func(v store.BrainChange) bool { return IsNote(v.Path) })

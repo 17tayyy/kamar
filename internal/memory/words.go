@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	wongmemory "github.com/17tayyy/wong/memory"
 	"github.com/17tayyy/wong/memory/graph"
@@ -255,11 +257,35 @@ func (b Brain) undoCorrection(machine string, w store.Words) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if sn.Files[w.Path].Sha != w.Sha {
+	f := sn.Files[w.Path]
+	if !b.asCorrected(w, f) {
 		return "", refuse(ErrNotLatest, "%s changed after it was corrected, so the correction was not undone. Restore the version you want from the history.", w.Path)
 	}
 	op := store.NewOp("undo")
-	return op, b.commit(machine, op, sn.reindexed([]store.BrainWrite{{Path: w.Path, Base: w.Sha, Content: w.Before}}))
+	return op, b.commit(machine, op, sn.reindexed([]store.BrainWrite{{Path: w.Path, Base: f.Sha, Content: w.Before}}))
+}
+
+// asCorrected says whether a corrected note is as kamar last wrote it from what the user said, but for the day it was
+// last found to hold, which says nothing new of it.
+func (b Brain) asCorrected(w store.Words, f store.BrainFile) bool {
+	if f.Sha == w.Sha {
+		return true
+	}
+	v, err := b.Store.BrainVersion(w.Seq)
+	if err != nil || v.Sha != w.Sha {
+		return false
+	}
+	undated := func(content []byte) []byte {
+		n, err := note.Parse(content)
+		if err != nil {
+			return nil
+		}
+		n.Verified = time.Time{}
+		data, _ := n.Marshal()
+		return data
+	}
+	was := undated(v.Content)
+	return was != nil && bytes.Equal(was, undated(f.Content))
 }
 
 // Rewritten is a note as an agent wrote it again from what the user said: all it may change of it.
