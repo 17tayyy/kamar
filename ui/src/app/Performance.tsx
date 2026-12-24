@@ -278,7 +278,7 @@ function CostBars({ data }: { data: Performance }) {
   );
 }
 
-// share says a part of a cost: one that rounds to nothing is not 0 %.
+// part says what part of a cost this is: one that rounds to nothing is not 0 %.
 const part = (usd: number, of: number) => (usd / of < 0.005 ? "<1 %" : `${Math.round((usd / of) * 100)} %`);
 
 function Cost({ data }: { data: Performance }) {
