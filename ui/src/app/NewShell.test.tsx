@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { endTimers } from "./endTimers";
 import type { AppPage } from "./pages";
 
 type Root = import("react-dom/client").Root;
@@ -42,6 +43,7 @@ let box: HTMLElement;
 let act: typeof import("react").act;
 let streams = 0;
 
+endTimers();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
@@ -317,7 +319,7 @@ test("the foot opens the plan, which closes with another press, with Escape and 
   expect(panel()).toBeNull();
 });
 
-test("C notes an idea, which is a task of the backlog that starts by hand", async () => {
+test("C notes an idea, of a project or of none, and keeps what was written until it is saved", async () => {
   await open();
   const panel = () => $('[data-panel="idea"]');
   await key("c");
@@ -345,13 +347,15 @@ test("C notes an idea, which is a task of the backlog that starts by hand", asyn
   expect(($("textarea") as HTMLTextAreaElement).value).toBe("Gift cards");
   const inside = (words: string) => [...panel()!.querySelectorAll("button")].find((b) => b.textContent?.includes(words))!;
   await click(inside("blog"));
-  await click(inside("acme/theme"));
   await click(inside("Save the idea"));
-  expect(sent).toEqual([{ path: "/tasks", body: { repo: "acme/theme", task: "Gift cards", start: false, start_mode: "manual" } }]);
+  expect(sent).toEqual([{ path: "/ideas", body: { text: "Gift cards", project: "blog", files: [] } }]);
   expect(panel()).toBeNull();
   // What it says it saved opens as any other work does.
+  answers["/ideas/t9"] = { id: "t9", text: "Gift cards", files: [], from: "app", state: "open", created: new Date().toISOString() };
   await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Open"))!);
-  expect(location.pathname + location.search).toMatch(/^\/\?work=\w+$/);
+  expect(location.pathname + location.search).toBe("/?work=idea:t9");
+  await key("c");
+  expect(($("textarea") as HTMLTextAreaElement).value).toBe("");
 });
 
 test("while an idea is noted the board under it takes no keys, and keeps its view and its filter", async () => {

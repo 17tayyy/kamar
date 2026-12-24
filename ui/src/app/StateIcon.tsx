@@ -3,8 +3,8 @@ import type { PullLine, TaskLine } from "~/data/work";
 import { t, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
 
-type State = "issue" | "queued" | "running" | "asks" | "key" | "review" | "other" | "done" | "merged" | "production" | "failed" | "report";
-type Place = "issues" | "running" | "waiting" | "done";
+type State = "idea" | "issue" | "queued" | "running" | "asks" | "key" | "review" | "other" | "done" | "merged" | "production" | "failed" | "report";
+type Place = "ideas" | "issues" | "running" | "waiting" | "done";
 
 // Standing is where a piece of work stands: its state, which is its icon, and the column of the board it is in.
 export interface Standing {
@@ -64,6 +64,7 @@ const pie = (share: number) => (
 const tick = <path d="M4.5 7.1 6.3 8.9 9.6 5.4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" />;
 
 const drawn: Record<Exclude<State, "running">, [string, ReactNode]> = {
+  idea: ["text-app-mut", ring("2.1 1.67")],
   issue: ["text-app-mut", ring()],
   queued: ["text-app-on", ring("1.2 1.9")],
   asks: ["text-app-amber", disc("M5.1 5.5a1.95 1.95 0 1 1 2.7 1.8c-.6.25-.8.55-.8 1.1M7 10.3v.05")],

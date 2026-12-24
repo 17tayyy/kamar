@@ -23,11 +23,13 @@ import { Message } from "~/pages/Message";
 import { Page } from "~/pages/Page";
 import { link, navigate, query, useAddress, usePath } from "~/router";
 import { usePhone } from "~/work/phone";
+import { Choose } from "./Choose";
 import { Idea } from "./Idea";
 import { Loading } from "./Loading";
 import { badge, focus, iconButton, popRow, row, touchButton } from "./look";
 import { LandSure } from "./LandSure";
 import { appPages, tabs, type AppPage, type Whole } from "./pages";
+import { useNote, type Noting } from "./noting";
 import { accountName, Plan, Ring } from "./Plan";
 import { ProjectMark } from "./ProjectMark";
 import { Search } from "./Search";
@@ -386,7 +388,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const connected = useConnected() && !away;
   const [pop, setPop] = useState<Pop>("");
   const [searching, setSearching] = useState(false);
-  const [noting, setNoting] = useState(false);
+  const [noting, setNoting] = useState<Noting | "">("");
   const page = pages.find((p) => p.has(path));
   const moved = page?.whole?.moved?.(address);
   const whole = page?.to === path && !moved ? page.whole : undefined;
@@ -396,7 +398,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => setWide(reviewing), [reviewing, !work]);
   useEffect(() => {
-    if (work) setNoting(false);
+    if (work) setNoting("");
   }, [work]);
   const full = !!work && wide && !phone;
   useLayoutEffect(() => {
@@ -420,22 +422,23 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
   useEffect(() => setPop(""), [path, phone]);
   // An idea is noted beside the board, where it goes, and leaving the board closes its panel.
   useEffect(() => {
-    if (path !== "/") setNoting(false);
+    if (path !== "/") setNoting("");
   }, [path]);
   const search = () => {
     setPop("");
     setSearching(true);
   };
-  const note = () => {
+  const note = (what: Noting) => {
     setPop("");
     // The board keeps the view and the filter it has in its address.
     if (path !== "/" || work) navigate("/");
-    setNoting(true);
+    setNoting(what);
   };
+  useNote(note);
   useShortcuts([
     { keys: "/", run: search },
     { keys: "mod+k", run: () => (searching ? setSearching(false) : search()), everywhere: true },
-    { keys: "c", run: note },
+    { keys: "c", run: () => note("idea") },
     { keys: "mod+,", run: () => navigate("/settings"), everywhere: true },
   ]);
   const gone = loaded.fresh && !!project && !frame.projects.some((p) => p.name === project);
@@ -466,8 +469,8 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
     pop,
     setPop,
     onSearch: search,
-    onIdea: note,
-    noting,
+    onIdea: () => note("idea"),
+    noting: !!noting,
     title: whole && page && !(phone && page.name === "board") ? t(`frame.${page.name}`) : undefined,
   };
   return (
@@ -507,7 +510,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             />
           )}
           {/* A page of before has a panel of its own there, which this one covers. */}
-          <Idea onClose={() => setNoting(false)} open={noting} over={!whole} phone={phone} projects={frame.projects} />
+          <Idea noting={noting} onClose={() => setNoting("")} over={!whole} phone={phone} projects={frame.projects} />
         </div>
       </main>
       {phone && <Tabs {...parts} />}
@@ -523,14 +526,15 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
         </Popped>
       )}
       <Search onClose={() => setSearching(false)} open={searching} pages={pages} phone={phone} projects={frame.projects} />
+      <Choose phone={phone} />
       <NewTask repos={frame.projects.flatMap((p) => p.repos)} />
       <StopTask />
       <LandSure />
       <MoveTask />
       <StartPanel />
       <ContextMenuHost />
-      {/* Over the tabs of a phone, and over what can be done with the work that is open. */}
-      <Toaster className={phone ? "mb-app-tabs" : work ? "mb-14" : undefined} />
+      {/* Over the tabs of a phone, and over what can be done with what is open beside the board. */}
+      <Toaster className={phone ? "mb-app-tabs" : work || noting ? "mb-14" : undefined} />
     </div>
   );
 }

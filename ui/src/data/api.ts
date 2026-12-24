@@ -62,6 +62,11 @@ export function peek(path: string): Loaded {
   return live.get(path);
 }
 
+// answers says whether data is what kamar last answered to a path, and has nothing over it that is still on its way.
+export function answers(path: string | null, data: unknown): boolean {
+  return !!path && live.answers(path, data);
+}
+
 // loaded is what the paths that start so have answered, the last one asked for first.
 export const loaded = <T>(page: string) => live.loaded(page) as T[];
 

@@ -22,6 +22,7 @@ import (
 	"github.com/17tayyy/kamar/internal/github"
 	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
 )
 
 func (k *kit) board(query string) boardView {
@@ -435,13 +436,71 @@ func TestTheBoardShowsWhatTheInboxCounts(t *testing.T) {
 	v := k.board("")
 	var got []string
 	for _, c := range v.Waiting {
+		// The decisions of a pull request go in its card, which the inbox has apart.
+		if c.Decisions != nil && c.Kind == string(waitPull) {
+			got = append(got, decisionsKey(*c.Decisions))
+		}
 		got = append(got, c.Key)
 		if c.Title == "" || c.Repo == "" {
 			t.Errorf("a card says too little: %+v", c)
 		}
 	}
+	slices.Sort(got)
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("the board has\n%s\nand the inbox counts\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestAWorkThatWaitsForTwoThingsIsOneCardAndCountsOnce(t *testing.T) {
+	k := setupLists(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	k.addRaw("00000001", store.Waiting, reportJSON(t, factory.Report{Question: "Which way?"}), now.Add(-time.Hour),
+		map[string]any{"pr_number": 7, "pr_url": "https://github.com/acme/api/pull/7"})
+	k.addRaw("00000002", store.Done, reportJSON(t, factory.Report{}), now.Add(-time.Hour), map[string]any{"pr_number": 8, "pr_url": "https://github.com/acme/api/pull/8"})
+	brief := func(sha string) json.RawMessage {
+		b, _ := json.Marshal(factory.Brief{SHA: sha, Summary: "It does.", Decisions: []factory.BriefDecision{{What: "It keeps thirty days", Instead: "a week", Kind: "product"}}})
+		return b
+	}
+	for n, task := range map[int]string{7: "00000001", 8: "00000002", 9: ""} {
+		sha := fmt.Sprint("sha", n)
+		if err := k.s.Store.SavePull(store.Pull{Repo: "acme/api", TaskID: task, Pull: github.Pull{Number: n, Title: fmt.Sprint("Pull ", n), State: "open", HeadSHA: sha,
+			Created: now, Updated: now}}); err != nil {
+			t.Fatal(err)
+		}
+		if n != 7 {
+			if err := k.s.Store.SetBrief("acme/api", n, sha, brief(sha)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	v := k.board("")
+	got := map[string]boardWait{}
+	for _, c := range v.Waiting {
+		if c.Pull == nil {
+			t.Fatalf("a card lost its pull request: %+v", c)
+		}
+		got[c.Pull.Pull] = c
+	}
+	if len(v.Waiting) != 3 || len(got) != 3 {
+		t.Fatalf("three works wait, and the board has %s", titles(v.Waiting, func(c boardWait) string { return c.Key }))
+	}
+	if c := got["acme/api#7"]; c.Kind != boardQuestion || c.Question != "Which way?" || c.Task != "00000001" {
+		t.Errorf("the question with a pull request = %+v", c)
+	}
+	for _, name := range []string{"acme/api#8", "acme/api#9"} {
+		if c := got[name]; c.Kind != string(waitPull) || c.Decisions == nil || len(c.Decisions.Questions) != 1 {
+			t.Errorf("the pull request %s with a decision = %+v", name, c)
+		}
+	}
+	// On the page of the pull requests, the one whose task asks something is with those kamar goes on with.
+	if f := k.frame(); f.Waiting != 3 || f.Pulls != 2 {
+		t.Errorf("the frame counts %d, with %d pull requests", f.Waiting, f.Pulls)
+	}
+	// One that goes in on its own still waits while it has something to decide.
+	k.flag(watch.AutoMerge("acme/api", 9), "squash")
+	if f := k.frame(); f.Waiting != 3 || f.Pulls != 1 {
+		t.Errorf("with one that goes in on its own, the frame counts %d, with %d pull requests", f.Waiting, f.Pulls)
 	}
 }
 

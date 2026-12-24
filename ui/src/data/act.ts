@@ -14,11 +14,13 @@ interface Said {
   // says announces the action as the user presses; leave it out when the change is in sight.
   says?: string;
   sub?: string;
+  // failed says that it was not done, given kamar's reason; without it the reason goes alone.
+  failed?: (why: string) => void;
 }
 
 // act does something the user asked for: it shows at once, then goes to kamar, and goes back with the reason when
 // kamar does not take it. It tells whether kamar did.
-export async function act(run: () => Promise<unknown>, { change, says, sub }: Said = {}): Promise<boolean> {
+export async function act(run: () => Promise<unknown>, { change, says, sub, failed }: Said = {}): Promise<boolean> {
   const pending = change && apply(change);
   const said = says ? toast(says, { sub }) : undefined;
   try {
@@ -29,14 +31,16 @@ export async function act(run: () => Promise<unknown>, { change, says, sub }: Sa
   } catch (e) {
     pending?.undo();
     if (said !== undefined) dismiss(said);
-    toast((e as Error).message, { kind: "error", sub });
+    const why = (e as Error).message;
+    if (failed) failed(why);
+    else toast(why, { kind: "error", sub });
     return false;
   }
 }
 
 // undoable does it once the time to undo it is over: what it changes shows at once, and comes back when the user undoes
 // it or kamar does not take it. undone runs in both cases.
-export function undoable(says: string, run: () => Promise<unknown>, { change, sub, undone, ms = 5000 }: Said & { undone?: () => void; ms?: number } = {}) {
+export function undoable(says: string, run: () => Promise<unknown>, { change, sub, undone, ms = 5000 }: Omit<Said, "failed"> & { undone?: () => void; ms?: number } = {}) {
   const pending = change && apply(change);
   const back = () => {
     pending?.undo();

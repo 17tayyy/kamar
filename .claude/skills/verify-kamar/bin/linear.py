@@ -31,6 +31,12 @@ def node(i):
             "labels": {"nodes": [{"name": n} for n in i.get("labels", [])]}}
 
 
+def has(i, word, team, number):
+    """Whether an issue has a word of a search in its title, or is the one the word names."""
+    key, n = i["identifier"].split("-")
+    return word.lower() in i["title"].lower() or number == int(n) and (team or key).lower() == key.lower()
+
+
 def answer(q, v):
     if "viewer" in q:
         return {"viewer": {"name": VIEWER}}
@@ -74,6 +80,8 @@ def answer(q, v):
         # The key's owner is VIEWER; an issue with no assignee is nobody's, which the query takes when it asks for null.
         if "isMe" in q:
             out = [i for i in out if i.get("assignee") == VIEWER or not i.get("assignee") and "assignee: {null: true}" in q]
+        for n in (k.removeprefix("term") for k in v if k.startswith("term")):
+            out = [i for i in out if has(i, v["term" + n], v.get("team" + n), v.get("number" + n))]
         start = int(v.get("after") or 0)
         end = start + int(v.get("first") or len(out))
         return {"issues": {"nodes": [node(i) for i in out[start:end]], "pageInfo": {"hasNextPage": end < len(out), "endCursor": str(min(end, len(out)))}}}
