@@ -41,7 +41,8 @@ start `kamar serve` again, which keeps the measure of those that have none.
   "click=header button[aria-label^=demo]" "wait=[data-table=project]"`. With a project of two repositories, leave it also with
   one of them on: `"wait=button[data-repo]"`, the same press, and `"gone=button[data-repo]" "url=/settings/performance"`.
 - **Its works.** `"click=[data-top] [data-row] >> nth=0" "wait=[data-panel=work]" press=j press=k press=f press=f press=Escape
-  "gone=[data-panel=work]"`, and `"rclick=[data-top] [data-row] >> nth=0" "wait=[data-does=link]"` for its menu.
+  "gone=[data-panel=work]"`, and `"scroll=[data-notes]" sleep=300 "rclick=[data-top] [data-row] >> nth=0"
+  "wait=[data-does=link]"` for its menu, which closes as the page scrolls.
 - **The addresses of before.** `"goto=/settings/performance?tab=weeks" "wait=[data-performance]"`, and
   `"goto=/settings/performance?tab=notes" "wait=[role=tab][aria-selected=true]"`.
 - **On a phone.** `VK_SIZE=390x844 VK_TOUCH=1`, with `'click=[aria-label="Open the sidebar"]'` before the switch and
