@@ -24,7 +24,7 @@ import { cn } from "~/lib/utils";
 import { link, navigate, useAddress, useQuery } from "~/router";
 import { ago, at as whenIs, shortRepo, took, usd } from "~/work/format";
 import { usePhone } from "~/work/phone";
-import { Lines, Rounds, Took } from "./BoardBits";
+import { Lines, Rounds } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { FilterRow, FilterTop, Pick } from "./Filter";
 import { actionsOfRow, dayIn, goToDay, loadOlder, openAt, showFilter, standingOfKind, unfold, useDays, useHold, useView } from "./historyView";
@@ -198,8 +198,8 @@ function Said({ r, title, frame, children }: { r: HistoryRow; title: string; fra
         {phone && (
           <span className="mt-0.75 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.75 text-app-mut text-app">
             <Mark frame={frame} name={r.project} />
-            {kind === "production" ? <span>{t("history.kind.production")}</span> : <KindChip kind={kind} />}
-            {!!r.worked && <span className="tabular-nums">{took(r.worked)}</span>}
+            {kind !== "production" && <KindChip kind={kind} />}
+            <span className="tabular-nums">{[kind === "production" && t("history.kind.production"), !!r.worked && took(r.worked)].filter(Boolean).join(" · ")}</span>
           </span>
         )}
       </span>
@@ -210,7 +210,7 @@ function Said({ r, title, frame, children }: { r: HistoryRow; title: string; fra
 // Facts are the columns of a row. They leave a page made narrow by what is open beside it, and a phone.
 function Facts({ r, frame }: { r: HistoryRow; frame: FrameData }) {
   if (usePhone()) return null;
-  const column = "shrink-0 text-app-mut text-app-sm @max-[760px]:hidden";
+  const column = "flex shrink-0 justify-end whitespace-nowrap text-app-mut text-app-sm tabular-nums @max-[760px]:hidden";
   return (
     <span className="flex shrink-0 items-center gap-3.5">
       <span className={cn(column, "w-3.75")}>
@@ -227,10 +227,8 @@ function Facts({ r, frame }: { r: HistoryRow; frame: FrameData }) {
       <span className={cn(column, "w-19")}>
         <Lines added={r.additions || 0} taken={r.deletions || 0} />
       </span>
-      <span className={cn(column, "w-18")}>
-        <Took seconds={r.worked} />
-      </span>
-      <span className={cn(column, "w-16.5 tabular-nums")} data-cost="">
+      <span className={cn(column, "w-18")}>{!!r.worked && <span title={t("board.took")}>{took(r.worked)}</span>}</span>
+      <span className={cn(column, "w-16.5")} data-cost="">
         {r.cost_usd !== undefined && <span title={t("history.cost")}>{usd(r.cost_usd)}</span>}
       </span>
       <span className="grid w-4">
