@@ -177,6 +177,15 @@ func TestATaskThatDidNotMakeItSaysWhy(t *testing.T) {
 	if got := k.look(ps, now.Add(3*time.Hour)); len(got) != 0 {
 		t.Errorf("its pull request told again: %+v", got)
 	}
+	// One that waits for no pull request to open: it tells at once, and in Spanish what kamar recommends.
+	k.addRaw("000000b4", store.NeedsHuman, `{"Why":"the reviewer still finds problems after 2 rounds","Decision":{"question":"How does it go on?","options":[{"label":"Another round","do":"go_on"}],"recommended":1}}`,
+		now.Add(3*time.Hour-2*time.Minute), nil)
+	only(t, k.look(ps, now.Add(3*time.Hour+time.Second)), config.NoticeFailed, "Paró a medias · api",
+		"Do number b4\nEl revisor sigue viendo problemas tras 2 rondas\nRecomendada: Otra ronda", "/tasks/000000b4")
+	// One that failed after the user answered it recommends nothing of what it asked.
+	k.addRaw("000000b5", store.Failed, `{"Question":"Which?","Decision":{"question":"Which?","options":[{"label":"This"},{"label":"That"}],"recommended":1}}`,
+		now.Add(3*time.Hour-2*time.Minute), map[string]any{"error": "exit status 1"})
+	only(t, k.look(ps, now.Add(3*time.Hour+2*time.Second)), config.NoticeFailed, "No ha salido · api", "Do number b5\nFalló con un error: está en su página", "/tasks/000000b5")
 	k.addRaw("000000b3", store.Done, `{}`, now.Add(3*time.Hour-time.Minute), map[string]any{"error": reason.Publishing + ": exit status 1"})
 	if got := k.look(ps, now.Add(3*time.Hour+2*time.Minute)); len(got) != 1 || got[0].Type != config.NoticeFailed || strings.Contains(got[0].Body, "exit status") {
 		t.Errorf("a pull request that could not open told %+v", got)

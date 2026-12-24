@@ -189,15 +189,18 @@ func (n *newsPass) tasks(since time.Time) {
 	}
 	for _, t := range tasks {
 		h, ok := taskNews(t, n.now)
-		if !ok || !n.fresh(h.Key) || n.first {
+		// One that needs the user is told at once, while the conversations wait for its pull request.
+		if (ok || t.State == store.NeedsHuman) && n.fresh(h.Key) && !n.first {
+			if h, ok := n.stopNews(t, h); ok {
+				n.tell = append(n.tell, h)
+			}
+		}
+		if !ok || !n.fresh("heard:"+h.Key) || n.first {
 			continue
 		}
 		n.hear = append(n.hear, h)
 		if h.Kind == hPull {
 			n.news.unread[t.ID] = n.now
-		}
-		if h, ok := n.stopNews(t, h); ok {
-			n.tell = append(n.tell, h)
 		}
 	}
 	if !n.started || n.first {
@@ -227,8 +230,14 @@ func (s *Server) stopNews(t store.Task, h happening) (happening, bool) {
 		if h.Why == "" {
 			h.Why = r.Why
 		}
+		if t.State != store.NeedsHuman {
+			// Its report may still have the question the user answered before it failed.
+			break
+		}
+		h.Kind = hNeedsHuman
 		if d := r.Decision; d != nil && d.Recommended >= 1 && d.Recommended <= len(d.Options) {
-			h.Recommended = d.Options[d.Recommended-1].Label
+			o := d.Options[d.Recommended-1]
+			h.Recommended, h.Do = o.Label, o.Do
 		}
 	case store.Done:
 		if reason.Is(t.Error, reason.Publishing) || reason.Is(t.Error, reason.UpdatingPull) {

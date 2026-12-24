@@ -192,6 +192,7 @@ var noticeTitles = map[string]map[string]string{
 		"why:" + string(store.NeedsHuman): "Te necesita para seguir: su página dice por qué",
 		hWaiting:                          "Un trabajo te pregunta · %s", hWaiting + "rec": "Recomendada: %s", "secret": "Falta una clave · %s",
 		"do:" + watch.DoKeep: "Dejarlo así", "do:" + watch.DoChange: "Cambiarlo a %s", "do:" + watch.DoTalk: "Hablarlo",
+		"do:" + factory.DoGoOn: "Otra ronda", "do:" + factory.DoPublish: "Abrir el PR como está", "do:" + factory.DoLook: "Mirarlo tú",
 		hLeak: "Kamar ha cortado una clave · %s", hLeak + "what": "Iba a donde no debía: %s", hLeak + "task": "La mandó el trabajo «%s»",
 		hLeak + "setup": "La mandó la preparación del repositorio", hLeak + "rec": "Mira qué la mandó y, si no lo esperabas, cámbiala",
 		hProposal: "Strange propone un trabajo", hProposal + "s": "Strange propone %d trabajos", hAsk: "Strange te pide el visto bueno",
