@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { endTimers } from "./endTimers";
 import type { AppPage } from "./pages";
 
 type Root = import("react-dom/client").Root;
@@ -42,6 +43,7 @@ let box: HTMLElement;
 let act: typeof import("react").act;
 let streams = 0;
 
+endTimers();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();

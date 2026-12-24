@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Board } from "~/data/board";
 import type { Definition, IdeaView, IssueView } from "~/data/own";
+import { endTimers } from "./endTimers";
 
 type Root = import("react-dom/client").Root;
 
@@ -125,6 +126,7 @@ function disk() {
   return { open: () => request({ transaction: () => ({ objectStore: () => store }), close() {} }) };
 }
 
+endTimers();
 beforeEach(() => {
   vi.stubGlobal("indexedDB", disk());
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

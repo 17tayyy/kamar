@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Board, BoardWait } from "~/data/board";
 import type { Work } from "~/data/whole";
+import { endTimers } from "./endTimers";
 
 type Root = import("react-dom/client").Root;
 
@@ -100,6 +101,7 @@ let root: Root | undefined;
 let box: HTMLElement;
 let act: typeof import("react").act;
 
+endTimers();
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
