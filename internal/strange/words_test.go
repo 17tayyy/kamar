@@ -1,0 +1,542 @@
+package strange
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/memory"
+	"github.com/17tayyy/kamar/internal/store"
+)
+
+const (
+	portPath  = "projects/api/api-port.md"
+	portNote  = "---\nname: api-port\ndescription: The api listens on port 80\nkind: pitfall\nscope: project:api\ntags: [network]\nsources:\n  - file:api/serve.go\n---\n\nIt listens on port 80, behind [[proxy]].\n"
+	proxyPath = "projects/api/proxy.md"
+	proxyNote = "---\nname: proxy\ndescription: Caddy terminates TLS for every service\nkind: reference\nscope: project:api\nsources:\n  - file:api/Caddyfile\n---\n\nCertificates renew by themselves; upstream is [[api-port|the api's port]].\n"
+	said      = "No es así: escucha en el 8080.\nEl 80 es de Caddy."
+)
+
+// saidFixture is a shelf with two notes that link to each other, and an agent that writes the corrected one again.
+func saidFixture(t *testing.T) (*Strange, string) {
+	t.Helper()
+	no := false
+	s, state := librarianFixture(t, config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}, ReviewNotes: &no,
+		Strange: config.Strange{Language: "es"}})
+	putNote(t, s.Store, "remotes.yaml", "acme/api:\n  project: api\n")
+	putNote(t, s.Store, portPath, portNote)
+	putNote(t, s.Store, proxyPath, proxyNote)
+	say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "La api escucha en el 8080", "body": "Escucha en el 8080, detrás de [[proxy]], que tiene el 80.",
+		"kind": "decision", "tags": []string{"network", "ports"}})
+	return s, state
+}
+
+func correct(t *testing.T, s *Strange, words string) store.Words {
+	t.Helper()
+	if _, _, err := s.CorrectNote("phone", portPath, words); err != nil {
+		t.Fatal(err)
+	}
+	return wordsOn(t, s, portPath)
+}
+
+func wordsOn(t *testing.T, s *Strange, p string) store.Words {
+	t.Helper()
+	w, err := s.Store.WordsOn(p)
+	if err != nil || w == nil {
+		t.Fatalf("what the user said of %s: %v %v", p, w, err)
+	}
+	return *w
+}
+
+func content(t *testing.T, s *Strange, p string) string {
+	t.Helper()
+	f, err := s.Store.BrainFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(f.Content)
+}
+
+func rewriteNow(t *testing.T, s *Strange) {
+	t.Helper()
+	if took, err := s.RewriteWaiting(context.Background()); err != nil || !took {
+		t.Fatalf("the rewriting took a note: %v, %v", took, err)
+	}
+}
+
+func TestACorrectionHoldsAtOnceAndAnAgentWritesItIntoTheNoteOnceThePlanLetsIt(t *testing.T) {
+	s, state := saidFixture(t)
+	full := "the plan is at 95%"
+	s.Held = func() string { return full }
+	w := correct(t, s, said)
+	if w.Said != said || w.State != store.WordsWaiting || time.Since(w.At) > time.Minute {
+		t.Errorf("what kamar keeps = %+v", w)
+	}
+	n := parsed(t, s.Store, portPath)
+	if n.Description != "Corregido por el usuario: No es así: escucha en el 8080. El 80 es de Caddy. Antes decía: The api listens on port 80" {
+		t.Errorf("the description = %q", n.Description)
+	}
+	if !strings.HasPrefix(n.Body, "\nCorregido por el usuario:\n\n> No es así: escucha en el 8080.\n> El 80 es de Caddy.\n\nAntes decía:\n\nIt listens on port 80") {
+		t.Errorf("the text = %q", n.Body)
+	}
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Change the port of the api"})
+	if got := s.NotesFor(context.Background(), task).Text; !strings.Contains(got, "escucha en el 8080") {
+		t.Errorf("a new task does not get the correction:\n%s", got)
+	}
+	if took, err := s.RewriteWaiting(context.Background()); took || err != nil || kinds(t, state) != "" {
+		t.Errorf("with the plan full an agent ran: %v %v %q", took, err, kinds(t, state))
+	}
+
+	full = ""
+	rewriteNow(t, s)
+	n = parsed(t, s.Store, portPath)
+	if n.Name != "api-port" || n.Description != "La api escucha en el 8080" || strings.Contains(n.Body, "Antes decía") || string(n.Kind) != "decision" ||
+		strings.Join(n.Tags, " ") != "network ports" || strings.Join(n.Sources, " ") != "file:api/serve.go" || n.Scope != "project:api" {
+		t.Errorf("the note written again = %+v", n)
+	}
+	if w := wordsOn(t, s, portPath); w.State != store.WordsDone || w.Said != said {
+		t.Errorf("once done = %+v", w)
+	}
+	prompt, _ := promptOf(t, state, "rewrite")
+	if !strings.Contains(prompt, "It listens on port 80, behind [[proxy]].") || !strings.Contains(prompt, said) || strings.Contains(prompt, "Antes decía") {
+		t.Errorf("the agent reads\n%s", prompt)
+	}
+}
+
+func TestARewritingThatFailsIsTriedAgainAndLeftAtTheFifth(t *testing.T) {
+	s, state := saidFixture(t)
+	at := s.clock()
+	s.now = func() time.Time { return at }
+	os.Remove(filepath.Join(state, "answer-rewrite"))
+	inFront := correct(t, s, said).Sha
+	for i := 1; i <= rewriteTries; i++ {
+		rewriteNow(t, s)
+		if took, _ := s.RewriteWaiting(context.Background()); took {
+			t.Fatalf("after failure %d it tries again at once", i)
+		}
+		at = at.Add(rewriteMost)
+	}
+	w := wordsOn(t, s, portPath)
+	if w.State != store.WordsFailed || w.Tries != rewriteTries || w.Why == "" || store.Sha([]byte(content(t, s, portPath))) != inFront {
+		t.Errorf("after five failures = %+v", w)
+	}
+	say(t, state, "rewrite", map[string]any{"verdict": "unclear", "why": "which port?"})
+	if err := s.RewriteAgain(portPath); err != nil {
+		t.Fatal(err)
+	}
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.State != store.WordsFailed || !strings.Contains(w.Why, "which port?") || store.Sha([]byte(content(t, s, portPath))) != inFront {
+		t.Errorf("when the agent does not understand it = %+v", w)
+	}
+}
+
+func TestWhatAnAgentMayNotWriteIntoACorrectedNote(t *testing.T) {
+	token := "ghp_" + strings.Repeat("aB3dE5fG7h", 4)[:36]
+	for what, body := range map[string]string{"a secret": "Use " + token, "a link to no note": "See [[nowhere]].", "no text": " "} {
+		s, state := saidFixture(t)
+		inFront := correct(t, s, said).Sha
+		say(t, state, "rewrite", map[string]any{"verdict": "rewritten", "description": "d", "body": body, "kind": "pitfall"})
+		rewriteNow(t, s)
+		if w := wordsOn(t, s, portPath); w.State != store.WordsWaiting || w.Tries != 1 || store.Sha([]byte(content(t, s, portPath))) != inFront {
+			t.Errorf("with %s = %+v", what, w)
+		}
+	}
+	s, _ := saidFixture(t)
+	if _, _, err := s.CorrectNote("phone", portPath, "The key is "+token); !errors.Is(err, memory.ErrSecret) || strings.Contains(err.Error(), token) {
+		t.Errorf("a correction with a secret: %v", err)
+	}
+	if w, _ := s.Store.WordsOn(portPath); w != nil || content(t, s, portPath) != portNote {
+		t.Errorf("a correction with a secret was kept: %+v", w)
+	}
+}
+
+func TestACorrectionWithCodeLeftOpenTakesNoneOfTheNoteIn(t *testing.T) {
+	s, _ := saidFixture(t)
+	correct(t, s, "Se arranca así:\n```\nserve --port 8080")
+	sn, err := s.brain().Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range sn.Library() {
+		if e.Path == portPath && !slices.Equal(e.Links, []string{proxyPath}) {
+			t.Errorf("the note's link is lost in the code: %v\n%s", e.Links, content(t, s, portPath))
+		}
+	}
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.State != store.WordsDone {
+		t.Errorf("the rewriting = %+v", w)
+	}
+}
+
+func TestTheRewritingUnderWayWhenKamarStoppedGoesOn(t *testing.T) {
+	s, state := saidFixture(t)
+	correct(t, s, said)
+	hold := filepath.Join(state, "hold")
+	os.WriteFile(hold, nil, 0o600)
+	ctx, stop := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); s.KeepRewritten(ctx, time.Hour) }()
+	waitFor(t, "an agent at it", func() bool { return wordsOn(t, s, portPath).State == store.WordsRewriting && kinds(t, state) != "" })
+	stop()
+	<-ended
+	if w := wordsOn(t, s, portPath); w.State != store.WordsRewriting || w.Tries != 0 {
+		t.Errorf("as kamar stops = %+v", w)
+	}
+	os.Remove(hold)
+	next := &Strange{Store: s.Store, Data: s.Data, Runner: s.Runner, Config: s.Config, now: s.now}
+	ctx, stop = context.WithCancel(context.Background())
+	ended = make(chan struct{})
+	go func() { defer close(ended); next.KeepRewritten(ctx, time.Hour) }()
+	waitFor(t, "the note written again", func() bool { return wordsOn(t, s, portPath).State == store.WordsDone })
+	stop()
+	<-ended
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no %s in 20 seconds", what)
+		}
+	}
+}
+
+func TestUndoingACorrectionBringsTheNoteBackWhateverItsRewriting(t *testing.T) {
+	undo := func(s *Strange) error { _, err := s.brain().UndoCorrection("phone", portPath); return err }
+	fromHistory := func(s *Strange) error {
+		w, _ := s.Store.WordsOn(portPath)
+		vs, _ := s.Store.BrainOp(w.Op)
+		if !s.brain().Latest(vs) {
+			return errors.New("the history does not offer to undo it")
+		}
+		_, err := s.brain().Undo(vs[0].Seq, "phone")
+		return err
+	}
+	for name, how := range map[string]func(*Strange) error{"by the note": undo, "from the history": fromHistory} {
+		for _, when := range []string{"before", "during", "after"} {
+			s, state := saidFixture(t)
+			// Another note of the shelf changes its index meanwhile.
+			correct(t, s, said)
+			putNote(t, s.Store, "projects/api/other.md", strings.ReplaceAll(cacheNote, "acme", "api"))
+			s.brain().Reindex("kamar", 0)
+			ended := make(chan struct{})
+			switch when {
+			case "during":
+				hold := filepath.Join(state, "hold")
+				os.WriteFile(hold, nil, 0o600)
+				go func() { defer close(ended); s.RewriteWaiting(context.Background()) }()
+				waitFor(t, "an agent at it", func() bool { return kinds(t, state) != "" })
+				if err := how(s); err != nil {
+					t.Fatal(err)
+				}
+				os.Remove(hold)
+				<-ended
+			case "after":
+				rewriteNow(t, s)
+				fallthrough
+			default:
+				if err := how(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := content(t, s, portPath); got != portNote {
+				t.Errorf("%s, %s the rewriting, it is\n%s", name, when, got)
+			}
+			if w, _ := s.Store.WordsOn(portPath); w != nil {
+				t.Errorf("%s, %s the rewriting, it still holds: %+v", name, when, w)
+			}
+			if took, _ := s.RewriteWaiting(context.Background()); took {
+				t.Errorf("%s, %s the rewriting, an agent goes on", name, when)
+			}
+		}
+	}
+	s, _ := saidFixture(t)
+	w := correct(t, s, said)
+	s.brain().SetDescription("PC", portPath, w.Sha, "Otra cosa")
+	if err := undo(s); !errors.Is(err, memory.ErrNotLatest) {
+		t.Errorf("undoing the correction of a note that changed after: %v", err)
+	}
+}
+
+func TestAnotherCorrectionTakesThePlaceOfTheOneBefore(t *testing.T) {
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	first := content(t, s, portPath)
+	correct(t, s, "Es el 9090.")
+	if got := content(t, s, portPath); strings.Contains(got, "8080") || strings.Count(got, "Antes decía") != 2 {
+		t.Errorf("corrected twice =\n%s", got)
+	}
+	if _, err := s.brain().UndoCorrection("phone", portPath); err != nil {
+		t.Fatal(err)
+	}
+	if w := wordsOn(t, s, portPath); w.Said != said || w.State != store.WordsWaiting || content(t, s, portPath) != first {
+		t.Errorf("undoing the second leaves %+v", w)
+	}
+	to, _, err := s.brain().RenameNote("PC", portPath, "listen-port")
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, _, err = s.brain().ArchiveNote("PC", to, false)
+	if err != nil || wordsOn(t, s, to).Said != said {
+		t.Errorf("the words did not follow the note to %s: %v", to, err)
+	}
+}
+
+// learning is a task given the brain now, which ends having learned lesson, a change to a note or a new one.
+func learning(t *testing.T, s *Strange) func(lesson, verdict string) store.LearnedNote {
+	t.Helper()
+	task, err := s.Store.Add(store.Task{Source: apiSource, Text: "Change the port"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.NotesFor(context.Background(), task)
+	return func(lesson, verdict string) store.LearnedNote {
+		t.Helper()
+		s.Store.Finish(task.ID, store.Done, json.RawMessage(`{"Learned":[`+lesson+`],"NoteVerdicts":[`+verdict+`]}`), "")
+		s.Learned(context.Background(), task.ID)
+		notes, _ := s.Store.LearnedOf(task.ID)
+		if len(notes) != 1 {
+			t.Fatalf("what came of the lesson = %+v", notes)
+		}
+		return notes[0]
+	}
+}
+
+const (
+	portLesson = `{"name":"api-port","description":"The api listens on port 80 and 81","kind":"pitfall","body":"Ports 80 and 81.","sources":["file:api/serve.go"],"action":"update","target":"projects/api/api-port.md"}`
+	keepPort   = `{"name":"api-port","keep":true,"why":"True."}`
+)
+
+func TestATaskGivenTheBrainBeforeACorrectionDoesNotWriteOverIt(t *testing.T) {
+	s, _ := saidFixture(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	before := learning(t, s)
+	w := correct(t, s, said)
+	if n := before(portLesson, keepPort); n.Outcome != store.NoteDropped || n.Reason != store.UserCorrected || n.Path != portPath {
+		t.Errorf("the task that started before = %+v", n)
+	}
+	if store.Sha([]byte(content(t, s, portPath))) != w.Sha {
+		t.Errorf("the corrected note was written over:\n%s", content(t, s, portPath))
+	}
+	after := learning(t, s)
+	if n := after(portLesson, keepPort); n.Outcome != store.NoteKept || !strings.Contains(content(t, s, portPath), "Ports 80 and 81.") {
+		t.Errorf("the task that started after = %+v", n)
+	}
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "x"})
+	if got := s.NoteWordsFor(context.Background(), task)[portPath]; !strings.Contains(got, "> No es así: escucha en el 8080.") {
+		t.Errorf("the learning reads beside the note %q", got)
+	}
+	if text := s.changeText(1, []store.Item{{Kind: store.ItemNote, Path: portPath, Note: portNote}}); !strings.Contains(text, "> El 80 es de Caddy.") {
+		t.Errorf("the reviewer reads\n%s", text)
+	}
+}
+
+func TestWhatKamarDecidesAloneDoesNotGoOverACorrection(t *testing.T) {
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	p := store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 3, Title: "Port", URL: "https://github.com/acme/api/pull/3"}}
+	cites := &memory.DecisionNote{Path: portPath, Name: "api-port"}
+	d := Decided{Pull: p, Subject: "The port", Kept: "Port 80", Rejected: "8080", Changed: true, Cites: cites, ByKamar: true}
+	if id, err := s.ProposeDecision(context.Background(), d); id != "" || err != nil {
+		t.Errorf("kamar alone proposed %q, %v", id, err)
+	}
+	if _, _, err := s.keepChange([]store.Item{{Kind: store.ItemNote, Path: portPath, Note: portNote, Mine: true, Alone: true}}); !errors.Is(err, memory.ErrCorrected) {
+		t.Errorf("keeping it: %v", err)
+	}
+	d.ByKamar = false
+	id, err := s.ProposeDecision(context.Background(), d)
+	pr, _ := s.Store.GetProposal(id)
+	if err != nil || len(pr.Items) != 1 {
+		t.Fatalf("what the user decides after = %+v, %v", pr, err)
+	}
+	if _, _, err := s.keepChange(pr.Items); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := s.Store.NoteWords(); len(all) != 0 {
+		t.Errorf("the correction still holds once the user decided otherwise: %+v", all)
+	}
+}
+
+func TestTheLibrarianNeitherArchivesNorMergesAwayACorrectedNote(t *testing.T) {
+	s, state := librarianFixture(t, config.Config{})
+	acmeShelf(t, s)
+	putNote(t, s.Store, "projects/acme/cache-is-redis.md", cacheNote)
+	putNote(t, s.Store, "projects/acme/cache-in-redis.md", cacheAgain)
+	if err := s.Store.AddNoteReads([]store.NoteRead{{At: s.clock().Add(-time.Hour), Path: "projects/acme/cache-is-redis.md", Via: "file"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"old-cron", "cache-in-redis"} {
+		if _, _, err := s.CorrectNote("phone", ref, "It is every hour."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, w := range s.corrections() {
+		if err := s.Store.SetRewriting(w.ID, store.WordsDone, "", 0, time.Time{}); err != nil {
+			t.Fatal(p, err)
+		}
+	}
+	say(t, state, "heads", map[string]any{"notes": []any{}})
+	say(t, state, "map", map[string]any{"topics": []any{}})
+	say(t, state, "review", map[string]any{"verdicts": []map[string]any{{"n": 1, "keep": true, "why": "ok"}}})
+	// It would leave the other one.
+	say(t, state, "merge", map[string]string{"verdict": "merge", "keep": "projects/acme/cache-is-redis.md", "note": mergedCache, "summary": "One"})
+	run := func() {
+		t.Helper()
+		if _, err := s.CheckBrain(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.saveBrainCheck(BrainCheck{At: s.clock().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Librarian(context.Background(), store.ByUser); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	if prompt, _ := promptOf(t, state, "merge"); !strings.Contains(prompt, "> It is every hour.") {
+		t.Errorf("the librarian does not read what the user said:\n%s", prompt)
+	}
+	for _, p := range []string{"old-cron", "cache-in-redis", "cache-is-redis"} {
+		content(t, s, "projects/acme/"+p+".md")
+	}
+	ls := loadLibrarian(s.Store)
+	clear(ls.Asked)
+	s.saveLibrarian(ls)
+	merged := strings.NewReplacer("cache-is-redis", "cache-in-redis").Replace(mergedCache)
+	say(t, state, "merge", map[string]string{"verdict": "merge", "keep": "projects/acme/cache-in-redis.md", "note": merged, "summary": "One"})
+	run()
+	if got := content(t, s, "projects/acme/cache-in-redis.md"); !strings.Contains(got, "supersedes: [cache-is-redis]") {
+		t.Errorf("the corrected note is not the one that stays:\n%s", got)
+	}
+	content(t, s, "projects/acme/archive/cache-is-redis.md")
+
+	two, _ := librarianFixture(t, config.Config{})
+	two.Held = func() string { return "" }
+	putNote(t, two.Store, "projects/acme/cache-is-redis.md", cacheNote)
+	putNote(t, two.Store, "projects/acme/cache-in-redis.md", cacheAgain)
+	notes := two.reread([]librarianNote{{file: store.BrainFile{Path: "projects/acme/cache-is-redis.md"}}, {file: store.BrainFile{Path: "projects/acme/cache-in-redis.md"}}})
+	both := map[string]store.Words{}
+	for _, l := range notes {
+		both[l.file.Path] = store.Words{State: store.WordsDone}
+	}
+	calm := &stint{s: two}
+	if got := two.mergeShelf(context.Background(), &librarianState{Asked: map[string]string{}}, notes, both, calm); len(got) != 0 || calm.fails != 0 {
+		t.Errorf("two corrected notes are asked to merge: %+v", got)
+	}
+}
+
+func TestAForgottenNoteGoesIsNotLearnedAgainAndComesBack(t *testing.T) {
+	s, _ := saidFixture(t)
+	s.Config = config.Fixed(config.Config{Repos: []config.Repo{{Source: apiSource, Project: "acme"}}})
+	waits, err := s.Store.Propose(store.Proposal{Why: "w", Items: []store.Item{{Kind: store.ItemNote, Path: portPath, Note: portNote}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ForgetNote("phone", "api-port"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.BrainFile(portPath); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the note is still there: %v", err)
+	}
+	if got := content(t, s, proxyPath); !strings.Contains(got, "upstream is the api's port.") {
+		t.Errorf("the link to it stays:\n%s", got)
+	}
+	if p, _ := s.Store.GetProposal(waits.ID); p.State != store.Superseded {
+		t.Errorf("what was proposed for it = %+v", p)
+	}
+	task, _ := s.Store.Add(store.Task{Source: apiSource, Text: "Change the port of the api"})
+	if got := s.NotesFor(context.Background(), task).Text; strings.Contains(got, "api-port") {
+		t.Errorf("a new task gets it:\n%s", got)
+	}
+	add := `{"name":"%","description":"The api listens on port 80","kind":"pitfall","body":"It listens on port 80.","sources":["file:api/serve.go"]}`
+	keep := `{"name":"%","keep":true,"why":"True."}`
+	for what, l := range map[string][2]string{
+		"the same name":      {strings.ReplaceAll(add, "%", "api-port"), keepPort},
+		"another name":       {strings.ReplaceAll(add, "%", "listening-socket"), strings.ReplaceAll(keep, "%", "listening-socket")},
+		"a change to it":     {portLesson, keepPort},
+		"no verdict of it":   {strings.ReplaceAll(add, "%", "socket"), ""},
+		"one for all theirs": {strings.Replace(strings.ReplaceAll(add, "%", "api-port"), `"body"`, `"everywhere":true,"body"`, 1), ""},
+	} {
+		if n := learning(t, s)(l[0], l[1]); n.Outcome != store.NoteDropped || n.Reason != store.UserForgot || !strings.Contains(n.Why, portPath) {
+			t.Errorf("a lesson with %s = %+v", what, n)
+		}
+	}
+	if _, _, err := s.keepChange([]store.Item{{Kind: store.ItemNote, Shelf: "api", Note: strings.Replace(portNote, "name: api-port", "name: port-of-it", 1)}}); !errors.Is(err, memory.ErrForgotten) {
+		t.Errorf("what the reviewer approves on it: %v", err)
+	}
+	p := store.Pull{Repo: "acme/api", Pull: github.Pull{Number: 3, Title: "Port", URL: "https://github.com/acme/api/pull/3"}}
+	if id, err := s.ProposeDecision(context.Background(), Decided{Pull: p, Subject: "api port", Kept: "The api listens on port 80", Rejected: "8080"}); id != "" || err != nil {
+		t.Errorf("a decision of a pull request on it = %q, %v", id, err)
+	}
+
+	// The note that linked to it changes, and it comes back without its link there.
+	f, _ := s.Store.BrainFile(proxyPath)
+	if _, err := s.brain().SetDescription("PC", proxyPath, f.Sha, "Caddy, for every service"); err != nil {
+		t.Fatal(err)
+	}
+	gone, _ := s.Store.WordsOn(portPath)
+	vs, _ := s.Store.BrainOp(gone.Op)
+	if _, err := s.brain().Undo(vs[0].Seq, "phone"); err != nil {
+		t.Fatal(err)
+	}
+	if content(t, s, portPath) != portNote || !strings.Contains(content(t, s, proxyPath), "Caddy, for every service") {
+		t.Errorf("recovered from the history:\n%s\n%s", content(t, s, portPath), content(t, s, proxyPath))
+	}
+	if n := learning(t, s)(portLesson, keepPort); n.Outcome != store.NoteKept {
+		t.Errorf("once recovered, a lesson on it = %+v", n)
+	}
+}
+
+func TestForgettingACorrectedNoteAndRecoveringItKeepsTheCorrection(t *testing.T) {
+	s, _ := saidFixture(t)
+	correct(t, s, said)
+	was, linked := content(t, s, portPath), content(t, s, proxyPath)
+	if _, _, err := s.ForgetNote("phone", portPath); err != nil {
+		t.Fatal(err)
+	}
+	if took, _ := s.RewriteWaiting(context.Background()); took {
+		t.Error("an agent writes a forgotten note again")
+	}
+	if _, _, err := s.brain().Recover("phone", "api-port"); err != nil {
+		t.Fatal(err)
+	}
+	if w := wordsOn(t, s, portPath); w.Said != said || content(t, s, portPath) != was || content(t, s, proxyPath) != linked {
+		t.Errorf("recovered = %+v\n%s", w, content(t, s, proxyPath))
+	}
+	rewriteNow(t, s)
+	if w := wordsOn(t, s, portPath); w.State != store.WordsDone {
+		t.Errorf("its rewriting = %+v", w)
+	}
+}
+
+func TestALongNoteIsShownWholeToBeCorrectedAndNotWrittenAgainAtNight(t *testing.T) {
+	s, state := saidFixture(t)
+	long := strings.Replace(portNote, "behind [[proxy]].", "behind [[proxy]].\n\n"+strings.Repeat("One more line of it.\n", 700)+"THE END", 1)
+	f, _ := s.Store.BrainFile(portPath)
+	if _, err := s.Store.PutBrain(portPath, []byte(long), f.Sha, "PC", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	correct(t, s, said)
+	rewriteNow(t, s)
+	if prompt, _ := promptOf(t, state, "rewrite"); !strings.Contains(prompt, "THE END") {
+		t.Error("the agent does not get all of the note it corrects")
+	}
+	whole := func(size int) librarianNote {
+		n := parsed(t, s.Store, proxyPath)
+		return librarianNote{file: store.BrainFile{Path: "p", Content: []byte(strings.Repeat("x", size-7) + "THE END")}, n: n}
+	}
+	if l := whole(memory.WholeNote); !l.whole() || !strings.Contains(shelfNoteText(l), "THE END") {
+		t.Error("the librarian does not read all of a note of 12,000 bytes")
+	}
+	if l := whole(memory.WholeNote + 1); l.whole() || !strings.Contains(shelfNoteText(l), "(cut short)") {
+		t.Error("the librarian takes a larger note as whole")
+	}
+}

@@ -140,3 +140,22 @@ func TestOnlyLearningGetsTheUsersOwnNotes(t *testing.T) {
 		}
 	}
 }
+
+func TestANoteTheAgentIsNotShownWholeIsNotWrittenAgain(t *testing.T) {
+	sized := func(size int) string {
+		head := "---\nname: webhook-retries\ndescription: Webhook retries\nkind: pitfall\nscope: project:demo\n---\n\nWebhook retries.\n"
+		return head + strings.Repeat("x", size-len(head))
+	}
+	lessons := []memory.Lesson{{Name: "webhooks", Description: "Webhook retries wait", Kind: "pitfall", Body: "Webhook retries wait."}}
+	answer := "```json\n" + `{"decisions":[{"name":"webhooks","action":"update","target":"projects/demo/webhook-retries.md","note":{"name":"webhook-retries",` +
+		`"description":"Both","kind":"pitfall","body":"Both."},"why":"same"}]}` + "\n```"
+	for size, action := range map[int]string{memory.WholeNote: memory.Update, memory.WholeNote + 1: ""} {
+		closer := closestNotes(map[string]string{"projects/demo/webhook-retries.md": sized(size)}, lessons, "demo")
+		if len(closer[0]) != 1 {
+			t.Fatalf("the closest notes = %+v", closer)
+		}
+		if got := decided(answer, lessons, closer); got[0].Action != action {
+			t.Errorf("a note of %d bytes: the lesson is %q, want %q", size, got[0].Action, action)
+		}
+	}
+}

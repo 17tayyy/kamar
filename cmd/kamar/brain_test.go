@@ -15,6 +15,7 @@ import (
 	wongmemory "github.com/17tayyy/wong/memory"
 
 	"github.com/17tayyy/kamar/internal/api"
+	"github.com/17tayyy/kamar/internal/memory"
 	"github.com/17tayyy/kamar/internal/remote"
 	"github.com/17tayyy/kamar/internal/store"
 )
@@ -125,6 +126,103 @@ func TestTheBrainSyncsBothWays(t *testing.T) {
 	}
 	if idx, _ := st.BrainFile("me/MEMORY.md"); string(idx.Content) != want {
 		t.Errorf("the joined index on kamar =\n%s", idx.Content)
+	}
+}
+
+func TestTheBrainSyncTakesWhatTheUserSaidOfANoteThisComputerChangedWithoutKnowing(t *testing.T) {
+	cfg, state := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", state)
+	st, err := store.Open(filepath.Join(t.TempDir(), "kamar.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv := httptest.NewServer((&api.Server{Store: st, Data: t.TempDir()}).Handler())
+	defer srv.Close()
+	_, token, _ := st.AddDevice("desk (worker)")
+	os.MkdirAll(filepath.Join(cfg, "kamar"), 0o700)
+	os.WriteFile(filepath.Join(cfg, "kamar", "worker.yaml"), []byte("server: "+srv.URL+"\nmachine: desk\nslots: 1\ntoken: "+token+"\n"), 0o600)
+	brain := t.TempDir()
+	at := func(name string) string { return filepath.Join(brain, "me", name+".md") }
+	note := func(name, body string) string {
+		// Words of its own keep it off the subject of the others.
+		own := name + "1 " + name + "2 " + name + "3 " + name + "4"
+		return "---\nname: " + name + "\ndescription: " + own + "\nkind: preference\nscope: global\n---\n\n" + body + "\n"
+	}
+	os.MkdirAll(filepath.Join(brain, "me"), 0o755)
+	for _, name := range []string{"editor", "coffee", "trains", "shoes"} {
+		os.WriteFile(at(name), []byte(note(name, "first")), 0o644)
+	}
+	sync := func() string {
+		t.Helper()
+		out, err := execute(t, "brain", "sync", "--dir", brain)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	read := func(name string) string { data, _ := os.ReadFile(at(name)); return string(data) }
+	aside := func(name string) string {
+		t.Helper()
+		found, _ := filepath.Glob(filepath.Join(state, "kamar", "brain-conflicts", "me", name+".md.*"))
+		if len(found) != 1 {
+			t.Fatalf("the copies of %s kept aside: %v", name, found)
+		}
+		data, _ := os.ReadFile(found[0])
+		return string(data)
+	}
+	sync()
+	b := memory.Brain{Store: st}
+	if _, _, err := b.Correct("phone", "editor", "It is another one.", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.Forget("phone", "coffee"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.Correct("phone", "shoes", "Not those.", false); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(at("editor"), []byte(note("editor", "changed here")), 0o644)
+	os.WriteFile(at("coffee"), []byte(note("coffee", "changed here")), 0o644)
+	os.Remove(at("shoes"))
+	out := sync()
+	if !strings.Contains(read("editor"), "> It is another one.") || !strings.Contains(aside("editor"), "changed here") {
+		t.Errorf("the corrected note here =\n%s\n%s", read("editor"), out)
+	}
+	if read("coffee") != "" || !strings.Contains(aside("coffee"), "changed here") {
+		t.Errorf("the forgotten note here =\n%s", read("coffee"))
+	}
+	if !strings.Contains(read("shoes"), "> Not those.") {
+		t.Errorf("the corrected note removed here =\n%s", read("shoes"))
+	}
+	if _, err := st.BrainFile("me/coffee.md"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("this computer brought the forgotten note back: %v", err)
+	}
+	if out := sync(); !strings.Contains(out, "0 down, 0 up") {
+		t.Errorf("a sync once settled: %s", out)
+	}
+
+	// Knowing the correction, what is written here holds, though kamar changes the note meanwhile; and a note moved here
+	// takes its words along.
+	f, _ := st.BrainFile("me/editor.md")
+	if _, err := b.SetDescription("app", "editor", f.Sha, "changed on kamar"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(at("editor"), []byte(note("editor", "written here on purpose")), 0o644)
+	os.MkdirAll(filepath.Join(brain, "me", "archive"), 0o755)
+	os.Rename(at("shoes"), filepath.Join(brain, "me", "archive", "shoes.md"))
+	sync()
+	if f, _ := st.BrainFile("me/editor.md"); !strings.Contains(string(f.Content), "written here on purpose") {
+		t.Errorf("what a computer that knew the correction wrote is lost:\n%s", f.Content)
+	}
+	if w, err := st.WordsOn("me/archive/shoes.md"); err != nil || w == nil || w.Said != "Not those." {
+		t.Errorf("the words of the note archived here = %+v, %v", w, err)
+	}
+	os.WriteFile(at("coffee"), []byte(note("coffee", "written again on purpose")), 0o644)
+	sync()
+	if w, _ := st.WordsOn("me/coffee.md"); w != nil {
+		t.Errorf("a note written again on purpose is still forgotten: %+v", w)
 	}
 }
 
