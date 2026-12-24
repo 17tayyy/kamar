@@ -131,8 +131,10 @@ type Server struct {
 	turns sync.WaitGroup
 	// chores are what goes on of the conversations after what started it, such as tidying an archived one's worktree:
 	// ServeListener waits for them before it returns.
-	chores       sync.WaitGroup
-	mu           sync.Mutex
+	chores sync.WaitGroup
+	mu     sync.Mutex
+	// said are the first sentences of the reports read, by their task and when it ended.
+	said         map[string]string
 	whos         whoCache
 	news         news
 	github       flows
@@ -282,6 +284,7 @@ func (s *Server) Handler() http.Handler {
 	paired("GET /api/prs", s.getPrs)
 	paired("GET /api/prs/merged", s.getMergedPrs)
 	paired("GET /api/history", s.getHistory)
+	paired("GET /api/auto", s.getAuto)
 	paired("GET /api/history/to-release", s.getHistoryToRelease)
 	paired("GET /api/work/{id}", s.getWork)
 	paired("GET /api/work/{owner}/{name}/{number}", s.getPullWork)
