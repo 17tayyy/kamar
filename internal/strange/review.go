@@ -147,13 +147,7 @@ func preference(content []byte) bool {
 	return err == nil && kindOf(n) == note.Preference
 }
 
-// kindOf is a note's kind, from its frontmatter or else from the type Claude Code gave it.
-func kindOf(n *note.Note) note.Kind {
-	if n.Kind != "" {
-		return n.Kind
-	}
-	return note.KindOf(n.ClaudeType())
-}
+func kindOf(n *note.Note) note.Kind { return memory.KindOf(n) }
 
 // changesOf groups items into the changes they make: each item with the items that archive a note after it.
 func changesOf(items []store.Item) [][]store.Item {

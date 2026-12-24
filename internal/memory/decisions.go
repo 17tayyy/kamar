@@ -52,6 +52,18 @@ func DecisionOf(path string, content []byte) (DecisionNote, bool) {
 var pullWordsRE = regexp.MustCompile(`(?m)^(?:(?:Decided|Confirmed) on reviewing \S* \(".*?"\)\.|(?:Decidido|Confirmado) al repasar \S* \(«.*?»\)\.)|` +
 	`^(?:It stays|Turned down|Why|It said before|Se queda|Descartado|Por qué|Antes decía):`)
 
+var decidedOnRE = regexp.MustCompile(`(?m)^(?:Decided on reviewing|Decidido al repasar) (\S+) \(`)
+
+// DecidedOn are the addresses of the pull requests a note says it was decided on, as package strange writes it. Those it
+// was only confirmed on are not among them.
+func DecidedOn(n *note.Note) []string {
+	var out []string
+	for _, m := range decidedOnRE.FindAllStringSubmatch(n.Body, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
 // decided is a decision note with only what was decided in its body, and any other note as it is.
 func decided(n graph.Note) graph.Note {
 	if n.Kind != note.Decision {

@@ -1,4 +1,5 @@
 import {
+  Brain,
   Camera,
   CircleCheck,
   CircleMinus,
@@ -25,12 +26,13 @@ import { Viewer } from "~/components/work/Viewer";
 import { autoAddress } from "~/data/auto";
 import type { BoardIssue, BoardPull, BoardWork } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
+import { noteWork, openOver } from "~/data/brainPage";
 import { workHere } from "~/data/prs";
 import { issueWork, type Work } from "~/data/whole";
 import { type EvidenceFile, type PullQuestion, type PullQuestions, type Risk as BriefRisk, type Round, type TaskView } from "~/data/work";
 import { t, tn, type Key } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { link } from "~/router";
+import { link, useAddress } from "~/router";
 import { useAgentParts } from "~/work/agents";
 import { stopText, usd, whyText } from "~/work/format";
 import { pointed, sequence } from "~/work/viewer";
@@ -525,6 +527,26 @@ interface SummaryProps {
   settled: () => void;
 }
 
+// Learned are the notes it left in the brain, which open over the work.
+function Learned({ task }: { task: TaskView }) {
+  const address = useAddress();
+  const notes = task.notes?.filter((n) => n.path && (n.outcome === "kept" || n.outcome === "accepted")) ?? [];
+  if (!notes.length) return null;
+  return (
+    <>
+      <H3>{t("learned.title")}</H3>
+      <div className={box}>
+        {notes.map((n) => (
+          <a className={cn(item, "hover:bg-app-hov", focus, "focus-visible:-outline-offset-2")} data-learned={n.path} key={n.path} {...link(openOver(noteWork(n.path!), address))}>
+            <Brain aria-hidden="true" className="size-3.5 shrink-0 text-app-mut" />
+            <span className="min-w-0 flex-1 wrap-anywhere">{n.description || n.name}</span>
+          </a>
+        ))}
+      </div>
+    </>
+  );
+}
+
 // Summary is what matters of a work where it stands.
 export function Summary({ work, card, behind, go, choose, settled }: SummaryProps) {
   const { task, pull, decisions } = work;
@@ -557,6 +579,7 @@ export function Summary({ work, card, behind, go, choose, settled }: SummaryProp
           <Decisions choose={choose} pq={decisions} settled={settled} />
         </>
       )}
+      {task && <Learned task={task} />}
       {pull && (pull.state === "open" || pull.state === "draft") && <Before pull={pull} />}
       {!!behind?.length && (
         <>

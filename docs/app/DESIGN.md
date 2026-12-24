@@ -296,6 +296,48 @@ again.
   switch, the name, its projects, "Asks you" or "Only tells" and when, and the week goes sideways. In the panel, each name
   goes over its field. In its header, the chosen project is only its mark.
 
+## The brain
+
+- It is what kamar knows, to search and read, at `/brain`. It is drawn from one answer, and a note from another; more notes
+  come on going down. Nothing in it waits for the user: no notice, no number in the bar and nothing to approve.
+- The search is first, "What does it know about…?", with how many notes there are and how many times work had them, and
+  since when that is counted under the pointer. A phone has the search alone.
+- The cards are "About you", the projects and "Other": how many notes, what they are about and a bar with how many of each
+  type. One pressed leaves only its notes, and again, all. With a project in the bar there are none, only its mark and what
+  it is about, and neither when nothing says what that is. The cards and the filter always have their own numbers, whichever is
+  chosen.
+- The types are the same everywhere, each with its icon and its color:
+
+| Type | Icon | Color | English | Spanish |
+| --- | --- | --- | --- | --- |
+| `pitfall` | `triangle-alert` | `app-amber` | Watch out | Ojo con esto |
+| `decision` | `scale` | `app-violet` | Decisions | Decisiones |
+| `preference` | `palette` | `app-blue` | How you like it | Cómo te gusta |
+| `how` | `book-open` | `app-green` | How it works | Cómo funciona |
+
+- The notes go by day: Today, Yesterday, This week, Last week, then by month, and at the end Before, those whose day nobody
+  knows. A week begins on Monday. A heading says how many it has once all of them are known. A search has no days: the one
+  that answers best goes first, and the archived ones are folded at the end.
+- A row has the icon of its type, its title, the first sentence of what it says, how many pieces of work had it and whose it
+  is. What comes in meanwhile does not move the row being read.
+- A note opens at the right of any page, where a work does, at `work=note:` and its path. It has whose it is, its type, its
+  title, its text, the files it comes out with, where it comes from, the work that used it, five at first and those that have
+  it now before the others, how many times the user's sessions read it, and its changes, each of which opens in the page of
+  before, where it is undone. What else is known of it is folded in "More details", the only place with the name of its file:
+  among it, how the sessions that read it came to it, and the notes around it, each with how it stands to this one, "It
+  replaces this one", and whether it is archived.
+- A decision kamar took alone says so: "kamar decided it on its own in PR 209".
+- A note leads to its work and a work to the notes it left, in the same place, and closing goes back to the other, also when
+  the note was opened from that same work, and to the review when the user was going through what waits. A link to
+  another note takes its place. When the path of a note is another by now, the address is put right with no step back.
+- All of the page is in its address: `q`, the words; `kind`, `pitfall`, `decision`, `preference` or `how`; `about`, the card,
+  `me`, a project or `other`; and `work`. `by`, what the list is looked at by, and `view=changes` with `change`, what has
+  changed, are kept for them and do nothing yet.
+- What is to come has its place: the button to teach it something, at the right of the title; what the list is looked at by, at
+  the right of the filter, before "What has changed", which opens the page of before until then; and the foot of a note, to
+  correct it and to forget it. None is shown while it does nothing.
+- At the end, a quiet line, "How it stands and how it is kept in order", leads to the page of before, inside the frame.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -339,5 +381,5 @@ again.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
 With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, the
-history or what is automatic, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks.
+history, what is automatic or the brain, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks.
 In a field, the first `Esc` leaves it.

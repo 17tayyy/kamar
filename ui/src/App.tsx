@@ -25,7 +25,8 @@ import { cn } from "./lib/utils";
 import { ChatPage, Page } from "./pages/Page";
 import { PairPage } from "./pages/PairPage";
 import { Message } from "./pages/Message";
-import { navigate, useAddress, usePath } from "./router";
+import { brainHome } from "./data/brainPage";
+import { moved, navigate, useAddress, usePath } from "./router";
 import { pageOf } from "./data/whole";
 import { sections } from "./sections";
 import { newAppKey, useStored } from "./lib/stored";
@@ -35,7 +36,8 @@ import { Loading } from "./app/Loading";
 function Shell() {
   const path = usePath();
   // A work the new app opens beside its board has a page of its own here.
-  const page = pageOf(useAddress());
+  const address = useAddress();
+  const page = pageOf(address) ?? (path === brainHome ? moved(address) : undefined);
   useLayoutEffect(() => {
     if (page) navigate(page, true);
   }, [page]);

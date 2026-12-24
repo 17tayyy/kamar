@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { link, moved, navigate } from "./router";
+import { notePath } from "./work/notes";
 
 afterEach(() => history.replaceState(null, "", "/"));
 
@@ -38,4 +39,34 @@ test("the pages of the releases open in the history of the new app", () => {
   expect(moved("/releases/nextcloud/server/v1")).toBe("/tasks?work=release:nextcloud/server@v1");
   expect(moved("/releases")).toBe("/tasks");
   localStorage.clear();
+});
+
+test("the notes of the brain open in the page each app has for them", () => {
+  const all = [
+    // The address, where the app of before opens it, and where the new one does.
+    ["/brain", "/settings/brain", "/brain"],
+    ["/brain?q=the+cart&kind=how", "/settings/brain?view=notes&find=the%20cart", "/brain?q=the+cart&kind=how"],
+    ["/brain?work=note:me/a.md", "/settings/brain?view=notes&note=me%2Fa.md", "/brain?work=note:me/a.md"],
+    ["/brain?work=note:a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
+    ["/settings/brain", "/settings/brain", "/settings/brain"],
+    ["/settings/brain?view=health", "/settings/brain?view=health", "/settings/brain?view=health"],
+    ["/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12"],
+    ["/settings/brain?view=notes", "/settings/brain?view=notes", "/brain"],
+    ["/settings/brain?view=notes&note=me%2Fa.md", "/settings/brain?view=notes&note=me%2Fa.md", "/brain?work=note:me/a.md"],
+    ["/settings/brain?view=notes&find=a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
+    ["/memory", "/settings/brain", "/brain"],
+    ["/memory/waiting", "/settings/brain", "/brain"],
+    ["/memory?shelf=api&note=me%2Fa.md", "/settings/brain?view=notes&note=me%2Fa.md", "/brain?work=note:me/a.md"],
+    ["/memory?find=a-note", "/settings/brain?view=notes&find=a-note", "/brain?work=note:a-note"],
+    ["/memory/changes/12", "/settings/brain?view=history&change=12", "/settings/brain?view=history&change=12"],
+    ["/memory/history", "/settings/brain?view=history", "/settings/brain?view=history"],
+    ["/memory/week", "/settings/brain?view=health", "/settings/brain?view=health"],
+  ];
+  for (const [address, before] of all) expect(moved(address), address).toBe(before);
+  localStorage.setItem("kamar.app.new", "on");
+  for (const [address, , now] of all) expect(moved(address), address).toBe(now);
+  // The links of the search, the chat and the performance.
+  expect(notePath("me/a.md")).toBe("/brain?work=note:me/a.md");
+  localStorage.clear();
+  expect(notePath("me/a.md")).toBe("/settings/brain?view=notes&note=me%2Fa.md");
 });
