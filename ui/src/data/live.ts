@@ -61,6 +61,11 @@ export class Live {
     return this.lists.get(path)?.state ?? none;
   }
 
+  // answers says whether this is what kamar last answered to a path, with nothing over it that the user did since.
+  answers(path: string, data: unknown): boolean {
+    return data !== undefined && this.lists.get(path)?.answered === data;
+  }
+
   // watch keeps a path loaded, asking for it again at most once per pace, until the function it returns is called.
   watch(path: string, pace: number, changed: () => void): () => void {
     let list = this.lists.get(path);

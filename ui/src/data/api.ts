@@ -62,6 +62,11 @@ export function peek(path: string): Loaded {
   return live.get(path);
 }
 
+// answers says whether data is what kamar last answered to a path, and has nothing over it that is still on its way.
+export function answers(path: string | null, data: unknown): boolean {
+  return !!path && live.answers(path, data);
+}
+
 // load is what a path answers, asked for once unless the app has it already.
 export function load(path: string): Promise<Loaded> {
   const now = live.get(path);

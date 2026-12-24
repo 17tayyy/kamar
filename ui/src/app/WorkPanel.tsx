@@ -20,7 +20,7 @@ import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, 
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { stopTask } from "~/components/work/StopTask";
 import { toast } from "~/components/Toast";
-import { again, load, useData } from "~/data/api";
+import { again, answers, load, useData } from "~/data/api";
 import { ofProject, type Board, type BoardIssue, type BoardWork, type Column, type Placed } from "~/data/board";
 import { setDraft, useDraft } from "~/data/drafts";
 import { projectOf, type FrameData } from "~/data/frame";
@@ -36,6 +36,7 @@ import { Clock, Lines, MachineOf, Ref, standingOf, titleOf } from "./BoardBits";
 import { actionsOf, answerText, answerWith, tryAgain, type Action } from "./boardActions";
 import { BoardMenu } from "./BoardMenu";
 import { Code } from "./Code";
+import { Answered } from "./Editable";
 import { ItemPanel } from "./ItemPanel";
 import { Loading } from "./Loading";
 import { focus, iconButton, touchButton } from "./look";
@@ -341,7 +342,9 @@ export function WorkPanel({ id, column, reviewing, board: all, project, frame, p
       {!data && error ? (
         <Failed gone={status === 404} path={path!} why={error} />
       ) : item && (view || placed) ? (
-        <ItemPanel board={all} done={() => done()} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} view={view} />
+        <Answered.Provider value={answers(path, view)}>
+          <ItemPanel board={all} done={() => done()} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} view={view} />
+        </Answered.Provider>
       ) : !work && !placed ? (
         <Loading />
       ) : (

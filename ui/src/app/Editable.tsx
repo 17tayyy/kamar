@@ -1,6 +1,6 @@
 import { Pencil, Plus, X } from "lucide-react";
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { send, setDraft, useDraft } from "~/data/drafts";
+import { createContext, useContext, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { send, setAside, setDraft, useDraft } from "~/data/drafts";
 import type { Point } from "~/data/own";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -78,13 +78,18 @@ interface EditableProps {
   children?: ReactNode;
 }
 
-// useWritten is what waits in a field; none once kamar says the same, as when it took it and the app closed before.
+// Answered says whether what is shown is what kamar answered, with nothing over it that is still on its way.
+export const Answered = createContext(false);
+
+// useWritten is what waits in a field; none while what is shown says the same. It is forgotten once kamar says it, as
+// when it took it and the app closed before, and not for something on its way that says it too: that may come back.
 function useWritten(draft: string, same: (written: string) => boolean): string {
   const written = useDraft(draft);
   const has = !!written && same(written);
+  const took = useContext(Answered) && has;
   useEffect(() => {
-    if (has) setDraft(draft, "");
-  }, [draft, has]);
+    if (took) setDraft(draft, "");
+  }, [draft, took]);
   return has ? "" : written;
 }
 
@@ -107,7 +112,7 @@ export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, 
   const close = () => {
     setEditing(false);
     setEmpty(false);
-    setDraft(draft, "");
+    if (written) setDraft(draft, "");
     onLeave?.();
   };
   const save = async () => {
@@ -135,7 +140,7 @@ export function Editable({ name, draft, value, onSave, onRemove, onLeave, line, 
         onChange={(e) => {
           const now = line ? e.target.value.replace(/\n/g, " ") : e.target.value;
           setEmpty(!now);
-          setDraft(draft, now === value ? "" : now);
+          setDraft(draft, now);
           setEditing(true);
         }}
         onFocus={() => {
@@ -176,7 +181,10 @@ export function Add({ name, draft, had, children }: AddProps) {
         "-ms-1.5 flex h-7 cursor-pointer items-center gap-1 rounded-app-badge px-1.5 text-app-mut text-app-sm hover:bg-app-hov hover:text-app-fg phone:h-app-touch phone:text-sm",
         focus,
       )}
-      onClick={() => setOpen(true)}
+      onClick={() => {
+        setAside(draft);
+        setOpen(true);
+      }}
       type="button"
     >
       <Plus className="size-3.25" />
@@ -219,7 +227,7 @@ export function EditablePoint({ draft, value, onSave, onRemove, onLeave, adding,
   const close = () => {
     setEditing(false);
     setLacks(false);
-    setDraft(draft, "");
+    if (written) setDraft(draft, "");
     onLeave?.();
   };
   const save = async () => {

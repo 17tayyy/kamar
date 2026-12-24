@@ -45,15 +45,26 @@ const fields = (text: string): Record<string, string> | undefined => {
   }
 };
 
+// beside is a free box beside the one of the next of a list.
+function beside(key: string): string {
+  let n = 2;
+  while (draftOf(key + n)) n++;
+  return key + n;
+}
+
+// setAside leaves what waits in the box of the next of a list beside it, for another to be written there.
+export function setAside(key: string) {
+  const text = draftOf(key);
+  if (!text) return;
+  setDraft(beside(key), text);
+  setDraft(key, "");
+}
+
 function comeBack({ key, text, joins }: Sent) {
   const since = draftOf(key);
   if (!since) return setDraft(key, text);
   // One more of a list waits by itself, beside the next one: kamar may have taken one of them and not the other.
-  if (key.endsWith(":new")) {
-    let n = 2;
-    while (draftOf(key + n)) n++;
-    return setDraft(key + n, text);
-  }
+  if (key.endsWith(":new")) return setDraft(beside(key), text);
   if (!joins) return;
   const [a, b] = [fields(text), fields(since)];
   // A draft of several fields joins each with its own.

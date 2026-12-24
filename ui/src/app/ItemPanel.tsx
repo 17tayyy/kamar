@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, Clock as ClockIcon, FolderGit2, Hand, Inbox, Pencil, Play, Plus, Terminal, Trash2, Undo2, X, Zap } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { closeMenu, openMenu } from "~/components/work/ContextMenu";
 import { Markdown } from "~/components/work/Markdown";
 import { PlaceIcon, placeName } from "~/components/work/MachinePicker";
@@ -18,7 +18,7 @@ import { Label, Priority, Ref } from "./BoardBits";
 import { behind, startIssue } from "./boardActions";
 import { Captures, take, useFiles } from "./Captures";
 import type { Choice } from "./Choose";
-import { Add, Editable, EditablePoint, Unsaved } from "./Editable";
+import { Add, Answered, Editable, EditablePoint, Unsaved } from "./Editable";
 import { focus } from "./look";
 import {
   dropCapture,
@@ -286,8 +286,9 @@ function useGiven(work: string, has: Capture[], save: (files: Attached[]) => Pro
   const kept = useKeptFiles(work);
   const taken = kept.filter((f) => isFromBefore(f) && has.some((c) => c.name === f.name && c.size === f.size));
   const left = kept.filter((f) => !taken.includes(f));
+  const answered = useContext(Answered);
   useEffect(() => {
-    if (taken.length) void removeFiles(work, taken);
+    if (answered && taken.length) void removeFiles(work, taken);
   });
   const send = (files: Attached[]) => void sendFiles(work, files, () => save(files));
   return {
@@ -353,13 +354,15 @@ function Own({ issue, item, placed, board, frame, full, phone, open }: ItemProps
   };
   // strays are the drafts of what is not there any more, as when an agent wrote it anew: they are kept to be added.
   const strays = (part: string, list: unknown[]) => (isOpen ? loose(part, list).filter((k) => !had(list)(draftOf(k))) : []);
-  // Those kamar has already go, and not only out of sight: once that is taken out, they would be offered again.
+  // Those kamar has already go, and not only out of sight: once that is taken out, they would be offered again. While
+  // something is on its way they only wait out of sight, for it may be what says them.
+  const answered = useContext(Answered);
   const taken = Object.entries({ what: lists.what, done: lists.done_when, out: lists.out, decided: lists.decided })
     .flatMap(([part, list]) => loose(part, list).filter((k) => had(list)(draftOf(k))))
     .join("\0");
   useEffect(() => {
-    if (taken) taken.split("\0").forEach((k) => setDraft(k, ""));
-  }, [taken]);
+    if (answered && taken) taken.split("\0").forEach((k) => setDraft(k, ""));
+  }, [answered, taken]);
 
   const lines = (key: "what" | "out", name: string) => {
     const list = lists[key];

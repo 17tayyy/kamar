@@ -116,6 +116,28 @@ test("a failure keeps what was shown, says why and tries again", async () => {
   expect(live.get("/status")).toEqual({ data: { running: [] } });
 });
 
+test("what is shown is what kamar answered only with nothing of the user's over it", async () => {
+  const { live } = kamar({ "/issue": { why: "old" }, "/board": {} });
+  live.watch("/issue", 2_000, () => {});
+  const answered = () => live.answers("/issue", live.get("/issue").data);
+  expect(answered()).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(answered()).toBe(true);
+  live.apply((path, data) => (path === "/board" ? {} : data));
+  expect(answered()).toBe(true);
+  const to = (why: string) => live.apply((path, data) => (path === "/issue" ? { why } : data));
+  const [first, second] = [to("new"), to("newer")];
+  first.undo();
+  expect(answered()).toBe(false);
+  second.undo();
+  expect(answered()).toBe(true);
+  // One kamar took is over its answer until it is asked again.
+  to("newest").done();
+  expect(answered()).toBe(false);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(answered()).toBe(true);
+});
+
 test("after the events come back, every list is asked for at once", async () => {
   const { live, asked } = kamar({ "/guards": [] });
   live.watch("/guards", 20_000, () => {});

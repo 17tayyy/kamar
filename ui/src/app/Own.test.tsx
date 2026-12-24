@@ -1055,6 +1055,93 @@ test("what kamar did take of several added at once is not offered again when it 
   expect(Object.keys(localStorage).filter((k) => k.startsWith("kamar.draft:issue:"))).toEqual([]);
 });
 
+// held has each thing sent wait for kamar to take it or to fail, one by one.
+function held() {
+  const waiting: { take: () => void; fail: () => void }[] = [];
+  const now = fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    init?.method === "POST" && url.includes("/issues/")
+      ? new Promise<Response>((done, failed) => waiting.push({ take: () => done(now(url, init)), fail: () => failed(new Error("the network is down")) }))
+      : now(url, init),
+  );
+  const next = async (how: "take" | "fail") => {
+    await act(async () => waiting.shift()![how]());
+    await settle(30);
+  };
+  return { waiting, next };
+}
+
+const part = (name: string) => panel()!.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
+const write = async (field: Element | null, words: string) => {
+  await type(field, words);
+  await act(async () => (document.activeElement as HTMLElement).blur());
+};
+// severalAtOnce changes four things of the issue before kamar says anything: each is sent with those before it.
+async function severalAtOnce() {
+  await click(button("Edit: Why", panel()!));
+  await write(document.activeElement, "Old coupons cost money.");
+  await click(button("Edit: What changes", panel()!));
+  await write(document.activeElement, "A coupon has a last hour.");
+  await click(button("Add: What changes", panel()!));
+  await write(document.activeElement, "It says so in the cart.");
+  await click(button("Edit: Done when", panel()!));
+  await write(panel()!.querySelector('textarea[aria-label="How it is checked"]'), "two tests");
+}
+const waits = () => [...panel()!.querySelectorAll("[data-unsaved]")].map((u) => [...u.parentElement!.querySelectorAll("textarea")].map((x) => x.value).join(" / "));
+const kept = () => Object.keys(localStorage).filter((k) => /^kamar\.(draft|sending):/.test(k) && /issue:SHO-4/.test(k + localStorage.getItem(k)));
+
+test("nothing written is lost when kamar takes none of several changes, one failing after the other", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { waiting, next } = held();
+  await severalAtOnce();
+  expect(waiting).toHaveLength(4);
+  for (const left of [3, 2, 1]) {
+    await next("fail");
+    // What failed is still in sight, for those on their way say it too, and it is not forgotten.
+    expect(waits()).toEqual([]);
+    expect(kept()).toHaveLength(4);
+    expect(waiting).toHaveLength(left);
+  }
+  expect(part("What changes").textContent).toContain("It says so in the cart.");
+  await next("fail");
+  expect(waits()).toEqual(["Old coupons cost money.", "A coupon has a last hour.", "It says so in the cart.", "An old coupon is refused / two tests"]);
+  // They are there too when the app opens again.
+  await close();
+  await open("/?work=issue:kamar:SHO-4");
+  await settle(30);
+  expect(waits()).toHaveLength(4);
+});
+
+test("what failed is forgotten once kamar takes it with a later change", async () => {
+  const now = remembers({});
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  await severalAtOnce();
+  await next("fail");
+  await next("fail");
+  await next("fail");
+  await next("take");
+  await settle(300);
+  expect(now()).toMatchObject({ why: "Old coupons cost money.", what: ["A coupon has a last hour.", "It says so in the cart."], done_when: [{ proof: "two tests" }] });
+  expect([waits(), kept()]).toEqual([[], []]);
+});
+
+test("another point is added beside one that failed and is still in sight", async () => {
+  await open("/?work=issue:kamar:SHO-4");
+  const { next } = held();
+  await click(button("Add: What changes", panel()!));
+  await write(document.activeElement, "It says so in the cart.");
+  await click(button("Edit: Why", panel()!));
+  await write(document.activeElement, "Old coupons cost money.");
+  await next("fail");
+  await click(button("Add: What changes", panel()!));
+  expect((document.activeElement as HTMLTextAreaElement).value).toBe("");
+  await write(document.activeElement, "It says so by mail.");
+  await next("fail");
+  await next("fail");
+  expect(waits().sort()).toEqual(["It says so by mail.", "It says so in the cart.", "Old coupons cost money."]);
+});
+
 test("undoing brings back only the point taken out, beside what was written since, and leaves", async () => {
   const now = remembers();
   await open("/?work=issue:kamar:SHO-4");
