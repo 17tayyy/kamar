@@ -125,6 +125,16 @@ func TestMetricsSayHowTheNotesOfTheBrainServed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Those two are older than the weeks measured; no task can have been given these others.
+	if _, err := st.DB().Exec(`UPDATE brain_history SET at = ?`, time.Now().AddDate(0, 0, -30).UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	for p, text := range map[string]string{"projects/shop/nueva.md": note("nueva", "pitfall"),
+		"me/charla.md": "---\nname: charla\ndescription: about charla\nkind: preference\naudience: sessions\n---\n\nBody.\n"} {
+		if _, err := st.PutBrain(p, []byte(text), "", "test", "push"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	task, _ := st.Add(store.Task{Source: src, Text: "With notes", WantsPR: true})
 	st.Start(task.ID)
 	r, _ := json.Marshal(factory.Report{Commits: []string{"c"}, Rounds: []factory.Round{{Number: 1}},
@@ -141,7 +151,7 @@ func TestMetricsSayHowTheNotesOfTheBrainServed(t *testing.T) {
 		t.Errorf("without brain, get_metrics says how the notes served: %+v", rep.Brain)
 	}
 	callOK(t, s, "get_metrics", `{"weeks":1,"brain":true,"tasks":true}`, &rep)
-	if len(rep.Brain) != 1 {
+	if len(rep.Brain) != 2 || rep.Brain[1].Shelf != "me" || len(rep.Brain[1].Unused) != 0 {
 		t.Fatalf("brain = %+v", rep.Brain)
 	}
 	shop := rep.Brain[0]

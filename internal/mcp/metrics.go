@@ -43,7 +43,7 @@ func init() {
 			"and of the tasks it ran in, how many ended, were approved at the first round (first_pass) and their rounds. With " +
 			"brain, whether the notes of the user's brain serve, by shelf: the notes most tasks of the weeks received " +
 			"(in the block their prompt began with or from the hook on files), those no task received in the last " +
-			"unused_weeks weeks, the findings of the reviewer that repeat a note their task had received (a sign the note " +
+			"unused_weeks weeks, but the newer ones and those only for the user's sessions, the findings of the reviewer that repeat a note their task had received (a sign the note " +
 			"does not do and a rule should), and of the notes the user's sessions read, how each had reached the session: " +
 			"the hook of the user's messages (prompt), the hook on files (file), a search (search), the shelf's index " +
 			"(index) or none of these (other). And each note's utility, what tasks and sessions did with it, the older the " +
@@ -235,6 +235,15 @@ func (s *Server) brainUse(ctx context.Context, ins []metrics.Input, repo string,
 	if err != nil {
 		return nil, err
 	}
-	return metrics.BrainUse(ins, metrics.BrainIn{Files: files, Reads: reads, Shelves: shelves, Since: since, Now: now,
+	versions, err := memory.Brain{Store: s.Store}.NoteVersions(0)
+	if err != nil {
+		return nil, err
+	}
+	lives := memory.LivesOf(versions)
+	lately, err := metrics.Lately(s.Store, lives, metrics.UnusedSince(now, use.Weeks()), now)
+	if err != nil {
+		return nil, err
+	}
+	return metrics.BrainUse(ins, metrics.BrainIn{Files: files, Reads: reads, Shelves: shelves, Since: since, Now: now, Lives: lives, Lately: lately,
 		UnusedWeeks: use.Weeks(), RepeatScore: use.Score(), Utility: utility, IgnoredAfter: use.Ignored()}), nil
 }

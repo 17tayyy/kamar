@@ -20,7 +20,7 @@ import (
 const mostReceived = 10
 
 // ShelfUse is how the notes of a shelf of the brain served: in the weeks measured, the notes most tasks received and
-// how many tasks received any; the notes no task received in the last UnusedWeeks weeks; the findings of the reviewer
+// how many tasks received any; the notes no task received in the last UnusedWeeks weeks, as Unused says; the findings of the reviewer
 // that repeat a note their task had received; and how the notes the user's sessions read had reached them.
 type ShelfUse struct {
 	Shelf string `json:"shelf"`
@@ -95,10 +95,55 @@ type BrainIn struct {
 	Since, Now  time.Time
 	UnusedWeeks int
 	RepeatScore float64
+	// Lives are the notes of the brain through their versions, and Lately those Lately says: without them, a note counts as
+	// unused however new it is.
+	Lives  *memory.Lives
+	Lately map[*memory.Life]bool
 	// Utility is each note's utility, by path, and IgnoredAfter how many tasks a note is given to, nobody using it, to
 	// count as ignored.
 	Utility      map[string]*noteuse.Utility
 	IgnoredAfter int
+}
+
+// Lately are the notes given to a task that goes on now or that ended since a moment, wherever they are by now, once the
+// tasks that ended left their marks.
+func Lately(st *store.Store, lives *memory.Lives, since, now time.Time) (map[*memory.Life]bool, error) {
+	marks, err := st.NoteMarks(since)
+	if err != nil {
+		return nil, err
+	}
+	given, err := st.NotesInHand()
+	if err != nil {
+		return nil, err
+	}
+	out := map[*memory.Life]bool{}
+	for _, m := range marks {
+		if m.Kind == noteuse.Shown {
+			out[lives.At(m.Path, m.At)] = true
+		}
+	}
+	for _, paths := range given {
+		for _, p := range paths {
+			out[lives.At(p, now)] = true
+		}
+	}
+	delete(out, nil)
+	return out, nil
+}
+
+// UnusedSince is the moment from which no task was given a note for it to count as unused, that many weeks before now.
+func UnusedSince(now time.Time, weeks int) time.Time { return now.AddDate(0, 0, -7*max(weeks, 1)) }
+
+// Unused says whether a note counts as unused: no task was given it lately, though it was there and a task could be. One
+// newer than since, and one only for the user's sessions, no task can have been given.
+func Unused(p string, n *note.Note, life *memory.Life, lately map[*memory.Life]bool, since time.Time) bool {
+	if n != nil && memory.SessionsOnly(p, n) {
+		return false
+	}
+	if shelf, _ := memory.ShelfOf(p); shelf == "me" && (n == nil || n.Kind != note.Preference) {
+		return false
+	}
+	return life == nil || !lately[life] && life.Born.At.Before(since)
 }
 
 type brainNote struct {
@@ -142,7 +187,7 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 	for s := range byShelf {
 		shelfOf(s)
 	}
-	unusedSince := b.Now.AddDate(0, 0, -7*max(b.UnusedWeeks, 1))
+	unusedSince := UnusedSince(b.Now, b.UnusedWeeks)
 	brain := noteuse.NewBrain(b.Files)
 	got := map[string]*NoteUse{}
 	lately := map[string]bool{}
@@ -202,7 +247,11 @@ func BrainUse(ins []Input, b BrainIn) []ShelfUse {
 	}
 	for s, ns := range byShelf {
 		for _, bn := range ns {
-			if !lately[bn.ref.Path] {
+			var life *memory.Life
+			if b.Lives != nil {
+				life = b.Lives.Now(bn.ref.Path)
+			}
+			if !lately[bn.ref.Path] && Unused(bn.ref.Path, bn.n, life, b.Lately, unusedSince) {
 				use[s].Unused = append(use[s].Unused, bn.ref)
 			}
 		}
