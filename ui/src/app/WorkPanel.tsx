@@ -692,8 +692,9 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
     };
     const drawn = deeds.map((d) => [d, buttons[d]()] as const).filter(([, b]) => b);
     if (!drawn.length) return null;
+    // Three of them do not fit side by side on a phone.
     shown = (
-      <div className={row}>
+      <div className={cn(row, drawn.length > 2 && !full && "flex-wrap [&>button]:flex-[1_0_auto]")}>
         {drawn.map(([d, b]) => (
           <Fragment key={d}>{b}</Fragment>
         ))}
