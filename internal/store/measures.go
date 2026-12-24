@@ -1,0 +1,297 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/agent"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/reason"
+)
+
+// measured is what a task's report says of how its work went, as factory.Report has it.
+type measured struct {
+	Plan *struct {
+		Agent agent.Result `json:"agent"`
+	}
+	Rounds                      []measuredRound
+	Describe, Learn, NoteReview *agent.Result
+}
+
+type measuredRound struct {
+	Agent  agent.Result
+	Trial  *agent.Result
+	Review *struct {
+		Agent    agent.Result
+		Confirm  *agent.Result
+		Tampered bool
+		Invalid  string
+		Findings []struct {
+			Severity string `json:"severity"`
+		} `json:"findings"`
+	}
+	Gates            []gates.Outcome
+	Told, Asked      string
+	Cut, Minors      bool
+	Unproven, Undone []string
+}
+
+// Why a round was needed.
+const (
+	WhyTask       = "task"       // the first one, at the task itself
+	WhyGates      = "gates"      // the gates failed on the round before
+	WhyReview     = "review"     // the reviewer found something that blocks
+	WhyMinors     = "minors"     // the minor findings of a review that approved the change
+	WhyEvidence   = "evidence"   // the evidence map or the work map lacked something
+	WhyUnfinished = "unfinished" // the agent stopped short in the round before
+	WhyCut        = "cut"        // the round before was cut, as its computer stopped or the task moved
+	WhyCI         = "ci"         // the CI of its pull request failed
+	WhyConflicts  = "conflicts"  // its pull request conflicts with its base
+	WhyBase       = "base"       // the gates failed on it merged into its base, which moved
+	WhyUser       = "user"       // the user told it something
+)
+
+// How the first round of a task went: approved, or judged by nothing, which counts as approved once the task ends done.
+const (
+	FirstApproved = "approved"
+	FirstUnjudged = "unjudged"
+)
+
+// Measure is what is kept of the report of a task that ended. How the task stands, its pull request and what the user
+// said to it are not here: they change later without its report.
+type Measure struct {
+	First  string         `json:"first,omitempty"`
+	Rounds []RoundMeasure `json:"rounds,omitempty"`
+	// PlanUSD is what its planner cost, and LearnUSD what it cost to say what it learned and what its pull request does.
+	PlanUSD  float64 `json:"plan_usd,omitempty"`
+	LearnUSD float64 `json:"learn_usd,omitempty"`
+}
+
+// RoundMeasure is why a round was needed, with the first line of what the user asked in it, and what its agent, its trial
+// and its reviewer cost.
+type RoundMeasure struct {
+	Why       string  `json:"why"`
+	Said      string  `json:"said,omitempty"`
+	USD       float64 `json:"usd,omitempty"`
+	TrialUSD  float64 `json:"trial_usd,omitempty"`
+	ReviewUSD float64 `json:"review_usd,omitempty"`
+}
+
+// measureOf is what a report says of its task's work, and what all its runs cost, zero when none said so. One that is
+// no report says nothing.
+func measureOf(report string) (Measure, float64) {
+	var r measured
+	var m Measure
+	if report == "" || json.Unmarshal([]byte(report), &r) != nil {
+		return m, 0
+	}
+	var runs []*agent.Result
+	if r.Plan != nil {
+		runs = append(runs, &r.Plan.Agent)
+	}
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		runs = append(runs, &rd.Agent, rd.Trial)
+		if rd.Review != nil {
+			runs = append(runs, &rd.Review.Agent, rd.Review.Confirm)
+		}
+	}
+	spent := agent.Spent(append(runs, r.Describe, r.Learn, r.NoteReview))
+	total := 0.0
+	for _, usd := range spent {
+		total += usd
+	}
+	if r.Plan != nil {
+		m.PlanUSD = millionths(spent[&r.Plan.Agent])
+	}
+	m.LearnUSD = millionths(spent[r.Describe] + spent[r.Learn] + spent[r.NoteReview])
+	for i := range r.Rounds {
+		rd := &r.Rounds[i]
+		k := RoundMeasure{USD: millionths(spent[&rd.Agent]), TrialUSD: millionths(spent[rd.Trial])}
+		if rd.Review != nil {
+			k.ReviewUSD = millionths(spent[&rd.Review.Agent] + spent[rd.Review.Confirm])
+		}
+		k.Why, k.Said = whyRound(r.Rounds, i)
+		m.Rounds = append(m.Rounds, k)
+	}
+	if len(r.Rounds) > 0 {
+		m.First = r.Rounds[0].passed(len(r.Rounds) == 1)
+	}
+	return m, millionths(total)
+}
+
+// passed is how a round went, as Measure.First says it. Only says it was the only one.
+func (rd measuredRound) passed(only bool) string {
+	switch {
+	case rd.Cut || rd.Asked != "" || rd.Agent.IsError || len(rd.Unproven) > 0 || len(rd.Undone) > 0 || !gates.Passed(rd.Gates):
+		return ""
+	case rd.Review != nil && !rd.approved():
+		return ""
+	case rd.Review != nil || len(rd.Gates) > 0:
+		return FirstApproved
+	case only:
+		return FirstUnjudged
+	}
+	return ""
+}
+
+// approved says whether its reviewer approved it, as factory.Review.Approved does. A reviewer that failed left no finding
+// and no verdict.
+func (rd measuredRound) approved() bool {
+	v := rd.Review
+	return !v.Agent.IsError && !v.Tampered && v.Invalid == "" && !slices.ContainsFunc(v.Findings, func(f struct {
+		Severity string `json:"severity"`
+	}) bool {
+		return f.Severity == "blocker" || f.Severity == "major"
+	})
+}
+
+// whyRound is why a round was needed, and the first line of what the user asked in it.
+func whyRound(rounds []measuredRound, i int) (why, said string) {
+	rd := rounds[i]
+	if i == 0 {
+		return WhyTask, ""
+	}
+	if rd.Told != "" {
+		return whyTold(rd.Told)
+	}
+	before := rounds[i-1]
+	switch {
+	case rd.Minors:
+		return WhyMinors, ""
+	case !gates.Passed(before.Gates):
+		return WhyGates, ""
+	case len(before.Unproven) > 0 || len(before.Undone) > 0:
+		return WhyEvidence, ""
+	case before.Review != nil && !before.approved():
+		return WhyReview, ""
+	}
+	return WhyUnfinished, ""
+}
+
+// whyTold is why a round that was told something was needed, by how that starts: what kamar tells on its own always starts
+// the same way. A round that goes on after a cut may be told again what the user asked in the one before.
+func whyTold(told string) (why, said string) {
+	told = strings.TrimSpace(told)
+	for _, start := range []string{ComputerBack, MovedOn} {
+		if rest, ok := strings.CutPrefix(told, start); ok {
+			_, rest, _ = strings.Cut(rest, strings.TrimSpace(toldBefore))
+			if rest = strings.TrimSpace(rest); rest != "" {
+				_, said = whyTold(rest)
+			}
+			return WhyCut, said
+		}
+	}
+	for _, k := range []struct {
+		code reason.Code
+		why  string
+	}{{reason.CIFailed, WhyCI}, {reason.BaseConflicts, WhyConflicts}, {reason.BaseBroke, WhyBase}, {reason.SecretStored, WhyUser}} {
+		if reason.Tells(told, k.code) {
+			return k.why, ""
+		}
+	}
+	line, _, _ := strings.Cut(told, "\n")
+	if text := []rune(strings.TrimSpace(line)); len(text) > saidMost {
+		return WhyUser, string(text[:saidMost-1]) + "…"
+	} else {
+		return WhyUser, string(text)
+	}
+}
+
+// saidMost is how many characters are kept of the first line of what the user asked.
+const saidMost = 200
+
+// Measures are those of the tasks of ids that ended, by id.
+func (s *Store) Measures(ids []string) (map[string]Measure, error) {
+	type kept struct {
+		task string
+		m    Measure
+	}
+	found, err := many(s.read, `SELECT task, measure FROM task_measures WHERE task IN (SELECT value FROM json_each(?))`, func(row scanner) (kept, error) {
+		var k kept
+		var text string
+		if err := row.Scan(&k.task, &text); err != nil {
+			return k, err
+		}
+		return k, json.Unmarshal([]byte(text), &k.m)
+	}, jsonList(ids))
+	out := make(map[string]Measure, len(found))
+	for _, k := range found {
+		out[k.task] = k.m
+	}
+	return out, err
+}
+
+// SpokenTo are the tasks of ids the user, or a session of theirs, told something: to go on, or while it worked.
+func (s *Store) SpokenTo(ids []string) (map[string]bool, error) {
+	list := jsonList(ids)
+	found, err := many(s.read, `SELECT task FROM task_replies WHERE by != ? AND task IN (SELECT value FROM json_each(?))
+		UNION SELECT task FROM task_messages WHERE sender = '' AND task IN (SELECT value FROM json_each(?))`, func(row scanner) (string, error) {
+		var id string
+		return id, row.Scan(&id)
+	}, ByKamar, list, list)
+	out := make(map[string]bool, len(found))
+	for _, id := range found {
+		out[id] = true
+	}
+	return out, err
+}
+
+// IssuesNoted are when the issues of kamar's own of refs were noted, by their reference.
+func (s *Store) IssuesNoted(refs []string) (map[string]time.Time, error) {
+	type noted struct {
+		ref string
+		at  time.Time
+	}
+	found, err := many(s.read, `SELECT ref, created_at FROM own_issues WHERE ref IN (SELECT value FROM json_each(?))`, func(row scanner) (noted, error) {
+		var n noted
+		var at string
+		err := row.Scan(&n.ref, &at)
+		n.at = parse(at)
+		return n, err
+	}, jsonList(refs))
+	out := make(map[string]time.Time, len(found))
+	for _, n := range found {
+		if !n.at.IsZero() {
+			out[n.ref] = n.at
+		}
+	}
+	return out, err
+}
+
+// MissOff is the code of a MergeMiss whose repository merges no pull request on its own.
+const MissOff = "off"
+
+// MergeMiss is what a task's pull request lacked to go in on its own as kamar saw it merged: the first of its conditions
+// it did not meet, MissOff, or no code when it lacked nothing.
+type MergeMiss struct {
+	Repo   string
+	Number int
+	Task   string
+	Code   string
+	Detail string
+	At     time.Time
+}
+
+// KeepMergeMiss keeps what a pull request lacked, once: what it lacks later is not what it lacked as it merged.
+func (s *Store) KeepMergeMiss(m MergeMiss) error {
+	_, err := s.db.Exec(`INSERT INTO merge_misses (repo, number, task, code, detail, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		m.Repo, m.Number, m.Task, m.Code, m.Detail, stamp(m.At))
+	return err
+}
+
+// MergeMissOf is what a pull request lacked as it merged, and whether kamar kept it.
+func (s *Store) MergeMissOf(repo string, number int) (MergeMiss, bool, error) {
+	m := MergeMiss{Repo: repo, Number: number}
+	var at string
+	err := s.read.QueryRow(`SELECT task, code, detail, at FROM merge_misses WHERE repo = ? AND number = ?`, repo, number).Scan(&m.Task, &m.Code, &m.Detail, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, false, nil
+	}
+	m.At = parse(at)
+	return m, err == nil, err
+}

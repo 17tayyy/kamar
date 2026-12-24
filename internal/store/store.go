@@ -263,7 +263,7 @@ func Open(path string) (*Store, error) {
 	}
 	if err := keepMissingCosts(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("%s: keeping what the tasks cost: %w", path, err)
+		return nil, fmt.Errorf("%s: keeping what the tasks cost and measure: %w", path, err)
 	}
 	read, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
 	if err != nil {
@@ -1337,7 +1337,7 @@ func (s *Store) Delete(id string) error {
 	if err := affected(res, err, fmt.Errorf("%w: stop it before removing it", ErrBusy)); err != nil {
 		return err
 	}
-	for _, table := range []string{"live_changes", "task_costs"} {
+	for _, table := range []string{"live_changes", "task_costs", "task_measures", "merge_misses"} {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE task = ?`, id); err != nil {
 			return err
 		}
