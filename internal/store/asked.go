@@ -44,6 +44,12 @@ func asked(told string) string {
 		if i := strings.LastIndex(told, UserAdds); i >= 0 {
 			return told[i+len(UserAdds):]
 		}
+		// Going on after its computer cut it tells it again what it never heard, which no other round has.
+		if _, unheard, ok := strings.Cut(told, toldBefore); ok {
+			if _, said := whyTold(unheard); said != "" {
+				return said
+			}
+		}
 		return strings.TrimPrefix(told, UserChose)
 	}
 	for _, intro := range intros {

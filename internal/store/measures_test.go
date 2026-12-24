@@ -105,6 +105,13 @@ func TestWhatKamarPutsInWordsIsKeptByWhatTheUserAsked(t *testing.T) {
 		again: "Another round all the same",
 		again + "\n\nThe user adds: The lint is wrong here":                                                            "The lint is wrong here",
 		goOn + toldBefore + "The user chose: hasta luego\n\nThe user adds: Lower case.\n\nThe user adds: And test it.": "And test it.",
+		goOn: "Go on where it was",
+		goOn + toldBefore + "The second one.\nNot the first.":                           "The second one.",
+		goOn + toldBefore + "The user chose: hasta luego":                               "hasta luego",
+		goOn + toldBefore + "The user chose: hasta luego\n\nThe user adds: Lower case.": "Lower case.",
+		goOn + toldBefore + keep + "\nWhy: It is fine." + last:                          "It is fine.",
+		goOn + toldBefore + goOn + toldBefore + "The second one.":                       "The second one.",
+		goOn + toldBefore + SecretStored + " Go on.":                                    "Go on where it was",
 	} {
 		m, _ := measureOf(`{"Rounds":[{},{"Told":` + quoted(told) + `},{"Told":` + quoted(alone+userAlso+told) + `}]}`)
 		if got := m.Rounds[1].Said; got != want {
