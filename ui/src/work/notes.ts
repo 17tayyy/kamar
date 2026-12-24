@@ -1,11 +1,16 @@
 import type { NoteUtility } from "~/data/brain";
+import { askOf, brainAddress, brainHome, isNote, noteRef, noteWork } from "~/data/brainPage";
 import { locale, t, type Key } from "~/i18n";
+import { newAppKey, stored } from "~/lib/stored";
 
-// The brain is read in the settings: a note by its path, a change by its number, or a note by its name.
+// The brain is read in the settings: a note by its path, a change by its number, or a note by its name. The new app reads
+// the notes in a page of their own, and leaves here what changed and how the brain stands.
 export const brainPath = "/settings/brain";
 
+const isNew = () => stored(newAppKey) === "on";
+
 export function notePath(path: string) {
-  return brainPath + "?view=notes&note=" + encodeURIComponent(path);
+  return isNew() ? brainAddress({}, { work: noteWork(path) }) : brainPath + "?view=notes&note=" + encodeURIComponent(path);
 }
 
 export function changePath(seq: number) {
@@ -18,11 +23,32 @@ export function brainMoved(page: string, search: string): string {
   const note = q.get("note");
   const find = q.get("find");
   if (note) return notePath(note);
-  if (find) return brainPath + "?view=notes&find=" + encodeURIComponent(find);
+  if (find) return findPath(find);
   const change = /^\/memory\/changes\/(\d+)$/.exec(page)?.[1];
   if (change) return changePath(Number(change));
   const view = { history: "history", corrections: "health", week: "health", skills: "health" }[page.split("/")[2]] || "";
-  return brainPath + (view ? "?view=" + view : "");
+  return view || !isNew() ? brainPath + (view ? "?view=" + view : "") : brainHome;
+}
+
+// findPath opens a note by its name, or what a search of it finds when no note has it.
+function findPath(name: string) {
+  return isNew() ? brainAddress({}, { work: noteWork(name) }) : brainPath + "?view=notes&find=" + encodeURIComponent(name);
+}
+
+// notesMoved is where an address of the notes opens in the app that is on, which each has at its own.
+export function notesMoved(to: string): string {
+  const [page, search = ""] = to.split("#")[0].split("?");
+  if (page === brainPath && isNew()) {
+    const q = new URLSearchParams(search);
+    if (q.get("view") !== "notes") return to;
+    const [note, find] = [q.get("note"), q.get("find")];
+    return note ? notePath(note) : find ? findPath(find) : brainHome;
+  }
+  if (page !== brainHome || isNew()) return to;
+  const work = new URLSearchParams(search).get("work") || "";
+  if (isNote(work)) return work.endsWith(".md") ? notePath(noteRef(work)) : findPath(noteRef(work));
+  const { q } = askOf(to);
+  return q ? findPath(q) : brainPath;
 }
 
 export function shelfName(id: string) {
@@ -35,12 +61,9 @@ export function kindName(kind: string) {
   return said === key ? kind : said;
 }
 
-// linked turns the brain's [[name]] links into links to those notes.
-export function linked(body: string) {
-  return body.replace(
-    /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g,
-    (_, name: string, label?: string) => `[${label || name}](${brainPath}?view=notes&find=${encodeURIComponent(name.trim())})`,
-  );
+// linked turns the brain's [[name]] links into links to those notes, at where to says.
+export function linked(body: string, to = findPath) {
+  return body.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (_, name: string, label?: string) => `[${label || name}](${to(name.trim())})`);
 }
 
 // findingText says what a check of the brain found, in the user's language when it knows how.

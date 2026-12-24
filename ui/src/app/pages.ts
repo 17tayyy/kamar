@@ -1,14 +1,18 @@
 import { Brain, Gauge, GitPullRequest, History, Repeat, SquareKanban, type LucideIcon } from "lucide-react";
 import { createElement, type ReactNode } from "react";
 import type { FrameData } from "~/data/frame";
+import { moved } from "~/router";
 import { brainPath } from "~/work/notes";
 import { autoMoved } from "~/data/auto";
+import { brainAsks, brainHome } from "~/data/brainPage";
 import { historyAddress, historyPath } from "~/data/history";
 import { prsPath } from "~/data/prs";
 import { AutoPage, AutoTop } from "./Auto";
 import { useAutoBeside } from "./autoView";
 import { boardBeside, type Around, type Beside } from "./beside";
 import { BoardPage, BoardTop } from "./Board";
+import { BrainPage } from "./Brain";
+import { useBrainBeside } from "./brainView";
 import { HistoryPage, HistoryTop } from "./History";
 import { useHistoryBeside } from "./historyView";
 import { OpenTask } from "./OpenTask";
@@ -115,7 +119,22 @@ export const appPages: AppPage[] = [
       useBeside: useAutoBeside,
     },
   },
-  { name: "brain", to: brainPath, icon: Brain, has: under(brainPath) },
+  {
+    name: "brain",
+    to: brainHome,
+    icon: Brain,
+    // How it stands, what has changed in it and its settings are still in the pages of before.
+    has: (path) => [brainHome, brainPath, "/memory"].some((to) => under(to)(path)),
+    whole: {
+      path: brainAsks,
+      show: (data, frame) => createElement(BrainPage, { data, frame }),
+      moved: (address) => {
+        const to = moved(address);
+        return to === address ? undefined : to;
+      },
+      useBeside: useBrainBeside,
+    },
+  },
   { name: "performance", to: "/settings/performance", icon: Gauge, has: under("/settings/performance") },
 ];
 

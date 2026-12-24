@@ -48,9 +48,13 @@ const (
 const brainOther = "other"
 
 // brainView is the brain's page of kamar's app. Its numbers are of all that meets what was asked, words included, and
-// not of the rows it carries.
+// not of the rows it carries. The cards and the types are what the page filters by, so each has the numbers it would give
+// if it were chosen: Cards are all those of what was asked for as project, and Kinds leave the type aside.
 type brainView struct {
-	Notes int `json:"notes"`
+	// Today is the day it is for kamar, and Learns says that its tasks write down what they learn.
+	Today  string `json:"today"`
+	Learns bool   `json:"learns,omitempty"`
+	Notes  int    `json:"notes"`
 	// Used is how many times a task was given one of the notes, and Since the day kamar began to count.
 	Used  int         `json:"used"`
 	Since string      `json:"since,omitempty"`
@@ -454,11 +458,6 @@ var errBrain = errors.New("the brain cannot say that")
 
 func readBrainAsk(q url.Values) (brainAsk, error) {
 	a := brainAsk{Project: q.Get("project"), Card: q.Get("card"), Kind: q.Get("kind"), Words: strings.TrimSpace(q.Get("q")), After: q.Get("after"), Archived: q.Get("archived") == "1", Limit: brainRows}
-	switch a.Card {
-	case "", placeMe, placeOthers:
-	default:
-		return a, fmt.Errorf("%w: a card is %s, %s or a project, asked for as project, not %q", errBrain, placeMe, placeOthers, a.Card)
-	}
 	if a.Card != "" && a.Project != "" {
 		return a, fmt.Errorf("%w: ask for a card or for a project, not both", errBrain)
 	}
@@ -504,15 +503,28 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 	if a.Project != "" && !slices.Contains(r.names, a.Project) {
 		return brainView{}, fmt.Errorf("%w: %q", errNoProject, a.Project)
 	}
-	v := brainView{Cards: []brainCard{}}
+	if a.Card != "" && a.Card != placeMe && a.Card != placeOthers && !slices.Contains(r.names, a.Card) {
+		return brainView{}, fmt.Errorf("%w: a card is %s, %s or a project, not %q", errBrain, placeMe, placeOthers, a.Card)
+	}
+	v := brainView{Today: dateOf(s.now(), r.loc).Format(time.DateOnly), Learns: s.Config.Get().Learns(), Cards: []brainCard{}}
 	if !r.uses.since.IsZero() {
 		v.Since = dateOf(r.uses.since, r.loc).Format(time.DateOnly)
 	}
-	live := r.pick(a, r.live.notes)
+	all := r.live.notes
 	if a.Words != "" {
-		live = r.pick(a, r.search(r.live, a.Words))
+		all = r.search(r.live, a.Words)
 	}
-	r.count(&v, a.Project, live)
+	ofAny := a
+	ofAny.Kind = ""
+	for _, k := range r.pick(ofAny, all) {
+		v.Kinds.add(k.kind)
+	}
+	live := r.pick(a, all)
+	for _, k := range live {
+		v.Notes++
+		v.Used += r.used(k)
+	}
+	r.cards(&v, a.Project, r.pick(brainAsk{Project: a.Project}, r.live.notes))
 	if a.Words == "" {
 		return v, r.days(&v, a, live)
 	}
@@ -531,8 +543,16 @@ func (s *Server) brainOf(ctx context.Context, a brainAsk) (brainView, error) {
 // pick are the notes of a card, a project and a type, when they are asked for.
 func (r *brainReads) pick(a brainAsk, notes []*keptNote) []*keptNote {
 	return slices.DeleteFunc(slices.Clone(notes), func(k *keptNote) bool {
-		return a.Kind != "" && k.kind != a.Kind || a.Card != "" && r.placeOf(k.shelf, "").Place != a.Card || a.Project != "" && !slices.Contains(r.projects[k.shelf], a.Project)
+		return a.Kind != "" && k.kind != a.Kind || a.Card != "" && !r.onCard(k, a.Card) || a.Project != "" && !slices.Contains(r.projects[k.shelf], a.Project)
 	})
+}
+
+// onCard says whether a note is among those of a card: the user's own, those of no project, or those of a project.
+func (r *brainReads) onCard(k *keptNote, card string) bool {
+	if card == placeMe || card == placeOthers {
+		return r.placeOf(k.shelf, "").Place == card
+	}
+	return slices.Contains(r.projects[k.shelf], card)
 }
 
 // search are the notes that answer some words, the best first, and after them those that hold every piece of them
@@ -569,14 +589,11 @@ func (r *brainReads) utilities() search.Utilities {
 	return noteuse.Utilities(r.utility(), use)
 }
 
-// count fills the numbers of the page, of all the notes that meet what was asked. Of a project, the only card is its own:
-// those notes would be just some of the ones of another it shares a shelf with.
-func (r *brainReads) count(v *brainView, project string, notes []*keptNote) {
+// cards fills the cards of the page with these notes. Of a project, the only card is its own: those notes would be just
+// some of the ones of another it shares a shelf with.
+func (r *brainReads) cards(v *brainView, project string, notes []*keptNote) {
 	cards := map[brainPlace]*brainCard{}
 	for _, k := range notes {
-		v.Notes++
-		v.Used += r.used(k)
-		v.Kinds.add(k.kind)
 		places := []brainPlace{r.placeOf(k.shelf, project)}
 		if of := r.projects[k.shelf]; project == "" && len(of) > 1 {
 			places = nil
