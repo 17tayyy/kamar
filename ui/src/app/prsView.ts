@@ -1,25 +1,24 @@
-import { useMemo, useSyncExternalStore } from "react";
-import { api } from "~/data/api";
-import { aliasOf, filterOf, groups, idOf, isRow, ofProject, olderPath, prsAddress, type PrGroup, type PrRow, type Prs } from "~/data/prs";
+import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
+import { again, peek, seldom, watchAll } from "~/data/api";
+import type { Loaded } from "~/data/live";
+import { aliasOf, filterOf, groups, idOf, isRow, ofProject, olderPath, prsAddress, type MergedPage, type PrGroup, type PrRow, type Prs } from "~/data/prs";
 import { t, type Key } from "~/i18n";
 import { copyAddress, type Action } from "./boardActions";
 import type { Around, Beside, Place } from "./beside";
 import { hold, landFrom } from "./land";
 import { pullStanding, type Standing } from "./StateIcon";
 
-// What the page of the pull requests has besides its answer: the days before it brought, and what is unfolded.
+// What the page of the pull requests has besides its answer: how far the days before were opened, and what is unfolded.
 interface View {
-  // from is the last merged one of the page, after which the older ones come; those of another are not of this list.
+  // from is the address of the first page of the older ones, after the last merged one of the page; those that come after
+  // another are not of this list. pages is how many were asked for.
   from: string;
-  older: PrRow[];
-  more?: boolean;
-  state: "" | "loading" | "failed";
+  pages: number;
   bots: boolean;
   filtering: boolean;
 }
 
-const none: View = { from: "", older: [], state: "", bots: false, filtering: false };
-let view = none;
+let view: View = { from: "", pages: 0, bots: false, filtering: false };
 const watchers = new Set<() => void>();
 function set(next: Partial<View>) {
   view = { ...view, ...next };
@@ -32,53 +31,96 @@ const watch = (w: () => void) => {
 export const useView = () => useSyncExternalStore(watch, () => view);
 export const showBots = (bots: boolean) => set({ bots });
 export const showFilter = (filtering: boolean) => set({ filtering });
-export const forgetView = () => set(none);
 
 const keyOf = (data: Prs, address: string, project: string) => {
   const last = data.merged.at(-1)?.pull;
   return last ? olderPath(address, project, last) : "";
 };
 
-// loadOlder brings the page of merged ones before the last there is.
-export async function loadOlder(data: Prs, address: string, project: string) {
-  const from = keyOf(data, address, project);
-  const same = view.from === from;
-  if (!from || (same && (view.state === "loading" || view.more === false))) return;
-  const older = same ? view.older : [];
-  set({ from, older, state: "loading", more: same ? view.more : undefined });
-  try {
-    const next = await api<{ merged: PrRow[]; more?: boolean }>(older.length ? olderPath(address, project, older.at(-1)!.pull!) : from);
-    if (view.from !== from) return;
-    const has = new Set(older.map((r) => r.pull));
-    set({ older: [...older, ...next.merged.filter((r) => !has.has(r.pull))], more: !!next.more, state: "" });
-  } catch {
-    if (view.from === from) set({ state: "failed" });
+interface Older {
+  // paths are the pages there are and the one that comes, and more says there are others after them.
+  paths: string[];
+  rows: PrRow[];
+  more?: boolean;
+  state: "" | "loading" | "failed";
+}
+
+// olderOf are the merged ones of the days before, up to so many pages, each after the last one of the page before it.
+function olderOf(from: string, pages: number, address: string, project: string): Older {
+  const out: Older = { paths: [], rows: [], state: "" };
+  let next = from;
+  while (next && out.paths.length < pages) {
+    out.paths.push(next);
+    const { data, error } = peek(next) as Loaded<MergedPage>;
+    if (!data) return { ...out, more: true, state: error ? "failed" : "loading" };
+    out.rows.push(...data.merged);
+    out.more = !!data.more;
+    const last = data.merged.at(-1)?.pull;
+    next = data.more && last ? olderPath(address, project, last) : "";
   }
+  return out;
+}
+
+// useOlder keeps them up to date as the rest of the page, so that what the user does to one shows in it too.
+function useOlder(from: string, pages: number, address: string, project: string): Older {
+  const [turn, redraw] = useReducer((n: number) => n + 1, 0);
+  // turn says one of the pages has another answer.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const older = useMemo(() => olderOf(from, pages, address, project), [from, pages, address, project, turn]);
+  const watched = useRef(new Map<string, () => void>());
+  // Each page is watched for as long as it is there, so that one more does not ask for all of them again.
+  useEffect(() => {
+    const all = watched.current;
+    for (const path of older.paths) if (!all.has(path)) all.set(path, watchAll([path], seldom, redraw));
+    for (const [path, stop] of all) {
+      if (older.paths.includes(path)) continue;
+      stop();
+      all.delete(path);
+    }
+  }, [older.paths]);
+  useEffect(() => {
+    const all = watched.current;
+    return () => {
+      all.forEach((stop) => stop());
+      all.clear();
+    };
+  }, []);
+  return older;
+}
+
+// loadOlder brings the page of merged ones before the last there is, or asks again for the one that failed.
+export function loadOlder(data: Prs, address: string, project: string) {
+  const from = keyOf(data, address, project);
+  const pages = view.from === from ? view.pages : 0;
+  const { paths, more, state } = olderOf(from, pages, address, project);
+  if (state === "failed") again(paths.at(-1)!);
+  else if (from && !state && more !== false) set({ from, pages: pages + 1 });
 }
 
 export interface Shown extends Prs {
   // older says there are merged ones before those shown.
   before: boolean;
-  bringing: View["state"];
+  bringing: Older["state"];
   unfolded: boolean;
 }
 
 // useShown is the page as it is seen: of the project of the bar, with the days before it brought. id is the open work.
 export function useShown(all: Prs | undefined, address: string, project: string, id: string): Shown | undefined {
-  const { from, older, more, state, bots } = useView();
+  const { from, pages, bots } = useView();
+  const first = all ? keyOf(all, address, project) : "";
+  const older = useOlder(first, from === first ? pages : 0, address, project);
   return useMemo(() => {
     if (!all) return undefined;
     const data = ofProject(all, project);
-    const same = from === keyOf(all, address, project);
     const has = new Set(data.merged.map((r) => r.pull));
     return {
       ...data,
-      merged: same ? [...data.merged, ...older.filter((r) => !has.has(r.pull))] : data.merged,
-      before: same && more !== undefined ? more : !!all.more,
-      bringing: same ? state : "",
+      merged: [...data.merged, ...older.rows.filter((r) => !has.has(r.pull))],
+      before: older.more ?? !!all.more,
+      bringing: older.state,
       unfolded: bots || data.bots.some((r) => isRow(r, id)),
     };
-  }, [all, address, project, id, from, older, more, state, bots]);
+  }, [all, project, id, older, bots]);
 }
 
 export function standingOfRow(r: PrRow): Standing {

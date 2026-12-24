@@ -274,7 +274,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
               {rows("merged", d.rows)}
             </div>
           ))}
-          {data.before && <Older asks={!!data.closed?.length} bringing={data.bringing} load={() => void loadOlder(all, address, project)} n={data.merged.length} />}
+          {data.before && <Older asks={!!data.closed?.length} bringing={data.bringing} load={() => loadOlder(all, address, project)} n={data.merged.length} />}
         </section>
       )}
       {!!data.closed?.length && (

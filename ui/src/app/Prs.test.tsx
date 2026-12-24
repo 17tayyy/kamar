@@ -497,6 +497,56 @@ test("undoing one shows at once in its row and beside it, cannot be done twice, 
   expect($("[data-undone]")).toBeNull();
 });
 
+const before = (number: number) => `/prs/merged?before=acme%2Fshop%23${number}`;
+
+test.each(["takes it", "cannot"])("undoing one of the days before shows in its row at once, and what comes of it when kamar %s", async (then) => {
+  const old = pr(12, { state: "merged", alone: true, ships: "production", at: daysAgo(4) });
+  answers[before(11)] = { merged: [old] };
+  answers["/work/acme/shop/12"] = { pull: { ...pullView(old), merged_alone: true } };
+  await open();
+  await click($("[data-older]"));
+  await settle(20);
+  await click($('[data-pr="acme/shop/12"]'));
+  await settle(20);
+  let free = () => {};
+  held = new Promise<void>((done) => (free = done));
+  reply = then === "cannot" ? refused : () => Response.json({ number: 90 });
+  await menuOfPanel();
+  await click($('[data-does="revert"]'));
+  expect(sent.at(-1)?.path).toBe("/pulls/acme/shop/12/revert");
+  expect(line("acme/shop/12")).toBe("12 · Went in on its own · In production · kamar is undoing it");
+  if (then !== "cannot") answers[before(11)] = { merged: [{ ...old, reverted_by: 90 }] };
+  await act(async () => free());
+  await settle(400);
+  expect(line("acme/shop/12")).toBe("12 · Went in on its own · In production" + (then === "cannot" ? "" : " · PR 90 undoes it"));
+  expect(inGroup("merged")).toEqual(["acme/shop/10", "acme/shop/11", "acme/shop/12"]);
+});
+
+test("one more page of the days before leaves the others as they are, and one that failed is asked for again", async () => {
+  answers[before(11)] = { merged: [pr(12, { state: "merged", at: daysAgo(4) })], more: true };
+  answers[before(12)] = null;
+  await open();
+  await click($("[data-older]"));
+  await settle(20);
+  expect($("[data-older]")).toBeTruthy();
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url !== "/api" + before(12) || answers[before(12)]) return fetched(url, init);
+    asked.push(before(12));
+    return Response.json({ error: "GitHub is down" }, { status: 502 });
+  });
+  await click($("[data-older]"));
+  await settle(20);
+  expect($("[data-older]")?.textContent).toContain("Try again");
+  expect(inGroup("merged")).toEqual(["acme/shop/10", "acme/shop/11", "acme/shop/12"]);
+  answers[before(12)] = { merged: [pr(13, { state: "merged", at: daysAgo(5) })] };
+  await click($("[data-older]"));
+  await settle(20);
+  expect(inGroup("merged")).toEqual(["acme/shop/10", "acme/shop/11", "acme/shop/12", "acme/shop/13"]);
+  expect($("[data-older]")).toBeNull();
+  expect(asked.filter((p) => p.startsWith("/prs/merged"))).toEqual([before(11), before(12), before(12)]);
+});
+
 test("the closed ones say how many there are, and more of them come when asked", async () => {
   const closed = [pr(30, { state: "closed" }), pr(31, { state: "closed" })];
   answers["/prs"] = { ...page(), closed, closed_all: 340 };

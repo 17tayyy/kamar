@@ -185,8 +185,8 @@ again.
 - A row says one thing: what it lacks to go in on its own, or else the first sentence of its brief, or else who opened it.
   On a phone it takes one line and is cut.
 - The merged ones of today and yesterday go together, with how many they are. The days before come on going down, under
-  the name of the day, or on a press while the closed ones are under them. It never says that the user merged one, only that
-  a person did.
+  the name of the day, or on a press while the closed ones are under them, and are kept up to date as the rest. It never
+  says that the user merged one, only that a person did.
 - The filter is a button at the right of the header, on a phone too. It looks in all that kamar keeps, lives in the
   address, shows a dot while it is on and is taken off with one press. The closed ones say how many there are, and more of
   them come on a press.

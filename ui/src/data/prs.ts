@@ -89,6 +89,9 @@ const asked = (filter: Filter, project: string, more: Record<string, string> = {
   return all && "?" + all;
 };
 
+// MergedPage are merged ones of the days before those of the page.
+export type MergedPage = Pick<Prs, "merged" | "more">;
+
 export const prsPath = (address: string, project: string) => "/prs" + asked(filterOf(address), project);
 export function olderPath(address: string, project: string, before: string) {
   const { closed: _, ...filter } = filterOf(address);
@@ -177,7 +180,7 @@ const unasked = { auto: undefined, stayed: undefined, marked: undefined };
 const undoing =
   (pull: string, is: (r: PrRow) => boolean): Change =>
   (path, data) => {
-    if (path.split("?")[0] === "/prs") return moved(data as Prs, is, (r) => ({ group: "merged", row: { ...r, undoing: true } }));
+    if (["/prs", "/prs/merged"].includes(path.split("?")[0])) return moved(data as Prs, is, (r) => ({ group: "merged", row: { ...r, undoing: true } }));
     const work = path.startsWith("/work/") ? (data as Work) : undefined;
     return work?.pull?.pull === pull ? { ...work, pull: { ...work.pull, undoing: true } } : data;
   };

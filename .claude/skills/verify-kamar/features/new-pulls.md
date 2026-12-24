@@ -89,7 +89,8 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
   pull request that undoes it, at the head of `[data-group=yours]`, whose panel says `PR to review` here and from the board,
   as one the user opened does, and its row says `PR <n> undoes it`; meanwhile the row and
   `[data-undone]` say `kamar is undoing it`, and the menu no longer offers it. Close that one, with
-  `$V api POST /pulls/$R/<n>/act '{"action":"close"}'`: the row no longer says it, and the menu has «Undo» again.
+  `$V api POST /pulls/$R/<n>/act '{"action":"close"}'`: the row no longer says it, and the menu has «Undo» again. One of
+  the days before does the same: give the merged one an older `merged_at` in `$RUN/github/state.json` and go down to its day.
 - **Released.** `git -C $RUN/github/repos/$R.git tag v0.3.0 main`: once `$V mcp releases list_releases '{"repo":"demo"}'` has
   it, the merged rows say `In production`. One merged after it says `To be released`, as the board and `GET /api/history` do.
 - **An address of before.** `"goto=/pulls/$R/106?tab=changes" "wait=[data-work-tab=changes][aria-selected=true]"
