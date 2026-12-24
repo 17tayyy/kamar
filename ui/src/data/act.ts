@@ -3,6 +3,7 @@ import { t as say } from "~/i18n";
 import { navigate } from "~/router";
 import { api, apply, changed } from "./api";
 import { withOrder, withTasks, type Board } from "./board";
+import { withTasks as withoutRows, type History } from "./history";
 import type { Change } from "./live";
 import { withTasks as withRows, type Prs } from "./prs";
 import type { AutostartLook, Status, TaskLine } from "./work";
@@ -77,6 +78,7 @@ export function onTasks(ids: string[], to: (t: TaskLine) => TaskLine | undefined
     if (ids.some((id) => page === "/tasks/" + id)) return to(data as TaskLine) ?? data;
     if (page === "/board") return withTasks(data as Board, ids, to);
     if (page === "/prs") return withRows(data as Prs, ids, to);
+    if (page === "/history") return withoutRows(data as History, ids, (id) => to({ id, state: "done", repo: "", task: "", created: "" })?.state);
     if (page.startsWith("/work/")) return onWork(data as Work, ids, to);
     if (page !== "/status") return data;
     const s = data as Status;

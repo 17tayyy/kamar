@@ -123,6 +123,7 @@ as its `aria-label`, since no state is told by color alone.
 | Done, with no PR or one kamar does not follow | Ring with a tick | `app-green` | Done | Hecho |
 | In production | Disc with a tick | `app-violet` | In production | En producción |
 | Did not work out | Disc with a cross | `app-red` | Did not work out | No ha salido |
+| Cancelled | Disc with a line across | `app-mut` | Cancelled | Cancelado |
 | Report | Disc with three lines | `app-blue` | Report | Informe |
 
 Where kamar does not say whether a merged one is out, as in the search, it is only Merged: Mergeado.
@@ -232,6 +233,30 @@ again.
 - Undoing one shows on its row and beside it while kamar makes the pull request that undoes it, and goes back if it cannot.
 - "Go through them" passes only by the first group, and `J` and `K` by the whole list as it is seen.
 
+## The history
+
+- It is drawn from one answer: the last two weeks in bars, the filters with their numbers and the days with their rows.
+  More days come on going down.
+- The bars are of the chosen project, when there is one. A day pressed is gone to, with the filter as it is, bringing the
+  days until it; one with nothing says so in its place. With little room, every other day has its date under its bar.
+- A filter is there only with something in it, or while it is on. The heading of a day counts all its work, whatever the
+  filter.
+- A row is what ended: a piece of work, a pull request with no task, or a page. What only happened, a release, a check that
+  passed when run again or the brain put in order, is a quieter row. The robots' go in one that unfolds.
+- A cost is in US$ and says, under the pointer, that it is an estimate: with the plan it is not paid. One kamar does not know
+  is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour.
+- Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
+  requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them, bringing the days before
+  as the last one comes near, and what has all the width gives it to the next one. A pull request opened from a release goes
+  back to it on closing.
+- The notes of a release are written only on a press, "Write the notes", since they use the plan.
+- "To release" goes by repository in the place of the days: the latest version, since when the next one waits, its pull
+  requests and what is left to do, marked as done with a press and undone for 5 s.
+- The filter of the header is that of the pull requests, with words and a repository.
+- What ends while it is open comes in by itself. Once the user has gone down, the row being read stays where it is.
+- Deleting a work asks first, in a window: it cannot be undone.
+- On a phone, a page with its title at the top has the chosen project beside it, which opens the list of projects.
+
 ## The plan
 
 - A ring is an account's week. From 60 % on, it and its bar turn from `app-meter` to `app-on`.
@@ -262,5 +287,5 @@ again.
 `/` searches, `C` notes an idea and `Esc` closes what is open. `Ctrl K` also searches and `Ctrl ,` opens the settings.
 In the search, what comes later, as the issues of GitHub and Linear do, goes last: the chosen row does not move.
 
-With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests, `F` gives it the whole page and back, and
-`1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.
+With a work open, `J` and `K` pass to the next and the previous of its column, or of the list of the pull requests or the
+history, `F` gives it the whole page and back, and `1` to `4` pick an option of what its Summary asks. In a field, the first `Esc` leaves it.

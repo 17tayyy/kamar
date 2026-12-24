@@ -63,8 +63,10 @@ export const workAddress = (id: string, column?: Column, review?: boolean) => `/
 
 // pageOf is the page of before that has what an address of the new app opens.
 export function pageOf(address: string): string | undefined {
-  const id = /^\/(pulls)?\?/.test(address) && new URLSearchParams(address.slice(address.indexOf("?"))).get("work");
+  const id = /^\/(pulls|tasks)?\?/.test(address) && new URLSearchParams(address.slice(address.indexOf("?"))).get("work");
   if (!id) return undefined;
+  if (id.startsWith("page:")) return "/pages/" + id.slice(5);
+  if (/^(release|guard|brain):/.test(id)) return "/tasks";
   if (itemOf(id)) return itemOf(id)!.is === "wait" ? "/inbox" : "/tasks";
   return id.includes("/") ? "/pulls/" + id : "/tasks/" + id;
 }

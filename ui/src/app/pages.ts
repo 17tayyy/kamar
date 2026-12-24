@@ -3,9 +3,13 @@ import { createElement, type ReactNode } from "react";
 import type { FrameData } from "~/data/frame";
 import type { Key } from "~/i18n";
 import { brainPath } from "~/work/notes";
+import { historyAddress, historyPath } from "~/data/history";
 import { prsPath } from "~/data/prs";
 import { boardBeside, type Around, type Beside } from "./beside";
 import { BoardPage, BoardTop } from "./Board";
+import { HistoryPage, HistoryTop } from "./History";
+import { useHistoryBeside } from "./historyView";
+import { OpenTask } from "./OpenTask";
 import { PrsPage, PrsTop } from "./Prs";
 import { usePrsBeside } from "./prsView";
 
@@ -31,6 +35,8 @@ export interface Whole {
   phoneTop?: boolean;
   // moved is where an address opens that the page of before had with what follows its path.
   moved?: (address: string) => string | undefined;
+  // own is what the page draws itself at an address under its own, where the page of before is drawn if it draws nothing.
+  own?: (path: string) => ReactNode;
   // useBeside is what a work open beside the page takes from it; without it, none opens there.
   useBeside?: (data: never, around: Around) => Beside;
 }
@@ -81,10 +87,18 @@ export const appPages: AppPage[] = [
     to: "/tasks",
     icon: History,
     has: (path) => under("/tasks")(path) || under("/pages")(path),
-    before: [
-      { to: "/tasks", label: "nav.tasks" },
-      { to: "/pages", label: "nav.pages" },
-    ],
+    whole: {
+      path: historyPath,
+      show: (data, frame) => createElement(HistoryPage, { data, frame }),
+      top: () => createElement(HistoryTop),
+      phoneTop: true,
+      moved: (address) => (/^\/pages\/?(\?|$)/.test(address) ? historyAddress({ filter: "report" }) : undefined),
+      own: (path) => {
+        const [, id] = /^\/tasks\/([^/]+)$/.exec(path) || [];
+        return id && createElement(OpenTask, { id, key: id });
+      },
+      useBeside: useHistoryBeside,
+    },
   },
   {
     name: "auto",

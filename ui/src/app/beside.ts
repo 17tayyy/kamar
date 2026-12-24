@@ -1,5 +1,6 @@
 import { cardsOf, goesIn, ofProject, type Board, type Column, type Placed } from "~/data/board";
 import type { FrameData } from "~/data/frame";
+import type { HistoryRow } from "~/data/history";
 import { workAddress, workOf } from "~/data/whole";
 import { t } from "~/i18n";
 import { standingOf, titleOf } from "./BoardBits";
@@ -18,8 +19,10 @@ export interface Place {
   // where is the column or the group it is in.
   where?: string;
   actions?: () => Action[];
-  // placed is its card, on the board.
+  // placed is its card, on the board, and row its line in the history, with the day the address needs to find it.
   placed?: Placed;
+  row?: HistoryRow;
+  day?: string;
 }
 
 // Beside is what a page gives the work that opens beside it: its name, what is next to it and where it goes.

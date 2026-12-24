@@ -13,7 +13,7 @@ per screen on a phone. It comes whole from `GET /api/board`, opens with what the
 - `board-again`: one that did not work out goes on from its menu, and leaves Finished.
 - `board-menu`: right click, or a long press on a phone, with only what can be done with that card.
 - `board-phone`: opens on Finished, with what waits on top; a swipe or a tab goes to another column.
-- `board-yesterday`: under Finished, «N finished yesterday» opens `/tasks#done`.
+- `board-yesterday`: under Finished, «N finished yesterday» opens that day of [the history](./new-history.md).
 - `board-inbox`: the inbox of before is at `/inbox`, and its views at `/?view=…` lead there.
 
 ## How to get to it (user POV)

@@ -90,5 +90,7 @@ labeled bullets pairing each action with its exact command and what proves it) a
   done with it by its state, and going through what waits one at a time.
 - [The pull requests of the new app](./new-pulls.md): each in one group by what it waits for, the merged ones by day,
   one button to merge, the conversation, and the filter over all kamar keeps.
+- [The history of the new app](./new-history.md): what ended by day under the bars of two weeks, its filters, what each
+  row opens, what waits for a release with what is left to do, and the old addresses that lead there.
 - [The Claude account of the chats](./chat-account.md): a computer whose conversations and Remote Control run with
   another Claude account than its tasks, connected with a button in Settings, and the plan of each at the sidebar's foot.

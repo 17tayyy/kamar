@@ -375,12 +375,30 @@ test("an idea, an issue and a proposal open beside the pull requests as a work d
   expect(panel()!.textContent).toContain("Trim the logs");
 });
 
+const past = { bars: [], counts: { production: 0, to_release: 0, failed: 0, report: 0, cancelled: 0 }, days: [] };
+
+test("an idea and what it leads to open beside the history too, with its filter", async () => {
+  answers["/history"] = answers["/history?q=cart"] = past;
+  answers["POST /ideas/d1/issue"] = issue;
+  await open("/tasks?q=cart&work=idea:d1");
+  await settle(30);
+  expect($("[data-history]")).not.toBeNull();
+  expect(panel()!.querySelector("header")!.textContent).toContain("Ideas");
+  await click(panel()!.querySelector('[data-deed="issue"]'));
+  await settle(30);
+  expect(location.pathname + location.search).toBe("/tasks?q=cart&work=issue:kamar:SHO-4");
+  expect(panel()!.textContent).toContain("Old coupons still work.");
+  await click(button("Close", panel()!));
+  expect([location.pathname + location.search, panel()]).toEqual(["/tasks?q=cart", null]);
+});
+
 for (const [what, id] of [
   ["proposal", "wait:proposal:gone"],
   ["setup", "wait:setup:acme/shop"],
 ])
-  for (const page of ["/", "/pulls"])
+  for (const page of ["/", "/pulls", "/tasks"])
     test(`a ${what} that waits no more says so at ${page}, and does not load for ever`, async () => {
+      answers["/history"] = past;
       answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
       await open(`${page}?work=${id}`);
       await settle(30);
