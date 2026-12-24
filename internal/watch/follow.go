@@ -635,9 +635,6 @@ func (w *Watcher) moved(name string, number int) error {
 
 // mergeWhenReady marks a draft ready once its checks pass, and merges it when GitHub says nothing blocks it.
 func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr github.Repo, p store.Pull, method string) error {
-	if p.Pull.Draft {
-		return client.Ready(ctx, gr, p.Pull.Number)
-	}
 	st, err := client.PullState(ctx, gr, p.Pull.Number)
 	if err != nil {
 		return err
@@ -648,7 +645,7 @@ func (w *Watcher) mergeWhenReady(ctx context.Context, client github.Client, gr g
 	if at, _, _ := w.Store.Flag(AskedAt(gr.String(), p.Pull.Number)); at != "" && at != st.HeadSHA {
 		return w.moved(gr.String(), p.Pull.Number)
 	}
-	if st.Draft {
+	if p.Pull.Draft || st.Draft {
 		return client.Ready(ctx, gr, p.Pull.Number)
 	}
 	switch st.MergeableState {

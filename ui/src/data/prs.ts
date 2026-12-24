@@ -151,8 +151,7 @@ function countOf(pull: string): { now: boolean; back: boolean } {
     return { now: !!work.counts && !work.auto && !goesOn && (work.pull!.state === "open" || work.pull!.state === "draft"), back: !!work.counts && !goesOn };
   }
   const card = loaded<Board>("/board").flatMap((b) => b.waiting.filter((w) => w.kind === "pull" && w.pull?.pull === pull))[0];
-  const waits = !!card && (!!card.task || card.pull!.state !== "draft");
-  return { now: waits, back: waits };
+  return { now: !!card?.pull?.counts, back: !!card?.pull?.counts };
 }
 
 // did changes a pull request wherever it is seen: its page, the board, what is open of it and the numbers of the bar.

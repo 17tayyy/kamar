@@ -83,6 +83,8 @@ export interface BoardPull {
   head_sha?: string;
   rounds?: number;
   risk?: "high" | "medium" | "low";
+  // counts says the number beside the page of the pull requests has it.
+  counts?: boolean;
   image?: { round: number; name: string; url: string };
 }
 

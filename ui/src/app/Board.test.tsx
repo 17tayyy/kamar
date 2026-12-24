@@ -74,6 +74,7 @@ const board: Board = {
         additions: 240,
         deletions: 20,
         head_sha: "abc",
+        counts: true,
         rounds: 2,
         risk: "medium",
         image: { round: 2, name: "cart.png", url: "/api/tasks/p1/evidence/2/cart.png" },
@@ -445,6 +446,18 @@ test("a pull request is merged from its card's menu, and comes back with the rea
   await choose("p1", "merge");
   await settle();
   expect(cards("waiting")).not.toContain("p1");
+});
+
+test("the number of the pull requests stays when one it does not have is merged", async () => {
+  const card = board.waiting.at(-1)!;
+  answers["/board"] = { ...board, waiting: [{ ...card, task: undefined, issue: undefined, pull: { ...card.pull!, author: "dependabot[bot]", counts: undefined } }] };
+  await open();
+  delete answers["/board"];
+  delete answers["/frame"];
+  await choose("pull:acme/shop#214", "merge");
+  await settle();
+  expect(cards("waiting")).toEqual([]);
+  expect(inBar()).toBe("1");
 });
 
 test("one with a high risk is asked about before it is merged from its card's menu", async () => {

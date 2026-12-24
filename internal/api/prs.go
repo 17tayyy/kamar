@@ -672,6 +672,13 @@ func (s *Server) pullsWaiting(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// counts says whether an open pull request is one of those pullsWaiting has.
+func (b *prReads) counts(p store.Pull) bool {
+	row, t := b.row(p)
+	g := groupOf(row, t)
+	return g == groupYours || g == groupOthers && row.State != "draft"
+}
+
 // settledFor is how long what the user did on a pull request stands before kamar reads it again from GitHub.
 const settledFor = 10 * time.Minute
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -161,8 +162,10 @@ type boardPull struct {
 	HeadSHA   string `json:"head_sha,omitempty"`
 	Rounds    int    `json:"rounds,omitempty"`
 	// Risk is the highest level of the risks its brief found: high, medium or low; none without a brief or risks.
-	Risk  string      `json:"risk,omitempty"`
-	Image *boardImage `json:"image,omitempty"`
+	Risk string `json:"risk,omitempty"`
+	// Counts says it is one of those the number of the page of the pull requests has.
+	Counts bool        `json:"counts,omitempty"`
+	Image  *boardImage `json:"image,omitempty"`
 }
 
 type boardImage struct {
@@ -231,6 +234,8 @@ type boardReads struct {
 	byKey map[string]store.Pull
 	// waits are the tasks and pull requests in the column of what waits.
 	waits map[string]bool
+	// prs says of a pull request what its page does.
+	prs *prReads
 }
 
 func (s *Server) board(ctx context.Context, project string) (boardView, error) {
@@ -261,6 +266,10 @@ func (s *Server) board(ctx context.Context, project string) (boardView, error) {
 	for _, p := range b.pulls {
 		b.byKey[pullKeyOf(p.Repo, p.Pull.Number)] = p
 	}
+	if b.prs, err = s.prReads(ctx, "", prFilter{}); err != nil {
+		return boardView{}, err
+	}
+	b.prs.counting, b.prs.byID = true, maps.Clone(b.byID)
 	look, err := s.autostart().Look(b.now)
 	if err != nil {
 		return boardView{}, err
@@ -643,7 +652,7 @@ func (b boardReads) pull(c *boardWait, read pullRead) {
 	p := b.byKey[read.Pull]
 	c.Title, c.Repo, c.Task, c.Since = p.Pull.Title, p.Repo, p.TaskID, moment(p.Pull.Created)
 	c.Pull = &boardPull{Pull: read.Pull, Number: p.Pull.Number, URL: p.Pull.URL, Author: p.Pull.Author, State: read.State, Additions: read.Additions,
-		Deletions: read.Deletions, HeadSHA: p.Pull.HeadSHA, Risk: riskOf(p)}
+		Deletions: read.Deletions, HeadSHA: p.Pull.HeadSHA, Risk: riskOf(p), Counts: b.prs.counts(p)}
 	if t, ok := b.byID[p.TaskID]; ok {
 		c.Issue, c.Machine, c.Pull.Rounds = t.IssueRef(), store.MachineKey(t.Machine), len(outlineOf(t).Rounds)
 		c.Pull.Image = b.image(t.ID, c.Pull.Rounds)

@@ -148,6 +148,15 @@ func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
 	if moved, red := v.Others[0], v.Others[1]; !moved.Moved || moved.Auto != "" || red.Moved || red.Auto != "" || !red.Red {
 		t.Errorf("one with another commit and one in red = %+v and %+v", moved, red)
 	}
+	counted := 0
+	for _, c := range k.board("").Waiting {
+		if c.Pull != nil && c.Pull.Counts {
+			counted++
+		}
+	}
+	if counted != 8 {
+		t.Errorf("the board has %d of those the bar counts", counted)
+	}
 	if f := k.frame(); f.Pulls != 8 {
 		t.Errorf("the frame counts %d, want yours and the others that are ready", f.Pulls)
 	}
