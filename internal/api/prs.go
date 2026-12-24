@@ -309,7 +309,7 @@ func (s *Server) prs(ctx context.Context, project string, f prFilter) (prsView, 
 			return v, err
 		}
 	}
-	v.Merged, v.More = append(done, rows...), more
+	v.Merged, v.More = append(append([]prRow{}, done...), rows...), more
 	for _, r := range v.Merged {
 		if !moments(r.At).Before(yesterday) {
 			v.Recent++

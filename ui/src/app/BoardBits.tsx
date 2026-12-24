@@ -268,7 +268,7 @@ export function EndedAt({ when }: { when?: string }) {
   );
 }
 
-export function WaitsSince({ wait }: { wait: Pick<BoardWait, "since"> }) {
+export function WaitsSince({ wait }: { wait: BoardWait }) {
   return wait.since ? (
     <time className="shrink-0 tabular-nums" dateTime={wait.since} title={at(wait.since)}>
       {ago(wait.since)}

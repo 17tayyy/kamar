@@ -661,7 +661,7 @@ function Foot({ work, deeds, full, reviewing, done }: { work: Work; deeds: Deed[
         </button>
       ),
       hold: () => (
-        <button className={cn(plain, focus)} data-deed="hold" disabled={busy} onClick={() => void run(() => hold(work.pull!))} type="button">
+        <button className={cn(plain, "flex-none!", focus)} data-deed="hold" disabled={busy} onClick={() => void run(() => hold(work.pull!))} type="button">
           {t("prs.hold")}
         </button>
       ),

@@ -15,19 +15,18 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { closeMenu, contextMenu } from "~/components/work/ContextMenu";
 import type { FrameData } from "~/data/frame";
-import { filterKeys, filterOf, idOf, isRow, prsAddress, type Filter, type PrRow, type Prs } from "~/data/prs";
+import { filterKeys, filterOf, idOf, isRow, prsAddress, type Filter, type PrGroup, type PrRow, type Prs } from "~/data/prs";
 import { locale, t, type Key } from "~/i18n";
 import { projectKey, useStored } from "~/lib/stored";
 import { cn } from "~/lib/utils";
 import { link, navigate, useAddress, useQuery } from "~/router";
 import { whyText } from "~/work/format";
 import { usePhone } from "~/work/phone";
-import { EndedAt, Lines, Risk, WaitsSince } from "./BoardBits";
+import { Clock, EndedAt, Lines, Risk } from "./BoardBits";
 import { BoardMenu } from "./BoardMenu";
 import { focus, iconButton, plainButton, touchButton } from "./look";
 import { ProjectMark } from "./ProjectMark";
-import { actionsOfRow, loadOlder, showBots, showFilter, standingOfRow, useShown, useView } from "./prsView";
-import { StateIcon } from "./StateIcon";
+import { actionsOfRow, loadOlder, showBots, showFilter, useShown, useView } from "./prsView";
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
@@ -58,17 +57,72 @@ export function lineOf(r: PrRow): string {
   return r.author ? t("prs.by", { who: r.author }) : "";
 }
 
-function Row({ row: r, frame, open }: { row: PrRow; frame: FrameData; open: boolean }) {
+const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+
+// When is the clock of one kamar is at, the hour of a merge and how long the rest wait.
+function When({ row: r }: { row: PrRow }) {
+  if (!r.at) return null;
+  if (r.task_state === "running") return <Clock since={r.at} />;
+  if (r.state !== "merged") return <EndedAt when={r.at} />;
+  const at = hour.format(new Date(r.at));
+  return (
+    <time className="whitespace-nowrap tabular-nums" dateTime={r.at}>
+      {dayOf(r.at).ago === 1 ? `${lower(t("prs.yesterday"))} ${at}` : at}
+    </time>
+  );
+}
+
+// iconOf is the pull request as it stands: open, a draft kamar or somebody is still at, merged or closed.
+function iconOf(r: PrRow, group: PrGroup): [LucideIcon, string] {
+  if (r.state === "merged") return [GitMerge, "text-app-violet"];
+  if (r.state === "closed") return [GitPullRequestClosed, "text-app-red"];
+  if (group === "working" || (group !== "yours" && r.state === "draft")) return [GitPullRequestDraft, "text-app-mut"];
+  return r.stopped ? [GitPullRequest, "text-app-red"] : [GitPullRequest, "text-app-green"];
+}
+
+function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame: FrameData; open: boolean }) {
   const address = useAddress();
+  const phone = usePhone();
   const at = frame.projects.findIndex((p) => p.name === r.project);
   const red = r.red || (r.checks && r.checks.passed < r.checks.of);
   const Check = red ? CircleX : CircleCheck;
+  const [Icon, color] = iconOf(r, group);
   const small = "inline-flex shrink-0 items-center gap-1 tabular-nums [&_svg]:size-3.25";
+  const mark = r.project && (
+    <span className="shrink-0" title={r.project}>
+      <ProjectMark at={Math.max(0, at)} name={r.project} />
+      <span className="sr-only">{r.project}</span>
+    </span>
+  );
+  const overlaps = !!r.overlaps?.length && (
+    <span className={cn(small, "text-app-amber")} data-overlaps="" title={t("prs.overlaps", { n: r.overlaps.join(", ") })}>
+      <Layers aria-hidden="true" />
+      <span aria-hidden="true">{r.overlaps[0]}</span>
+      <span className="sr-only">{t("prs.overlaps", { n: r.overlaps.join(", ") })}</span>
+    </span>
+  );
+  // On a phone there is only room for the checks that fail.
+  const checks = (r.checks || r.red) && (!phone || red) && (
+    <span className={cn(small, red ? "text-app-red" : "[&_svg]:text-app-green")} data-checks={red ? "red" : "ok"} title={t(r.red ? "prs.red" : "prs.checks")}>
+      <Check aria-hidden="true" />
+      {r.checks ? <span className="phone:sr-only">{t("detail.at", { n: r.checks.passed, of: r.checks.of })}</span> : <span className="sr-only">{t("prs.red")}</span>}
+    </span>
+  );
+  const says = (
+    <span className="min-w-0 truncate" data-line="">
+      {[r.number, lineOf(r)].filter(Boolean).join(" · ")}
+    </span>
+  );
+  const when = (
+    <span className={cn("shrink-0 text-end text-app-mut text-app-sm", r.state === "merged" ? "min-w-16.5" : "min-w-11")}>
+      <When row={r} />
+    </span>
+  );
   return (
     <a
       aria-current={open || undefined}
       className={cn(
-        "flex min-h-10 min-w-0 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:min-h-13 phone:px-4 phone:py-2.75",
+        "flex min-h-10 min-w-0 items-center gap-2.5 border-app-line border-b px-4.5 py-1.25 hover:bg-app-hov aria-[current=true]:bg-app-sel phone:min-h-13 phone:items-start phone:px-4 phone:py-2.75",
         focus,
         "focus-visible:-outline-offset-2",
       )}
@@ -76,44 +130,36 @@ function Row({ row: r, frame, open }: { row: PrRow; frame: FrameData; open: bool
       {...link(prsAddress(filterOf(address), { work: idOf(r) }))}
       {...contextMenu(() => <BoardMenu actions={actionsOfRow(r)} close={closeMenu} />)}
     >
-      <StateIcon standing={standingOfRow(r)} />
+      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0 phone:mt-1", color)} />
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.75">
-          <span className="truncate font-medium phone:text-app-touch">{r.title}</span>
-          {r.state === "draft" && !r.task_state && (
-            <span className="shrink-0 rounded-app-badge border border-app-line px-1.25 text-app-2xs text-app-mut leading-4">{t("prs.draft")}</span>
+        <span className="flex min-w-0 items-center gap-1.75 phone:items-start">
+          <span className="truncate font-medium phone:line-clamp-2 phone:whitespace-normal phone:text-app-touch">{r.title}</span>
+          {r.state === "draft" && group === "others" && (
+            <span className="shrink-0 rounded-app-badge border border-app-line px-1.25 text-app-2xs text-app-mut leading-4 phone:mt-0.75">{t("prs.draft")}</span>
           )}
         </span>
-        <span className="block truncate text-app-mut text-app-sm" data-line="">
-          {[r.number, lineOf(r)].filter(Boolean).join(" · ")}
+        <span className="flex min-w-0 items-center gap-2 text-app-mut text-app-sm phone:mt-0.5">
+          {phone && mark}
+          {says}
+          {phone && (
+            <>
+              {overlaps}
+              {checks}
+              {r.risk && <Risk level={r.risk} />}
+            </>
+          )}
         </span>
       </span>
-      <span className="flex shrink-0 items-center gap-3.5 text-app-mut text-app-sm phone:gap-2">
-        {!!r.overlaps?.length && (
-          <span className={cn(small, "text-app-amber")} data-overlaps="" title={t("prs.overlaps", { n: r.overlaps.join(", ") })}>
-            <Layers aria-hidden="true" />
-            <span aria-hidden="true">{r.overlaps[0]}</span>
-            <span className="sr-only">{t("prs.overlaps", { n: r.overlaps.join(", ") })}</span>
-          </span>
-        )}
-        {(r.checks || r.red) && (
-          <span className={cn(small, red ? "text-app-red" : "[&_svg]:text-app-green")} data-checks={red ? "red" : "ok"} title={t(r.red ? "prs.red" : "prs.checks")}>
-            <Check aria-hidden="true" />
-            {r.checks ? <span className="phone:sr-only">{t("detail.doneOf", { n: r.checks.passed, of: r.checks.of })}</span> : <span className="sr-only">{t("prs.red")}</span>}
-          </span>
-        )}
-        <span className="phone:hidden">
+      {!phone && (
+        <span className="flex shrink-0 items-center gap-3.5 text-app-mut text-app-sm">
+          {overlaps}
+          {checks}
           <Lines added={r.additions} taken={r.deletions} />
+          {r.risk && <Risk level={r.risk} />}
+          {mark}
         </span>
-        {r.risk && <Risk level={r.risk} />}
-        {r.project && (
-          <span className="phone:hidden" title={r.project}>
-            <ProjectMark at={Math.max(0, at)} name={r.project} />
-            <span className="sr-only">{r.project}</span>
-          </span>
-        )}
-        <span className="min-w-11 text-end">{r.state === "merged" ? <EndedAt when={r.at} /> : <WaitsSince wait={{ since: r.at }} />}</span>
-      </span>
+      )}
+      {when}
     </a>
   );
 }
@@ -151,7 +197,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
   const filter = filterOf(address);
   const filtered = filterKeys.some((k) => filter[k]);
   const data = useShown(all, address, project, work)!;
-  const rows = (list: PrRow[]) => list.map((r) => <Row frame={frame} key={idOf(r)} open={isRow(r, work)} row={r} />);
+  const rows = (group: PrGroup, list: PrRow[]) => list.map((r) => <Row frame={frame} group={group} key={idOf(r)} open={isRow(r, work)} row={r} />);
   const some = data.yours.length + data.others.length + data.bots.length + data.working.length + data.merged.length + (data.closed?.length || 0);
   // The days of the last two go together under the group, unless there are none or a filter looks in all of them.
   const together = !filtered && data.recent > 0;
@@ -166,7 +212,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
     return out;
   }, [data.merged, together]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-prs="">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto text-app [scrollbar-color:var(--app-track)_transparent] [scrollbar-width:thin]" data-prs="">
       {(filtering || filtered) && <FilterRow data={all} filter={filter} />}
       {!data.yours.length && !filtered && (
         <p className="mx-4.5 my-4 rounded-app-card border border-app-line border-dashed px-4 py-6 text-center text-app-mut phone:mx-4" data-empty="">
@@ -185,13 +231,13 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
               {t("detail.review")}
             </a>
           </Header>
-          {rows(data.yours)}
+          {rows("yours", data.yours)}
         </section>
       )}
       {data.others.length + data.bots.length > 0 && (
         <section data-group="others">
           <Header color="text-app-mut" icon={Users} n={data.others.length} title={t("prs.others")} />
-          {rows(data.others)}
+          {rows("others", data.others)}
           {data.bots.length > 0 && (
             <>
               <button
@@ -207,7 +253,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
                 <ChevronRight className="size-3.5 shrink-0" />
                 {data.bots.length === 1 ? t("prs.bots.one") : t("prs.bots", { n: data.bots.length })}
               </button>
-              {data.unfolded && rows(data.bots)}
+              {data.unfolded && rows("bots", data.bots)}
             </>
           )}
         </section>
@@ -215,7 +261,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
       {data.working.length > 0 && (
         <section data-group="working">
           <Header color="text-app-mut" icon={GitPullRequestDraft} n={data.working.length} title={t("prs.working")} />
-          {rows(data.working)}
+          {rows("working", data.working)}
         </section>
       )}
       {data.merged.length > 0 && (
@@ -224,7 +270,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
           {days.map((d) => (
             <div data-day={d.says} key={d.says}>
               {d.says && <Header title={d.says} />}
-              {rows(d.rows)}
+              {rows("merged", d.rows)}
             </div>
           ))}
           {data.before && <Older bringing={data.bringing} load={() => void loadOlder(all, address, project)} n={data.merged.length} />}
@@ -233,7 +279,7 @@ export function PrsPage({ data: all, frame }: { data: Prs; frame: FrameData }) {
       {!!data.closed?.length && (
         <section data-group="closed">
           <Header color="text-app-red" icon={GitPullRequestClosed} n={data.closed.length} title={t("prs.closed")} />
-          {rows(data.closed)}
+          {rows("closed", data.closed)}
         </section>
       )}
     </div>

@@ -245,6 +245,10 @@ func TestTheFilterLooksInAllKamarKeeps(t *testing.T) {
 	if v := k.prs("?repo=acme/other"); len(v.Others)+len(v.Merged) != 0 || !slices.Equal(v.Authors, []string{"ana", "leo"}) || !slices.Equal(v.Repos, []string{"acme/api"}) {
 		t.Errorf("by repository = %+v", v)
 	}
+	// With nothing in a group it is an empty list: the app goes through each of them.
+	if _, body := k.do("GET", "/api/prs?q=nothing&closed=1", ""); strings.Contains(body, "null") {
+		t.Errorf("a filter that finds nothing = %s", body)
+	}
 	if code, _ := k.do("GET", "/api/prs?project=none", ""); code != http.StatusBadRequest {
 		t.Errorf("a project there is not = %d", code)
 	}

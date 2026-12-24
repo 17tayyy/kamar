@@ -310,6 +310,9 @@ cmd_github() { # github check N NAME ENDS [SUMMARY] | run BRANCH NAME ENDS [LOG]
 	review:*)
 		[ $# -ge 3 ] || die "verify-kamar github review N APPROVE|REQUEST_CHANGES|COMMENT [BODY]"
 		on_github POST "/api/v3/repos/$DEMO/pulls/$2/reviews" "$(json_of event="$3" body="${4:-}" as=teammate)"; echo ;;
+	pull:*)
+		[ $# -ge 3 ] || die "verify-kamar github pull USER TITLE [draft=1] [needs_review=1] [path=FILE] [words=TEXT] [body=TEXT]"
+		on_github POST /_verify/pull "$(json_of repo="$DEMO" user="$2" title="$3" "${@:4}")"; echo ;;
 	pulls:*)
 		python3 -c 'import json,sys
 for p in json.load(open(sys.argv[1]))["pulls"]:
