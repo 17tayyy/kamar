@@ -112,8 +112,9 @@ const names: Record<PrGroup, Key> = {
   closed: "prs.closed",
 };
 
-// usePrsBeside is the page of the pull requests as the one a work opens beside: J and K go through all of it as it is seen.
-export function usePrsBeside(all: Prs | undefined, { id, project, address }: Around): Beside {
+// usePrsBeside is the page of the pull requests as the one a work opens beside: J and K go through all of it as it is
+// seen, or only through those that wait for the user while they go through them.
+export function usePrsBeside(all: Prs | undefined, { id, reviewing, project, address }: Around): Beside {
   const data = useShown(all, address, project, id);
   const filter = filterOf(address);
   const placeOf = (r: PrRow, group: PrGroup): Place => ({
@@ -127,12 +128,13 @@ export function usePrsBeside(all: Prs | undefined, { id, project, address }: Aro
   });
   const of = (group: PrGroup) => (data?.[group] ?? []).map((r) => placeOf(r, group));
   const list = groups.flatMap((g) => (g === "bots" && !data?.unfolded ? [] : of(g)));
+  const review = of("yours");
   return {
     page: "pulls",
     known: !!data,
     at: list.find((p) => p.id === id || p.alias === id),
-    list,
-    review: of("yours"),
+    list: reviewing ? review : list,
+    review,
     address: (p, reviewing) => prsAddress(filter, { work: p.id, review: reviewing }),
     closed: prsAddress(filter),
     seen: '[data-prs] [aria-current="true"]',

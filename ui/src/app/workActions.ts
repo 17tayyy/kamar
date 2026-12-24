@@ -194,11 +194,13 @@ export function targetOf(work: Work): Target {
   return { pull: pull.pull, title: pull.title, sha: pull.head_sha, high: sure?.high, red: sure?.red, pending: activity?.checks?.some((c) => checkState(c) === "running") };
 }
 
-// pullActions are what the menu of a work has for its pull request, besides what can be done from its foot.
-export function pullActions({ pull, task }: Work): Action[] {
+// pullActions are what the menu of a work has for its pull request, besides what can be done from its foot. One that its
+// page does not list has no other way to GitHub.
+export function pullActions({ pull, task }: Work, listed = true): Action[] {
   if (!pull) return [];
   const on = { pull: pull.pull, title: pull.title };
   const out: Action[] = [];
+  if (!listed && pull.url) out.push({ does: "github", label: "prs.github", run: () => window.open(pull.url, "_blank", "noopener") });
   const busy = task && ["running", "stopping", "queued"].includes(task.state);
   if ((pull.state === "open" || pull.state === "draft") && !busy) out.push({ does: "close", label: "prs.closeIt", run: () => close(on) });
   if (pull.state === "closed") out.push({ does: "reopen", label: "prs.reopen", run: () => reopen(on) });

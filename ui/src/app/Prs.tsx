@@ -45,7 +45,7 @@ export function lineOf(r: PrRow): string {
   if (r.task_state === "queued") return t("prs.queued");
   if (r.task_state === "waiting") return t("prs.asks");
   if (r.task_state === "stopping") return t("prs.stopping");
-  if (r.task_state) return [t(`frame.phase.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
+  if (r.task_state) return [t(`board.doing.${r.phase || "setup"}`), r.round && t("prs.round", { n: r.round })].filter(Boolean).join(" · ");
   if (r.stopped === "cancelled") return t("prs.cancelled");
   if (r.stopped) {
     const why = whyText(r.why);
@@ -166,7 +166,7 @@ function Row({ row: r, group, frame, open }: { row: PrRow; group: PrGroup; frame
 
 function Header({ icon: Icon, color, title, n, note, children }: { icon?: LucideIcon; color?: string; title: string; n?: number; note?: string; children?: ReactNode }) {
   return (
-    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold text-app-sm phone:h-9.5 phone:px-4">
+    <h2 className="sticky top-0 z-10 flex h-8.5 items-center gap-2 border-app-line border-b bg-app-soft px-4.5 font-semibold text-app-sm phone:h-9.5 phone:px-4 phone:text-app-touch">
       {Icon && <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", color)} />}
       <span className="truncate">{title}</span>
       {!!n && <span className="font-medium text-app-mut text-app-xs tabular-nums">{n}</span>}

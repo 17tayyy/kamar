@@ -293,6 +293,7 @@ test("going through them only passes by those that wait for the user", async () 
   await open();
   await click($("[data-review]"));
   expect(panel()?.dataset.work).toBe("t1");
+  expect($("[data-at]")?.textContent).toBe("1 of 3");
   await click(deed("merge"));
   await settle(20);
   expect(panel()?.dataset.work).toBe("t2");
@@ -393,7 +394,7 @@ test("the menu of a work closes its pull request, which comes back when kamar ca
 
 test("one closed can be opened again, and one that went in on its own can be undone", async () => {
   await open("/pulls?work=acme/old/70");
-  expect(await menuOfPanel()).toEqual(["reopen"]);
+  expect(await menuOfPanel()).toEqual(["github", "reopen"]);
   await click($('[data-does="reopen"]'));
   expect(sent.at(-1)).toEqual({ path: "/pulls/acme/old/70/act", body: { action: "reopen" } });
   const alone = answers["/work/acme/shop/10"] as { pull: object };

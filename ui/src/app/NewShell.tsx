@@ -495,7 +495,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
           </div>
           {work && (
             <OpenWork
-              around={{ id: work, column: query("in") || undefined, project, frame, address }}
+              around={{ id: work, column: query("in") || undefined, reviewing, project, frame, address }}
               data={asked.data}
               first={query("tab") === "changes" ? "changes" : undefined}
               key={page!.name}

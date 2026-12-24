@@ -44,6 +44,8 @@ export interface Around {
   id: string;
   // column is the one of the board it was opened from.
   column?: string;
+  // reviewing says the user goes through what waits.
+  reviewing: boolean;
   project: string;
   frame: FrameData;
   address: string;

@@ -220,7 +220,7 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
   const column = standing && ({ issues: "issues", running: "working", waiting: "waiting", done: "ended" } as const)[standing.place];
   const where = place?.where ?? (page !== "board" ? t(`frame.${page}`) : column && t(`board.${column}`));
   // The foot has the merge.
-  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work) : [])].filter((a) => a.does !== "open" && a.does !== "merge");
+  const actions = [...(place?.actions?.() ?? []), ...(work ? pullActions(work, !!place) : [])].filter((a) => a.does !== "open" && a.does !== "merge");
   const full = wide && !phone;
   const button = cn(phone ? touchButton : iconButton, "disabled:cursor-default disabled:opacity-35", focus);
   return (
@@ -356,7 +356,7 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
             {work && !full && now === "summary" && (
               <div className="pb-5">
                 <H3>{t("detail.data")}</H3>
-                <Rail project={named} state={standing && <State standing={standing} />} work={work} />
+                <Rail project={named} state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />} work={work} />
               </div>
             )}
           </div>
@@ -368,7 +368,7 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
           {work && full && now !== "session" && (
             <div className="sticky top-0 min-h-full w-72 shrink-0 border-app-line border-s px-5.5 py-5 [&>h3]:mt-1.5">
               <H3>{t("detail.data")}</H3>
-              <Rail project={named} state={standing && <State standing={standing} />} work={work} />
+              <Rail project={named} state={standing && <State closed={!work.task && work.pull?.state === "closed"} standing={standing} />} work={work} />
             </div>
           )}
         </div>
@@ -378,11 +378,11 @@ export function WorkPanel({ id, beside: { page, known, at: place, list, review, 
   );
 }
 
-function State({ standing }: { standing: Standing }) {
+function State({ standing, closed }: { standing: Standing; closed?: boolean }) {
   return (
     <>
       <StateIcon standing={standing} />
-      {t(standing.state === "running" ? `frame.phase.${standing.phase || "setup"}` : `frame.state.${standing.state}`)}
+      {t(closed ? "board.closed" : standing.state === "running" ? `frame.phase.${standing.phase || "setup"}` : `frame.state.${standing.state}`)}
     </>
   );
 }
