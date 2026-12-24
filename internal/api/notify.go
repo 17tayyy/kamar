@@ -175,7 +175,7 @@ var noticeTitles = map[string]map[string]string{
 		hScheduled: "Start it? · %s", hScheduled + "body": "%s made it, and it waits for your OK",
 		hGuard + ":ci": "Main is red · %s", hGuard + ":ci:billing": "GitHub did not start the CI · %s",
 		hGuard + ":errors": "New error in production · %s", hGuard + ":stale_pulls": "Pull request without activity · %s",
-		hGuard + ":task": "Kamar made the task to fix it", hGuard + ":ask": "Its task waits for your OK",
+		hGuard + ":task": "Kamar made the task to fix it", hGuard + ":looks": "Kamar investigates it", hGuard + ":ask": "Its task waits for your OK",
 		hGuard + ":capped": "No task: it made as many as it makes a day", hGuard + ":by": "by %s",
 		hGuard + ":errors:regression": "An error came back · %s", hGuard + ":errors:burst": "An error bursts · %s",
 		hGuard + ":waiting": "It waits for the cap: kamar investigates it once the cap allows",
@@ -205,7 +205,7 @@ var noticeTitles = map[string]map[string]string{
 		hScheduled: "¿La arranco? · %s", hScheduled + "body": "La ha creado %s y espera tu OK",
 		hGuard + ":ci": "CI de main en rojo · %s", hGuard + ":ci:billing": "GitHub no arrancó el CI · %s",
 		hGuard + ":errors": "Error nuevo en producción · %s", hGuard + ":stale_pulls": "PR sin actividad · %s",
-		hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":ask": "Su tarea espera tu OK",
+		hGuard + ":task": "Kamar ha creado la tarea que lo arregla", hGuard + ":looks": "Kamar lo investiga", hGuard + ":ask": "Su tarea espera tu OK",
 		hGuard + ":capped": "Sin tarea: ya creó las de hoy", hGuard + ":by": "de %s",
 		hGuard + ":errors:regression": "Ha vuelto un error · %s", hGuard + ":errors:burst": "Se ha disparado un error · %s",
 		hGuard + ":waiting": "Espera al tope: kamar lo investiga cuando el tope lo permita",
@@ -720,6 +720,10 @@ func (h happening) guardNotice(t map[string]string) (string, string) {
 		body = append(body, h.Subject)
 		if h.Recommended != "" {
 			body = append(body, h.Recommended)
+		}
+		if h.Outcome == store.GuardTask {
+			// Its task investigates the error and fixes nothing.
+			return title, strings.Join(append(body, t[hGuard+":looks"]), " · ")
 		}
 	default:
 		if h.Outcome == store.GuardBilling {

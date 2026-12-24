@@ -441,15 +441,15 @@ func TestAnErrorItsInvestigationNeverReadTellsOnceItHasItsOwn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, address := store.GuardTask, "/tasks/"+own.Task
+			want, address, body := store.GuardTask, "/tasks/"+own.Task, "Error 2 · Kamar lo investiga"
 			if limit == 1 {
-				want, address = store.GuardWaiting, "/guards?open="+g.ID
+				want, address, body = store.GuardWaiting, "/guards?open="+g.ID, "Error 2 · Espera al tope: kamar lo investiga cuando el tope lo permita"
 			}
 			if own.Outcome != want {
 				t.Fatalf("its own incident is %+v, want %s", own, want)
 			}
 			got := k.look(ps, now.Add(41*time.Minute))
-			if len(got) != 1 || got[0].Type != config.NoticeSerious || got[0].Title != "Error nuevo en producción · api" || !strings.HasPrefix(got[0].Body, "Error 2 · ") || got[0].URL != address {
+			if len(got) != 1 || got[0].Type != config.NoticeSerious || got[0].Title != "Error nuevo en producción · api" || got[0].Body != body || got[0].URL != address {
 				t.Errorf("with an incident of its own it told %+v", got)
 			}
 			if limit == 1 {
