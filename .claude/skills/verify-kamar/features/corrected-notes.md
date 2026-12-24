@@ -54,6 +54,9 @@ note at `rewriting`.
   `corregida`, and the note stays as the user corrected it.
 - Undo and correct again: `$V api POST /wong/notes/undo-correction '{"path":"<path>"}'` leaves the first text, byte for
   byte, and no words.
+- Undo the undoing: `$V api GET /wong/changes` lists the changes with their `seq`; `$V api POST /wong/changes/<seq>/undo
+  '{}'` with the undoing's has the correction hold again, `waiting` or `done` as it was. With a recovery's, the note is
+  forgotten again.
 - Forget: `$V api POST /wong/notes/forget '{"path":"<path>"}'`. `GET /memory/note` answers 404, the notes that linked
   to it have its name as plain text, and `/wong/words` has it `forgotten`. Forget `greet-says-hello-twice` too, and
   another task that says `[learn]` has it `dropped` with the reason `olvidada`.
@@ -62,7 +65,9 @@ note at `rewriting`.
   folder, correct the note through the API and sync again. The worker's file is kamar's, and the sync says that it
   kept the computer's copy aside, in `$RUN/worker/home/.local/state/kamar/brain-conflicts`. Changing it again once
   synced, the computer knows of the correction and its change goes up. Forgetting a note the computer had changed goes
-  the same way: its file leaves the computer, and its copy is kept aside.
+  the same way: its file leaves the computer, and its copy is kept aside, also when the computer had archived, moved or
+  renamed it. A copy that goes up with the user's words still in front, after an agent wrote the note again, has the
+  words `waiting` once more.
 - The librarian: with the example shelf of librarian.md, correct `old-test-runner`, which it would archive, and set its
   `updated_at` in `brain_files` and its `at` in `brain_history` ten weeks back, as correcting makes it recent. After
   `$V api POST /brain/librarian '{}'` it is still on the shelf; with the correction undone and aged again, it is archived.
@@ -76,7 +81,9 @@ note at `rewriting`.
 - The rewriting waits while the plan is over its limits, as every agent of the brain: `held` says why. Once the plan is
   under them, what waited goes within a minute.
 - `$V api` hides why kamar refuses something: call the API with `curl` and the token of `$V seed` to read it.
-- Correcting a note again before it is rewritten puts the new words in place of the first ones.
+- Correcting a note again before it is rewritten puts the new words in place of the first ones. With the same words it
+  only asks for the rewriting again, but once the note is rewritten it is a new correction.
+- A merge that waited when the user corrects a note it would put aside is dropped with `corregida`.
 - Undoing refuses with 409 once somebody changed the note after the correction, even before the agent wrote it again,
   and leaves it as it is. The day kamar last found it to hold, its `verified`, is no change.
 - The sync's last line counts the notes kept as the user left them on kamar apart from those changed on both sides.
