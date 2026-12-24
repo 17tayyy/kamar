@@ -61,3 +61,24 @@ func TestAPagePathStaysWithinThePage(t *testing.T) {
 		t.Errorf("clean = %q, %v", p, err)
 	}
 }
+
+// A page is published by the agent's own kamar, which cannot tell the clients of it: Version does.
+func TestAPublishedPageChangesTheVersion(t *testing.T) {
+	s, _ := open(t)
+	last, _ := s.Version()
+	files := map[string][]byte{"index.html": []byte("<h1>Hello</h1>")}
+	p, err := s.PublishPage("", "Hello", "", "abc12345", files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, _ := s.Version()
+	if now == last {
+		t.Error("a page published does not change the version")
+	}
+	if _, err := s.PublishPage(p.ID, "", "", "abc12345", files); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.Version(); again == now {
+		t.Error("a new version of a page does not change the version")
+	}
+}
