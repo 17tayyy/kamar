@@ -104,7 +104,7 @@ export function prsAddress(filter: Filter, more: { work?: string; review?: boole
   if (more.work) all.set("work", more.work);
   if (more.review) all.set("review", "1");
   if (more.tab) all.set("tab", more.tab);
-  const text = all.toString().replaceAll("%2F", "/");
+  const text = all.toString().replaceAll("%2F", "/").replaceAll("%3A", ":");
   return "/pulls" + (text && "?" + text);
 }
 
