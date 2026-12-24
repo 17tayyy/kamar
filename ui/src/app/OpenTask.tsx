@@ -9,6 +9,7 @@ import { Message } from "~/pages/Message";
 import { navigate, query } from "~/router";
 import { Loading } from "./Loading";
 import { taskStanding } from "./StateIcon";
+import { tabNamed } from "./WorkParts";
 
 // OpenTask is where the address of a task leads, which had a page of its own: beside the history once it ended, and beside
 // the board until then. One kamar no longer has opens in the history, which says so.
@@ -18,8 +19,8 @@ export function OpenTask({ id }: { id: string }) {
   const known = !!data || status === 404;
   useEffect(() => {
     if (!known) return;
-    const tab = query("tab") === "changes" ? "&tab=changes" : "";
-    navigate((ended ? historyAddress({}, { work: id }) : workAddress(id)) + tab, true);
+    const tab = tabNamed(query("tab"));
+    navigate((ended ? historyAddress({}, { work: id }) : workAddress(id)) + (tab ? "&tab=" + tab : ""), true);
   }, [known, ended, id]);
   if (!error || known) return <Loading />;
   return (

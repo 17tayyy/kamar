@@ -6,7 +6,7 @@ import { aliasOf, dayOf, filterOf, historyAddress, historyPath, idOf, isRow, typ
 import { t } from "~/i18n";
 import { navigate, query } from "~/router";
 import { copyAddress, type Action } from "./boardActions";
-import type { Around, Beside, Place } from "./beside";
+import { isPlace, type Around, type Beside, type Place } from "./beside";
 import { useWatched } from "./useWatched";
 import type { Standing } from "./StateIcon";
 import { askSure } from "./askSure";
@@ -157,7 +157,7 @@ const dayOfThing = (r: HistoryRow, day?: string) => (r.type === "flaky" || r.typ
 
 // useHistoryBeside is the history as the page something opens beside: J and K go through all of it as it is seen.
 export function useHistoryBeside(data: History | undefined, { id, project, address }: Around): Beside {
-  const { days, reached } = useDays(data, address, project);
+  const { days, reached, more, bringing } = useDays(data, address, project);
   const { unfolded } = useView();
   const filter = filterOf(address);
   const [day, of] = [dayOf(address), query("of")];
@@ -174,10 +174,16 @@ export function useHistoryBeside(data: History | undefined, { id, project, addre
     day: dayOfThing(r, at),
   });
   const list = data?.releases ? data.releases.flatMap((r) => r.rows.map((x) => placeOf(x))) : days.flatMap((d) => d.rows.flatMap(rowsOf).map((r) => placeOf(r, d.day)));
+  // The days before come as the user nears the last one: where the list is not seen, going down it does not bring them.
+  const at = list.findIndex((p) => isPlace(p, id));
+  const near = !data?.releases && more && !bringing && at >= 0 && at >= list.length - 2;
+  useEffect(() => {
+    if (near && data) loadOlder(data, address, project);
+  }, [near, data, address, project, days]);
   return {
     page: "history",
     known: !!data && reached,
-    at: list.find((p) => p.id === id || p.alias === id),
+    at: list[at],
     list,
     review: [],
     address: (p) => historyAddress(filter, { day: p.day || day, work: p.id }),

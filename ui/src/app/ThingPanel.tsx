@@ -49,9 +49,9 @@ export function ThingPanel({ id, beside: { page, known, at: place, list, address
   };
   const close = () => navigate(closed);
   const [, kind, rest] = /^(\w+):(.*)$/.exec(id)!;
-  // The whole of a page is the page alone, at its own address.
-  const widen = kind === "page" ? () => navigate("/pages/" + rest) : setWide;
-  const full = wide && !phone && kind !== "page";
+  const full = wide && !phone;
+  // The whole of a page is the page alone, at its own address. One passed to from what had all the width keeps it.
+  const widen = kind === "page" && !full ? () => navigate("/pages/" + rest) : setWide;
   useShortcuts([
     { keys: "j", run: () => step(1) },
     { keys: "k", run: () => step(-1) },

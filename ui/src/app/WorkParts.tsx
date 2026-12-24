@@ -37,7 +37,11 @@ import { focus } from "./look";
 import { SourceMark } from "./SourceMark";
 import { choicesOf, chosen, drafting, inWords, nextOf, optionsOf, pending, undoneOf, unsettled, whyKey } from "./workActions";
 
-export type Tab = "summary" | "proofs" | "rounds" | "changes" | "talk" | "session";
+const tabNames = ["summary", "proofs", "rounds", "changes", "talk", "session"] as const;
+export type Tab = (typeof tabNames)[number];
+
+// tabNamed is the tab an address says. What the reviewer said had one of its own in the page of a task, and is in the rounds.
+export const tabNamed = (name: string): Tab | undefined => (name === "reviewer" ? "rounds" : tabNames.find((x) => x === name));
 
 export const box = "overflow-hidden rounded-app-card border border-app-line bg-app-card shadow-app";
 export const item = "flex min-h-9.5 w-full items-center gap-2.25 border-app-line border-t px-3 py-1.75 first:border-t-0 phone:min-h-app-touch";

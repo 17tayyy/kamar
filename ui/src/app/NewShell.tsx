@@ -35,6 +35,7 @@ import { Sure } from "./Sure";
 import { usePop } from "./usePop";
 import { WholePage } from "./WholePage";
 import { OpenWork } from "./WorkPanel";
+import { tabNamed } from "./WorkParts";
 
 const empty: FrameData = { projects: [], waiting: 0, pulls: 0, computers: [], accounts: [] };
 const goBefore = () => store(newAppKey, "");
@@ -515,7 +516,7 @@ export function NewShell({ pages = appPages, away }: { pages?: AppPage[]; away?:
             <OpenWork
               around={{ id: work, column: query("in") || undefined, reviewing, project, frame, address }}
               data={asked.data}
-              first={query("tab") === "changes" ? "changes" : undefined}
+              first={tabNamed(query("tab"))}
               key={page!.name}
               phone={phone}
               reviewing={reviewing}

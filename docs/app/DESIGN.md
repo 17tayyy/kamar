@@ -207,8 +207,9 @@ again.
 - A cost is in US$ and says, under the pointer, that it is an estimate: with the plan it is not paid. One kamar does not know
   is blank, never 0. A phone has the title, the project, how it ended, what it took and the hour.
 - Every row opens at the right of the page: a work or a pull request as on the board, a release with its notes and its pull
-  requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them. A pull request opened from
-  a release goes back to it on closing.
+  requests, a page with its versions and comments, or what happened. `J` and `K` pass by all of them, bringing the days before
+  as the last one comes near, and what has all the width gives it to the next one. A pull request opened from a release goes
+  back to it on closing.
 - The notes of a release are written only on a press, "Write the notes", since they use the plan.
 - "To release" goes by repository in the place of the days: the latest version, since when the next one waits, its pull
   requests and what is left to do, marked as done with a press and undone for 5 s.

@@ -358,6 +358,40 @@ test("a work and a pull request open the same panel as on the board, and J and K
   expect(rowOf("pull:acme/shop#50")?.getAttribute("href")).toBe("/tasks?work=acme/shop/50");
 });
 
+test("passing on brings the days before as the last one comes near, though the list is not seen", async () => {
+  phone = true;
+  await open("/tasks?work=t5");
+  await settle(20);
+  expect(asked.filter((p) => p.startsWith("/history?"))).toEqual([`/history?before=${dayAgo(1)}`]);
+  expect($("[data-at]")?.textContent).toBe("10 of 12");
+  await key("j");
+  await settle(20);
+  expect(panel()?.dataset.work).toBe("t6");
+  expect($("[data-at]")?.textContent).toBe("11 of 14");
+  for (const id of ["t7", "t10", "t11"]) {
+    await key("j");
+    expect(panel()?.dataset.work).toBe(id);
+  }
+  expect($("[data-at]")?.textContent).toBe("14 of 14");
+  expect(asked.filter((p) => p.startsWith("/history?"))).toHaveLength(2);
+});
+
+test("a page passed to from a work with all the width has it too", async () => {
+  await open("/tasks?work=acme/shop/40");
+  await key("f");
+  expect(panel()?.dataset.wide).toBe("true");
+  await key("j");
+  expect(at()).toBe("/tasks?work=page:p1");
+  expect(panel()?.dataset.wide).toBe("true");
+  expect(panel()?.className).toContain("flex-1");
+  // With all of it, the key gives the list its place back, and then opens the page alone.
+  await key("f");
+  expect(at()).toBe("/tasks?work=page:p1");
+  expect(panel()?.dataset.wide).toBeUndefined();
+  await key("f");
+  expect(at()).toBe("/pages/p1");
+});
+
 test("a page opens to be read there, with its versions and comments, and passes to what is next", async () => {
   await open();
   await click(rowOf("page:p1"));
@@ -499,6 +533,32 @@ test("the addresses of before open here, on the board or whole", async () => {
   await open("/releases/next/acme/shop");
   expect(at()).toBe("/tasks?filter=to_release");
   expect($('[data-release="acme/shop"]')).not.toBeNull();
+});
+
+test("the address of a task keeps the tab it says, and that of a release every sign of its name", async () => {
+  const gate = { name: "test", ok: true, output: "" };
+  answers["/work/t1"] = { task: { ...view(today()[0]).task, rounds: [{ number: 1, gates: [gate], review: { verdict: "approve", findings: [] } }] } };
+  const chosen = () => panel()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+  await open("/tasks/t1?tab=proofs");
+  expect(at()).toBe("/tasks?work=t1&tab=proofs");
+  expect(chosen()).toContain("Proofs");
+  await open("/tasks/t1?tab=reviewer");
+  expect(chosen()).toContain("Rounds");
+  await open("/tasks/t1?tab=none");
+  expect(at()).toBe("/tasks?work=t1");
+  await open("/tasks/r1?tab=session");
+  expect(at()).toBe("/?work=r1&tab=session");
+  answers["/releases/acme/shop/v1.0%2Bb1"] = { ...release, name: "v1.0+b1" };
+  await open("/releases/acme/shop/v1.0+b1");
+  expect(panel()?.textContent).toContain("v1.0+b1");
+  expect(all("[data-release-pull]")).toHaveLength(2);
+});
+
+test("with nothing that waits for a release, its address says so", async () => {
+  answers["/history?filter=to_release&by=repo"] = { bars: bars(), counts: { ...counts, to_release: 0 }, days: [], releases: [] };
+  await open("/releases/next/acme/shop");
+  expect(at()).toBe("/tasks?filter=to_release");
+  expect($("[data-empty]")?.textContent).toBe("Nothing waits for a release");
 });
 
 test("a history with nothing says so, with no bars and no filters", async () => {
