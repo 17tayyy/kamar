@@ -276,6 +276,15 @@ test("with a project in the bar there are no cards, just what it is about, and a
   expect(rows()).toEqual(["limit"]);
 });
 
+test("a project nothing says what it is about shows no line of its own", async () => {
+  localStorage.setItem("kamar.project", "shop");
+  const { about: _, ...bare } = cards[1];
+  answers["/brain?project=shop"] = page([day([limit])], { cards: [bare] });
+  await open("/brain");
+  expect($("[data-own]")).toBeNull();
+  expect(rows()).toEqual(["limit"]);
+});
+
 test("the filter asks for its type, which the address says", async () => {
   answers["/brain?kind=other"] = page([day([monday])]);
   await open();

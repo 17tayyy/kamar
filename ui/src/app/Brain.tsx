@@ -224,14 +224,16 @@ export function BrainPage({ data, frame }: { data: BrainData; frame: FrameData }
       <div className="@container mx-auto w-full max-w-270 px-8 pt-6.5 pb-10 phone:px-4 phone:pt-1">
         <Words data={data} q={ask.q} />
         {project
-          ? own && (
+          ? // Its mark alone would say nothing: the header already names the project.
+            !!own?.about?.length && (
               <p className="mt-3.5 flex items-center gap-2 text-app-fg2" data-own="">
                 <Whose frame={frame} of={own} />
-                <span className="min-w-0">{own.about?.join(", ")}</span>
+                <span className="min-w-0">{own.about.join(", ")}</span>
               </p>
             )
           : data.cards.length > 0 && (
-              <div className={phone ? "-mx-4 mt-3.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" : "mt-3.5"}>
+              // relative, as above: else what a card says to a screen reader makes a phone's page scroll sideways.
+              <div className={phone ? "relative -mx-4 mt-3.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" : "mt-3.5"}>
                 <div aria-label={t("knows.cards")} className={phone ? "flex w-max gap-2.5" : "grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5"} role="group">
                   {data.cards.map((c) => {
                     const about = cardAsked(c);
