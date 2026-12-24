@@ -42,7 +42,7 @@ func (sn *Snapshot) Library() []Entry {
 		}
 		shelf, archived := ShelfOf(p)
 		e := Entry{Path: p, Shelf: shelf, Archived: archived, Name: strings.TrimSuffix(path.Base(p), ".md"), Written: f.Updated, Sha: f.Sha}
-		n, err := note.Parse(f.Content)
+		n, err := sn.parse(f)
 		if err != nil {
 			e.Error = err.Error()
 			n = &note.Note{Name: e.Name, Body: string(f.Content)}

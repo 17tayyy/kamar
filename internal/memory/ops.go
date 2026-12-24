@@ -66,6 +66,27 @@ type Snapshot struct {
 	graph *graph.Graph
 	// before, when set, is the brain before the writes the snapshot already holds, whose tags are those in use.
 	before *Snapshot
+	// parsed are the notes read from the files, by their version, to read each once.
+	parsed map[string]parsedNote
+}
+
+type parsedNote struct {
+	note *note.Note
+	err  error
+}
+
+// parse is the note of a file, which is shared: nobody changes it. A file that is not in the brain yet has no version to
+// keep its note by.
+func (sn *Snapshot) parse(f store.BrainFile) (*note.Note, error) {
+	if f.Sha == "" {
+		return note.Parse(f.Content)
+	}
+	p, ok := sn.parsed[f.Sha]
+	if !ok {
+		p.note, p.err = note.Parse(f.Content)
+		sn.parsed[f.Sha] = p
+	}
+	return p.note, p.err
 }
 
 // Snapshot reads the brain's files as they are now.
@@ -77,8 +98,29 @@ func (b Brain) Snapshot() (*Snapshot, error) {
 	return snapshotOf(files), nil
 }
 
+// SnapshotAfter is Snapshot reading only the notes that last, which may be nil, did not have as they are.
+func (b Brain) SnapshotAfter(last *Snapshot) (*Snapshot, error) {
+	files, err := b.Store.BrainFiles()
+	if err != nil {
+		return nil, err
+	}
+	parsed := map[string]parsedNote{}
+	if last != nil {
+		for _, f := range files {
+			if p, ok := last.parsed[f.Sha]; ok {
+				parsed[f.Sha] = p
+			}
+		}
+	}
+	return snapshotWith(files, parsed), nil
+}
+
 func snapshotOf(files []store.BrainFile) *Snapshot {
-	sn := &Snapshot{Files: map[string]store.BrainFile{}, names: map[string]string{}}
+	return snapshotWith(files, map[string]parsedNote{})
+}
+
+func snapshotWith(files []store.BrainFile, parsed map[string]parsedNote) *Snapshot {
+	sn := &Snapshot{Files: map[string]store.BrainFile{}, names: map[string]string{}, parsed: parsed}
 	var archived []store.BrainFile
 	for _, f := range files {
 		sn.Files[f.Path] = f
@@ -89,14 +131,14 @@ func snapshotOf(files []store.BrainFile) *Snapshot {
 			archived = append(archived, f)
 			continue
 		}
-		if n, err := note.Parse(f.Content); err == nil {
+		if n, err := sn.parse(f); err == nil {
 			sn.names[n.Name] = f.Path
 		}
 		sn.names[strings.TrimSuffix(path.Base(f.Path), ".md")] = f.Path
 	}
 	for _, f := range archived {
 		names := []string{strings.TrimSuffix(path.Base(f.Path), ".md")}
-		if n, err := note.Parse(f.Content); err == nil {
+		if n, err := sn.parse(f); err == nil {
 			names = append(names, n.Name)
 		}
 		for _, name := range names {
@@ -179,7 +221,7 @@ func (sn *Snapshot) Graph() *graph.Graph {
 			if !IsNote(p) {
 				continue
 			}
-			n, err := note.Parse(sn.Files[p].Content)
+			n, err := sn.parse(sn.Files[p])
 			if err != nil {
 				continue
 			}
