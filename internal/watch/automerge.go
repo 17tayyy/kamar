@@ -352,6 +352,9 @@ func (w *Watcher) markedAt(name string, number int) string {
 // merged says a pull request was merged when ready and, when kamar marked it, keeps that its task's pull request was
 // merged with nobody asking.
 func (w *Watcher) merged(name string, p store.Pull) error {
+	if w.Merged != nil {
+		w.Merged(name, p.Pull.Number)
+	}
 	if w.markedAt(name, p.Pull.Number) == "" {
 		w.say("merged %s#%d, as asked, now that it was ready", name, p.Pull.Number)
 		return nil

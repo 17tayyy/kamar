@@ -689,16 +689,16 @@ func (b *prReads) counts(p store.Pull) bool {
 	return g == groupYours || g == groupOthers && row.State != "draft"
 }
 
-// settledFor is how long what the user did on a pull request stands before kamar reads it again from GitHub.
+// settledFor is how long what the user, or kamar as they asked, did on a pull request stands before kamar reads it again from GitHub.
 const settledFor = 10 * time.Minute
 
-// settledPull is what the app did on a pull request: merged, closed or open.
+// settledPull is what kamar did on a pull request: merged, closed or open.
 type settledPull struct {
 	state string
 	at    time.Time
 }
 
-// settle keeps what the user did on a pull request until kamar reads it from GitHub, so that nothing goes back.
+// settle keeps what was done on a pull request until kamar reads it from GitHub, so that nothing goes back.
 func (s *Server) settle(key, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -713,6 +713,9 @@ func (s *Server) settle(key, state string) {
 	}
 	s.settledPulls[key] = settledPull{state, now}
 }
+
+// PullMerged has a pull request kamar just merged on its own be seen so before it is read again from GitHub.
+func (s *Server) PullMerged(repo string, number int) { s.settle(pullKeyOf(repo, number), "merged") }
 
 // on is a pull request as the user left it. Once kamar keeps it with something that happened later, that stands.
 func (d settledPull) on(p store.Pull) store.Pull {

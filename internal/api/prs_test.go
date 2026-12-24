@@ -456,6 +456,31 @@ func TestWhatTheUserDidStandsBeforeGitHubIsReadAgain(t *testing.T) {
 	stands("open on GitHub after that", "open", 1, 0, 0, 1)
 }
 
+// One kamar merges on its own does not go back to the user until it is read from GitHub.
+func TestWhatKamarMergedDoesNotWaitForTheUserAgain(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	k.addRaw("00000001", store.Done, "", time.Now(), nil)
+	k.onGitHub(1, "me", "00000001", nil)
+	k.onGitHub(2, "ana", "", nil)
+	k.flag(watch.MergedAlone+"00000001", "acme/api#1")
+	for _, n := range []int{1, 2} {
+		k.s.PullMerged("acme/api", n)
+	}
+	v := k.prs("")
+	if len(v.Yours)+len(v.Others)+len(v.Working) != 0 || len(v.Merged) != 2 || v.Recent != 2 {
+		t.Fatalf("the page has %v yours, %v of others and %v merged", numbers(v.Yours), numbers(v.Others), numbers(v.Merged))
+	}
+	for _, r := range v.Merged {
+		if r.Alone != (r.Number == 1) {
+			t.Errorf("#%d went in on its own: %t", r.Number, r.Alone)
+		}
+	}
+	if f, b := k.frame(), k.board(""); f.Pulls != 0 || slices.ContainsFunc(b.Waiting, func(c boardWait) bool { return c.Pull != nil }) {
+		t.Errorf("the bar counts %d, and the board has %+v", f.Pulls, b.Waiting)
+	}
+}
+
 func TestTheOneButtonToMerge(t *testing.T) {
 	const passed, runs, failed = `{"name":"ci","status":"completed","conclusion":"success"}`, `{"name":"ci","status":"in_progress"}`,
 		`{"name":"ci","status":"completed","conclusion":"failure"}`

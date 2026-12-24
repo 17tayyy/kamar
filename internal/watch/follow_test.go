@@ -624,8 +624,17 @@ func TestWhatTheUserAskedToMergeIsTheCommitTheySaw(t *testing.T) {
 			w.watcher.Say = func(s string) { said = append(said, s) }
 			w.store.SetFlag(AutoMerge("acme/api", 8), "squash")
 			w.store.SetFlag(AskedAt("acme/api", 8), saw)
+			// Who hears of the merge does while the mark is still on, so that it is never seen as one that waits.
+			var heard []string
+			w.watcher.Merged = func(repo string, number int) {
+				mark, _, _ := w.store.Flag(AutoMerge(repo, number))
+				heard = append(heard, fmt.Sprintf("%s#%d %s", repo, number, mark))
+			}
 			if err := w.watcher.Follow(context.Background()); err != nil {
 				t.Fatal(err)
+			}
+			if len(heard) != c.merges || c.merges > 0 && heard[0] != "acme/api#8 squash" {
+				t.Errorf("merged %d times, and it heard %q", c.merges, heard)
 			}
 			method, _, _ := w.store.Flag(AutoMerge("acme/api", 8))
 			at, _, _ := w.store.Flag(AskedAt("acme/api", 8))
