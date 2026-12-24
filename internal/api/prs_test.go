@@ -1,0 +1,417 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/17tayyy/kamar/internal/config"
+	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/gates"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
+)
+
+func (k *kit) prs(query string) prsView {
+	k.t.Helper()
+	code, body := k.do("GET", "/api/prs"+query, "")
+	var v prsView
+	if err := json.Unmarshal([]byte(body), &v); code != http.StatusOK || err != nil {
+		k.t.Fatalf("prs%s = %d %s", query, code, body)
+	}
+	return v
+}
+
+// onGitHub keeps a pull request of acme/api, opened by who, with what change says of it.
+func (k *kit) onGitHub(number int, who, task string, change func(*store.Pull)) {
+	k.t.Helper()
+	at := time.Now().Add(-time.Duration(100-number) * time.Minute)
+	p := store.Pull{Repo: "acme/api", TaskID: task, Files: []github.File{{Path: fmt.Sprintf("f%d.go", number), Additions: 3, Deletions: 1}},
+		Pull: github.Pull{Number: number, Title: fmt.Sprintf("Number %d", number), Author: who, State: "open", HeadSHA: "abc", Created: at, Updated: at,
+			URL: fmt.Sprintf("https://github.com/acme/api/pull/%d", number)}}
+	if change != nil {
+		change(&p)
+	}
+	if err := k.s.Store.SavePull(p); err != nil {
+		k.t.Fatal(err)
+	}
+}
+
+func (k *kit) flag(name, value string) {
+	k.t.Helper()
+	if err := k.s.Store.SetFlag(name, value); err != nil {
+		k.t.Fatal(err)
+	}
+}
+
+func numbers(rows []prRow) (out []int) {
+	for _, r := range rows {
+		out = append(out, r.Number)
+	}
+	return out
+}
+
+func asDraft(p *store.Pull) { p.Pull.Draft = true }
+
+func merged(at time.Time) func(*store.Pull) {
+	return func(p *store.Pull) { p.Pull.State, p.Pull.Merged, p.Pull.Updated = "closed", &at, at }
+}
+
+func isolatedHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	return home
+}
+
+func TestEachPullRequestIsInOneGroupOfThePage(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	now := time.Now()
+	report := reportJSON(t, factory.Report{Why: "the gates fail", Rounds: []factory.Round{{Number: 1}, {Number: 2}}})
+	for id, state := range map[string]store.State{"00000001": store.Done, "00000002": store.Running, "00000003": store.NeedsHuman, "00000004": store.Cancelled,
+		"00000005": store.Done, "00000006": store.Queued, "00000007": store.Running, "00000008": store.Running} {
+		k.addRaw(id, state, report, now, nil)
+	}
+	if err := k.s.Store.LiveChanges("00000007", json.RawMessage(`{"files":[{"path":"a.go","additions":3,"deletions":1}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	k.onGitHub(1, "me", "00000001", asDraft)
+	k.onGitHub(2, "me", "00000002", asDraft)
+	k.onGitHub(3, "me", "00000003", nil)
+	k.onGitHub(4, "me", "00000004", asDraft)
+	k.onGitHub(5, "me", "00000005", nil)
+	k.flag(watch.AutoMerge("acme/api", 5), "squash")
+	k.onGitHub(6, "me", "00000006", nil)
+	k.onGitHub(10, "me", "", nil)
+	k.onGitHub(11, "ana", "", nil)
+	k.onGitHub(12, "ana", "", asDraft)
+	k.onGitHub(13, "dependabot[bot]", "", nil)
+	k.onGitHub(14, "kamar-app[bot]", "", nil)
+	k.flag(watch.RevertOf("acme/api", 14), "9")
+	k.onGitHub(15, "ana", "", merged(now))
+	k.onGitHub(16, "ana", "", func(p *store.Pull) { p.Pull.State = "closed" })
+	// A mark on one whose checks fail does not have it merged: it waits for the user.
+	k.onGitHub(17, "ana", "", nil)
+	k.flag(watch.AutoMerge("acme/api", 17), "squash")
+	k.flag(watch.ChecksRead("acme/api", 17), `{"sha":"abc","total":1,"failed":1}`)
+	// Of a repository kamar no longer has.
+	if err := k.s.Store.SavePull(store.Pull{Repo: "acme/gone", Pull: github.Pull{Number: 30, State: "open"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	v := k.prs("")
+	for what, c := range map[string]struct{ got, want []int }{
+		"yours, those that did not make it last": {numbers(v.Yours), []int{14, 10, 1, 4, 3}},
+		"others, the drafts last":                {numbers(v.Others), []int{17, 11, 12}},
+		"robots":                                 {numbers(v.Bots), []int{13}},
+		"merged":                                 {numbers(v.Merged), []int{15}},
+		"closed with no filter":                  {numbers(v.Closed), nil},
+		"closed":                                 {numbers(k.prs("?closed=1").Closed), []int{16}},
+	} {
+		if !slices.Equal(c.got, c.want) {
+			t.Errorf("%s = %v, want %v", what, c.got, c.want)
+		}
+	}
+	working := map[string]prRow{}
+	for _, r := range v.Working {
+		working[r.Task] = r
+	}
+	// The one with no pull request that changed nothing is not there.
+	if len(v.Working) != 4 || v.Working[3].Number != 5 || v.Working[3].Auto != autoUser {
+		t.Errorf("working = %+v", v.Working)
+	}
+	if r := working["00000007"]; r.Pull != "" || r.Additions != 3 || r.TaskState != "running" || r.Round != 2 {
+		t.Errorf("a task with no pull request yet = %+v", r)
+	}
+	if r := working["00000006"]; r.Number != 6 || r.TaskState != "queued" {
+		t.Errorf("one that goes on = %+v", r)
+	}
+	if n, c := v.Yours[4], v.Yours[3]; n.Stopped != stoppedFailed || n.Why != "the gates fail" || c.Stopped != stoppedCancelled {
+		t.Errorf("those that did not make it = %+v and %+v", n, c)
+	}
+	if f := k.frame(); f.Pulls != 7 {
+		t.Errorf("the frame counts %d, want yours and the others that are ready", f.Pulls)
+	}
+}
+
+func TestTheLineOfAPullRequest(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	report := reportJSON(t, factory.Report{Rounds: []factory.Round{{Number: 1, Gates: []gates.Outcome{{Gate: gates.Gate{Name: "test"}, OK: true},
+		{Gate: gates.Gate{Name: "lint"}, Skipped: "no change of its paths"}, {Gate: gates.Gate{Name: "build"}}}}}})
+	k.addRaw("00000001", store.Done, report, time.Now(), nil)
+	same := func(p *store.Pull) { p.Files = []github.File{{Path: "a.go", Additions: 3}} }
+	k.onGitHub(1, "me", "00000001", same)
+	k.onGitHub(2, "ana", "", same)
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: "It keeps v1.2 of the cart. And more.", Risks: []factory.BriefRisk{{Level: "low"}, {Level: "high"}}})
+	if err := k.s.Store.SetBrief("acme/api", 1, "abc", brief); err != nil {
+		t.Fatal(err)
+	}
+	k.flag(watch.ChecksRead("acme/api", 1), `{"sha":"abc","total":2,"failed":1,"pending":1}`)
+	k.flag(watch.ChecksRead("acme/api", 2), `{"sha":"of before","total":1,"failed":1}`)
+	r := k.prs("").Yours[0]
+	if r.Summary != "It keeps v1.2 of the cart." || r.Risk != "high" || !slices.Equal(r.Overlaps, []int{2}) || r.Additions != 3 || r.Project != "api" {
+		t.Errorf("its line = %+v", r)
+	}
+	if r.Checks == nil || *r.Checks != (prChecks{Passed: 2, Of: 3}) || !r.Red || !r.Pending {
+		t.Errorf("its checks = %+v, red %t, pending %t", r.Checks, r.Red, r.Pending)
+	}
+	if r.Misses == nil || r.Misses.Code != watch.MissReview {
+		t.Errorf("it misses %+v first", r.Misses)
+	}
+	if o := k.prs("").Others[0]; o.Red || o.Misses != nil || o.Checks != nil {
+		t.Errorf("one kamar knows nothing of its commit = %+v", o)
+	}
+	k.s.Config.Update(func(c *config.Config) error { c.Repos[0].AutoMerge = config.AutoMergeOff; return nil })
+	if r := k.prs("").Yours[0]; r.Misses != nil {
+		t.Errorf("where nothing is merged alone it misses %+v", r.Misses)
+	}
+}
+
+func TestTheMergedOnesComeByDays(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	noon := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	k.s.Now = func() time.Time { return noon }
+	k.addRaw("00000001", store.Done, "", noon, nil)
+	k.onGitHub(1, "me", "00000001", merged(noon.Add(-time.Hour)))
+	k.flag(watch.MergedAlone+"00000001", "acme/api#1")
+	k.onGitHub(2, "ana", "", merged(noon.AddDate(0, 0, -1)))
+	for i := range 50 {
+		k.onGitHub(100+i, "ana", "", merged(noon.AddDate(0, 0, -3).Add(-time.Duration(i)*time.Minute)))
+	}
+	if err := k.s.Store.SaveRelease(store.Release{Repo: "acme/api", Name: "v1", At: noon.AddDate(0, 0, -1), Pulls: []int{2}}); err != nil {
+		t.Fatal(err)
+	}
+	v := k.prs("")
+	if !slices.Equal(numbers(v.Merged), []int{1, 2}) || v.Recent != 2 || !v.More {
+		t.Fatalf("today and yesterday = %v, %d, more %t", numbers(v.Merged), v.Recent, v.More)
+	}
+	if a, b := v.Merged[0], v.Merged[1]; !a.Alone || a.Ships != shipsPending || b.Alone || b.Ships != shipsProduction {
+		t.Errorf("their lines = %+v and %+v", a, b)
+	}
+	var got []int
+	for before := "acme/api#2"; before != ""; {
+		code, body := k.do("GET", "/api/prs/merged?before="+url.QueryEscape(before), "")
+		var page prsView
+		if err := json.Unmarshal([]byte(body), &page); code != http.StatusOK || err != nil {
+			t.Fatalf("the ones before %s = %d %s", before, code, body)
+		}
+		got = append(got, numbers(page.Merged)...)
+		before = ""
+		if page.More {
+			before = page.Merged[len(page.Merged)-1].Pull
+		}
+	}
+	if len(got) != 50 || got[0] != 100 || got[49] != 149 {
+		t.Errorf("the days before = %v", got)
+	}
+	if code, _ := k.do("GET", "/api/prs/merged?before=acme/api%23999", ""); code != http.StatusNotFound {
+		t.Errorf("before one kamar has not = %d", code)
+	}
+	// With none in two days, the last ones there are.
+	k.s.Now = func() time.Time { return noon.AddDate(0, 0, 10) }
+	if v := k.prs(""); len(v.Merged) != mergedPage || v.Recent != 0 || !v.More || v.Merged[0].Number != 1 {
+		t.Errorf("with none lately = %d of %d, more %t", len(v.Merged), v.Recent, v.More)
+	}
+}
+
+func TestTheFilterLooksInAllKamarKeeps(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	k.onGitHub(1, "ana", "", func(p *store.Pull) { p.Pull.Title = "Fix the cart" })
+	k.onGitHub(2, "leo", "", func(p *store.Pull) { p.Pull.Title = "The cart lives a month"; merged(time.Now().AddDate(0, -2, 0))(p) })
+	k.onGitHub(3, "leo", "", func(p *store.Pull) { p.Pull.Title, p.Pull.State = "Another cart", "closed" })
+	k.onGitHub(4, "leo", "", nil)
+	v := k.prs("?q=CART")
+	if !slices.Equal(numbers(v.Others), []int{1}) || !slices.Equal(numbers(v.Merged), []int{2}) || v.Closed != nil {
+		t.Errorf("by words = %v and %v", numbers(v.Others), numbers(v.Merged))
+	}
+	if v := k.prs("?q=cart&author=leo&closed=1"); len(v.Others) != 0 || !slices.Equal(numbers(v.Closed), []int{3}) || !slices.Equal(numbers(v.Merged), []int{2}) {
+		t.Errorf("by author = %+v", v)
+	}
+	if v := k.prs("?repo=acme/other"); len(v.Others)+len(v.Merged) != 0 || !slices.Equal(v.Authors, []string{"ana", "leo"}) || !slices.Equal(v.Repos, []string{"acme/api"}) {
+		t.Errorf("by repository = %+v", v)
+	}
+	if code, _ := k.do("GET", "/api/prs?project=none", ""); code != http.StatusBadRequest {
+		t.Errorf("a project there is not = %d", code)
+	}
+}
+
+// oneOnGitHub is a double of GitHub with the one pull request acme/api#4.
+type oneOnGitHub struct {
+	draft     bool
+	state     string
+	mergeable string
+	review    string
+	checks    string
+	refuses   string
+	did       []string
+}
+
+func (h *oneOnGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	const pull = "/repos/acme/api/pulls/4"
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == pull:
+		fmt.Fprintf(w, `{"node_id":"N","state":%q,"draft":%t,"mergeable_state":%q,"head":{"sha":"abc"}}`, h.state, h.draft, h.mergeable)
+	case r.URL.Path == "/repos/acme/api/commits/abc/check-runs":
+		fmt.Fprintf(w, `{"total_count":1,"check_runs":[%s]}`, h.checks)
+	case r.URL.Path == "/repos/acme/api/commits/abc/status":
+		fmt.Fprint(w, `{"statuses":[]}`)
+	case r.URL.Path == "/graphql" && strings.Contains(string(body), "reviewDecision"):
+		fmt.Fprintf(w, `{"data":{"node":{"reviewDecision":%q}}}`, h.review)
+	case r.URL.Path == "/graphql":
+		h.draft = strings.Contains(string(body), "convertPullRequestToDraft")
+		h.did = append(h.did, map[bool]string{true: "draft", false: "ready"}[h.draft])
+		fmt.Fprint(w, `{"data":{}}`)
+	case r.Method == http.MethodPut && r.URL.Path == pull+"/merge":
+		h.did = append(h.did, "merge")
+		if h.refuses != "" {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			fmt.Fprintf(w, `{"message":%q}`, h.refuses)
+			return
+		}
+		fmt.Fprint(w, `{"merged":true}`)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func TestTheOneButtonToMerge(t *testing.T) {
+	const passed, runs, failed = `{"name":"ci","status":"completed","conclusion":"success"}`, `{"name":"ci","status":"in_progress"}`,
+		`{"name":"ci","status":"completed","conclusion":"failure"}`
+	for name, c := range map[string]struct {
+		hub  oneOnGitHub
+		body string
+		risk string
+		code int
+		did  []string
+		says string
+		auto string
+	}{
+		"ready":                         {hub: oneOnGitHub{checks: passed}, code: 200, did: []string{"merge"}, says: `"done":"merged"`},
+		"a draft, in one go":            {hub: oneOnGitHub{checks: passed, draft: true}, code: 200, did: []string{"ready", "merge"}, says: `"done":"merged"`},
+		"while its checks run":          {hub: oneOnGitHub{checks: runs, draft: true}, code: 200, says: `"done":"waits"`, auto: "squash"},
+		"with a check in red":           {hub: oneOnGitHub{checks: failed}, code: 409, says: `"red":["ci"]`},
+		"in red, and the user is sure":  {hub: oneOnGitHub{checks: failed}, body: `,"sure":true`, code: 200, did: []string{"merge"}, says: `"done":"merged"`},
+		"with a high risk":              {hub: oneOnGitHub{checks: passed}, risk: "high", code: 409, says: `"high":true`},
+		"with conflicts":                {hub: oneOnGitHub{checks: passed, draft: true, mergeable: "dirty"}, code: 409, says: `"code":"conflicts"`},
+		"when it needs a review":        {hub: oneOnGitHub{checks: runs, draft: true, review: "REVIEW_REQUIRED"}, code: 409, says: `"code":"review"`},
+		"closed":                        {hub: oneOnGitHub{checks: passed, state: "closed"}, code: 409, says: `"code":"closed"`},
+		"when another commit came":      {hub: oneOnGitHub{checks: passed}, body: `,"sha":"old"`, code: 409, says: `"code":"moved"`},
+		"a draft GitHub does not merge": {hub: oneOnGitHub{checks: passed, draft: true, refuses: "Not allowed here"}, code: 502, did: []string{"ready", "merge", "draft"}, says: "Not allowed here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := isolatedHome(t)
+			k := setupLists(t)
+			h := c.hub
+			if h.state == "" {
+				h.state = "open"
+			}
+			if h.mergeable == "" {
+				h.mergeable = "clean"
+			}
+			gh := httptest.NewServer(&h)
+			defer gh.Close()
+			token := filepath.Join(home, "github-token")
+			if err := os.WriteFile(token, []byte("ghp_test\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			k.s.Keys = map[string]Key{"github": {File: func() (string, error) { return token, nil }}}
+			k.s.GitHubAPI = gh.URL
+			k.onGitHub(4, "ana", "", nil)
+			if c.risk != "" {
+				brief, _ := json.Marshal(factory.Brief{Summary: "x", Risks: []factory.BriefRisk{{Level: c.risk}}})
+				if err := k.s.Store.SetBrief("acme/api", 4, "abc", brief); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, body := k.do("POST", "/api/pulls/acme/api/4/act", `{"action":"land"`+c.body+`}`)
+			if code != c.code || !strings.Contains(body, c.says) || !slices.Equal(h.did, c.did) {
+				t.Errorf("= %d %s, and GitHub was asked to %v", code, body, h.did)
+			}
+			if auto, _, _ := k.s.Store.Flag(watch.AutoMerge("acme/api", 4)); auto != c.auto {
+				t.Errorf("it is left to be merged as %q, want %q", auto, c.auto)
+			}
+			// What was merged is so at once, before kamar reads it again; the rest stays where it was.
+			v := k.prs("")
+			if in := len(v.Merged) == 1 && len(v.Others) == 0; in != strings.Contains(c.says, "merged") {
+				t.Errorf("then the page has %v merged and %v of others", numbers(v.Merged), numbers(v.Others))
+			}
+			if c.auto == "" {
+				return
+			}
+			if len(v.Working) != 1 || !v.Working[0].Pending {
+				t.Errorf("left to be merged, the page has %+v", v.Working)
+			}
+			if code, body := k.do("POST", "/api/pulls/acme/api/4/act", `{"action":"hold"}`); code != http.StatusOK || len(k.prs("").Others) != 1 {
+				t.Errorf("held back = %d %s", code, body)
+			}
+		})
+	}
+}
+
+func TestAWorkSaysWhoseItsPullRequestIs(t *testing.T) {
+	isolatedHome(t)
+	k := setupLists(t)
+	k.addRaw("00000001", store.Done, "", time.Now(), map[string]any{"pr_number": 1, "pr_url": "https://github.com/acme/api/pull/1"})
+	k.onGitHub(1, "me", "00000001", nil)
+	k.onGitHub(2, "me", "", nil)
+	k.onGitHub(3, "ana", "", nil)
+	for id, own := range map[string]bool{"1": true, "2": true, "3": false} {
+		if _, body := k.do("GET", "/api/work/acme/api/"+id, ""); strings.Contains(body, `"own":true`) != own {
+			t.Errorf("#%s is own: %t, in %s", id, !own, body)
+		}
+	}
+}
+
+// TestMeasurePrs says how long the page takes over 300 pull requests, 100 of them open and of tasks with reports of
+// 200 KB, and that it is under 100 ms. It runs only when asked with KAMAR_MEASURE_LISTS=1.
+func TestMeasurePrs(t *testing.T) {
+	if os.Getenv("KAMAR_MEASURE_LISTS") == "" {
+		t.Skip("KAMAR_MEASURE_LISTS=1 measures the page of the pull requests")
+	}
+	isolatedHome(t)
+	k := setupLists(t)
+	report := reportJSON(t, longReport(3, 10_500))
+	brief, _ := json.Marshal(factory.Brief{SHA: "abc", Summary: strings.Repeat("It does. ", 1000), Risks: []factory.BriefRisk{{Level: "low", What: "x"}}})
+	for i := range 300 {
+		id, change := fmt.Sprintf("%08d", i+1), asDraft
+		if i >= 100 {
+			change = merged(time.Now().Add(-time.Duration(i) * time.Minute))
+		}
+		k.addRaw(id, store.Done, report, time.Now().Add(-time.Duration(i)*time.Minute), nil)
+		k.onGitHub(i+1, "me", id, change)
+		if err := k.s.Store.SetBrief("acme/api", i+1, "abc", brief); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := k.prs("")
+	t.Logf("300 pull requests with briefs of %d KB: %d yours, %d merged", len(brief)>>10, len(v.Yours), len(v.Merged))
+	for _, path := range []string{"/api/prs", "/api/frame"} {
+		var took []time.Duration
+		for range 30 {
+			at := time.Now()
+			k.list(path)
+			took = append(took, time.Since(at))
+		}
+		slices.Sort(took)
+		t.Logf("GET %s, 30 times: median %.1f ms, slowest %.1f ms", path, took[15].Seconds()*1000, took[29].Seconds()*1000)
+		if took[15] > 100*time.Millisecond {
+			t.Errorf("%s takes %s, over 100 ms", path, took[15])
+		}
+	}
+}

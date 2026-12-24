@@ -25,6 +25,10 @@ type workView struct {
 	Doing *part `json:"doing,omitempty"`
 	// Lines are those a running task has changed so far, as on the board; none before it changed any.
 	Lines *workLines `json:"lines,omitempty"`
+	// Own says GitHub does not let the user review the pull request, theirs or of one of kamar's tasks, and Auto that it
+	// is merged once its checks pass, asked by the user or by kamar.
+	Own  bool   `json:"own,omitempty"`
+	Auto string `json:"auto,omitempty"`
 }
 
 type workLines struct {
@@ -122,6 +126,20 @@ func (s *Server) addPull(ctx context.Context, v *workView, p store.Pull) error {
 	if len(pq.Questions) > 0 {
 		v.Decisions = &pq
 	}
+	me, err := s.userLogin()
+	if err != nil {
+		return err
+	}
+	v.Own = p.TaskID != "" || me != "" && strings.EqualFold(me, p.Pull.Author)
+	if !p.Pull.Open() {
+		return nil
+	}
+	b, err := s.prReads(ctx, "", prFilter{})
+	if err != nil {
+		return err
+	}
+	row, _ := b.row(p)
+	v.Auto = row.Auto
 	return nil
 }
 

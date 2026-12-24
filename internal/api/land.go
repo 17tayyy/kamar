@@ -1,0 +1,155 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/17tayyy/kamar/internal/busy"
+	"github.com/17tayyy/kamar/internal/github"
+	"github.com/17tayyy/kamar/internal/store"
+	"github.com/17tayyy/kamar/internal/watch"
+)
+
+// What the app's one button to merge did.
+const (
+	landMerged = "merged"
+	// landWaits says it is merged on its own once its checks pass.
+	landWaits = "waits"
+)
+
+// refusal is why a pull request is not merged, by its code for the app to say it: conflicts, review, closed, moved, when
+// another commit came since, or sure, when the user has to say yes first, with Red and High. Nothing changed.
+type refusal struct {
+	code string
+	text string
+	red  []string
+	high bool
+}
+
+func (r *refusal) Error() string { return r.text }
+
+// landing is what the user asks for as they press the button.
+type landing struct {
+	method string
+	// sha is the commit they saw, and sure that they know its risk is high or some checks are red.
+	sha  string
+	sure bool
+}
+
+// land merges a pull request, a draft too: it marks it ready and merges it in one go. While its checks run it leaves it
+// to be merged once they pass. What cannot be merged stays as it was, with why.
+func (s *Server) land(ctx context.Context, c github.Client, repo github.Repo, number int, in landing) (string, error) {
+	st, err := c.PullState(ctx, repo, number)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case st.Merged:
+		return landMerged, nil
+	case st.State != "open":
+		return "", &refusal{code: "closed", text: "it is closed: reopen it first"}
+	case in.sha != "" && in.sha != st.HeadSHA:
+		return "", &refusal{code: "moved", text: "another commit came since you opened it: look at it again"}
+	case st.Mergeable != nil && !*st.Mergeable || st.MergeableState == "dirty":
+		return "", &refusal{code: "conflicts", text: "it conflicts with its base"}
+	}
+	// Without an answer, GitHub says it as it refuses the merge.
+	if review, err := c.ReviewDecision(ctx, st.NodeID); err == nil && (review == "REVIEW_REQUIRED" || review == "CHANGES_REQUESTED") {
+		return "", &refusal{code: "review", text: "GitHub asks for a review that approves it first"}
+	}
+	checks, err := c.Checks(ctx, repo, st.HeadSHA)
+	if err != nil && !strings.Contains(err.Error(), ": 403 ") {
+		return "", err
+	}
+	read := watch.CheckedOf(st.HeadSHA, checks)
+	if err == nil {
+		if err := watch.KeepChecks(s.Store, repo.String(), number, read); err != nil {
+			return "", err
+		}
+	}
+	if !in.sure {
+		if why := s.sureOf(repo, number, checks); why != nil {
+			return "", why
+		}
+	}
+	waits := func() (string, error) { return landWaits, s.whenReady(repo, number, in.method) }
+	if read.Pending > 0 && read.Failed == 0 {
+		return waits()
+	}
+	defer s.Work.Start(busy.Merge)()
+	if st.Draft {
+		if err := c.Ready(ctx, repo, number); err != nil {
+			return "", err
+		}
+	}
+	if err := c.Merge(ctx, repo, number, in.method, st.HeadSHA); err != nil {
+		if !st.Draft {
+			return "", err
+		}
+		// Being ready may have started other checks.
+		if checks, cerr := c.Checks(ctx, repo, st.HeadSHA); cerr == nil {
+			if now := watch.CheckedOf(st.HeadSHA, checks); now.Pending > 0 && now.Failed == 0 {
+				return waits()
+			}
+		}
+		if back := c.Draft(ctx, repo, number, st.NodeID); back != nil {
+			err = fmt.Errorf("%w; and it stays marked ready: %v", err, back)
+		}
+		return "", err
+	}
+	if err := s.Store.SetFlag(watch.AutoMerge(repo.String(), number), ""); err != nil {
+		return landMerged, err
+	}
+	return landMerged, s.Store.SetFlag(watch.ByKamar(repo.String(), number), "")
+}
+
+// sureOf says why to ask before merging, when there is a reason: its brief found a high risk, or some checks are red,
+// kamar's or GitHub's.
+func (s *Server) sureOf(repo github.Repo, number int, checks []github.Check) *refusal {
+	why := &refusal{code: "sure", text: "its risk is high or some of its checks are red: say that you want it merged"}
+	if p, err := s.Store.GetPull(repo.String(), number); err == nil {
+		why.high = riskOf(p) == "high"
+		if t, err := s.Store.Glance(p.TaskID); err == nil {
+			rounds := outlineOf(t).Rounds
+			for i := len(rounds) - 1; i >= 0; i-- {
+				if len(rounds[i].Gates) == 0 {
+					continue
+				}
+				for _, g := range rounds[i].Gates {
+					if !g.OK && g.Skipped == "" {
+						why.red = append(why.red, g.Gate.Name)
+					}
+				}
+				break
+			}
+		}
+	}
+	for _, c := range checks {
+		if c.Status == "completed" && c.Failed() && !slices.Contains(why.red, c.Name) {
+			why.red = append(why.red, c.Name)
+		}
+	}
+	if !why.high && len(why.red) == 0 {
+		return nil
+	}
+	return why
+}
+
+// whenReady leaves a pull request to be merged once its checks pass, as the user asked.
+func (s *Server) whenReady(repo github.Repo, number int, method string) error {
+	return errors.Join(s.Store.SetFlag(watch.ByKamar(repo.String(), number), ""), s.Store.SetFlag(watch.AutoMerge(repo.String(), number), method))
+}
+
+// hold takes a pull request off what is merged on its own. One of a task stays off, as kamar would put it there again.
+func (s *Server) hold(repo github.Repo, number int) error {
+	mark := ""
+	if p, err := s.Store.GetPull(repo.String(), number); err == nil && p.TaskID != "" {
+		mark = watch.Declined
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return errors.Join(s.Store.SetFlag(watch.AutoMerge(repo.String(), number), ""), s.Store.SetFlag(watch.ByKamar(repo.String(), number), mark))
+}

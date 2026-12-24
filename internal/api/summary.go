@@ -125,6 +125,7 @@ func (s *Server) inboxNow(ctx context.Context, now time.Time) (inboxReads, error
 // all that counting does not need.
 func (s *Server) readInbox(ctx context.Context, project string, now time.Time, tasks []store.Task, pulls []store.Pull) (inboxReads, error) {
 	var in inboxReads
+	pulls, _ = s.settled(pulls)
 	known := map[string]bool{}
 	var cfg config.Config
 	if s.Config != nil {

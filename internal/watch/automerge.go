@@ -60,6 +60,15 @@ func CheckedOf(sha string, checks []github.Check) Checked {
 	return c
 }
 
+// KeepChecks keeps what kamar read of a pull request's checks.
+func KeepChecks(s *store.Store, name string, number int, c Checked) error {
+	checked, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return s.SetFlag(ChecksRead(name, number), string(checked))
+}
+
 // Missing is a condition a pull request does not meet to be merged on its own, by its code, with what it found.
 type Missing struct {
 	Code   string `json:"code"`
@@ -115,7 +124,7 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	if err != nil {
 		t = store.Task{}
 	}
-	v.Missing = append(v.Missing, missing(r, p, t, checked, baseState(s, p))...)
+	v.Missing = append(v.Missing, Lacks(r, p, t, checked, baseState(s, p))...)
 	v.Ready = v.Mode == config.AutoMergeSafe && len(v.Missing) == 0 && p.Pull.Open()
 	mark, _, _ := s.Flag(ByKamar(p.Repo, p.Pull.Number))
 	method, _, _ := s.Flag(AutoMerge(p.Repo, p.Pull.Number))
@@ -124,22 +133,34 @@ func Assess(s *store.Store, r config.Repo, p store.Pull) Verdict {
 	return v
 }
 
+// OnlyWaits says whether nothing is missing but what still runs to end.
+func OnlyWaits(missing []Missing) bool {
+	return !slices.ContainsFunc(missing, func(m Missing) bool { return m.Code != MissChecks || m.Detail != "pending" && m.Detail != "rechecking" })
+}
+
 // baseState is how the pull request stands with what came into its base since its checks on GitHub ran: stale when
 // its gates failed on its head merged into its base as it is now, rechecking while kamar has yet to run them on it after
 // a merge that touches it, and empty otherwise.
 func baseState(s *store.Store, p store.Pull) string {
-	if stale, _, _ := s.Flag(StaleChecks(p.Repo, p.Pull.Number)); stale != "" && stale == p.Pull.HeadSHA {
+	stale, _, _ := s.Flag(StaleChecks(p.Repo, p.Pull.Number))
+	pending, _, _ := s.Flag(BasePending(p.Repo, p.Pull.Number))
+	return BaseState(p, stale, pending)
+}
+
+// BaseState is what Lacks takes of how a pull request stands with its base, by the flags StaleChecks and BasePending.
+func BaseState(p store.Pull, stale, pending string) string {
+	switch {
+	case stale != "" && stale == p.Pull.HeadSHA:
 		return "stale"
-	}
-	if pending, _, _ := s.Flag(BasePending(p.Repo, p.Pull.Number)); pending != "" {
+	case pending != "":
 		return "rechecking"
 	}
 	return ""
 }
 
-// missing lists every condition the pull request does not meet, in the order they are checked. Base is what baseState
+// Lacks lists every condition the pull request does not meet, in the order they are checked. Base is what BaseState
 // says of it.
-func missing(r config.Repo, p store.Pull, t store.Task, checked *Checked, base string) []Missing {
+func Lacks(r config.Repo, p store.Pull, t store.Task, checked *Checked, base string) []Missing {
 	var out []Missing
 	miss := func(code, detail string) { out = append(out, Missing{Code: code, Detail: detail}) }
 	var rep factory.Report
@@ -271,11 +292,7 @@ func (w *Watcher) automerge(r config.Repo, name string, p store.Pull, method str
 		return method, nil
 	}
 	if read {
-		checked, err := json.Marshal(CheckedOf(p.Pull.HeadSHA, checks))
-		if err != nil {
-			return method, err
-		}
-		if err := w.Store.SetFlag(ChecksRead(name, p.Pull.Number), string(checked)); err != nil {
+		if err := KeepChecks(w.Store, name, p.Pull.Number, CheckedOf(p.Pull.HeadSHA, checks)); err != nil {
 			return method, err
 		}
 	}

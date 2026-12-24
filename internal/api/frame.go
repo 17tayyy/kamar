@@ -13,7 +13,7 @@ import (
 // frameView is all that the app draws around its pages, in one answer.
 type frameView struct {
 	Projects []frameProject `json:"projects"`
-	// Waiting is how many things wait for the user on the board, and Pulls how many of them are pull requests.
+	// Waiting is how many things wait for the user on the board, and Pulls how many pull requests wait on their page.
 	Waiting   int             `json:"waiting"`
 	Pulls     int             `json:"pulls"`
 	Computers []frameComputer `json:"computers"`
@@ -85,10 +85,8 @@ func (s *Server) frameOf(ctx context.Context) (frameView, error) {
 		return v, err
 	}
 	v.Waiting = len(waits)
-	for _, w := range waits {
-		if w.kind == waitPull {
-			v.Pulls++
-		}
+	if v.Pulls, err = s.pullsWaiting(ctx); err != nil {
+		return v, err
 	}
 	machines, err := s.Store.Machines()
 	if err != nil {

@@ -100,6 +100,8 @@ func (w *Watcher) Follow(ctx context.Context) error {
 					errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 					continue
 				}
+			} else if err := KeepChecks(w.Store, name, p.Pull.Number, CheckedOf(p.Pull.HeadSHA, checks)); err != nil {
+				errs = append(errs, fmt.Sprintf("%s#%d: %v", name, p.Pull.Number, err))
 			}
 			pending, failed := false, []github.Check{}
 			for _, c := range checks {

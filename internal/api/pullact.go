@@ -81,8 +81,8 @@ func (s *Server) pullActivity(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-// actOnPull does what the user asks on a pull request: merge, close, reopen, mark ready, approve, ask for changes
-// or comment.
+// actOnPull does what the user asks on a pull request: land it, as the one button of the new app does, or hold it back,
+// merge, close, reopen, mark ready, approve, ask for changes or comment.
 func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 	repo, number, err := pullOf(r)
 	if err != nil {
@@ -94,6 +94,7 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		Method string `json:"method"`
 		Body   string `json:"body"`
 		SHA    string `json:"sha"`
+		Sure   bool   `json:"sure"`
 	}
 	if err := read(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -102,8 +103,16 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	c := github.Client{Token: s.tokenFor(ctx, repo.CloneURL()), API: s.GitHubAPI}
-	text := strings.TrimSpace(in.Body)
+	text, did := strings.TrimSpace(in.Body), in.Action
 	switch in.Action {
+	case "land":
+		method := in.Method
+		if method != "merge" && method != "rebase" {
+			method = "squash"
+		}
+		did, err = s.land(ctx, c, repo, number, landing{method: method, sha: in.SHA, sure: in.Sure})
+	case "hold":
+		err = s.hold(repo, number)
 	case "merge":
 		method := in.Method
 		if method != "merge" && method != "rebase" {
@@ -155,15 +164,23 @@ func (s *Server) actOnPull(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("no such action on a pull request"))
 		return
 	}
+	var refused *refusal
+	if errors.As(err, &refused) {
+		reply(w, http.StatusConflict, map[string]any{"error": refused.text, "code": refused.code, "red": refused.red, "high": refused.high})
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusBadGateway, err)
 		return
+	}
+	if state := map[string]string{landMerged: "merged", "merge": "merged", "close": "closed", "reopen": "open"}[did]; state != "" {
+		s.settle(pullKeyOf(repo.String(), number), state)
 	}
 	if s.WakeWatcher != nil {
 		s.WakeWatcher()
 	}
 	s.Hub.Publish(Event{Type: "changed"})
-	reply(w, http.StatusOK, map[string]any{"done": in.Action})
+	reply(w, http.StatusOK, map[string]any{"done": did})
 }
 
 // revertPull opens the pull request that undoes one kamar merged by itself, with the reason the user wrote, if any.
