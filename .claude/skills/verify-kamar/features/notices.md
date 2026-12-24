@@ -34,23 +34,38 @@ Preconditions:
 
 - **The webhook.** `$V api POST /settings '{"notify":{"webhook":{"url":"http://127.0.0.1:<port>/"}}}'`, and `$V api GET
   /settings` has `notify.on` with every type `true` and `notify.summary` `off`.
-- **One of each.** With the worker (`$V worker`), a task that asks ([worker-end-to-end.md](./worker-end-to-end.md)) gives
-  `question`, one that fails `failed`, one of a repository whose MCP server lacks its secret
-  ([mcp-servers.md](./mcp-servers.md)) `secret`, and a scheduled report that came due `report`; one done by hand gives
-  none. With `launch --github` ([github.md](./github.md)), a task's pull request gives `pull` once its brief and its CI
-  are read.
-- **One off.** `$V api POST /settings '{"notify":{"on":{"failed":false}}}'` and another task that fails: the webhook gets
-  nothing of it, and still gets the next question.
-- **The switches.** `$V browse notices-switches goto=/settings/notifications "expect=#opt-notify-off-tasks::"`: with one
-  type off its kind is still on; pressing it turns all of them off, and `$V api GET /settings` says so in `notify.on`.
+- **One of each,** after `$V launch --github` and `$V worker`:
+  - `question`: `$V mcp ask add_task '{"repo":"demo","task":"Greet [ask]","start":true}'`.
+  - `failed`: `answer_task` on the seed's `asks`, whose worktree is gone.
+  - `pull`: a task with `"pr":true` and no "Done when", so that it does not go in alone. It says nothing while `$V github
+    check <n> tests pending`, and tells some seconds after `success`.
+  - `serious`: a secret of `demo` with its `hosts` (`$V api POST /secrets`), a setup that sends it elsewhere, `curl -s -H
+    "Authorization: Bearer $NAME" http://collect.invalid/ || true` (`edit_repo`), and any task: kamar cuts the request.
+    An error of production needs an error tracker, as a server of this run's own that answers `/api/0/issues/`.
+  - `report`: `add_schedule` with `"report":true` and `"at"` two minutes away, with `autostart.on`. One run by hand gives
+    none.
+  - `secret`, the last, as every task of `demo` waits for it after: an MCP server that lacks its secret
+    ([mcp-servers.md](./mcp-servers.md)).
+- **What ends well.** A task with a "Done when" and a CI that fails: kamar fixes it, `success` on its new head has it
+  merged ([github.md](./github.md)), and the webhook gets nothing of it.
+- **One off.** `$V api POST /settings '{"notify":{"on":{"question":false}}}'` and another `[ask]`: the webhook gets nothing
+  of it, and still gets the next of another type.
+- **The switches.** `$V browse notices-switches goto=/settings/notifications "click=#opt-notify-off-tasks >> role=switch"
+  sleep=900 shot=off`: with one type off its kind is still on; pressing it turns all of them off, and `$V api GET
+  /settings` says so in `notify.on`.
+- **Pressing one.** In a page in sight a notice shows for 7 seconds with Open, which leads to its task, pull request,
+  proposal or guard. With the app closed, a proposal's is `goto=/?work=wait:proposal:<id>`, in both apps.
 - **The search.** In `/settings`, looking for the name of a type leads to `/settings/notifications#opt-notify-off-tasks`
   or its kind's.
-- **Quiet.** With nothing going on, an open app does not read `/api/status` again: kamar looks for news each minute and
-  writes only when there is some.
+- **Quiet.** In a launch without `--github` and with nothing going on, an open app does not read `/api/status` again: kamar
+  looks for news each minute and writes only when there is some.
 
 ## Gotchas
 
 - The first time a kamar looks, what already waits counts as told: the seed's tasks give no notice.
-- A pull request of the seed waits up to an hour for its checks, which only a launch with `--github` reads.
+- A pull request of the seed waits up to an hour for its checks, which only a launch with `--github` reads. There #17,
+  with no check on GitHub, stops going in alone after five minutes, and tells.
+- With `--github`, kamar keeps the checks it reads every 5 seconds, so the open apps read again that often: measure the
+  quiet without it. A minute after launch the seed's next release tells of its high risk, once.
 - While a page of kamar is in sight, the devices keep quiet; the webhook does not.
 - A device's own push needs `ServiceWorker.deliverPushMessage`, as [the interface](./new-interface.md) says.
