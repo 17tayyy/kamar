@@ -247,7 +247,6 @@ func (h *historyReads) today() time.Time {
 }
 
 func (s *Server) historyOf(ctx context.Context, a historyAsk) (historyView, error) {
-	s.FollowProjects()
 	shipping, err := s.Tools.Shipping(ctx)
 	if err != nil {
 		return historyView{}, err
@@ -815,7 +814,6 @@ func (s *Server) getHistoryToRelease(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) historyToRelease(ctx context.Context, a historyAsk) (historyToReleaseView, error) {
 	v := historyToReleaseView{Repos: []historyRelease{}}
-	s.FollowProjects()
 	shipping, err := s.Tools.Shipping(ctx)
 	if err != nil {
 		return v, err
