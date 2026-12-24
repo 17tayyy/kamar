@@ -266,6 +266,14 @@ func TestAPullRequestTellsOnceKamarHasNothingLeftToDo(t *testing.T) {
 	k.flag("cifix:000000d2", "1 abc")
 	tell("with a red CI kamar could not fix", 32, 9*time.Minute, "#32 Number 32\nSu CI está en rojo")
 
+	// One kamar fixed and pushed, which it has yet to read: it still has the red commit of before.
+	k.pullOf("000000d5", 36, now, onePage)
+	k.exec(`UPDATE tasks SET report = ? WHERE id = '000000d5'`, `{"Worktree":{"Dir":"/w/5"},"Log":[{"sha":"abc"},{"sha":"def"}]}`)
+	k.flag(watch.ChecksRead("acme/api", 36), `{"sha":"abc","total":1,"failed":1}`)
+	k.flag("cifix:000000d5", "1 abc")
+	quiet("with a red CI kamar fixed and has yet to read", 9*time.Minute+30*time.Second)
+	k.exec(`UPDATE pulls SET pull = json_set(pull, '$.state', 'closed') WHERE number = 36`)
+
 	// One that stays short of something tells after an hour all the same.
 	k.pullOf("000000d3", 33, now.Add(10*time.Minute), "")
 	quiet("with no brief", 10*time.Minute)

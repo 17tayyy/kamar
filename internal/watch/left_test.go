@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -24,6 +25,7 @@ func TestWhatKamarHasLeftToDoOnAPullRequest(t *testing.T) {
 		noFix bool
 		alone bool
 		undo  bool
+		log   string
 		want  string
 	}{
 		{name: "not briefed", flags: map[string]string{checks: green}, brief: "old", want: LeftBrief},
@@ -41,6 +43,10 @@ func TestWhatKamarHasLeftToDoOnAPullRequest(t *testing.T) {
 		{name: "red as it could not start", flags: map[string]string{checks: red, notRun: "abc billing"}, want: LeftNothing},
 		{name: "red, with a person on it", flags: map[string]string{checks: red}, held: true, want: LeftNothing},
 		{name: "red, not to fix", flags: map[string]string{checks: red}, noFix: true, alone: true, want: LeftNothing},
+		{name: "red, before the fix kamar has yet to read", flags: map[string]string{checks: red, cifix: "1 abc"}, log: `[{"SHA":"abc"},{"SHA":"def"}]`, want: LeftChecks},
+		{name: "green, before what its task pushed since", flags: map[string]string{checks: green}, log: `[{"SHA":"abc"},{"SHA":"def"}]`, want: LeftChecks},
+		{name: "green at the last commit of its task", flags: map[string]string{checks: green}, log: `[{"SHA":"old"},{"SHA":"abc"}]`, want: LeftNothing},
+		{name: "green at a commit somebody else pushed", flags: map[string]string{checks: green}, log: `[{"SHA":"old"},{"SHA":"def"}]`, want: LeftNothing},
 		{name: "a clash just worked on", flags: map[string]string{checks: green, basefix: "1 abc def"}, want: LeftConflict},
 		{name: "a clash worked on a while ago", flags: map[string]string{checks: green, basefix: "1 abc def"}, ended: 2 * conflictSeen, want: LeftNothing},
 		{name: "nobody looks at its checks", noFix: true, want: LeftNothing},
@@ -58,7 +64,7 @@ func TestWhatKamarHasLeftToDoOnAPullRequest(t *testing.T) {
 				}
 			}
 			ended := now.Add(-c.ended)
-			task := &store.Task{ID: "t1", State: store.Done, Finished: ended, Report: json.RawMessage(`{"Worktree":{"Dir":"/w/1"}}`)}
+			task := &store.Task{ID: "t1", State: store.Done, Finished: ended, Report: json.RawMessage(`{"Worktree":{"Dir":"/w/1"},"Log":` + cmp.Or(c.log, "[]") + `}`)}
 			if c.held {
 				task.State = store.NeedsHuman
 			}

@@ -2,11 +2,13 @@ package watch
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/17tayyy/kamar/internal/config"
 	"github.com/17tayyy/kamar/internal/factory"
+	"github.com/17tayyy/kamar/internal/repo"
 	"github.com/17tayyy/kamar/internal/store"
 )
 
@@ -39,6 +41,11 @@ func Left(s *store.Store, cfg config.Config, r config.Repo, p store.Pull, t *sto
 	if t == nil {
 		return LeftNothing
 	}
+	var rep factory.Report
+	json.Unmarshal(t.Outlined(), &rep)
+	if behind(s, *t, rep, head) {
+		return LeftChecks
+	}
 	flag := func(key string) string {
 		v, _, _ := s.Flag(key)
 		return v
@@ -59,7 +66,7 @@ func Left(s *store.Store, cfg config.Config, r config.Repo, p store.Pull, t *sto
 	if flag(BasePending(name, number)) != "" {
 		return LeftBase
 	}
-	if !fixes || t.State != store.Done || !hasWorktree(*t) {
+	if !fixes || t.State != store.Done || rep.Worktree.Dir == "" {
 		return LeftNothing
 	}
 	if read.Failed > 0 {
@@ -76,7 +83,18 @@ func Left(s *store.Store, cfg config.Config, r config.Repo, p store.Pull, t *sto
 	return LeftNothing
 }
 
-func hasWorktree(t store.Task) bool {
-	var rep factory.Report
-	return json.Unmarshal(t.Outlined(), &rep) == nil && rep.Worktree.Dir != ""
+// behind says whether head is a commit of the task t from before its last, by its report rep: kamar has yet to read what
+// the task pushed since, and its checks and its brief are of before. One somebody else pushed is not.
+func behind(s *store.Store, t store.Task, rep factory.Report, head string) bool {
+	if len(rep.Log) == 0 || rep.Log[len(rep.Log)-1].SHA == head {
+		return false
+	}
+	// An outline has its last commit alone.
+	if len(t.Report) == 0 {
+		whole, err := s.Get(t.ID)
+		if err != nil || json.Unmarshal(whole.Report, &rep) != nil {
+			return false
+		}
+	}
+	return slices.ContainsFunc(rep.Log, func(c repo.Made) bool { return c.SHA == head })
 }
