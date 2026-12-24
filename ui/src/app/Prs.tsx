@@ -347,7 +347,7 @@ function FilterRow({ data, filter }: { data: Prs; filter: Filter }) {
       />
       {pick("repo", t("prs.repo"), t("prs.allRepos"), data.repos)}
       {pick("author", t("prs.author"), t("prs.allAuthors"), data.authors)}
-      <label className="flex cursor-pointer items-center gap-1.75 text-app-fg2 phone:min-h-app-touch">
+      <label className="flex cursor-pointer items-center gap-1.75 text-app-fg2 phone:min-h-app-touch phone:w-full">
         <input checked={!!filter.closed} onChange={(e) => go({ ...filter, closed: e.target.checked ? "1" : "" })} type="checkbox" />
         {t("prs.withClosed")}
       </label>
