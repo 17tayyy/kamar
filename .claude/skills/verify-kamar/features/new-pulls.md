@@ -50,6 +50,19 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 - **Leave one for when its checks end.** `$V github check 101 tests pending`, then `"click=[data-deed=merge]"
   "wait=[data-deed=hold]"`. With `$V github check 101 tests success`, within ten seconds kamar merges it by itself and its
   log says `as asked, now that it was ready`.
+- **Another commit while it waits.** Leave #101 so, give its branch another commit and look within ten seconds: the row and
+  the foot say `Another commit came since you asked to merge it`, with «Merge» again, and the log `is not merged as asked`.
+  With a check that fails instead, the row goes red in its group.
+
+  ```sh
+  G=$RUN/github/repos/$R.git; git -C $G update-ref refs/heads/theirs-101 "$(git -C $G -c user.name=ana -c user.email=verify@kamar.invalid \
+    commit-tree 'theirs-101^{tree}' -p theirs-101 -m "One more")"; $V github check 101 tests pending
+  ```
+- **Before GitHub is read again.** `$V api POST /pulls/$R/101/act '{"action":"close"}' && kill -STOP $GITHUB_PID` keeps kamar
+  from reading it: `/pulls/$R/101` still says open, and `/prs?closed=1`, `/work/$R/101`, `/board` and `/frame` have it closed.
+  `kill -CONT $GITHUB_PID` lets it go on; the pid is in `$RUN/state.env`.
+- **The number of the bar.** `"expect=[data-page=pulls]::<n>"` after each press: it has the first two groups, less the drafts
+  of others and the robots', also when merging from the menu of the board.
 - **What GitHub refuses.** Merge the one with `needs_review`, or the second of two on the same file: the row comes back to
   its place and a notice says why. With `$V github check <n> tests failure "why"`, merging asks first.
 - **Talk.** `"click=[data-work-tab=talk]" "fill=[data-talk] textarea::Hello" "click=[data-talk-does=comment]"
@@ -66,10 +79,9 @@ $V mcp add-draft add_task '{"repo":"demo","task":"Say good night","pr":true,"sta
 ## Gotchas
 
 - `kamar` holds a merge, a close or a reopening for ten minutes until it reads GitHub again: `GET /api/prs`, `GET /api/work`
-  and the board say it before `GET /api/pulls` does. The local GitHub answers at once, so that is hardly seen here:
-  `TestWhatTheUserDidStandsBeforeGitHubIsReadAgain` has it.
-- That one left to go in is not merged with another commit, nor once a check fails, has no recipe here yet: it is in
-  `TestWhatTheUserAskedToMergeIsTheCommitTheySaw`.
+  and the board say it before `GET /api/pulls` does. The local GitHub answers at once, so it is only seen here with it
+  stopped, as above; `TestWhatTheUserDidStandsBeforeGitHubIsReadAgain` has it too.
+- A menu closes as the page scrolls: on the board, `"scroll=[data-card*=…]" sleep=500` goes before its `rclick`.
 - The changes and the conversation of a pull request of the seed answer 404: only those of `$V github pull` and of a task
   run there are on the local GitHub.
 - The brief of a pull request needs an agent that writes it: it is in `ui/src/app/Prs.test.tsx`, with the high risk that
