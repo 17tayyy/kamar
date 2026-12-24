@@ -37,7 +37,7 @@ var unversioned = map[string]string{
 const apart = "schema_migrations sqlite_sequence synced devices pairings subscriptions brain_files brain_history task_messages session_turns " +
 	"session_messages cached follows release_holds release_checks usage_reads inbox_marks chats chat_events chat_commands live_changes " +
 	"note_reads note_marks machine_settings merge_checks guard_counts chat_queue chat_changes machine_places task_leftovers chat_accounts " +
-	"page_files page_comments machine_accounts account_usage task_outlines issue_projects task_costs"
+	"page_files page_comments machine_accounts account_usage task_outlines issue_projects task_costs note_versions"
 
 func TestEveryTableAndColumnIsInTheVersionOrLeftOutOfIt(t *testing.T) {
 	s, _ := open(t)
