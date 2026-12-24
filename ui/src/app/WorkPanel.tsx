@@ -107,7 +107,7 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
     if (runs) navigate(workHere(runs), true);
   }, [runs]);
   // The board is what knows of an idea or an issue on any page: the others have only work.
-  const { data: board } = useData<Board>(item ? "/board" : null);
+  const { data: board, error: unread } = useData<Board>(item ? "/board" : null);
   const place = found ?? (item && onBoard(board, id, frame));
   const placed = place?.placed;
   const [tab, setTab] = useState<Tab>(first);
@@ -337,11 +337,16 @@ export function WorkPanel({ id, beside: { page, known, at: found, list, review, 
         )}
       </header>
       {!data && error ? (
-        <Failed gone={status === 404} path={path!} why={error} />
+        <Failed path={status === 404 ? undefined : path!} why={status === 404 ? t("detail.gone") : error} />
       ) : item && (view || placed) ? (
         <Answered.Provider value={answers(path, view)}>
           <ItemPanel board={board} done={() => done()} frame={frame} full={full} item={item} key={id} open={openWork} phone={phone} placed={placed} view={view} />
         </Answered.Provider>
+      ) : item?.is === "wait" && board ? (
+        // Only the board has what is decided in the inbox: once it is, nothing else is to come.
+        <Failed why={t("own.wait.gone")} />
+      ) : item?.is === "wait" && unread ? (
+        <Failed path="/board" why={unread} />
       ) : !work && !place ? (
         <Loading />
       ) : (
@@ -432,13 +437,14 @@ const cardOf = ({ task }: Work, placed?: Placed): BoardWork =>
     ? { ...placed.card, state: task?.state === "stopping" ? "stopping" : placed.card.state, phase: task?.phase ?? placed.card.phase }
     : { task: task?.id, title: task?.task || "", state: task?.state === "stopping" ? "stopping" : "running", phase: task?.phase, additions: 0, deletions: 0 };
 
-function Failed({ gone, path, why }: { gone: boolean; path: string; why: string }) {
-  const Icon = gone ? FileQuestion : PlugZap;
+// Failed says why there is nothing to show. path is what to ask for again; without it, what was open is there no more.
+function Failed({ path, why }: { path?: string; why: string }) {
+  const Icon = path ? PlugZap : FileQuestion;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-app-mut" role="alert">
       <Icon className="size-5" />
-      <p className="wrap-anywhere">{gone ? t("detail.gone") : why}</p>
-      {!gone && (
+      <p className="wrap-anywhere">{why}</p>
+      {path && (
         <button className={cn(plain, focus)} onClick={() => again(path)} type="button">
           {t("gate.retry")}
         </button>

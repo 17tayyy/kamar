@@ -214,6 +214,7 @@ again.
 - An issue of GitHub or Linear opens in the same place, only to read, with the link to where it lives and its start. Its
   project and its repository are kamar's, the same its card has. One that has its task opens as that task's work.
 - A proposal and a repository to set up open there too: they say what they are and lead to the page where they are decided.
+  One that is decided by then, as from a link kept, says that it waits no more.
 - A capture is pasted, dropped, chosen or, on a phone, taken with the camera.
 
 ## The pull requests

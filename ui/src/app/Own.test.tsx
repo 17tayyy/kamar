@@ -375,6 +375,34 @@ test("an idea, an issue and a proposal open beside the pull requests as a work d
   expect(panel()!.textContent).toContain("Trim the logs");
 });
 
+for (const [what, id] of [
+  ["proposal", "wait:proposal:gone"],
+  ["setup", "wait:setup:acme/shop"],
+])
+  for (const page of ["/", "/pulls"])
+    test(`a ${what} that waits no more says so at ${page}, and does not load for ever`, async () => {
+      answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+      await open(`${page}?work=${id}`);
+      await settle(30);
+      expect(panel()!.querySelector('[role="alert"]')!.textContent).toBe("It no longer waits for you: it is decided, or kamar took it back.");
+      await click(button("Close", panel()!));
+      expect([location.pathname + location.search, panel()]).toEqual([page, null]);
+    });
+
+test("a proposal says why it does not open while the board cannot be read, and opens once it can", async () => {
+  answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
+  const now = fetch;
+  let down = true;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (down && url.endsWith("/board") ? Promise.reject(new Error("the network is down")) : now(url, init)));
+  await open("/pulls?work=wait:proposal:x1");
+  await settle(30);
+  expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain("the network is down");
+  down = false;
+  await click(button("Try again", panel()!));
+  await settle(30);
+  expect(panel()!.textContent).toContain("Trim the logs");
+});
+
 test("an issue open beside the pull requests gives way to its work there once it has one", async () => {
   answers["/prs"] = { yours: [], others: [], bots: [], working: [], merged: [], recent: 0, repos: [], authors: [] };
   answers["/issues/one?ref=SHO-4&kind=kamar"] = { ...issue, state: "running", task: { id: "t9", state: "running" } };
